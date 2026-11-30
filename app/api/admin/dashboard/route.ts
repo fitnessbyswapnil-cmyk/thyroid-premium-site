@@ -23,7 +23,7 @@ import { budgetAnswer, scoreBooking } from "@/lib/lead-score";
 import { checkAdminKey, getSheetsClient, fetchCalBookingState, SHEET_NAME, type LeadRow } from "../_lib";
 import { readMessages } from "@/lib/wa-messages";
 import { isTestIdentity, isWonRow } from "@/lib/metrics";
-import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
+import { QUIZ_TIER_HEADER, codeWrittenTier } from "@/lib/lead-scoring";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
 
 export type { CalStatus } from "../_lib";
@@ -83,9 +83,11 @@ export async function GET(req: NextRequest) {
       bookingStatus: col("Booking Status", 18),
       sessionDate: col("Session Date", 19),
       // Two columns, on purpose: "Quiz Tier" is the quality tier and only the
-      // quiz writes it; "Lead Tier" is shared with a payment status the Make
-      // scenario writes on booking. Prefer the clean one, fall back for rows
-      // written before it existed.
+      // quiz writes it. "Lead Tier" (AK) also holds what a sheet formula put
+      // there in June (buildLeadScoring_v1: "⏳ Awaiting ₹299" when AJ is
+      // blank, "🟢 GREEN — Hot" and so on), on rows the quiz never wrote. Make
+      // never wrote AK. Prefer the clean column; fall back to AK only when it
+      // holds a tier the quiz wrote (codeWrittenTier).
       quizTier: col(QUIZ_TIER_HEADER, -1),
       tier: col("Lead Tier", 36),
       city: col("City", 37),
@@ -202,7 +204,7 @@ export async function GET(req: NextRequest) {
         booked: calActive || (sheetBooked && !calCancelled),
         cancelled: calCancelled && !calActive,
         sessionDate: cell(r, C.sessionDate),
-        tier: cell(r, C.quizTier) || cell(r, C.tier),
+        tier: cell(r, C.quizTier) || codeWrittenTier(cell(r, C.tier)),
         city: cell(r, C.city),
         commitment: num(cell(r, C.commitment)),
         amountSpent: cell(r, C.amountSpent),
