@@ -150,8 +150,11 @@ event_time = call start. Two senders share the id: `/api/fathom-webhook` and
 already sent produces a second server leg.
 
 **ReportReceived** (custom): server only, `/api/whatsapp-webhook`,
-action_source business_messaging, `report_<last10>_<YYYYMMDD>` (one per number
-per day).
+action_source business_messaging with messaging_channel whatsapp,
+`report_<first 16 hex of sha256("91"+last10)>_<IST YYYYMMDD>` (one per number
+per Indian day; no phone number in the id, so it is ledgered and retried).
+Sent only when the webhook's signature checks out or no App Secret is set.
+Until 30-Nov-2026 the id was `report_<last10>_<UTC YYYYMMDD>`.
 
 **Browser-only dataLayer events** (which of these reach Meta is decided entirely
 in GTM):

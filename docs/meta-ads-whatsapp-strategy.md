@@ -155,9 +155,13 @@ paid-but-unbooked leads aged 20h–7d.
 
 Manual, non-automatic routes (still current): `/api/admin/send-template` for a
 one-off template to a single number, and `/api/admin/broadcast` for a bulk
-template to a filtered list, capped at 50/run. Free-form replies
-(`lib/wa-autoreply.ts`) work only inside the 24-hour service window a customer
-opens by messaging first — a Meta platform rule, not a choice in the code.
+template to a filtered list, capped at 50/run. Free-form replies (typed by
+hand in the admin inbox; the auto-reply is off and `lib/wa-autoreply.ts` was
+moved to `retired/2026-11/` on 30-Nov-2026) work only inside the 24-hour
+service window a customer opens by messaging first — a Meta platform rule, not
+a choice in the code. A woman who replies STOP is recorded by the webhook
+(`lib/wa-optout.ts`) and every automated sender skips her; the broadcast and
+send-template routes refuse marketing templates to her.
 
 ### The dataLayer / GTM signal
 

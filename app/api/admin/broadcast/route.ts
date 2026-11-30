@@ -27,6 +27,7 @@ import { googleClientOptions } from "@/lib/google-fetch";
 import { checkAdminKey } from "../_lib";
 import { colLetter, RESERVED_INDEXES, ensureGridColumns } from "@/lib/lead-sheet";
 import { sendWhatsAppTemplate, isWhatsAppConfigured } from "@/lib/whatsapp";
+import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
 import {
   planBroadcast,
   firstNameOf,
@@ -176,6 +177,19 @@ export async function POST(req: NextRequest) {
 
     const plan = planBroadcast({ rows, cols, now: Date.now(), minAgeHours, maxAgeDays, limit });
 
+    // Women who replied STOP never get a broadcast (lib/wa-optout). One D1
+    // read for the whole list. If it cannot be read, nothing is sent: a
+    // broadcast is marketing, and it can simply be run again.
+    const optedOut = plan.candidates.length ? await optedOutSet(plan.candidates.map((c) => c.phone)) : new Set<string>();
+    const opt = applyOptOut(plan.candidates, optedOut, "marketing");
+    plan.candidates = opt.keep;
+    if (optedOut === null && !dryRun) {
+      return NextResponse.json(
+        { error: "opt_out_list_unreadable", hint: "The STOP list could not be read, so nothing was sent. Try again in a minute." },
+        { status: 503 },
+      );
+    }
+
     const summary = {
       dryRun,
       template,
@@ -183,7 +197,7 @@ export async function POST(req: NextRequest) {
       language: language ?? process.env.WHATSAPP_TEMPLATE_LANG ?? "en",
       scanned: plan.scanned,
       eligible: plan.candidates.length,
-      skipped: plan.skipped,
+      skipped: { ...plan.skipped, optedOut: opt.optedOut, optOutUnknown: opt.held },
       whatsappConfigured: isWhatsAppConfigured(),
     };
 

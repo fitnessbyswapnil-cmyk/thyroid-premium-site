@@ -19,6 +19,7 @@ import { sendWhatsAppText, toWhatsAppNumber } from "@/lib/whatsapp";
 import { readTags } from "@/lib/wa-tags";
 import { savedReportsFor } from "@/lib/report-save";
 import { canSaveToDrive } from "@/lib/admin-actions";
+import { optedOutSet } from "@/lib/wa-optout";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,8 @@ export type Thread = {
   windowMinutesLeft: number;
   /** Contact tags, so the thread list can be filtered without a second call. */
   tags: string[];
+  /** She replied STOP (lib/wa-optout): no automated message goes to her. His replies still do. */
+  optedOut: boolean;
 };
 
 export async function GET(req: NextRequest) {
@@ -81,8 +84,12 @@ export async function GET(req: NextRequest) {
         unread: msgs.filter((m) => m.direction === "in" && !m.read).length,
         windowMinutesLeft: Math.round(leftMs / 60000),
         tags: tagMap.get(phone) ?? [],
+        optedOut: false,
       });
     }
+    // One D1 batch for every thread. Unreadable: no flag shown, nothing else lost.
+    const stopped = await optedOutSet(threads.map((t) => t.phone)).catch(() => null);
+    if (stopped) for (const t of threads) t.optedOut = stopped.has(t.phone.replace(/\D/g, "").slice(-10));
     threads.sort((a, b) => (a.lastTs < b.lastTs ? 1 : -1));
     return NextResponse.json({
       threads,

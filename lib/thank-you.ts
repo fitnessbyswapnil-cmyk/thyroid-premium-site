@@ -37,6 +37,10 @@
  *    old calls attended (the backlog in "Mark your calls") must not message
  *    women about a call from weeks ago. And it skips a call whose summary has
  *    already gone, since this message says the summary is on its way.
+ *  - She replied STOP (lib/wa-optout): the automatic path sends nothing, and
+ *    his click never uses the template (its category is not known, so it
+ *    counts as marketing). A session message inside her open window is his
+ *    own reply and still goes, like one typed in the inbox.
  *  - Every send is logged as an outbound message: the session text through
  *    lib/wa-messages, as /api/admin/messages does, and the template by
  *    sendWhatsAppTemplate's own inbox mirror. Her thread is NOT marked read:
@@ -52,6 +56,7 @@ import type { WhatsAppResult } from "./whatsapp.ts";
 import { isTestIdentity, looksLikeTestData } from "./metrics.ts";
 import { replyWindow } from "./summary.ts";
 import { firstName } from "./draft-message.ts";
+import { isOptedOut } from "./wa-optout.ts";
 
 export const THANK_YOU_TEMPLATE = "call_thank_you_v1";
 
@@ -164,6 +169,8 @@ export type ThankYouDeps = {
   logOut: (entry: { phone: string; text: string; messageId: string }) => Promise<void>;
   /** Work after the reply. The route passes after(); the default runs it now. */
   defer: (work: () => Promise<void>) => void | Promise<void>;
+  /** Did she reply STOP? null when the list could not be read (then she is not treated as opted out). */
+  optedOut: (phone10: string) => Promise<boolean | null>;
 };
 
 function liveDeps(): ThankYouDeps {
@@ -190,6 +197,7 @@ function liveDeps(): ThankYouDeps {
         read: true,
       }),
     defer: (work) => work(),
+    optedOut: (phone10) => isOptedOut(phone10),
   };
 }
 
@@ -209,7 +217,8 @@ export type SkipReason =
   | "in_progress"
   | "marks_unavailable"
   | "already_sent"
-  | "summary_already_sent";
+  | "summary_already_sent"
+  | "opted_out";
 
 export type ThankYouOutcome =
   | { done: true; via: "session" | "template"; messageId?: string }
@@ -302,8 +311,12 @@ export async function sendThankYou(input: ManualInput, deps: Partial<ThankYouDep
     if (channel === "phone") {
       return { done: false, reason: "window_closed", waText: text, ...(window.known ? {} : { unknownWindow: true as const }) };
     }
+    // After STOP no template goes to her, not even as the fallback of a
+    // session message refused with 131047.
+    const stopped = (await d.optedOut(r.phone10).catch(() => null)) === true;
+    if (stopped && channel === "template") return { done: false, reason: "opted_out" };
 
-    const sent = await deliver(r, text, firstName(input.name ?? ""), channel, flags.thank_you_template_approved, d);
+    const sent = await deliver(r, text, firstName(input.name ?? ""), channel, flags.thank_you_template_approved && !stopped, d);
     if (sent.sent) {
       await afterSent(r, text, sent, d, false);
       console.log(`[thank-you] sent via=${sent.via} trigger=manual to=${masked(r.phone10)} uid=${input.bookingUid || "-"}`);
@@ -350,6 +363,8 @@ export async function autoThankYou(input: AutoInput, deps: Partial<ThankYouDeps>
     const r = recipientOf(input.phone);
     if (!r) return skip("no_phone");
     if (blockedAsTest({ name: input.name, email: input.email, phone10: r.phone10 })) return skip("test_identity");
+    // Automatic, so it never goes to a woman who replied STOP.
+    if ((await d.optedOut(r.phone10).catch(() => null)) === true) return skip("opted_out");
     const callStart = parseCallStart(input.callStart);
     if (callStart === null) return skip("no_call_time");
     const now = d.now();
@@ -407,6 +422,7 @@ function istWhen(at: number | undefined): string {
  *   409 { error: "window_closed", waText, hint }   send from his phone
  *   409 { error: "already_sent", sentAt, hint }    never twice for one call
  *   409 { error: "in_progress", hint }             a double tap
+ *   409 { error: "opted_out", hint }               she replied STOP; no template
  *   422 { error: "test_identity", hint }
  *   400 { error: "need_phone", hint }
  *   503 { error: "marks_unavailable", hint }       cannot check "never twice", so nothing sent
@@ -441,6 +457,8 @@ export function thankYouReply(o: ThankYouOutcome): { status: number; body: Recor
       };
     case "in_progress":
       return { status: 409, body: { error: "in_progress", hint: "Her thank-you is already being sent. Give it a moment." } };
+    case "opted_out":
+      return { status: 409, body: { error: "opted_out", hint: "She replied STOP on WhatsApp, so the business number sends her no template. A reply from the inbox still works while her 24-hour window is open." } };
     case "test_identity":
       return { status: 422, body: { error: "test_identity", hint: "This looks like test data, not a client, so nothing was sent. Only your own number gets through, for trying it." } };
     case "no_phone":

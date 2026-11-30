@@ -1,6 +1,12 @@
 /**
  * lib/wa-autoreply.ts — the reply brain for inbound WhatsApp messages.
  *
+ * RETIRED 30-Nov-2026. The auto-reply is OFF (intended-flow D4) and nothing
+ * imported this file once the webhook's reply branch was removed (#215). Its
+ * opt-out keywords now live in lib/wa-optout.ts (STOP_PHRASES), which the
+ * webhook uses to record a STOP without replying. Kept here, outside the build,
+ * so `git revert` or a copy back restores it.
+ *
  * WHY THIS EXISTS
  * The webhook's original auto-reply sent ONE fixed string to everybody. A woman
  * asking "kitna charge hai?" and a woman asking "kaise book karu?" got the same

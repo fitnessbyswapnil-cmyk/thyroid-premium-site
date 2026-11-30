@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, Suspense } from "react";
 import { motion } from "framer-motion";
 import { claimScheduleOnce, trackSchedule } from "../lib/analytics";
+import { reportsWhatsAppHref } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 
 // ── Show-up commitment page ──────────────────────────────────────────────────
@@ -61,17 +62,12 @@ function captureAndScrubParams(): BookingParams {
 
 // ── Commitment-device helpers (display/link building only — no tracking) ─────
 
-// Coach WhatsApp number (digits only, country code included) — set
-// NEXT_PUBLIC_WHATSAPP_NUMBER in Vercel. Never hardcoded here. Without it the
-// button falls back to WhatsApp's share picker (wa.me without a number).
-const WHATSAPP_NUMBER = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "";
-
 // One-tap "send my reports" link — the strongest pre-call commitment device.
-// Message text is plain ASCII (non-ASCII corrupts in wa.me prefills).
+// NEXT_PUBLIC_WHATSAPP_NUMBER wins when it is set; without it the link goes
+// to the business number (lib/business-whatsapp), never to WhatsApp's
+// contact picker.
 function reportsHref(name: string, date: string): string {
-  const text = `Hi Swapnil! Sharing my thyroid reports before our call${date ? ` on ${date}` : ""}.${name ? ` - ${name}` : ""}`;
-  const base = WHATSAPP_NUMBER ? `https://wa.me/${WHATSAPP_NUMBER}` : "https://wa.me/";
-  return `${base}?text=${encodeURIComponent(text)}`;
+  return reportsWhatsAppHref(name, date, process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 }
 
 const MONTHS: Record<string, number> = {

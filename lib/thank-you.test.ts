@@ -39,6 +39,8 @@ type Fake = {
   text?: WhatsAppResult;
   template?: WhatsAppResult;
   flagsThrow?: boolean;
+  /** She replied STOP (true), did not (false, default), or the list could not be read (null). */
+  optedOut?: boolean | null;
 };
 
 function fake(o: Fake = {}) {
@@ -88,6 +90,7 @@ function fake(o: Fake = {}) {
       calls.deferred++;
       return work();
     },
+    optedOut: async () => (o.optedOut === undefined ? false : o.optedOut),
   };
   return { deps, calls };
 }
@@ -488,6 +491,33 @@ test("the automatic path never throws, whatever breaks", async () => {
     sendText: async () => { throw new Error("socket hang up"); },
   };
   assert.deepEqual(await autoThankYou(AUTO, failing), { sent: false, reason: "error" });
+});
+
+test("she replied STOP: the automatic path sends nothing, his tap never uses the template", async () => {
+  // Automatic: nothing at all, whatever the window.
+  for (const inboundAgo of [2 * HOUR, 30 * HOUR]) {
+    const auto = fake({ flags: { thank_you_auto: true, thank_you_template_approved: true }, inboundAgo, optedOut: true });
+    assert.deepEqual(await autoThankYou(AUTO, auto.deps), { sent: false, reason: "opted_out" });
+    sentNothing(auto.calls);
+  }
+  // His tap, window shut, template approved: refused rather than templated.
+  const shut = fake({ flags: { thank_you_template_approved: true }, inboundAgo: 30 * HOUR, optedOut: true });
+  assert.deepEqual(await sendThankYou(MEERA, shut.deps), { done: false, reason: "opted_out" });
+  sentNothing(shut.calls);
+  assert.equal(thankYouReply({ done: false, reason: "opted_out" }).status, 409);
+  // His tap, window open: his own words in her open window still go, and a
+  // 131047 never falls through to the template.
+  const open = fake({ flags: { thank_you_template_approved: true }, inboundAgo: 2 * HOUR, optedOut: true });
+  assert.equal((await sendThankYou(MEERA, open.deps)).done, true);
+  const refused = fake({
+    flags: { thank_you_template_approved: true }, inboundAgo: 2 * HOUR, optedOut: true,
+    text: { sent: false, error: "131047: Re-engagement message" },
+  });
+  assert.equal((await sendThankYou(MEERA, refused.deps)).done, false);
+  assert.equal(refused.calls.sendTemplate.length, 0, "no template after STOP");
+  // A list that cannot be read is not an opt-out.
+  const unknown = fake({ flags: { thank_you_auto: true }, inboundAgo: 2 * HOUR, optedOut: null });
+  assert.deepEqual(await autoThankYou(AUTO, unknown.deps), { sent: true, via: "session" });
 });
 
 test("every outcome of his tap maps to the reply the route documents", () => {
