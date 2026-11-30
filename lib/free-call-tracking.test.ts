@@ -11,14 +11,14 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const exists = (p: string) => existsSync(new URL(`../${p}`, import.meta.url));
 
 const SCHEDULE = read("app/schedule/ScheduleClient.tsx");
 const SESSION_BOOKED = read("app/session-booked/page.tsx");
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
-const CASHFREE_ORDER = read("app/api/create-cashfree-order/route.ts");
 
 test("the /decode quiz books free: every result screen passes free to the scheduler", () => {
   // Three screens since D7: with a report, without one, and "not now".
@@ -63,10 +63,10 @@ test("/session-booked never mints a Purchase without an order id", () => {
   );
 });
 
-test("the ₹299 is off the cold path, not deleted from the codebase", () => {
-  // /schedule and /complete-payment still collect from anyone who genuinely
-  // owes money, so the order route must keep working — and must keep charging
-  // the real amount, never ₹1.
-  assert.match(CASHFREE_ORDER, /export const IS_TEST_MODE = false;/, "test mode stays off");
-  assert.ok(SCHEDULE.includes("free = false"), "paid stays the default for every other caller");
+test("the ₹299 order route is retired: the site cannot create a Cashfree order", () => {
+  // The consultation is free (D1), and the pages that charged for it are
+  // retired. The route is set aside, not deleted, so `git revert` brings it
+  // back; it just is not routed any more, so nothing can charge ₹299 or ₹1.
+  assert.ok(!exists("app/api/create-cashfree-order/route.ts"), "the order route is no longer routed");
+  assert.ok(exists("retired/2026-11/app/api/create-cashfree-order/route.ts"), "and its code is kept in retired/");
 });

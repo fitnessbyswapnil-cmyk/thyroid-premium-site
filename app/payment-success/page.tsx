@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { NATIVE_BOOKING_KEY } from "../book/components/BookingFlow";
+import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 
 type Status = "verifying" | "confirmed" | "notpaid";
 

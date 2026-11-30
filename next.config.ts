@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
       // anyone arriving on an old link (WhatsApp, email, a bookmark) lands on
       // the paid funnel instead of booking a call that no longer exists.
       { source: "/book-session", destination: "/decode", permanent: false },
+      // Rs 299 pages retired 30-Nov-2026 (code kept in retired/2026-11/). An
+      // old link lands on the free funnel instead of a 404.
+      { source: "/confirm-session", destination: "/decode", permanent: false },
+      { source: "/book-confirmed", destination: "/decode", permanent: false },
+      { source: "/decode-long", destination: "/decode", permanent: false },
       { source: "/schedule", destination: "/decode", permanent: false },
       { source: "/assessment", destination: "/decode/quiz", permanent: false },
       // The approved WhatsApp templates deep-link here with ?leadId=. Only paid-

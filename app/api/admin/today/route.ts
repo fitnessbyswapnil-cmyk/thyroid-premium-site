@@ -37,7 +37,6 @@ import { fetchBookings } from "@/lib/cal-bookings";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
 import { decisionBadge, findColumn } from "@/lib/decision-maker";
 import { dmPresenceRate, type PresenceRecord } from "@/lib/dm-presence";
-import { IS_TEST_MODE } from "../../create-cashfree-order/route";
 import { cachedSpend } from "@/lib/ads-cache";
 import { savedReportsForPhones } from "@/lib/report-save";
 import { readMarks } from "@/lib/journey-marks";
@@ -529,10 +528,6 @@ export async function GET(req: NextRequest) {
     needsAction: { count: J.needsAction.count, overdue: J.needsAction.overdue },
     callsToday: callsToday.map((c) => ({ ...c, report: reportOf(c.phone), card: cardOf.get(c.personId) ?? null })),
     dmPresence: presence,
-    // True means Cashfree is charging Rs 1 while every page still reads Rs 299.
-    // Left on by accident it costs roughly Rs 900/day and fills the calendar
-    // with people who paid nothing — so the dashboard says so in red.
-    testMode: IS_TEST_MODE,
     decide: decide.slice(0, 20).map((p) => ({ ...p, cardKey: decideKey.get(p.row) ?? "" })),
     decideDebug: dbg,
     health: { sent24, failed24, byTemplate: health },

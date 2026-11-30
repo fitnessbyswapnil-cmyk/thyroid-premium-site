@@ -298,7 +298,6 @@ test("no emoji in anything this page renders", () => {
   for (const f of [
     "app/decode/page.tsx",
     "app/decode/CoachIntro.tsx",
-    "app/decode/ShareWithFamily.tsx",
     "app/components/VideoTestimonial.tsx",
     "app/components/WhatsappProofSection.tsx",
     "app/components/TransformationWall.tsx",

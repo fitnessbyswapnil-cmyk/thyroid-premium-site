@@ -22,7 +22,7 @@ import { CONSULTATION_FORM_URL } from "@/app/context/ScarcityProvider";
 import { pushDL, trackLead, trackInitiateCheckout } from "@/app/lib/analytics";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
-import { NATIVE_BOOKING_KEY } from "@/app/book/components/BookingFlow";
+import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import { CURRENCY, LEAD_VALUE, SESSION_PRICE } from "@/app/lib/pricing";
 import { checkoutRedirectTarget } from "@/lib/checkout-target";
 
