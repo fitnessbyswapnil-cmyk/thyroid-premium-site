@@ -28,7 +28,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
-import { sendProgramConversion, type ProgramConversionResult } from "@/lib/meta-conversion";
+import { normalizeSheetPhone, sendProgramConversion, type ProgramConversionResult } from "@/lib/meta-conversion";
 import { colLetter } from "@/lib/lead-sheet";
 import {
   openLeadsColumns,
@@ -38,6 +38,7 @@ import {
   type ColumnLookup,
   type LeadsColumns,
 } from "@/lib/leads-mark";
+import { metaRoutingFor } from "@/lib/owner-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -119,7 +120,26 @@ async function sendWinToMeta(
     row,
     amount,
     cols,
-    send: (lead) => sendProgramConversion({ ...lead, amount, closedAtMs }),
+    send: async (lead) => {
+      // His own test row: Test Events when a valid code is set, otherwise not
+      // sent and NOT stamped (sendWinOnce stamps only after a real send), so
+      // the row never claims Meta has it. A real client's sale never carries a
+      // test code (lib/owner-filter metaRoutingFor).
+      // normalizeSheetPhone: Sheets can hand back "98xxxxxxxx.0", which would
+      // hide his test phone from the match.
+      const routing = metaRoutingFor({
+        name: lead.name,
+        phone: normalizeSheetPhone(lead.phone) || lead.phone,
+        email: lead.email,
+      });
+      if (!routing.send) return { skipped: "owner_test_skipped" };
+      return sendProgramConversion({
+        ...lead,
+        amount,
+        closedAtMs,
+        ...(routing.testCode ? { testCode: routing.testCode } : {}),
+      });
+    },
   });
 }
 

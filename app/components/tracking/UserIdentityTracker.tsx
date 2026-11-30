@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import {
   pushDL,
   getOrCreateExternalId,
@@ -52,25 +51,18 @@ function buildIdentityPayload(identity: UserIdentity): Record<string, unknown> {
   return payload;
 }
 
-// Fires metaUserDataReady on every page load when localStorage has identity.
-// GTM should listen for this event to set user properties before other events.
-export function UserIdentityTracker() {
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (!stored) return;
-      const identity: UserIdentity = JSON.parse(stored);
-      window.user_identity = identity;
-      if (Object.keys(identity).length > 0) {
-        pushDL(buildIdentityPayload(identity));
-      }
-    } catch {
-      // non-critical
-    }
-  }, []);
-
-  return null;
-}
+// There used to be a <UserIdentityTracker /> component here, mounted on every
+// page by app/layout.tsx. On each page load it read the identity stored on the
+// device and pushed metaUserDataReady with her email and phone, normalised but
+// NOT hashed, into the dataLayer, where any tag could read it. Removed
+// 30-Nov-2026.
+//
+// metaUserDataReady now fires only from persistUserIdentity below, at the
+// moments she actually gives her details (the /decode gate, the /schedule
+// form, /session-booked, /booking-confirmed), and always BEFORE the Lead push
+// that follows it. That is the one push the browser Lead tag's advanced
+// matching depends on (GTM tag 182 copies it into localStorage, tag 96 reads
+// it), so the Lead keeps its match keys.
 
 export function persistUserIdentity(data: Partial<UserIdentity>) {
   if (typeof window === "undefined") return;

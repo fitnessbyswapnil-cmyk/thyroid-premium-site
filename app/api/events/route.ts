@@ -52,11 +52,17 @@ export async function POST(req: NextRequest) {
       country: 'in',
     })
 
+    // No Test Events code, ever. A test code is for the owner's own test only
+    // (lib/owner-filter metaRoutingFor: a real visitor is never sent under
+    // META_TEST_EVENT_CODE, even when it is set). This route ignores user_data,
+    // so a PageView carries no identity that could be his, and it is always
+    // sent as a real event. It used to pass META_TEST_EVENT_CODE on every
+    // request, so setting it for one test would have moved every real PageView
+    // into Test Events for as long as it stayed set.
     const result = await sendCAPIEvent('PageView', {
       eventId: verdict.eventId,
       sourceUrl: verdict.sourceUrl,
       userData,
-      testCode: process.env.META_TEST_EVENT_CODE,
     })
 
     return NextResponse.json(result)

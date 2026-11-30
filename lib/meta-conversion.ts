@@ -126,6 +126,13 @@ export type ProgramConversionInput = {
   leadCreatedAtMs?: number
   /** When the sale actually closed. Defaults to now. */
   closedAtMs?: number
+  /**
+   * Meta Test Events code, from the caller. Only the owner's own test row ever
+   * has one (admin/mark asks lib/owner-filter metaRoutingFor). This used to
+   * read META_TEST_EVENT_CODE itself for every sale, so a code left set for a
+   * test would have moved a real ₹20,000 Purchase into Test Events.
+   */
+  testCode?: string
 }
 
 export type ProgramConversionResult = CAPIResult & {
@@ -185,7 +192,7 @@ export async function sendProgramConversion(
       predicted_ltv: input.amount,
       num_items: 1,
     },
-    testCode: process.env.META_TEST_EVENT_CODE,
+    ...(input.testCode ? { testCode: input.testCode } : {}),
   })
 
   return {

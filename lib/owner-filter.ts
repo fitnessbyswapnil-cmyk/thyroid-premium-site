@@ -83,3 +83,102 @@ export function partitionOwnerTests<T extends { name?: string; email?: string }>
   for (const r of rows) (isOwnerTest(r) ? ownerTests : real).push(r);
   return { real, ownerTests };
 }
+
+// ── Owner phones (shared with lib/metrics) ──────────────────────────────────
+
+/**
+ * His own test phone(s). Extra ones via OWNER_TEST_PHONES, comma-separated.
+ * Moved here from lib/metrics.ts so the CRM's test rule and the Meta senders
+ * read ONE list; lib/metrics imports it. Lives here rather than there because
+ * this file is pure and imports nothing, so the routes that talk to Meta can
+ * use it without pulling the CRM metric code in.
+ */
+export const BUILT_IN_OWNER_PHONES = ["7987880954"];
+
+/** Last ten digits, the same key lib/metrics' phoneKey produces. */
+const tenDigits = (p: string): string => String(p ?? "").replace(/\D/g, "").slice(-10);
+
+export function ownerPhones(): Set<string> {
+  const extra = (typeof process !== "undefined" ? process.env.OWNER_TEST_PHONES : "") ?? "";
+  return new Set([...BUILT_IN_OWNER_PHONES, ...extra.split(",").map(tenDigits)].filter((p) => p.length === 10));
+}
+
+export function isOwnerPhone(phone: string | undefined): boolean {
+  const p = tenDigits(phone ?? "");
+  return p.length === 10 && ownerPhones().has(p);
+}
+
+// ── Meta: is this send the owner testing? ───────────────────────────────────
+
+/**
+ * The address the payment flow writes when a woman gives no email. It is on
+ * his own domain, so the domain rule above would call every such woman him.
+ * Same value as lib/server-tracking's and lib/metrics' PLACEHOLDER_EMAIL
+ * (lib/owner-test-routing.test.ts keeps the three equal).
+ */
+export const PLACEHOLDER_EMAIL = "noreply@swapnilumbarkarfitness.in";
+
+/**
+ * Is this Meta send the coach testing his own funnel?
+ *
+ * Email and phone are the strong signals: his known addresses (and anything on
+ * his domain, except the shared placeholder), and his test phone(s).
+ *
+ * The NAME rule is narrower here than in isOwnerTest: only the FIRST word
+ * counts. In Maharashtra a married woman often writes her husband's first name
+ * as her middle name, so "Priya Swapnil Patil" is a real woman, not him. The
+ * CRM's rule (any word) costs nothing worse than one row missing from a count;
+ * here a false match would hold a real woman's Lead or Schedule back from Meta.
+ */
+export function isOwnerTestIdentity(
+  who: { name?: string; email?: string; phone?: string },
+  ownerEmails?: string[],
+): boolean {
+  const rawEmail = String(who.email ?? "").trim();
+  const email = rawEmail.toLowerCase() === PLACEHOLDER_EMAIL ? "" : rawEmail;
+  const firstWord = String(who.name ?? "").trim().split(/\s+/)[0] ?? "";
+  if (isOwnerTest({ name: firstWord, email }, ownerEmails)) return true;
+  return isOwnerPhone(who.phone);
+}
+
+/** A Meta Test Events code looks like TEST12345. Anything else is not one. */
+const TEST_EVENT_CODE = /^TEST\d+$/;
+
+export type MetaRouting =
+  /** Send it. testCode is set only for the owner, and only when a code exists. */
+  | { send: true; testCode?: string }
+  /** The owner, and no Test Events code to send it under: do not send at all. */
+  | { send: false; reason: "owner_test" };
+
+/**
+ * Where one server Meta send goes.
+ *
+ *  - A real woman: sent with NO test code, even when META_TEST_EVENT_CODE is
+ *    set. A forgotten code must never move a real conversion into Test Events
+ *    (it did on 28-Aug: a client's Schedule vanished from ads reporting).
+ *  - The owner, with a valid code: sent under that code, so it shows in Test
+ *    Events and counts nowhere else.
+ *  - The owner, with no code: not sent. His 28-Nov 11:20 test reached Meta as a
+ *    counted Lead, Schedule, QuizComplete and QualifiedSchedule.
+ *
+ * Event ids, the ledger and dedup are untouched: this only decides whether a
+ * send happens and which test code it carries. The ledger already keeps a test
+ * send from suppressing a real one (lib/ledger.ts isDuplicateSend).
+ */
+export function metaTestRouting(isOwner: boolean, code: string | undefined): MetaRouting {
+  if (!isOwner) return { send: true };
+  const c = String(code ?? "").trim();
+  if (TEST_EVENT_CODE.test(c)) return { send: true, testCode: c };
+  return { send: false, reason: "owner_test" };
+}
+
+/**
+ * The one call every server Meta sender makes. Reads META_TEST_EVENT_CODE here,
+ * so no sender reads it directly and none can apply it to everybody.
+ */
+export function metaRoutingFor(
+  who: { name?: string; email?: string; phone?: string },
+  code: string | undefined = typeof process !== "undefined" ? process.env.META_TEST_EVENT_CODE : undefined,
+): MetaRouting {
+  return metaTestRouting(isOwnerTestIdentity(who), code);
+}

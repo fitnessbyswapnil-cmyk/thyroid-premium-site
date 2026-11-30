@@ -5,7 +5,6 @@ import { ScarcityProvider } from "./context/ScarcityProvider";
 import { GTMScript, GTMNoScript } from "./components/tracking/GTM";
 import { MetaPixelHead } from "./components/tracking/MetaPixel";
 import { RouteTracker } from "./components/tracking/RouteTracker";
-import { UserIdentityTracker } from "./components/tracking/UserIdentityTracker";
 
 // SELF-HOSTED since 30-Nov-2026. The files live in app/fonts/ (made by
 // scripts/build-fonts.py from the OFL sources, cut exactly as Google served
@@ -136,7 +135,6 @@ export default function RootLayout({
                 <body className="min-h-full flex flex-col">
                         <GTMNoScript />
                         <RouteTracker />
-                        <UserIdentityTracker />
                         <ScarcityProvider>{children}</ScarcityProvider>
                 </body>
           </html>
