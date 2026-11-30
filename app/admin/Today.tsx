@@ -65,7 +65,10 @@ type Data = {
   needsAction: { count: number; overdue: number };
   callsToday: { name: string; phone: string; when: string; bookingUid: string; badge?: DecisionBadge; report?: SavedReport; card?: ClientCard | null }[];
   dmPresence?: PresenceRate;
-  health: { sent24: number; failed24: number; byTemplate: { name: string; sent: number; last: string }[] };
+  health: {
+    sent24: number; failed24: number; byTemplate: { name: string; sent: number; last: string }[];
+    templates30d?: { name: string; sent: number; failed: number; capped: number }[];
+  };
   capacity: { closed: number; ceiling: number };
   caveats: string[];
   metrics: Summary;
@@ -470,6 +473,17 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
               </div>
             ))}
           </div>
+          {(d?.health.templates30d ?? []).some((x) => x.failed > 0) && (
+            <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ fontSize: 12, color: t.ink3 }}>Last 30 days · sent · capped by Meta · other failures</div>
+              {(d?.health.templates30d ?? []).filter((x) => x.failed > 0).map((x) => (
+                <div key={x.name} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: t.ink2, gap: 10 }}>
+                  <span style={{ overflowWrap: "anywhere" }}>{x.name}</span>
+                  <span style={{ flex: "none" }}>{x.sent} · <span style={{ color: x.capped ? t.clay : t.ink2 }}>{x.capped}</span> · {x.failed - x.capped}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Capacity */}

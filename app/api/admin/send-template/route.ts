@@ -17,11 +17,17 @@
  * Sends are mirrored into the admin inbox by sendWhatsAppTemplate, so a
  * message sent this way appears in her thread rather than vanishing.
  *
+ * STOP (lib/wa-optout): a woman who replied STOP is refused every template
+ * that is not on the approved-Utility list (followup_day1/3/7 and any draft
+ * included), with 409 opted_out. A Utility template still goes on his click,
+ * and the answer says optedOut: true so the screen can show it.
+ *
  * Auth: x-admin-key.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
 import { sendWhatsAppTemplate, toWhatsAppNumber } from "@/lib/whatsapp";
+import { isOptedOut, isMarketingTemplate } from "@/lib/wa-optout";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +64,16 @@ export async function POST(req: NextRequest) {
       ? body.language
       : undefined;
 
+  const optedOut = await isOptedOut(phone);
+  if (optedOut !== false && isMarketingTemplate(template)) {
+    return NextResponse.json(
+      optedOut
+        ? { error: "opted_out", hint: "She replied STOP. Only a Utility template (booking confirmation, call reminder) can go to her.", template, phone: `***${phone.slice(-4)}` }
+        : { error: "opt_out_list_unreadable", hint: "The STOP list could not be read, so this marketing template was not sent. Try again in a minute.", template },
+      { status: optedOut ? 409 : 503 },
+    );
+  }
+
   const result = await sendWhatsAppTemplate(phone, template, params, language);
 
   if (!result.sent) {
@@ -73,5 +89,6 @@ export async function POST(req: NextRequest) {
     template,
     phone: `***${phone.slice(-4)}`,
     messageId: result.messageId,
+    ...(optedOut ? { optedOut: true } : {}),
   });
 }

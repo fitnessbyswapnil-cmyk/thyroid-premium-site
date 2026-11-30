@@ -88,6 +88,8 @@ type Thread = {
   unread: number;
   windowMinutesLeft: number;
   tags: string[];
+  /** She replied STOP: no automated message reaches her (your replies still do). */
+  optedOut?: boolean;
 };
 
 const initials = (name: string, phone: string) => {
@@ -655,8 +657,9 @@ export default function InboxClient() {
                   <span style={{ display: "block", fontSize: 12.5, color: t.ink2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
                     {last?.direction === "out" ? "You: " : ""}{last?.text || ""}
                   </span>
-                  {(th.tags.length > 0 || th.windowMinutesLeft > 0) && (
+                  {(th.tags.length > 0 || th.windowMinutesLeft > 0 || th.optedOut) && (
                     <span style={{ display: "flex", gap: 5, marginTop: 5, flexWrap: "wrap" }}>
+                      {th.optedOut && <span style={miniChip(t)}>Opted out</span>}
                       {th.windowMinutesLeft > 0 && (
                         // Open is the normal state, so it is neutral. Mono, being
                         // a figure, which also keeps it apart from her tags.
