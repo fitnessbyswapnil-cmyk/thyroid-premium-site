@@ -19,8 +19,16 @@ import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../../_lib";
 import { fetchBookings } from "@/lib/cal-bookings";
 import { readCalls } from "@/lib/crm-calls";
 import { readMessages } from "@/lib/wa-messages";
+import { readLeadsColumns } from "@/lib/leads-columns";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * The only Leads columns the story needs. Read by name from the whole of row 1,
+ * then just these columns. The old read of Leads A1:BC stopped at BC, and
+ * "Paid At" is BH, so every payment had no time and sank to the bottom.
+ */
+const PAYMENT_COLUMNS = ["Email", "Phone", "Paid", "Paid Amount", "Paid At"];
 
 const digits = (s: string) => String(s ?? "").replace(/\D/g, "");
 /** Indian numbers arrive with and without the 91 prefix. Compare on the last 10. */
@@ -48,15 +56,14 @@ export async function GET(req: NextRequest) {
     readMessages(),
     (async () => {
       const { sheets, sheetId } = await getSheetsClient();
-      const r = await sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: `${SHEET_NAME}!A1:BC` });
-      return (r.data.values as string[][]) ?? [];
+      return readLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, names: PAYMENT_COLUMNS });
     })(),
   ]);
 
   const bookings = bookingsR.status === "fulfilled" ? bookingsR.value.bookings : [];
   const calls = callsR.status === "fulfilled" ? callsR.value : [];
   const messages = messagesR.status === "fulfilled" ? messagesR.value : [];
-  const leadRows = leadsR.status === "fulfilled" ? leadsR.value : [];
+  const leads = leadsR.status === "fulfilled" ? leadsR.value : { index: {} as Record<string, number>, rows: [] as string[][] };
 
   const booking = uid ? bookings.find((b) => b.uid === uid) : undefined;
   const phone = phoneParam || booking?.phone || "";
@@ -129,23 +136,16 @@ export async function GET(req: NextRequest) {
   }
 
   // ── Payment ───────────────────────────────────────────────────────────────
-  if (leadRows.length > 1 && (email || key)) {
-    const header = leadRows[0].map(norm);
-    const at = (...names: string[]) => {
-      for (const n of names) {
-        const i = header.indexOf(norm(n));
-        if (i >= 0) return i;
-      }
-      return -1;
-    };
+  if (leads.rows.length > 0 && (email || key)) {
+    // Rightmost match, like every other Leads reader (readLeadsColumns).
+    const at = (name: string) => leads.index[name] ?? -1;
     const iEmail = at("Email");
     const iPhone = at("Phone");
     const iPaid = at("Paid");
     const iAmt = at("Paid Amount");
     const iAt = at("Paid At");
 
-    for (let r = 1; r < leadRows.length; r++) {
-      const row = leadRows[r] ?? [];
+    for (const row of leads.rows) {
       const get = (i: number) => (i >= 0 ? String(row[i] ?? "").trim() : "");
       const matches = (email && norm(get(iEmail)) === email) || (key && tail10(get(iPhone)) === key);
       if (!matches) continue;

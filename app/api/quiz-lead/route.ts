@@ -277,9 +277,11 @@ export async function POST(req: NextRequest) {
     // what the funnel actually decided rather than leaving it to be re-derived
     // from the Timing answer months later, after the option labels have moved.
     // Her quality tier, in a column of its own. set("Lead Tier", …) above still
-    // runs, but that column is shared with a payment status the Make scenario
-    // writes on booking — and the booking happens LAST, so "Best" was being
-    // replaced by "⏳ Awaiting ₹299" every single time.
+    // runs, but that column (AK) also carries a sheet formula from June
+    // (buildLeadScoring_v1) that shows "⏳ Awaiting ₹299" whenever AJ is blank.
+    // The merge below writes back the row's displayed values, so on a row
+    // whose post carried no tier it freezes that text in as a plain value.
+    // Make never wrote AK; the old note blaming it was wrong.
     const quizTier = str(payload.leadTier);
     if (quizTier) {
       const tierIdx = await placeColumn(QUIZ_TIER_HEADER);

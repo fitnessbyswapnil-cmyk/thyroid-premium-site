@@ -9,11 +9,12 @@
  *   { row, field: "meetlink", value: "<google meet / zoom URL>" }
  *   { row, field: "msg1" | "msg2" | "msg3", value: "Y" }   (sequence step sent)
  *
- * Columns appended AFTER every existing column (existing data ends at BA):
- *   BB Showed · BC Closed ₹ · BD Meet Link · BE Msg1 Sent · BF Msg2 Sent · BG Msg3 Sent
- *   BH Meta Sent   (audit trail for the programme conversion below)
- * Headers are (re)written on every call — idempotent. Nothing else in the
- * sheet is touched, so /api/leads and the Make scenarios are unaffected.
+ * Every column is found BY HEADER NAME (lib/leads-mark.ts), never by letter.
+ * Row 1 is read once per request. A title the sheet has never had (on
+ * 28-Nov-2026 "Closed ₹" and "Programme Closed At" were missing) is added as
+ * ONE header cell past the last column, the first time it is needed, and only
+ * when row 1 read back at least as wide as the tab is known to be. Row 1 is
+ * never rewritten, and a data write never touches it.
  *
  * MARKING A WIN ALSO TELLS META.
  * "closed" with a positive amount is the only moment the business learns that a
@@ -28,7 +29,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
 import { sendProgramConversion, type ProgramConversionResult } from "@/lib/meta-conversion";
-import { ensureGridColumns } from "@/lib/lead-sheet";
+import { colLetter } from "@/lib/lead-sheet";
+import {
+  openLeadsColumns,
+  programmeCloseCells,
+  sendWinOnce,
+  writeRowCells,
+  type ColumnLookup,
+  type LeadsColumns,
+} from "@/lib/leads-mark";
 
 export const dynamic = "force-dynamic";
 
@@ -71,56 +80,14 @@ const DATA_FIELDS: Record<string, string> = {
   remindersent: "Reminder Sent",
 };
 
-/** Resolve a header title to its column index, appending it if absent.
- *  Refuses reserved columns R/S — those belong to the Cal.com scenario. */
-const RESERVED = new Set([17, 18]);
-async function resolveOrAppendColumn(
-  sheets: Awaited<ReturnType<typeof getSheetsClient>>["sheets"],
-  sheetId: string,
-  title: string,
-): Promise<number | null> {
-  const res = await sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: `${SHEET_NAME}!1:1` });
-  const header = ((res.data.values?.[0] ?? []) as string[]).map((h) => String(h ?? "").trim().toLowerCase());
-  const i = header.lastIndexOf(title.toLowerCase());
-  if (i >= 0) return RESERVED.has(i) ? null : i;
-  const at = header.length;
-  // The grid has a fixed width; widen it before writing past the last column.
-  await ensureGridColumns(sheets, sheetId, SHEET_NAME, at);
-  await sheets.spreadsheets.values.update({
-    spreadsheetId: sheetId,
-    range: `${SHEET_NAME}!${numToCol(at)}1`,
-    valueInputOption: "RAW",
-    requestBody: { values: [[title]] },
-  });
-  return at;
-}
-
-/** 0-based index → A1 letters (AA past Z). */
-function numToCol(index: number): string {
-  let n = index + 1;
-  let s = "";
-  while (n > 0) {
-    const r = (n - 1) % 26;
-    s = String.fromCharCode(65 + r) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
-}
-
-// Audit column for the programme conversion. Its presence is the durable
-// "already sent" guard — re-marking the same win (a typo fix, a double click)
-// must not send Meta a second sale. Resolved by header name like every other
-// column here; "BH" is now "Paid At" and writing there would destroy it.
-const META_HEADER = "Meta Sent";
-
-/** Sheet header name → 0-based column index, preferring the rightmost match
- *  (the sheet carries legacy duplicates of some headers). */
-function indexOf(header: string[], name: string): number {
-  return header.map((h) => (h ?? "").trim().toLowerCase()).lastIndexOf(name.toLowerCase());
-}
-
-function cell(row: string[], i: number): string {
-  return i >= 0 ? String(row[i] ?? "").trim() : "";
+/** The response for a column that could not be found or added. */
+function columnRefused(c: Extract<ColumnLookup, { ok: false }>) {
+  // R/S belong to the Cal.com scenario.
+  if (c.reason === "reserved") return NextResponse.json({ error: "reserved_column" }, { status: 400 });
+  // Row 1 read back narrower than the tab, so adding a header could land on a
+  // live column. Nothing was written; trying again is safe.
+  if (c.reason === "header_short") return NextResponse.json({ error: "header_read_short" }, { status: 503 });
+  return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });
 }
 
 /**
@@ -133,66 +100,27 @@ function cell(row: string[], i: number): string {
  * was silently rewritten to the oldest timestamp Meta accepts. The caller now
  * passes the date the coach picked, and the `tooOld` flag travels back so the
  * screen can say the attribution is unreliable instead of implying it worked.
+ *
+ * The "Meta Sent" guard and stamp live in lib/leads-mark.ts (sendWinOnce), so
+ * the rule that a re-marked win is never sent twice is tested there.
  */
 async function sendWinToMeta(
   sheets: Awaited<ReturnType<typeof getSheetsClient>>["sheets"],
   sheetId: string,
+  cols: LeadsColumns,
   row: number,
   amount: number,
   closedAtMs: number,
 ): Promise<{ status: string; tooOld?: boolean; detail?: ProgramConversionResult }> {
-  const res = await sheets.spreadsheets.values.batchGet({
+  return sendWinOnce({
+    sheets,
     spreadsheetId: sheetId,
-    ranges: [`${SHEET_NAME}!1:1`, `${SHEET_NAME}!${row}:${row}`],
-  });
-  const header = ((res.data.valueRanges?.[0]?.values?.[0] ?? []) as string[]).map((c) => String(c ?? ""));
-  const values = ((res.data.valueRanges?.[1]?.values?.[0] ?? []) as string[]).map((c) => String(c ?? ""));
-  if (values.length === 0) return { status: "row_empty" };
-
-  const metaIdx = indexOf(header, META_HEADER);
-  if (cell(values, metaIdx)) {
-    return { status: "already_sent" };
-  }
-
-  const leadId = cell(values, indexOf(header, "Lead ID")) || `row${row}`;
-  const tsRaw = cell(values, 0);
-  const leadCreatedAtMs = tsRaw ? Date.parse(tsRaw) : NaN;
-
-  const detail = await sendProgramConversion({
-    seed: leadId,
+    sheetName: SHEET_NAME,
+    row,
     amount,
-    name: cell(values, indexOf(header, "Name")) || cell(values, 2),
-    phone: cell(values, indexOf(header, "Phone")) || cell(values, 3),
-    email: cell(values, indexOf(header, "Email")) || cell(values, 4),
-    city: cell(values, indexOf(header, "City")),
-    fbclid: cell(values, indexOf(header, "FBclid")),
-    visitorId: cell(values, indexOf(header, "Visitor ID")),
-    leadCreatedAtMs: Number.isFinite(leadCreatedAtMs) ? leadCreatedAtMs : undefined,
-    closedAtMs,
+    cols,
+    send: (lead) => sendProgramConversion({ ...lead, amount, closedAtMs }),
   });
-
-  if (!detail.success) return { status: "capi_failed", tooOld: detail.timestampAdjusted, detail };
-
-  // Stamp the audit column only after Meta accepted the event, so a failure
-  // leaves the win re-sendable rather than silently swallowed.
-  const stampCol = await resolveOrAppendColumn(sheets, sheetId, META_HEADER);
-  if (stampCol === null) return { status: "sent_unstamped", tooOld: detail.timestampAdjusted, detail };
-  const stampLetter = numToCol(stampCol);
-  await sheets.spreadsheets.values.batchUpdate({
-    spreadsheetId: sheetId,
-    requestBody: {
-      valueInputOption: "RAW",
-      data: [
-        { range: `${SHEET_NAME}!${stampLetter}1`, values: [[META_HEADER]] },
-        {
-          range: `${SHEET_NAME}!${stampLetter}${row}`,
-          values: [[`${new Date().toISOString()}|${detail.eventName}|${amount}|${detail.eventId}`]],
-        },
-      ],
-    },
-  });
-
-  return { status: "sent", tooOld: detail.timestampAdjusted, detail };
 }
 
 export async function POST(req: NextRequest) {
@@ -220,17 +148,11 @@ export async function POST(req: NextRequest) {
     }
     try {
       const { sheets, sheetId } = await getSheetsClient();
-      const col = await resolveOrAppendColumn(sheets, sheetId, dataTitle);
-      if (col === null) {
-        return NextResponse.json({ error: "reserved_column" }, { status: 400 });
-      }
-      await sheets.spreadsheets.values.update({
-        spreadsheetId: sheetId,
-        range: `${SHEET_NAME}!${numToCol(col)}${row}`,
-        valueInputOption: "RAW",
-        requestBody: { values: [["Y"]] },
-      });
-      return NextResponse.json({ ok: true, field: dataTitle, row, column: numToCol(col) });
+      const cols = await openLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME });
+      const col = await cols.resolve(dataTitle);
+      if (!col.ok) return columnRefused(col);
+      await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells: [{ index: col.index, value: "Y" }] });
+      return NextResponse.json({ ok: true, field: dataTitle, row, column: colLetter(col.index) });
     } catch (err) {
       console.error("[admin/mark] data correction failed:", err);
       return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });
@@ -266,23 +188,16 @@ export async function POST(req: NextRequest) {
   }
   try {
     const { sheets, sheetId } = await getSheetsClient();
-    // Resolved by header name — see the HEADERS comment for why fixed letters
-    // silently corrupted payment columns.
-    const colIndex = await resolveOrAppendColumn(sheets, sheetId, HEADERS[field]);
-    if (colIndex === null) {
-      return NextResponse.json({ error: "reserved_column" }, { status: 400 });
-    }
-    const colLetter = numToCol(colIndex);
-    await sheets.spreadsheets.values.batchUpdate({
-      spreadsheetId: sheetId,
-      requestBody: {
-        valueInputOption: "RAW",
-        data: [
-          { range: `${SHEET_NAME}!${colLetter}1`, values: [[HEADERS[field]]] },
-          { range: `${SHEET_NAME}!${colLetter}${row}`, values: [[value]] },
-        ],
-      },
-    });
+    // Row 1 is read here once; every title below resolves against it. See
+    // the HEADERS comment for why fixed letters silently corrupted payment
+    // columns.
+    const cols = await openLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME });
+    const col = await cols.resolve(HEADERS[field]);
+    if (!col.ok) return columnRefused(col);
+    // The value only. The header cell used to be written again here on every
+    // call, which is how a title claimed by two taps at once ended up
+    // carrying whichever tap wrote last.
+    await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells: [{ index: col.index, value }] });
 
     // A closed win is the highest-value signal the business produces. Send it.
     let meta: { status: string; tooOld?: boolean; detail?: ProgramConversionResult } | undefined;
@@ -313,28 +228,20 @@ export async function POST(req: NextRequest) {
         const collected = Number.isFinite(Number(body.collected)) && Number(body.collected) > 0
           ? Number(body.collected)
           : amount;
-        const writes: Array<[string, string]> = [
-          ["Paid", "Y"], ["Paid Amount", String(amount)], ["Paid At", paidAt], ["Rail", rail],
-          ["Programme Value", String(amount)],
-          ["Programme Collected", String(collected)],
-          ["Programme Closed At", paidAt],
-          ["Payment Plan", collected < amount ? "instalments" : "full"],
-        ];
-        for (const [title, v] of writes) {
-          const idx = await resolveOrAppendColumn(sheets, sheetId, title);
-          if (idx == null) continue;
-          await sheets.spreadsheets.values.update({
-            spreadsheetId: sheetId, range: `${SHEET_NAME}!${numToCol(idx)}${row}`, valueInputOption: "RAW",
-            requestBody: { values: [[v]] },
-          });
+        const cells: { index: number; value: string }[] = [];
+        for (const [title, v] of programmeCloseCells({ amount, collected, paidAt, rail })) {
+          const c = await cols.resolve(title);
+          if (c.ok) cells.push({ index: c.index, value: v });
+          else console.warn(`[admin/mark] "${title}" not stamped (${c.reason})`);
         }
+        await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells });
       } catch (payErr) {
         console.error("[admin/mark] paid stamp failed (swallowed):", payErr instanceof Error ? payErr.message : String(payErr));
       }
     }
     if (field === "closed" && Number.isFinite(amount) && amount > 0) {
       try {
-        meta = await sendWinToMeta(sheets, sheetId, row, amount, closedAtMs);
+        meta = await sendWinToMeta(sheets, sheetId, cols, row, amount, closedAtMs);
         console.log(`[admin/mark] programme conversion row=${row} amount=${amount} status=${meta.status}`, meta.detail ?? "");
       } catch (metaErr) {
         // Fail OPEN — the sheet write above already succeeded and must stand.

@@ -4,7 +4,10 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
+  codeWrittenTier,
   scoreLead,
   tierFor,
   scoreCommitment,
@@ -12,6 +15,35 @@ import {
   scoreTried,
   type Answers,
 } from "./lead-scoring.ts";
+
+// ── "Lead Tier" (AK): only what the quiz wrote is a tier ────────────────────
+// The June sheet formula (audit/apps-script/sheet-bound_Code.js,
+// buildLeadScoring_v1) fills AK with these when AJ is blank or scored.
+const FORMULA_TEXT = ["⏳ Awaiting ₹299", "🟢 GREEN — Hot", "🟡 YELLOW — Warm", "⚪ GRAY — Lukewarm", "🔴 RED — Cold"];
+
+test("a Lead Tier cell counts as her tier only when the quiz wrote it", () => {
+  for (const t of ["Best", "Average", "Worst"] as const) {
+    assert.equal(codeWrittenTier(t), t);
+    assert.equal(codeWrittenTier(` ${t} `), t);
+    assert.equal(codeWrittenTier(tierFor(t === "Best" ? 90 : t === "Average" ? 50 : 10)), t);
+  }
+  for (const v of [...FORMULA_TEXT, "", "best", "Hot"]) assert.equal(codeWrittenTier(v), "", v);
+});
+
+test("the owner dashboard falls back to Lead Tier only through codeWrittenTier", () => {
+  const src = readFileSync(join(import.meta.dirname, "..", "app/api/admin/dashboard/route.ts"), "utf8");
+  assert.match(src, /tier: cell\(r, C\.quizTier\) \|\| codeWrittenTier\(cell\(r, C\.tier\)\)/);
+  assert.doesNotMatch(src, /tier: cell\(r, C\.quizTier\) \|\| cell\(r, C\.tier\)/);
+});
+
+test("no comment blames the Cal.com Make scenario for the ₹299 text in Lead Tier", () => {
+  // Make writes only indexes 18, 20, 31, 32 and 33 on the Leads tab, never AK (36).
+  const files = ["lib/lead-scoring.ts", "app/api/quiz-lead/route.ts", "app/api/admin/dashboard/route.ts"];
+  for (const f of files) {
+    const src = readFileSync(join(import.meta.dirname, "..", f), "utf8");
+    assert.doesNotMatch(src, /Make scenario writes a PAYMENT|payment status the Make scenario|shared with a payment status/i, f);
+  }
+});
 
 test("tier boundaries", () => {
   assert.equal(tierFor(100), "Best");

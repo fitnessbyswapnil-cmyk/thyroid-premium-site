@@ -24,6 +24,8 @@ import {
   type SheetsClient,
 } from "./lead-sheet.ts";
 import { BLOCKERS_HEADER, THYROID_SCORE_HEADER, columnPlacer, readHeaderRow } from "./leads-header.ts";
+import { META_SENT_HEADER, openLeadsColumns, programmeCloseCells, sendWinOnce, writeRowCells } from "./leads-mark.ts";
+import { headerIndex, readLeadsColumns } from "./leads-columns.ts";
 import { BOT_CHECK_HEADER } from "./turnstile.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { GATE_OUTCOME_HEADER } from "./decode-gate.ts";
@@ -63,13 +65,50 @@ function colIndex(letters: string): number {
   return [...letters].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
 }
 
-type Op = { kind: "get" | "update" | "meta" | "widen"; range?: string; values?: unknown[][]; by?: number };
+/**
+ * "update" is a write to a row-1 (header) cell, "data" a write to any other
+ * row, whichever call carried it (values.update or values.batchUpdate).
+ */
+type Op = {
+  kind: "get" | "update" | "data" | "meta" | "widen" | "batchGet";
+  range?: string;
+  ranges?: string[];
+  majorDimension?: string;
+  values?: unknown[][];
+  by?: number;
+};
 
-/** An in-memory Leads tab that answers the four calls the header code makes. */
-function fakeSheet(header: string[], gridColumns = header.length) {
+/**
+ * An in-memory Leads tab that answers the calls the header and mark code make.
+ * `data` holds rows 2+ by sheet row number. No network, no credentials.
+ */
+function fakeSheet(header: string[], gridColumns = header.length, data: Record<number, string[]> = {}) {
   const row1 = [...header];
+  const rows = new Map<number, string[]>(Object.entries(data).map(([n, r]) => [Number(n), [...r]]));
   let width = gridColumns;
   const ops: Op[] = [];
+  /** Google drops trailing blank cells from a row or column it returns. */
+  const trim = (a: string[]) => {
+    let end = a.length;
+    while (end > 0 && !a[end - 1]) end--;
+    return a.slice(0, end);
+  };
+  const height = () => Math.max(1, ...rows.keys());
+  const rowAt = (n: number) => (n === 1 ? row1 : rows.get(n) ?? []);
+  /** One single-cell write, to row 1 (a header) or to a data row. */
+  const writeCell = (range: string, values: unknown[][]) => {
+    const m = /^Leads!([A-Z]+)(\d+)$/.exec(range);
+    if (!m || values.length !== 1 || values[0].length !== 1) {
+      throw new Error(`fake sheet: write is not a single cell: ${range}`);
+    }
+    const at = colIndex(m[1]);
+    const n = Number(m[2]);
+    if (at >= width) throw new Error(`Range (${range}) exceeds grid limits`);
+    ops.push({ kind: n === 1 ? "update" : "data", range, values });
+    const target = n === 1 ? row1 : rows.get(n) ?? (rows.set(n, []), rows.get(n)!);
+    while (target.length < at) target.push("");
+    target[at] = String(values[0][0]);
+  };
   const client = {
     spreadsheets: {
       get: async () => {
@@ -85,36 +124,76 @@ function fakeSheet(header: string[], gridColumns = header.length) {
       values: {
         get: async ({ range }: { range: string }) => {
           ops.push({ kind: "get", range });
-          if (range !== "Leads!1:1") {
-            // A bounded read, e.g. the old Leads!A1:BC1.
-            const m = /^Leads!A1:([A-Z]+)1$/.exec(range);
-            if (!m) throw new Error(`fake sheet: unexpected read ${range}`);
-            return { data: { values: [row1.slice(0, colIndex(m[1]) + 1)] } };
+          if (range === "Leads!1:1") return { data: { values: [trim(row1)] } };
+          // A bounded header read, e.g. the old Leads!A1:BC1.
+          let m = /^Leads!A1:([A-Z]+)1$/.exec(range);
+          if (m) return { data: { values: [row1.slice(0, colIndex(m[1]) + 1)] } };
+          // One header cell, e.g. Leads!CT1.
+          m = /^Leads!([A-Z]+)1$/.exec(range);
+          if (m) {
+            const v = row1[colIndex(m[1])] ?? "";
+            return { data: v ? { values: [[v]] } : {} };
           }
-          // Google drops trailing blank cells from a row read.
-          let end = row1.length;
-          while (end > 0 && !row1[end - 1]) end--;
-          return { data: { values: [row1.slice(0, end)] } };
+          // A bounded grid read, e.g. the old Leads!A1:BC.
+          m = /^Leads!A1:([A-Z]+)$/.exec(range);
+          if (m) {
+            const end = colIndex(m[1]) + 1;
+            const out: string[][] = [];
+            for (let n = 1; n <= height(); n++) out.push(trim(rowAt(n).slice(0, end)));
+            return { data: { values: out } };
+          }
+          throw new Error(`fake sheet: unexpected read ${range}`);
+        },
+        batchGet: async ({ ranges, majorDimension }: { ranges: string[]; majorDimension?: string }) => {
+          ops.push({ kind: "batchGet", ranges, majorDimension });
+          const valueRanges = ranges.map((range) => {
+            if (range === "Leads!1:1") return { range, values: [trim(row1)] };
+            let m = /^Leads!(\d+):(\d+)$/.exec(range);
+            if (m && m[1] === m[2]) {
+              const r = trim(rowAt(Number(m[1])));
+              return r.length ? { range, values: [r] } : { range };
+            }
+            m = /^Leads!([A-Z]+):([A-Z]+)$/.exec(range);
+            if (m && m[1] === m[2] && majorDimension === "COLUMNS") {
+              const c = colIndex(m[1]);
+              const col: string[] = [];
+              for (let n = 1; n <= height(); n++) col.push(rowAt(n)[c] ?? "");
+              const t = trim(col);
+              return t.length ? { range, values: [t] } : { range };
+            }
+            throw new Error(`fake sheet: unexpected batchGet range ${range}`);
+          });
+          return { data: { valueRanges } };
         },
         update: async ({ range, requestBody }: { range: string; requestBody: { values: unknown[][] } }) => {
-          ops.push({ kind: "update", range, values: requestBody.values });
-          const m = /^Leads!([A-Z]+)1$/.exec(range);
-          if (!m || requestBody.values.length !== 1 || requestBody.values[0].length !== 1) {
-            throw new Error(`fake sheet: header write is not a single cell: ${range}`);
-          }
-          const at = colIndex(m[1]);
-          if (at >= width) throw new Error(`Range (${range}) exceeds grid limits`);
-          while (row1.length < at) row1.push("");
-          row1[at] = String(requestBody.values[0][0]);
+          writeCell(range, requestBody.values);
+          return { data: {} };
+        },
+        batchUpdate: async ({ requestBody }: { requestBody: { data: { range: string; values: unknown[][] }[] } }) => {
+          for (const d of requestBody.data) writeCell(d.range, d.values);
           return { data: {} };
         },
       },
     },
   };
-  return { sheets: client as unknown as SheetsClient, row1, ops, width: () => width };
+  return { sheets: client as unknown as SheetsClient, row1, rows, ops, width: () => width };
 }
 
+/** Header (row 1) writes only. */
 const writes = (ops: Op[]) => ops.filter((o) => o.kind === "update");
+/** Writes to data rows only. */
+const dataWrites = (ops: Op[]) => ops.filter((o) => o.kind === "data");
+
+/** A data row on the live layout, from header name → value. Test identities only. */
+function liveRow(fields: Record<string, string>): string[] {
+  const r: string[] = LIVE_HEADER.map(() => "");
+  for (const [name, v] of Object.entries(fields)) {
+    const i = LIVE_HEADER.lastIndexOf(name);
+    if (i < 0) throw new Error(`no live column named ${name}`);
+    r[i] = v;
+  }
+  return r;
+}
 
 test("the live header fixture is the real A..CS layout, 97 columns", () => {
   assert.equal(LIVE.length, 97);
@@ -279,6 +358,187 @@ test("a header the planner must add becomes one single-cell write past CS, and n
   assert.deepEqual(plan.header.slice(0, 97), header);
 });
 
+// ── /api/admin/mark (lib/leads-mark) ────────────────────────────────────────
+//
+// On 28-Nov the live sheet had no "Closed ₹" and no "Programme Closed At":
+// CD read "Amount Agreed" and CH read "DM Present", where a first close would
+// have put them. mark used to append a missing title at header.length with no
+// second look, and then wrote the header cell again with every value.
+
+const SHEET = { spreadsheetId: "sheet-id", sheetName: "Leads" } as const;
+const PAID_AT = "2026-11-30T06:00:00.000Z";
+const accepted = { success: true, eventName: "Purchase", eventId: "evt_test", timestampAdjusted: false };
+
+/** Every step a "closed" mark takes, in the route's order, against the fake sheet. */
+async function markClosed(s: ReturnType<typeof fakeSheet>, row: number, send: () => Promise<typeof accepted>) {
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  const main = await cols.resolve("Closed ₹");
+  assert.ok(main.ok, "Closed ₹ resolves");
+  await writeRowCells({ sheets: s.sheets, ...SHEET, row, cells: [{ index: main.index, value: "20000" }] });
+  const cells: { index: number; value: string }[] = [];
+  for (const [title, v] of programmeCloseCells({ amount: 20000, collected: 20000, paidAt: PAID_AT, rail: "manual" })) {
+    const c = await cols.resolve(title);
+    assert.ok(c.ok, `${title} resolves`);
+    cells.push({ index: c.index, value: v });
+  }
+  await writeRowCells({ sheets: s.sheets, ...SHEET, row, cells });
+  return sendWinOnce({ sheets: s.sheets, ...SHEET, row, amount: 20000, cols, send });
+}
+
+test("a closed mark adds Closed ₹ and Programme Closed At as single cells past CS, and writes no existing header cell", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, { 5: liveRow({ "Lead ID": "dq_test_mark", Name: "Test Priya", Phone: "9999900001" }) });
+  let sends = 0;
+  const meta = await markClosed(s, 5, async () => { sends++; return accepted; });
+  assert.equal(meta.status, "sent");
+  assert.equal(sends, 1);
+
+  // Row 1: the two missing titles, one cell each, after CS. Nothing else.
+  assert.deepEqual(
+    writes(s.ops).map((o) => [o.range, o.values?.[0][0]]),
+    [["Leads!CT1", "Closed ₹"], ["Leads!CU1", "Programme Closed At"]],
+  );
+  assert.deepEqual(s.row1.slice(0, 97), LIVE_HEADER, "A..CS unchanged, Q85 and Z1 included");
+  assert.equal(s.row1[colIndex("CD")], "Amount Agreed", "CD is left for the owner to settle");
+  assert.equal(s.row1[colIndex("CH")], "DM Present", "CH is left for the owner to settle");
+
+  // Every value lands on her row, under the title it belongs to.
+  const got = Object.fromEntries(dataWrites(s.ops).map((o) => [o.range, String(o.values?.[0][0])]));
+  const stamp = got["Leads!CJ5"];
+  delete got["Leads!CJ5"];
+  assert.deepEqual(got, {
+    "Leads!CT5": "20000", // Closed ₹
+    "Leads!BB5": "Y", // Paid
+    "Leads!BC5": "20000", // Paid Amount
+    "Leads!BH5": PAID_AT, // Paid At
+    "Leads!CE5": "manual", // Rail
+    "Leads!CF5": "20000", // Programme Value
+    "Leads!CG5": "20000", // Programme Collected
+    "Leads!CU5": PAID_AT, // Programme Closed At
+    "Leads!CI5": "full", // Payment Plan
+  });
+  assert.match(stamp ?? "", /\|Purchase\|20000\|evt_test$/, "Meta Sent (CJ) is stamped on her row");
+  assert.ok(dataWrites(s.ops).every((o) => /^Leads![A-Z]+5$/.test(o.range ?? "")), "nothing outside row 5");
+});
+
+test("marking the same win again returns already_sent and never sends a second Purchase", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, { 7: liveRow({ "Lead ID": "dq_test_twice", Name: "Test Priya" }) });
+  let sends = 0;
+  const send = async () => { sends++; return accepted; };
+  assert.equal((await markClosed(s, 7, send)).status, "sent");
+  const before = s.ops.length;
+  // A second request: the typo fix, the double tap.
+  assert.equal((await markClosed(s, 7, send)).status, "already_sent");
+  assert.equal(sends, 1, "Meta was told once");
+  assert.equal(writes(s.ops.slice(before)).length, 0, "the second mark adds no header");
+  assert.ok(!dataWrites(s.ops.slice(before)).some((o) => o.range === "Leads!CJ7"), "the stamp is not rewritten");
+
+  // A row stamped long ago is guarded the same way, before anything is sent.
+  const t = fakeSheet(LIVE_HEADER, 120, { 9: liveRow({ "Lead ID": "dq_test_old", [META_SENT_HEADER]: "2026-09-20T00:00:00.000Z|Purchase|30000|evt_old" }) });
+  const cols = await openLeadsColumns({ sheets: t.sheets, ...SHEET });
+  const r = await sendWinOnce({ sheets: t.sheets, ...SHEET, row: 9, amount: 30000, cols, send });
+  assert.equal(r.status, "already_sent");
+  assert.equal(sends, 1);
+  assert.deepEqual([...writes(t.ops), ...dataWrites(t.ops)], []);
+});
+
+test("a send Meta refuses leaves the win unstamped, so it can be sent again", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, { 4: liveRow({ "Lead ID": "dq_test_retry" }) });
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  const refused = await sendWinOnce({
+    sheets: s.sheets, ...SHEET, row: 4, amount: 20000, cols,
+    send: async () => ({ ...accepted, success: false }),
+  });
+  assert.equal(refused.status, "capi_failed");
+  assert.deepEqual(dataWrites(s.ops), [], "no stamp after a refusal");
+  const again = await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 4, amount: 20000, cols, send: async () => accepted });
+  assert.equal(again.status, "sent");
+  assert.deepEqual(dataWrites(s.ops).map((o) => o.range), ["Leads!CJ4"]);
+});
+
+test("a short or empty row-1 read adds no header, so a title can never land on A1 or on a live column", async () => {
+  for (const width of [0, 40, 92]) {
+    const s = fakeSheet(LIVE_HEADER, 120);
+    const real = s.sheets.spreadsheets.values.get;
+    s.sheets.spreadsheets.values.get = (async (p: { range: string }) =>
+      p.range === "Leads!1:1"
+        ? { data: width ? { values: [LIVE_HEADER.slice(0, width)] } : {} }
+        : real(p as never)) as unknown as SheetsClient["spreadsheets"]["values"]["get"];
+    const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+    assert.deepEqual(await cols.resolve("Closed ₹"), { ok: false, reason: "header_short" }, `read ${width} wide`);
+    assert.deepEqual(await cols.resolve("Programme Closed At"), { ok: false, reason: "header_short" }, `read ${width} wide`);
+    assert.deepEqual(writes(s.ops), [], `read ${width} wide: nothing written to row 1`);
+    assert.deepEqual(s.row1, LIVE_HEADER);
+  }
+});
+
+test("a column already on the sheet is reused whatever its case, and R/S stay refused", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120);
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  assert.deepEqual(await cols.resolve("meta sent"), { ok: true, index: colIndex("CJ") });
+  assert.deepEqual(await cols.resolve("  DM PRESENT "), { ok: true, index: colIndex("CH") });
+  assert.deepEqual(await cols.resolve("Payment Date"), { ok: false, reason: "reserved" }, "R");
+  assert.deepEqual(await cols.resolve("Booking Status"), { ok: false, reason: "reserved" }, "S");
+  assert.deepEqual(writes(s.ops), []);
+  assert.equal(s.ops.filter((o) => o.kind === "get").length, 1, "row 1 is read once");
+});
+
+test("two taps that each add a new title at the same moment end up in two columns", async () => {
+  // The #207 placer on its own: both requests re-read 97 wide, both write CT1.
+  const raw = fakeSheet(LIVE_HEADER, 120);
+  const pa = columnPlacer({ sheets: raw.sheets, ...SHEET, header: [...LIVE_HEADER] });
+  const pb = columnPlacer({ sheets: raw.sheets, ...SHEET, header: [...LIVE_HEADER] });
+  const [xa, xb] = await Promise.all([pa("Closed ₹"), pb("Meet Link")]);
+  assert.equal(xa, xb, "without a second look both claim the same column");
+
+  // With the read-back, the request whose title lost the cell places it after.
+  const s = fakeSheet(LIVE_HEADER, 120);
+  const [a, b] = await Promise.all([openLeadsColumns({ sheets: s.sheets, ...SHEET }), openLeadsColumns({ sheets: s.sheets, ...SHEET })]);
+  const [ra, rb] = await Promise.all([a.resolve("Closed ₹"), b.resolve("Meet Link")]);
+  assert.ok(ra.ok && rb.ok);
+  assert.notEqual(ra.index, rb.index);
+  assert.equal(s.row1[ra.index], "Closed ₹");
+  assert.equal(s.row1[rb.index], "Meet Link");
+  assert.ok(ra.index >= 97 && rb.index >= 97);
+  assert.deepEqual(s.row1.slice(0, 97), LIVE_HEADER);
+});
+
+test("a data write never touches row 1", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120);
+  await assert.rejects(writeRowCells({ sheets: s.sheets, ...SHEET, row: 1, cells: [{ index: 97, value: "x" }] }));
+  await writeRowCells({ sheets: s.sheets, ...SHEET, row: 2, cells: [] });
+  assert.deepEqual(s.ops, []);
+});
+
+// ── Narrow reads: the CRM timeline (lib/leads-columns) ──────────────────────
+
+test("the CRM timeline's old A1:BC read could not see Paid At, which is BH", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, { 2: liveRow({ Email: "test@example.com", Paid: "Y", "Paid At": PAID_AT }) });
+  const r = await s.sheets.spreadsheets.values.get({ spreadsheetId: "sheet-id", range: "Leads!A1:BC" });
+  const grid = (r.data.values ?? []) as string[][];
+  assert.equal(headerIndex(grid[0], "Paid At"), -1);
+  assert.equal(colLetter(LIVE_HEADER.lastIndexOf("Paid At")), "BH");
+});
+
+test("readLeadsColumns reads row 1 whole, then only the named columns, so Paid At comes back", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, {
+    2: liveRow({ Email: "test@example.com", Phone: "9999900001", Paid: "Y", "Paid Amount": "20000", "Paid At": PAID_AT }),
+    4: liveRow({ Email: "other@example.com" }),
+  });
+  const names = ["Email", "Phone", "Paid", "Paid Amount", "Paid At", "Not A Column"];
+  const r = await readLeadsColumns({ sheets: s.sheets, ...SHEET, names });
+  assert.equal(colLetter(r.index["Paid At"]), "BH");
+  assert.equal(r.index["Not A Column"], -1);
+  assert.equal(r.rows.length, 3, "sheet rows 2..4");
+  assert.equal(r.rows[0][r.index["Paid At"]], PAID_AT);
+  assert.equal(r.rows[0][r.index["Paid Amount"]], "20000");
+  assert.equal(r.rows[1][r.index.Email] ?? "", "", "row 3 is empty");
+  assert.equal(r.rows[2][r.index.Email], "other@example.com");
+  const bg = s.ops.filter((o) => o.kind === "batchGet");
+  assert.equal(bg.length, 1);
+  assert.equal(bg[0].majorDimension, "COLUMNS");
+  assert.deepEqual(bg[0].ranges, ["Leads!E:E", "Leads!D:D", "Leads!BB:BB", "Leads!BC:BC", "Leads!BH:BH"]);
+});
+
 // ── Source guards ───────────────────────────────────────────────────────────
 
 const root = join(import.meta.dirname, "..");
@@ -328,6 +588,26 @@ test("/api/quiz-lead reads the whole header row and never writes row 1 wholesale
   assert.equal(bounded, null, `a bounded header read is back: ${bounded?.[0]}`);
   assert.ok(/readHeaderRow\(sheets, sheetId, SHEET_NAME\)/.test(src), "the header comes from readHeaderRow");
   assert.deepEqual(wholeRowOneWrites(src), []);
+});
+
+test("/api/admin/mark finds its columns through lib/leads-mark and never writes a header cell itself", () => {
+  const src = readFileSync(join(root, "app/api/admin/mark/route.ts"), "utf8");
+  assert.ok(!/resolveOrAppendColumn/.test(src), "the old appender is back");
+  assert.ok(/openLeadsColumns\(/.test(src), "columns come from openLeadsColumns");
+  // `${letter}1` is a header cell. The route used to write one beside every value.
+  assert.deepEqual(src.match(/\}1`/g) ?? [], [], "a row-1 cell range is built in the route");
+  assert.ok(!/Headers are \(re\)written/.test(src), "the stale docstring is back");
+  assert.deepEqual(wholeRowOneWrites(src), []);
+});
+
+test("the CRM timeline and admin/lead no longer read the Leads tab through a bounded range", () => {
+  for (const f of ["app/api/admin/crm/timeline/route.ts", "app/api/admin/lead/route.ts"]) {
+    const src = readFileSync(join(root, f), "utf8");
+    const bounded = src.match(/range:\s*`[^`]*!A1?:[A-Z]{1,2}`/)?.[0] ?? null;
+    assert.equal(bounded, null, `${f} reads ${bounded}`);
+  }
+  const timeline = readFileSync(join(root, "app/api/admin/crm/timeline/route.ts"), "utf8");
+  assert.ok(/readLeadsColumns\(/.test(timeline), "the timeline reads its five columns by name");
 });
 
 test("no Leads writer in app/ or lib/ rewrites row 1 wholesale", () => {
