@@ -20,36 +20,45 @@ const SCHEDULE = read("app/schedule/ScheduleClient.tsx");
 const SESSION_BOOKED = read("app/session-booked/page.tsx");
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
 
-test("the /decode quiz books free: every result screen passes free to the scheduler", () => {
+test("the /decode quiz books through the scheduler on every result screen, with nothing to pay", () => {
   // Three screens since D7: with a report, without one, and "not now".
-  const frees = QUIZ.match(/\n\s+free\n/g) ?? [];
   const uses = QUIZ.match(/<ScheduleClient\b/g) ?? [];
   assert.ok(uses.length >= 3, `expected the three result screens to book (found ${uses.length})`);
-  assert.equal(frees.length, uses.length, "every ScheduleClient use on /decode must pass free");
   assert.ok(!/Pay ₹?299|Pay Rs ?299/i.test(QUIZ), "no pay-first CTA survives on the quiz");
+  // Until 30-Nov each use passed a `free` flag that skipped a paid leg. The
+  // paid leg is gone, so the flag is too: a stray one would no longer
+  // type-check, and its return would mean the paid leg came back with it.
+  assert.doesNotMatch(QUIZ, /\n\s+free\n/, "no `free` prop: there is no paid leg left to skip");
 });
 
-test("the free branch returns before anything that costs money", () => {
-  // Not indexOf("if (free)"): the first one is the order-id cleanup above.
-  const at = SCHEDULE.indexOf('if (free) {\n      pushDL(');
-  assert.ok(at > -1, "the free redirect branch is still there");
-  const branch = SCHEDULE.slice(at, at + 400);
-  assert.ok(branch.includes("/session-booked?leadId="), "free goes straight to /session-booked with her leadId");
-  assert.ok(branch.includes("return;"), "and returns before the payment block");
-  // The payment block must sit AFTER that return, never before it.
-  assert.ok(SCHEDULE.indexOf("trackInitiateCheckout()") > at, "InitiateCheckout stays on the paid side");
-  // The call itself, not the header comment that names the route.
-  assert.ok(SCHEDULE.indexOf('fetch("/api/create-cashfree-order"') > at, "the Cashfree order stays on the paid side");
-});
-
-test("a free booking cannot inherit an order id from an earlier paid attempt", () => {
-  // /session-booked reads the order id from the URL, then from this key. A
-  // stale one would mint a Purchase for a booking that was never charged.
+test("the scheduler has no paid leg: no checkout event, no order, no payment SDK, no hosted form", () => {
+  // Since #216 the order route is not routed, so this leg could only fail and
+  // fall through to the hosted Rs 299 form. None of it may come back.
+  assert.doesNotMatch(SCHEDULE, /trackInitiateCheckout/, "no InitiateCheckout");
+  assert.doesNotMatch(SCHEDULE, /create-cashfree-order/, "no Cashfree order");
+  assert.doesNotMatch(SCHEDULE, /cashfree-js/, "no Cashfree JS SDK");
+  assert.doesNotMatch(SCHEDULE, /CONSULTATION_FORM_URL|payments\.cashfree\.com/, "no hosted payment form");
+  assert.doesNotMatch(SCHEDULE, /checkoutRedirectTarget|SESSION_PRICE/, "no checkout target, no session price");
+  assert.doesNotMatch(SCHEDULE, /₹/, "no rupee amount anywhere in the booking card, defaults included");
+  assert.doesNotMatch(SCHEDULE, /\bfree\?: boolean|free = false/, "no `free` prop");
+  // And the only way out of submit is the calendar, with her leadId.
   assert.match(
     SCHEDULE,
-    /if \(free\) \{ delete \(prev as \{ orderId\?: string \}\)\.orderId; delete \(prev as \{ amount\?: number \}\)\.amount; \}/,
-    "the free path clears orderId and amount before writing the booking key",
+    /pushDL\(\{ event: "schedule_free_booking_started" \}\);\n\s+window\.location\.href = `\/session-booked\?leadId=\$\{encodeURIComponent\(leadId\)\}`;\n\s+\}, \[f, busy\]\);/,
+    "submit ends by opening /session-booked with her leadId",
   );
+});
+
+test("a booking cannot inherit an order id from an earlier paid attempt", () => {
+  // /session-booked reads the order id from the URL, then from this key. A
+  // stale one would mint a Purchase for a booking that was never charged.
+  // Every booking is free, so the clean-up is unconditional.
+  assert.match(
+    SCHEDULE,
+    /\n\s+delete \(prev as \{ orderId\?: string \}\)\.orderId; delete \(prev as \{ amount\?: number \}\)\.amount;\n/,
+    "orderId and amount are always cleared before the booking key is written",
+  );
+  assert.doesNotMatch(SCHEDULE, /if \(free\) \{ delete/, "and not behind a switch");
 });
 
 test("/session-booked never mints a Purchase without an order id", () => {

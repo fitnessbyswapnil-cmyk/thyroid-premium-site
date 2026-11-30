@@ -355,7 +355,7 @@ export default function TransformationWall({
           </p>
           {!compact && (
             <p className="mx-auto mt-3 max-w-[var(--measure-caption)] text-center text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t3)]">
-              100+ Indian women with hypothyroidism coached, one to one.
+              100+ thyroid women coached, one to one.
             </p>
           )}
         </header>

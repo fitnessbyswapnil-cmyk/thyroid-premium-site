@@ -31,7 +31,7 @@ export default function Hero() {
         {/* ── Left, upper: the claim ──────────────────────────────────── */}
         <div className="order-1 md:col-start-1 md:row-start-1 md:self-end">
           <div className="mb-[14px] text-[12px] font-bold uppercase leading-[1.5] tracking-[0.1em] text-[var(--gold-ink)]">
-            For busy professional women 30+
+            For busy professional women 28+
           </div>
 
           <h1
@@ -67,7 +67,7 @@ export default function Hero() {
             variant="primary"
             className=""
             label="Schedule My 1-1 Thyroid Consultation"
-            sublabel="₹299 · 60 minutes · one to one"
+            sublabel="Free · 60 minutes · one to one"
             ariaLabel="Schedule my 1-1 thyroid fat loss session"
             location="hero"
           />
