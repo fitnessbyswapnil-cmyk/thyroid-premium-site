@@ -431,9 +431,11 @@ export default function SessionBooked() {
     return () => { cancelled = true; };
   }, []);
 
-  // ── Purchase fires HERE, on /session-booked page load ────────────────────────
-  // This page is reached only after a SUCCESSFUL Cashfree payment (the SDK
-  // success callback redirects here with ?orderId=…). Guarded so Purchase fires
+  // ── Rs 299 leftover: a browser Purchase on page load, ONLY with an order id ──
+  // The consultation is free and the Rs 299 checkout that sent her here with
+  // ?orderId=… was retired 30-Nov-2026, so the free booking (no order id) never
+  // fires this; the only Purchase is the programme sale marked in Today. This
+  // block goes with the rest of the Rs 299 code. As built: guarded so Purchase fires
   // AT MOST once per order, even on refresh / back-forward navigation:
   //   • purchaseFiredRef       → once per mount
   //   • sessionStorage key     → once per order id, across remounts in this tab

@@ -11,7 +11,7 @@
  * UTM Source | UTM Medium | UTM Campaign | FBclid | Visitor ID | Status
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 
 const SHEET_NAME = "Leads";

@@ -1,13 +1,22 @@
 import type { Metadata } from "next";
-import { Caveat, Inter, Newsreader } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ScarcityProvider } from "./context/ScarcityProvider";
 import { GTMScript, GTMNoScript } from "./components/tracking/GTM";
 import { MetaPixelHead } from "./components/tracking/MetaPixel";
 import { RouteTracker } from "./components/tracking/RouteTracker";
 import { UserIdentityTracker } from "./components/tracking/UserIdentityTracker";
-// InputCookieCapture removed — lead data goes to Make webhook in BookingFlow.tsx
 
+// SELF-HOSTED since 30-Nov-2026. The files live in app/fonts/ (made by
+// scripts/build-fonts.py from the OFL sources, cut exactly as Google served
+// them). next/font/google fetched them from Google at BUILD time, and when that
+// fetch flaked the Cloudflare build failed and a merge silently did not deploy.
+// Do not switch back to next/font/google.
+//
+// A variable file is declared once per weight, the way Google's CSS declared
+// it, so a weight that is not listed (600 on Inter) resolves to the nearest
+// listed face exactly as before, rather than to a new in-between rendering.
+//
 // Inter + Newsreader. Inter carries all body copy, every label, and every
 // headline outside /decode; Newsreader carries /decode's headlines only. It
 // replaced Outfit on 08-Nov-2026 — see the note on that font below.
@@ -23,14 +32,19 @@ import { UserIdentityTracker } from "./components/tracking/UserIdentityTracker";
 // anybody can see at display sizes. Each unused weight was a font file
 // downloaded for nothing: dropping 800 and 900 removes two Inter files.
 //
-// `latin` does NOT cover U+20B9. The rupee sign is on every CTA on this site,
-// and without latin-ext it falls out of Inter to a system font — at a
-// different weight to the digits beside it, mid-price. Do not remove it.
-const inter = Inter({
-    subsets: ["latin", "latin-ext"],
+// `latin` does NOT cover U+20B9. The rupee sign is set on this site, and
+// without latin-ext it falls out of Inter to a system font — at a different
+// weight to the digits beside it, mid-price. inter-var.woff2 is ONE file
+// holding latin AND latin-ext (scripts/build-fonts.py refuses to build it
+// without U+20B9). Do not cut it back to latin.
+const inter = localFont({
+    src: [
+        { path: "./fonts/inter-var.woff2", weight: "400", style: "normal" },
+        { path: "./fonts/inter-var.woff2", weight: "500", style: "normal" },
+        { path: "./fonts/inter-var.woff2", weight: "700", style: "normal" },
+    ],
     display: "swap",
     variable: "--font-body",
-    weight: ["400", "500", "700"],
 });
 
 // The display face is a SERIF since 08-Nov-2026, and it is the whole of the
@@ -42,29 +56,37 @@ const inter = Inter({
 // entirely from one sans reads as a document rather than as something made.
 //
 // Newsreader carries /decode's headlines only. It is scoped to .theme-decode,
-// so `/` and `/webinar` are untouched. Eyebrows move to Inter: uppercase and
+// so `/` is untouched. Eyebrows move to Inter: uppercase and
 // letter-spacing already make a label a label, which is the argument this file
 // makes about colour and applies equally to family.
 //
 // ONE WEIGHT. 600 is where this face has authority without the heaviness a
 // serif picks up at 700, and loading a single weight keeps a third family from
-// costing three files.
-const newsreader = Newsreader({
-    subsets: ["latin", "latin-ext"],
+// costing three files. latin + latin-ext in one file, for the same rupee
+// reason as Inter.
+const newsreader = localFont({
+    src: [{ path: "./fonts/newsreader-600.woff2", weight: "600", style: "normal" }],
     display: "swap",
     variable: "--font-display",
-    weight: ["600"],
+    adjustFontFallback: "Times New Roman",
 });
 
-// Handwritten annotation font (hero "Watch 45 Sec Video" note only).
-const caveat = Caveat({
-    subsets: ["latin"],
+// Handwritten annotation font (hero "Watch 45 Sec Video" note only). Latin only.
+const caveat = localFont({
+    src: [{ path: "./fonts/caveat-600.woff2", weight: "600", style: "normal" }],
     display: "swap",
     variable: "--font-hand",
-    weight: ["600"],
 });
 
 export const metadata: Metadata = {
+    // www is the canonical host: the worker redirects the bare domain to it,
+    // so relative metadata URLs (og:url below) resolve here, not to the apex.
+    metadataBase: new URL("https://www.swapnilumbarkarfitness.in"),
+    // The public site's own manifest. The operator inbox's install manifest
+    // is /inbox.webmanifest, linked from app/inbox/page.tsx only — it used to
+    // be app/manifest.ts, which Next links on EVERY page, so /decode offered
+    // to install "Thyroid Coach Inbox".
+    manifest: "/site.webmanifest",
     title: "Private Thyroid Strategy Session · Swapnil Umbarkar",
     description:
           "On thyroid medication but the weight won't move? Your weight isn't stuck. It's blocked. A private 1-on-1 consultation to find your blocker and get your 90-day plan. Real Indian food, no starving. Works alongside your doctor.",
@@ -72,7 +94,7 @@ export const metadata: Metadata = {
           title: "Private Thyroid Strategy Session · Swapnil Umbarkar",
           description:
                   "Finally, a thyroid-specific plan: one private 60-minute consultation call to find your root cause and get your 90-day plan. Limited weekly slots.",
-          url: "https://swapnilumbarkarfitness.in",
+          url: "/",
           images: [
             {
                       url: "https://swapnilumbarkarfitness.in/og-image.jpg",

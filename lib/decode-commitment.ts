@@ -12,8 +12,8 @@
  * ever reaches the call, in her own words, at the moment she has just admitted
  * the decision is shared.
  *
- * It GATES NOTHING. All three answers continue to the Rs 299 checkout exactly
- * as before, and a woman who decides alone never sees the question at all.
+ * It GATES NOTHING. All three answers continue to the same free booking step,
+ * and a woman who decides alone never sees the question at all.
  *
  * Pure and side-effect free, so the quiz, the sheet writer and the lead score
  * all agree on one set of strings rather than three copies that can drift.
