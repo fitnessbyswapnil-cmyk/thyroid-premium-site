@@ -16,6 +16,11 @@ const nextConfig: NextConfig = {
       { source: "/payment", destination: "/book-session", permanent: false },
       { source: "/how-it-works", destination: "/decode", permanent: false },
       { source: "/book", destination: "/decode", permanent: false },
+      // The masterclass is retired (24-Sep class). Old WhatsApp reminders and
+      // the seat-saved page linked /webinar, /webinar/join, /webinar/group and
+      // friends; every one of them now lands on the free decode instead.
+      { source: "/webinar", destination: "/decode", permanent: false },
+      { source: "/webinar/:path*", destination: "/decode", permanent: false },
       // /payment-success is NOT redirected. On phones the Cashfree checkout runs
       // full-page ("_self") and returns here, and this page is what carries her
       // leadId + order_id on to /session-booked to pick a slot and fire Purchase.

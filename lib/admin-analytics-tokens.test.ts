@@ -66,7 +66,7 @@ test("Analytics takes its tokens from the theme the way Pipeline does", () => {
   assert.ok(/from "\.\/tokens"/.test(src), "Analytics must import ./tokens");
   assert.ok(/export default function AnalyticsDashboard\(\{ dark = false \}: \{ dark\?: boolean \}\)/.test(src));
   assert.ok(/const t: Tokens = dark \? \(DARK as unknown as Tokens\) : LIGHT;/.test(src), "t must be derived exactly as Pipeline derives it");
-  assert.ok(/<CreativeOutcomes t=\{t\} \/>/.test(src) && /<WebinarPanel t=\{t\} \/>/.test(src), "the panels below Analytics must get the same tokens");
+  assert.ok(/<CreativeOutcomes t=\{t\} \/>/.test(src), "the panel below Analytics must get the same tokens");
   assert.ok(/export default function CreativeOutcomes\(\{ t \}: \{ t: Tokens \}\)/.test(read(CREATIVES)));
 });
 
