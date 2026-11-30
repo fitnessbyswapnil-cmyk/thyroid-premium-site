@@ -24,7 +24,7 @@ async function openDb(opts: { migrate?: boolean } = {}) {
   const mod = (await import(specifier).catch(() => null)) as { DatabaseSync: new (path: string) => SqliteDb } | null;
   if (!mod) return null;
   const sqlite = new mod.DatabaseSync(":memory:");
-  if (opts.migrate !== false) sqlite.exec(readFileSync(new URL("../migrations/0008_wa_status.sql", import.meta.url), "utf8"));
+  if (opts.migrate !== false) sqlite.exec(readFileSync(new URL("../migrations/0009_wa_status.sql", import.meta.url), "utf8"));
   let batches = 0;
   const prepare = (sql: string): D1PreparedStatement => {
     let args: unknown[] = [];

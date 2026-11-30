@@ -70,7 +70,7 @@ Every GTM row is an item to check in the console (§4).
 | Head script (flag on) | `MetaPixel.tsx` → `directPixelBootstrap` | Browser | `page_view_<unix>_<rand4>`, minted in the browser | Also pushes `meta_pageview_event_id` to the dataLayer before gtm.js loads. |
 | `trackPageView` fbq (flag on) | client-side route changes only | Browser | same id as that route's dataLayer push | `fbq.disablePushState = true` stops fbevents' own id-less PageViews. |
 | Stape CAPI PageView | sGTM, fed by a web GA4 tag | Server | **GTM: check** which variable | Today it pairs with the GTM browser tag ("Deduplicated"). |
-| `/api/admin/capi-test` | admin only | Server | `capitest_<ms>` | Always carries a test code, so it never counts. |
+| `/api/admin/capi-test` | admin only | Server | `capitest_<ms>`; with `event=report`, `capitest_<ms>_<ReportReceived id>` | Always carries a test code, so it never counts. A fresh id per call, so the ledger never answers a repeat check as a duplicate. |
 
 Dedup today: yes (browser GTM + sGTM share an id, source unseen). Flag on: only
 if the sGTM PageView tag carries the head id (§4-B step B2/B3).
@@ -151,8 +151,9 @@ already sent produces a second server leg.
 
 **ReportReceived** (custom): server only, `/api/whatsapp-webhook`,
 action_source business_messaging with messaging_channel whatsapp,
-`report_<first 16 hex of sha256("91"+last10)>_<IST YYYYMMDD>` (one per number
-per Indian day; no phone number in the id, so it is ledgered and retried).
+`report_<first 16 hex of sha256("91"+last10), digits 0-9 written as g-p>_<IST YYYYMMDD>`
+(one per number per Indian day; no digit in the hash part, so no id can look
+like a phone number, and every one is ledgered and retried).
 Sent only when the webhook's signature checks out or no App Secret is set.
 Until 30-Nov-2026 the id was `report_<last10>_<UTC YYYYMMDD>`.
 

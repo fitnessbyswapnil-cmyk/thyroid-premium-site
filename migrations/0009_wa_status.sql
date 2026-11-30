@@ -21,6 +21,10 @@
 --
 -- status_at is Meta's time for the latest status, updated_at the worker's
 -- clock when the row last changed. Both Unix epoch MILLISECONDS.
+--
+-- Numbered 0009, not 0008: 0008 is booking_claims (PR #223). Wrangler
+-- records each file by name and applies any it has not applied yet, so the
+-- two can merge in either order.
 -- Apply with: npx wrangler d1 migrations apply thyroid-ledger --remote
 
 CREATE TABLE IF NOT EXISTS wa_status (

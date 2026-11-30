@@ -55,7 +55,7 @@ import {
   FREE_NUDGE_STAGE2,
 } from "@/lib/reminder-plan";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
-import { sameDayIST } from "@/lib/ist-day";
+import { sameIstDay } from "@/lib/next-action";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -303,8 +303,8 @@ export async function GET(req: NextRequest) {
     // this morning for this evening) would read as the wrong day, so the 24h
     // stage skips it; the 1h reminder still reaches her before the call.
     const runAt = Date.now();
-    const sameDay24 = call24Plan.candidates.filter((c) => sameDayIST(c.sessionAt, runAt)).length;
-    call24Plan.candidates = call24Plan.candidates.filter((c) => !sameDayIST(c.sessionAt, runAt));
+    const sameDay24 = call24Plan.candidates.filter((c) => sameIstDay(c.sessionAt, runAt)).length;
+    call24Plan.candidates = call24Plan.candidates.filter((c) => !sameIstDay(c.sessionAt, runAt));
 
     // "Reply STOP any time" (lib/wa-optout): ONE D1 read for every candidate
     // of this run, then each list drops the women who opted out. Unreadable:

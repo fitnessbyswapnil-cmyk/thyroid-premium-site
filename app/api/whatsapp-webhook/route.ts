@@ -17,7 +17,8 @@
  * with 401 and nothing is stored or sent to Meta. With it unset the request
  * is processed as before and one line says the check was skipped.
  * WHATSAPP_SIGNATURE_MODE=report makes a mismatch log-only (stored, but never
- * trusted to fire a Meta event), for proving the secret on one real message.
+ * trusted to fire a Meta event or record a STOP), for proving the secret on
+ * one real message.
  *
  * DELIVERY CONTRACT: the GET handshake and a POST with a bad signature are the
  * only non-200 answers. Every signed (or unchecked) POST is acknowledged 200

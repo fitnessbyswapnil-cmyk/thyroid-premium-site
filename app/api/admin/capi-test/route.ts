@@ -12,9 +12,16 @@
  *
  * &event=report sends a ReportReceived built EXACTLY as the WhatsApp webhook
  * builds it (lib/wa-webhook reportReceivedSend: action_source, messaging
- * channel, hashed event id), for a dummy number. That is the Test Events
- * check the owner runs before the webhook's ReportReceived change ships: if
- * Meta rejects the action_source, the reply here says so.
+ * channel, hashed event id), for a dummy number. It exists only once the
+ * webhook change is deployed, so it CONFIRMS the change after deploy; the
+ * check before merging is a manual send from Events Manager → Test events.
+ * If Meta rejects the action_source, the reply here says so.
+ *
+ * Its id starts with the send time, so every call is a fresh event. The
+ * ReportReceived id alone is the same all day for the dummy number, and the
+ * ledger answers a repeat test send of an id that already landed with
+ * `duplicate: true` and sends nothing, so a second check the same day
+ * (even with a new TEST code) would never reach Test Events.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
@@ -33,8 +40,9 @@ export async function GET(req: NextRequest) {
 
   if (req.nextUrl.searchParams.get("event") === "report") {
     // A dummy number nobody owns: Test Events only, never counted.
-    const e = reportReceivedSend("9000000000", "document", Date.now());
-    const eventId = `capitest_${e.eventId}`;
+    const now = Date.now();
+    const e = reportReceivedSend("9000000000", "document", now);
+    const eventId = `capitest_${now}_${e.eventId}`;
     const result = await sendCAPIEvent("ReportReceived", {
       eventId,
       userData: e.userData,
@@ -44,7 +52,10 @@ export async function GET(req: NextRequest) {
       testCode: code,
     });
     return NextResponse.json(
-      { eventName: "ReportReceived", eventId, actionSource: e.actionSource, testCode: code, ...result },
+      {
+        eventName: "ReportReceived", eventId, actionSource: e.actionSource, testCode: code, ...result,
+        ...(result.duplicate ? { hint: "duplicate: this id already reached Meta, nothing was sent. Call again for a fresh id." } : {}),
+      },
       { status: result.success ? 200 : 502 },
     );
   }

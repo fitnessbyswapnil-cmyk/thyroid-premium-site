@@ -29,22 +29,35 @@
 import { google } from "googleapis";
 import { googleClientOptions } from "./google-fetch.ts";
 import { headerCellWrites, type HeaderCellWrite } from "./header-cells.ts";
+import { colLetter } from "./lead-sheet.ts";
 
 export const MESSAGES_SHEET = "Messages";
-export const HEADER = ["Timestamp", "Phone", "Direction", "Text", "Message ID", "Name", "Read", "Media ID", "Media Type", "Media MIME", "Media Filename"];
-/** H..K: the media columns added after the live tab was created. */
-const MEDIA_HEADER_FROM = 7;
+/**
+ * The media columns added after the live tab was created (H..K today). The
+ * header repair finds each one by its title in HEADER, never by a position,
+ * so a column added or moved in HEADER moves the cells it names with it.
+ */
+export const MEDIA_HEADERS: readonly string[] = ["Media ID", "Media Type", "Media MIME", "Media Filename"];
+export const HEADER = ["Timestamp", "Phone", "Direction", "Text", "Message ID", "Name", "Read", ...MEDIA_HEADERS];
+/** Row 1, exactly as wide as HEADER ("Messages!A1:K1" today). */
+const HEADER_ROW_RANGE = `${MESSAGES_SHEET}!A1:${colLetter(HEADER.length - 1)}1`;
 
 /**
- * PURE. The single-cell writes that give H1:K1 their names, for the cells
- * that are still blank. Nothing at all unless A1 reads "Timestamp": a read
- * that came back short or empty is a bad read, not a blank header, and must
- * not be written over.
+ * PURE. The single-cell writes that give the media columns their names, for
+ * the cells that are still blank. Nothing at all unless A1 reads
+ * "Timestamp": a read that came back short or empty is a bad read, not a
+ * blank header, and must not be written over. A media title missing from
+ * `header` is never written anywhere.
+ *
+ * `header` is the layout the tab is meant to have; it is HEADER everywhere
+ * but the tests.
  */
-export function missingMediaHeaderCells(row1: unknown[] | undefined): HeaderCellWrite[] {
+export function missingMediaHeaderCells(row1: unknown[] | undefined, header: readonly string[] = HEADER): HeaderCellWrite[] {
   const r = (row1 ?? []).map((v) => String(v ?? "").trim());
-  if (r[0] !== HEADER[0]) return [];
-  const missing = HEADER.map((title, index) => ({ index, title })).filter((h) => h.index >= MEDIA_HEADER_FROM && !r[h.index]);
+  if (!header.length || r[0] !== header[0]) return [];
+  const missing = header
+    .map((title, index) => ({ index, title }))
+    .filter((h) => MEDIA_HEADERS.includes(h.title) && !r[h.index]);
   return headerCellWrites(MESSAGES_SHEET, missing);
 }
 
@@ -93,7 +106,7 @@ async function ensureTab(sheets: ReturnType<typeof getSheets>["sheets"], spreads
   if (exists) {
     tabChecked = true;
     try {
-      const head = await sheets.spreadsheets.values.get({ spreadsheetId, range: `${MESSAGES_SHEET}!A1:K1` });
+      const head = await sheets.spreadsheets.values.get({ spreadsheetId, range: HEADER_ROW_RANGE });
       const writes = missingMediaHeaderCells((head.data.values as unknown[][] | undefined)?.[0]);
       if (writes.length) {
         await sheets.spreadsheets.values.batchUpdate({ spreadsheetId, requestBody: { valueInputOption: "RAW", data: writes } });

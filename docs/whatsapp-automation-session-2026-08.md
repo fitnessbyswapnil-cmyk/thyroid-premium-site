@@ -110,7 +110,9 @@ symptoms must see identical scores regardless of what they can pay.
 **Added 30-Nov-2026 (webhook hardening).**
 - *STOP is honoured.* An inbound message that is only a stop phrase (STOP,
   unsubscribe, Meta's "Stop promotions" button, "band karo"...) puts her number's
-  hash in D1 `wa_optout` (`lib/wa-optout.ts`). No reply is sent. Every automated
+  hash in D1 `wa_optout` (`lib/wa-optout.ts`), only from a trusted request (a
+  POST that failed the signature check in report mode is stored but never
+  recorded as an opt-out). No reply is sent. Every automated
   sender skips her: the free nudges, the welcome, broadcasts and marketing
   templates from send-template always; the booking confirmation and the call
   reminders too while `OPTED_OUT_GETS_BOOKING_MESSAGES` is false (an owner

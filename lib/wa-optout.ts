@@ -12,7 +12,8 @@
  *    and stripped of punctuation, so "I can't stop eating sweets" is a woman
  *    talking, not an opt-out.
  *  - recordOptOut: the webhook stores her number's hash in D1, table
- *    wa_optout (migrations/0009_wa_optout.sql). No reply is sent: the
+ *    wa_optout (migrations/0010_wa_optout.sql), only from a trusted request
+ *    (signature valid, or no secret set yet). No reply is sent: the
  *    auto-reply is OFF and stays off.
  *  - optedOutSet / isOptedOut / optOutSkip: what every automated sender asks
  *    before it sends. A bulk job (the reminder cron, a broadcast) asks once per
@@ -111,11 +112,12 @@ export type InboundStopShape = {
 /**
  * Does this inbound message ask us to stop? Her typed text, a template
  * button's label or payload (Meta's "Stop promotions"), or an interactive
- * reply. Never a ThyroWell coaching tap.
+ * reply. Never a ThyroWell coaching tap: a coaching prefix on ANY of her
+ * reply ids (template button payload, button reply, list reply) rules it out.
  */
 export function isStopInbound(m: InboundStopShape): boolean {
-  const payload = String(m.button?.payload ?? m.interactive?.button_reply?.id ?? "");
-  if (COACHING_PREFIXES.some((p) => payload.startsWith(p))) return false;
+  const replyIds = [m.button?.payload, m.interactive?.button_reply?.id, m.interactive?.list_reply?.id].map((v) => String(v ?? ""));
+  if (replyIds.some((id) => COACHING_PREFIXES.some((p) => id.startsWith(p)))) return false;
   return [
     m.text?.body,
     m.button?.text,
@@ -136,6 +138,13 @@ export type SendKind = "marketing" | "booking";
  * messages about a call she booked herself (the confirmation and the 24h / 1h
  * reminders)? false = no, she said stop. Cal.com's own confirmation and
  * reminder emails still reach her either way.
+ *
+ * Part of the same decision: Meta defines its "Stop promotions" quick reply
+ * as an opt-out from MARKETING only, but it is stored here like a typed STOP,
+ * so with this false a tap on a free nudge also silences the WhatsApp
+ * confirmation and reminders of a call she books later. The options are a
+ * stored scope (marketing-only for the button, everything for a typed STOP)
+ * or booking messages kept for button opt-outs.
  */
 export const OPTED_OUT_GETS_BOOKING_MESSAGES = false;
 
@@ -200,7 +209,7 @@ export function applyOptOut<T extends { phone: string }>(
 
 // ── D1 ───────────────────────────────────────────────────────────────────────
 
-/** Same schema as migrations/0009_wa_optout.sql (a test holds the two together). */
+/** Same schema as migrations/0010_wa_optout.sql (a test holds the two together). */
 export const WA_OPTOUT_DDL = [
   `CREATE TABLE IF NOT EXISTS wa_optout (
     phone_key  TEXT PRIMARY KEY,

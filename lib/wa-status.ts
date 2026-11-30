@@ -1,7 +1,7 @@
 /**
  * lib/wa-status.ts — SERVER ONLY. What happened to every WhatsApp message we
  * sent: sent, delivered, read or failed. D1 (thyroid-ledger), table wa_status,
- * migrations/0008_wa_status.sql.
+ * migrations/0009_wa_status.sql.
  *
  * WHY
  * The send API returning a message id only means Meta ACCEPTED the message.
@@ -51,7 +51,7 @@ export function normaliseStatus(s: unknown): WaStatus | null {
   return v === "sent" || v === "delivered" || v === "read" || v === "failed" ? v : null;
 }
 
-/** Same schema as migrations/0008_wa_status.sql (a test holds the two together). */
+/** Same schema as migrations/0009_wa_status.sql (a test holds the two together). */
 export const WA_STATUS_DDL = [
   `CREATE TABLE IF NOT EXISTS wa_status (
     message_id  TEXT PRIMARY KEY,

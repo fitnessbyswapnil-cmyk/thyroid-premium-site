@@ -27,8 +27,8 @@
  *   - An event whose event_id embeds a phone number is kept out of the ledger
  *     entirely and sent exactly as before. No sender mints one any more:
  *     ReportReceived used `report_<phone>_<day>` until 30-Nov-2026 and now
- *     uses `report_<sha256 prefix>_<IST day>` (lib/wa-webhook), which is
- *     ledgered. The guard stays for any id that ever carries a number again.
+ *     uses `report_<sha256 prefix as letters>_<IST day>` (lib/wa-webhook),
+ *     which is always ledgered. The guard stays for any id that ever carries a number again.
  *   - event_source_url keeps only fbclid / utm_* query params. The browser
  *     relays send window.location.href, which may carry anything.
  *   - client_ip_address is kept only while a row can still be retried.

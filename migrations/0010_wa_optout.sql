@@ -12,7 +12,7 @@
 --
 -- PRIVACY: no raw name, phone, email or message text. phone_key is the
 -- SHA-256 of "p:" + the last 10 digits (lib/journey-store hashKey), the same
--- key as migrations/0003, 0005, 0006 and 0008.
+-- key as migrations/0003, 0005, 0006 and 0009.
 --
 -- lib/wa-optout.ts also creates this table lazily, so a STOP is recorded
 -- before this file is applied; applying it keeps the schema on record.

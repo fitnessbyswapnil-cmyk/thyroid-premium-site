@@ -19,8 +19,8 @@ import {
   type WebhookDeps,
   type AppendInput,
 } from "./wa-webhook.ts";
-import { istDayKey, sameDayIST } from "./ist-day.ts";
-import { isLedgerable } from "./ledger.ts";
+import { istDayKey } from "./ist-day.ts";
+import { isLedgerable, isDuplicateSend } from "./ledger.ts";
 import type { StatusInput } from "./wa-status.ts";
 
 const NAME = "Meera Testname";
@@ -154,6 +154,21 @@ test("STOP is recorded, nothing is sent back, and the message is still in her th
   assert.equal(f.calls.after.length, 0, "no reply, no Meta event, nothing deferred");
 });
 
+test("STOP from an untrusted request (report mode, bad signature) is stored but never recorded as an opt-out", async () => {
+  const stop = () => body({ messages: [msg("wamid.STOP", { text: { body: "STOP" } })] });
+  const untrusted = fake();
+  const r = await processWebhook(stop(), untrusted.deps, { trusted: false });
+  assert.deepEqual(untrusted.calls.optOuts, [], "a forged STOP must not silence her booking messages");
+  assert.equal(r.optOuts, 0);
+  assert.deepEqual(untrusted.calls.appended.map((m) => [m.messageId, m.text]), [["wamid.STOP", "STOP"]], "still in her thread");
+  assert.ok(untrusted.calls.logs.some((l) => /opt-out not recorded for \*\*\*0001 id=wamid\.STOP: signature not verified/.test(l)));
+  // Trusted (signature valid, or no secret set yet): recorded, as before.
+  const trusted = fake();
+  const t = await processWebhook(stop(), trusted.deps, { trusted: true });
+  assert.deepEqual(trusted.calls.optOuts, ["919800000001"]);
+  assert.equal(t.optOuts, 1);
+});
+
 test("Meta's 'Stop promotions' button opts her out; a ThyroWell tap labelled Stop does not", async () => {
   const f = fake();
   await processWebhook(
@@ -208,8 +223,10 @@ test("the ReportReceived id: hashed, IST day, one per woman per Indian day, and 
   // 30-Nov 20:00 UTC is 1-Dec 01:30 IST: the old UTC id said the 30th.
   const lateNight = Date.parse("2026-11-30T20:00:00Z");
   const id = reportReceivedEventId(phone, lateNight);
-  const expectedHash = createHash("sha256").update("919876543210").digest("hex").slice(0, 16);
+  const expectedHash = createHash("sha256").update("919876543210").digest("hex").slice(0, 16)
+    .replace(/[0-9]/g, (d) => "ghijklmnop"[Number(d)]);
   assert.equal(id, `report_${expectedHash}_20261201`);
+  assert.match(id, /^report_[a-p]{16}_\d{8}$/, "no digit in the hash part");
   assert.ok(!id.includes("9876543210"), "no phone number in the id");
   assert.equal(isLedgerable(id), true, "so it gets exactly-once and retries");
   assert.equal(isLedgerable(`report_${"9876543210"}_20261201`), false, "the old shape never was");
@@ -221,6 +238,18 @@ test("the ReportReceived id: hashed, IST day, one per woman per Indian day, and 
   assert.notEqual(reportReceivedEventId(phone, Date.parse("2026-11-30T18:00:00Z")), id);
 });
 
+test("every woman's ReportReceived id is ledgerable, not 99.4% of them", () => {
+  // Plain hex let about 0.6% of hashes hold a run PHONE_IN_TEXT reads as a
+  // mobile number; those were sent unledgered (no exactly-once, no retry).
+  const day = Date.parse("2026-11-30T10:00:00Z");
+  const refused: string[] = [];
+  for (let i = 0; i < 20000; i++) {
+    const id = reportReceivedEventId(String(9000000000 + i * 4999), day);
+    if (!isLedgerable(id)) refused.push(id);
+  }
+  assert.deepEqual(refused, []);
+});
+
 test("the ReportReceived payload says where it happened, with the channel Meta requires", () => {
   const e = reportReceivedSend("919876543210", "document", Date.parse("2026-11-30T10:00:00Z"));
   assert.equal(e.actionSource, REPORT_RECEIVED_ACTION_SOURCE);
@@ -230,11 +259,21 @@ test("the ReportReceived payload says where it happened, with the channel Meta r
   assert.deepEqual(e.customData, { content_type: "document" });
 });
 
-test("IST day helpers", () => {
+test("the IST day key rolls over at midnight in India, not at 05:30", () => {
   assert.equal(istDayKey(Date.parse("2026-11-30T18:29:59Z")), "20261130");
   assert.equal(istDayKey(Date.parse("2026-11-30T18:30:00Z")), "20261201");
-  assert.equal(sameDayIST(Date.parse("2026-11-30T03:00:00Z"), Date.parse("2026-11-30T14:00:00Z")), true);
-  assert.equal(sameDayIST(Date.parse("2026-11-30T17:00:00Z"), Date.parse("2026-11-30T19:00:00Z")), false);
+});
+
+test("capi-test's ReportReceived check gets a fresh id every call, so a repeat check is never a ledger duplicate", () => {
+  const CAPI = readFileSync(join(import.meta.dirname, "..", "app/api/admin/capi-test/route.ts"), "utf8");
+  assert.match(CAPI, /const eventId = `capitest_\$\{now\}_\$\{e\.eventId\}`;/);
+  assert.doesNotMatch(CAPI, /`capitest_\$\{e\.eventId\}`/, "the old all-day id");
+  assert.match(CAPI, /result\.duplicate \? \{ hint:/, "a duplicate says so");
+  // Why: a test id that already landed is suppressed even with a NEW test code.
+  assert.equal(isDuplicateSend({ status: "sent", test_code: "TEST111" }, "TEST222"), true);
+  // And the timestamped id is still ledgerable (the 13-digit ms run is not a phone number).
+  const now = Date.parse("2026-11-30T10:00:00Z");
+  assert.equal(isLedgerable(`capitest_${now}_${reportReceivedSend("9000000000", "document", now).eventId}`), true);
 });
 
 test("failureLine keeps the code and Meta's words, and says so when there are none", () => {

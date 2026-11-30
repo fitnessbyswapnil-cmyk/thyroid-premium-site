@@ -17,8 +17,11 @@
  *    words) and the next message carries on, and the failed one still gets
  *    its after() work.
  *  - STOP: a message that is only a stop phrase (lib/wa-optout) puts her
- *    number on the opt-out list. No reply is sent (the auto-reply is OFF).
- *    The message is still stored, so the thread shows what she said.
+ *    number on the opt-out list, only when the request is trusted: an
+ *    unverified POST in report mode could otherwise silence any number's
+ *    booking confirmation and call reminders. No reply is sent (the
+ *    auto-reply is OFF). The message is still stored, so the thread shows
+ *    what she said.
  *  - REPORTS: a photo or document fires ReportReceived to Meta (only when the
  *    request is trusted: signature valid, or no secret set yet) and saves the
  *    file to her Drive folder. Both in after(): a bare promise dies when the
@@ -119,17 +122,33 @@ export function failureLine(s: WaStatusItem): string {
 export const REPORT_RECEIVED_ACTION_SOURCE: ActionSource = "business_messaging";
 
 /**
- * report_<first 16 hex of sha256("91" + last 10 digits)>_<IST yyyymmdd>.
+ * Hex digit 0-9 as a letter g-p (a-f stay). Same 16 symbols, same 64 bits,
+ * no digits.
+ */
+const HEX_DIGIT_AS_LETTER = "ghijklmnop";
+
+/**
+ * report_<16 letters>_<IST yyyymmdd>: the first 16 hex of sha256("91" + last
+ * 10 digits), with each digit 0-9 written as a letter g-p.
  *
  * The old id was report_<her last 10 digits>_<UTC day>: her phone number in
  * an unhashed field Meta stores, and a day that rolled over at 05:30 IST.
  * Because it held a number, lib/ledger kept it out of D1, so it had no
  * exactly-once guard and no retry. This id carries no number, so it is
  * ledgered: one event per woman per Indian day, and a failed send is resent.
+ *
+ * Why letters: plain hex has digits, and about 0.6% of 16-hex prefixes hold
+ * a run lib/ledger's PHONE_IN_TEXT reads as a mobile number (10 digits from
+ * 6-9), which would send those women's events unledgered. With no digit in
+ * the hash, every id is ledgerable; the 8-digit day is too short to match.
  */
 export function reportReceivedEventId(phone: string, nowMs: number): string {
   const last10 = String(phone ?? "").replace(/\D/g, "").slice(-10);
-  const h = createHash("sha256").update(`91${last10}`).digest("hex").slice(0, 16);
+  const h = createHash("sha256")
+    .update(`91${last10}`)
+    .digest("hex")
+    .slice(0, 16)
+    .replace(/[0-9]/g, (d) => HEX_DIGIT_AS_LETTER[Number(d)]);
   return `report_${h}_${istDayKey(nowMs)}`;
 }
 
@@ -268,13 +287,19 @@ export async function processWebhook(
       // PR #170 (ThyroWell coaching taps) adds its skip here, BEFORE the STOP
       // check. isStopInbound already ignores coaching payloads on its own.
 
+      // Trusted only, like ReportReceived: a forged STOP must never put a
+      // number on the list. While no secret is set, every request is trusted.
       if (isStopInbound(m)) {
-        try {
-          const kept = await deps.recordOptOut(phone);
-          result.optOuts++;
-          log(`[wa-webhook] opt-out from ***${phone.slice(-4)} id=${id || "(none)"} recorded=${kept}`);
-        } catch (err) {
-          error(`[wa-webhook] opt-out store threw id=${id || "(none)"}: ${errText(err)}`);
+        if (!ctx.trusted) {
+          log(`[wa-webhook] opt-out not recorded for ***${phone.slice(-4)} id=${id || "(none)"}: signature not verified`);
+        } else {
+          try {
+            const kept = await deps.recordOptOut(phone);
+            result.optOuts++;
+            log(`[wa-webhook] opt-out from ***${phone.slice(-4)} id=${id || "(none)"} recorded=${kept}`);
+          } catch (err) {
+            error(`[wa-webhook] opt-out store threw id=${id || "(none)"}: ${errText(err)}`);
+          }
         }
       }
 

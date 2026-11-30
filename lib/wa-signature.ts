@@ -58,7 +58,7 @@ export function signatureModeOf(raw: string | null | undefined): SignatureMode {
 export type SignatureGate = {
   /** Answer 401 and process nothing. */
   reject: boolean;
-  /** May this body fire Meta events (ReportReceived)? Only a proven or unchecked one. */
+  /** May this body fire Meta events (ReportReceived) or record a STOP? Only a proven or unchecked one. */
   trusted: boolean;
   /** One log line for this request, or "" when there is nothing worth saying. */
   log: string;
@@ -67,7 +67,8 @@ export type SignatureGate = {
 /**
  * What the route does with a verdict. A mismatch in report mode is processed
  * (stored, so nothing is lost while the secret is being proved) but is not
- * trusted, so it can never fire a Meta event.
+ * trusted, so it can never fire a Meta event or put a number on the opt-out
+ * list.
  */
 export function signatureGate(verdict: SignatureVerdict, mode: SignatureMode): SignatureGate {
   switch (verdict) {
@@ -78,7 +79,7 @@ export function signatureGate(verdict: SignatureVerdict, mode: SignatureMode): S
     case "bad":
     case "missing":
       return mode === "report"
-        ? { reject: false, trusted: false, log: `[wa-webhook] signature ${verdict} (report-only mode, request still processed, no Meta event)` }
+        ? { reject: false, trusted: false, log: `[wa-webhook] signature ${verdict} (report-only mode, request still processed, no Meta event, no opt-out)` }
         : { reject: true, trusted: false, log: `[wa-webhook] signature ${verdict}: refused with 401` };
   }
 }

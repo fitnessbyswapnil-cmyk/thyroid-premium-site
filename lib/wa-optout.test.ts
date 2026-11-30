@@ -37,7 +37,7 @@ async function openDb(opts: { migrate?: boolean } = {}) {
   const mod = (await import(specifier).catch(() => null)) as { DatabaseSync: new (path: string) => SqliteDb } | null;
   if (!mod) return null;
   const sqlite = new mod.DatabaseSync(":memory:");
-  if (opts.migrate !== false) sqlite.exec(readFileSync(new URL("../migrations/0009_wa_optout.sql", import.meta.url), "utf8"));
+  if (opts.migrate !== false) sqlite.exec(readFileSync(new URL("../migrations/0010_wa_optout.sql", import.meta.url), "utf8"));
   let batches = 0;
   const prepare = (sql: string): D1PreparedStatement => {
     let args: unknown[] = [];
@@ -95,6 +95,9 @@ test("a button tap counts by label or payload; ThyroWell coaching taps never do"
   // ThyroWell (PR #170) signs its buttons twd:/twm:. Never an opt-out, whatever the label.
   assert.equal(isStopInbound({ button: { payload: "twd:20261108:n:AbC", text: "Stop" } }), false);
   assert.equal(isStopInbound({ interactive: { button_reply: { id: "twm:20261108:f:AbC", title: "stop" } } }), false);
+  // A list reply carrying a coaching id is a coaching tap too; a plain one titled Stop is still a STOP.
+  assert.equal(isStopInbound({ interactive: { list_reply: { id: "twm:20261108:f:AbC", title: "Stop" } } }), false);
+  assert.equal(isStopInbound({ interactive: { list_reply: { id: "row_3", title: "Stop" } } }), true);
   assert.equal(isStopInbound({ button: { payload: "Yes", text: "Yes" } }), false);
   assert.equal(isStopInbound({}), false);
 });

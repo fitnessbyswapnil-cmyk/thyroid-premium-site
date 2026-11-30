@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deliveryFromMessages, outcomesByTemplate, templateById, failureCodeOf, UNKNOWN_TEMPLATE, type MessageLike } from "./wa-delivery.ts";
-import { missingMediaHeaderCells, HEADER } from "./wa-messages.ts";
+import { missingMediaHeaderCells, HEADER, MEDIA_HEADERS } from "./wa-messages.ts";
 
 const NOW = Date.parse("2026-11-30T10:00:00Z");
 const ago = (d: number) => new Date(NOW - d * 86400000).toISOString();
@@ -98,6 +98,28 @@ test("H1:K1 are named one cell at a time, only where blank", () => {
     { range: "Messages!J1", values: [["Media MIME"]] },
   ]);
   assert.deepEqual(missingMediaHeaderCells(HEADER), []);
+});
+
+test("the media headers are found by title, never by a hardcoded column", () => {
+  // A column added before the media ones moves every media header one cell right.
+  const moved = ["Timestamp", "Phone", "Direction", "Text", "Message ID", "Name", "Read", "Status", ...MEDIA_HEADERS];
+  assert.deepEqual(missingMediaHeaderCells(["Timestamp", "Phone", "Direction", "Text", "Message ID", "Name", "Read", "Status"], moved), [
+    { range: "Messages!I1", values: [["Media ID"]] },
+    { range: "Messages!J1", values: [["Media Type"]] },
+    { range: "Messages!K1", values: [["Media MIME"]] },
+    { range: "Messages!L1", values: [["Media Filename"]] },
+  ]);
+  // A layout without the media titles names nothing at all.
+  assert.deepEqual(missingMediaHeaderCells(["Timestamp"], ["Timestamp", "Phone", "Direction"]), []);
+  // Only media titles are ever written, each over the column HEADER gives it.
+  for (const w of missingMediaHeaderCells(["Timestamp"])) {
+    const title = w.values[0][0];
+    assert.ok(MEDIA_HEADERS.includes(title), title);
+    assert.equal(w.range, `Messages!${String.fromCharCode(65 + HEADER.indexOf(title))}1`);
+  }
+  const src = readFileSync(join(import.meta.dirname, "wa-messages.ts"), "utf8");
+  assert.doesNotMatch(src, /MEDIA_HEADER_FROM\s*=\s*\d/, "no index derived from the list by hand");
+  assert.doesNotMatch(src, /!A1:K1`/, "the row-1 read is as wide as HEADER, not a fixed K");
 });
 
 test("a short or empty read writes nothing, and A-G are never written", () => {
