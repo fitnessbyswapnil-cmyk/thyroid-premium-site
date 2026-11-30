@@ -177,6 +177,13 @@ export type WinLead = {
 
 type SendOutcome = { success: boolean; eventName: string; eventId: string; timestampAdjusted: boolean };
 
+/**
+ * What `send` returns when it decided, from her row, not to send at all (the
+ * owner's own test row with no Test Events code). sendWinOnce then returns
+ * that status, and the row is NOT stamped: nothing reached Meta.
+ */
+export type SendSkipped = { skipped: string };
+
 function cell(row: string[], i: number): string {
   return i >= 0 ? String(row[i] ?? "").trim() : "";
 }
@@ -189,6 +196,9 @@ function cell(row: string[], i: number): string {
  * The guard reads row 1 and her row fresh, in one call, as it always has: it
  * is the check that stops a second Purchase, so it does not trust a header
  * read earlier in the request. Only the stamp's column goes through `cols`.
+ *
+ * `send` may answer `{ skipped: status }` instead of sending (admin/mark does
+ * for the owner's own test row): that status comes back, nothing is stamped.
  */
 export async function sendWinOnce<R extends SendOutcome>(opts: {
   sheets: SheetsClient;
@@ -197,7 +207,7 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
   row: number;
   amount: number;
   cols: LeadsColumns;
-  send: (lead: WinLead) => Promise<R>;
+  send: (lead: WinLead) => Promise<R | SendSkipped>;
 }): Promise<{ status: string; tooOld?: boolean; detail?: R }> {
   const { sheets, spreadsheetId, sheetName, row, amount, cols, send } = opts;
   const res = await sheets.spreadsheets.values.batchGet({
@@ -223,6 +233,7 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
     leadCreatedAtMs: Number.isFinite(leadCreatedAtMs) ? leadCreatedAtMs : undefined,
   });
 
+  if ("skipped" in detail) return { status: detail.skipped };
   if (!detail.success) return { status: "capi_failed", tooOld: detail.timestampAdjusted, detail };
 
   const stamp = await cols.resolve(META_SENT_HEADER);

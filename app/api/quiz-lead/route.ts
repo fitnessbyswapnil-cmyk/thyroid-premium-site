@@ -15,6 +15,8 @@
  */
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent } from "@/lib/server-tracking";
+import { quizCompleteCustomData } from "@/lib/meta-custom-data";
+import { metaRoutingFor } from "@/lib/owner-filter";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
 import { sendWelcomeLead, sendWelcomeLeadWithLink, sendTryingLanguages, isTemplateConfigError, sendBookingConfirmation, sendBookingConfirmedFree } from "@/lib/whatsapp";
 import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, BOT_CHECK_HEADER, UNVERIFIED } from "@/lib/turnstile";
@@ -360,6 +362,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });
   }
 
+  // Is this the owner testing his own quiz? Decided once, here, from the name,
+  // email and phone on the submission (lib/owner-filter metaRoutingFor): his
+  // phone, his email, or a name that starts with his. A real woman's QuizComplete and Lead always go out
+  // with no test code, even if META_TEST_EVENT_CODE is set. His go out under
+  // that code when it is a valid TEST code, and are not sent at all when it is
+  // not, so his own run-throughs stop counting as real conversions. Event ids
+  // and the ledger are unchanged. The sheet row and WhatsApp are not affected.
+  const metaRouting = metaRoutingFor({ name: str(payload.name), email: str(payload.email), phone: str(payload.phone) });
+  const metaTestCode = metaRouting.send && metaRouting.testCode ? { testCode: metaRouting.testCode } : {};
+
   // First-touch WhatsApp, fired the instant the quiz is finished.
   //
   // This is the fix for the funnel's biggest measured leak: leads were
@@ -390,25 +402,31 @@ export async function POST(req: NextRequest) {
         const name = str(payload.name);
         const leadId = str(payload.leadId);
 
-        // QuizComplete → Meta, server-side. The score is what the Rs 299
-        // attaches to and what the /decode campaign will optimise on. Only the
-        // numeric score, tier and a decision flag travel — never a diagnosis,
-        // medication or symptom.
+        // QuizComplete → Meta, server-side: she finished the /decode quiz.
+        // custom_data is value and currency ONLY (lib/meta-custom-data.ts). Her
+        // pattern score, tier and decides_alone flag used to travel too; they
+        // are built from her thyroid answers, this dataset is flagged under
+        // Meta's health-data terms (lib/tracking-host.ts), and they stay in the
+        // sheet, which is where the CRM reads them. Never a diagnosis,
+        // medication or symptom either.
         if (str(payload.source) === "decode_quiz" && typeof payload.patternScore === "number" && leadId) {
           try {
-            const at = payload.attribution ?? {};
-            // Prefer the real cookie the middleware wrote on landing; only
-            // synthesise from fbclid when the cookie never made it here.
-            const fbc = at.fbc || (at.fbclid ? `fb.1.${Date.now()}.${at.fbclid}` : undefined);
-            const r = await sendCAPIEvent("QuizComplete", {
-              eventId: `quiz_${leadId}`,
-              sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
-              userData: buildUserData({ phone, firstName: name.split(" ")[0] || "", email: str(payload.email), externalId: at.visitor_id || undefined, fbc, fbp: at.fbp || undefined, clientIp, userAgent, country: "in" }),
-              // value/currency are here for Meta's data-quality check, not
-              // because a quiz completion earns anything — LEAD_VALUE is 0.
-              customData: { value: LEAD_VALUE, currency: CURRENCY, score: payload.patternScore, tier: str(payload.leadTier), decides_alone: payload.decidesAlone ? 1 : 0 },
-            });
-            console.log(`[quiz-lead] QuizComplete → Meta leadId=${leadId} score=${payload.patternScore} result=${JSON.stringify(r).slice(0, 160)}`);
+            if (metaRouting.send) {
+              const at = payload.attribution ?? {};
+              // Prefer the real cookie the middleware wrote on landing; only
+              // synthesise from fbclid when the cookie never made it here.
+              const fbc = at.fbc || (at.fbclid ? `fb.1.${Date.now()}.${at.fbclid}` : undefined);
+              const r = await sendCAPIEvent("QuizComplete", {
+                eventId: `quiz_${leadId}`,
+                sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
+                userData: buildUserData({ phone, firstName: name.split(" ")[0] || "", email: str(payload.email), externalId: at.visitor_id || undefined, fbc, fbp: at.fbp || undefined, clientIp, userAgent, country: "in" }),
+                customData: quizCompleteCustomData(),
+                ...metaTestCode,
+              });
+              console.log(`[quiz-lead] QuizComplete → Meta leadId=${leadId} score=${payload.patternScore} result=${JSON.stringify(r).slice(0, 160)}`);
+            } else {
+              console.log(`[quiz-lead] QuizComplete owner test, not sent leadId=${leadId}`);
+            }
           } catch (e) {
             console.error("[quiz-lead] QuizComplete failed (swallowed):", e instanceof Error ? e.message : String(e));
           }
@@ -440,18 +458,23 @@ export async function POST(req: NextRequest) {
         const leadEventId = str(payload.leadEventId);
         if (leadEventId) {
           try {
-            const at = payload.attribution ?? {};
-            const fbc = at.fbc || (at.fbclid ? `fb.1.${Date.now()}.${at.fbclid}` : undefined);
-            const r = await sendCAPIEvent("Lead", {
-              eventId: leadEventId,
-              sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
-              userData: buildUserData({ phone, firstName: name.split(" ")[0] || "", email: str(payload.email), externalId: at.visitor_id || undefined, fbc, fbp: at.fbp || undefined, clientIp, userAgent, country: "in" }),
-              // Matches what the browser leg already puts in the dataLayer
-              // (PRODUCT carries FREE_CALL_VALUE and "INR"), so the two halves
-              // of the dedup pair do not disagree about what a Lead is worth.
-              customData: { value: LEAD_VALUE, currency: CURRENCY },
-            });
-            console.log(`[quiz-lead] Lead → Meta event_id=${leadEventId} leadId=${leadId} result=${JSON.stringify(r).slice(0, 160)}`);
+            if (metaRouting.send) {
+              const at = payload.attribution ?? {};
+              const fbc = at.fbc || (at.fbclid ? `fb.1.${Date.now()}.${at.fbclid}` : undefined);
+              const r = await sendCAPIEvent("Lead", {
+                eventId: leadEventId,
+                sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
+                userData: buildUserData({ phone, firstName: name.split(" ")[0] || "", email: str(payload.email), externalId: at.visitor_id || undefined, fbc, fbp: at.fbp || undefined, clientIp, userAgent, country: "in" }),
+                // Matches what the browser leg already puts in the dataLayer
+                // (PRODUCT carries FREE_CALL_VALUE and "INR"), so the two halves
+                // of the dedup pair do not disagree about what a Lead is worth.
+                customData: { value: LEAD_VALUE, currency: CURRENCY },
+                ...metaTestCode,
+              });
+              console.log(`[quiz-lead] Lead → Meta event_id=${leadEventId} leadId=${leadId} result=${JSON.stringify(r).slice(0, 160)}`);
+            } else {
+              console.log(`[quiz-lead] Lead owner test, not sent event_id=${leadEventId} leadId=${leadId}`);
+            }
           } catch (e) {
             console.error("[quiz-lead] Lead failed (swallowed):", e instanceof Error ? e.message : String(e));
           }

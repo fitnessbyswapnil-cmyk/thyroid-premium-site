@@ -15,7 +15,8 @@ export function RouteTracker() {
     // URLs ended up feeding the live dataset. Checked here rather than at
     // render time so static generation is untouched.
     if (!isTrackingHost(window.location.hostname)) return;
-    // Carries full metaUserData (external_id always; em/ph/fn/ln when stored).
+    // Anonymous: external_id, fbc and fbp only. Her email and phone ride on
+    // the conversion pushes, never on page_view (see app/lib/analytics.ts).
     trackPageView(pathname);
     // ViewContent fires once, on /book (the offer + checkout page) via
     // BookPageClient — not on the homepage. Keeps the funnel's ViewContent

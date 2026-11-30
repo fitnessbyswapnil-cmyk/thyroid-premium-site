@@ -455,6 +455,23 @@ test("a send Meta refuses leaves the win unstamped, so it can be sent again", as
   assert.deepEqual(dataWrites(s.ops).map((o) => o.range), ["Leads!CJ4"]);
 });
 
+test("a send that skips (the owner's own test row, #218) returns its status and leaves the row unstamped", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, { 6: liveRow({ "Lead ID": "dq_test_owner", Name: "Swapnil Test" }) });
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  let seen = "";
+  const skipped = await sendWinOnce({
+    sheets: s.sheets, ...SHEET, row: 6, amount: 20000, cols,
+    send: async (lead) => { seen = lead.name; return { skipped: "owner_test_skipped" }; },
+  });
+  assert.equal(seen, "Swapnil Test", "the send callback is handed her row");
+  assert.equal(skipped.status, "owner_test_skipped");
+  assert.deepEqual([...writes(s.ops), ...dataWrites(s.ops)], [], "no Meta Sent stamp, no header");
+  // Nothing claimed Meta has it, so a later real send still goes and stamps.
+  const again = await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 6, amount: 20000, cols, send: async () => accepted });
+  assert.equal(again.status, "sent");
+  assert.deepEqual(dataWrites(s.ops).map((o) => o.range), ["Leads!CJ6"]);
+});
+
 test("a short or empty row-1 read adds no header, so a title can never land on A1 or on a live column", async () => {
   for (const width of [0, 40, 92]) {
     const s = fakeSheet(LIVE_HEADER, 120);
