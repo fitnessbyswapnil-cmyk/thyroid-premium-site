@@ -261,10 +261,14 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // rather than mint a second Lead for the same woman.
   const leadEventIdRef = useRef("");
   const [resumeScore, setResumeScore] = useState<number | null>(null);
-  const [resumeInit, setResumeInit] = useState<{ name?: string; phone?: string; email?: string } | undefined>(undefined);
-  // What the resume link needs to know before it offers to sell her anything
-  // again: she may have already paid, and may already hold a slot.
-  const [already, setAlready] = useState<{ paid: boolean; booked: boolean; sessionDate: string } | null>(null);
+  // First name only: /api/leads/[leadId] hands out nothing else, so a resume
+  // link never carries her number or email to whoever holds it. She retypes
+  // her number on the booking step.
+  const [resumeInit, setResumeInit] = useState<{ name?: string } | undefined>(undefined);
+  // What the resume link needs to know before it offers her the booking again:
+  // she may already hold a slot. (The call is free, so "already paid" is no
+  // longer a state this page has.)
+  const [already, setAlready] = useState<{ sessionDate: string } | null>(null);
   // Set only when a resume link reopens the page for a lead this device has
   // already seen gated out. The fresh run derives the same thing from a.timing.
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
@@ -281,17 +285,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       if (Number.isFinite(sc) && sc >= 0 && sc <= 100) setResumeScore(sc);
       fetch(`/api/leads/${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { name?: string; phone?: string; email?: string } | null) => { if (d) setResumeInit({ name: d.name, phone: d.phone, email: d.email }); })
+        .then((d: { firstName?: string } | null) => { if (d?.firstName) setResumeInit({ name: d.firstName }); })
         .catch(() => {});
-      // Paid and booked already? Then the checkout must not be shown again.
+      // Booked already? Then the booking must not be offered again.
       // Failure is silent on purpose: an unknown state falls through to the
-      // normal checkout rather than telling her something wrong.
+      // normal booking rather than telling her something wrong.
       fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { paid?: boolean; booked?: boolean; sessionDate?: string; gate?: string } | null) => {
-          if (d && (d.paid || d.booked)) {
-            setAlready({ paid: !!d.paid, booked: !!d.booked, sessionDate: d.sessionDate ?? "" });
-          }
+        .then((d: { booked?: boolean; sessionDate?: string; gate?: string } | null) => {
+          if (d?.booked) setAlready({ sessionDate: d.sessionDate ?? "" });
           // The sheet outranks this device: a resume link opened on another
           // phone must show her the no-rush screen she was given. Nothing here
           // can turn "not now" back into eligible, only the other way.
@@ -603,40 +605,27 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         {already ? (
           <div className="mx-auto mt-8 max-w-[560px] rounded-2xl p-6 text-left"
                style={{ background: "var(--p-subtle)", border: "1.5px solid var(--p-border)" }}>
+            {/* Booked is the only "already" state. The paid-but-not-booked
+                branch ("Your payment is already received" plus a raw cal.com
+                link) is gone: the call is free (D1), and since #194 Paid = Y
+                marks a programme client, so that branch told a programme
+                payer her consultation was "already paid". */}
             <p className="text-[length:var(--fs-lg)] font-bold text-[var(--t1)]">
-              {already.booked
-                ? "You are already booked."
-                : "Your payment is already received."}
+              You are already booked.
             </p>
-            {already.booked ? (
-              <>
-                <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-                  Your Thyroid Root Cause Session is confirmed: 60 minutes, one to one with Swapnil.
-                  {already.sessionDate ? <> Your slot: <strong>{already.sessionDate}</strong>.</> : null}
-                </p>
-                <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-                  Nothing more to pay and nothing more to book. Before we speak, send your latest
-                  thyroid report (TSH, T3, T4) on WhatsApp. I read every report before the call.
-                </p>
-                <a href="https://cal.com/swapnilumbarkarfitness/60min"
-                   className="mt-5 inline-block text-[length:var(--fs-3xs)] font-bold underline"
-                   style={{ color: "var(--p500)" }}>
-                  Change or cancel your slot
-                </a>
-              </>
-            ) : (
-              <>
-                <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-                  Your session is already paid for. The only step left is choosing your time, and
-                  you will not be asked for anything again.
-                </p>
-                <a href="https://cal.com/swapnilumbarkarfitness/60min"
-                   className="cta-button mt-5"
-                   style={{ maxWidth: "22rem", textDecoration: "none" }}>
-                  Pick my call time
-                </a>
-              </>
-            )}
+            <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              Your Thyroid Root Cause Session is confirmed: 60 minutes, one to one with Swapnil.
+              {already.sessionDate ? <> Your slot: <strong>{already.sessionDate}</strong>.</> : null}
+            </p>
+            <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              Nothing more to pay and nothing more to book. Before we speak, send your latest
+              thyroid report (TSH, T3, T4) on WhatsApp. I read every report before the call.
+            </p>
+            <a href="https://cal.com/swapnilumbarkarfitness/60min"
+               className="mt-5 inline-block text-[length:var(--fs-3xs)] font-bold underline"
+               style={{ color: "var(--p500)" }}>
+              Change or cancel your slot
+            </a>
           </div>
         ) : gatedOut ? (
           // "Not now" (D7): she said she is starting a month or two out, or is

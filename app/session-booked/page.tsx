@@ -340,25 +340,23 @@ export default function SessionBooked() {
     } catch { /* non-critical */ }
 
     // Fallback: localStorage empty but leadId is in URL (different browser/device).
-    // Fetch the name/phone from the API so the greeting still works.
+    // Fetch her first name so the greeting still works. That is all the route
+    // returns: a lead id in a URL must not unlock her number or email. Phone
+    // and email stay empty here, and the Cal.com form asks for both.
     if (!foundInStorage && urlLeadId) {
       fetch(`/api/leads/${encodeURIComponent(urlLeadId)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((data: { name?: string; phone?: string; email?: string } | null) => {
-          if (data?.name) {
+        .then((data: { firstName?: string } | null) => {
+          if (data?.firstName) {
             setStep1Data({
-              name: data.name,
-              phone: data.phone ?? "",
-              email: data.email ?? "",
+              name: data.firstName,
+              phone: "",
+              email: "",
               thyroidCondition: "",
               thyroidDuration: "",
               mainGoal: "",
             });
-            persistUserIdentity({
-              first_name: data.name.split(" ")[0],
-              ...(data.phone && { phone: data.phone }),
-              ...(data.email && { email: data.email }),
-            });
+            persistUserIdentity({ first_name: data.firstName });
           }
         })
         .catch(() => { /* non-critical */ });
