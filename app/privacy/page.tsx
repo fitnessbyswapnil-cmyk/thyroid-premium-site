@@ -22,7 +22,7 @@ export default function PrivacyPolicyPage() {
     <main className="min-h-screen bg-[#ffffff] py-16 text-[#423b33]">
       <div className={SECTION}>
         <h1 className="mb-2 text-3xl font-bold text-[#241f1a]">Privacy Policy</h1>
-        <p className="mb-8 text-sm text-[#857c6d]">Last updated: 10 November 2026</p>
+        <p className="mb-8 text-sm text-[#857c6d]">Last updated: 30 November 2026</p>
 
         <p className={P}>
           This website (swapnilumbarkarfitness.in) is operated by Swapnil
@@ -35,9 +35,9 @@ export default function PrivacyPolicyPage() {
         <h2 className={H2}>Information we collect</h2>
         <ul className="list-disc pl-5">
           <li className={LI}>
-            <strong className="text-[#241f1a]">Contact details</strong> you
-            submit with the assessment: name, WhatsApp number and email
-            address.
+            <strong className="text-[#241f1a]">Contact details</strong>: the
+            name and WhatsApp number you submit with the assessment, and the
+            email address you give when you book a consultation.
           </li>
           <li className={LI}>
             <strong className="text-[#241f1a]">Assessment answers</strong>:
@@ -51,7 +51,7 @@ export default function PrivacyPolicyPage() {
           </li>
           <li className={LI}>
             <strong className="text-[#241f1a]">Payment confirmation</strong>:
-            when you pay for a consultation, our payment provider tells us the
+            when you pay for the coaching programme, our payment provider tells us the
             amount, status and a payment reference. We never see or store your
             card number, UPI PIN or banking credentials.
           </li>
@@ -67,8 +67,8 @@ export default function PrivacyPolicyPage() {
           <li className={LI}>To compute and show you your Thyroid Score.</li>
           <li className={LI}>
             To contact you on WhatsApp and email about your assessment,
-            consultation booking, payment and programme — including reminders
-            if you started but did not complete a booking.
+            consultation booking and programme — including reminders if you
+            started but did not complete a booking.
           </li>
           <li className={LI}>To schedule and conduct your consultation.</li>
           <li className={LI}>
@@ -80,11 +80,14 @@ export default function PrivacyPolicyPage() {
         <h2 className={H2}>Who processes it for us</h2>
         <p className={P}>
           We use a small number of service providers to run this site, each
-          receiving only what its function requires: Vercel (website hosting),
-          Google (spreadsheet storage of leads and messages), Meta&rsquo;s
-          WhatsApp Business Platform (WhatsApp messages), Cashfree Payments
-          (payment processing), Cal.com (consultation scheduling), and Meta
-          advertising tools (ad measurement).
+          receiving only what its function requires: Cloudflare (website
+          hosting, database and bot protection); Google (Sheets and Drive
+          storage of leads, messages and the reports you send; Google
+          Analytics and Tag Manager for site analytics); Microsoft Clarity
+          (site usage analytics); Meta (WhatsApp Business Platform messages
+          and advertising measurement); Cal.com (consultation scheduling);
+          Cashfree Payments (coaching programme payments); and Fathom (call
+          recording and notes, only when a call is recorded).
         </p>
 
         <h2 className={H2}>Retention</h2>

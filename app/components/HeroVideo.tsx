@@ -26,9 +26,8 @@ const VSL_URL = VSL_OVERRIDE && !VSL_OVERRIDE.includes("blob.vercel-storage.com"
   ? VSL_OVERRIDE
   : `${MEDIA_BASE}/videos/vsl.mp4`;
 
-// Two cuts, one player. The homepage (the ₹299 funnel) keeps the original.
-// /decode plays the 26-Nov-2026 cut, which ends on "Your free session": on the
-// paid page it would give away what that page sells. It is the 10-Nov cut
+// Two cuts, one player. The homepage keeps the original. /decode plays the
+// 26-Nov-2026 cut, which ends on "Your free session". It is the 10-Nov cut
 // re-edited, every spoken word kept: restyled subtitles that sit at ~74% of the
 // frame (clear of the 44px control bar on a phone), word-synced panels, client
 // faces only where her name is spoken, a soft music bed, and a 3s end card.

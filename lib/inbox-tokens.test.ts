@@ -61,12 +61,18 @@ test("both inbox files take their palette from app/admin/tokens", () => {
 test("every face FONT names is loaded on /inbox, which inherits nothing from app/admin/layout", () => {
   // An undefined var() voids the whole font-family declaration, so a missing
   // face does not fall back politely: even FONT.mono would inherit Inter.
+  // The faces are self-hosted in app/fonts/desk.ts (shared with /admin and
+  // /crm); page.tsx must import them and put all three variables on its root.
   const page = read("app/inbox/page.tsx");
+  const desk = read("app/fonts/desk.ts");
+  assert.match(page, /import \{ deskFontVariables \} from "\.\.\/fonts\/desk";/, "page.tsx must load the desk faces");
+  assert.match(page, /className=\{deskFontVariables\}/, "page.tsx must put the desk font variables on its root");
+  assert.match(desk, /deskFontVariables = `\$\{deskSerif\.variable\} \$\{deskSans\.variable\} \$\{deskMono\.variable\}`/);
   const vars = Object.values(FONT).map((stack) => stack.match(/var\((--[a-z0-9-]+)\)/)?.[1]);
   assert.equal(vars.length, 3);
   for (const v of vars) {
     assert.ok(v, "a FONT stack no longer starts with a var()");
-    assert.ok(page.includes(`variable: "${v}"`), `page.tsx must load the face behind ${v}`);
+    assert.ok(desk.includes(`variable: "${v}"`), `app/fonts/desk.ts must load the face behind ${v}`);
   }
 });
 
