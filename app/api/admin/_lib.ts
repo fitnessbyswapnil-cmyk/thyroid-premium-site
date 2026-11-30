@@ -10,8 +10,9 @@ import { google } from "googleapis";
 import { googleClientOptions } from "@/lib/google-fetch";
 import {
   calBookingPhoneKeys,
-  collectRecentBookingPhones,
+  recentPhonesFromWindow,
   FREE_NUDGE_RECENT_BOOKING_DAYS,
+  type RecentWindowRead,
 } from "@/lib/reminder-plan";
 
 export const SHEET_NAME = "Leads";
@@ -109,6 +110,8 @@ export type CalStatus = {
   cancelled: number; // emails whose booking is cancelled and not rebooked
   error: string; // "" when healthy
   sample: string[]; // top-level keys of the first booking (shape debugging, no values)
+  /** The free-nudge window read (recentPast only): "ok: …" or why the gate is closed. */
+  recent?: string;
 };
 
 type CalBooking = {
@@ -185,9 +188,10 @@ export type CalState = {
   /**
    * Phone key of everyone with a booking whose slot is within
    * FREE_NUDGE_RECENT_BOOKING_DAYS or later, any status (live, held, no-show,
-   * cancelled). Only the reminder cron asks for it (`recentPast: true`), for
-   * the free nudges. Null when it was not asked for or any page it needs
-   * failed: an incomplete set would look like "she never booked".
+   * cancelled), from one date-bounded read. Only the reminder cron asks for it
+   * (`recentPast: true`), for the free nudges. Null when it was not asked for
+   * or the read was not complete: an incomplete set would look like "she never
+   * booked". `status.recent` says why.
    */
   recentPhones: Set<string> | null;
 };
@@ -253,19 +257,58 @@ async function timedFetch(url: string, headers: Record<string, string>): Promise
   }
 }
 
-async function fetchV2Page(
-  apiKey: string,
-  calStatus: "upcoming" | "cancelled" | "past",
-  afterStart?: string,
-): Promise<CalBooking[] | null> {
-  const range = afterStart ? `&afterStart=${encodeURIComponent(afterStart)}` : "";
-  const res = await timedFetch(`https://api.cal.com/v2/bookings?status=${calStatus}${range}&take=100`, {
+async function fetchV2Page(apiKey: string, calStatus: "upcoming" | "cancelled"): Promise<CalBooking[] | null> {
+  const res = await timedFetch(`https://api.cal.com/v2/bookings?status=${calStatus}&take=100`, {
     Authorization: `Bearer ${apiKey}`,
     "cal-api-version": "2024-08-13",
   });
   if (!res.ok) return null;
   const json = (await res.json()) as { data?: CalBooking[] | { bookings?: CalBooking[] } };
   return Array.isArray(json.data) ? json.data : (json.data?.bookings ?? []);
+}
+
+const RECENT_PAGE_SIZE = 100;
+const RECENT_MAX_PAGES = 3;
+
+/**
+ * Every booking whose slot starts after `afterStart`, ALL statuses, for the
+ * free nudges' phone set. No status filter on purpose: one small date-bounded
+ * read covers upcoming, held, no-show and cancelled bookings together, so the
+ * gate does not hang on the big undated cancelled page. Follows hasNextPage for
+ * up to RECENT_MAX_PAGES pages. The timeout covers reading the body too.
+ * Never throws; a failure comes back as { error } with the page and reason.
+ */
+async function fetchRecentWindow(apiKey: string, afterStart: string): Promise<RecentWindowRead> {
+  const bookings: CalBooking[] = [];
+  for (let page = 0; page < RECENT_MAX_PAGES; page++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const url =
+        `https://api.cal.com/v2/bookings?afterStart=${encodeURIComponent(afterStart)}` +
+        `&take=${RECENT_PAGE_SIZE}&skip=${page * RECENT_PAGE_SIZE}`;
+      const res = await fetch(url, {
+        signal: controller.signal,
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${apiKey}`, "cal-api-version": "2024-08-13" },
+      });
+      if (!res.ok) return { error: `recent bookings page ${page + 1}: HTTP ${res.status}` };
+      const json = (await res.json()) as {
+        data?: CalBooking[] | { bookings?: CalBooking[] };
+        pagination?: { hasNextPage?: boolean };
+      };
+      const list = Array.isArray(json.data) ? json.data : (json.data?.bookings ?? []);
+      bookings.push(...list);
+      const more = json.pagination?.hasNextPage ?? list.length >= RECENT_PAGE_SIZE;
+      if (!more) return { bookings, complete: true };
+    } catch (err) {
+      const why = err instanceof Error && err.name === "AbortError" ? "timed out" : "failed";
+      return { error: `recent bookings page ${page + 1}: ${why}` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  return { bookings, complete: false };
 }
 
 /**
@@ -304,21 +347,23 @@ export async function fetchCalBookingState(
   try {
     const now = Date.now();
     const recentFrom = new Date(now - FREE_NUDGE_RECENT_BOOKING_DAYS * 24 * 3600_000).toISOString();
-    const [upcoming, cancelled, past] = await Promise.all([
+    const [upcoming, cancelled, recent] = await Promise.all([
       fetchV2Page(apiKey, "upcoming"),
       // A cancelled-page failure must not sink the whole sync — worst case we
       // simply don't know about cancellations this refresh.
       fetchV2Page(apiKey, "cancelled").catch(() => null),
-      // Past bookings feed only recentPhones, never `collect`: the dashboard's
-      // live/cancelled/answers state stays exactly as it was.
-      opts.recentPast ? fetchV2Page(apiKey, "past", recentFrom).catch(() => null) : Promise.resolve(null),
+      // The window read feeds only recentPhones, never `collect`: the
+      // dashboard's live/cancelled/answers state stays exactly as it was.
+      opts.recentPast ? fetchRecentWindow(apiKey, recentFrom) : Promise.resolve(null),
     ]);
     if (upcoming) {
       const list = [...upcoming, ...(cancelled ?? [])];
       if (list.length > 0) status.sample = Object.keys(list[0]).slice(0, 20);
       status.fetched = collect(list, state);
-      if (opts.recentPast && cancelled && past) {
-        state.recentPhones = collectRecentBookingPhones([...list, ...past], now);
+      if (opts.recentPast) {
+        const r = recentPhonesFromWindow(recent, now);
+        state.recentPhones = r.phones;
+        status.recent = r.note;
       }
       for (const email of state.active) state.cancelled.delete(email); // rebooked wins
       for (const phone of state.activePhones) state.cancelledPhones.delete(phone);

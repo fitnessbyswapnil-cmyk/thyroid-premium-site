@@ -486,7 +486,7 @@ export async function GET(req: NextRequest) {
     if (!freeGate && (freeNudgePlan.skipped.calUnavailable || freeNudge2Plan.skipped.calUnavailable)) {
       console.warn(
         `[payment-reminder] free nudges held: Cal.com recent bookings unavailable ` +
-          `(${cal?.status.source ?? "threw"}: ${cal?.status.error || "a booking page failed"}) — ` +
+          `(${cal?.status.recent || cal?.status.error || "fetchCalBookingState threw"}) — ` +
           `stage1=${freeNudgePlan.skipped.calUnavailable} stage2=${freeNudge2Plan.skipped.calUnavailable} not sent this run`,
       );
     }
@@ -527,6 +527,7 @@ export async function GET(req: NextRequest) {
       // women Cal.com knows booked within the window (a count, nothing else).
       freeNudgeGate: {
         open: freeGate !== null,
+        reason: cal?.status.recent || cal?.status.error || "fetchCalBookingState threw",
         recentBookedPhones: freeGate?.bookedPhones.size ?? 0,
         held: {
           stage1: freeNudgePlan.skipped.calUnavailable,

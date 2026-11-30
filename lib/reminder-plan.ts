@@ -797,16 +797,12 @@ export const FREE_NUDGE_RECENT_BOOKING_DAYS = FREE_NUDGE_MAX_AGE_DAYS + 1;
  */
 export type FreeNudgeCalGate = { bookedPhones: Set<string> };
 
-/** The fetchCalBookingState() fields the free-nudge gate reads. */
-export type CalStateForFreeNudges = {
-  state: { recentPhones: Set<string> | null };
-  status: { source: string; error: string };
-};
+/** The fetchCalBookingState() field the free-nudge gate reads. */
+export type CalStateForFreeNudges = { state: { recentPhones: Set<string> | null } };
 
+/** Open exactly when the window read produced a complete phone set. */
 export function freeNudgeCalGateFrom(cal: CalStateForFreeNudges | null | undefined): FreeNudgeCalGate | null {
-  if (!cal || cal.status.source === "none" || cal.status.error) return null;
-  if (!cal.state.recentPhones) return null;
-  return { bookedPhones: cal.state.recentPhones };
+  return cal?.state.recentPhones ? { bookedPhones: cal.state.recentPhones } : null;
 }
 
 /** A Cal.com booking as far as the recent-phone scan needs it. */
@@ -816,10 +812,44 @@ export type CalBookingForRecentScan = CalBookingPhoneFields & {
 };
 
 /**
+ * What the cron's one date-bounded Cal.com read returned: every booking whose
+ * slot starts after `now - FREE_NUDGE_RECENT_BOOKING_DAYS`, all statuses
+ * (GET /v2/bookings?afterStart=…, no status filter; checked live on 30-Nov:
+ * it returns upcoming, past and cancelled together). `complete: false` means
+ * there were more pages than the reader fetches.
+ */
+export type RecentWindowRead =
+  | { bookings: CalBookingForRecentScan[]; complete: boolean }
+  | { error: string };
+
+/**
+ * Turn the window read into the free nudges' phone set, or null with the
+ * reason. Null (no nudge this run) when the read failed, was cut short, or
+ * found bookings but no phone on any of them: Cal.com always asks for her
+ * WhatsApp number, so that last case means its fields changed and an empty set
+ * would wrongly read as "nobody booked".
+ */
+export function recentPhonesFromWindow(
+  read: RecentWindowRead | null | undefined,
+  now: number,
+): { phones: Set<string> | null; note: string } {
+  if (!read) return { phones: null, note: "recent bookings not read" };
+  if ("error" in read) return { phones: null, note: read.error };
+  if (!read.complete) {
+    return { phones: null, note: `more than ${read.bookings.length} bookings in the window; not all read` };
+  }
+  const phones = collectRecentBookingPhones(read.bookings, now);
+  if (read.bookings.length > 0 && phones.size === 0) {
+    return { phones: null, note: `${read.bookings.length} bookings in the window but no phone on any (Cal.com field change?)` };
+  }
+  return { phones, note: `ok: ${read.bookings.length} bookings in the window, ${phones.size} phones` };
+}
+
+/**
  * Phone keys of every booking whose slot starts within
  * FREE_NUDGE_RECENT_BOOKING_DAYS of `now` or later, any status. A booking with
- * no readable start is kept: Cal.com always sends one, and when in doubt this
- * set errs towards NOT messaging her.
+ * no readable start is kept: Cal.com's own date filter already placed it in
+ * the window, and when in doubt this set errs towards NOT messaging her.
  */
 export function collectRecentBookingPhones(
   bookings: CalBookingForRecentScan[],

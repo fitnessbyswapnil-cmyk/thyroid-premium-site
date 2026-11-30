@@ -14,6 +14,7 @@ import {
   planFreeBookingNudges,
   freeNudgeCalGateFrom,
   collectRecentBookingPhones,
+  recentPhonesFromWindow,
   FREE_NUDGE_RECENT_BOOKING_DAYS,
   type FreeNudgeCalGate,
   FREE_NUDGE_STAGE1_MIN_HOURS,
@@ -252,14 +253,31 @@ test("B7: Cal.com unreadable means no free nudge at all this run, and the count 
   assert.equal(p.skipped.overCap, 0);
 });
 
-test("B7: the gate is closed unless Cal.com was read in full", () => {
-  const ok = { state: { recentPhones: new Set(["9876543210"]) }, status: { source: "v2", error: "" } };
+test("B7: the gate is open exactly when the window read gave a phone set", () => {
   assert.equal(freeNudgeCalGateFrom(null), null);
   assert.equal(freeNudgeCalGateFrom(undefined), null);
-  assert.equal(freeNudgeCalGateFrom({ ...ok, status: { source: "none", error: "" } }), null);
-  assert.equal(freeNudgeCalGateFrom({ ...ok, status: { source: "v2", error: "CAL_API_KEY not set" } }), null);
-  assert.equal(freeNudgeCalGateFrom({ ...ok, state: { recentPhones: null } }), null, "a page failed");
-  assert.deepEqual([...freeNudgeCalGateFrom(ok)!.bookedPhones], ["9876543210"]);
+  assert.equal(freeNudgeCalGateFrom({ state: { recentPhones: null } }), null);
+  assert.deepEqual([...freeNudgeCalGateFrom({ state: { recentPhones: new Set(["9876543210"]) } })!.bookedPhones], ["9876543210"]);
+  assert.notEqual(freeNudgeCalGateFrom({ state: { recentPhones: new Set() } }), null, "nobody booked lately is a real answer");
+});
+
+test("B7: the window read closes the gate, with a reason, whenever it is not complete", () => {
+  const b = (phone?: string) => ({ start: new Date(NOW - 2 * 86400_000).toISOString(), attendees: [phone ? { phoneNumber: phone } : {}] });
+  const nul = (r: Parameters<typeof recentPhonesFromWindow>[0]) => recentPhonesFromWindow(r, NOW);
+  assert.equal(nul(null).phones, null);
+  assert.equal(nul({ error: "recent bookings page 1: HTTP 400" }).phones, null);
+  assert.match(nul({ error: "recent bookings page 1: timed out" }).note, /timed out/);
+  const cut = nul({ bookings: [b("9000000001")], complete: false });
+  assert.equal(cut.phones, null, "more pages than were read");
+  assert.match(cut.note, /not all read/);
+  const noPhones = nul({ bookings: [b(), b()], complete: true });
+  assert.equal(noPhones.phones, null, "bookings with no phone at all means Cal.com changed its fields");
+  assert.match(noPhones.note, /no phone/);
+  const ok = nul({ bookings: [b("9000000001"), b(), b("+91 90000 00002")], complete: true });
+  assert.deepEqual([...ok.phones!].sort(), ["9000000001", "9000000002"]);
+  assert.match(ok.note, /^ok: 3 bookings in the window, 2 phones$/);
+  const quiet = nul({ bookings: [], complete: true });
+  assert.equal(quiet.phones?.size, 0, "an empty window is complete, and the gate opens");
 });
 
 test("B7: recent bookings of any status count; older rounds of the funnel do not", () => {
@@ -291,13 +309,18 @@ test("B7: the window edge is inclusive, and it covers every booking made after a
   assert.equal(one(NOW - FREE_NUDGE_MAX_AGE_DAYS * 24 * 3600_000), 1);
 });
 
-test("B7: the cron reads recent bookings and gives the gate to both free-nudge stages", () => {
+test("B7: the cron reads the window and gives the gate to both free-nudge stages", () => {
   const route = readFileSync(join(import.meta.dirname, "..", "app/api/cron/payment-reminder/route.ts"), "utf8");
   assert.match(route, /fetchCalBookingState\(\{ recentPast: true \}\)/);
   assert.equal(route.match(/cal: freeGate,/g)?.length, 2, "stage 1 and stage 2");
   const lib = readFileSync(join(import.meta.dirname, "..", "app/api/admin/_lib.ts"), "utf8");
-  assert.match(lib, /status=\$\{calStatus\}\$\{range\}/, "the past page is date-bounded");
-  assert.doesNotMatch(lib, /collect\(\[[^\]]*past/, "past bookings never reach the dashboard's live/cancelled state");
+  // One date-bounded read with NO status filter covers every status.
+  assert.match(lib, /v2\/bookings\?afterStart=\$\{encodeURIComponent\(afterStart\)\}/);
+  // recentPhones comes only from the tested merge, and the window read never
+  // reaches collect(), so the dashboard's live/cancelled state is unchanged.
+  assert.equal(lib.match(/state\.recentPhones = /g)?.length, 1);
+  assert.match(lib, /state\.recentPhones = r\.phones;/);
+  for (const call of lib.match(/collect\([^)]*\)/g) ?? []) assert.doesNotMatch(call, /recent/);
 });
 
 test("an empty sheet is a quiet no-op, not a crash", () => {
