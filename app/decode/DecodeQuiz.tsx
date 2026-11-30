@@ -264,11 +264,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // rather than mint a second Lead for the same woman.
   const leadEventIdRef = useRef("");
   const [resumeScore, setResumeScore] = useState<number | null>(null);
-  const [resumeInit, setResumeInit] = useState<{ name?: string; phone?: string; email?: string } | undefined>(undefined);
+  // First name only: /api/leads/[leadId] hands out nothing else, so a resume
+  // link never carries her number or email to whoever holds it. She retypes
+  // her number on the booking step.
+  const [resumeInit, setResumeInit] = useState<{ name?: string } | undefined>(undefined);
   // What the resume link needs to know before it offers her a booking again:
-  // she may already hold a slot. Paid is deliberately NOT read: the call is
-  // free, and Paid=Y on her row now means a programme payment (D6), so it
-  // says nothing about whether she has booked this call.
+  // she may already hold a slot. Paid is deliberately NOT read (and
+  // /api/lead-status no longer returns it): the call is free, and Paid=Y on
+  // her row now means a programme payment (D6), so it says nothing about
+  // whether she has booked this call.
   const [already, setAlready] = useState<{ sessionDate: string } | null>(null);
   // Set only when a resume link reopens the page for a lead this device has
   // already seen gated out. The fresh run derives the same thing from a.timing.
@@ -286,17 +290,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       if (Number.isFinite(sc) && sc >= 0 && sc <= 100) setResumeScore(sc);
       fetch(`/api/leads/${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { name?: string; phone?: string; email?: string } | null) => { if (d) setResumeInit({ name: d.name, phone: d.phone, email: d.email }); })
+        .then((d: { firstName?: string } | null) => { if (d?.firstName) setResumeInit({ name: d.firstName }); })
         .catch(() => {});
-      // Booked already? Then the booking card must not be shown again.
+      // Booked already? Then the booking must not be offered again.
       // Failure is silent on purpose: an unknown state falls through to the
-      // normal booking card rather than telling her something wrong.
+      // normal booking rather than telling her something wrong.
       fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((d: { booked?: boolean; sessionDate?: string; gate?: string } | null) => {
-          if (d && d.booked) {
-            setAlready({ sessionDate: d.sessionDate ?? "" });
-          }
+          if (d?.booked) setAlready({ sessionDate: d.sessionDate ?? "" });
           // The sheet outranks this device: a resume link opened on another
           // phone must show her the no-rush screen she was given. Nothing here
           // can turn "not now" back into eligible, only the other way.
@@ -612,6 +614,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // her Cal.com confirmation email, so that is where this points.
           <div className="mx-auto mt-8 max-w-[560px] rounded-2xl p-6 text-left"
                style={{ background: "var(--p-subtle)", border: "1.5px solid var(--p-border)" }}>
+            {/* Booked is the only "already" state. The paid-but-not-booked
+                branch ("Your payment is already received" plus a raw cal.com
+                link) is gone: the call is free (D1), and since #194 Paid = Y
+                marks a programme client, so that branch told a programme
+                payer her consultation was "already paid". */}
             <p className="text-[length:var(--fs-lg)] font-bold text-[var(--t1)]">
               You are already booked.
             </p>

@@ -7,10 +7,12 @@
  * once for each result: with a report, without one, and "not now". The call is
  * free (D1 in audit/intended-flow.md), so there is no checkout here at all.
  *
- * What it does, in order: fires Lead and writes the sheet row unless the quiz
- * gate already did (existingLeadId), writes NATIVE_BOOKING_KEY so /session-booked
- * can prefill the Cal.com embed, then goes to /session-booked?leadId=<id>.
- * Schedule and QualifiedSchedule come from /api/cal-webhook on the booking.
+ * What it does, in order: writes the sheet row unless the quiz gate already
+ * did (existingLeadId), writes NATIVE_BOOKING_KEY so /session-booked can
+ * prefill the Cal.com embed, then goes to /session-booked?leadId=<id>. It
+ * sends no Lead of its own: the quiz gate's Lead is the only one, and
+ * /api/events relays PageView only. Schedule and QualifiedSchedule come from
+ * /api/cal-webhook on the booking.
  *
  * Until 30-Nov-2026 this was also the pay-first checkout of the retired
  * /schedule page (a Cashfree order, the payment SDK, a checkout event and the
@@ -22,11 +24,10 @@
  */
 
 import { useCallback, useState } from "react";
-import { pushDL, trackLead } from "@/app/lib/analytics";
+import { pushDL } from "@/app/lib/analytics";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
-import { CURRENCY, LEAD_VALUE } from "@/app/lib/pricing";
 
 const BG = "#ffffff";
 const CARD = "#ffffff";
@@ -134,7 +135,6 @@ export default function ScheduleClient({
     setBusy(true);
 
     const firstName = f.name.trim().split(/\s+/)[0] || "";
-    const lastName = f.name.trim().split(/\s+/).slice(1).join(" ");
     const phoneDigits = digits.length === 12 ? digits.slice(2) : digits;
 
     const email = f.email.trim().toLowerCase();
@@ -144,36 +144,17 @@ export default function ScheduleClient({
       ...(email && { email }),
     });
 
-    // Same shared-id Lead pattern as the quiz: dataLayer + CAPI carry one id.
-    // If the phone gate already created the lead, Lead has already fired.
-    const leadEventId = existingLeadId ? "" : trackLead({
-      ...(firstName && { first_name: firstName }),
-      ...(lastName && { last_name: lastName }),
-      phone: phoneDigits,
-      email,
-    });
+    // No Lead is sent from here. On /decode, the only page that renders this
+    // form, the quiz gate has already created the lead and handled its Lead
+    // event before this form appears, so existingLeadId is always set. The
+    // browser Lead and the /api/events Lead that used to sit here ran only
+    // without a lead id, which could no longer happen, and /api/events now
+    // relays PageView only.
     pushDL({ event: "schedule_lead_captured" });
 
     const utms = getUtmParams();
     const fbclid = getFbclid();
     const visitorId = getVisitorId();
-
-    if (!existingLeadId) fetch("/api/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event_name: "Lead",
-        event_id: leadEventId,
-        source_url: window.location.href,
-        custom_data: { value: LEAD_VALUE, currency: CURRENCY },
-        user_data: {
-          first_name: firstName,
-          ...(lastName && { last_name: lastName }),
-          phone: phoneDigits,
-          ...(visitorId && { external_id: visitorId }),
-        },
-      }),
-    }).catch(() => {});
 
     const leadId = existingLeadId || `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -237,9 +218,10 @@ export default function ScheduleClient({
     }).catch(() => {});
 
     // ── straight to the calendar, no checkout ──
-    // The lead is already captured above (Lead event, NATIVE_BOOKING_KEY,
-    // /api/quiz-lead), so /session-booked receives step1, leadId and qscore
-    // and prefills the Cal.com embed from them.
+    // The lead is already captured (the quiz gate's Lead event, then
+    // NATIVE_BOOKING_KEY and /api/quiz-lead above), so /session-booked
+    // receives step1, leadId and qscore and prefills the Cal.com embed from
+    // them.
     //
     // No orderId is written, and that is load-bearing rather than incidental:
     // /session-booked mints a Purchase only when it can resolve one ("No order
