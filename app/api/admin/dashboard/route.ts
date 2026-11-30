@@ -25,6 +25,7 @@ import { readMessages } from "@/lib/wa-messages";
 import { isTestIdentity, isWonRow } from "@/lib/metrics";
 import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
+import { LEAD_ID_COLUMN } from "@/lib/lead-row-merge";
 
 export type { CalStatus } from "../_lib";
 
@@ -138,7 +139,7 @@ export async function GET(req: NextRequest) {
       if (alreadyPaid) return { draftMessage: "", draftWa: "" };
       const message = draftMessage({
         name: cell(r, cols.name),
-        leadId: cell(r, 1),
+        leadId: cell(r, LEAD_ID_COLUMN),
         score: (() => {
           const direct = cols.patternScore >= 0 ? Number(cell(r, cols.patternScore)) : NaN;
           if (Number.isFinite(direct) && direct > 0) return direct;
@@ -194,6 +195,7 @@ export async function GET(req: NextRequest) {
       leads.push({
         row: i + 1,
         ts,
+        leadId: cell(r, LEAD_ID_COLUMN),
         name: cell(r, C.name),
         phone: cleanPhone(cell(r, C.phone)),
         email,
