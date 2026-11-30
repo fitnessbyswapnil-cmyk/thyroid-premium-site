@@ -12,10 +12,6 @@
  * reader (the admin dashboard) permanently in sync — if a header name
  * isn't found and has no known fallback, that field is simply skipped
  * rather than guessed, so nothing ever gets written to the wrong column.
- *
- * Also forwards to the Make.com Lifecycle webhook (server-side, mirrors
- * BookingFlow.tsx's client-side call) so the Welcome/Nudge/Close email
- * sequence picks up quiz leads exactly like native-form leads.
  */
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent } from "@/lib/server-tracking";
@@ -29,11 +25,9 @@ import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
 
 export const dynamic = "force-dynamic";
-// after() work runs inside the route's budget, so give the WhatsApp + Make
+// after() work runs inside the route's budget, so give the WhatsApp + Meta
 // calls room to finish rather than inheriting a short default.
 export const maxDuration = 30;
-
-const MAKE_WEBHOOK_URL = "https://hook.us2.make.com/vafr1x6if1eehv2vxhyfw74ihh3b2nz8";
 
 type QuizLeadPayload = {
   // Which entry point wrote this lead. booking-payment sets
@@ -165,7 +159,7 @@ export async function POST(req: NextRequest) {
   }
   const unverified = bot.verdict === "unverified";
   if (unverified) {
-    console.warn(`[quiz-lead] bot check UNVERIFIED (${bot.reason}) leadId=${str(payload.leadId) || "(none)"}: lead saved and marked; WhatsApp, Meta and Make skipped`);
+    console.warn(`[quiz-lead] bot check UNVERIFIED (${bot.reason}) leadId=${str(payload.leadId) || "(none)"}: lead saved and marked; WhatsApp and Meta skipped`);
   }
 
   try {
@@ -363,37 +357,6 @@ export async function POST(req: NextRequest) {
     console.error("[quiz-lead] sheet write failed:", err instanceof Error ? err.message : String(err));
     return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });
   }
-
-  // Best-effort — never blocks the response to the visitor.
-  //
-  // Wrapped in after() rather than left as a bare un-awaited promise: on
-  // Vercel the serverless invocation can freeze the moment the response is
-  // returned, killing any still-in-flight fetch. after() is the framework's
-  // supported way to keep post-response work alive to completion.
-  //
-  // Skipped for an unverified submission: it starts an automated sequence,
-  // and the coach follows those leads up by hand from the sheet.
-  if (!unverified) after(async () => {
-    try {
-      await fetch(MAKE_WEBHOOK_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: str(payload.name),
-          email: str(payload.email),
-          phone: str(payload.phone),
-          q1: str(payload.diagnosis),
-          q2: str(payload.struggleDuration),
-          q3: str(payload.goal),
-          stage: "qualified_unpaid",
-          submitted_at: new Date().toISOString(),
-          source: "thyroid_score_quiz",
-        }),
-      });
-    } catch (err) {
-      console.error("[quiz-lead] Make webhook failed:", err instanceof Error ? err.message : String(err));
-    }
-  });
 
   // First-touch WhatsApp, fired the instant the quiz is finished.
   //
