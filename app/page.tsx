@@ -7,7 +7,7 @@ import SymptomChips from "@/app/components/SymptomChips";
  * VSL-first strip-down: hero carries the pitch, proof carries the argument,
  * FAQ is the sole remaining objection-handler. The explanatory sections
  * (problem framing, method, session walkthrough, qualification, coach bio)
- * live in app/components/_archived/ — see its README for restore commands.
+ * live in retired/2026-11/app/components/_archived/ — see its README for restore commands.
  *
  * ── Why everything below SymptomChips is dynamically imported ──────────────
  * Measured: 59% of ad clicks reach this page, against 71% on a lighter route.
