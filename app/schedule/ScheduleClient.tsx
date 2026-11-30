@@ -1,30 +1,33 @@
 "use client";
 
 /**
- * SCHEDULE-FIRST funnel (replaces quiz-first as the primary CTA target).
+ * The free booking card: name, email, WhatsApp number, then the calendar.
  *
- * Three fields, then the SAME embedded Cashfree checkout the quiz result screen
- * uses. Nothing about the payment path changes: /api/create-cashfree-order mints
- * `thyroid_<leadId>_<timestamp>`, /session-booked fires Purchase with event_id
- * Purchase_<orderId>, and the Cashfree webhook stamps Paid + fires
- * booking_confirmation. The hosted Cashfree form stays a last-resort fallback
- * only (see ScarcityProvider) because FORM webhooks normalise to payment: null
- * and never stamp Paid — docs/whatsapp-automation-session-2026-08.md §2.
+ * Its only caller is the /decode quiz result screen (app/decode/DecodeQuiz.tsx),
+ * once for each result: with a report, without one, and "not now". The call is
+ * free (D1 in audit/intended-flow.md), so there is no checkout here at all.
  *
- * Why this page exists: the quiz asked 7 questions at the point of LOWEST
- * commitment. The qualifying questions now live on the Cal.com booking form,
- * after payment, where she is already invested. Lead is still captured BEFORE
- * payment so the unpaid-lead WhatsApp recovery sequence keeps working.
+ * What it does, in order: writes the sheet row unless the quiz gate already
+ * did (existingLeadId), writes NATIVE_BOOKING_KEY so /session-booked can
+ * prefill the Cal.com embed, then goes to /session-booked?leadId=<id>. It
+ * sends no Lead of its own: the quiz gate's Lead is the only one, and
+ * /api/events relays PageView only. Schedule and QualifiedSchedule come from
+ * /api/cal-webhook on the booking.
+ *
+ * Until 30-Nov-2026 this was also the pay-first checkout of the retired
+ * /schedule page (a Cashfree order, the payment SDK, a checkout event and the
+ * hosted payment form as a fallback), bypassed on /decode by a `free` prop.
+ * That page and its order route were retired in #216, so the paid leg could
+ * only fall through to the hosted payment form. It is removed, along with the
+ * prop. The old code is in git history
+ * (`git log -p -- app/schedule/ScheduleClient.tsx`).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CONSULTATION_FORM_URL } from "@/app/context/ScarcityProvider";
-import { pushDL, trackLead, trackInitiateCheckout } from "@/app/lib/analytics";
+import { useCallback, useState } from "react";
+import { pushDL } from "@/app/lib/analytics";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
-import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
+import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
-import { CURRENCY, LEAD_VALUE, SESSION_PRICE } from "@/app/lib/pricing";
-import { checkoutRedirectTarget } from "@/lib/checkout-target";
 
 const BG = "#ffffff";
 const CARD = "#ffffff";
@@ -43,9 +46,8 @@ const THYROID_OPTIONS = [
 type Form = { name: string; email: string; phone: string; thyroid: string };
 
 /**
- * Copy overrides, added so /decode can reuse this exact payment leg instead of
- * forking it. Every default below is the literal that was previously inline, so
- * /schedule renders unchanged. `wrapper` exists because /decode already owns a
+ * Copy overrides. /decode passes all of them; the defaults are only a safe
+ * fallback and carry no price. `wrapper` exists because /decode already owns a
  * <main> and nesting a second one is invalid.
  */
 export type ScheduleClientProps = {
@@ -56,6 +58,7 @@ export type ScheduleClientProps = {
   /** Button colour. Defaults to the coral /schedule has always used; /decode's
    *  quiz passes its own petrol so the button matches the page around it. */
   ctaBg?: string;
+  /** The note under the form. Not rendered when no title is given. */
   rationaleTitle?: string;
   rationaleBody?: React.ReactNode;
   wrapper?: "main" | "div";
@@ -68,19 +71,10 @@ export type ScheduleClientProps = {
   presetThyroid?: string;
   /** Lead already minted upstream (the /decode phone gate). When present this
    *  component posts no second lead row and fires no second Lead event; it
-   *  reuses the id for the Cashfree order and the Cal.com handoff. */
+   *  reuses the id for the Cal.com handoff. */
   existingLeadId?: string;
-  /** Prefill for a resumed checkout (the WhatsApp link). */
+  /** Prefill for a resumed booking (the WhatsApp link). */
   initial?: { name?: string; phone?: string; email?: string };
-  /**
-   * Book without paying. Skips InitiateCheckout, the Cashfree order and the
-   * SDK, and goes straight to /session-booked with her leadId.
-   *
-   * Left OFF by default so /schedule and /complete-payment — the resume link in
-   * the WhatsApp nudge, which exists to collect a payment someone already owes —
-   * keep charging exactly as before. Only the cold /decode path opts in.
-   */
-  free?: boolean;
   /**
    * Answers already collected upstream (the /decode quiz). Merged into the
    * /api/quiz-lead post so they land in the SAME sheet columns the quiz funnel
@@ -96,46 +90,24 @@ export type ScheduleClientProps = {
 };
 
 export default function ScheduleClient({
-  eyebrow = "For women 30+ with hypothyroidism",
+  eyebrow = "For women 28+ with hypothyroidism",
   heading = "Schedule your 1-1 thyroid fat loss session",
   subheading = "60 minutes, one to one with Swapnil. We find what is actually blocking your fat loss and what to do about it.",
-  ctaLabel,
+  ctaLabel = "Book my free session",
   ctaBg,
-  rationaleTitle = `Why this session costs ₹${SESSION_PRICE}`,
-  rationaleBody = "So the woman in that slot actually turns up, and so I arrive having read your answers properly. It is adjusted against your plan if you decide to work with me.",
+  rationaleTitle,
+  rationaleBody,
   wrapper = "main",
   extraAnswers,
   presetThyroid,
   existingLeadId,
   initial,
-  free = false,
 }: ScheduleClientProps = {}) {
   const Wrapper = wrapper;
   const [f, setF] = useState<Form>({ name: initial?.name ?? "", email: initial?.email ?? "", phone: initial?.phone ?? "", thyroid: presetThyroid ?? "" });
   const [errs, setErrs] = useState<Partial<Record<keyof Form, string>>>({});
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const cashfreeRef = useRef<Awaited<ReturnType<typeof import("@cashfreepayments/cashfree-js")["load"]>> | null>(null);
-
-  // Warm the checkout SDK so the tap-to-pay feels instant. Skipped entirely on
-  // the free path: it downloads a payment SDK for a checkout that never opens,
-  // on a page that is 82% mobile.
-  useEffect(() => {
-    if (free) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const { load } = await import("@cashfreepayments/cashfree-js");
-        const cf = await load({
-          mode: process.env.NODE_ENV === "production" ? "production" : "sandbox",
-        });
-        if (!cancelled) cashfreeRef.current = cf;
-      } catch {
-        /* non-critical: payNow loads it on demand */
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [free]);
 
   const set = (k: keyof Form, v: string) => {
     setF((p) => ({ ...p, [k]: v }));
@@ -163,7 +135,6 @@ export default function ScheduleClient({
     setBusy(true);
 
     const firstName = f.name.trim().split(/\s+/)[0] || "";
-    const lastName = f.name.trim().split(/\s+/).slice(1).join(" ");
     const phoneDigits = digits.length === 12 ? digits.slice(2) : digits;
 
     const email = f.email.trim().toLowerCase();
@@ -173,36 +144,17 @@ export default function ScheduleClient({
       ...(email && { email }),
     });
 
-    // Same shared-id Lead pattern as the quiz: dataLayer + CAPI carry one id.
-    // If the phone gate already created the lead, Lead has already fired.
-    const leadEventId = existingLeadId ? "" : trackLead({
-      ...(firstName && { first_name: firstName }),
-      ...(lastName && { last_name: lastName }),
-      phone: phoneDigits,
-      email,
-    });
+    // No Lead is sent from here. On /decode, the only page that renders this
+    // form, the quiz gate has already created the lead and handled its Lead
+    // event before this form appears, so existingLeadId is always set. The
+    // browser Lead and the /api/events Lead that used to sit here ran only
+    // without a lead id, which could no longer happen, and /api/events now
+    // relays PageView only.
     pushDL({ event: "schedule_lead_captured" });
 
     const utms = getUtmParams();
     const fbclid = getFbclid();
     const visitorId = getVisitorId();
-
-    if (!existingLeadId) fetch("/api/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        event_name: "Lead",
-        event_id: leadEventId,
-        source_url: window.location.href,
-        custom_data: { value: LEAD_VALUE, currency: CURRENCY },
-        user_data: {
-          first_name: firstName,
-          ...(lastName && { last_name: lastName }),
-          phone: phoneDigits,
-          ...(visitorId && { external_id: visitorId }),
-        },
-      }),
-    }).catch(() => {});
 
     const leadId = existingLeadId || `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -212,13 +164,12 @@ export default function ScheduleClient({
     try {
       const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
       const prev = raw ? JSON.parse(raw) : {};
-      // A FREE booking must not inherit an order id. /session-booked mints
+      // A booking must not inherit an order id. /session-booked mints
       // Purchase from whatever order id it can find — the URL first, then this
-      // key — so a woman who once opened the ₹299 checkout on this device and
-      // books free today would have reported a sale that never happened. The
-      // paid path writes orderId itself, a few lines below, so dropping it here
-      // costs that path nothing.
-      if (free) { delete (prev as { orderId?: string }).orderId; delete (prev as { amount?: number }).amount; }
+      // key — so a woman who once opened the old paid checkout on this device
+      // and books today would report a sale that never happened. Every
+      // booking is free now, so the order id is always dropped.
+      delete (prev as { orderId?: string }).orderId; delete (prev as { amount?: number }).amount;
       localStorage.setItem(NATIVE_BOOKING_KEY, JSON.stringify({
         ...prev,
         step1: { name: f.name.trim(), phone: phoneDigits, email },
@@ -266,87 +217,21 @@ export default function ScheduleClient({
       }),
     }).catch(() => {});
 
-    // ── free path: straight to the calendar, no checkout ──
-    // The lead is already captured above (Lead event, NATIVE_BOOKING_KEY,
-    // /api/quiz-lead), because none of that ever depended on money. Only the
-    // checkout leg is skipped, so /session-booked receives the same step1,
-    // leadId and qscore it always did and prefills the Cal.com embed from them.
+    // ── straight to the calendar, no checkout ──
+    // The lead is already captured (the quiz gate's Lead event, then
+    // NATIVE_BOOKING_KEY and /api/quiz-lead above), so /session-booked
+    // receives step1, leadId and qscore and prefills the Cal.com embed from
+    // them.
     //
     // No orderId is written, and that is load-bearing rather than incidental:
     // /session-booked mints a Purchase only when it can resolve one ("No order
     // id → never mint a fake Purchase"), so a free booking reports no revenue.
     // InitiateCheckout is not fired either — nothing is being checked out.
-    // Schedule and QualifiedSchedule are unaffected; both come from
-    // /api/cal-webhook on the booking itself.
-    if (free) {
-      pushDL({ event: "schedule_free_booking_started" });
-      window.location.href = `/session-booked?leadId=${encodeURIComponent(leadId)}`;
-      return;
-    }
-
-    // ── payment: identical to QuizFunnel.payNow ──
-    try {
-      trackInitiateCheckout();
-      pushDL({ event: "schedule_payment_initiated" });
-
-      const orderRes = await fetch("/api/create-cashfree-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          leadId,
-          customerPhone: phoneDigits,
-          customerName: f.name.trim(),
-          customerEmail: email,
-          visitorId: getVisitorId(),
-          fbc: getFbc(),
-          fbp: getFbp(),
-        }),
-      });
-      if (!orderRes.ok) throw new Error("order_failed");
-
-      const { paymentSessionId, orderId, amount } = (await orderRes.json()) as {
-        paymentSessionId: string;
-        orderId: string;
-        amount?: number;
-      };
-
-      try {
-        const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
-        const obj = raw ? JSON.parse(raw) : {};
-        localStorage.setItem(NATIVE_BOOKING_KEY, JSON.stringify({ ...obj, orderId, amount }));
-      } catch { /* non-critical */ }
-
-      let cashfree = cashfreeRef.current;
-      if (!cashfree) {
-        const { load } = await import("@cashfreepayments/cashfree-js");
-        cashfree = await load({
-          mode: process.env.NODE_ENV === "production" ? "production" : "sandbox",
-        });
-      }
-      if (!cashfree) throw new Error("sdk_unavailable");
-
-      const result = await cashfree.checkout({
-        paymentSessionId,
-        redirectTarget: checkoutRedirectTarget(),
-      });
-
-      if (result.error) {
-        setFormErr("Payment was not completed. Please try again or use UPI.");
-        setBusy(false);
-      } else if (result.paymentDetails) {
-        window.location.href = `/session-booked?orderId=${orderId}&leadId=${leadId}`;
-      } else {
-        setFormErr("Payment not completed. Tap the button to try again.");
-        setBusy(false);
-      }
-    } catch (err) {
-      console.error(
-        "[schedule-payment] embedded checkout unavailable, falling back to hosted form:",
-        err instanceof Error ? err.message : String(err),
-      );
-      window.location.href = CONSULTATION_FORM_URL;
-    }
-  }, [f, busy, free]);
+    // Schedule and QualifiedSchedule come from /api/cal-webhook on the
+    // booking itself.
+    pushDL({ event: "schedule_free_booking_started" });
+    window.location.href = `/session-booked?leadId=${encodeURIComponent(leadId)}`;
+  }, [f, busy]);
 
   const field: React.CSSProperties = {
     width: "100%", padding: "14px 16px", borderRadius: 10, border: `1px solid ${GRID}`,
@@ -455,7 +340,7 @@ export default function ScheduleClient({
               fontWeight: 700, cursor: busy ? "default" : "pointer",
             }}
           >
-            {busy ? (free ? "Opening your calendar…" : "Opening secure checkout…") : (ctaLabel ?? `Schedule My Session — ₹${SESSION_PRICE}`)}
+            {busy ? "Opening your calendar…" : ctaLabel}
           </button>
 
           {formErr && (
@@ -467,17 +352,19 @@ export default function ScheduleClient({
           </p>
         </div>
 
-        <div style={{
-          marginTop: 18, padding: "16px 18px", background: "#fdf6e4",
-          border: `1px solid ${GRID}`, borderRadius: 12,
-        }}>
-          <p style={{ fontSize: 14, fontWeight: 700, color: INK1, marginBottom: 6 }}>
-            {rationaleTitle}
-          </p>
-          <p style={{ fontSize: 14, lineHeight: 1.55, color: INK2, margin: 0 }}>
-            {rationaleBody}
-          </p>
-        </div>
+        {rationaleTitle ? (
+          <div style={{
+            marginTop: 18, padding: "16px 18px", background: "#fdf6e4",
+            border: `1px solid ${GRID}`, borderRadius: 12,
+          }}>
+            <p style={{ fontSize: 14, fontWeight: 700, color: INK1, marginBottom: 6 }}>
+              {rationaleTitle}
+            </p>
+            <p style={{ fontSize: 14, lineHeight: 1.55, color: INK2, margin: 0 }}>
+              {rationaleBody}
+            </p>
+          </div>
+        ) : null}
       </div>
     </Wrapper>
   );

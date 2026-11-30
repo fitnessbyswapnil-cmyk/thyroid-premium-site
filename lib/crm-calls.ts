@@ -17,7 +17,7 @@
  * `reviewed` flag exists only so the coach can mark a row he has corrected, and
  * a re-extraction never clobbers a row he has already reviewed.
  */
-import { google } from "googleapis";
+import { google } from "./google.ts";
 import { googleTransporterOptions } from "./google-fetch.ts";
 
 export const CALLS_SHEET = "Calls";

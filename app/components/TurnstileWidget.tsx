@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Cloudflare Turnstile for the two public forms that cost money when a bot
- * fills them: the /decode quiz gate (paid WhatsApp + Meta Lead/QuizComplete)
- * and the /webinar registration (paid WhatsApp).
+ * Cloudflare Turnstile for the public form that costs money when a bot fills
+ * it: the /decode quiz gate (paid WhatsApp + Meta Lead/QuizComplete). The
+ * /webinar registration it also guarded is retired.
  *
  * Off by default. With NEXT_PUBLIC_TURNSTILE_SITE_KEY unset at build time,
  * nothing here loads, renders or changes a single request body.

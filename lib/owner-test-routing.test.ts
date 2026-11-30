@@ -216,17 +216,28 @@ test("/api/cal-webhook returns 200 for the owner without sending, and routes bot
   assert.match(CAL, /\.\.\.\(testCode \? \{ testCode \} : \{\}\),/, "QualifiedSchedule shares the decision");
 });
 
-test("/api/events routes by the posted user_data", () => {
-  const decide = EVENTS.indexOf("const routing = metaRoutingFor({");
-  const send = EVENTS.indexOf("sendCAPIEvent(event_name");
-  assert.ok(decide > 0 && EVENTS.indexOf("if (!routing.send) {", decide) < send);
-  assert.match(EVENTS.slice(send, EVENTS.indexOf("})", send)), /testCode: routing\.testCode,/);
+// Integration of #218 with #220: /api/events is now the PageView-only relay
+// and ignores user_data, so there is no identity to route on. The rule that
+// carries over is metaRoutingFor's: a send with no owner identity is a real
+// one and never carries a test code, whatever META_TEST_EVENT_CODE says.
+test("/api/events (PageView only, no identity) is always a real send and never carries a test code", () => {
+  assert.deepEqual(metaRoutingFor({}, "TEST12345"), { send: true }, "no identity is never the owner");
+  const send = EVENTS.indexOf("sendCAPIEvent('PageView'");
+  assert.ok(send > 0, "the PageView send is there");
+  assert.doesNotMatch(EVENTS.slice(send, EVENTS.indexOf("})", send)), /testCode/, "no test code on a real visitor's PageView");
+  assert.doesNotMatch(EVENTS, /user_data\./, "the route still ignores the posted user_data");
 });
 
+// Integration of #218 with #221: the "Meta Sent" guard and stamp moved into
+// lib/leads-mark sendWinOnce, so the owner check lives in the route's send
+// callback and answers { skipped } instead of sending. sendWinOnce returns
+// that status WITHOUT stamping (tested on the fake sheet in
+// lib/leads-header.test.ts).
 test("admin/mark skips the owner's own sale without stamping, and passes the code otherwise", () => {
-  const skip = MARK.indexOf('if (!routing.send) return { status: "owner_test_skipped" };');
+  const skip = MARK.indexOf('if (!routing.send) return { skipped: "owner_test_skipped" };');
   assert.ok(skip > 0, "owner rows are skipped");
-  assert.ok(skip < MARK.indexOf("await sendProgramConversion({"), "before the send");
-  assert.ok(skip < MARK.indexOf("resolveOrAppendColumn(sheets, sheetId, META_HEADER)"), "and before the Meta Sent stamp");
+  assert.ok(skip < MARK.indexOf("return sendProgramConversion({"), "before the send");
+  assert.ok(MARK.lastIndexOf("send: async (lead) => {", skip) > 0, "inside sendWinOnce's send, so the stamp never runs for it");
+  assert.match(MARK, /metaRoutingFor\(\{\s*name: lead\.name,\s*phone: normalizeSheetPhone\(lead\.phone\) \|\| lead\.phone,\s*email: lead\.email,/);
   assert.match(MARK, /\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),/);
 });

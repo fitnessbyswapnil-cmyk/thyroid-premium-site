@@ -179,5 +179,10 @@ test("at the lead moment the identity push still comes before the Lead push", ()
   // GTM tag 182 copies metaUserDataReady into localStorage and tag 96 (Lead)
   // reads it, so the order is the dependency.
   assert.ok(QUIZ.indexOf("persistUserIdentity({") < QUIZ.indexOf("trackLead(leadUser, leadEventId)"));
-  assert.ok(SCHEDULE.indexOf("persistUserIdentity({") < SCHEDULE.indexOf("trackLead({"));
+  // Since #220 the booking form fires no Lead of its own (the quiz gate's Lead
+  // is the only one), so its only job here is to push her identity before it
+  // hands over to /session-booked.
+  assert.doesNotMatch(SCHEDULE, /trackLead\(/, "the booking form sends no Lead");
+  const persist = SCHEDULE.indexOf("persistUserIdentity({");
+  assert.ok(persist > 0 && persist < SCHEDULE.indexOf("window.location.href = `/session-booked"));
 });

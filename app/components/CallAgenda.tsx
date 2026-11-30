@@ -11,13 +11,18 @@ import SectionCta from "./SectionCta";
 //
 // Copy is the design's own, which is terser than what this section used to
 // run — the horizontal layout gives each step roughly six words of room.
+//
+// Step 6 used to promise a written summary within 24 hours. That summary has
+// never been sent to a client (owner, C10 in audit/intended-flow.md), so the
+// page no longer promises it. The step is reworded rather than dropped: the
+// desktop row is lg:grid-cols-6 and is built for six steps.
 const AGENDA = [
   { n: 1, when: "Before", what: "Send your reports. I read them before we speak." },
   { n: 2, when: "0–10 min", what: "Your history, in your words." },
   { n: 3, when: "10–35 min", what: "Which of the three blockers is holding you back." },
   { n: 4, when: "35–50 min", what: "Food, movement, and the order it happens in." },
   { n: 5, when: "50–60 min", what: "Your questions, answered honestly." },
-  { n: 6, when: "After", what: "Written summary within 24 hours." },
+  { n: 6, when: "After", what: "Your first step, clear before we hang up." },
 ] as const;
 
 export default function CallAgenda() {
@@ -75,7 +80,7 @@ export default function CallAgenda() {
 
         <p className="mx-auto mt-8 max-w-[62ch] text-center text-[13.5px] leading-[1.55] text-[var(--t3)] md:text-[15px]">
           Is this a sales call? No — it is a diagnosis. You leave knowing your
-          blocker, written down, whatever you decide to do next.
+          blocker, whatever you decide to do next.
         </p>
 
         {/* Every recorded call that failed this month failed on someone who was
@@ -96,7 +101,7 @@ export default function CallAgenda() {
           className="mx-auto mt-8 max-w-sm"
           buttonClassName=""
           label="Schedule My 1-1 Thyroid Consultation"
-          sublabel="₹299 · 60 minutes · one to one"
+          sublabel="Free · 60 minutes · one to one"
           trust="Bring your latest thyroid report. I read it before we speak."
           ariaLabel="Schedule my 1-1 thyroid fat loss session"
           location="agenda"

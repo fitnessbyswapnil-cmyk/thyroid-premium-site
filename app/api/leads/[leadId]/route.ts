@@ -1,23 +1,22 @@
 /**
  * GET /api/leads/[leadId]
  *
- * Returns the non-sensitive lead data for a given leadId.
- * Used by /session-booked to personalise the greeting when localStorage
- * is unavailable (e.g. different browser/device after payment).
+ * Returns her FIRST NAME for a lead id, and nothing else. Two pages greet her
+ * by name when this device does not hold it: the WhatsApp resume link on
+ * /decode/quiz, and /session-booked opened on a different device.
  *
- * Also returns her CURRENT paid/booked state so /complete-payment can refuse
- * to charge someone who has already paid — the guard against one person
- * paying twice via two different entry points (site checkout vs a WhatsApp
- * button). Both are resolved per PHONE, not per row.
+ * No auth: it is keyed on the lead id, and the lead id travels in WhatsApp
+ * links and page URLs (which reach GA4, Meta and Clarity). Until 30-Nov-2026
+ * this answered with her full name, phone, email and paid/booked state, so a
+ * leaked link was a leaked contact record. She now retypes her number on the
+ * booking step instead; email was never asked at the quiz gate.
  *
- * Security: leadId acts as an unguessable token (random string).
- * Only name, phone, email and her own paid/booked booleans are returned —
- * no intake, scoring or attribution data.
+ * Reads Leads!B:C only (lead id, name), not the whole tab.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
-import { phoneKey } from "@/lib/reminder-plan";
+import { isLeadIdShape, leadFirstName } from "@/lib/lead-lookup";
 
 export async function GET(
   _req: NextRequest,
@@ -27,6 +26,10 @@ export async function GET(
 
   if (!leadId) {
     return NextResponse.json({ error: "Missing leadId" }, { status: 400 });
+  }
+  // Refused before Sheets is touched, so a junk id costs no read.
+  if (!isLeadIdShape(leadId)) {
+    return NextResponse.json({ error: "Invalid leadId" }, { status: 400 });
   }
 
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
@@ -48,55 +51,16 @@ export async function GET(
 
     const sheets = google.sheets({ version: "v4", auth });
 
-    // Full width, not just A–E: the caller also needs her CURRENT paid and
-    // booked state so a resume page can refuse to charge someone twice.
     const response = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
-      range: "Leads!A:BZ",
+      range: "Leads!B:C",
     });
 
-    const all = response.data.values ?? [];
-    const header = (all[0] ?? []).map((h) => String(h ?? ""));
-    const rows = all.slice(1);
-    // Skip header row; find row where column B (index 1) matches the leadId
-    const row = rows.find((r) => r[1] === leadId);
-
-    if (!row) {
+    const firstName = leadFirstName((response.data.values as string[][]) ?? [], leadId);
+    if (firstName === null) {
       return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }
-
-    const findCol = (title: string): number => {
-      const want = title.trim().toLowerCase();
-      return header.findIndex((h) => String(h ?? "").trim().toLowerCase() === want);
-    };
-    const cell = (r: string[], i: number): string => (i < 0 ? "" : String(r?.[i] ?? "").trim());
-
-    // Columns R/S are written by the Cal.com → Sheets scenario; resolve by
-    // header name first and fall back to the positional contract, exactly as
-    // the payment-reminder cron does.
-    const paidCol = findCol("Paid");
-    const bookingStatusCol = findCol("Booking Status") >= 0 ? findCol("Booking Status") : 17;
-    const sessionDateCol = findCol("Session Date") >= 0 ? findCol("Session Date") : 18;
-
-    // Status is settled per PERSON, not per row. She can pay on one row and
-    // resume from a different one (retook the quiz, partial submission), so a
-    // paid/booked marker on ANY row carrying her number counts — the same
-    // phone-level rule lib/reminder-plan.ts applies. Without this, a resume
-    // link would happily charge an existing payer a second time.
-    const her = phoneKey(cell(row, 3));
-    const hers = her ? rows.filter((r) => phoneKey(cell(r, 3)) === her) : [row];
-
-    const paid = hers.some((r) => cell(r, paidCol).toUpperCase() === "Y");
-    const booked = hers.some((r) => !!cell(r, bookingStatusCol) || !!cell(r, sessionDateCol));
-
-    return NextResponse.json({
-      leadId: row[1] ?? "",
-      name: row[2] ?? "",
-      phone: row[3] ?? "",
-      email: row[4] ?? "",
-      paid,
-      booked,
-    });
+    return NextResponse.json({ firstName });
   } catch (err) {
     console.error("[leads/[leadId]] error:", err instanceof Error ? err.message : String(err));
     return NextResponse.json({ error: "Failed to fetch lead" }, { status: 500 });

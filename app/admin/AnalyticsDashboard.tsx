@@ -35,6 +35,7 @@ import { useMetrics, useRange, RANGE_CHOICES, rangeLabel } from "./useMetrics";
 import { waitLabel, type AgeTone, type ActionItem } from "@/lib/journey";
 import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
 import { canSaveToDrive } from "@/lib/admin-actions";
+import { SITE, rebookUrl, isProgrammePayer } from "@/lib/admin-drafts";
 
 type WaMsg = { ts: string; phone: string; direction: "in" | "out"; text: string; name: string; read: boolean;
   // /api/admin/messages has always returned these; the type simply never
@@ -183,6 +184,9 @@ type WaStatus = {
 type Lead = {
   row: number;
   ts: string;
+  /** Lead ID (sheet column B). The rebook drafts link /session-booked with it,
+   *  which opens her free calendar; without it that page is a lock screen. */
+  leadId: string;
   name: string;
   phone: string;
   email: string;
@@ -219,9 +223,8 @@ type Lead = {
   /**
    * Server-composed first touch (lib/draft-message.ts): segmented on her
    * diagnosis/medication columns, which this page never receives. Empty for
-   * paid leads. When present it REPLACES the local Nudge text — the local
-   * builder opens with the payment link, and a first message that asks for
-   * money answers a question she has not asked yet.
+   * paid leads. When present it REPLACES the local Nudge text, which is only
+   * a fallback for rows the server leaves empty and knows nothing personal.
    */
   draftMessage: string;
   draftWa: string;
@@ -269,13 +272,11 @@ const dayMs = 86400000;
 // class in this pipeline, so message TEXT is now plain ASCII + the em-dash
 // only. Symbols/emoji are fine in the dashboard's own UI (buttons, badges)
 // — they just never go into a wa.me-prefilled message again.
-const SITE = "https://www.swapnilumbarkarfitness.in";
-// Where an unpaid lead goes to book: the consultation is paid now, so a nudge
-// must send her to the payment form, not the old free booking page.
-const PAY_URL = "https://payments.cashfree.com/forms?code=thyroid-session";
-// Where a lead who has ALREADY PAID goes to (re)pick a slot — she must never be
-// asked to pay twice.
-const REBOOK_URL = `${SITE}/session-booked`;
+//
+// THE CONSULTATION IS FREE (D1, 28-Nov-2026). No draft here names a price or
+// links a payment form. Where she picks a slot is rebookUrl (lib/admin-drafts):
+// her own /session-booked link, carrying her lead id, because that page opens
+// its free calendar only for one.
 const SIGN = "\n\n— Swapnil Umbarkar\nACE & INFS Certified Thyroid Fat-Loss Coach";
 const MANUAL_OFFER =
   "If it's easier, just reply with a day and time that works for you — I'll schedule it myself from my end.";
@@ -399,43 +400,56 @@ function pickProof(l: Lead) {
 // ── single-message states (not booked / showed / no-show / already a client) ──
 function buildMessage(l: Lead): { kind: string; text: string } | null {
   const first = firstName(l);
-  if ((l.closedAmt ?? 0) > 0) return null; // already a client — no automated message
+  // Money toward the programme — a marked sale, a won row, or any payment
+  // above the old ₹299 fee (lib/admin-drafts) — means she is a client or
+  // about to be one: no automated message. Since D6 every Cashfree payment is
+  // a programme payment, so a ₹5,000 part payment on its own must not get
+  // "pick a time for your free call" either.
+  if (isProgrammePayer(l)) return null;
 
-  // AN UNPAID WOMAN ALWAYS GETS THE FIRST-TOUCH DRAFT, whatever her booking
-  // history says. Every branch below assumes money already changed hands:
-  // "your slot is already paid for", "your Rs 299 slot is still reserved",
-  // "great speaking with you today". Sent to someone who booked through the
-  // old ungated page and never paid — or who no-showed a call she never paid
-  // for — they promise a slot that does not exist and skip straight past the
-  // reason she never bought. The draft restarts the conversation from her own
-  // form instead, which is the only ground she has actually given us.
+  // AN UNPAID WOMAN GETS THE SERVER'S FIRST-TOUCH DRAFT (lib/draft-message),
+  // whatever her booking history says: it is written from her own quiz
+  // answers and links her own page. The server leaves it empty only for
+  // Paid = Y rows, which past the line above means ₹299 or less: an old
+  // consult fee or a ₹1 test. Those rows, and the rare unpaid row the server
+  // could not draft for, get the local drafts below.
   if (!l.paid && l.draftMessage) {
     return { kind: "Nudge", text: l.draftMessage };
   }
 
+  // Her own booking link, or — when the row has no lead id, so the link would
+  // open a lock screen — a request for a time he then books himself.
+  const link = rebookUrl(l.leadId);
+  const pick = (prompt: string) =>
+    link
+      ? `${prompt}: ${link}\n\n${MANUAL_OFFER}`
+      : "Just reply here with a day and time that works for you — I'll schedule it myself from my end.";
+
+  // No summary is promised: a written summary is not something he commits to
+  // after every call (C10).
   if (l.showed === "Y")
     return {
       kind: "Follow-up",
-      text: `Hi ${first}! Great speaking with you today. As promised, your session summary and next steps are on the way. Any question at all — message me right here.${SIGN}`,
+      text: `Hi ${first}! Great speaking with you today. Any question at all — message me right here.${SIGN}`,
     };
   if (l.showed === "N")
     return {
       kind: "Rebook",
-      text: `Hi ${first}, missed you at our call — no worries at all, life happens.\n\nYour slot is already paid for and still yours. Pick a new time in one tap: ${REBOOK_URL}\n\n${MANUAL_OFFER}${SIGN}`,
+      text: `Hi ${first}, missed you at our call — no worries at all, life happens.\n\nYour free call is still yours. ${pick("Pick a new time in one tap")}${SIGN}`,
     };
   // Cancelled ≠ no-show: she actively called it off, so the message has to
-  // remove any sense that she has lost the money or the slot.
+  // remove any sense that she has lost her place.
   if (l.cancelled)
     return {
       kind: "Rebook",
-      text: `Hi ${first}, I see your consultation call got cancelled — completely fine, things come up.\n\nYour Rs 299 slot is still paid and still reserved for you, nothing is lost. Just pick whichever new time suits you: ${REBOOK_URL}\n\n${MANUAL_OFFER}${SIGN}`,
+      text: `Hi ${first}, I see your consultation call got cancelled — completely fine, things come up.\n\nYour free call is still open for you, nothing is lost. ${pick("Pick whichever new time suits you")}${SIGN}`,
     };
   if (l.booked) return null; // handled by the 3-step sequence below instead
-  // Fallback only, for rows the server could not draft for — a lead whose quiz
-  // columns are empty, so there is nothing personal to open with.
+  // Fallback only, for rows the server could not draft for, so there is
+  // nothing personal to open with beyond her form's challenge line.
   return {
     kind: "Nudge",
-    text: `Hi ${first}! This is Swapnil — I received your thyroid form and read your answers personally.\n\n${painLine(l)}\n\nThe next step is your private 60-min consultation call, where I decode exactly what's blocking you. It's Rs 299 to reserve the slot, and that's adjusted against your plan if you go ahead: ${PAY_URL}\n\n${MANUAL_OFFER}\n\nI take only a few calls a week, so grab a slot while there's space.${SIGN}`,
+    text: `Hi ${first}! This is Swapnil — I received your thyroid form and read your answers personally.\n\n${painLine(l)}\n\nThe next step is your free 60-min consultation call, where I decode exactly what's blocking you. ${pick("Pick a time here")}\n\nI take only a few calls a week, so grab a slot while there's space.${SIGN}`,
   };
 }
 
@@ -1271,13 +1285,11 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
 
     // Money — revenue over the selected range; spend matched to the same days.
     //
-    // TWO REVENUE LINES, NEVER ONE. The Rs 299 consultation and the programme
-    // that follows it behave nothing alike: the first is a near-automatic
-    // trickle that only ever repays a slice of the ad bill, the second is where
-    // the business actually is. Summing them into a single "revenue" figure
-    // hides which half is carrying the account, and the ROAS the old code
-    // reported — programme money only — quietly wrote off every Rs 299
-    // collected, understating return on a real day of spend.
+    // PROGRAMME MONEY IS THE ONLY REVENUE. The consultation is free since D1
+    // (28-Nov-2026); payments of ₹299 or less — the old consult fee, and ₹1
+    // test payments, which can still arrive — keep their own line, marked
+    // "not revenue", so historic rows still show where they went and never
+    // fold into the programme figure or the ROAS.
     const cutoff = days === 0 ? 0 : now - days * dayMs;
     const spendDays = (adsData?.daily ?? [])
       .filter((d) => new Date(d.date + "T00:00:00").getTime() >= cutoff && d.spend > 0)
@@ -1301,19 +1313,25 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     // MONEY COMES FROM lib/metrics. This block used to price every paid row at
     // ₹299 (23 of them had paid ₹1), call anything above ₹299 "unmarked extra"
     // and add all three into one revenue figure. The owner's rules (14-Sep):
-    // revenue is programme money only, the ₹299 fees are their own line, and
-    // ₹300-14,999 payments are reported but are neither. Spend stays here: it
-    // is an ads figure, not a business metric.
+    // revenue is programme money only, payments of ₹299 or less (consultFees:
+    // old fees and tests) are their own line, and ₹300-14,999 payments are
+    // reported but are neither. Spend stays here: it is an ads figure, not a
+    // business metric.
     const consultRevenue = m?.consultFees.amount ?? 0;
     const programRevenue = m?.revenue ?? 0;
     const unmarkedExtra = m?.otherPayments.amount ?? 0;
     const revenue = programRevenue;
     const clients = (m?.wins ?? []).map((w) => ({ name: w.name, amount: w.amount }));
     const consultCount = m?.consultFees.count ?? 0;
+    // Booked calls are what the ads optimise for (Schedule), so the first cost
+    // tile is spend per booked call — lib/metrics' `booked`, the same count as
+    // the Booked figure. It used to divide by ₹299 payers, which reads "–" and
+    // "0 booked" now that the call is free, however many calls were booked.
+    const bookedCalls = m?.booked ?? 0;
 
     const roas = spendInRange > 0 ? revenue / spendInRange : null;
     const netProfit = revenue - spendInRange;
-    const costPerConsult = consultCount > 0 && spendInRange > 0 ? spendInRange / consultCount : null;
+    const costPerBookedCall = bookedCalls > 0 && spendInRange > 0 ? spendInRange / bookedCalls : null;
     const costPerClient = (m?.won ?? 0) > 0 && spendInRange > 0 ? spendInRange / (m?.won ?? 1) : null;
     const avgClientValue = (m?.won ?? 0) > 0 ? programRevenue / (m?.won ?? 1) : null;
     const campaignsLive = (adsData?.campaigns ?? []).length;
@@ -1388,7 +1406,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
       queue, avgTouchMin, revenue, spendInRange, roas, upcoming, pipeline,
       closeRate, avgTicket, arrivals, arrivalsInsight, outcomes, INSIGHT_MIN, insights,
       monthRevenue, onPace, stageRates,
-      consultRevenue, programRevenue, unmarkedExtra, netProfit, costPerConsult, costPerClient,
+      consultRevenue, programRevenue, unmarkedExtra, netProfit, costPerBookedCall, bookedCalls, costPerClient,
       avgClientValue, consultCount, clients, clientCount: m?.won ?? 0,
       campaignsLive, spendIsManual, moneyWindowLabel,
     };
@@ -1668,7 +1686,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 <div style={{ display: "grid", gridTemplateColumns: "1fr auto", rowGap: 7, columnGap: 16, fontSize: 12.5, marginBottom: 14 }}>
                   <span style={{ color: t.ink2 }}>
                     <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: t.ink2, marginRight: 7, verticalAlign: -1 }} />
-                    ₹299 consultation fees · <b style={{ color: t.ink1 }}>{ops.consultCount}</b> paid
+                    Payments of ₹299 or less (old consult fees, tests) · <b style={{ color: t.ink1 }}>{ops.consultCount}</b>
                     <span style={{ color: t.ink2 }}> {" "}· not revenue</span>
                   </span>
                   <span style={{ color: t.ink1, fontWeight: 700, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
@@ -1802,7 +1820,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 {ops.spendInRange > 0 && (
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))", gap: 8, borderTop: `1px solid ${t.hairline}`, paddingTop: 12, marginTop: 14 }}>
                     {[
-                      { label: "Cost per ₹299 booking", v: ops.costPerConsult !== null ? `₹${Math.round(ops.costPerConsult).toLocaleString("en-IN")}` : "–", sub: `${ops.consultCount} booked` },
+                      { label: "Cost per booked call", v: ops.costPerBookedCall !== null ? `₹${Math.round(ops.costPerBookedCall).toLocaleString("en-IN")}` : "–", sub: `${ops.bookedCalls} booked` },
                       { label: "Cost per client", v: ops.costPerClient !== null ? `₹${Math.round(ops.costPerClient).toLocaleString("en-IN")}` : "–", sub: `${ops.clientCount} closed` },
                       { label: "Avg client value", v: ops.avgClientValue !== null ? `₹${Math.round(ops.avgClientValue).toLocaleString("en-IN")}` : "–", sub: "programme fee" },
                       { label: "Breakeven at", v: ops.avgClientValue ? `${Math.max(1, Math.ceil(ops.spendInRange / ops.avgClientValue))} clients` : "–", sub: "for this spend" },
