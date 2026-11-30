@@ -165,7 +165,10 @@ test("every GoogleAuth still passes clientOptions: googleClientOptions (AGENTS.m
       assert.match(body, /clientOptions:\s*googleClientOptions/, `${f}: a GoogleAuth without googleClientOptions`);
     }
   }
-  assert.ok(n >= 12, `expected the 12 GoogleAuth clients, found ${n}`);
+  // The floor only proves the regex still finds the clients. It was 12 on
+  // 01c5d72; #220 retired two of them (the /api/booking-access Cashfree/Sheets
+  // check and the /api/leads appender), which leaves 10.
+  assert.ok(n >= 10, `expected the 10 GoogleAuth clients, found ${n}`);
 });
 
 test("the slim google object is the real Sheets client and auth classes", async () => {

@@ -90,19 +90,22 @@ test("the server Lead is inside the bot-check fence, like the browser one", () =
   );
 });
 
-test("/schedule keeps its own Lead and does not ask the route for a second one", () => {
-  // /schedule sends Lead itself, through /api/events, and separately posts to
-  // /api/quiz-lead for the sheet row. It has a local `leadEventId` of its own
-  // for the /api/events leg — that one is fine. What must never happen is that
-  // id appearing in the /api/quiz-lead BODY, which would make the route send a
-  // second Lead on top of the one /api/events already sent.
-  assert.match(SCHEDULE, /event_name: "Lead"/, "/schedule still sends its own Lead");
+test("the booking form sends no Lead of its own and does not ask the route for one", () => {
+  // The booking form (ScheduleClient) renders only on /decode, after the quiz
+  // gate has created the lead and fired Lead, so it always has a lead id. Its
+  // old no-lead-id leg (a browser Lead plus an /api/events Lead) could no
+  // longer run, and /api/events now relays PageView only (30-Nov-2026). So the
+  // form fires no Lead at all, and its /api/quiz-lead body must never carry a
+  // leadEventId, which would make the route send a second Lead.
+  assert.doesNotMatch(SCHEDULE, /trackLead\(/, "the booking form must not fire a browser Lead; the quiz gate already did");
+  assert.doesNotMatch(SCHEDULE, /fetch\("\/api\/events"/, "the booking form must not relay anything through /api/events");
+  assert.doesNotMatch(SCHEDULE, /event_name: "Lead"/, "the booking form must not send a server Lead");
 
   const post = SCHEDULE.indexOf('fetch("/api/quiz-lead"');
   assert.ok(post > 0, "/schedule no longer posts to /api/quiz-lead — re-check this contract");
   const body = SCHEDULE.slice(post, SCHEDULE.indexOf("})", SCHEDULE.indexOf("JSON.stringify({", post)));
   assert.ok(
     !body.includes("leadEventId"),
-    "the /api/quiz-lead body must not carry leadEventId — /schedule already sent its Lead via /api/events",
+    "the /api/quiz-lead body must not carry leadEventId — the quiz gate already sent this lead's Lead",
   );
 });
