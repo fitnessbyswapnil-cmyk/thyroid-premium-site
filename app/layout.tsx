@@ -94,6 +94,10 @@ export const metadata: Metadata = {
           title: "Private Thyroid Strategy Session · Swapnil Umbarkar",
           description:
                   "Finally, a thyroid-specific plan: one private 60-minute consultation call to find your root cause and get your 90-day plan. Limited weekly slots.",
+          // Every page inherits this, so every page's og:url is the homepage.
+          // Per-page og:url and canonical are still open (audit row #1). A page
+          // that sets its own openGraph REPLACES this whole object (Next merges
+          // metadata shallowly), so it must repeat the title, image and type.
           url: "/",
           images: [
             {

@@ -431,12 +431,17 @@ export default function SessionBooked() {
     return () => { cancelled = true; };
   }, []);
 
-  // ── Rs 299 leftover: a browser Purchase on page load, ONLY with an order id ──
-  // The consultation is free and the Rs 299 checkout that sent her here with
-  // ?orderId=… was retired 30-Nov-2026, so the free booking (no order id) never
-  // fires this; the only Purchase is the programme sale marked in Today. This
-  // block goes with the rest of the Rs 299 code. As built: guarded so Purchase fires
-  // AT MOST once per order, even on refresh / back-forward navigation:
+  // ── A browser Purchase on page load, fired ONLY when an order id is present ──
+  // The order id comes from the URL (?order_id / ?orderId) or the stored
+  // booking. The free booking arrives with a lead id and no order id, so it
+  // never fires this. The Rs 299 checkout that used to supply one is retired
+  // (30-Nov-2026). The only known source left is /payment-success, and only IF
+  // a kept Cashfree programme form or payment link returns there, which has
+  // NOT been checked (owner check, audit INVENTORY #810). If one does, this
+  // fires a second Purchase beside the programme sale the owner marks in Today.
+  // What happens to this block waits on that check. As built: guarded so
+  // Purchase fires AT MOST once per order, even on refresh / back-forward
+  // navigation:
   //   • purchaseFiredRef       → once per mount
   //   • sessionStorage key     → once per order id, across remounts in this tab
   // event_id = Purchase_<orderId> (shared with /api/events AND the Cashfree

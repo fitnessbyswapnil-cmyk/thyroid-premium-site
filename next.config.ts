@@ -28,10 +28,13 @@ const nextConfig: NextConfig = {
       // friends; every one of them now lands on the free decode instead.
       { source: "/webinar", destination: "/decode", permanent: false },
       { source: "/webinar/:path*", destination: "/decode", permanent: false },
-      // /payment-success is NOT redirected here. It was the return page of the
-      // Rs 299 Cashfree checkout (retired 30-Nov-2026) and is now a leftover:
-      // no live checkout returns to it. It is noindex (its layout.tsx) and is
-      // retired with the rest of the Rs 299 code, not by a redirect here.
+      // /payment-success is NOT redirected, on purpose. It was the return page
+      // of the Rs 299 Cashfree checkout, and that checkout is retired
+      // (30-Nov-2026). Whether the two kept Cashfree programme forms (Rs 5,000
+      // and Rs 15,000) or any payment link return here has NOT been checked:
+      // that is an owner check (audit INVENTORY #810). Until it is done, do not
+      // redirect or retire this page, because a programme payer may land on
+      // it. It is noindex (its layout.tsx).
     ];
   },
 };
