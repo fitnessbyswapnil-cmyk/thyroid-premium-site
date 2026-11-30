@@ -3,9 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   async redirects() {
     return [
-      // The free consultation is retired. /book-session was its Cal.com page;
-      // anyone arriving on an old link (WhatsApp, email, a bookmark) lands on
-      // the paid funnel instead of booking a call that no longer exists.
+      // /book-session was the old Cal.com booking page. The consultation is
+      // FREE and its only entry is now /decode → /decode/quiz, so an old link
+      // (WhatsApp, email, a bookmark) lands there.
       { source: "/book-session", destination: "/decode", permanent: false },
       // Rs 299 pages retired 30-Nov-2026 (code kept in retired/2026-11/). An
       // old link lands on the free funnel instead of a 404.
@@ -14,11 +14,13 @@ const nextConfig: NextConfig = {
       { source: "/decode-long", destination: "/decode", permanent: false },
       { source: "/schedule", destination: "/decode", permanent: false },
       { source: "/assessment", destination: "/decode/quiz", permanent: false },
-      // The approved WhatsApp templates deep-link here with ?leadId=. Only paid-
-      // funnel leads receive those messages, so this resumes the Rs 299 checkout
-      // (query string is preserved by Next redirects).
+      // The approved welcome template's button deep-links here with ?leadId=.
+      // It resumes her at the free quiz (Next keeps the query string). There is
+      // no checkout behind it any more: the consultation is free.
       { source: "/complete-payment", destination: "/decode/quiz", permanent: false },
-      { source: "/payment", destination: "/book-session", permanent: false },
+      // Straight to /decode: one hop. It used to go via /book-session, which
+      // redirects again, so every visitor took two.
+      { source: "/payment", destination: "/decode", permanent: false },
       { source: "/how-it-works", destination: "/decode", permanent: false },
       { source: "/book", destination: "/decode", permanent: false },
       // The masterclass is retired (24-Sep class). Old WhatsApp reminders and
@@ -26,10 +28,13 @@ const nextConfig: NextConfig = {
       // friends; every one of them now lands on the free decode instead.
       { source: "/webinar", destination: "/decode", permanent: false },
       { source: "/webinar/:path*", destination: "/decode", permanent: false },
-      // /payment-success is NOT redirected. On phones the Cashfree checkout runs
-      // full-page ("_self") and returns here, and this page is what carries her
-      // leadId + order_id on to /session-booked to pick a slot and fire Purchase.
-      // Redirecting it sent every mobile payer back to the landing page.
+      // /payment-success is NOT redirected, on purpose. It was the return page
+      // of the Rs 299 Cashfree checkout, and that checkout is retired
+      // (30-Nov-2026). Whether the two kept Cashfree programme forms (Rs 5,000
+      // and Rs 15,000) or any payment link return here has NOT been checked:
+      // that is an owner check (audit INVENTORY #810). Until it is done, do not
+      // redirect or retire this page, because a programme payer may land on
+      // it. It is noindex (its layout.tsx).
     ];
   },
 };

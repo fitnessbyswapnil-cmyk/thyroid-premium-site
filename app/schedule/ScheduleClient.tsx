@@ -1,20 +1,16 @@
 "use client";
 
 /**
- * SCHEDULE-FIRST funnel (replaces quiz-first as the primary CTA target).
+ * The booking step on the /decode quiz's result screen (DecodeQuiz renders it
+ * with `free`). The consultation is FREE: the free path captures the lead and
+ * goes straight to the Cal.com calendar at /session-booked — no checkout, no
+ * Purchase.
  *
- * Three fields, then the SAME embedded Cashfree checkout the quiz result screen
- * uses. Nothing about the payment path changes: /api/create-cashfree-order mints
- * `thyroid_<leadId>_<timestamp>`, /session-booked fires Purchase with event_id
- * Purchase_<orderId>, and the Cashfree webhook stamps Paid + fires
- * booking_confirmation. The hosted Cashfree form stays a last-resort fallback
- * only (see ScarcityProvider) because FORM webhooks normalise to payment: null
- * and never stamp Paid — docs/whatsapp-automation-session-2026-08.md §2.
- *
- * Why this page exists: the quiz asked 7 questions at the point of LOWEST
- * commitment. The qualifying questions now live on the Cal.com booking form,
- * after payment, where she is already invested. Lead is still captured BEFORE
- * payment so the unpaid-lead WhatsApp recovery sequence keeps working.
+ * Its own page, /schedule, is retired (it redirects to /decode), and so is the
+ * Rs 299 checkout its non-free path still calls: /api/create-cashfree-order
+ * was retired 30-Nov-2026 (code in retired/2026-11/). That paid branch, and
+ * the CONSULTATION_FORM_URL fallback inside it, are unreachable from the free
+ * booking and go with the rest of the Rs 299 code.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";

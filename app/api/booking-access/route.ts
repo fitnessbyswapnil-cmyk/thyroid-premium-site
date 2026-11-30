@@ -25,7 +25,7 @@
  *     id, so an outage can never lock a real customer out of her call.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 
 export const dynamic = "force-dynamic";

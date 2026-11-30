@@ -15,7 +15,7 @@
  * no intake, scoring or attribution data.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { phoneKey } from "@/lib/reminder-plan";
 
