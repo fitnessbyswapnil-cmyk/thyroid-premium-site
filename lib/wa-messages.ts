@@ -21,7 +21,7 @@
  * her Thyroid Score, blockers, budget and payment state — context no external
  * inbox could ever have.
  */
-import { google } from "googleapis";
+import { google } from "./google.ts";
 import { googleClientOptions } from "./google-fetch.ts";
 
 export const MESSAGES_SHEET = "Messages";

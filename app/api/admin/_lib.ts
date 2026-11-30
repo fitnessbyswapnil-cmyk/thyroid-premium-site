@@ -6,7 +6,7 @@
  * env var is missing (a fresh host, a typo) every request is refused.
  */
 import { NextRequest } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import {
   calBookingPhoneKeys,

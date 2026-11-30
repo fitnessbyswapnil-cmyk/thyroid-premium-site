@@ -20,37 +20,23 @@ const ScarcityContext = createContext<ScarcityContextValue | null>(null);
 const SCARCITY_LINE = "Only a few sessions open this week";
 const SCARCITY_SHORT = "Limited weekly intake";
 
-// PAY-AT-END funnel (owner decision, 20 Aug 2026): every CTA sends her to
-// /book-session — the Cal.com embed, where she picks a slot and answers the
-// qualification questions FIRST — then /confirm-session asks for the Rs 299
-// that confirms the slot.
+// Every CTA on the homepage goes to /decode/quiz (goToCta below). The
+// consultation is FREE: quiz → score → book a slot on the Cal.com embed at
+// /session-booked. There is no payment step anywhere in it. The pay-at-end
+// order (/book-session, then a Rs 299 /confirm-session) and pay-first
+// /schedule it replaced are retired; /book-session, /confirm-session and
+// /schedule now redirect to /decode (next.config.ts).
 //
-// Why this order: her budget answer (Rs 50k / 30k / 15k) sits two questions
-// before the price, so Rs 299 is read against an anchor she set herself, and
-// she has already invested several minutes and mentally owns the slot. It also
-// keeps the qualification data of everyone who does NOT pay, because the lead
-// is written before the charge — pay-first threw that away.
-//
-// /schedule (pay-first, three fields then checkout) is left intact so the two
-// orders can be tested against each other on cost per paid booking.
-//
-// This replaces the quiz-first order. The quiz asked 7 questions at the point
-// of LOWEST commitment and produced 0 payments on Rs 5,637 of spend; the
-// qualifying questions now sit on the Cal.com form AFTER payment, where she is
-// already invested. /assessment still works and is untouched, so the old flow
-// stays available for a side-by-side test.
-//
-// CONSULTATION_FORM_URL stays exported as the LAST-RESORT fallback the quiz
-// and /book payment flows fall back to if the embedded SDK checkout can't
-// start — it is not a primary CTA target anywhere on the site.
+// CONSULTATION_FORM_URL is the old Rs 299 hosted Cashfree form. Its only
+// remaining reference is ScheduleClient's paid-path fallback, which the free
+// booking never reaches; it goes with the rest of the Rs 299 code.
 export const CONSULTATION_FORM_URL =
   "https://payments.cashfree.com/forms?code=thyroid-session";
 
 export function ScarcityProvider({ children }: { children: ReactNode }) {
   const goToCta = useCallback(() => {
-    // The free consultation is retired (owner decision, 2026-09-08). Every CTA
-    // on the landing page now enters the paid funnel at the quiz, which is the
-    // only qualifier left now that the Cal.com booking form has no questions.
+    // Every CTA on the landing page enters the free funnel at the quiz, which
+    // is the only qualifier now that the Cal.com booking form has no questions.
     window.location.href = "/decode/quiz";
   }, []);
 

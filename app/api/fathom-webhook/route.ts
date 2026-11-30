@@ -6,7 +6,9 @@
  *  2. Add Webhook → destination:
  *       https://www.swapnilumbarkarfitness.in/api/fathom-webhook
  *     trigger: new meeting content ready
- *  3. Copy the signing secret → FATHOM_WEBHOOK_SECRET
+ *  3. Copy the signing secret, "whsec_" prefix and all, → FATHOM_WEBHOOK_SECRET
+ *     (a worker secret). lib/fathom.ts strips the prefix and base64-decodes
+ *     the rest to get the HMAC key, as Standard Webhooks requires.
  *  4. OPTIONAL: ANTHROPIC_API_KEY, for the full AI call analysis (price
  *     pitched, objection vs excuse, scorecard, summary). Without it the call is
  *     still recorded and CallHeld still fires — attendance, duration and talk
@@ -74,7 +76,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "invalid signature" }, { status: 401 });
   }
   if (sig === "unconfigured") {
-    console.warn("[fathom-webhook] FATHOM_WEBHOOK_SECRET unset — accepting UNVERIFIED. Set it in Vercel.");
+    console.warn("[fathom-webhook] FATHOM_WEBHOOK_SECRET unset — accepting UNVERIFIED. Set it as a secret on the Cloudflare worker.");
   }
 
   let payload: unknown;

@@ -1,9 +1,9 @@
 /**
  * lib/turnstile.ts — SERVER-ONLY Cloudflare Turnstile verification.
  *
- * Why it exists: the quiz gate and the webinar form each trigger a paid
- * WhatsApp template and (for the quiz) Meta Lead / QuizComplete events. A bot
- * that posts to those routes costs money per message and teaches the ad
+ * Why it exists: the quiz gate triggers a paid WhatsApp template and Meta
+ * Lead / QuizComplete events (the webinar form it also guarded is retired). A
+ * bot that posts to that route costs money per message and teaches the ad
  * account that bots are customers.
  *
  * The policy, which the pure functions below encode and lib/turnstile.test.ts

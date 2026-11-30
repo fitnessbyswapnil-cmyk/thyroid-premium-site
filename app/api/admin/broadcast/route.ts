@@ -22,7 +22,7 @@
  * Auth: x-admin-key (dashboard/curl) or Bearer CRON_SECRET.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { checkAdminKey } from "../_lib";
 import { colLetter, RESERVED_INDEXES, ensureGridColumns } from "@/lib/lead-sheet";

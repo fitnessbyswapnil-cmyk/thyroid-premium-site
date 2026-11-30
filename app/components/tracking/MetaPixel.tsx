@@ -9,8 +9,9 @@ const DIRECT_PIXEL = isFlagOn(process.env.NEXT_PUBLIC_DIRECT_PIXEL);
  * Meta pixel, initialised straight from the document <head>.
  *
  * OFF by default, and then this renders nothing: the pixel keeps loading the
- * way it always has, through GTM (page → gtm.js via Stape → fbevents.js), which
- * is why PageView reaches Meta ~1.5 s after navigation.
+ * way it always has, through GTM (page → gtm.js → fbevents.js), which is why
+ * PageView reaches Meta ~1.5 s after navigation. (gtm.js used to come via the
+ * Stape host; Stape is cancelled and GTM loads from googletagmanager.com.)
  *
  * ON, it is a plain inline <script>, deliberately NOT next/script: in the App
  * Router even `beforeInteractive` inline scripts are queued on self.__next_s
