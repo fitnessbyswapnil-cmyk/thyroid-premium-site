@@ -1,0 +1,218 @@
+/**
+ * The 60-minute call is free (D1, audit/intended-flow.md), and every public
+ * page has to say so in the same words. Until 30-Nov-2026 the homepage priced
+ * the free call at ₹299 on seven buttons, promised a written summary that has
+ * never been sent (C10), named a programme floor that is not the owner's price
+ * (C7), counted clients three different ways (C16), and addressed women 30+
+ * while /decode says 28+. The booking path told her "rescheduling is not
+ * possible", showed a payment spinner, and counted steps three different ways.
+ *
+ * Source-shape assertions, like lib/free-call-tracking.test.ts: the failure
+ * they guard against is a later edit quietly putting old copy back. Comments
+ * are stripped first, so a file may explain the history in prose.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dirname, "..");
+const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+const exists = (p: string) => existsSync(join(ROOT, p));
+
+/** Code and copy only. Block comments (JSX ones too) and // line comments go;
+ *  the `[^:]` guard keeps the "//" of a URL from being read as a comment. */
+const code = (src: string) =>
+  src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+
+/**
+ * Every app file the homepage renders, followed through its imports: the
+ * dynamic() sections, and what they import in turn (SectionCta -> CtaButton ->
+ * ScarcityProvider, Hero -> HeroVideo, ...). Only files under app/components
+ * and app/context are followed: that is where the page's words live.
+ */
+function homepageFiles(): string[] {
+  const seen = new Set<string>(["app/page.tsx"]);
+  const queue = ["app/page.tsx"];
+  while (queue.length) {
+    const file = queue.shift()!;
+    const src = read(file);
+    for (const m of src.matchAll(/(?:from\s+|import\(\s*)["']([^"']+)["']/g)) {
+      const spec = m[1];
+      let base: string;
+      if (spec.startsWith("@/")) base = spec.slice(2);
+      else if (spec.startsWith(".")) base = relative(ROOT, resolve(ROOT, dirname(file), spec));
+      else continue;
+      const hit = ["", ".tsx", ".ts", "/index.tsx", "/index.ts"]
+        .map((ext) => base + ext)
+        .find((p) => /\.(tsx|ts)$/.test(p) && exists(p));
+      if (!hit || seen.has(hit)) continue;
+      if (!/^app\/(components|context)\//.test(hit)) continue;
+      seen.add(hit);
+      queue.push(hit);
+    }
+  }
+  return [...seen].sort();
+}
+
+const HOME = homepageFiles();
+
+test("the homepage walk reaches every section and the nested buttons", () => {
+  for (const f of [
+    "app/components/Hero.tsx",
+    "app/components/SymptomChips.tsx",
+    "app/components/CallAgenda.tsx",
+    "app/components/TransformationWall.tsx",
+    "app/components/WhatsappProofSection.tsx",
+    "app/components/PostTestimonialCta.tsx",
+    "app/components/FitFilter.tsx",
+    "app/components/FAQSection.tsx",
+    "app/components/StickyBookingBar.tsx",
+    "app/components/SectionCta.tsx",
+    "app/components/CtaButton.tsx",
+    "app/context/ScarcityProvider.tsx",
+  ]) {
+    assert.ok(HOME.includes(f), `${f} is not reached from app/page.tsx; rewrite the walk, do not delete this test`);
+  }
+});
+
+test("nothing the homepage renders puts a price on the free call", () => {
+  for (const f of HOME) {
+    const live = code(read(f));
+    assert.doesNotMatch(live, /₹\s*299|&#8377;\s*299|Rs\.?\s*299/i, `${f}: the call is free (D1)`);
+  }
+  // The seven CTA sublabels say what the call is instead.
+  for (const f of ["Hero", "SymptomChips", "CallAgenda", "WhatsappProofSection", "FAQSection", "PostTestimonialCta"]) {
+    assert.match(read(`app/components/${f}.tsx`), /Free · 60 minutes · one to one/, f);
+  }
+  assert.match(read("app/components/StickyBookingBar.tsx"), /Free · 60 minutes/);
+});
+
+test("no page promises a written summary (C10: never sent live)", () => {
+  for (const f of HOME) {
+    const live = code(read(f));
+    assert.doesNotMatch(live, /written summary|summary (with)?in 24 hours/i, f);
+    assert.doesNotMatch(live, /blocker, written down/i, `${f}: "written down" promises a written deliverable`);
+  }
+  // CallAgenda keeps six steps: its desktop row is lg:grid-cols-6.
+  const agenda = read("app/components/CallAgenda.tsx");
+  assert.equal((agenda.match(/\{ n: \d, when:/g) ?? []).length, 6);
+});
+
+test("the programme price line matches C7, not the old ₹25,000 floor", () => {
+  const fit = code(read("app/components/FitFilter.tsx"));
+  assert.doesNotMatch(fit, /25,000/);
+  assert.match(fit, /&#8377;15,000&ndash;&#8377;30,000/);
+});
+
+test("one client count everywhere: 100+ thyroid women coached (C16)", () => {
+  const OLD = /200\+ women|Indian Women Coached|Indian women with hypothyroidism coached/;
+  for (const f of [...HOME, "app/components/HeroProofStrip.tsx", "app/booking-confirmed/page.tsx"]) {
+    assert.doesNotMatch(code(read(f)), OLD, f);
+  }
+  assert.match(read("app/components/TransformationWall.tsx"), /100\+ thyroid women coached, one to one\./);
+  assert.match(read("app/components/HeroProofStrip.tsx"), /\n\s+Thyroid Women Coached\n/);
+  assert.match(read("app/booking-confirmed/page.tsx"), /"100\+ thyroid women coached"/);
+});
+
+test("one age band: 28+, as on /decode and in intended-flow §1", () => {
+  assert.match(read("app/components/Hero.tsx"), /For busy professional women 28\+/);
+  for (const f of [...HOME, "app/schedule/ScheduleClient.tsx"]) {
+    assert.doesNotMatch(code(read(f)), /women 30\+/, f);
+  }
+});
+
+test("the homepage has a footer with the privacy link, in this page's own ink", () => {
+  const page = read("app/page.tsx");
+  const footer = page.slice(page.indexOf("<footer"), page.indexOf("</footer>"));
+  assert.ok(footer.length > 0, "no <footer> on the homepage");
+  assert.match(footer, /href="\/privacy"/);
+  // globals.css resets every link with an unlayered rule that beats Tailwind
+  // utilities, so colour and underline have to be inline.
+  assert.match(footer, /style=\{\{ color: "var\(--t2\)", textDecoration: "underline"/);
+  assert.ok(page.indexOf("<footer") > page.indexOf("<FAQSection />"), "the footer closes the page");
+});
+
+test("the confirmation page lets her move the slot, as Cal.com does", () => {
+  const live = code(read("app/booking-confirmed/page.tsx"));
+  assert.doesNotMatch(live, /rescheduling is not\s+possible/);
+  assert.match(live, /Need to move it\? Use the reschedule link in your Cal\.com\s+confirmation email\./);
+});
+
+test("the calendar page shows no payment wording and formats the slot in India time", () => {
+  const sb = read("app/session-booked/page.tsx");
+  const live = code(sb);
+  assert.doesNotMatch(live, /Confirming your payment/);
+  assert.match(live, /Opening your calendar…/);
+  // Both halves of the slot: shown under "India Standard Time" on
+  // /booking-confirmed and posted to /api/booking.
+  for (const call of ["toLocaleDateString", "toLocaleTimeString"]) {
+    const at = sb.indexOf(`dt.${call}("en-IN", {`);
+    assert.ok(at > -1, `${call} not found`);
+    const opts = sb.slice(at, sb.indexOf("});", at));
+    assert.match(opts, /timeZone: "Asia\/Kolkata"/, `${call} must not use the device's zone`);
+  }
+});
+
+test("one step model from the score to the calendar", () => {
+  // The model: NextSteps on the score screen.
+  const score = read("app/decode/ScoreReport.tsx");
+  const next = score.slice(score.indexOf("export function NextSteps"), score.indexOf("return (", score.indexOf("export function NextSteps")));
+  const titles = [...next.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]);
+  // Five literals for three steps: step 2 and 3 have a report / no report pair.
+  assert.deepEqual([titles[0], titles[1], titles.at(-1)], ["Pick your time", "Send your report", "Get your answer"]);
+  const steps = (next.match(/\{ title: /g) ?? []).length - 2;
+  assert.equal(steps, 3);
+
+  // The booking card on every result screen: step 1 of the same three.
+  const quiz = read("app/decode/DecodeQuiz.tsx");
+  const eyebrows = [...quiz.matchAll(/eyebrow="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(eyebrows.length, (quiz.match(/<ScheduleClient\b/g) ?? []).length);
+  for (const e of eyebrows) assert.equal(e, `Step 1 of ${steps}`);
+  // And no second count in front of it: the only "Step N of M" left in the
+  // quiz is those eyebrows. The question screens said "Step 1 of 2" until 30-Nov.
+  assert.equal(
+    (code(quiz).match(/Step \d+ of \d+/g) ?? []).length,
+    eyebrows.length,
+    "the quiz header counts no steps of its own",
+  );
+
+  // /session-booked: the same three, still on step 1.
+  const sb = read("app/session-booked/page.tsx");
+  const block = sb.slice(sb.indexOf("const STEPS = ["), sb.indexOf("];", sb.indexOf("const STEPS = [")));
+  const labels = [...block.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(labels, ["Pick your time", "Send your report", "Get your answer"]);
+  assert.match(sb, /<ProgressStepper activeStep=\{1\} \/>/);
+  assert.doesNotMatch(code(sb), /Last step: pick your call time/);
+});
+
+test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
+  const live = code(read("app/decode/DecodeQuiz.tsx"));
+  assert.doesNotMatch(live, /It used to be/);
+  assert.doesNotMatch(live, /₹\s*299/);
+  // Paid=Y now means a programme payment (D6). It must not tell a programme
+  // client her consultation is paid, or send her to a bare Cal.com page.
+  // ("Already paid for help that did not hold" is a quiz marker, and stays.)
+  assert.doesNotMatch(live, /payment is already received|session is already paid for|Nothing more to pay/i);
+  assert.doesNotMatch(live, /cal\.com\//, "no direct cal.com links on the site (C6)");
+  assert.doesNotMatch(live, /d\.paid/, "the resume screen does not read Paid");
+  // The kept half of the rationale.
+  assert.match(live, /Bring your report and turn up on time, that is the whole price\./);
+});
+
+test("the shared CTA context carries no payment fallback", () => {
+  const sp = read("app/context/ScarcityProvider.tsx");
+  assert.doesNotMatch(sp, /CONSULTATION_FORM_URL|payments\.cashfree\.com/);
+  assert.doesNotMatch(code(sp), /scarcityLine|scarcityShort/, "nothing read them");
+  assert.match(sp, /window\.location\.href = "\/decode\/quiz";/, "every CTA still goes to the free quiz");
+  // Its only user, the Cashfree checkout target, is set aside with it.
+  assert.ok(!exists("lib/checkout-target.ts"));
+  assert.ok(exists("retired/2026-11/lib/checkout-target.ts"));
+});
+
+test("the booking pages stay out of search results", () => {
+  for (const p of ["app/session-booked/layout.tsx", "app/booking-confirmed/layout.tsx"]) {
+    assert.ok(exists(p), `${p} is missing`);
+    assert.match(read(p), /robots: \{ index: false, follow: false \}/, p);
+  }
+});

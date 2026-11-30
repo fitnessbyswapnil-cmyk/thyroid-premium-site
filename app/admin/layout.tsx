@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Newsreader, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
+import { deskFontVariables } from "../fonts/desk";
 
 // Private operations dashboard — never indexed, never linked from the site.
 export const metadata: Metadata = {
@@ -17,13 +17,9 @@ export const metadata: Metadata = {
  *  Plex Mono   every rupee, percentage and timestamp, with tabular figures, so
  *              numbers stack into columns that can be compared down the page
  *              without being read.
+ *
+ * The files are self-hosted and shared with /crm and /inbox: app/fonts/desk.ts.
  */
-const newsreader = Newsreader({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--f-serif", display: "swap" });
-const plexSans = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--f-sans", display: "swap" });
-const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--f-mono", display: "swap" });
-
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <div className={`${newsreader.variable} ${plexSans.variable} ${plexMono.variable}`}>{children}</div>
-  );
+  return <div className={deskFontVariables}>{children}</div>;
 }

@@ -67,17 +67,31 @@ export const TIER_CUTOFFS = { best: 70, average: 45 } as const;
 /**
  * The sheet column the QUIZ's tier is written to — its own column, on purpose.
  *
- * "Lead Tier" is shared ground: the Cal.com Make scenario writes a PAYMENT
- * STATUS into it ("⏳ Awaiting ₹299"), and whichever writer lands last wins. On
- * 12-Sep a lead who scored "Best" was showing as "⏳ Awaiting ₹299", so her
- * quality tier — the thing the whole scoring model exists to produce — was
- * simply gone by the time anyone read the row.
+ * "Lead Tier" (AK) is shared ground. In June a sheet-bound Apps Script
+ * (buildLeadScoring_v1) filled AK2:AK~500 with a formula that shows
+ * "⏳ Awaiting ₹299" whenever AJ is blank, and "🟢 GREEN — Hot" and the like
+ * otherwise. On 12-Sep a lead who scored "Best" was showing as
+ * "⏳ Awaiting ₹299", so her quality tier — the thing the whole scoring model
+ * exists to produce — was simply gone by the time anyone read the row. The
+ * text is the formula's, not a payment status from Make: the Cal.com Make
+ * scenario never writes this column.
  *
  * Two different facts were sharing one column. This is the second column.
  * "Lead Tier" keeps being written too, so nothing downstream that reads it
  * breaks; readers that want the quality tier prefer this one.
  */
 export const QUIZ_TIER_HEADER = "Quiz Tier";
+
+/**
+ * A "Lead Tier" cell, but only when it holds a tier the quiz wrote: Best,
+ * Average or Worst. Anything else in that column is the June formula's text
+ * ("⏳ Awaiting ₹299", "🟢 GREEN — Hot" …), live or frozen into a plain value
+ * by a later row merge, and is not her tier. Those come back as "".
+ */
+export function codeWrittenTier(value: string): LeadTier | "" {
+  const v = String(value ?? "").trim();
+  return v === "Best" || v === "Average" || v === "Worst" ? v : "";
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

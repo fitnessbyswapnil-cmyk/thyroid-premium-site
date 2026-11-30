@@ -45,7 +45,8 @@ test("nothing in the quiz links to, or talks about, the retired webinar", () => 
 test("the not-now screen books through the same free scheduler as everyone else", () => {
   assert.ok(NOT_NOW_SCREEN.length > 0, "the not-now branch was not found; rewrite this test, do not delete it");
   assert.match(NOT_NOW_SCREEN, /<ScheduleClient\b/);
-  assert.match(NOT_NOW_SCREEN, /\n\s+free\n/, "free, so nothing on this path can charge");
+  // Nothing on this path can charge: ScheduleClient has no paid leg since
+  // 30-Nov (lib/free-call-tracking.test.ts holds that), so no `free` flag.
   assert.match(NOT_NOW_SCREEN, /ctaLabel=\{"Book my free session"\}/, "the same button label");
   assert.match(NOT_NOW_SCREEN, /existingLeadId=\{leadId \|\| undefined\}/, "her lead is reused, not minted twice");
   // One answers object for every screen, so the not-now booking writes the

@@ -62,7 +62,7 @@ import {
 import { headerAppendRefusal, headerCellWrites, LEADS_MIN_WIDTH } from '@/lib/header-cells'
 import { planPaidRow, refCellValue } from '@/lib/payment-row'
 import { maskText, redactForLog, refForLog } from '@/lib/cashfree-log'
-import { google } from 'googleapis'
+import { google } from '@/lib/google'
 import { googleClientOptions } from '@/lib/google-fetch'
 
 const CASHFREE_SECRET = process.env.CASHFREE_WEBHOOK_SECRET || ''

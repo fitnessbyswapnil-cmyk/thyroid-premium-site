@@ -25,7 +25,7 @@
  *   Lead ID | UTM Source | UTM Campaign | FBclid | Visitor ID
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { after } from "next/server";
 import { sendBookingConfirmedSlot, partnerTemplateEnabled, formatBookingWhen } from "@/lib/whatsapp";

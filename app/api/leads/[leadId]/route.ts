@@ -14,7 +14,7 @@
  * Reads Leads!B:C only (lead id, name), not the whole tab.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { isLeadIdShape, leadFirstName } from "@/lib/lead-lookup";
 

@@ -64,7 +64,7 @@ function Avatar({ a }: { a: ProofAvatar }) {
  * quotes. Those quotes are four of the twenty-two separate proof units that
  * page was carrying, and they are the weakest four — a name, an initial and a
  * number, above four full transformation composites saying the same thing with
- * faces. The number stays: it is the "100+ Indian women coached" claim, which
+ * faces. The number stays: it is the "100+ thyroid women coached" claim (C16), which
  * is the one proof statement the hero cannot do without. Default false, so the
  * home page is unchanged.
  */
@@ -121,7 +121,7 @@ export default function HeroProofStrip({
             <Rule />
           </div>
           <div className="mt-2 text-[length:var(--fs-3xs)] uppercase leading-[var(--lh-tight)] tracking-[var(--ls-caps)] text-[var(--t2)] sm:text-[length:var(--fs-2xs)]">
-            Indian Women Coached
+            Thyroid Women Coached
           </div>
         </div>
 
