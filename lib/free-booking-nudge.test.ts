@@ -8,8 +8,15 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   planFreeBookingNudges,
+  freeNudgeCalGateFrom,
+  collectRecentBookingPhones,
+  recentPhonesFromWindow,
+  FREE_NUDGE_RECENT_BOOKING_DAYS,
+  type FreeNudgeCalGate,
   FREE_NUDGE_STAGE1_MIN_HOURS,
   FREE_NUDGE_STAGE1_MAX_DAYS,
   FREE_NUDGE_STAGE2_MIN_HOURS,
@@ -42,8 +49,11 @@ function row(o: RowOpts = {}): string[] {
     o.nudged ?? "",
   ];
 }
+// Cal.com read in full, nobody booked: the gate is open and changes nothing.
+const OPEN: FreeNudgeCalGate = { bookedPhones: new Set() };
 const plan = (rows: string[][], over: Partial<Parameters<typeof planFreeBookingNudges>[0]> = {}) =>
-  planFreeBookingNudges({ rows, cols: COLS, now: NOW, ...over });
+  planFreeBookingNudges({ rows, cols: COLS, now: NOW, cal: OPEN, ...over });
+const bookedBy = (...phones: string[]): FreeNudgeCalGate => ({ bookedPhones: new Set(phones) });
 
 test("a woman who took the quiz yesterday and never booked is nudged", () => {
   const p = plan([row({ age: 24 })]);
@@ -186,6 +196,133 @@ test("email matching is case-insensitive and ignores a blank email", () => {
   const booked = new Set(["priya@example.com"]);
   assert.equal(plan([row({ age: 24, email: "Priya@Example.com" })], { bookedEmails: booked }).candidates.length, 0);
   assert.equal(plan([row({ age: 24, email: "" })], { bookedEmails: booked }).candidates.length, 1);
+});
+
+// ── B7: a Cal.com booking found by her PHONE settles her ─────────────────────
+// /decode rows have no email, so the email match above cannot see them. A woman
+// who books from a direct cal.com link (or whose /session-booked POST fails)
+// never gets a Booking Status or Session Date on her row.
+
+test("B7: a woman Cal.com knows booked, matched by phone with no email on her row, is not nudged", () => {
+  const r = row({ age: 24, phone: "+91 98765 43210", email: "" });
+  assert.equal(plan([r]).candidates.length, 1, "the sheet and the email match see nothing");
+  const p = plan([r], { cal: bookedBy("9876543210") });
+  assert.equal(p.candidates.length, 0);
+  assert.equal(p.skipped.alreadyBooked, 1);
+});
+
+test("B7: the phone match settles every row she has, whatever format wrote it", () => {
+  const rows = [row({ age: 30, phone: "919876543210" }), row({ age: 26, phone: "9876543210.0" })];
+  const p = plan(rows, { cal: bookedBy("9876543210") });
+  assert.equal(p.candidates.length, 0);
+  assert.equal(p.skipped.alreadyBooked, 2);
+});
+
+test("B7: another woman's booking does not hold her back", () => {
+  const p = plan([row({ age: 24, phone: "9876543210" })], { cal: bookedBy("9123456789") });
+  assert.equal(p.candidates.length, 1);
+});
+
+test("B7: stage 2 is held by the same phone match", () => {
+  const stage2 = { minAgeHours: FREE_NUDGE_STAGE2_MIN_HOURS, maxAgeDays: FREE_NUDGE_MAX_AGE_DAYS };
+  const r = row({ age: FREE_NUDGE_STAGE2_MIN_HOURS + 5 });
+  assert.equal(plan([r], stage2).candidates.length, 1);
+  assert.equal(plan([r], { ...stage2, cal: bookedBy("9876543210") }).candidates.length, 0);
+});
+
+test("B7: the gate only ever takes women out, never adds one", () => {
+  const phones = ["9000000001", "9000000002", "9000000003", "9000000004", "9000000005"];
+  const rows = phones.map((p, i) => row({ phone: p, age: 22 + i }));
+  const open = new Set(plan(rows).candidates.map((c) => c.phone));
+  for (let mask = 0; mask < 1 << phones.length; mask++) {
+    const booked = phones.filter((_, i) => mask & (1 << i));
+    const got = plan(rows, { cal: bookedBy(...booked) }).candidates.map((c) => c.phone);
+    for (const p of got) {
+      assert.ok(open.has(p), `${p} appeared only because of the gate`);
+      assert.ok(!booked.includes(p), `${p} is booked but was nudged`);
+    }
+  }
+});
+
+test("B7: Cal.com unreadable means no free nudge at all this run, and the count says why", () => {
+  const rows = [row({ phone: "9000000001", age: 24 }), row({ phone: "9000000002", age: 30 }), row({ phone: "9000000003", age: 2 })];
+  const p = plan(rows, { cal: null });
+  assert.equal(p.candidates.length, 0);
+  assert.equal(p.skipped.calUnavailable, 2, "the two who were due");
+  assert.equal(p.skipped.tooNew, 1, "other reasons are still counted as before");
+  assert.equal(p.skipped.overCap, 0);
+});
+
+test("B7: the gate is open exactly when the window read gave a phone set", () => {
+  assert.equal(freeNudgeCalGateFrom(null), null);
+  assert.equal(freeNudgeCalGateFrom(undefined), null);
+  assert.equal(freeNudgeCalGateFrom({ state: { recentPhones: null } }), null);
+  assert.deepEqual([...freeNudgeCalGateFrom({ state: { recentPhones: new Set(["9876543210"]) } })!.bookedPhones], ["9876543210"]);
+  assert.notEqual(freeNudgeCalGateFrom({ state: { recentPhones: new Set() } }), null, "nobody booked lately is a real answer");
+});
+
+test("B7: the window read closes the gate, with a reason, whenever it is not complete", () => {
+  const b = (phone?: string) => ({ start: new Date(NOW - 2 * 86400_000).toISOString(), attendees: [phone ? { phoneNumber: phone } : {}] });
+  const nul = (r: Parameters<typeof recentPhonesFromWindow>[0]) => recentPhonesFromWindow(r, NOW);
+  assert.equal(nul(null).phones, null);
+  assert.equal(nul({ error: "recent bookings page 1: HTTP 400" }).phones, null);
+  assert.match(nul({ error: "recent bookings page 1: timed out" }).note, /timed out/);
+  const cut = nul({ bookings: [b("9000000001")], complete: false });
+  assert.equal(cut.phones, null, "more pages than were read");
+  assert.match(cut.note, /not all read/);
+  const noPhones = nul({ bookings: [b(), { ...b(), eventType: { slug: "60min" } }], complete: true });
+  assert.equal(noPhones.phones, null, "free-call bookings with no phone at all means Cal.com changed its fields");
+  assert.match(noPhones.note, /no phone/);
+  const legacyOnly = nul({ bookings: [{ ...b(), eventType: { slug: "strategy-call" } }], complete: true });
+  assert.equal(legacyOnly.phones?.size, 0, "an event with no phone field is normal, not a field change");
+  const ok = nul({ bookings: [b("9000000001"), b(), b("+91 90000 00002")], complete: true });
+  assert.deepEqual([...ok.phones!].sort(), ["9000000001", "9000000002"]);
+  assert.match(ok.note, /^ok: 3 bookings in the window \(1 without a phone\), 2 phones$/);
+  const quiet = nul({ bookings: [], complete: true });
+  assert.equal(quiet.phones?.size, 0, "an empty window is complete, and the gate opens");
+});
+
+test("B7: recent bookings of any status count; older rounds of the funnel do not", () => {
+  const day = 24 * 3600_000;
+  const at = (daysFromNow: number) => new Date(NOW + daysFromNow * day).toISOString();
+  const phones = collectRecentBookingPhones(
+    [
+      { start: at(-3), attendees: [{ phoneNumber: "+91 90000 00001" }] }, // call already held
+      { start: at(-5), attendees: [{ phoneNumber: "9000000002" }] }, // cancelled or no-show: status is not read
+      { start: at(4), bookingFieldsResponses: { attendeePhoneNumber: { value: "+919000000003" } } }, // upcoming
+      { start: at(-(FREE_NUDGE_RECENT_BOOKING_DAYS + 1)), attendees: [{ phoneNumber: "9000000004" }] }, // a previous round
+      { start: at(-1), attendees: [{}] }, // no phone: nothing to match
+      { startTime: "", responses: { phone: "9000000006" } }, // unreadable start: kept, errs towards silence
+    ],
+    NOW,
+  );
+  assert.deepEqual([...phones].sort(), ["9000000001", "9000000002", "9000000003", "9000000006"]);
+});
+
+test("B7: the window edge is inclusive, and it covers every booking made after a nudgeable quiz", () => {
+  const edge = NOW - FREE_NUDGE_RECENT_BOOKING_DAYS * 24 * 3600_000;
+  const one = (start: number) =>
+    collectRecentBookingPhones([{ start: new Date(start).toISOString(), attendees: [{ phoneNumber: "9000000001" }] }], NOW).size;
+  assert.equal(one(edge), 1);
+  assert.equal(one(edge - 60_000), 0);
+  // The oldest quiz any stage still nudges is FREE_NUDGE_MAX_AGE_DAYS old. A
+  // booking she made after it has a slot no earlier than the quiz itself.
+  assert.ok(FREE_NUDGE_RECENT_BOOKING_DAYS > FREE_NUDGE_MAX_AGE_DAYS);
+  assert.equal(one(NOW - FREE_NUDGE_MAX_AGE_DAYS * 24 * 3600_000), 1);
+});
+
+test("B7: the cron reads the window and gives the gate to both free-nudge stages", () => {
+  const route = readFileSync(join(import.meta.dirname, "..", "app/api/cron/payment-reminder/route.ts"), "utf8");
+  assert.match(route, /fetchCalBookingState\(\{ recentPast: true \}\)/);
+  assert.equal(route.match(/cal: freeGate,/g)?.length, 2, "stage 1 and stage 2");
+  const lib = readFileSync(join(import.meta.dirname, "..", "app/api/admin/_lib.ts"), "utf8");
+  // The tested window reader (lib/cal-recent-window.ts) is the only source.
+  assert.match(lib, /readRecentCalWindow\(\{ apiKey, afterStart: recentFrom \}\)/);
+  // recentPhones comes only from the tested merge, and the window read never
+  // reaches collect(), so the dashboard's live/cancelled state is unchanged.
+  assert.equal(lib.match(/state\.recentPhones = /g)?.length, 1);
+  assert.match(lib, /state\.recentPhones = r\.phones;/);
+  for (const call of lib.match(/collect\([^)]*\)/g) ?? []) assert.doesNotMatch(call, /recent/);
 });
 
 test("an empty sheet is a quiet no-op, not a crash", () => {

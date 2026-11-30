@@ -733,6 +733,7 @@ export type FreeBookingNudgeColumns = {
 };
 
 export type FreeBookingNudgeSkips = {
+  /** Includes a phone match against Cal.com (FreeNudgeCalGate.bookedPhones). */
   alreadyBooked: number;
   alreadyNudged: number;
   paid: number;
@@ -742,6 +743,9 @@ export type FreeBookingNudgeSkips = {
   unparseableTime: number;
   duplicatePhone: number;
   overCap: number;
+  /** Would have been nudged, but Cal.com could not be read in full this run,
+   *  so nobody was. See FreeNudgeCalGate. */
+  calUnavailable: number;
 };
 
 export type FreeBookingNudgePlan = {
@@ -763,6 +767,123 @@ export const FREE_NUDGE_STAGE1_MAX_DAYS = 3;
 export const FREE_NUDGE_STAGE2_MIN_HOURS = FREE_NUDGE_STAGE1_MAX_DAYS * 24;
 export const FREE_NUDGE_MAX_AGE_DAYS = 10;
 export const FREE_NUDGE_LIMIT = 25;
+
+/**
+ * How far back a Cal.com booking still counts as "she booked" for the free
+ * nudges. Every nudge targets a quiz at most FREE_NUDGE_MAX_AGE_DAYS old, and a
+ * booking she made after that quiz has a slot that starts after it, so any
+ * booking she made in answer to THIS quiz has a slot inside the window — live,
+ * already held, no-show or cancelled. One extra day absorbs time-zone and
+ * clock slack. A booking older than the window is a previous round of the
+ * funnel and must not silence a fresh quiz forever.
+ */
+export const FREE_NUDGE_RECENT_BOOKING_DAYS = FREE_NUDGE_MAX_AGE_DAYS + 1;
+
+/**
+ * What the free nudges need from Cal.com (B7, 30-Nov-2026 cleanup).
+ *
+ * The sheet only learns of a booking when she lands on /session-booked and
+ * /api/booking writes her row, and /decode quiz rows carry no email for the
+ * Cal.com email match. A woman who books from a direct cal.com link, or whose
+ * redirect POST fails, therefore looked "never booked" and could be told her
+ * free slot is still open. `bookedPhones` is the phone key of everyone with a
+ * Cal.com booking whose slot is within FREE_NUDGE_RECENT_BOOKING_DAYS or later,
+ * whatever its status. It can only take women OUT of the nudge, never add one.
+ *
+ * Null means Cal.com could not be read in full (no key, a page failed, or an
+ * error): then no free nudge goes out that run. The nudge is a marketing
+ * message with a window of days, so waiting five minutes for the next poll
+ * costs nothing, and guessing costs the exact message this gate exists to stop.
+ */
+export type FreeNudgeCalGate = { bookedPhones: Set<string> };
+
+/** The fetchCalBookingState() field the free-nudge gate reads. */
+export type CalStateForFreeNudges = { state: { recentPhones: Set<string> | null } };
+
+/** Open exactly when the window read produced a complete phone set. */
+export function freeNudgeCalGateFrom(cal: CalStateForFreeNudges | null | undefined): FreeNudgeCalGate | null {
+  return cal?.state.recentPhones ? { bookedPhones: cal.state.recentPhones } : null;
+}
+
+/** A Cal.com booking as far as the recent-phone scan needs it. */
+export type CalBookingForRecentScan = CalBookingPhoneFields & {
+  start?: string;
+  startTime?: string;
+  eventType?: { slug?: string };
+};
+
+/** The free consult's Cal.com event (cal.com/swapnilumbarkarfitness/60min).
+ *  Its form asks for her WhatsApp number; legacy or owner-booked events may
+ *  not, so only this event's bookings say anything about phone extraction. */
+export const CAL_FREE_CALL_EVENT_SLUG = "60min";
+
+/**
+ * What the cron's one date-bounded Cal.com read returned: every booking whose
+ * slot starts after `now - FREE_NUDGE_RECENT_BOOKING_DAYS`, all statuses
+ * (GET /v2/bookings?afterStart=…, no status filter; checked live on 30-Nov:
+ * it returns upcoming, past and cancelled together). `complete: false` means
+ * there were more pages than the reader fetches.
+ */
+export type RecentWindowRead =
+  | { bookings: CalBookingForRecentScan[]; complete: boolean }
+  | { error: string };
+
+/**
+ * Turn the window read into the free nudges' phone set, or null with the
+ * reason. Null (no nudge this run) when the read failed, was cut short, or
+ * found bookings but no phone on any of them: Cal.com always asks for her
+ * WhatsApp number, so that last case means its fields changed and an empty set
+ * would wrongly read as "nobody booked".
+ */
+export function recentPhonesFromWindow(
+  read: RecentWindowRead | null | undefined,
+  now: number,
+): { phones: Set<string> | null; note: string } {
+  if (!read) return { phones: null, note: "recent bookings not read" };
+  if ("error" in read) return { phones: null, note: read.error };
+  if (!read.complete) {
+    return { phones: null, note: `read ${read.bookings.length} bookings; Cal.com has more in the window, not all read` };
+  }
+  const phones = collectRecentBookingPhones(read.bookings, now);
+  const noPhone = read.bookings.filter((b) => calBookingPhoneKeys(b).length === 0).length;
+  // Only the free-call event promises a phone. A window holding just a legacy
+  // or owner-booked event with no phone field is normal, not a field change.
+  const expectPhone = read.bookings.filter(
+    (b) => !b.eventType?.slug || b.eventType.slug === CAL_FREE_CALL_EVENT_SLUG,
+  );
+  if (expectPhone.length > 0 && expectPhone.every((b) => calBookingPhoneKeys(b).length === 0)) {
+    return {
+      phones: null,
+      note: `${expectPhone.length} ${CAL_FREE_CALL_EVENT_SLUG} bookings in the window but no phone on any (Cal.com field change?)`,
+    };
+  }
+  return {
+    phones,
+    note: `ok: ${read.bookings.length} bookings in the window (${noPhone} without a phone), ${phones.size} phones`,
+  };
+}
+
+/**
+ * Phone keys of every booking whose slot starts within
+ * FREE_NUDGE_RECENT_BOOKING_DAYS of `now` or later, any status. A booking with
+ * no readable start is kept: Cal.com's own date filter already placed it in
+ * the window, and when in doubt this set errs towards NOT messaging her.
+ */
+export function collectRecentBookingPhones(
+  bookings: CalBookingForRecentScan[],
+  now: number,
+  into: Set<string> = new Set(),
+): Set<string> {
+  const from = now - FREE_NUDGE_RECENT_BOOKING_DAYS * 24 * 3600_000;
+  for (const b of bookings) {
+    const phones = calBookingPhoneKeys(b);
+    if (!phones.length) continue;
+    const start = new Date(b.startTime ?? b.start ?? "").getTime();
+    if (Number.isFinite(start) && start < from) continue;
+    for (const p of phones) into.add(p);
+  }
+  return into;
+}
 
 /**
  * Is it a civil hour to send a marketing nudge in India?
@@ -801,6 +922,9 @@ export function planFreeBookingNudges(opts: {
    *  columns miss real bookings; without this, the worst message this job can
    *  send is also its most likely one. */
   bookedEmails?: Set<string>;
+  /** Required so the Cal.com phone check cannot be skipped by accident. Null
+   *  holds every nudge this run. See FreeNudgeCalGate. */
+  cal: FreeNudgeCalGate | null;
 }): FreeBookingNudgePlan {
   const {
     rows,
@@ -810,6 +934,7 @@ export function planFreeBookingNudges(opts: {
     maxAgeDays = FREE_NUDGE_STAGE1_MAX_DAYS,
     limit = FREE_NUDGE_LIMIT,
     bookedEmails,
+    cal,
   } = opts;
 
   const skipped: FreeBookingNudgeSkips = {
@@ -822,6 +947,7 @@ export function planFreeBookingNudges(opts: {
     unparseableTime: 0,
     duplicatePhone: 0,
     overCap: 0,
+    calUnavailable: 0,
   };
 
   // One woman, many rows: she can retake the quiz, and her booking or an
@@ -833,6 +959,10 @@ export function planFreeBookingNudges(opts: {
     if (bookedEmails?.size) {
       const email = cell(r, cols.email).toLowerCase();
       if (email && bookedEmails.has(email)) return true;
+    }
+    if (cal?.bookedPhones.size) {
+      const key = phoneKey(cell(r, cols.phone));
+      if (key && cal.bookedPhones.has(key)) return true;
     }
     return !!cell(r, cols.bookingStatus) || !!cell(r, cols.sessionDate);
   };
@@ -911,6 +1041,11 @@ export function planFreeBookingNudges(opts: {
     }
     claimedPhones.add(key);
     unique.push(c);
+  }
+
+  if (!cal) {
+    skipped.calUnavailable = unique.length;
+    return { candidates: [], skipped, scanned: rows.length };
   }
 
   const candidates = unique.slice(0, limit);

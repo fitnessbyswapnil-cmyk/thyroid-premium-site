@@ -49,6 +49,7 @@ import {
   planFreeBookingNudges,
   planCallReminders,
   callReminderGateFrom,
+  freeNudgeCalGateFrom,
   formatSessionTimeIST,
   firstNameOf,
   BOOKING_NUDGE_STAGE1_MAX_DAYS,
@@ -317,8 +318,9 @@ export async function GET(req: NextRequest) {
     // nobody knows who cancelled (Make is retired and the webhook does not
     // record cancels yet), so a failed read sends no call reminder this run.
     // Cal.com's own reminder emails still go out. See CallReminderCalGate.
-    const cal = await fetchCalBookingState().catch(() => null);
+    const cal = await fetchCalBookingState({ recentPast: true }).catch(() => null);
     const callGate = callReminderGateFrom(cal);
+    const freeGate = freeNudgeCalGateFrom(cal);
 
     const cols: ReminderColumns = {
       timestamp: 0, // pinned column A, written by the quiz on create
@@ -422,6 +424,7 @@ export async function GET(req: NextRequest) {
       // lie for the only jobs in here whose copy has never been sent before.
       limit,
       bookedEmails,
+      cal: freeGate,
     });
     const freeNudge2Cols: FreeBookingNudgeColumns = {
       ...freeNudgeColsBase,
@@ -435,6 +438,7 @@ export async function GET(req: NextRequest) {
       maxAgeDays: FREE_NUDGE_MAX_AGE_DAYS,
       limit,
       bookedEmails,
+      cal: freeGate,
     });
 
     // Call reminders. Windows are deliberately disjoint: the 24h stage stops
@@ -479,6 +483,14 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    if (!freeGate && (freeNudgePlan.skipped.calUnavailable || freeNudge2Plan.skipped.calUnavailable)) {
+      console.warn(
+        `[payment-reminder] free nudges held: Cal.com recent bookings unavailable ` +
+          `(${cal?.status.recent || cal?.status.error || "fetchCalBookingState threw"}) — ` +
+          `stage1=${freeNudgePlan.skipped.calUnavailable} stage2=${freeNudge2Plan.skipped.calUnavailable} not sent this run`,
+      );
+    }
+
     const summary = {
       dryRun,
       template: TEMPLATE,
@@ -509,6 +521,18 @@ export async function GET(req: NextRequest) {
       callReminderGate: {
         open: callGate !== null,
         held: { h24: heldForCal(call24Plan.skipped), h1: heldForCal(call1Plan.skipped) },
+      },
+      // The free nudges' Cal.com check (B7), in every response. `open: false`
+      // means no free nudge went out this run. `recentBookedPhones` is how many
+      // women Cal.com knows booked within the window (a count, nothing else).
+      freeNudgeGate: {
+        open: freeGate !== null,
+        reason: cal?.status.recent || cal?.status.error || "fetchCalBookingState threw",
+        recentBookedPhones: freeGate?.bookedPhones.size ?? 0,
+        held: {
+          stage1: freeNudgePlan.skipped.calUnavailable,
+          stage2: freeNudge2Plan.skipped.calUnavailable,
+        },
       },
       // ?debug=1 with ?dryRun=1 shows why rows fell out. The counts alone
       // cannot distinguish "correctly gated free-funnel lead" from "paid-funnel
