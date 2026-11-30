@@ -270,12 +270,14 @@ test("B7: the window read closes the gate, with a reason, whenever it is not com
   const cut = nul({ bookings: [b("9000000001")], complete: false });
   assert.equal(cut.phones, null, "more pages than were read");
   assert.match(cut.note, /not all read/);
-  const noPhones = nul({ bookings: [b(), b()], complete: true });
-  assert.equal(noPhones.phones, null, "bookings with no phone at all means Cal.com changed its fields");
+  const noPhones = nul({ bookings: [b(), { ...b(), eventType: { slug: "60min" } }], complete: true });
+  assert.equal(noPhones.phones, null, "free-call bookings with no phone at all means Cal.com changed its fields");
   assert.match(noPhones.note, /no phone/);
+  const legacyOnly = nul({ bookings: [{ ...b(), eventType: { slug: "strategy-call" } }], complete: true });
+  assert.equal(legacyOnly.phones?.size, 0, "an event with no phone field is normal, not a field change");
   const ok = nul({ bookings: [b("9000000001"), b(), b("+91 90000 00002")], complete: true });
   assert.deepEqual([...ok.phones!].sort(), ["9000000001", "9000000002"]);
-  assert.match(ok.note, /^ok: 3 bookings in the window, 2 phones$/);
+  assert.match(ok.note, /^ok: 3 bookings in the window \(1 without a phone\), 2 phones$/);
   const quiet = nul({ bookings: [], complete: true });
   assert.equal(quiet.phones?.size, 0, "an empty window is complete, and the gate opens");
 });
@@ -314,8 +316,8 @@ test("B7: the cron reads the window and gives the gate to both free-nudge stages
   assert.match(route, /fetchCalBookingState\(\{ recentPast: true \}\)/);
   assert.equal(route.match(/cal: freeGate,/g)?.length, 2, "stage 1 and stage 2");
   const lib = readFileSync(join(import.meta.dirname, "..", "app/api/admin/_lib.ts"), "utf8");
-  // One date-bounded read with NO status filter covers every status.
-  assert.match(lib, /v2\/bookings\?afterStart=\$\{encodeURIComponent\(afterStart\)\}/);
+  // The tested window reader (lib/cal-recent-window.ts) is the only source.
+  assert.match(lib, /readRecentCalWindow\(\{ apiKey, afterStart: recentFrom \}\)/);
   // recentPhones comes only from the tested merge, and the window read never
   // reaches collect(), so the dashboard's live/cancelled state is unchanged.
   assert.equal(lib.match(/state\.recentPhones = /g)?.length, 1);

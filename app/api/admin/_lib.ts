@@ -12,8 +12,8 @@ import {
   calBookingPhoneKeys,
   recentPhonesFromWindow,
   FREE_NUDGE_RECENT_BOOKING_DAYS,
-  type RecentWindowRead,
 } from "@/lib/reminder-plan";
+import { readRecentCalWindow } from "@/lib/cal-recent-window";
 
 export const SHEET_NAME = "Leads";
 
@@ -267,50 +267,6 @@ async function fetchV2Page(apiKey: string, calStatus: "upcoming" | "cancelled"):
   return Array.isArray(json.data) ? json.data : (json.data?.bookings ?? []);
 }
 
-const RECENT_PAGE_SIZE = 100;
-const RECENT_MAX_PAGES = 3;
-
-/**
- * Every booking whose slot starts after `afterStart`, ALL statuses, for the
- * free nudges' phone set. No status filter on purpose: one small date-bounded
- * read covers upcoming, held, no-show and cancelled bookings together, so the
- * gate does not hang on the big undated cancelled page. Follows hasNextPage for
- * up to RECENT_MAX_PAGES pages. The timeout covers reading the body too.
- * Never throws; a failure comes back as { error } with the page and reason.
- */
-async function fetchRecentWindow(apiKey: string, afterStart: string): Promise<RecentWindowRead> {
-  const bookings: CalBooking[] = [];
-  for (let page = 0; page < RECENT_MAX_PAGES; page++) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    try {
-      const url =
-        `https://api.cal.com/v2/bookings?afterStart=${encodeURIComponent(afterStart)}` +
-        `&take=${RECENT_PAGE_SIZE}&skip=${page * RECENT_PAGE_SIZE}`;
-      const res = await fetch(url, {
-        signal: controller.signal,
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${apiKey}`, "cal-api-version": "2024-08-13" },
-      });
-      if (!res.ok) return { error: `recent bookings page ${page + 1}: HTTP ${res.status}` };
-      const json = (await res.json()) as {
-        data?: CalBooking[] | { bookings?: CalBooking[] };
-        pagination?: { hasNextPage?: boolean };
-      };
-      const list = Array.isArray(json.data) ? json.data : (json.data?.bookings ?? []);
-      bookings.push(...list);
-      const more = json.pagination?.hasNextPage ?? list.length >= RECENT_PAGE_SIZE;
-      if (!more) return { bookings, complete: true };
-    } catch (err) {
-      const why = err instanceof Error && err.name === "AbortError" ? "timed out" : "failed";
-      return { error: `recent bookings page ${page + 1}: ${why}` };
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-  return { bookings, complete: false };
-}
-
 /**
  * Read live booking state from Cal.com: which leads still have a call coming,
  * which had theirs cancelled, and the meet link for the live ones.
@@ -354,7 +310,7 @@ export async function fetchCalBookingState(
       fetchV2Page(apiKey, "cancelled").catch(() => null),
       // The window read feeds only recentPhones, never `collect`: the
       // dashboard's live/cancelled/answers state stays exactly as it was.
-      opts.recentPast ? fetchRecentWindow(apiKey, recentFrom) : Promise.resolve(null),
+      opts.recentPast ? readRecentCalWindow({ apiKey, afterStart: recentFrom }) : Promise.resolve(null),
     ]);
     if (upcoming) {
       const list = [...upcoming, ...(cancelled ?? [])];

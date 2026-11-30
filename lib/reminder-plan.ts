@@ -809,7 +809,13 @@ export function freeNudgeCalGateFrom(cal: CalStateForFreeNudges | null | undefin
 export type CalBookingForRecentScan = CalBookingPhoneFields & {
   start?: string;
   startTime?: string;
+  eventType?: { slug?: string };
 };
+
+/** The free consult's Cal.com event (cal.com/swapnilumbarkarfitness/60min).
+ *  Its form asks for her WhatsApp number; legacy or owner-booked events may
+ *  not, so only this event's bookings say anything about phone extraction. */
+export const CAL_FREE_CALL_EVENT_SLUG = "60min";
 
 /**
  * What the cron's one date-bounded Cal.com read returned: every booking whose
@@ -836,13 +842,25 @@ export function recentPhonesFromWindow(
   if (!read) return { phones: null, note: "recent bookings not read" };
   if ("error" in read) return { phones: null, note: read.error };
   if (!read.complete) {
-    return { phones: null, note: `more than ${read.bookings.length} bookings in the window; not all read` };
+    return { phones: null, note: `read ${read.bookings.length} bookings; Cal.com has more in the window, not all read` };
   }
   const phones = collectRecentBookingPhones(read.bookings, now);
-  if (read.bookings.length > 0 && phones.size === 0) {
-    return { phones: null, note: `${read.bookings.length} bookings in the window but no phone on any (Cal.com field change?)` };
+  const noPhone = read.bookings.filter((b) => calBookingPhoneKeys(b).length === 0).length;
+  // Only the free-call event promises a phone. A window holding just a legacy
+  // or owner-booked event with no phone field is normal, not a field change.
+  const expectPhone = read.bookings.filter(
+    (b) => !b.eventType?.slug || b.eventType.slug === CAL_FREE_CALL_EVENT_SLUG,
+  );
+  if (expectPhone.length > 0 && expectPhone.every((b) => calBookingPhoneKeys(b).length === 0)) {
+    return {
+      phones: null,
+      note: `${expectPhone.length} ${CAL_FREE_CALL_EVENT_SLUG} bookings in the window but no phone on any (Cal.com field change?)`,
+    };
   }
-  return { phones, note: `ok: ${read.bookings.length} bookings in the window, ${phones.size} phones` };
+  return {
+    phones,
+    note: `ok: ${read.bookings.length} bookings in the window (${noPhone} without a phone), ${phones.size} phones`,
+  };
 }
 
 /**
