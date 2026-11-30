@@ -83,7 +83,7 @@ const DATA_FIELDS: Record<string, string> = {
 
 /** The response for a column that could not be found or added. */
 function columnRefused(c: Extract<ColumnLookup, { ok: false }>) {
-  // R/S belong to the Cal.com scenario.
+  // R is frozen history; Booking Status / Session Date belong to /api/cal-webhook.
   if (c.reason === "reserved") return NextResponse.json({ error: "reserved_column" }, { status: 400 });
   // Row 1 read back narrower than the tab, so adding a header could land on a
   // live column. Nothing was written; trying again is safe.

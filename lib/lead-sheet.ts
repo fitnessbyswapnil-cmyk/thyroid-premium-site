@@ -5,14 +5,18 @@
  * tier) to the "Leads" tab, idempotently by email. Never import in a client
  * component (uses googleapis + server-only env).
  *
- * SAFETY CONTRACT (derived from the live Make automations):
- *  - Positional pins, fixed by automations that match columns by LETTER/INDEX:
- *      Timestamp → A (0)   lifecycle "created after launch" filter reads col A
- *      Name      → C (2)   welcome email greeting reads col C
- *      Email     → E (4)   Cal "mark Booked" matches the row by col E
- *      Status    → Q (16)  lifecycle filter reads col Q == "lead_captured"
- *  - RESERVED, never written here: R (17) Booking Status, S (18) Booking Date —
- *    owned by the Cal.com → Sheets Make scenario.
+ * SAFETY CONTRACT (first set by the Make automations, now retired):
+ *  - Positional pins, which readers still match by LETTER/INDEX:
+ *      Timestamp → A (0)   "created" anchor for the nudges (row 1's A1 holds a
+ *                          stray value, so it cannot be found by name)
+ *      Name      → C (2)
+ *      Email     → E (4)
+ *      Status    → Q (16)  lead_captured / booked_direct / payment status
+ *  - RESERVED, never written here: R (17) Payment Date, legacy history from
+ *    the retired Make scenarios, kept frozen.
+ *  - S Booking Status, T Session Date and U (the session time, no header) are
+ *    written ONLY by /api/cal-webhook (lib/booking-state.ts). Nothing here
+ *    declares them, so the lead writer never races it.
  *  - Every other field maps by HEADER NAME; unknown headers are APPENDED after
  *    the current last column (safely past the lifecycle "sent flag" columns), so
  *    no existing column is ever moved or renamed.
@@ -24,10 +28,11 @@ import { googleClientOptions } from "./google-fetch.ts";
 
 export const SHEET_NAME = "Leads";
 
-// Columns the email-recipient/lifecycle/booking automations match by position.
-const PIN = { timestamp: 0, name: 2, email: 4, status: 16 } as const;
-// Booking columns owned by Make — we must NEVER write these.
-export const RESERVED_INDEXES = new Set<number>([17, 18]);
+// Columns readers match by position (see the contract above).
+export const PIN = { timestamp: 0, name: 2, email: 4, status: 16 } as const;
+// R "Payment Date": legacy history, never written. S/T/U belong to
+// /api/cal-webhook, which writes them by header name through the #207 placer.
+export const RESERVED_INDEXES = new Set<number>([17]);
 
 export type LeadColumn = {
   key: string; // matches a key in LeadFields
@@ -106,9 +111,10 @@ export function planLeadWrite(opts: {
   existingRowNumber?: number;
   fields: LeadFields;
 }): LeadWritePlan {
-  // The live Leads sheet always has at least A..S (booking cols R/S exist).
-  // A narrower header means it's uninitialised — refuse rather than risk writing
-  // appended data onto the reserved booking columns. Run the one-time setup first.
+  // The live Leads sheet always has at least A..S (R Payment Date, S Booking
+  // Status). A narrower header means it's uninitialised — refuse rather than
+  // risk appended data landing on R or on the booking columns that
+  // /api/cal-webhook owns. Run the one-time setup first.
   if (opts.header.length < 19) {
     throw new Error(
       `lead-sheet: header has only ${opts.header.length} columns — run the one-time header setup (needs at least A..S) before writing.`,
@@ -128,8 +134,8 @@ export function planLeadWrite(opts: {
       index = col.pin;
     } else {
       const found = headerIndex.get(norm(col.title));
-      // A name match that lands on a reserved booking column is ignored — we
-      // never write R/S — and the field is appended instead.
+      // A name match that lands on a reserved column is ignored — we never
+      // write R — and the field is appended instead.
       if (found != null && !RESERVED_INDEXES.has(found)) {
         index = found;
       } else {
@@ -241,7 +247,7 @@ export function findLeadRowNumber(opts: {
 }
 
 /** PURE — resolve (appending if absent) the columns a payment writes.
- *  Never targets a reserved booking column. */
+ *  Never targets a reserved column. */
 export function planPaymentColumns(header: string[], titles: string[]): {
   header: string[];
   indexes: Record<string, number>;
