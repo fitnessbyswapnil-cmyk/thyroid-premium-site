@@ -1,0 +1,12 @@
+{
+  "name": "Swapnil Umbarkar Fitness",
+  "short_name": "Swapnil Umbarkar",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/favicon.ico", "sizes": "16x16 32x32", "type": "image/x-icon" },
+    { "src": "/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

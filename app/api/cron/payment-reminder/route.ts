@@ -11,8 +11,8 @@
  * chase. Reverting that PR restores them.
  *
  * AUTHORIZATION — one of:
- *   Authorization: Bearer <CRON_SECRET>     (Vercel Cron, and any external
- *                                            scheduler such as Make.com)
+ *   Authorization: Bearer <CRON_SECRET>     (the worker's cron trigger, and
+ *                                            cron-job.org every 5 minutes)
  *   x-admin-key: <admin key>                (you, from the dashboard or curl)
  *
  * TESTING WITHOUT SPENDING ANYTHING
@@ -27,7 +27,7 @@
  * is stateless and may be retried; the sheet is what remembers.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { checkAdminKey, fetchCalBookingState } from "../../admin/_lib";
 import { colLetter, RESERVED_INDEXES, ensureGridColumns } from "@/lib/lead-sheet";

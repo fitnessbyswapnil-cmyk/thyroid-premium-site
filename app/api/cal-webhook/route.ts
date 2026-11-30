@@ -41,6 +41,8 @@ import {
   getCookieFromReq,
 } from '@/lib/server-tracking'
 import { FREE_CALL_VALUE } from '@/app/lib/pricing'
+import { qualifiedScheduleCustomData } from '@/lib/meta-custom-data'
+import { metaRoutingFor } from '@/lib/owner-filter'
 import { QUALIFIED_MIN_SCORE } from '@/lib/booking-lead-score'
 import { lookupSheetScore } from '@/lib/booking-lead-score-sheet'
 import { applyBookingState } from '@/lib/booking-state-sheet'
@@ -266,7 +268,7 @@ export async function POST(req: NextRequest) {
     })
 
     const eventId = `schedule_${uid}`
-    // META_TEST_EVENT_CODE now applies ONLY to the owner's own test bookings.
+    // META_TEST_EVENT_CODE applies ONLY to the owner's own test bookings.
     //
     // On 28 Aug a real client booked at 22:03 while a deployment built with
     // TEST9290 was still live (deleting the env var does not touch the running
@@ -275,14 +277,25 @@ export async function POST(req: NextRequest) {
     // showed it received at ~22:10 while the counted total never moved. This
     // fence makes that class of accident impossible — a forgotten test code can
     // only ever swallow the coach's own bookings, never a client's.
-    const testCodeRaw = process.env.META_TEST_EVENT_CODE
-    const isOwnerBooking = /swapnil/i.test(name) || /swapnil/i.test(email)
-    const testCode = testCodeRaw && isOwnerBooking ? testCodeRaw : undefined
-    if (testCodeRaw && !testCode) {
-      console.warn(
-        `[cal-webhook] META_TEST_EVENT_CODE is set but this is a REAL client booking — sending WITHOUT the test code so the conversion counts. Remove the env var and redeploy.`,
-      )
+    //
+    // Since 30-Nov the owner's booking is also held back when there is NO code:
+    // before, it simply counted as a real Schedule (and QualifiedSchedule),
+    // which is what happened at 11:20 on 28-Nov. Who counts as him is
+    // lib/owner-filter's metaRoutingFor: his email or domain (never the shared
+    // placeholder), his test phone, or a name whose first word is his. It used
+    // to be /swapnil/ anywhere in the name or email, which would also have
+    // caught a woman whose husband's name is her middle name.
+    const routing = metaRoutingFor({ name, email, phone })
+    const testCode = routing.send ? routing.testCode : undefined
+    if (!routing.send) {
+      console.log(`[cal-webhook] 200 — owner test, not sent: Schedule + QualifiedSchedule uid=${uid} event_id=${eventId}`)
+      return NextResponse.json({ received: true, capi: { success: true, events_received: 0, skipped: 'owner_test' } })
     }
+    // (A real booking never carries a test code, whether or not the env var is
+    // set, so the old "the code is set but this is a real booking" warning has
+    // nothing left to warn about. Leaving the code set is now how his own test
+    // bookings reach Test Events.)
+
     // Names only, never values — confirms which match signals actually arrived
     // (esp. whether ct/fbc/fbp/external_id rode in via Cal booking metadata).
     const matchKeys = Object.keys(userData).filter((k) => userData[k as keyof typeof userData])
@@ -360,7 +373,12 @@ export async function POST(req: NextRequest) {
             // present at all because Meta's data-quality check flags an event
             // that omits them, and QualifiedSchedule was the last one still
             // sending custom_data without a currency.
-            customData: { score: score || qScore, value: FREE_CALL_VALUE, currency: 'INR' },
+            //
+            // The score is NOT sent (30-Nov). It is built from her thyroid
+            // answers, this dataset is flagged under Meta's health-data terms,
+            // and Meta never needed it: it only decides whether this event
+            // fires (the qScore check above). See lib/meta-custom-data.ts.
+            customData: qualifiedScheduleCustomData(),
             ...(testCode ? { testCode } : {}),
           })
           console.log(`[cal-webhook] QualifiedSchedule uid=${uid} source=${source} score=${score || qScore} result=${JSON.stringify(q).slice(0, 160)}`)

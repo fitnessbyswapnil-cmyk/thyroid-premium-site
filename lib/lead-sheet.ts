@@ -23,7 +23,7 @@
  *  - Update-or-append by email: same email updates its row (never touching the
  *    reserved/booking/flag columns); new email appends a fresh row.
  */
-import { google } from "googleapis";
+import { google } from "./google.ts";
 import { googleClientOptions } from "./google-fetch.ts";
 
 export const SHEET_NAME = "Leads";

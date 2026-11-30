@@ -10,7 +10,8 @@
  *   Transcript GET /recordings/{recording_id}/transcript
  *   Webhook    event "new-meeting-content-ready"
  *              headers webhook-id, webhook-timestamp, webhook-signature
- *              HMAC-SHA256 over `${webhook-id}.${webhook-timestamp}.${rawBody}`
+ *              HMAC-SHA256 over `${webhook-id}.${webhook-timestamp}.${rawBody}`,
+ *              keyed with the base64-DECODED part of the secret after "whsec_"
  *
  * DELIBERATELY SHAPE-TOLERANT. Fathom publishes the endpoints and the signing
  * scheme, but not the field names inside the payload. Rather than hard-code a
@@ -38,22 +39,44 @@ async function get<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** How far a webhook-timestamp may be from now, either way, before it is refused. */
+export const FATHOM_TIMESTAMP_TOLERANCE_S = 5 * 60;
+
+/**
+ * The HMAC key behind a Fathom (Standard Webhooks / Svix) secret: the part
+ * after "whsec_", BASE64-DECODED. The secret string itself is not the key.
+ * Using it as-is (as this file did until 30-Nov-2026) computes a different
+ * HMAC from Fathom's, so every genuine delivery was refused with a 401.
+ */
+export function fathomSigningKey(secret: string): Buffer {
+  return Buffer.from(secret.startsWith("whsec_") ? secret.slice("whsec_".length) : secret, "base64");
+}
+
 /**
  * Verify a Fathom webhook. Returns 'unconfigured' when no secret is set so the
  * route can decide (we accept-and-log in that case rather than 401, matching how
  * /api/cal-webhook behaves — a misconfigured secret must never look like a
  * hostile request).
+ *
+ * Standard Webhooks: HMAC-SHA256, keyed with fathomSigningKey(secret), over
+ * `${webhook-id}.${webhook-timestamp}.${rawBody}`, base64. A timestamp more than
+ * FATHOM_TIMESTAMP_TOLERANCE_S from `now` is refused, so a captured delivery
+ * cannot be replayed later.
  */
 export function verifyFathomSignature(
   rawBody: string,
   headers: { id: string; timestamp: string; signature: string },
   secret = process.env.FATHOM_WEBHOOK_SECRET,
+  now = Date.now(),
 ): "valid" | "mismatch" | "unconfigured" {
   if (!secret) return "unconfigured";
   if (!headers.id || !headers.timestamp || !headers.signature) return "mismatch";
 
+  if (!/^\d+$/.test(headers.timestamp)) return "mismatch";
+  if (Math.abs(now / 1000 - Number(headers.timestamp)) > FATHOM_TIMESTAMP_TOLERANCE_S) return "mismatch";
+
   const signed = `${headers.id}.${headers.timestamp}.${rawBody}`;
-  const expected = crypto.createHmac("sha256", secret).update(signed, "utf8").digest("base64");
+  const expected = crypto.createHmac("sha256", fathomSigningKey(secret)).update(signed, "utf8").digest("base64");
 
   // The header may carry several space-separated versioned signatures
   // ("v1,<sig> v1,<sig>"). Accept if ANY entry matches, comparing in constant

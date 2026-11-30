@@ -39,8 +39,11 @@
  * resolve an order id, a free booking correctly reports no revenue. Schedule
  * and QualifiedSchedule are unchanged; both come from /api/cal-webhook.
  *
- * The payment path is bypassed, NOT deleted: /complete-payment and /schedule
- * still charge, for anyone who genuinely owes money.
+ * The payment path is gone, not bypassed: /complete-payment, /schedule and the
+ * order route were retired in #216 (code in retired/2026-11/), and on 30-Nov
+ * ScheduleClient lost its paid leg and the `free` switch that skipped it. The
+ * resume screen no longer has a "your payment is received" branch either: the
+ * sheet's Paid flag now means a programme payment (D6), not a call fee.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -261,10 +264,16 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // rather than mint a second Lead for the same woman.
   const leadEventIdRef = useRef("");
   const [resumeScore, setResumeScore] = useState<number | null>(null);
-  const [resumeInit, setResumeInit] = useState<{ name?: string; phone?: string; email?: string } | undefined>(undefined);
-  // What the resume link needs to know before it offers to sell her anything
-  // again: she may have already paid, and may already hold a slot.
-  const [already, setAlready] = useState<{ paid: boolean; booked: boolean; sessionDate: string } | null>(null);
+  // First name only: /api/leads/[leadId] hands out nothing else, so a resume
+  // link never carries her number or email to whoever holds it. She retypes
+  // her number on the booking step.
+  const [resumeInit, setResumeInit] = useState<{ name?: string } | undefined>(undefined);
+  // What the resume link needs to know before it offers her a booking again:
+  // she may already hold a slot. Paid is deliberately NOT read (and
+  // /api/lead-status no longer returns it): the call is free, and Paid=Y on
+  // her row now means a programme payment (D6), so it says nothing about
+  // whether she has booked this call.
+  const [already, setAlready] = useState<{ sessionDate: string } | null>(null);
   // Set only when a resume link reopens the page for a lead this device has
   // already seen gated out. The fresh run derives the same thing from a.timing.
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
@@ -281,17 +290,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       if (Number.isFinite(sc) && sc >= 0 && sc <= 100) setResumeScore(sc);
       fetch(`/api/leads/${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { name?: string; phone?: string; email?: string } | null) => { if (d) setResumeInit({ name: d.name, phone: d.phone, email: d.email }); })
+        .then((d: { firstName?: string } | null) => { if (d?.firstName) setResumeInit({ name: d.firstName }); })
         .catch(() => {});
-      // Paid and booked already? Then the checkout must not be shown again.
+      // Booked already? Then the booking must not be offered again.
       // Failure is silent on purpose: an unknown state falls through to the
-      // normal checkout rather than telling her something wrong.
+      // normal booking rather than telling her something wrong.
       fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { paid?: boolean; booked?: boolean; sessionDate?: string; gate?: string } | null) => {
-          if (d && (d.paid || d.booked)) {
-            setAlready({ paid: !!d.paid, booked: !!d.booked, sessionDate: d.sessionDate ?? "" });
-          }
+        .then((d: { booked?: boolean; sessionDate?: string; gate?: string } | null) => {
+          if (d?.booked) setAlready({ sessionDate: d.sessionDate ?? "" });
           // The sheet outranks this device: a resume link opened on another
           // phone must show her the no-rush screen she was given. Nothing here
           // can turn "not now" back into eligible, only the other way.
@@ -601,42 +608,31 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         />
 
         {already ? (
+          // Already booked (her resume link, after she booked). No link to
+          // cal.com from here (C6): a bare cal.com page would book a second
+          // call with no leadId. Her own reschedule and cancel links are in
+          // her Cal.com confirmation email, so that is where this points.
           <div className="mx-auto mt-8 max-w-[560px] rounded-2xl p-6 text-left"
                style={{ background: "var(--p-subtle)", border: "1.5px solid var(--p-border)" }}>
+            {/* Booked is the only "already" state. The paid-but-not-booked
+                branch ("Your payment is already received" plus a raw cal.com
+                link) is gone: the call is free (D1), and since #194 Paid = Y
+                marks a programme client, so that branch told a programme
+                payer her consultation was "already paid". */}
             <p className="text-[length:var(--fs-lg)] font-bold text-[var(--t1)]">
-              {already.booked
-                ? "You are already booked."
-                : "Your payment is already received."}
+              You are already booked.
             </p>
-            {already.booked ? (
-              <>
-                <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-                  Your Thyroid Root Cause Session is confirmed: 60 minutes, one to one with Swapnil.
-                  {already.sessionDate ? <> Your slot: <strong>{already.sessionDate}</strong>.</> : null}
-                </p>
-                <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-                  Nothing more to pay and nothing more to book. Before we speak, send your latest
-                  thyroid report (TSH, T3, T4) on WhatsApp. I read every report before the call.
-                </p>
-                <a href="https://cal.com/swapnilumbarkarfitness/60min"
-                   className="mt-5 inline-block text-[length:var(--fs-3xs)] font-bold underline"
-                   style={{ color: "var(--p500)" }}>
-                  Change or cancel your slot
-                </a>
-              </>
-            ) : (
-              <>
-                <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-                  Your session is already paid for. The only step left is choosing your time, and
-                  you will not be asked for anything again.
-                </p>
-                <a href="https://cal.com/swapnilumbarkarfitness/60min"
-                   className="cta-button mt-5"
-                   style={{ maxWidth: "22rem", textDecoration: "none" }}>
-                  Pick my call time
-                </a>
-              </>
-            )}
+            <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              Your Thyroid Root Cause Session is confirmed: 60 minutes, one to one with Swapnil.
+              {already.sessionDate ? <> Your slot: <strong>{already.sessionDate}</strong>.</> : null}
+            </p>
+            <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              Nothing more to book. Before we speak, send your latest
+              thyroid report (TSH, T3, T4) on WhatsApp. I read every report before the call.
+            </p>
+            <p className="mt-3 text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              Need to change or cancel it? Use the link in your Cal.com confirmation email.
+            </p>
           </div>
         ) : gatedOut ? (
           // "Not now" (D7): she said she is starting a month or two out, or is
@@ -654,7 +650,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
                 ctaLabel={"Book my free session"}
                 ctaBg="var(--clinic-petrol)"
-                free
                 rationaleTitle="Not starting yet?"
                 rationaleBody="That is fine. You do not have to be starting this week to book. One free hour tells you what your answers point to and what to do first, so when you do start, you start on the right thing."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
@@ -697,9 +692,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
                 ctaLabel={"Book my free session"}
                 ctaBg="var(--clinic-petrol)"
-                free
                 rationaleTitle="Why it is free"
-                rationaleBody="It used to be ₹299, to keep the slot honest. I would rather the money was never the reason you did not come. Bring your report and turn up on time, that is the whole price. Only a few slots open each week, and I read every report before the call."
+                rationaleBody="I would rather the money was never the reason you did not come. Bring your report and turn up on time, that is the whole price. Only a few slots open each week, and I read every report before the call."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
@@ -718,9 +712,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
                 ctaLabel={"Book my free session"}
                 ctaBg="var(--clinic-petrol)"
-                free
                 rationaleTitle="Why it is free"
-                rationaleBody="It used to be ₹299, to keep the slot honest. I would rather the money was never the reason you did not come. Turn up on time and come ready to talk, that is the whole price. Only a few slots open each week, and I prepare from your answers before we speak."
+                rationaleBody="I would rather the money was never the reason you did not come. Turn up on time and come ready to talk, that is the whole price. Only a few slots open each week, and I prepare from your answers before we speak."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
@@ -746,11 +739,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         {/* No count. "Question 1 of 12" tells a woman at her first tap exactly
             how much work is left, and twelve is a number people quit at — the
             bar says the same thing without putting a total in front of her.
-            "Step 1 of 2" is honest about the shape of it: the questions, then
-            the slot. */}
+            No step count either. The flow has ONE step model, and it starts at
+            the score: Pick your time, Send your report, Get your answer
+            (NextSteps in ./ScoreReport.tsx). The booking card says "Step 1 of
+            3" and /session-booked shows the same three steps. This header
+            said "Step 1 of 2" until 30-Nov, so she met three different counts
+            on the way to one calendar. */}
         <div className="mb-2 flex items-baseline justify-between">
           <span className="text-[length:var(--fs-3xs)] font-bold uppercase tracking-[var(--ls-caps)] text-[var(--t3)]">
-            Step 1 of 2 &middot; about 90 seconds
+            About 90 seconds
           </span>
           {/* Clarity, 14 days to 21-Sep: this progress header absorbed 2 of the
               6 dead taps on the quiz AND its only rage tap. The Back control was

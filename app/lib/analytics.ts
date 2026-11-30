@@ -1,11 +1,14 @@
-import { FREE_CALL_VALUE, SESSION_PRICE } from "./pricing";
+// Explicit .ts extensions: `node --experimental-strip-types` (the test runner)
+// resolves ESM paths literally, and lib/datalayer-identity.test.ts loads this
+// file to check what each push carries. Neither target imports anything.
+import { FREE_CALL_VALUE, SESSION_PRICE } from "./pricing.ts";
 import {
   claimOnce,
   consumeHeadPageViewId,
   isFlagOn,
   isPurchaseEventId,
   type PixelWindow,
-} from "../components/tracking/pixel-core";
+} from "../components/tracking/pixel-core.ts";
 
 // Default OFF. When ON, app/components/tracking/MetaPixel.tsx initialises the
 // pixel from <head> and this file sends the pixel's PageViews itself. Must be
@@ -187,8 +190,45 @@ export function buildMetaUserData(
 // Solution: push the nested user_data (for browser pixel / direct CAPI tags),
 // flat top-level fields (for GTM DLVs → GA4 event params → sGTM), AND a
 // `metaUserData` object with the exact keys the GA4 "meta_userdata" tag reads.
-function withUserSignals(payload: DLPayload, userData?: UserData): DLPayload {
-  const identity = userData ?? getStoredIdentity();
+//
+// WHO GETS HER EMAIL AND PHONE (since 30-Nov-2026): only the four conversion
+// pushes — lead, initiate_checkout, purchase and schedule — and only because
+// the caller says so with `conversion: true`. Every other push (page_view,
+// view_content, cta_click, symptom_pattern_reached, video_*) is anonymous:
+// external_id, fbc and fbp, never email, phone or name.
+//
+// Before this, every push fell back to the identity stored on the device, so
+// once she had typed her number, every page she opened afterwards put her
+// unhashed email and phone into the dataLayer again, for any tag that cared to
+// read it. The conversion pushes are the only ones a Meta tag matches on, and
+// the lead moment itself still carries everything (persistUserIdentity's
+// metaUserDataReady, then trackLead), so nothing that needs her identity
+// loses it.
+type SignalOptions = {
+  /** Only lead, initiate_checkout, purchase and schedule pass this. */
+  conversion: true;
+  /** What the caller knows about her right now. */
+  userData?: UserData;
+  /**
+   * Fill the gaps in userData from the stored identity rather than using one
+   * or the other. Schedule needs it: /booking-confirmed knows only her first
+   * name, and tag 77 reads metaUserData.em/ph from this push.
+   */
+  mergeStored?: boolean;
+};
+
+function conversionIdentity(opts: SignalOptions): UserData | undefined {
+  const stored = getStoredIdentity();
+  if (!opts.mergeStored) return opts.userData ?? stored;
+  const merged: UserData = { ...(stored ?? {}) };
+  for (const [k, v] of Object.entries(opts.userData ?? {}) as [keyof UserData, string | undefined][]) {
+    if (v) merged[k] = v;
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function withUserSignals(payload: DLPayload, opts?: SignalOptions): DLPayload {
+  const identity = opts?.conversion ? conversionIdentity(opts) : undefined;
   const external_id = getOrCreateExternalId();
   const fbc = getFbc();
   const fbp = getFbp();
@@ -206,7 +246,8 @@ function withUserSignals(payload: DLPayload, userData?: UserData): DLPayload {
   if (fbp) payload.fbp = fbp;
 
   // Attach the metaUserData object with the current event's dedup id so the
-  // GA4 tag gets real values instead of "undefined".
+  // GA4 tag gets real values instead of "undefined". On an anonymous push it
+  // carries external_id, event_id, fbp, fbc and country only.
   payload.metaUserData = buildMetaUserData(
     identity,
     typeof payload.event_id === "string" ? payload.event_id : undefined,
@@ -218,9 +259,9 @@ function withUserSignals(payload: DLPayload, userData?: UserData): DLPayload {
 // ── Tracking functions ─────────────────────────────────────────────────────────
 
 // PageView — fired on every route. Routed through withUserSignals so it carries
-// the full metaUserData (external_id always, + em/ph/fn/ln when identity is
-// already stored) instead of bare external_id/fbc/fbp. This is the biggest EMQ
-// lift: external_id on every anonymous PageView, hydrated on later loads.
+// metaUserData with external_id, fbc and fbp (the anonymous match keys). It
+// does NOT carry her email, phone or name, even when they are stored on the
+// device: see "WHO GETS HER EMAIL AND PHONE" above.
 //
 // NEXT_PUBLIC_DIRECT_PIXEL (default off; off = exactly the behaviour above):
 // the <head> script has already sent this document's PageView to the pixel.
@@ -285,7 +326,7 @@ export function trackLead(userData?: UserData, eventId?: string) {
   const event_id = eventId || generateEventId("lead");
   const payload = withUserSignals(
     { event: "lead", event_id, ...PRODUCT },
-    userData,
+    { conversion: true, userData },
   );
   pushDL(payload);
   return event_id;
@@ -295,11 +336,14 @@ export function trackInitiateCheckout() {
   const event_id = generateEventId("initiate_checkout");
   // Reads identity from localStorage — called just before Cashfree redirect,
   // so persistUserIdentity() has already merged URL params + existing storage.
-  const payload = withUserSignals({
-    event: "initiate_checkout",
-    event_id,
-    ...PRODUCT,
-  });
+  const payload = withUserSignals(
+    {
+      event: "initiate_checkout",
+      event_id,
+      ...PRODUCT,
+    },
+    { conversion: true },
+  );
   pushDL(payload);
   return event_id;
 }
@@ -349,7 +393,7 @@ export function trackPurchase(userData?: UserData, eventId?: string, transaction
       value: value ?? SESSION_PRICE,
       ...(transactionId ? { transaction_id: transactionId } : {}),
     },
-    userData,
+    { conversion: true, userData },
   );
   pushDL(payload);
   return event_id;
@@ -426,7 +470,11 @@ export function trackSchedule(
       ...PRODUCT,
       ...(details ?? {}),
     },
-    userData,
+    // Merged, not either-or: /booking-confirmed passes only her first name,
+    // and the email and phone she gave earlier (stored by persistUserIdentity)
+    // are what tag 77 matches on. Without the merge they reached tag 77 only
+    // if GTM happened to still hold an earlier push's metaUserData.
+    { conversion: true, userData, mergeStored: true },
   );
   pushDL(payload);
   // No direct fbq here, deliberately. This pushDL already drives the browser

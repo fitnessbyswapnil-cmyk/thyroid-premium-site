@@ -704,7 +704,15 @@ test("every positional fallback for Booking Status / Session Date points at S / 
     assert.match(s, /const BOOKING_STATUS_FALLBACK = 18;/, rel);
     assert.match(s, /const SESSION_DATE_FALLBACK = 19;/, rel);
   }
+  // Integration of #223 with #220: /api/leads/[leadId] now reads Leads!B:C
+  // and answers { firstName } only, so it has no booked check and no
+  // fallback left to point anywhere. Her booked state is answered by
+  // /api/lead-status through lib/lead-lookup, which finds Booking Status and
+  // Session Date by header name only.
   const leads = src("app/api/leads/[leadId]/route.ts");
-  assert.match(leads, /findCol\("Booking Status"\) : 18;/);
-  assert.match(leads, /findCol\("Session Date"\) : 19;/);
+  assert.doesNotMatch(leads, /Booking Status|Session Date|: 17;/, "no positional Booking Status / Session Date read is back");
+  const lookup = src("lib/lead-lookup.ts");
+  assert.match(lookup, /cell\(col\("Session Date"\)\)/);
+  assert.match(lookup, /cell\(col\("Booking Status"\)\)/);
+  assert.doesNotMatch(lookup, /\b1[78]\b/, "no positional fallback in the status lookup");
 });

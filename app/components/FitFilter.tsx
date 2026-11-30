@@ -1,10 +1,16 @@
 // Qualification section — the page's lead-quality lever. Every "not for you"
 // line repels a low-intent lead AND makes the right one trust the page more:
-// refusing people is the most credible thing a page can do. The closing
-// The investment line now NAMES a floor. Without one, women arrived with a
-// blank price in their head and blank defaults to cheap — booking forms said
-// "I can invest Rs 15,000" against Rs 25,000-30,000 pitches. A floor costs a
-// few bookings that were never going to pay, and stops the low anchor.
+// refusing people is the most credible thing a page can do.
+//
+// The closing investment line names the programme price, because a blank
+// price in her head defaults to cheap. It used to name a floor of Rs 25,000,
+// set against the old Rs 25,000-30,000 pitches. The owner's price is now
+// Rs 20,000 as standard within a Rs 15,000-30,000 range (C7 in
+// audit/intended-flow.md), so a Rs 25,000 floor was false. The line states
+// the C7 range. Trade-off, and the owner's call: a range that starts at
+// Rs 15,000 shows the low number the old floor kept off the page. The other
+// options are "Rs 20,000 as standard" or no number at all (as /decode does
+// with SHOW_PROGRAMME_PRICE off).
 const FOR_YOU = [
   "You take thyroid medicine daily but the weight won't move",
   "Or your reports say “normal” while your body disagrees",
@@ -73,7 +79,7 @@ export default function FitFilter() {
         {/* Seriousness signal — filters on commitment without naming a price */}
         <p className="mx-auto mt-6 max-w-[70ch] text-center text-[14px] leading-[1.55] text-[var(--t2)]">
           My 3-month programmes{" "}
-          <strong className="font-semibold text-[var(--t1)]">start at &#8377;25,000</strong>.
+          <strong className="font-semibold text-[var(--t1)]">are &#8377;15,000&ndash;&#8377;30,000</strong>.
           The exact fee is quoted on the call, after the diagnosis &mdash; and
           the diagnosis is yours to keep either way.
         </p>

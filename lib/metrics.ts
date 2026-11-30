@@ -59,7 +59,7 @@
  *                     to a real client during a test-mode window), count + ₹.
  *  otherPayments      anything between ₹300 and ₹14,999 — reported, not revenue.
  */
-import { canonicalEmail, isOwnerTest } from "./owner-filter.ts";
+import { canonicalEmail, isOwnerPhone, isOwnerTest } from "./owner-filter.ts";
 import { SCORECARD_KEYS, labelFor } from "./scorecard.ts";
 
 /**
@@ -95,8 +95,8 @@ export const NO_SHOW_GRACE_MIN = 90;
  */
 export const INGEST_GRACE_MS = 86_400_000;
 
-/** His own test phone(s). Extra ones via OWNER_TEST_PHONES, comma-separated. */
-const BUILT_IN_OWNER_PHONES = ["7987880954"];
+// His own test phone(s) live in lib/owner-filter (BUILT_IN_OWNER_PHONES, plus
+// OWNER_TEST_PHONES), shared with the Meta senders so both read one list.
 
 // ── Inputs ──────────────────────────────────────────────────────────────────
 
@@ -179,11 +179,6 @@ export type Window = { from: number | null; to: number };
 
 export const phoneKey = (p: string): string => String(p ?? "").replace(/\D/g, "").slice(-10);
 
-function ownerPhones(): Set<string> {
-  const extra = (typeof process !== "undefined" ? process.env.OWNER_TEST_PHONES : "") ?? "";
-  return new Set([...BUILT_IN_OWNER_PHONES, ...extra.split(",").map(phoneKey)].filter((p) => p.length === 10));
-}
-
 /**
  * Test data that is not his own identity but is plainly not a prospect
  * (owner's rule, 14-Sep-2026: "wherever you get the test keyword, it's not part
@@ -223,8 +218,7 @@ const realEmail = (e: string | undefined): string => {
 export function isTestIdentity(who: { name?: string; email?: string; phone?: string }): boolean {
   if (isOwnerTest({ name: who.name ?? "", email: realEmail(who.email) })) return true;
   if (looksLikeTestData(who)) return true;
-  const p = phoneKey(who.phone ?? "");
-  return p.length === 10 && ownerPhones().has(p);
+  return isOwnerPhone(who.phone);
 }
 
 /** Who a row or booking belongs to: phone first, then email. "" if neither. */
