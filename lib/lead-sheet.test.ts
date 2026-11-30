@@ -13,8 +13,9 @@ import {
   type LeadFields,
 } from "./lead-sheet.ts";
 
-// A realistic live header: every canonical column present, R/S reserved for
-// booking, a lifecycle "Welcomed" flag at the end.
+// A realistic live header: every canonical column present, R Payment Date
+// reserved (legacy), S Booking Status owned by /api/cal-webhook, a lifecycle
+// "Welcomed" flag at the end.
 const FULL_HEADER = [
   "Timestamp", // 0  (pin)
   "Lead ID", // 1
@@ -33,8 +34,8 @@ const FULL_HEADER = [
   "Amount Spent", // 14
   "Commitment (1-10)", // 15
   "Status", // 16 (pin)
-  "Booking Status", // 17 RESERVED
-  "Booking Date/Time", // 18 RESERVED
+  "Payment Date", // 17 RESERVED (legacy)
+  "Booking Status", // 18 written only by /api/cal-webhook
   "Timing", // 19
   "Investment Ability", // 20
   "Decision Maker", // 21
@@ -97,7 +98,7 @@ test("append: known header → values land on pinned/named columns, reserved unt
   assert.equal(row[29], "100"); // Lead Score by name
   assert.equal(row[30], "Best"); // Lead Tier by name
   assert.equal(row[19], "This week"); // Timing by name (after the reserved cols)
-  // RESERVED booking columns must stay empty on a fresh lead.
+  // R (reserved) and S (Booking Status, the webhook's) stay empty on a fresh lead.
   assert.equal(row[17], "");
   assert.equal(row[18], "");
   // Lifecycle flag column is not touched.
@@ -113,7 +114,7 @@ test("update: by email → only non-createOnly cells, never reserved/createOnly"
   assert.ok(!indexes.includes(0));
   assert.ok(!indexes.includes(4));
   assert.ok(!indexes.includes(16));
-  // reserved booking columns never written.
+  // R (reserved) and S (Booking Status, the webhook's) never written.
   assert.ok(!indexes.includes(17));
   assert.ok(!indexes.includes(18));
   // real fields are written.
@@ -238,14 +239,14 @@ test("findLeadRowNumber never matches the header row", () => {
   assert.equal(findLeadRowNumber({ leadIds: LEAD_IDS, phones: PHONES, emails: EMAILS, email: "Email" }), undefined);
 });
 
-test("planPaymentColumns appends missing headers past the reserved booking columns", () => {
+test("planPaymentColumns appends missing headers past the reserved column", () => {
   const header = Array.from({ length: 19 }, (_, i) => `Col${i}`);
   const plan = planPaymentColumns(header, ["Paid", "Paid Amount"]);
   assert.equal(plan.indexes["Paid"], 19);
   assert.equal(plan.indexes["Paid Amount"], 20);
   assert.equal(plan.newHeaders.length, 2);
   for (const t of ["Paid", "Paid Amount"]) {
-    assert.ok(!RESERVED_INDEXES.has(plan.indexes[t]), `${t} must never land on 17/18`);
+    assert.ok(!RESERVED_INDEXES.has(plan.indexes[t]), `${t} must never land on R (17)`);
   }
 });
 
@@ -261,4 +262,26 @@ test("planPaymentColumns re-appends rather than writing a reserved column", () =
   const plan = planPaymentColumns(header, ["Paid"]);
   assert.notEqual(plan.indexes["Paid"], 17);
   assert.ok(!RESERVED_INDEXES.has(plan.indexes["Paid"]));
+});
+
+// ── S Booking Status belongs to /api/cal-webhook, not to Make ───────────────
+//
+// The guard reserved 17/18 as "R Booking Status, S Booking Date, owned by
+// Make". The live header is R Payment Date, S Booking Status, T Session Date,
+// and Make is retired, so it guarded the wrong pair for an owner that no
+// longer exists, and any writer built on these planners would have re-added
+// a second "Booking Status" column at the end, which every reader ignores.
+
+test("only R (Payment Date, legacy) is reserved; S Booking Status is writable", () => {
+  assert.equal(RESERVED_INDEXES.has(17), true);
+  assert.equal(RESERVED_INDEXES.has(18), false);
+  assert.deepEqual([...RESERVED_INDEXES], [17]);
+});
+
+test("a planner resolving Booking Status on the live layout reuses S instead of duplicating it", () => {
+  const live = [...FULL_HEADER.slice(0, 17), "Payment Date", "Booking Status", "Session Date", ...FULL_HEADER.slice(19)];
+  const plan = planPaymentColumns(live, ["Booking Status", "Session Date"]);
+  assert.equal(plan.indexes["Booking Status"], 18);
+  assert.equal(plan.indexes["Session Date"], 19);
+  assert.deepEqual(plan.newHeaders, []);
 });

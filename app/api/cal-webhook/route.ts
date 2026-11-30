@@ -1,16 +1,27 @@
 /**
  * app/api/cal-webhook/route.ts
  *
- * Cal.com booking webhook → Meta CAPI "Schedule" (the ad optimization event).
+ * Cal.com booking webhook → Meta CAPI "Schedule" (the ad optimization event),
+ * and the single owner of booking state on her Leads row (intended-flow §6).
  * Sole booking webhook (the legacy predecessor route was removed).
+ *
+ *  BOOKING_CREATED      Schedule + QualifiedSchedule (below), and in after():
+ *                       Booking Status = Booked, Session Date/time on HER row,
+ *                       and the WhatsApp confirmation once per booking uid.
+ *  BOOKING_RESCHEDULED  after(): the new slot on her row, call-reminder stamps
+ *                       reset. No Schedule: a reschedule is not a new booking.
+ *  BOOKING_CANCELLED    after(): Booking Status = Cancelled. No Meta event.
+ * The sheet write and the confirmation (lib/booking-state.ts) run ONLY on a
+ * valid signature, so an unsigned post can never write the sheet or send
+ * WhatsApp, even while CAL_WEBHOOK_SECRET is unset.
  *
  * SETUP IN CAL.COM:
  *  1. Cal.com → Settings → Developer → Webhooks → New
  *  2. Subscriber URL: https://www.swapnilumbarkarfitness.in/api/cal-webhook
- *  3. Event triggers: "Booking created"
- *  4. Secret → CAL_WEBHOOK_SECRET env var (Vercel). Cal.com signs the raw body
+ *  3. Event triggers: "Booking created", "Booking cancelled", "Booking rescheduled"
+ *  4. Secret → CAL_WEBHOOK_SECRET worker secret. Cal.com signs the raw body
  *     with HMAC-SHA256 and sends it as the `x-cal-signature-256` header. The
- *     Vercel value MUST equal the secret entered on the Cal.com webhook.
+ *     worker value MUST equal the secret entered on the Cal.com webhook.
  *
  * DEDUP: the event_id is `schedule_<payload.uid>` — the SAME id the browser
  * Pixel pushes from the Cal.com embed bookingSuccessful callback — so Meta
@@ -34,6 +45,7 @@ import { qualifiedScheduleCustomData } from '@/lib/meta-custom-data'
 import { metaRoutingFor } from '@/lib/owner-filter'
 import { QUALIFIED_MIN_SCORE } from '@/lib/booking-lead-score'
 import { lookupSheetScore } from '@/lib/booking-lead-score-sheet'
+import { applyBookingState } from '@/lib/booking-state-sheet'
 import crypto from 'crypto'
 
 const CAL_WEBHOOK_SECRET = process.env.CAL_WEBHOOK_SECRET
@@ -162,8 +174,21 @@ export async function POST(req: NextRequest) {
   }
 
   const trigger = body.triggerEvent || ''
+  if (trigger === 'BOOKING_CANCELLED' || trigger === 'BOOKING_RESCHEDULED') {
+    // Booking state only: no Meta event (CAPI cannot retract a Schedule, and a
+    // reschedule is the same booking moved). Never processedUids: a CANCELLED
+    // for a uid this isolate saw as CREATED must not be swallowed.
+    if (sig !== 'valid') {
+      console.warn(`[cal-webhook] 200 — ${trigger} not signed; booking state not written`)
+      return NextResponse.json({ ok: true, skipped: `${trigger} unsigned` })
+    }
+    const statePayload = body.payload
+    after(() => applyBookingState(trigger, statePayload))
+    console.log(`[cal-webhook] 200 — ${trigger} uid=${body.payload?.uid || 'none'} queued for the sheet`)
+    return NextResponse.json({ ok: true, queued: trigger })
+  }
   if (trigger !== 'BOOKING_CREATED') {
-    // PING (webhook test), BOOKING_CANCELLED, etc. — acknowledge, don't process.
+    // PING (webhook test), MEETING_ENDED, etc. — acknowledge, don't process.
     console.log(`[cal-webhook] 200 — ignored trigger=${trigger || 'none'}`)
     return NextResponse.json({ ok: true, skipped: trigger || 'no trigger' })
   }
@@ -180,6 +205,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, deduped: true })
   }
   processedUids.add(uid)
+
+  // ── Booking state + the WhatsApp confirmation (lib/booking-state.ts) ──
+  // Registered BEFORE the Meta path so a throw there (caught below) can never
+  // also cost her the sheet row and the confirmation. Signed posts only.
+  if (sig === 'valid') {
+    after(() => applyBookingState('BOOKING_CREATED', payload))
+  } else {
+    console.warn(`[cal-webhook] BOOKING_CREATED not signed — booking state and confirmation skipped uid=${uid}`)
+  }
 
   // ── 4. Send the Schedule CAPI event — isolated so a Meta failure can NEVER
   //        bubble a 500 back to Cal.com (sendCAPIEvent already returns instead

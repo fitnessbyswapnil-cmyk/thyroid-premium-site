@@ -21,10 +21,12 @@ import {
   headerCellWrites,
   headerRowRange,
   planLeadWrite,
+  RESERVED_INDEXES,
   type SheetsClient,
 } from "./lead-sheet.ts";
 import { BLOCKERS_HEADER, THYROID_SCORE_HEADER, columnPlacer, readHeaderRow } from "./leads-header.ts";
-import { META_SENT_HEADER, openLeadsColumns, programmeCloseCells, sendWinOnce, writeRowCells } from "./leads-mark.ts";
+import { BOOKING_WEBHOOK_TITLES, META_SENT_HEADER, openLeadsColumns, programmeCloseCells, sendWinOnce, writeRowCells } from "./leads-mark.ts";
+import { BOOKING_STATUS_HEADER, SESSION_DATE_HEADER } from "./booking-state.ts";
 import { headerIndex, readLeadsColumns } from "./leads-columns.ts";
 import { BOT_CHECK_HEADER } from "./turnstile.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
@@ -495,6 +497,16 @@ test("a column already on the sheet is reused whatever its case, and R/S stay re
   assert.deepEqual(await cols.resolve("  DM PRESENT "), { ok: true, index: colIndex("CH") });
   assert.deepEqual(await cols.resolve("Payment Date"), { ok: false, reason: "reserved" }, "R");
   assert.deepEqual(await cols.resolve("Booking Status"), { ok: false, reason: "reserved" }, "S");
+  // Integration of #221 with #223: lib/lead-sheet no longer reserves S (the
+  // booking webhook writes it), but admin/mark still refuses the booking
+  // columns, by name, and never appends them.
+  assert.deepEqual(await cols.resolve("session date"), { ok: false, reason: "reserved" }, "T");
+  assert.equal(RESERVED_INDEXES.has(colIndex("S")), false, "lead-sheet's own set is R only (#223)");
+  assert.deepEqual([...BOOKING_WEBHOOK_TITLES], [BOOKING_STATUS_HEADER, SESSION_DATE_HEADER], "same titles as lib/booking-state");
+  const bare = fakeSheet(LIVE_HEADER.map((h) => (h === "Booking Status" ? "" : h)), 120);
+  const bareCols = await openLeadsColumns({ sheets: bare.sheets, ...SHEET });
+  assert.deepEqual(await bareCols.resolve("Booking Status"), { ok: false, reason: "reserved" }, "not appended when missing");
+  assert.deepEqual(writes(bare.ops), []);
   assert.deepEqual(writes(s.ops), []);
   assert.equal(s.ops.filter((o) => o.kind === "get").length, 1, "row 1 is read once");
 });

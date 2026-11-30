@@ -40,7 +40,8 @@ import { RESERVED_INDEXES, colLetter, headerCellRange, type SheetsClient } from 
 export type ColumnLookup =
   | { ok: true; index: number }
   /**
-   * reserved:     R or S, which belong to the Cal.com scenario.
+   * reserved:     R (Payment Date, frozen legacy history) or a booking column
+   *               /api/cal-webhook owns (Booking Status S, Session Date T).
    * header_short: the title is missing and row 1 read back too narrow to add it safely.
    * unwritable:   the header cell could not be written.
    */
@@ -54,6 +55,20 @@ export type LeadsColumns = {
 };
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
+
+/**
+ * Titles admin/mark never writes: since #223 Booking Status (S) and Session
+ * Date (T) are written only by /api/cal-webhook (lib/booking-state.ts).
+ * Until then lib/lead-sheet's RESERVED_INDEXES held S too, and this module's
+ * refusal came from there. #223 dropped S from that set so the booking webhook
+ * can write it, and deliberately left admin/mark refusing it, so the refusal
+ * is kept here, by name. Same strings as lib/booking-state's
+ * BOOKING_STATUS_HEADER / SESSION_DATE_HEADER (lib/leads-header.test.ts keeps
+ * them equal); this module does not import booking-state, which pulls in the
+ * WhatsApp sender.
+ */
+export const BOOKING_WEBHOOK_TITLES = ["Booking Status", "Session Date"] as const;
+const isBookingWebhookTitle = (t: unknown) => BOOKING_WEBHOOK_TITLES.some((b) => norm(b) === norm(t));
 
 export async function openLeadsColumns(opts: {
   sheets: SheetsClient;
@@ -69,7 +84,9 @@ export async function openLeadsColumns(opts: {
   const place = columnPlacer({ sheets, spreadsheetId, sheetName, header });
 
   const at = (index: number): ColumnLookup =>
-    RESERVED_INDEXES.has(index) ? { ok: false, reason: "reserved" } : { ok: true, index };
+    RESERVED_INDEXES.has(index) || isBookingWebhookTitle(header[index])
+      ? { ok: false, reason: "reserved" }
+      : { ok: true, index };
 
   /** What one header cell holds now. null when it cannot be read: the placement is then trusted. */
   async function headerCellNow(index: number): Promise<string | null> {
@@ -84,6 +101,8 @@ export async function openLeadsColumns(opts: {
   return {
     header,
     async resolve(title: string): Promise<ColumnLookup> {
+      // Refused even when the sheet lacks the title, so it is never appended either.
+      if (isBookingWebhookTitle(title)) return { ok: false, reason: "reserved" };
       const known = headerIndex(header, title);
       if (known >= 0) return at(known);
 

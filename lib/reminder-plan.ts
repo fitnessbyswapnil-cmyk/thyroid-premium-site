@@ -82,10 +82,10 @@ export type ReminderColumns = {
    *  keyed by email and has no phone in it. -1/absent disables that match and
    *  leaves the sheet columns below as the only evidence. */
   email?: number;
-  /** Column R — "Booking Status", and column S — "Session Date". Both written
-   *  by the Cal.com → Sheets Make scenario, and EITHER counts: live data has
-   *  booked women with only one of the two stamped (see BookingNudgeColumns,
-   *  which reads them the same way for the same reason). */
+  /** Column S — "Booking Status", and column T — "Session Date". Both written
+   *  by /api/cal-webhook (lib/booking-state.ts), and EITHER counts: older
+   *  rows have booked women with only one of the two stamped (see
+   *  BookingNudgeColumns, which reads them the same way for the same reason). */
   bookingStatus?: number;
   sessionDate?: number;
 };
@@ -520,7 +520,7 @@ export function planBroadcast(opts: {
 //   MAX AGE  7 days. Beyond that a template nudge is stale — she belongs to
 //            personal outreach, not automation.
 //   BOOKED   any row of hers with a Booking Status disqualifies all her rows —
-//            the Cal.com → Sheets scenario writes that column on booking.
+//            /api/cal-webhook writes that column on booking.
 
 export type BookingNudgeColumns = {
   name: number;
@@ -528,12 +528,13 @@ export type BookingNudgeColumns = {
   paid: number;
   /** "Paid At" ISO stamp written by the payment webhook. */
   paidAt: number;
-  /** Column R — "Booked"/"Cancelled", owned by the Cal.com Make scenario. */
+  /** Column S — "Booked"/"Cancelled", written by /api/cal-webhook. */
   bookingStatus: number;
-  /** Column S — "Session Date". The Make scenario sometimes stamps only one of
-   *  the two booking columns, and live data shows booked women with an empty
-   *  Booking Status. EITHER column counts as "she booked" — nudging a woman
-   *  who already sat her consultation is the worst message this job can send. */
+  /** Column T — "Session Date". Older rows (Make, then /api/booking) carry only
+   *  one of the two booking columns, and live data shows booked women with an
+   *  empty Booking Status. EITHER column counts as "she booked" — nudging a
+   *  woman who already sat her consultation is the worst message this job can
+   *  send. */
   sessionDate: number;
   nudgeSent: number;
 };
@@ -718,9 +719,9 @@ export type FreeBookingNudgeColumns = {
   createdAt: number;
   /** Paid women are handled by hand; see the note above. */
   paid: number;
-  /** Column R — "Booked"/"Cancelled", owned by the Cal.com Make scenario. */
+  /** Column S — "Booked"/"Cancelled", written by /api/cal-webhook. */
   bookingStatus: number;
-  /** Column S — "Session Date". Live data shows booked women with an empty
+  /** Column T — "Session Date". Live data shows booked women with an empty
    *  Booking Status, so EITHER column counts as "she booked". Nudging a woman
    *  who already has a call in the diary is the worst message this job can
    *  send, so the test for it is deliberately generous. */
@@ -1113,8 +1114,10 @@ export function planFreeBookingNudges(opts: {
 // fire late — a "starts in one hour" message arriving after the call is worse
 // than no message at all.
 //
-// Session Date is written by the Cal.com → Sheets scenario, whose exact format
-// is not controlled by this codebase. parseSheetTime already tolerates ISO
+// Session Date is written by /api/cal-webhook as "15 Sep 2026 9:00 PM" with the
+// slot as "21:00" in the next column (lib/booking-state.ts), but older rows
+// carry the formats of the writers before it (Make, then /api/booking), and
+// those are not controlled by this codebase. parseSheetTime already tolerates ISO
 // strings, Sheets date serials and locale strings; anything it cannot read is
 // COUNTED and skipped rather than guessed at, so a format drift shows up as a
 // number in the dry run instead of as silently missing reminders.
@@ -1166,10 +1169,11 @@ export type CallReminderSkips = {
  * What Cal.com says about the calls still coming, for the call reminders.
  *
  * WHY THE SHEET IS NOT ENOUGH. The reminders read Session Date and Booking
- * Status from the Leads sheet, and Make wrote those cells. Make is retired
- * (D3), and /api/cal-webhook does not write cancels or reschedules yet, so
- * nobody records either one in the sheet. A woman who cancelled in Cal.com
- * still has her old slot there and would be told her call starts in one hour.
+ * Status from the Leads sheet. /api/cal-webhook now writes cancels and
+ * reschedules there (lib/booking-state.ts), but a webhook delivery can be
+ * missed, and rows booked before it did still hold their old slot. A woman
+ * whose cancel never reached the sheet would be told her call starts in one
+ * hour.
  *
  * So a reminder goes out only when Cal.com itself has a live booking for her
  * (matched by phone or email) that starts at the time the sheet shows. Anything
