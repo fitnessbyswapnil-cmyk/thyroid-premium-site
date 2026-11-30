@@ -21,7 +21,10 @@ export async function GET(req: NextRequest) {
   if (!leadId && phone.length !== 10) return NextResponse.json({ error: "leadId or phone required" }, { status: 400 });
 
   const { sheets, sheetId } = await getSheetsClient();
-  const res = await sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: `${SHEET_NAME}!A1:BZ` });
+  // The whole tab. A1:BZ stopped at BZ, so everything from CA on (Quiz Tier,
+  // Source Path, Rail, Programme Value, DM Present, Meta Sent, Bot Check,
+  // Thyroid Score, Blockers…) was silently missing from `fields`.
+  const res = await sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: SHEET_NAME });
   const all = (res.data.values as string[][]) ?? [];
   const header = (all[0] ?? []).map((h) => String(h ?? "").trim());
 
