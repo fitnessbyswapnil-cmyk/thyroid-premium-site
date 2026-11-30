@@ -31,7 +31,7 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 const DEFAULT_WABA = process.env.WHATSAPP_WABA_ID || "864737596644382";
 
 function token(): string | undefined {
-  return process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN;
+  return process.env.WHATSAPP_TOKEN;
 }
 
 async function get(path: string, t: string): Promise<{ ok: boolean; data: unknown }> {

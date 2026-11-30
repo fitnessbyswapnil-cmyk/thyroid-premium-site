@@ -1,9 +1,9 @@
 /**
  * SERVER ONLY. The Leads-sheet read behind lib/booking-lead-score.
  *
- * Shared by app/api/cal-webhook (which acts on it) and
- * app/api/admin/qualified-check (which shows what the webhook WOULD decide), so
- * the diagnostic can never drift from the real thing.
+ * Used by app/api/cal-webhook (which acts on it). The read-only diagnostic that
+ * showed what the webhook WOULD decide is retired (retired/2026-11/app/api/admin/
+ * qualified-check); it imported this same lookup so it could never drift.
  *
  * Reads only the four columns it needs — lead id, phone, email, score — rather
  * than the whole grid. Whole-sheet reads take 3-9 s on the worker and this runs

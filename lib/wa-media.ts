@@ -15,9 +15,8 @@
 
 export const GRAPH_VERSION = "v21.0";
 
-/** The first deploy shipped WHATSAPP_TOKEN, the brief said WHATSAPP_ACCESS_TOKEN; both are honoured (as in lib/whatsapp). */
 export function whatsappToken(): string | undefined {
-  return process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN;
+  return process.env.WHATSAPP_TOKEN;
 }
 
 /** Cloud API media ids are numeric. Checked before one is put into a Graph URL. */

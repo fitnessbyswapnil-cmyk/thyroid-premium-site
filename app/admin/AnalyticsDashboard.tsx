@@ -174,7 +174,6 @@ type Thread = { phone: string; name: string; messages: WaMsg[]; lastTs: string; 
 type WaStatus = {
   sending: "ok" | "not_configured";
   receiving: "ok" | "never_received" | "not_configured" | "unknown";
-  autoReply: "on" | "off";
   webhook: { callbackUrl: string; subscribeTo: string };
   inbox: { readable: boolean; totalMessages: number; inbound: number; outbound: number; lastInboundAt: string; lastOutboundAt: string };
   automations: { name: string; count: number; lastAt: string }[];
@@ -2029,7 +2028,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                       : "? Receiving unknown"}
                   </span>
                   <span style={{ fontSize: 12, color: t.ink2 }}>
-                    {waStatus.inbox.outbound} sent · {waStatus.inbox.inbound} received · auto-reply {waStatus.autoReply}
+                    {waStatus.inbox.outbound} sent · {waStatus.inbox.inbound} received
                   </span>
                 </div>
 

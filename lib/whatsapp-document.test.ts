@@ -19,7 +19,6 @@ async function withMeta(
 ) {
   const saved = { fetch: globalThis.fetch, env: { ...process.env } };
   const calls: Call[] = [];
-  delete process.env.WHATSAPP_ACCESS_TOKEN;
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
