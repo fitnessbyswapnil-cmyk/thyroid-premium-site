@@ -40,6 +40,12 @@ export async function getSheetsClient() {
 export type LeadRow = {
   row: number; // 1-based sheet row, used by /api/admin/mark
   ts: string;
+  /**
+   * Lead ID (column B, lib/lead-row-merge LEAD_ID_COLUMN). The Analytics tab's
+   * rebook drafts link /session-booked?leadId= with it: that page opens the
+   * free calendar only for a lead id, and shows a lock screen without one.
+   */
+  leadId: string;
   name: string;
   phone: string;
   email: string;
