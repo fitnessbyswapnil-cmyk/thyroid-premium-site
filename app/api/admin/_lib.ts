@@ -8,7 +8,11 @@
 import { NextRequest } from "next/server";
 import { google } from "googleapis";
 import { googleClientOptions } from "@/lib/google-fetch";
-import { calBookingPhoneKeys } from "@/lib/reminder-plan";
+import {
+  calBookingPhoneKeys,
+  collectRecentBookingPhones,
+  FREE_NUDGE_RECENT_BOOKING_DAYS,
+} from "@/lib/reminder-plan";
 
 export const SHEET_NAME = "Leads";
 
@@ -178,6 +182,14 @@ export type CalState = {
    * time" from "she moved it". See CallReminderCalGate in lib/reminder-plan.
    */
   activeStarts: Map<string, number[]>;
+  /**
+   * Phone key of everyone with a booking whose slot is within
+   * FREE_NUDGE_RECENT_BOOKING_DAYS or later, any status (live, held, no-show,
+   * cancelled). Only the reminder cron asks for it (`recentPast: true`), for
+   * the free nudges. Null when it was not asked for or any page it needs
+   * failed: an incomplete set would look like "she never booked".
+   */
+  recentPhones: Set<string> | null;
 };
 
 /**
@@ -241,8 +253,13 @@ async function timedFetch(url: string, headers: Record<string, string>): Promise
   }
 }
 
-async function fetchV2Page(apiKey: string, calStatus: "upcoming" | "cancelled"): Promise<CalBooking[] | null> {
-  const res = await timedFetch(`https://api.cal.com/v2/bookings?status=${calStatus}&take=100`, {
+async function fetchV2Page(
+  apiKey: string,
+  calStatus: "upcoming" | "cancelled" | "past",
+  afterStart?: string,
+): Promise<CalBooking[] | null> {
+  const range = afterStart ? `&afterStart=${encodeURIComponent(afterStart)}` : "";
+  const res = await timedFetch(`https://api.cal.com/v2/bookings?status=${calStatus}${range}&take=100`, {
     Authorization: `Bearer ${apiKey}`,
     "cal-api-version": "2024-08-13",
   });
@@ -263,7 +280,9 @@ async function fetchV2Page(apiKey: string, calStatus: "upcoming" | "cancelled"):
  * Never throws — any failure resolves to empty state + a status the UI shows,
  * in which case the dashboard falls back to the sheet's Booking Status.
  */
-export async function fetchCalBookingState(): Promise<{ state: CalState; status: CalStatus }> {
+export async function fetchCalBookingState(
+  opts: { recentPast?: boolean } = {},
+): Promise<{ state: CalState; status: CalStatus }> {
   const apiKey = process.env.CAL_API_KEY;
   const state: CalState = {
     meetLinks: new Map(),
@@ -273,6 +292,7 @@ export async function fetchCalBookingState(): Promise<{ state: CalState; status:
     activePhones: new Set(),
     cancelledPhones: new Set(),
     activeStarts: new Map(),
+    recentPhones: null,
   };
   const status: CalStatus = { keySet: !!apiKey, source: "none", fetched: 0, matched: 0, cancelled: 0, error: "", sample: [] };
   if (!apiKey) {
@@ -282,16 +302,24 @@ export async function fetchCalBookingState(): Promise<{ state: CalState; status:
 
   // ── v2 first: dedicated meetingUrl/location fields ──
   try {
-    const [upcoming, cancelled] = await Promise.all([
+    const now = Date.now();
+    const recentFrom = new Date(now - FREE_NUDGE_RECENT_BOOKING_DAYS * 24 * 3600_000).toISOString();
+    const [upcoming, cancelled, past] = await Promise.all([
       fetchV2Page(apiKey, "upcoming"),
       // A cancelled-page failure must not sink the whole sync — worst case we
       // simply don't know about cancellations this refresh.
       fetchV2Page(apiKey, "cancelled").catch(() => null),
+      // Past bookings feed only recentPhones, never `collect`: the dashboard's
+      // live/cancelled/answers state stays exactly as it was.
+      opts.recentPast ? fetchV2Page(apiKey, "past", recentFrom).catch(() => null) : Promise.resolve(null),
     ]);
     if (upcoming) {
       const list = [...upcoming, ...(cancelled ?? [])];
       if (list.length > 0) status.sample = Object.keys(list[0]).slice(0, 20);
       status.fetched = collect(list, state);
+      if (opts.recentPast && cancelled && past) {
+        state.recentPhones = collectRecentBookingPhones([...list, ...past], now);
+      }
       for (const email of state.active) state.cancelled.delete(email); // rebooked wins
       for (const phone of state.activePhones) state.cancelledPhones.delete(phone);
       status.matched = state.meetLinks.size;
