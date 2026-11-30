@@ -1,26 +1,40 @@
 /**
  * app/api/whatsapp-webhook/route.ts
  *
- * Catches inbound WhatsApp messages. Without this they are simply lost:
- * Cloud API delivers to a webhook and nowhere else, so a lead who replies to
- * our template is invisible — no app shows it, no inbox exists. That gap is
- * what a BSP charges ~Rs1,500/month to fill.
+ * Catches inbound WhatsApp messages and delivery outcomes. Without this they
+ * are simply lost: Cloud API delivers to a webhook and nowhere else, so a lead
+ * who replies to our template is invisible — no app shows it, no inbox exists.
+ * That gap is what a BSP charges ~Rs1,500/month to fill.
  *
  * META SETUP (developers.facebook.com → app → WhatsApp → Configuration):
  *   Callback URL:  https://www.swapnilumbarkarfitness.in/api/whatsapp-webhook
  *   Verify token:  the WHATSAPP_VERIFY_TOKEN env var, verbatim
  *   Subscribe to:  messages
  *
- * DELIVERY CONTRACT: only the GET handshake may return a non-200. Every POST
- * is acknowledged 200 no matter what, because Meta retries failures and can
- * disable a webhook that keeps erroring — losing every future conversation to
- * protect one bad row is a terrible trade.
+ * SIGNATURE (lib/wa-signature): with WHATSAPP_APP_SECRET set (the App Secret
+ * of the SAME Meta app that holds this subscription, App settings → Basic),
+ * a POST whose X-Hub-Signature-256 does not match the raw body is refused
+ * with 401 and nothing is stored or sent to Meta. With it unset the request
+ * is processed as before and one line says the check was skipped.
+ * WHATSAPP_SIGNATURE_MODE=report makes a mismatch log-only (stored, but never
+ * trusted to fire a Meta event or record a STOP), for proving the secret on
+ * one real message.
+ *
+ * DELIVERY CONTRACT: the GET handshake and a POST with a bad signature are the
+ * only non-200 answers. Every signed (or unchecked) POST is acknowledged 200
+ * no matter what, because Meta retries failures and can disable a webhook that
+ * keeps erroring — losing every future conversation to protect one bad row is
+ * a terrible trade. What happens to each item is lib/wa-webhook.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { sendCAPIEvent, buildUserData } from "@/lib/server-tracking";
+import { sendCAPIEvent } from "@/lib/server-tracking";
 import { appendMessage } from "@/lib/wa-messages";
 import { saveReportFromWhatsApp } from "@/lib/report-save";
+import { recordStatuses } from "@/lib/wa-status";
+import { recordOptOut } from "@/lib/wa-optout";
+import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-signature";
+import { processWebhook, reportReceivedSend, type WaWebhook } from "@/lib/wa-webhook";
 
 export const dynamic = "force-dynamic";
 
@@ -44,180 +58,51 @@ export async function GET(req: NextRequest) {
   return new NextResponse("forbidden", { status: 403 });
 }
 
-type WaMedia = { id?: string; mime_type?: string; filename?: string; caption?: string };
-
-type WaWebhook = {
-  entry?: {
-    changes?: {
-      value?: {
-        contacts?: { profile?: { name?: string }; wa_id?: string }[];
-        messages?: {
-          from?: string;
-          id?: string;
-          timestamp?: string;
-          type?: string;
-          text?: { body?: string };
-          button?: { text?: string };
-          interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
-          // Media arrives as an id, never as bytes. Clients send their thyroid
-          // reports this way, so the id is what makes them openable later.
-          image?: WaMedia;
-          document?: WaMedia;
-          audio?: WaMedia;
-          video?: WaMedia;
-          sticker?: WaMedia;
-        }[];
-        statuses?: {
-          id?: string;
-          status?: string;
-          timestamp?: string;
-          recipient_id?: string;
-          errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
-        }[];
-      };
-    }[];
-  }[];
-};
-
-type WaInbound = NonNullable<
-  NonNullable<NonNullable<WaWebhook["entry"]>[0]["changes"]>[0]["value"]
->["messages"] extends (infer T)[] | undefined
-  ? T
-  : never;
-
-/** The media attachment on a message, if it carries one. */
-function mediaOf(m: WaInbound): { media: WaMedia; kind: string } | null {
-  for (const kind of ["image", "document", "audio", "video", "sticker"] as const) {
-    const media = m[kind];
-    if (media?.id) return { media, kind };
-  }
-  return null;
-}
-
-/** Render non-text messages as something a human can act on, never as blank. */
-function describe(m: WaInbound): string {
-  if (m.text?.body) return m.text.body;
-  if (m.button?.text) return `[tapped: ${m.button.text}]`;
-  if (m.interactive?.button_reply?.title) return `[tapped: ${m.interactive.button_reply.title}]`;
-  if (m.interactive?.list_reply?.title) return `[chose: ${m.interactive.list_reply.title}]`;
-  // A caption is her own words about the file she sent — always better than a
-  // generic label. The attachment travels alongside on the media columns.
-  const found = mediaOf(m);
-  if (found) {
-    const label = found.media.filename || `${found.kind} attachment`;
-    return found.media.caption ? `${found.media.caption}` : `[${label}]`;
-  }
-  return `[${m.type || "unsupported"} message]`;
-}
-
 export async function POST(req: NextRequest) {
+  // The raw body, read ONCE: the signature is over these exact bytes, and
+  // re-serialised JSON would never match it.
+  const raw = await req.text();
+  const verdict = verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), process.env.WHATSAPP_APP_SECRET);
+  const gate = signatureGate(verdict, signatureModeOf(process.env.WHATSAPP_SIGNATURE_MODE));
+  if (gate.log) (gate.reject ? console.warn : console.log)(gate.log);
+  if (gate.reject) return NextResponse.json({ ok: false, error: "bad signature" }, { status: 401 });
+
   let body: WaWebhook;
   try {
-    body = (await req.json()) as WaWebhook;
+    body = JSON.parse(raw) as WaWebhook;
   } catch {
     return NextResponse.json({ ok: true, skipped: "invalid json" });
   }
 
   try {
-    for (const entry of body.entry ?? []) {
-      for (const change of entry.changes ?? []) {
-        const value = change.value;
-
-        // Delivery outcomes. The send API returning ok/messageId only means
-        // Meta ACCEPTED the message — it says nothing about whether the phone
-        // ever received it. A template that is accepted and then silently
-        // dropped (recipient not on WhatsApp, marketing opt-out, per-user
-        // marketing cap) is indistinguishable from a delivered one unless the
-        // failure is recorded here. Failures are written into the inbox so a
-        // dropped message is visible next to the thread it belongs to.
-        for (const s of value?.statuses ?? []) {
-          const phone = (s.recipient_id ?? "").replace(/\D/g, "");
-          const state = s.status ?? "unknown";
-          if (state !== "failed") {
-            console.log(`[wa-webhook] status ${state} → ***${phone.slice(-4)} id=${s.id ?? "(none)"}`);
-            continue;
-          }
-          const e = s.errors?.[0];
-          const reason = [e?.code ? `(#${e.code})` : "", e?.title, e?.error_data?.details || e?.message]
-            .filter(Boolean)
-            .join(" ")
-            .trim();
-          console.error(`[wa-webhook] DELIVERY FAILED → ***${phone.slice(-4)}: ${reason || "no reason given"}`);
-          if (!phone) continue;
-          try {
-            await appendMessage({
-              ts: s.timestamp ? new Date(Number(s.timestamp) * 1000).toISOString() : new Date().toISOString(),
-              phone,
-              direction: "out",
-              text: `[delivery failed] ${reason || "no reason given"}`,
-              messageId: s.id ?? "",
-              name: "",
-            });
-          } catch (logErr) {
-            console.error("[wa-webhook] could not record failure:", logErr instanceof Error ? logErr.message : String(logErr));
-          }
-        }
-
-        const messages = value?.messages ?? [];
-        if (!messages.length) continue;
-
-        const name = value?.contacts?.[0]?.profile?.name ?? "";
-        for (const m of messages) {
-          const phone = (m.from ?? "").replace(/\D/g, "");
-          if (!phone) continue;
-          const ts = m.timestamp ? new Date(Number(m.timestamp) * 1000).toISOString() : new Date().toISOString();
-          const text = describe(m);
-          const found = mediaOf(m);
-          await appendMessage({
-            ts, phone, direction: "in", text, messageId: m.id ?? "", name,
-            mediaId: found?.media.id ?? "",
-            mediaType: found?.kind ?? "",
-            mediaMime: found?.media.mime_type ?? "",
-            mediaName: found?.media.filename ?? "",
+    const r = await processWebhook(
+      body,
+      {
+        appendMessage,
+        recordStatuses: (items) => recordStatuses(items),
+        recordOptOut: (phone) => recordOptOut(phone),
+        sendReportReceived: (phone, kind) => {
+          const e = reportReceivedSend(phone, kind, Date.now());
+          return sendCAPIEvent("ReportReceived", {
+            eventId: e.eventId,
+            userData: e.userData,
+            customData: e.customData,
+            actionSource: e.actionSource,
+            messagingChannel: e.messagingChannel,
           });
-          console.log(`[wa-webhook] inbound from ***${phone.slice(-4)} (${name || "unknown"}): ${text.slice(0, 80)}`);
-          // ReportReceived → Meta. A woman who sends her report before the call
-          // is materially more likely to close; nobody else in the category
-          // captures it. Phone is the match key; one event per number per day.
-          if (found && (found.kind === "image" || found.kind === "document")) {
-            const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-            after(async () => {
-              try {
-                const r = await sendCAPIEvent("ReportReceived", {
-                  eventId: `report_${phone.slice(-10)}_${day}`,
-                  userData: buildUserData({ phone, country: "in" }),
-                  customData: { content_type: found.kind },
-                  actionSource: "business_messaging",
-                });
-                console.log(`[wa-webhook] ReportReceived → Meta ***${phone.slice(-4)} result=${JSON.stringify(r).slice(0, 160)}`);
-              } catch (e) {
-                console.error("[wa-webhook] ReportReceived failed (swallowed):", e instanceof Error ? e.message : String(e));
-              }
-            });
-            // Her report into her Drive folder while Meta still has it (the id
-            // stops resolving after ~30 days). Funnel leads only. Its own
-            // after(), so a slow Drive never holds up the Meta event, and the
-            // message is already stored above whatever happens here.
-            after(async () => {
-              try {
-                const r = await saveReportFromWhatsApp({
-                  mediaId: found.media.id ?? "", phone, name, messageId: m.id ?? "",
-                  mime: found.media.mime_type ?? "", filename: found.media.filename ?? "",
-                  kind: found.kind, ts, requireLead: true,
-                });
-                console.log(`[wa-webhook] report → Drive ***${phone.slice(-4)}: ${r.saved ? (r.created ? "saved" : "already there") : r.reason}`);
-              } catch (e) {
-                console.error("[wa-webhook] report save threw (swallowed):", e instanceof Error ? e.message : String(e));
-              }
-            });
-          }
-        }
-      }
+        },
+        saveReport: (input) => saveReportFromWhatsApp({ ...input, requireLead: true }),
+        after,
+      },
+      { trusted: gate.trusted },
+    );
+    if (r.appendFailed.length) {
+      console.error(`[wa-webhook] ${r.appendFailed.length} of ${r.inbound} inbound message(s) not stored: ${r.appendFailed.join(", ")}`);
     }
   } catch (err) {
-    // Logged loudly — a dropped inbound message is a lost customer — but still
-    // acknowledged, so Meta does not retry-storm or disable the subscription.
-    console.error("[wa-webhook] failed to store inbound message:", err instanceof Error ? err.message : String(err));
+    // processWebhook catches per item; this is the last net. Logged loudly but
+    // still acknowledged, so Meta does not retry-storm or disable the webhook.
+    console.error("[wa-webhook] processing threw:", err instanceof Error ? err.message : String(err));
   }
 
   return NextResponse.json({ ok: true });

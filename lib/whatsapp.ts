@@ -28,6 +28,7 @@
  */
 
 import { appendMessage } from './wa-messages.ts'
+import { optOutSkip } from './wa-optout.ts'
 
 const GRAPH_VERSION = 'v21.0'
 
@@ -295,6 +296,9 @@ export async function sendWhatsAppTemplate(
  * mail merge and defeats the purpose.
  */
 export async function sendWelcomeLead(phone: string, fullName: string): Promise<WhatsAppResult> {
+  // She replied STOP once (lib/wa-optout): the welcome is marketing, so it never goes.
+  const skip = await optOutSkip(phone, 'marketing')
+  if (skip) return { sent: false, skipped: skip }
   const firstName = (fullName || '').trim().split(/\s+/)[0] || 'there'
   return sendWhatsAppTemplate(phone, 'welcome_lead_v2', [firstName])
 }
@@ -330,6 +334,8 @@ export async function sendWelcomeLeadWithLink(
   personal: { score: string; markers: string },
   languageOverride?: string,
 ): Promise<WhatsAppResult> {
+  const skip = await optOutSkip(phone, 'marketing')
+  if (skip) return { sent: false, skipped: skip }
   const firstName = (fullName || '').trim().split(/\s+/)[0] || 'there'
   return sendWhatsAppTemplate(
     phone,
@@ -482,6 +488,12 @@ export function planBookingConfirmation(input: {
 }
 
 export async function sendBookingConfirmedFree(phone: string, fullName: string): Promise<WhatsAppResult> {
+  // A booking message: withheld from a woman who replied STOP while
+  // OPTED_OUT_GETS_BOOKING_MESSAGES is false (lib/wa-optout). Every
+  // confirmation path, today's and the cal-webhook one to come, runs through
+  // this function or sendBookingConfirmedSlot below.
+  const skip = await optOutSkip(phone, 'booking')
+  if (skip) return { sent: false, skipped: skip }
   return sendWhatsAppTemplate(phone, BOOKING_CONFIRMED_TEMPLATE, [firstNameOf(fullName)])
 }
 
@@ -499,6 +511,8 @@ export async function sendBookingConfirmedSlot(
   opts: { partnerOnCall?: string | null; sessionWhen?: string | null; flag?: string | null } = {},
 ): Promise<WhatsAppResult & { template: string; reason: string }> {
   const plan = planBookingConfirmation({ fullName, ...opts })
+  const skip = await optOutSkip(phone, 'booking')
+  if (skip) return { sent: false, skipped: skip, template: plan.template, reason: skip }
 
   if (plan.template === BOOKING_CONFIRMED_TEMPLATE) {
     const r = await sendWhatsAppTemplate(phone, plan.template, plan.params)

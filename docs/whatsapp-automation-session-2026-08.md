@@ -107,6 +107,27 @@ two different 5-minute polls can be messaged twice.
 only symptoms, tried, duration, diagnosis, medication. Two women with identical
 symptoms must see identical scores regardless of what they can pay.
 
+**Added 30-Nov-2026 (webhook hardening).**
+- *STOP is honoured.* An inbound message that is only a stop phrase (STOP,
+  unsubscribe, Meta's "Stop promotions" button, "band karo"...) puts her number's
+  hash in D1 `wa_optout` (`lib/wa-optout.ts`), only from a trusted request (a
+  POST that failed the signature check in report mode is stored but never
+  recorded as an opt-out). No reply is sent. Every automated
+  sender skips her: the free nudges, the welcome, broadcasts and marketing
+  templates from send-template always; the booking confirmation and the call
+  reminders too while `OPTED_OUT_GETS_BOOKING_MESSAGES` is false (an owner
+  decision). His inbox replies are never blocked. The match is on the WHOLE
+  message, so "I can't stop eating" is not an opt-out.
+- *Every delivery status is kept* in D1 `wa_status` (`lib/wa-status.ts`), one
+  row per wamid, moving only forward. Failures are still mirrored into the
+  Messages tab. #131049 (Meta's marketing frequency cap) is counted per template
+  on Today and `/api/admin/whatsapp-status`, and is never retried.
+- *The webhook checks Meta's signature* when `WHATSAPP_APP_SECRET` is set
+  (`lib/wa-signature.ts`), over the raw body; unset, it logs and carries on.
+- *One failed Sheets append no longer loses the rest of a batch*
+  (`lib/wa-webhook.ts`), and logs carry the last four digits and the message
+  type only.
+
 ---
 
 ## 3. Bugs found and fixed — the failure modes worth remembering

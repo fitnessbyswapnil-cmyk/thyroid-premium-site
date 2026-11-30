@@ -82,6 +82,8 @@ export type ActionSource =
   | 'business_messaging'
   | 'other'
 
+export type MessagingChannel = 'whatsapp' | 'messenger' | 'instagram'
+
 export type CAPIEvent = {
   event_name: string
   event_id: string
@@ -89,6 +91,9 @@ export type CAPIEvent = {
   // Required for action_source 'website'; omitted for offline sources.
   event_source_url?: string
   action_source: ActionSource
+  // Required by Meta when action_source is 'business_messaging': which app the
+  // conversion happened in. Omitted for every other source.
+  messaging_channel?: MessagingChannel
   user_data: UserData
   custom_data?: EventData
   opt_out?: boolean
@@ -219,6 +224,9 @@ export async function sendCAPIEvent(
     // Unix SECONDS. Offline conversions must report when the sale actually
     // happened, not when this code ran.
     eventTime?: number
+    // Only with actionSource 'business_messaging' (ReportReceived), where Meta
+    // requires it. Ignored for every other source.
+    messagingChannel?: MessagingChannel
   }
 ): Promise<CAPIResult> {
   // Last-resort backstop. /api/events rejects off-host callers at the door, but
@@ -244,6 +252,9 @@ export async function sendCAPIEvent(
     event_id: opts.eventId,
     event_time: opts.eventTime ?? Math.floor(Date.now() / 1000),
     action_source: actionSource,
+    ...(actionSource === 'business_messaging' && opts.messagingChannel
+      ? { messaging_channel: opts.messagingChannel }
+      : {}),
     user_data: opts.userData,
     ...(opts.sourceUrl ? { event_source_url: opts.sourceUrl } : {}),
     ...(opts.customData ? { custom_data: opts.customData } : {}),

@@ -31,6 +31,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
 import { readMessages } from "@/lib/wa-messages";
+import { deliveryFromMessages, type TemplateDelivery } from "@/lib/wa-delivery";
 import { summarize, windowFor, checklistSummary, coverageOf, attendanceOf, isTestIdentity, personKey, identityKeys } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import { readCalls } from "@/lib/crm-calls";
@@ -283,8 +284,13 @@ export async function GET(req: NextRequest) {
   const dayAgo = new Date(now - 86400000).toISOString();
   let sent24 = 0, failed24 = 0;
   const byTemplate = new Map<string, { sent: number; failed: number; last: string }>();
+  // Per template over 30 days, failures joined to their send by message id,
+  // with Meta's marketing cap (#131049) counted on its own: "sent 4, capped 3"
+  // is a template that mostly never arrived (lib/wa-delivery).
+  let templates30d: TemplateDelivery[] = [];
   try {
     const msgs = (await messagesP) ?? [];
+    templates30d = deliveryFromMessages(msgs, new Date(now - 30 * 86400000).toISOString());
     for (const m of msgs) {
       if (m.direction !== "out" || m.ts < dayAgo) continue;
       const failed = /^\[delivery failed\]/i.test(m.text);
@@ -533,7 +539,7 @@ export async function GET(req: NextRequest) {
     dmPresence: presence,
     decide: decide.slice(0, 20).map((p) => ({ ...p, cardKey: decideKey.get(p.row) ?? "" })),
     decideDebug: dbg,
-    health: { sent24, failed24, byTemplate: health },
+    health: { sent24, failed24, byTemplate: health, templates30d },
     capacity: { closed: monthCloses, ceiling: CEILING },
     // The journey view (lib/next-action): one card per woman, sorted by
     // urgency, the tiles that are counts of those cards, the drop-off funnel

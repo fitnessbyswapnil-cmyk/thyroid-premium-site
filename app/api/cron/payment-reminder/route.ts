@@ -54,6 +54,8 @@ import {
   FREE_NUDGE_STAGE1,
   FREE_NUDGE_STAGE2,
 } from "@/lib/reminder-plan";
+import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
+import { sameIstDay } from "@/lib/next-action";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -298,6 +300,37 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // call_reminder_24h says "tomorrow at {{2}}". A slot later TODAY (booked
+    // this morning for this evening) would read as the wrong day, so the 24h
+    // stage skips it; the 1h reminder still reaches her before the call.
+    const runAt = Date.now();
+    const sameDay24 = call24Plan.candidates.filter((c) => sameIstDay(c.sessionAt, runAt)).length;
+    call24Plan.candidates = call24Plan.candidates.filter((c) => !sameIstDay(c.sessionAt, runAt));
+
+    // "Reply STOP any time" (lib/wa-optout): ONE D1 read for every candidate
+    // of this run, then each list drops the women who opted out. Unreadable:
+    // the nudges wait for the next run; the call reminders go.
+    const everyone = [
+      ...freeNudgePlan.candidates, ...freeNudge2Plan.candidates, ...call24Plan.candidates, ...call1Plan.candidates,
+    ].map((c) => c.phone);
+    const optedOut = everyone.length ? await optedOutSet(everyone) : new Set<string>();
+    const nudge1Opt = applyOptOut(freeNudgePlan.candidates, optedOut, "marketing");
+    const nudge2Opt = applyOptOut(freeNudge2Plan.candidates, optedOut, "marketing");
+    const call24Opt = applyOptOut(call24Plan.candidates, optedOut, "booking");
+    const call1Opt = applyOptOut(call1Plan.candidates, optedOut, "booking");
+    freeNudgePlan.candidates = nudge1Opt.keep;
+    freeNudge2Plan.candidates = nudge2Opt.keep;
+    call24Plan.candidates = call24Opt.keep;
+    call1Plan.candidates = call1Opt.keep;
+    const optOut = {
+      listReadable: optedOut !== null,
+      skipped: { stage1: nudge1Opt.optedOut, stage2: nudge2Opt.optedOut, h24: call24Opt.optedOut, h1: call1Opt.optedOut },
+      held: { stage1: nudge1Opt.held, stage2: nudge2Opt.held },
+    };
+    if (optedOut === null) {
+      console.warn(`[payment-reminder] opt-out list unreadable: free nudges held this run (stage1=${nudge1Opt.held} stage2=${nudge2Opt.held}), call reminders sent`);
+    }
+
     if (!freeGate && (freeNudgePlan.skipped.calUnavailable || freeNudge2Plan.skipped.calUnavailable)) {
       console.warn(
         `[payment-reminder] free nudges held: Cal.com recent bookings unavailable ` +
@@ -331,6 +364,10 @@ export async function GET(req: NextRequest) {
         open: callGate !== null,
         held: { h24: heldForCal(call24Plan.skipped), h1: heldForCal(call1Plan.skipped) },
       },
+      // Women skipped because they replied STOP, per job, and nudges held
+      // because the list could not be read. Counts only.
+      optOut,
+      call24SameDaySkipped: sameDay24,
       // The free nudges' Cal.com check (B7), in every response. `open: false`
       // means no free nudge went out this run. `recentBookedPhones` is how many
       // women Cal.com knows booked within the window (a count, nothing else).
