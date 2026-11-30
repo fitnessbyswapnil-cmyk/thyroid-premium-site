@@ -1,0 +1,710 @@
+/**
+ * Booking state on HER Leads row, written from /api/cal-webhook, and the one
+ * WhatsApp confirmation per booking (lib/booking-state.ts).
+ *
+ * Runs the real planner and the real IO path against an in-memory Leads tab
+ * laid out like the live one (A..CS, 28-Nov-2026), and the real D1 claim SQL
+ * on node:sqlite. No network, no credentials, nothing touches the live sheet.
+ * Fake identities only. Run: `npm test`
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  BOOKED,
+  BOOKED_DIRECT,
+  BOOKING_CLAIMS_DDL,
+  CALL_REMINDER_STAMP_TITLES,
+  CANCELLED,
+  bookerFrom,
+  bookingStateColumns,
+  claimBooking,
+  confirmationWhen,
+  istSlotCells,
+  planBookingState,
+  runBookingState,
+  type BookingStateDeps,
+  type BookingTrigger,
+  type CalBookingPayload,
+} from "./booking-state.ts";
+import { RESERVED_INDEXES, colLetter, type SheetsClient } from "./lead-sheet.ts";
+import {
+  istCalendarDate,
+  phoneKey,
+  planCallReminders,
+  sessionInstant,
+  type CallReminderCalGate,
+  type CallReminderColumns,
+} from "./reminder-plan.ts";
+import { parseIstSession } from "./unmarked-outcomes.ts";
+import type { D1Database, D1PreparedStatement } from "./ledger.ts";
+
+const root = join(import.meta.dirname, "..");
+const src = (rel: string) => readFileSync(join(root, rel), "utf8");
+
+// The live Leads header as read on 28-Nov-2026 (audit/sheets.md), A..CS —
+// the same fixture as lib/leads-header.test.ts. U has no header: it is the slot.
+const LIVE_HEADER = [
+  "Q85", "Lead ID", "Name", "Phone", "Email", "Age", "Thyroid Condition", "Weight Struggles", "Energy Level",
+  "Biggest Frustration", "Main Goal", "UTM Source", "UTM Medium", "UTM Campaign", "FBclid", "Visitor ID", "Status",
+  "Payment Date", "Booking Status", "Session Date", "", "", "", "", "", "count=2 total=167", "", "", "", "", "", "",
+  "", "", "", "Lead Score (/100)", "Lead Tier", "City", "Goal", "Biggest Challenge", "Diagnosis", "On Medication",
+  "Struggle Duration", "Profession", "Tried Before", "Amount Spent", "Commitment (1-10)", "Timing",
+  "Investment Ability", "Decision Maker", "UTM Content", "UTM Term", "Lead Score", "Paid", "Paid Amount", "Budget",
+  "Msg1 Sent", "Reminder Sent", "Reminder At", "Paid At", "Payment Ref", "Booking Nudge Sent", "Booking Nudge At",
+  "Tpl blocker_video", "Tpl payment_reminder", "Showed", "Reminder 2 Sent", "Reminder 2 At", "Booking Nudge 2 Sent",
+  "Booking Nudge 2 At", "Call Reminder 24h Sent", "Call Reminder 24h At", "Call Reminder 1h Sent",
+  "Call Reminder 1h At", "Msg2 Sent", "Msg3 Sent", "Partner On Call", "Gate Outcome", "Quiz Tier", "Source Path",
+  "Webinar Date", "Amount Agreed", "Rail", "Programme Value", "Programme Collected", "DM Present", "Payment Plan",
+  "Meta Sent", "Tpl webinar_reminder_day", "Free Booking Nudge Sent", "Free Booking Nudge At",
+  "Free Booking Nudge 2 Sent", "Free Booking Nudge 2 At", "Tpl webinar_reminder_1h", "Tpl webinar_live_now",
+  "Tpl webinar_replay", "Bot Check",
+];
+const C = (title: string) => LIVE_HEADER.indexOf(title);
+const S = C("Booking Status"); // 18
+const T = C("Session Date"); // 19
+const U = T + 1; // 20, no header
+const R = C("Payment Date"); // 17, reserved
+const STAMPS = CALL_REMINDER_STAMP_TITLES.map(C);
+const PARTNER = C("Partner On Call");
+
+/** Column letters back to a 0-based index (the inverse of colLetter). */
+function colIndex(letters: string): number {
+  return [...letters].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+}
+
+// ── An in-memory Leads tab that answers the calls the booking path makes ────
+
+type Op = { kind: string; range?: string; option?: string; ranges?: string[] };
+
+function fakeLeads(rows: string[][] = [], header: string[] = LIVE_HEADER) {
+  const grid: string[][] = [[...header], ...rows.map((r) => [...r])];
+  let width = 100;
+  const ops: Op[] = [];
+  const trim = (r: string[]) => {
+    let e = r.length;
+    while (e > 0 && !String(r[e - 1] ?? "")) e--;
+    return r.slice(0, e).map((v) => String(v ?? ""));
+  };
+  const set = (row: number, col: number, v: string) => {
+    while (grid.length <= row) grid.push([]);
+    const r = grid[row];
+    while (r.length <= col) r.push("");
+    r[col] = v;
+  };
+  const cellRef = (range: string) => {
+    const m = /^Leads!([A-Z]+)(\d+)$/.exec(range);
+    if (!m) throw new Error(`fake sheet: not a single cell: ${range}`);
+    return { col: colIndex(m[1]), row: Number(m[2]) - 1 };
+  };
+  const client = {
+    spreadsheets: {
+      get: async () => {
+        ops.push({ kind: "meta" });
+        return { data: { sheets: [{ properties: { title: "Leads", sheetId: 7, gridProperties: { columnCount: width } } }] } };
+      },
+      batchUpdate: async ({ requestBody }: { requestBody: { requests: { appendDimension: { length: number } }[] } }) => {
+        width += requestBody.requests[0].appendDimension.length;
+        ops.push({ kind: "widen" });
+        return { data: {} };
+      },
+      values: {
+        get: async ({ range }: { range: string }) => {
+          ops.push({ kind: "get", range });
+          if (range === "Leads!1:1") return { data: { values: [trim(grid[0])] } };
+          const m = /^Leads!(\d+):(\d+)$/.exec(range);
+          if (m && m[1] === m[2]) {
+            const r = grid[Number(m[1]) - 1];
+            return { data: { values: r ? [trim(r)] : undefined } };
+          }
+          throw new Error(`fake sheet: unexpected read ${range}`);
+        },
+        batchGet: async ({ ranges, majorDimension }: { ranges: string[]; majorDimension: string }) => {
+          ops.push({ kind: "batchGet", ranges });
+          assert.equal(majorDimension, "COLUMNS");
+          return {
+            data: {
+              valueRanges: ranges.map((rg) => {
+                const m = /^Leads!([A-Z]+):([A-Z]+)$/.exec(rg);
+                if (!m || m[1] !== m[2]) throw new Error(`fake sheet: not one column: ${rg}`);
+                const c = colIndex(m[1]);
+                const col = trim(grid.map((r) => String(r[c] ?? "")));
+                return { values: col.length ? [col] : undefined };
+              }),
+            },
+          };
+        },
+        update: async ({ range, requestBody }: { range: string; requestBody: { values: unknown[][] } }) => {
+          ops.push({ kind: "headerWrite", range });
+          const { col, row } = cellRef(range);
+          if (row !== 0) throw new Error("fake sheet: values.update is only used for one header cell");
+          set(0, col, String(requestBody.values[0][0]));
+          return { data: {} };
+        },
+        batchUpdate: async ({ requestBody }: { requestBody: { valueInputOption: string; data: { range: string; values: unknown[][] }[] } }) => {
+          ops.push({ kind: "batchUpdate", option: requestBody.valueInputOption, ranges: requestBody.data.map((d) => d.range) });
+          for (const d of requestBody.data) {
+            const { col, row } = cellRef(d.range);
+            if (row === 0) throw new Error("fake sheet: row 1 written");
+            if (d.values.length !== 1 || d.values[0].length !== 1) throw new Error("fake sheet: not a single cell");
+            if (col >= width) throw new Error(`Range (${d.range}) exceeds grid limits`);
+            set(row, col, String(d.values[0][0]));
+          }
+          return { data: {} };
+        },
+        append: async (o: { range: string; valueInputOption: string; insertDataOption: string; requestBody: { values: unknown[][] } }) => {
+          ops.push({ kind: "append", option: o.valueInputOption, range: o.range });
+          assert.equal(o.insertDataOption, "INSERT_ROWS");
+          for (const r of o.requestBody.values) grid.push(r.map((v) => String(v ?? "")));
+          return { data: {} };
+        },
+      },
+    },
+  };
+  return { sheets: client as unknown as SheetsClient, grid, ops };
+}
+
+// ── Fixtures ────────────────────────────────────────────────────────────────
+
+const NOW = Date.parse("2026-09-14T10:00:00Z");
+// 15 Sep 2026 10:00 IST: 18.5 h after NOW, inside the 24 h reminder window.
+const SLOT = "2026-09-15T04:30:00.000Z";
+// 16 Sep 2026 18:00 IST: a reschedule target.
+const SLOT2 = "2026-09-16T12:30:00.000Z";
+const PHONE = "9999900001";
+const OTHER_PHONE = "9999900002";
+const EMAIL = "test.priya@example.com";
+const LEAD = "dq_test_0001";
+
+function leadRow(o: { leadId?: string; name?: string; phone?: string; email?: string; s?: string; t?: string; u?: string; stamps?: string; partner?: string } = {}): string[] {
+  const r = new Array<string>(LIVE_HEADER.length).fill("");
+  r[0] = "2026-09-13T08:00:00.000Z";
+  r[C("Lead ID")] = o.leadId ?? LEAD;
+  r[C("Name")] = o.name ?? "Test Priya";
+  r[C("Phone")] = o.phone ?? PHONE;
+  r[C("Email")] = o.email ?? "";
+  r[C("Status")] = "lead_captured";
+  r[S] = o.s ?? "";
+  r[T] = o.t ?? "";
+  r[U] = o.u ?? "";
+  if (o.stamps) for (const i of STAMPS) r[i] = o.stamps;
+  r[PARTNER] = o.partner ?? "";
+  return r;
+}
+
+function calPayload(o: { uid?: string; start?: string; leadId?: string | null; phone?: string; email?: string; phoneIn?: "attendee" | "responses" } = {}): CalBookingPayload {
+  const phone = o.phone ?? `+91${PHONE}`;
+  return {
+    uid: o.uid ?? "uid_test_1",
+    startTime: o.start ?? SLOT,
+    attendees: [{ name: "Test Priya", email: o.email ?? EMAIL, ...(o.phoneIn === "responses" ? {} : { phoneNumber: phone }) }],
+    responses: o.phoneIn === "responses" ? { attendeePhoneNumber: { value: phone } } : {},
+    metadata: o.leadId === null ? {} : { leadId: o.leadId ?? LEAD, fbc: "fb.1.x", visitor_id: "v_1" },
+  };
+}
+
+type Sent = { phone: string; name: string; partnerOnCall?: string | null; sessionWhen?: string | null };
+
+function deps(sheet: ReturnType<typeof fakeLeads>, o: { db?: D1Database | null; partner?: boolean; sheetsThrow?: boolean } = {}) {
+  const sent: Sent[] = [];
+  const d: BookingStateDeps = {
+    sheets: async () => {
+      if (o.sheetsThrow) throw new Error("Missing Google Sheets env vars");
+      return { sheets: sheet.sheets, sheetId: "sheet-id" };
+    },
+    db: async () => o.db ?? null,
+    send: async (phone, name, opts) => {
+      sent.push({ phone, name, ...opts });
+      return { sent: true, template: "booking_confirmed_free_v2", reason: "flag_off" };
+    },
+    now: () => NOW,
+    partnerEnabled: () => !!o.partner,
+  };
+  return { d, sent };
+}
+
+const rowsOf = (sheet: ReturnType<typeof fakeLeads>) => sheet.grid.slice(1);
+const headerWrites = (sheet: ReturnType<typeof fakeLeads>) => sheet.ops.filter((o) => o.kind === "headerWrite");
+
+// The payment-reminder cron's call-reminder columns on the live layout.
+const CRON_COLS: CallReminderColumns = {
+  name: 2, phone: 3, sessionDate: T, sessionTime: U, bookingStatus: S, reminderSent: STAMPS[0], email: 4,
+};
+const gate = (live: [string, number][]): CallReminderCalGate => {
+  const activeStarts = new Map<string, number[]>();
+  for (const [k, s] of live) activeStarts.set(k, [...(activeStarts.get(k) ?? []), s]);
+  return { activeStarts, cancelled: new Set() };
+};
+const remind24 = (rows: string[][], cal: CallReminderCalGate) =>
+  planCallReminders({ rows, cols: CRON_COLS, now: NOW, withinHours: 24, notWithinHours: 2, cal });
+
+// ── D1 on node:sqlite, the way lib/journey-marks.test.ts does it ────────────
+
+type SqliteDb = {
+  exec(sql: string): void;
+  prepare(sql: string): { get(...a: unknown[]): unknown; all(...a: unknown[]): unknown[]; run(...a: unknown[]): { changes: number | bigint } };
+};
+const plain = (r: unknown) => (r ? ({ ...(r as object) } as Record<string, unknown>) : null);
+
+async function openDb(opts: { migrate?: boolean } = {}) {
+  const specifier = "node:sqlite";
+  const mod = (await import(specifier).catch(() => null)) as { DatabaseSync: new (path: string) => SqliteDb } | null;
+  if (!mod) return null;
+  const sqlite = new mod.DatabaseSync(":memory:");
+  if (opts.migrate !== false) sqlite.exec(src("migrations/0008_booking_claims.sql"));
+  const prepare = (sql: string): D1PreparedStatement => {
+    let args: unknown[] = [];
+    const stmt: D1PreparedStatement = {
+      bind(...values: unknown[]) {
+        args = values;
+        return stmt;
+      },
+      async first<T>() {
+        return plain(sqlite.prepare(sql).get(...args)) as T | null;
+      },
+      async all<T>() {
+        return { results: sqlite.prepare(sql).all(...args).map(plain) as T[] };
+      },
+      async run() {
+        return { meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } };
+      },
+    };
+    return stmt;
+  };
+  const db: D1Database = {
+    prepare,
+    async batch<T>(statements: D1PreparedStatement[]) {
+      return Promise.all(statements.map((s) => s.all<T>()));
+    },
+  };
+  return { db, sqlite };
+}
+
+// ── Formats: every reader of Session Date must parse what is written ────────
+
+test("the live fixture puts S Booking Status, T Session Date and an unheaded U where the readers expect", () => {
+  assert.equal(LIVE_HEADER.length, 97);
+  assert.equal(colLetter(S), "S");
+  assert.equal(colLetter(T), "T");
+  assert.equal(LIVE_HEADER[U], "");
+  assert.equal(R, 17);
+  assert.deepEqual(STAMPS.map(colLetter), ["BS", "BT", "BU", "BV"]);
+});
+
+test("T is 'dd Mon yyyy h:mm AM/PM' and U is 'HH:mm', both IST", () => {
+  assert.deepEqual(istSlotCells("2026-09-15T15:30:00.000Z"), { date: "15 Sep 2026 9:00 PM", time: "21:00" });
+  assert.deepEqual(istSlotCells("2026-09-04T18:30:00Z"), { date: "05 Sep 2026 12:00 AM", time: "00:00" });
+  assert.deepEqual(istSlotCells("2026-09-05T06:45:00Z"), { date: "05 Sep 2026 12:15 PM", time: "12:15" });
+  assert.deepEqual(istSlotCells("2026-12-31T20:00:00Z"), { date: "01 Jan 2027 1:30 AM", time: "01:30" });
+  assert.equal(istSlotCells(""), null);
+  assert.equal(istSlotCells("not a date"), null);
+  assert.equal(istSlotCells(undefined), null);
+});
+
+test("the admin dashboard, the unmarked-outcomes parser and the reminder cron all read T/U back to the same instant", () => {
+  // The regex app/admin/AnalyticsDashboard.tsx parseSessionDate uses.
+  const DASHBOARD = /^(\d{1,2}) (\w{3}) (\d{4}) (\d{1,2}):(\d{2}) ([AP]M)/;
+  assert.ok(src("app/admin/AnalyticsDashboard.tsx").includes(DASHBOARD.source), "the dashboard regex moved; re-check the T format");
+  for (const iso of [SLOT, SLOT2, "2026-09-04T18:30:00Z", "2026-09-05T06:45:00Z", "2026-12-31T20:00:00Z"]) {
+    const cells = istSlotCells(iso)!;
+    assert.match(cells.date, DASHBOARD, cells.date);
+    assert.equal(parseIstSession(cells.date), Date.parse(iso), `parseIstSession ${cells.date}`);
+    assert.equal(sessionInstant(cells.date, cells.time), Date.parse(iso), `sessionInstant ${cells.date} ${cells.time}`);
+    assert.notEqual(istCalendarDate(cells.date), null);
+  }
+});
+
+test("Intl's en-IN wording is exactly what the dashboard rejects, which is why T is built by hand", () => {
+  const DASHBOARD = /^(\d{1,2}) (\w{3}) (\d{4}) (\d{1,2}):(\d{2}) ([AP]M)/;
+  assert.doesNotMatch("15 Sept 2026, 9:00 pm", DASHBOARD);
+  assert.doesNotMatch("15 Sep 2026, 9:00 pm", DASHBOARD);
+});
+
+test("the confirmation's slot text matches what /api/booking built from the browser's en-IN strings", () => {
+  assert.equal(confirmationWhen("2026-09-15T15:30:00.000Z"), "Tuesday, 15 September 2026 at 09:00 pm");
+  assert.equal(confirmationWhen(SLOT), "Tuesday, 15 September 2026 at 10:00 am");
+  assert.equal(confirmationWhen("2026-09-04T18:30:00Z"), "Saturday, 5 September 2026 at 12:00 am");
+  assert.equal(confirmationWhen(""), "");
+});
+
+// ── Who booked ──────────────────────────────────────────────────────────────
+
+test("bookerFrom reads her phone the way the Schedule path does, bare or {value}", () => {
+  assert.equal(bookerFrom(calPayload()).phone10, PHONE);
+  assert.equal(bookerFrom(calPayload({ phoneIn: "responses" })).phone10, PHONE);
+  assert.equal(bookerFrom({ responses: { attendeePhoneNumber: `+91 ${PHONE}` } }).phone10, PHONE);
+  assert.equal(bookerFrom({ responses: { smsReminderNumber: { value: PHONE } } }).phone10, PHONE);
+  assert.equal(bookerFrom({ attendees: [{ phoneNumber: "12345" }] }).phone10, "");
+  const b = bookerFrom(calPayload());
+  assert.equal(b.leadId, LEAD);
+  assert.equal(b.uid, "uid_test_1");
+  assert.equal(b.startMs, Date.parse(SLOT));
+  assert.equal(bookerFrom(calPayload({ leadId: null })).leadId, "");
+  assert.equal(bookerFrom(undefined).uid, "");
+});
+
+// ── The pure plan ───────────────────────────────────────────────────────────
+
+const COLS = bookingStateColumns({ header: LIVE_HEADER, bookingStatus: S, sessionDate: T, readPartner: false });
+const plan = (trigger: BookingTrigger, row: string[] | undefined, payload = calPayload()) =>
+  planBookingState({ trigger, booker: bookerFrom(payload), cols: COLS, rowNumber: row ? 5 : undefined, row, nowIso: new Date(NOW).toISOString() });
+
+test("columns: U is T+1 only while it has no header of its own; stamps by name; partner only when asked", () => {
+  assert.equal(COLS.sessionTime, U);
+  assert.deepEqual(COLS.stamps, STAMPS);
+  assert.equal(COLS.partner, -1);
+  assert.equal(bookingStateColumns({ header: LIVE_HEADER, bookingStatus: S, sessionDate: T, readPartner: true }).partner, PARTNER);
+  const headed = [...LIVE_HEADER];
+  headed[U] = "Something Real";
+  assert.equal(bookingStateColumns({ header: headed, bookingStatus: S, sessionDate: T, readPartner: false }).sessionTime, -1);
+});
+
+test("CREATED on her row: S Booked, T and U, and the stamps cleared because the slot is new", () => {
+  const p = plan("BOOKING_CREATED", leadRow({ stamps: "Y" }));
+  assert.equal(p.action, "update");
+  if (p.action !== "update") return;
+  assert.deepEqual(
+    p.cells.filter((c) => [S, T, U].includes(c.index)),
+    [{ index: S, value: BOOKED }, { index: T, value: "15 Sep 2026 10:00 AM" }, { index: U, value: "10:00" }],
+  );
+  assert.deepEqual(p.cells.filter((c) => STAMPS.includes(c.index)).map((c) => c.value), ["", "", "", ""]);
+  assert.equal(p.stampsCleared, true);
+});
+
+test("CREATED delivered again for the same slot keeps the stamps, so a retry never re-sends a reminder", () => {
+  const cells = istSlotCells(SLOT)!;
+  const p = plan("BOOKING_CREATED", leadRow({ s: BOOKED, t: cells.date, u: cells.time, stamps: "Y" }));
+  assert.equal(p.action, "update");
+  if (p.action !== "update") return;
+  assert.equal(p.cells.some((c) => STAMPS.includes(c.index)), false);
+  assert.equal(p.stampsCleared, false);
+});
+
+test("RESCHEDULED moves the slot and resets the stamps for the new one", () => {
+  const old = istSlotCells(SLOT)!;
+  const p = plan("BOOKING_RESCHEDULED", leadRow({ s: BOOKED, t: old.date, u: old.time, stamps: "Y" }), calPayload({ start: SLOT2 }));
+  assert.equal(p.action, "update");
+  if (p.action !== "update") return;
+  const at = (i: number) => p.cells.find((c) => c.index === i)?.value;
+  assert.equal(at(S), BOOKED);
+  assert.equal(at(T), "16 Sep 2026 6:00 PM");
+  assert.equal(at(U), "18:00");
+  assert.equal(p.stampsCleared, true);
+});
+
+test("CANCELLED writes S only, and only for the slot being cancelled or an empty one", () => {
+  const cells = istSlotCells(SLOT)!;
+  const same = plan("BOOKING_CANCELLED", leadRow({ s: BOOKED, t: cells.date, u: cells.time }));
+  assert.deepEqual(same, { action: "update", rowNumber: 5, cells: [{ index: S, value: CANCELLED }], stampsCleared: false });
+
+  // A pre-webhook quiz row: no slot of its own.
+  const empty = plan("BOOKING_CANCELLED", leadRow());
+  assert.equal(empty.action, "update");
+
+  // Her row already holds a NEWER slot: an old uid's cancel must not drop
+  // the reminders for the call that is still on.
+  const newer = istSlotCells(SLOT2)!;
+  assert.deepEqual(plan("BOOKING_CANCELLED", leadRow({ s: BOOKED, t: newer.date, u: newer.time })), {
+    action: "none",
+    reason: "row_holds_another_slot",
+  });
+  // No start time to compare against a held slot: leave it.
+  assert.equal(plan("BOOKING_CANCELLED", leadRow({ s: BOOKED, t: cells.date, u: cells.time }), { ...calPayload(), startTime: "" }).action, "none");
+  // No row at all: nothing to write.
+  assert.deepEqual(plan("BOOKING_CANCELLED", undefined), { action: "none", reason: "no_row" });
+});
+
+test("no row: ONE full-width booked_direct row, indexes from the contract, never R", () => {
+  const p = plan("BOOKING_CREATED", undefined, calPayload({ leadId: null }));
+  assert.equal(p.action, "append");
+  if (p.action !== "append") return;
+  assert.equal(p.row.length, LIVE_HEADER.length);
+  assert.equal(p.row[0], new Date(NOW).toISOString());
+  assert.equal(p.row[C("Lead ID")], "cal_uid_test_1");
+  assert.equal(p.row[C("Name")], "Test Priya");
+  assert.equal(p.row[C("Phone")], `+91${PHONE}`);
+  assert.equal(p.row[C("Email")], EMAIL);
+  assert.equal(p.row[C("Status")], BOOKED_DIRECT);
+  assert.equal(p.row[S], BOOKED);
+  assert.equal(p.row[T], "15 Sep 2026 10:00 AM");
+  assert.equal(p.row[U], "10:00");
+  assert.equal(p.row[R], "");
+  const filled = p.row.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(filled, [0, 1, 2, 3, 4, 16, S, T, U]);
+  // With a lead id in the metadata, that id is kept.
+  const withId = plan("BOOKING_CREATED", undefined);
+  assert.equal(withId.action === "append" && withId.row[C("Lead ID")], LEAD);
+});
+
+test("nothing is ever planned onto a reserved column", () => {
+  // A sheet that drifted so Booking Status resolved onto R.
+  const cols = { ...COLS, bookingStatus: R };
+  const p = planBookingState({ trigger: "BOOKING_CREATED", booker: bookerFrom(calPayload()), cols, rowNumber: 5, row: leadRow(), nowIso: "x" });
+  assert.equal(p.action, "update");
+  if (p.action !== "update") return;
+  assert.equal(p.cells.some((c) => RESERVED_INDEXES.has(c.index)), false);
+});
+
+test("no start time: CREATED and RESCHEDULED write nothing rather than a blank slot", () => {
+  for (const t of ["BOOKING_CREATED", "BOOKING_RESCHEDULED"] as const) {
+    assert.deepEqual(plan(t, leadRow(), { ...calPayload(), startTime: undefined }), { action: "none", reason: "no_start_time" });
+  }
+});
+
+// ── The IO path against the in-memory sheet ─────────────────────────────────
+
+test("CREATED: her quiz row gets S/T/U by RAW single-cell writes; row 1 and every other row untouched; confirmed once", async () => {
+  const other = leadRow({ leadId: "dq_other", phone: OTHER_PHONE, name: "Test Other" });
+  const sheet = fakeLeads([other, leadRow({ email: EMAIL })]);
+  const before = rowsOf(sheet).map((r) => [...r]);
+  const { d, sent } = deps(sheet);
+  const out = await runBookingState("BOOKING_CREATED", calPayload(), d);
+
+  assert.equal(out.sheet, "updated");
+  assert.equal(out.rowNumber, 3);
+  const her = rowsOf(sheet)[1];
+  assert.equal(her[S], BOOKED);
+  assert.equal(her[T], "15 Sep 2026 10:00 AM");
+  assert.equal(her[U], "10:00");
+  assert.deepEqual(rowsOf(sheet)[0], before[0], "another woman's row is untouched");
+  assert.deepEqual(sheet.grid[0], LIVE_HEADER, "row 1 is untouched");
+  assert.deepEqual(headerWrites(sheet), []);
+  assert.equal(sheet.ops.some((o) => o.kind === "append"), false, "no second row");
+  const write = sheet.ops.find((o) => o.kind === "batchUpdate")!;
+  assert.equal(write.option, "RAW");
+  assert.ok(write.ranges!.every((r) => /^Leads![A-Z]+3$/.test(r)), JSON.stringify(write.ranges));
+
+  assert.deepEqual(sent, [{ phone: PHONE, name: "Test Priya", partnerOnCall: "", sessionWhen: "Tuesday, 15 September 2026 at 10:00 am" }]);
+  assert.equal(out.confirmation?.claim, "unclaimed");
+});
+
+test("CREATED then the cron: the reminder sees her slot and is due in the 24 h window", async () => {
+  const sheet = fakeLeads([leadRow()]);
+  const { d } = deps(sheet);
+  await runBookingState("BOOKING_CREATED", calPayload(), d);
+  const p = remind24(rowsOf(sheet), gate([[phoneKey(PHONE), Date.parse(SLOT)]]));
+  assert.equal(p.candidates.length, 1);
+  assert.equal(p.candidates[0].sessionAt, Date.parse(SLOT));
+});
+
+test("CREATED with no row anywhere appends exactly one booked_direct row and confirms her", async () => {
+  const sheet = fakeLeads([leadRow({ leadId: "dq_other", phone: OTHER_PHONE })]);
+  const { d, sent } = deps(sheet);
+  const out = await runBookingState("BOOKING_CREATED", calPayload({ leadId: null }), d);
+  assert.equal(out.sheet, "appended_booked_direct");
+  const appends = sheet.ops.filter((o) => o.kind === "append");
+  assert.equal(appends.length, 1);
+  assert.equal(appends[0].option, "RAW");
+  assert.equal(rowsOf(sheet).length, 2);
+  const row = rowsOf(sheet)[1];
+  assert.equal(row[C("Status")], BOOKED_DIRECT);
+  assert.equal(row[S], BOOKED);
+  assert.deepEqual(sheet.grid[0], LIVE_HEADER);
+  assert.deepEqual(sent.map((s) => s.phone), [PHONE]);
+});
+
+test("CREATED on a different number than her row holds confirms both, as /api/booking did", async () => {
+  const sheet = fakeLeads([leadRow({ phone: OTHER_PHONE })]);
+  const { d, sent } = deps(sheet);
+  await runBookingState("BOOKING_CREATED", calPayload(), d);
+  assert.deepEqual(sent.map((s) => s.phone).sort(), [PHONE, OTHER_PHONE].sort());
+});
+
+test("the partner answer is read from her row only when the partner path is on", async () => {
+  const on = fakeLeads([leadRow({ partner: "yes" })]);
+  const a = deps(on, { partner: true });
+  await runBookingState("BOOKING_CREATED", calPayload(), a.d);
+  assert.equal(a.sent[0].partnerOnCall, "yes");
+
+  const off = fakeLeads([leadRow({ partner: "yes" })]);
+  const b = deps(off, { partner: false });
+  await runBookingState("BOOKING_CREATED", calPayload(), b.d);
+  assert.equal(b.sent[0].partnerOnCall, "");
+});
+
+test("a Sheets failure never costs her the confirmation", async () => {
+  const sheet = fakeLeads([leadRow()]);
+  const { d, sent } = deps(sheet, { sheetsThrow: true });
+  const out = await runBookingState("BOOKING_CREATED", calPayload(), d);
+  assert.equal(out.sheet, "error");
+  assert.deepEqual(sent.map((s) => s.phone), [PHONE]);
+});
+
+test("the same booking delivered twice (two isolates) confirms once, with the D1 claim", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const sheet = fakeLeads([leadRow()]);
+  const a = deps(sheet, { db: o.db });
+  const first = await runBookingState("BOOKING_CREATED", calPayload(), a.d);
+  const second = await runBookingState("BOOKING_CREATED", calPayload(), a.d);
+  assert.equal(first.confirmation?.claim, "claimed");
+  assert.equal(second.confirmation?.claim, "duplicate");
+  assert.equal(a.sent.length, 1);
+  // The sheet write is idempotent: same cells, still one row.
+  assert.equal(rowsOf(sheet).length, 1);
+  assert.equal(rowsOf(sheet)[0][S], BOOKED);
+  // Only the uid is stored.
+  const stored = o.sqlite.prepare("SELECT * FROM booking_claims").all().map(plain);
+  assert.deepEqual(stored, [{ uid: "uid_test_1", kind: "confirm", at: NOW }]);
+  assert.ok(!JSON.stringify(stored).includes(PHONE));
+});
+
+test("RESCHEDULED with no lead id finds her by phone, moves the slot, resets stamps, and sends nothing", async () => {
+  const old = istSlotCells(SLOT)!;
+  const sheet = fakeLeads([leadRow({ s: BOOKED, t: old.date, u: old.time, stamps: "Y" })]);
+  const { d, sent } = deps(sheet);
+  const out = await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_test_2", start: SLOT2, leadId: null }), d);
+  assert.equal(out.sheet, "updated_stamps_cleared");
+  const her = rowsOf(sheet)[0];
+  assert.equal(her[T], "16 Sep 2026 6:00 PM");
+  assert.equal(her[U], "18:00");
+  assert.deepEqual(STAMPS.map((i) => her[i]), ["", "", "", ""]);
+  assert.deepEqual(sent, []);
+  assert.equal(out.confirmation, undefined);
+});
+
+test("a stale CANCELLED for the old uid after a reschedule leaves her live call and its reminders alone", async () => {
+  const old = istSlotCells(SLOT)!;
+  const sheet = fakeLeads([leadRow({ s: BOOKED, t: old.date, u: old.time })]);
+  const { d } = deps(sheet);
+  // She moves the call 15 Sep 10:00 → 15 Sep 13:00 (still inside the window)…
+  const moved = "2026-09-15T07:30:00.000Z";
+  await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_test_2", start: moved }), d);
+  // …then Cal.com's cancel for the ORIGINAL booking arrives late.
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload({ uid: "uid_test_1", start: SLOT }), d);
+  assert.equal(out.sheet, "row_holds_another_slot");
+  assert.equal(rowsOf(sheet)[0][S], BOOKED);
+  const p = remind24(rowsOf(sheet), gate([[phoneKey(PHONE), Date.parse(moved)]]));
+  assert.equal(p.candidates.length, 1, JSON.stringify(p.skipped));
+});
+
+test("CANCELLED marks her row Cancelled, keeps T as history, and the cron then holds her reminder", async () => {
+  const cells = istSlotCells(SLOT)!;
+  const sheet = fakeLeads([leadRow({ s: BOOKED, t: cells.date, u: cells.time })]);
+  const { d, sent } = deps(sheet);
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+  assert.equal(out.sheet, "updated");
+  const her = rowsOf(sheet)[0];
+  assert.equal(her[S], CANCELLED);
+  assert.equal(her[T], cells.date);
+  assert.deepEqual(sent, []);
+  const p = remind24(rowsOf(sheet), gate([]));
+  assert.equal(p.candidates.length, 0);
+  assert.equal(p.skipped.cancelled, 1);
+});
+
+test("CANCELLED with no row writes nothing and appends nothing", async () => {
+  const sheet = fakeLeads([leadRow({ leadId: "dq_other", phone: OTHER_PHONE })]);
+  const { d } = deps(sheet);
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload({ leadId: null }), d);
+  assert.equal(out.sheet, "no_row");
+  assert.equal(sheet.ops.some((o) => o.kind === "batchUpdate" || o.kind === "append"), false);
+});
+
+test("cancel, then book again on the same row: Booked again, new slot, stamps reset", async () => {
+  const cells = istSlotCells(SLOT)!;
+  const sheet = fakeLeads([leadRow({ s: CANCELLED, t: cells.date, u: cells.time, stamps: "Y" })]);
+  const { d } = deps(sheet);
+  await runBookingState("BOOKING_CREATED", calPayload({ uid: "uid_test_3", start: SLOT2 }), d);
+  const her = rowsOf(sheet)[0];
+  assert.equal(her[S], BOOKED);
+  assert.equal(her[T], "16 Sep 2026 6:00 PM");
+  assert.deepEqual(STAMPS.map((i) => her[i]), ["", "", "", ""]);
+});
+
+// ── The D1 claim ────────────────────────────────────────────────────────────
+
+test("claimBooking: first claims, second is a duplicate, works before the migration is applied", async (t) => {
+  for (const migrate of [true, false]) {
+    const o = await openDb({ migrate });
+    if (!o) return t.skip("node:sqlite unavailable");
+    assert.equal(await claimBooking(o.db, "uid_a", "confirm", NOW), "claimed");
+    assert.equal(await claimBooking(o.db, "uid_a", "confirm", NOW + 1), "duplicate");
+    assert.equal(await claimBooking(o.db, "uid_b", "confirm", NOW), "claimed");
+  }
+});
+
+test("claimBooking never throws: no ledger, no uid or a D1 error all send unclaimed", async () => {
+  assert.equal(await claimBooking(null, "uid_a", "confirm", NOW), "unclaimed");
+  const broken: D1Database = {
+    prepare: () => {
+      throw new Error("D1 down");
+    },
+    batch: async () => {
+      throw new Error("D1 down");
+    },
+  };
+  assert.equal(await claimBooking(broken, "uid_a", "confirm", NOW), "unclaimed");
+  const o = await openDb();
+  if (o) assert.equal(await claimBooking(o.db, "", "confirm", NOW), "unclaimed");
+});
+
+test("claimBooking: changes 1 sends, changes 0 skips, anything else falls back to unclaimed", async () => {
+  const fake = (changes: number | undefined): D1Database => {
+    const stmt: D1PreparedStatement = {
+      bind: () => stmt,
+      first: async () => null,
+      all: async () => ({ results: [] }),
+      run: async () => ({ meta: { changes } }),
+    };
+    return { prepare: () => stmt, batch: async () => [] };
+  };
+  assert.equal(await claimBooking(fake(1), "u", "confirm", NOW), "claimed");
+  assert.equal(await claimBooking(fake(0), "u", "confirm", NOW), "duplicate");
+  assert.equal(await claimBooking(fake(undefined), "u", "confirm", NOW), "unclaimed");
+});
+
+test("the lazy DDL and migrations/0008 describe the same table", () => {
+  const norm = (s: string) =>
+    s.replace(/--.*$/gm, "").replace(/\s+/g, " ").replace(/\s*([(),;])\s*/g, "$1").trim().replace(/;$/, "");
+  assert.equal(norm(BOOKING_CLAIMS_DDL.join(";")), norm(src("migrations/0008_booking_claims.sql")));
+  assert.match(src("migrations/0008_booking_claims.sql"), /Apply with: npx wrangler d1 migrations apply thyroid-ledger --remote/);
+});
+
+// ── Source guards on the routes ─────────────────────────────────────────────
+
+test("/api/cal-webhook hands CANCELLED and RESCHEDULED to the sheet, signed posts only, outside the uid set", () => {
+  const route = src("app/api/cal-webhook/route.ts");
+  const branch = route.slice(route.indexOf("trigger === 'BOOKING_CANCELLED' || trigger === 'BOOKING_RESCHEDULED'"));
+  assert.ok(branch.length < route.length, "the cancel/reschedule branch is missing");
+  const guardAt = branch.indexOf("if (sig !== 'valid')");
+  const applyAt = branch.indexOf("after(() => applyBookingState(trigger, statePayload))");
+  assert.ok(guardAt >= 0 && applyAt > guardAt, "the sheet write must sit behind the signature check");
+  // It returns before the CREATED-only uid set is consulted.
+  assert.ok(applyAt < branch.indexOf("processedUids.has(uid)"), "cancel/reschedule must not go through processedUids");
+});
+
+test("/api/cal-webhook writes CREATED booking state before the Meta path, and only on a valid signature", () => {
+  const route = src("app/api/cal-webhook/route.ts");
+  const call = "after(() => applyBookingState('BOOKING_CREATED', payload))";
+  const at = route.indexOf(call);
+  assert.ok(at >= 0, "CREATED does not write booking state");
+  assert.ok(at > route.indexOf("processedUids.add(uid)"), "after the uid set");
+  assert.ok(at < route.indexOf("sendCAPIEvent('Schedule'"), "before the Schedule send, so a Meta throw cannot skip it");
+  assert.ok(route.slice(0, at).trimEnd().endsWith("if (sig === 'valid') {"), "behind the signature check");
+});
+
+test("/api/booking appends no row and sends no WhatsApp any more", () => {
+  const route = src("app/api/booking/route.ts").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const gone of ["googleapis", "values.append", "sendBookingConfirmedSlot", "after(", "getSheetsClient"]) {
+    assert.equal(route.includes(gone), false, `${gone} is back in /api/booking`);
+  }
+  assert.match(route, /export async function POST\(\)\s*\{\s*return NextResponse\.json\(\{ ok: true \}\);?\s*\}/);
+});
+
+test("the stamp titles are the payment-reminder cron's own", () => {
+  const cron = src("app/api/cron/payment-reminder/route.ts");
+  for (const title of CALL_REMINDER_STAMP_TITLES) assert.ok(cron.includes(`"${title}"`), title);
+});
+
+test("every positional fallback for Booking Status / Session Date points at S / T, not R / S", () => {
+  for (const rel of ["app/api/cron/payment-reminder/route.ts", "app/api/admin/broadcast/route.ts"]) {
+    const s = src(rel);
+    assert.match(s, /const BOOKING_STATUS_FALLBACK = 18;/, rel);
+    assert.match(s, /const SESSION_DATE_FALLBACK = 19;/, rel);
+  }
+  const leads = src("app/api/leads/[leadId]/route.ts");
+  assert.match(leads, /findCol\("Booking Status"\) : 18;/);
+  assert.match(leads, /findCol\("Session Date"\) : 19;/);
+});

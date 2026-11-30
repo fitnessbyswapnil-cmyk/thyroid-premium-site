@@ -71,12 +71,12 @@ export async function GET(
     };
     const cell = (r: string[], i: number): string => (i < 0 ? "" : String(r?.[i] ?? "").trim());
 
-    // Columns R/S are written by the Cal.com → Sheets scenario; resolve by
-    // header name first and fall back to the positional contract, exactly as
-    // the payment-reminder cron does.
+    // Columns S/T are written by /api/cal-webhook; resolve by header name
+    // first and fall back to the live positions, exactly as the
+    // payment-reminder cron does.
     const paidCol = findCol("Paid");
-    const bookingStatusCol = findCol("Booking Status") >= 0 ? findCol("Booking Status") : 17;
-    const sessionDateCol = findCol("Session Date") >= 0 ? findCol("Session Date") : 18;
+    const bookingStatusCol = findCol("Booking Status") >= 0 ? findCol("Booking Status") : 18;
+    const sessionDateCol = findCol("Session Date") >= 0 ? findCol("Session Date") : 19;
 
     // Status is settled per PERSON, not per row. She can pay on one row and
     // resume from a different one (retook the quiz, partial submission), so a
