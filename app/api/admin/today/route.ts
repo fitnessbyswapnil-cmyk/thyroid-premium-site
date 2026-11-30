@@ -2,7 +2,7 @@
  * GET /api/admin/today — the feed for the Today screen.
  *
  * Four blocks, in the order the coach reads them between calls:
- *   1. acquisition  — cost per Rs299 payer AND cost per programme client
+ *   1. acquisition  — cost per booked call AND cost per programme client
  *   2. queue        — one merged action list, sorted by money at risk
  *   3. health       — did every automated message actually get DELIVERED
  *   4. capacity     — closes this month against the 7-client ceiling
@@ -13,9 +13,10 @@
  *                     unchanged; its rows also carry her card.
  *
  * WHY THE SECOND COST NUMBER EXISTS
- * The Rs299 is a qualifier, not the product. Optimising it alone rewards cheap
- * payers who never buy the programme, so both numbers sit side by side and the
- * screen says so out loud when they diverge.
+ * The consultation is free (D1, 28-Nov-2026), and a booked call is what the ads
+ * optimise for (Schedule). A booked call is a step, not the product: cheap
+ * bookings that never buy the programme are not a win, so cost per programme
+ * client sits beside it.
  *
  * WHY DELIVERY, NOT SENDS
  * A capped WhatsApp template returns a message id and then never arrives. Every
@@ -140,14 +141,16 @@ export async function GET(req: NextRequest) {
   // used to call any payment of ₹5,000+ a programme close and count every
   // Paid = Y row as a consult payer, a third definition beside the other two
   // tabs' two. The owner's rules now: a win is ₹15,000+ or a sale marked here,
-  // revenue is programme money collected, ₹299 fees are their own line.
+  // revenue is programme money collected, payments of ₹299 or less (old
+  // consult fees, tests) are their own line. Cost per booked call divides by
+  // lib/metrics' `booked`, the same count as the Booked tile.
   const J = await loadJourneys();
   const metricsData = J.loaded.data;
   const m = summarize(metricsData, windowFor(days, now), now);
   const monthStart = new Date();
   monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const month = summarize(metricsData, { from: monthStart.getTime(), to: now + 1 }, now);
-  const consultPayers = m.consultFees.count;
+  const bookedCalls = m.booked;
   const programmeCloses = m.won;
   const contracted = m.contracted;
   const collected = m.revenue;
@@ -187,7 +190,7 @@ export async function GET(req: NextRequest) {
 
   // From the D1 cache the hourly refresh keeps — never a live Windsor call.
   const { spend, asOf: spendAsOf } = await cachedSpend(since, now);
-  const cpp = spend !== null && consultPayers > 0 ? Math.round(spend / consultPayers) : null;
+  const cpb = spend !== null && bookedCalls > 0 ? Math.round(spend / bookedCalls) : null;
   const cppc = spend !== null && programmeCloses > 0 ? Math.round(spend / programmeCloses) : null;
 
   // ── Needs me now ─────────────────────────────────────────────────────────
@@ -523,8 +526,8 @@ export async function GET(req: NextRequest) {
     checklist,
     toMark: toMark.map((t) => ({ ...t, cardKey: byUid.get(t.bookingUid)?.id ?? "" })),
     acquisition: {
-      spend, consultPayers, programmeCloses, contracted, collected,
-      costPerConsultPayer: cpp, costPerProgrammeClient: cppc,
+      spend, bookedCalls, programmeCloses, contracted, collected,
+      costPerBookedCall: cpb, costPerProgrammeClient: cppc,
       spendAvailable: spend !== null,
       spendAsOf,
     },

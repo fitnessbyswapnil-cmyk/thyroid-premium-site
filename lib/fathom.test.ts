@@ -11,15 +11,55 @@ import {
   type BookingCandidate,
 } from "./fathom.ts";
 
-const SECRET = "whsec_test_123";
+// A Standard Webhooks secret: "whsec_" + base64 of 32 random bytes. The HMAC
+// key is the DECODED bytes, never the string — signing with the string is the
+// bug these tests exist to keep out.
+const KEY = crypto.randomBytes(32);
+const SECRET = `whsec_${KEY.toString("base64")}`;
 const sign = (id: string, ts: string, body: string) =>
-  crypto.createHmac("sha256", SECRET).update(`${id}.${ts}.${body}`, "utf8").digest("base64");
+  crypto.createHmac("sha256", KEY).update(`${id}.${ts}.${body}`, "utf8").digest("base64");
+// `now` (ms) for a delivery stamped `ts` (s) that arrived on time.
+const at = (ts: string) => Number(ts) * 1000;
+
+// The published Standard Webhooks / Svix test vector — a documentation example,
+// not a real secret. It pins the key derivation to the spec rather than to this
+// file's own reading of it.
+const SPEC = {
+  secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+  id: "msg_p5jXN8AQM9LWM0D4loKWxJek",
+  timestamp: "1614265330",
+  body: '{"test": 2432232314}',
+  signature: "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+};
+
+test("the published Standard Webhooks vector verifies (the key is the base64-decoded secret)", () => {
+  const { secret, id, timestamp, body, signature } = SPEC;
+  assert.equal(verifyFathomSignature(body, { id, timestamp, signature }, secret, at(timestamp)), "valid");
+});
+
+test("the same vector arriving six minutes late is refused (replay window ±5 min)", () => {
+  const { secret, id, timestamp, body, signature } = SPEC;
+  assert.equal(verifyFathomSignature(body, { id, timestamp, signature }, secret, at(timestamp) + 6 * 60_000), "mismatch");
+  assert.equal(verifyFathomSignature(body, { id, timestamp, signature }, secret, at(timestamp) - 6 * 60_000), "mismatch");
+  assert.equal(verifyFathomSignature(body, { id, timestamp, signature }, secret, at(timestamp) + 4 * 60_000), "valid");
+});
+
+test("signing with the raw 'whsec_' string, as the old code did, is a mismatch", () => {
+  const { secret, id, timestamp, body } = SPEC;
+  const rawKeySig = crypto.createHmac("sha256", secret).update(`${id}.${timestamp}.${body}`, "utf8").digest("base64");
+  assert.equal(verifyFathomSignature(body, { id, timestamp, signature: `v1,${rawKeySig}` }, secret, at(timestamp)), "mismatch");
+});
+
+test("a non-numeric timestamp is a mismatch", () => {
+  const body = "{}";
+  assert.equal(verifyFathomSignature(body, { id: "m", timestamp: "soon", signature: sign("m", "soon", body) }, SECRET, Date.now()), "mismatch");
+});
 
 test("signature verifies over id.timestamp.rawBody", () => {
   const body = JSON.stringify({ a: 1 });
   const sig = sign("msg_1", "1788000000", body);
   assert.equal(
-    verifyFathomSignature(body, { id: "msg_1", timestamp: "1788000000", signature: sig }, SECRET),
+    verifyFathomSignature(body, { id: "msg_1", timestamp: "1788000000", signature: sig }, SECRET, at("1788000000")),
     "valid",
   );
 });
@@ -31,7 +71,7 @@ test("a tampered body fails, and the raw bytes matter", () => {
   // why the route must sign req.text(), never JSON.stringify(JSON.parse(body)).
   const reserialised = JSON.stringify(JSON.parse(body) as object, null, 2);
   assert.equal(
-    verifyFathomSignature(reserialised, { id: "msg_1", timestamp: "1788000000", signature: sig }, SECRET),
+    verifyFathomSignature(reserialised, { id: "msg_1", timestamp: "1788000000", signature: sig }, SECRET, at("1788000000")),
     "mismatch",
   );
 });
@@ -40,7 +80,7 @@ test("versioned 'v1,<sig>' entries are accepted, and any one may match", () => {
   const body = "{}";
   const good = sign("m", "1", body);
   const header = `v1,${crypto.randomBytes(32).toString("base64")} v1,${good}`;
-  assert.equal(verifyFathomSignature(body, { id: "m", timestamp: "1", signature: header }, SECRET), "valid");
+  assert.equal(verifyFathomSignature(body, { id: "m", timestamp: "1", signature: header }, SECRET, at("1")), "valid");
 });
 
 test("missing headers are a mismatch; missing secret is unconfigured", () => {
@@ -49,7 +89,7 @@ test("missing headers are a mismatch; missing secret is unconfigured", () => {
 });
 
 test("a wrong-length signature does not throw (timingSafeEqual would)", () => {
-  assert.equal(verifyFathomSignature("{}", { id: "m", timestamp: "1", signature: "short" }, SECRET), "mismatch");
+  assert.equal(verifyFathomSignature("{}", { id: "m", timestamp: "1", signature: "short" }, SECRET, at("1")), "mismatch");
 });
 
 test("pick walks dotted paths and falls through empties", () => {

@@ -52,8 +52,10 @@ type Data = {
   drive?: DriveStatus | null;
   window: { days: number };
   acquisition: {
-    spend: number | null; consultPayers: number; programmeCloses: number;
-    contracted: number; collected: number; costPerConsultPayer: number | null;
+    spend: number | null;
+    /** lib/metrics' `booked` for the range: what the ads optimise for (Schedule). */
+    bookedCalls: number; programmeCloses: number;
+    contracted: number; collected: number; costPerBookedCall: number | null;
     costPerProgrammeClient: number | null; spendAvailable: boolean;
     /** When the cached ad spend was fetched (hourly refresh). */
     spendAsOf?: string | null;
@@ -63,7 +65,6 @@ type Data = {
   needsAction: { count: number; overdue: number };
   callsToday: { name: string; phone: string; when: string; bookingUid: string; badge?: DecisionBadge; report?: SavedReport; card?: ClientCard | null }[];
   dmPresence?: PresenceRate;
-  testMode?: boolean;
   health: {
     sent24: number; failed24: number; byTemplate: { name: string; sent: number; last: string }[];
     templates30d?: { name: string; sent: number; failed: number; capped: number }[];
@@ -209,8 +210,6 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
 
   const a = d?.acquisition;
   const dmp = d?.dmPresence;
-  const diverge = a && a.costPerConsultPayer !== null && a.costPerProgrammeClient !== null
-    && a.costPerProgrammeClient > a.costPerConsultPayer * 12;
 
   const card = (c: ClientCard) => (
     <JourneyCard key={c.key} t={t} ink={N} card={c} hooks={hooks} nowMs={nowMs} missedMost={checksMissed} />
@@ -236,11 +235,6 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   return (
     <div style={page}>
       <div style={inner}>
-        {d?.testMode ? (
-          <div style={{ background: t.clay, color: N.onAccent, borderRadius: RADIUS.card, padding: "12px 14px", margin: "14px 0 0", fontWeight: 700, letterSpacing: 0.2 }}>
-            TEST MODE IS ON — Cashfree is charging ₹1, not ₹299. Every page still shows ₹299. Turn it off before any ad runs.
-          </div>
-        ) : null}
         <header style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", padding: "22px 0 4px", gap: 12 }}>
           <div>
             <div style={{ fontFamily: FONT.serif, fontSize: 24, fontWeight: 500, letterSpacing: "-.01em" }}>Today</div>
@@ -385,7 +379,10 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
               tone: m && m.showUpRate !== null && m.showUpRate < 0.6 ? t.amber : undefined,
             },
             { label: "Won", value: m ? String(m.won) : "…", sub: m ? (m.revenue > 0 ? `${inr(m.revenue)} collected` : "no programme sales") : "", tone: m && m.won > 0 ? t.won : undefined },
-            { label: "₹299 fees", value: m ? String(m.consultFees.count) : "…", sub: m ? `${inr(m.consultFees.amount)} · not revenue` : "" },
+            // lib/metrics' consultFees: any payment of ₹299 or less — the old
+            // consult fee, or a ₹1 test, which can still arrive. Undated on
+            // purpose: a test after 28-Nov lands here too.
+            { label: "Old fees & tests", value: m ? String(m.consultFees.count) : "…", sub: m ? `${inr(m.consultFees.amount)} · ₹299 or less · not revenue` : "" },
           ];
           return (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(104px,1fr))", gap: 8 }}>
@@ -425,19 +422,21 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 12 }}>
           <div style={box}>
-            <div style={kicker}>Cost per ₹299 payer</div>
+            <div style={kicker}>Cost per booked call</div>
             <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: "-.02em", marginTop: 6 }}>
-              {inr(a?.costPerConsultPayer ?? null)}
+              {inr(a?.costPerBookedCall ?? null)}
             </div>
             <div style={{ fontSize: 12, color: t.ink2, marginTop: 6 }}>
-              {a?.consultPayers ?? 0} payers · {a?.spendAvailable ? inr(Math.round(a.spend ?? 0)) : "spend n/a"} spend
+              {a?.bookedCalls ?? 0} booked · {a?.spendAvailable ? inr(Math.round(a.spend ?? 0)) : "spend n/a"} spend
             </div>
             <div style={{ height: 1, background: t.hairline, margin: "10px 0" }} />
-            <div style={{ fontSize: 11, color: t.ink2 }}>Target under ₹1,500</div>
+            {/* No target until the owner sets one: the old "under ₹1,500" was a
+                target for ₹299 payers, not for free bookings. */}
+            <div style={{ fontSize: 11, color: t.ink2 }}>What the ads optimise for · no target set yet</div>
           </div>
           <div style={box}>
             <div style={kicker}>Cost per programme client</div>
-            <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: "-.02em", marginTop: 6, color: diverge ? t.amber : t.ink1 }}>
+            <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: "-.02em", marginTop: 6 }}>
               {inr(a?.costPerProgrammeClient ?? null)}
             </div>
             <div style={{ fontSize: 12, color: t.ink2, marginTop: 6 }}>
@@ -451,18 +450,6 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             </div>
           </div>
         </div>
-        {diverge && (
-          <div style={{ ...box, marginTop: 12, borderColor: t.amber, display: "flex", gap: 10 }}>
-            <span style={{ color: t.amber, fontSize: 18, lineHeight: 1 }}>▲</span>
-            <div>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>Cheap payers, expensive clients</div>
-              <div style={{ fontSize: 13, color: t.ink2, marginTop: 3 }}>
-                You are buying ₹299 payments efficiently but they are not converting to programmes.
-                Look at the call, not the ad.
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Automation health */}
         <div style={h6}>Automation health · 24h</div>

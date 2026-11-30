@@ -11,8 +11,8 @@
  * chase. Reverting that PR restores them.
  *
  * AUTHORIZATION — one of:
- *   Authorization: Bearer <CRON_SECRET>     (Vercel Cron, and any external
- *                                            scheduler such as Make.com)
+ *   Authorization: Bearer <CRON_SECRET>     (the worker's cron trigger, and
+ *                                            cron-job.org every 5 minutes)
  *   x-admin-key: <admin key>                (you, from the dashboard or curl)
  *
  * TESTING WITHOUT SPENDING ANYTHING
@@ -27,7 +27,7 @@
  * is stateless and may be retried; the sheet is what remembers.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { checkAdminKey, fetchCalBookingState } from "../../admin/_lib";
 import { colLetter, RESERVED_INDEXES, ensureGridColumns } from "@/lib/lead-sheet";
@@ -123,11 +123,11 @@ const CALL24_AT_TITLE = "Call Reminder 24h At";
 const CALL_TEMPLATE_1H = "call_reminder_1h";
 const CALL1_SENT_TITLE = "Call Reminder 1h Sent";
 const CALL1_AT_TITLE = "Call Reminder 1h At";
-// Columns R (17) / S (18) — Booking Status and Session Date, written by the
-// Cal.com → Sheets scenario. Resolved by header name first in case the live
-// sheet has drifted; the positional contract is the fallback.
-const BOOKING_STATUS_FALLBACK = 17;
-const SESSION_DATE_FALLBACK = 18;
+// Columns S (18) / T (19) — Booking Status and Session Date, written by
+// /api/cal-webhook (lib/booking-state.ts). Resolved by header name first in
+// case the live sheet has drifted; the live positions are the fallback.
+const BOOKING_STATUS_FALLBACK = 18;
+const SESSION_DATE_FALLBACK = 19;
 
 /** Case/space-insensitive header lookup. Returns -1 when the column does not
  *  exist yet, which every caller treats as "empty for every row". */
@@ -199,8 +199,9 @@ export async function GET(req: NextRequest) {
     // rather than silently weakened.
     //
     // The call reminders are the exception: they FAIL CLOSED. Without Cal.com
-    // nobody knows who cancelled (Make is retired and the webhook does not
-    // record cancels yet), so a failed read sends no call reminder this run.
+    // a cancel the sheet never heard of (a missed webhook delivery, or a row
+    // from before /api/cal-webhook wrote cancels) is invisible, so a failed
+    // read sends no call reminder this run.
     // Cal.com's own reminder emails still go out. See CallReminderCalGate.
     const cal = await fetchCalBookingState({ recentPast: true }).catch(() => null);
     const callGate = callReminderGateFrom(cal);

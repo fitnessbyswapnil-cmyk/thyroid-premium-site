@@ -1,16 +1,27 @@
 /**
  * app/api/cal-webhook/route.ts
  *
- * Cal.com booking webhook → Meta CAPI "Schedule" (the ad optimization event).
+ * Cal.com booking webhook → Meta CAPI "Schedule" (the ad optimization event),
+ * and the single owner of booking state on her Leads row (intended-flow §6).
  * Sole booking webhook (the legacy predecessor route was removed).
+ *
+ *  BOOKING_CREATED      Schedule + QualifiedSchedule (below), and in after():
+ *                       Booking Status = Booked, Session Date/time on HER row,
+ *                       and the WhatsApp confirmation once per booking uid.
+ *  BOOKING_RESCHEDULED  after(): the new slot on her row, call-reminder stamps
+ *                       reset. No Schedule: a reschedule is not a new booking.
+ *  BOOKING_CANCELLED    after(): Booking Status = Cancelled. No Meta event.
+ * The sheet write and the confirmation (lib/booking-state.ts) run ONLY on a
+ * valid signature, so an unsigned post can never write the sheet or send
+ * WhatsApp, even while CAL_WEBHOOK_SECRET is unset.
  *
  * SETUP IN CAL.COM:
  *  1. Cal.com → Settings → Developer → Webhooks → New
  *  2. Subscriber URL: https://www.swapnilumbarkarfitness.in/api/cal-webhook
- *  3. Event triggers: "Booking created"
- *  4. Secret → CAL_WEBHOOK_SECRET env var (Vercel). Cal.com signs the raw body
+ *  3. Event triggers: "Booking created", "Booking cancelled", "Booking rescheduled"
+ *  4. Secret → CAL_WEBHOOK_SECRET worker secret. Cal.com signs the raw body
  *     with HMAC-SHA256 and sends it as the `x-cal-signature-256` header. The
- *     Vercel value MUST equal the secret entered on the Cal.com webhook.
+ *     worker value MUST equal the secret entered on the Cal.com webhook.
  *
  * DEDUP: the event_id is `schedule_<payload.uid>` — the SAME id the browser
  * Pixel pushes from the Cal.com embed bookingSuccessful callback — so Meta
@@ -30,8 +41,11 @@ import {
   getCookieFromReq,
 } from '@/lib/server-tracking'
 import { FREE_CALL_VALUE } from '@/app/lib/pricing'
+import { qualifiedScheduleCustomData } from '@/lib/meta-custom-data'
+import { metaRoutingFor } from '@/lib/owner-filter'
 import { QUALIFIED_MIN_SCORE } from '@/lib/booking-lead-score'
 import { lookupSheetScore } from '@/lib/booking-lead-score-sheet'
+import { applyBookingState } from '@/lib/booking-state-sheet'
 import crypto from 'crypto'
 
 const CAL_WEBHOOK_SECRET = process.env.CAL_WEBHOOK_SECRET
@@ -160,8 +174,21 @@ export async function POST(req: NextRequest) {
   }
 
   const trigger = body.triggerEvent || ''
+  if (trigger === 'BOOKING_CANCELLED' || trigger === 'BOOKING_RESCHEDULED') {
+    // Booking state only: no Meta event (CAPI cannot retract a Schedule, and a
+    // reschedule is the same booking moved). Never processedUids: a CANCELLED
+    // for a uid this isolate saw as CREATED must not be swallowed.
+    if (sig !== 'valid') {
+      console.warn(`[cal-webhook] 200 — ${trigger} not signed; booking state not written`)
+      return NextResponse.json({ ok: true, skipped: `${trigger} unsigned` })
+    }
+    const statePayload = body.payload
+    after(() => applyBookingState(trigger, statePayload))
+    console.log(`[cal-webhook] 200 — ${trigger} uid=${body.payload?.uid || 'none'} queued for the sheet`)
+    return NextResponse.json({ ok: true, queued: trigger })
+  }
   if (trigger !== 'BOOKING_CREATED') {
-    // PING (webhook test), BOOKING_CANCELLED, etc. — acknowledge, don't process.
+    // PING (webhook test), MEETING_ENDED, etc. — acknowledge, don't process.
     console.log(`[cal-webhook] 200 — ignored trigger=${trigger || 'none'}`)
     return NextResponse.json({ ok: true, skipped: trigger || 'no trigger' })
   }
@@ -178,6 +205,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, deduped: true })
   }
   processedUids.add(uid)
+
+  // ── Booking state + the WhatsApp confirmation (lib/booking-state.ts) ──
+  // Registered BEFORE the Meta path so a throw there (caught below) can never
+  // also cost her the sheet row and the confirmation. Signed posts only.
+  if (sig === 'valid') {
+    after(() => applyBookingState('BOOKING_CREATED', payload))
+  } else {
+    console.warn(`[cal-webhook] BOOKING_CREATED not signed — booking state and confirmation skipped uid=${uid}`)
+  }
 
   // ── 4. Send the Schedule CAPI event — isolated so a Meta failure can NEVER
   //        bubble a 500 back to Cal.com (sendCAPIEvent already returns instead
@@ -232,7 +268,7 @@ export async function POST(req: NextRequest) {
     })
 
     const eventId = `schedule_${uid}`
-    // META_TEST_EVENT_CODE now applies ONLY to the owner's own test bookings.
+    // META_TEST_EVENT_CODE applies ONLY to the owner's own test bookings.
     //
     // On 28 Aug a real client booked at 22:03 while a deployment built with
     // TEST9290 was still live (deleting the env var does not touch the running
@@ -241,14 +277,25 @@ export async function POST(req: NextRequest) {
     // showed it received at ~22:10 while the counted total never moved. This
     // fence makes that class of accident impossible — a forgotten test code can
     // only ever swallow the coach's own bookings, never a client's.
-    const testCodeRaw = process.env.META_TEST_EVENT_CODE
-    const isOwnerBooking = /swapnil/i.test(name) || /swapnil/i.test(email)
-    const testCode = testCodeRaw && isOwnerBooking ? testCodeRaw : undefined
-    if (testCodeRaw && !testCode) {
-      console.warn(
-        `[cal-webhook] META_TEST_EVENT_CODE is set but this is a REAL client booking — sending WITHOUT the test code so the conversion counts. Remove the env var and redeploy.`,
-      )
+    //
+    // Since 30-Nov the owner's booking is also held back when there is NO code:
+    // before, it simply counted as a real Schedule (and QualifiedSchedule),
+    // which is what happened at 11:20 on 28-Nov. Who counts as him is
+    // lib/owner-filter's metaRoutingFor: his email or domain (never the shared
+    // placeholder), his test phone, or a name whose first word is his. It used
+    // to be /swapnil/ anywhere in the name or email, which would also have
+    // caught a woman whose husband's name is her middle name.
+    const routing = metaRoutingFor({ name, email, phone })
+    const testCode = routing.send ? routing.testCode : undefined
+    if (!routing.send) {
+      console.log(`[cal-webhook] 200 — owner test, not sent: Schedule + QualifiedSchedule uid=${uid} event_id=${eventId}`)
+      return NextResponse.json({ received: true, capi: { success: true, events_received: 0, skipped: 'owner_test' } })
     }
+    // (A real booking never carries a test code, whether or not the env var is
+    // set, so the old "the code is set but this is a real booking" warning has
+    // nothing left to warn about. Leaving the code set is now how his own test
+    // bookings reach Test Events.)
+
     // Names only, never values — confirms which match signals actually arrived
     // (esp. whether ct/fbc/fbp/external_id rode in via Cal booking metadata).
     const matchKeys = Object.keys(userData).filter((k) => userData[k as keyof typeof userData])
@@ -326,7 +373,12 @@ export async function POST(req: NextRequest) {
             // present at all because Meta's data-quality check flags an event
             // that omits them, and QualifiedSchedule was the last one still
             // sending custom_data without a currency.
-            customData: { score: score || qScore, value: FREE_CALL_VALUE, currency: 'INR' },
+            //
+            // The score is NOT sent (30-Nov). It is built from her thyroid
+            // answers, this dataset is flagged under Meta's health-data terms,
+            // and Meta never needed it: it only decides whether this event
+            // fires (the qScore check above). See lib/meta-custom-data.ts.
+            customData: qualifiedScheduleCustomData(),
             ...(testCode ? { testCode } : {}),
           })
           console.log(`[cal-webhook] QualifiedSchedule uid=${uid} source=${source} score=${score || qScore} result=${JSON.stringify(q).slice(0, 160)}`)

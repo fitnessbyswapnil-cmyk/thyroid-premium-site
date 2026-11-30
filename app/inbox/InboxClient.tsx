@@ -7,7 +7,8 @@
  * Meta blocks it — so these conversations exist nowhere else. This is the
  * phone-shaped view of them: thread list, media, free-form reply, tags.
  *
- * Installable: app/manifest.ts + "Add to Home Screen" gives it an icon and a
+ * Installable: public/inbox.webmanifest (linked from app/inbox/page.tsx only)
+ * + "Add to Home Screen" gives it an icon and a
  * fullscreen shell, so on Android it behaves like any other chat app.
  *
  * The key lives in localStorage, not sessionStorage like /admin. An installed

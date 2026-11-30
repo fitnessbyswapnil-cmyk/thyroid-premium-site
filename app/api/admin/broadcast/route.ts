@@ -22,7 +22,7 @@
  * Auth: x-admin-key (dashboard/curl) or Bearer CRON_SECRET.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { google } from "googleapis";
+import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { checkAdminKey } from "../_lib";
 import { colLetter, RESERVED_INDEXES, ensureGridColumns } from "@/lib/lead-sheet";
@@ -40,10 +40,10 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const LEADS_SHEET = "Leads";
-// Columns R/S — Booking Status / Session Date positional fallbacks (the
-// Cal.com scenario's contract), same resolution as the cron.
-const BOOKING_STATUS_FALLBACK = 17;
-const SESSION_DATE_FALLBACK = 18;
+// Columns S/T — Booking Status / Session Date positional fallbacks (the live
+// layout; /api/cal-webhook writes both by name), same resolution as the cron.
+const BOOKING_STATUS_FALLBACK = 18;
+const SESSION_DATE_FALLBACK = 19;
 
 function findCol(header: string[], title: string): number {
   const want = title.trim().toLowerCase();

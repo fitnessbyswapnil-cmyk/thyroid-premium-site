@@ -10,11 +10,16 @@ import { persistUserIdentity } from "../components/tracking/UserIdentityTracker"
 // Reached after a confirmed Cal.com booking. /session-booked and /book redirect
 // here with ?uid=<cal_booking_uid>&date=…&time=…&name=…
 //
-// This page's job is converting the booking into a COMMITMENT. She has PAID —
-// so no extra hoops (the old send-YES step and Prep Kit PDF are gone per
-// owner instruction). Just: calendar button, a short before-your-call list
-// (quiet place, pen & paper, stable internet, reports on WhatsApp), a clear
-// no-rescheduling line, social proof. PRICE-NEUTRAL: zero pricing language.
+// This page's job is converting the booking into a COMMITMENT. She has booked
+// a free call, so no extra hoops (the old send-YES step and Prep Kit PDF are
+// gone per owner instruction). Just: calendar button, a short before-your-call
+// list (quiet place, pen & paper, stable internet, reports on WhatsApp), where
+// to move the slot if she has to, social proof. PRICE-NEUTRAL: zero pricing
+// language.
+//
+// The slot CAN be moved: Cal.com puts a reschedule and a cancel link in her
+// confirmation email, and /api/cal-webhook handles both. This page used to
+// say "rescheduling is not possible", written for the old paid booking.
 //
 // PII SCRUB: the query string carries the attendee's real name, so it is read
 // ONCE and stripped via history.replaceState DURING FIRST RENDER — before any
@@ -293,8 +298,8 @@ function BookingConfirmedInner() {
               ))}
             </div>
             <p className="mt-4 rounded-xl border border-[#8a6d2f]/20 bg-[#8a6d2f]/[0.06] px-4 py-3 text-center text-[0.74rem] leading-relaxed text-[#8a6d2f]">
-              This slot is reserved exclusively for you — rescheduling is not
-              possible, so please plan to attend.
+              Need to move it? Use the reschedule link in your Cal.com
+              confirmation email.
             </p>
           </div>
 
@@ -324,7 +329,7 @@ function BookingConfirmedInner() {
 
           {/* Trust footer */}
           <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-2">
-            {["Private & confidential", "200+ women helped", "ACE & INFS certified"].map((item) => (
+            {["Private & confidential", "100+ thyroid women coached", "ACE & INFS certified"].map((item) => (
               <span key={item} className="text-[0.65rem] text-[#6b6157]">{item}</span>
             ))}
           </div>

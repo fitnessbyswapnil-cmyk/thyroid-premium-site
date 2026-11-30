@@ -13,7 +13,7 @@
  * up front is always wrong; the labels that matter show up after fifty calls.
  * A handful of suggestions are offered in the UI and can be ignored.
  */
-import { google } from "googleapis";
+import { google } from "./google.ts";
 import { googleClientOptions } from "./google-fetch.ts";
 
 export const TAGS_SHEET = "Tags";
