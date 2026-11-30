@@ -3,7 +3,7 @@
 Removed from the rendered page in the homepage strip-down (VSL-first layout).
 Files are untouched; restore any one with:
 
-    git mv "app/components/_archived/<File>.tsx" app/components/ && re-add to app/page.tsx
+    git mv "retired/2026-11/app/components/_archived/<File>.tsx" app/components/ && re-add to app/page.tsx
 
 | File | On-page heading it rendered |
 |---|---|

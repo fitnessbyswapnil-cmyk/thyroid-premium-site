@@ -22,15 +22,6 @@ const nextConfig: NextConfig = {
       // Redirecting it sent every mobile payer back to the landing page.
     ];
   },
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "swapnilumbarkarfitness.in",
-        pathname: "/wp-content/uploads/**",
-      },
-    ],
-  },
 };
 
 export default nextConfig;

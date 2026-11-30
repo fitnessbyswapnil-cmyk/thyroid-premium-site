@@ -15,6 +15,7 @@ const eslintConfig = defineConfig([
     // Separate workers with their own package.json, built and deployed on
     // their own (workers/pdf is the summary PDF printer). Never the app's.
     "workers/**",
+    "retired/**",
   ]),
 ]);
 
