@@ -20,7 +20,7 @@ const faqs = [
   },
   {
     q: 'What happens in the consultation call?',
-    a: "I review your intake before we speak. In 60 minutes you'll understand exactly why the fat isn't moving, what your thyroid actually needs, and what reversing it involves. You get a written summary in 24 hours.",
+    a: "I review your intake before we speak. In 60 minutes you'll understand exactly why the fat isn't moving, what your thyroid actually needs, and what reversing it involves.",
   },
   {
     q: "I'm already taking thyroid medicine. Why would I still need this?",
@@ -184,7 +184,7 @@ export default function FAQSection() {
             buttonClassName="mx-auto w-full"
             style={{ maxWidth: 300 }}
             label="Schedule My 1-1 Thyroid Consultation"
-            sublabel="₹299 · 60 minutes · one to one"
+            sublabel="Free · 60 minutes · one to one"
             ariaLabel="Schedule my 1-1 thyroid fat loss session"
             location="faq"
           />
