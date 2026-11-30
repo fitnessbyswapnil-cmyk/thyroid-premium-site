@@ -1,0 +1,45 @@
+/**
+ * /api/quiz-lead used to POST every verified quiz lead (name, email, phone and
+ * three answers) to a Make.com webhook from inside after(). The Make hook is
+ * gone and Make is retired, so that POST only sent personal data to a dead
+ * third-party URL and spent a subrequest per lead. It was removed (Phase D
+ * row 683).
+ *
+ * These read source, like lib/lead-dedup.test.ts, because the risk is a copy
+ * of the old block coming back in a merge, not a bug inside a function.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROUTE = readFileSync(join(import.meta.dirname, "..", "app/api/quiz-lead/route.ts"), "utf8");
+
+test("quiz-lead calls no make.com hook", () => {
+  assert.doesNotMatch(ROUTE, /make\.com/i, "quiz-lead must not reference a make.com URL");
+  assert.doesNotMatch(ROUTE, /MAKE_WEBHOOK_URL/, "quiz-lead must not read MAKE_WEBHOOK_URL");
+  assert.doesNotMatch(ROUTE, /hook\.[a-z0-9]+\.make/i, "quiz-lead must not reference any Make hook host");
+  assert.doesNotMatch(ROUTE, /qualified_unpaid/, "the old Make lifecycle payload must not come back");
+});
+
+test("quiz-lead makes no direct fetch(): every outbound call goes through a named helper", () => {
+  // The Make POST was the only bare fetch() in this route. Sheets, Meta and
+  // WhatsApp all go through their own clients, so a new bare fetch() is a sign
+  // the old block (or another third-party hook) was pasted back in.
+  assert.doesNotMatch(ROUTE, /\bfetch\(/, "quiz-lead should not call fetch() directly");
+});
+
+test("the rest of the quiz-lead flow is still wired", () => {
+  // Sheet write: header placer (#207) plus update-or-append of the lead row.
+  assert.match(ROUTE, /readHeaderRow\(sheets, sheetId, SHEET_NAME\)/);
+  assert.match(ROUTE, /columnPlacer\(\{/);
+  assert.match(ROUTE, /sheets\.spreadsheets\.values\.update\(/);
+  assert.match(ROUTE, /sheets\.spreadsheets\.values\.append\(/);
+  // Post-response work still uses after(), inside the bot-check fence.
+  const fence = ROUTE.indexOf("if (str(payload.phone) && !unverified) {");
+  assert.ok(fence > 0, "the bot-check fence for WhatsApp + Meta moved");
+  assert.ok(ROUTE.indexOf("after(async () => {", fence) > fence, "WhatsApp + Meta must still run in after()");
+  // Lead CAPI and the WhatsApp welcome are still sent.
+  assert.ok(ROUTE.indexOf('sendCAPIEvent("Lead"') > fence, "server Lead must still be sent");
+  assert.ok(ROUTE.indexOf("sendWelcomeLead(phone, name)") > fence, "WhatsApp welcome must still be sent");
+});
