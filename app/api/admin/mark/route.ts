@@ -27,8 +27,9 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
-import { sendProgramConversion, type ProgramConversionResult } from "@/lib/meta-conversion";
+import { normalizeSheetPhone, sendProgramConversion, type ProgramConversionResult } from "@/lib/meta-conversion";
 import { ensureGridColumns } from "@/lib/lead-sheet";
+import { metaRoutingFor } from "@/lib/owner-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -157,13 +158,25 @@ async function sendWinToMeta(
   const leadId = cell(values, indexOf(header, "Lead ID")) || `row${row}`;
   const tsRaw = cell(values, 0);
   const leadCreatedAtMs = tsRaw ? Date.parse(tsRaw) : NaN;
+  const name = cell(values, indexOf(header, "Name")) || cell(values, 2);
+  const phone = cell(values, indexOf(header, "Phone")) || cell(values, 3);
+  const email = cell(values, indexOf(header, "Email")) || cell(values, 4);
+
+  // His own test row: Test Events when a valid code is set, otherwise not sent
+  // and NOT stamped, so the row never claims Meta has it. A real client's sale
+  // never carries a test code (lib/owner-filter metaRoutingFor).
+  // normalizeSheetPhone: Sheets can hand back "98xxxxxxxx.0", which would hide
+  // his test phone from the match.
+  const routing = metaRoutingFor({ name, phone: normalizeSheetPhone(phone) || phone, email });
+  if (!routing.send) return { status: "owner_test_skipped" };
 
   const detail = await sendProgramConversion({
     seed: leadId,
     amount,
-    name: cell(values, indexOf(header, "Name")) || cell(values, 2),
-    phone: cell(values, indexOf(header, "Phone")) || cell(values, 3),
-    email: cell(values, indexOf(header, "Email")) || cell(values, 4),
+    name,
+    phone,
+    email,
+    ...(routing.testCode ? { testCode: routing.testCode } : {}),
     city: cell(values, indexOf(header, "City")),
     fbclid: cell(values, indexOf(header, "FBclid")),
     visitorId: cell(values, indexOf(header, "Visitor ID")),

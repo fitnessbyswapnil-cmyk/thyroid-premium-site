@@ -18,6 +18,7 @@ import {
   getCookieFromReq,
 } from '@/lib/server-tracking'
 import { isTrackingHost, isTrackingUrl, PRODUCTION_HOST } from '@/lib/tracking-host'
+import { metaRoutingFor } from '@/lib/owner-filter'
 
 // Allowed events from browser.
 // 'Schedule' is deliberately ABSENT: the Cal.com BOOKING_CREATED webhook
@@ -136,14 +137,27 @@ export async function POST(req: NextRequest) {
       country: 'in',
     })
 
-    const testCode = process.env.META_TEST_EVENT_CODE
+    // Test Events only for the owner's own test (lib/owner-filter). This used
+    // to read META_TEST_EVENT_CODE for EVERY request, so setting it for one
+    // test would have sent every real visitor's Lead to Test Events for as long
+    // as it stayed set. Now a real visitor never gets a code; the owner gets
+    // the code when there is a valid one, and is not sent at all when not.
+    const routing = metaRoutingFor({
+      name: [user_data.first_name, user_data.last_name].filter(Boolean).join(' '),
+      email: user_data.email,
+      phone: user_data.phone,
+    })
+    if (!routing.send) {
+      console.log(`[api/events] owner test, not sent: ${event_name} event_id=${event_id}`)
+      return NextResponse.json({ success: true, events_received: 0, skipped: 'owner_test' })
+    }
 
     const result = await sendCAPIEvent(event_name, {
       eventId: event_id,
       sourceUrl: source_url,
       userData,
       customData: custom_data as Record<string, unknown>,
-      testCode,
+      testCode: routing.testCode,
     })
 
     return NextResponse.json(result)

@@ -5,7 +5,6 @@ import { ScarcityProvider } from "./context/ScarcityProvider";
 import { GTMScript, GTMNoScript } from "./components/tracking/GTM";
 import { MetaPixelHead } from "./components/tracking/MetaPixel";
 import { RouteTracker } from "./components/tracking/RouteTracker";
-import { UserIdentityTracker } from "./components/tracking/UserIdentityTracker";
 // InputCookieCapture removed — lead data goes to Make webhook in BookingFlow.tsx
 
 // Inter + Newsreader. Inter carries all body copy, every label, and every
@@ -110,7 +109,6 @@ export default function RootLayout({
                 <body className="min-h-full flex flex-col">
                         <GTMNoScript />
                         <RouteTracker />
-                        <UserIdentityTracker />
                         <ScarcityProvider>{children}</ScarcityProvider>
                 </body>
           </html>
