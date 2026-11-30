@@ -8,41 +8,27 @@ import {
 } from "react";
 
 type ScarcityContextValue = {
-  scarcityLine: string;
-  scarcityShort: string;
   goToCta: (location?: string) => void;
 };
 
 const ScarcityContext = createContext<ScarcityContextValue | null>(null);
 
-// Honest, static scarcity — no timer / scroll-based decrementing counter.
-// Reflects a genuinely limited weekly intake without faking a live count.
-const SCARCITY_LINE = "Only a few sessions open this week";
-const SCARCITY_SHORT = "Limited weekly intake";
-
-// Every CTA on the homepage goes to /decode/quiz (goToCta below). The
-// consultation is FREE: quiz → score → book a slot on the Cal.com embed at
-// /session-booked. There is no payment step anywhere in it. The pay-at-end
-// order (/book-session, then a Rs 299 /confirm-session) and pay-first
-// /schedule it replaced are retired; /book-session, /confirm-session and
-// /schedule now redirect to /decode (next.config.ts).
+// Every CTA on the site goes to the free /decode/quiz. The 60-minute
+// consultation is free (D1 in audit/intended-flow.md): the quiz asks her
+// questions, then the free booking card on the result screen opens the
+// calendar. There is no payment step anywhere in front of the call.
 //
-// CONSULTATION_FORM_URL is the old Rs 299 hosted Cashfree form. Its only
-// remaining reference is ScheduleClient's paid-path fallback, which the free
-// booking never reaches; it goes with the rest of the Rs 299 code.
-export const CONSULTATION_FORM_URL =
-  "https://payments.cashfree.com/forms?code=thyroid-session";
-
+// Until 30-Nov-2026 this file also exported the hosted Rs 299 Cashfree form as
+// a last-resort payment fallback, described the old pay-at-end funnel, and
+// carried two static scarcity lines. The fallback's only user (the paid leg of
+// ScheduleClient) is gone, and nothing read the scarcity lines, so all three
+// are removed. The provider keeps its name so no import has to change.
 export function ScarcityProvider({ children }: { children: ReactNode }) {
   const goToCta = useCallback(() => {
-    // Every CTA on the landing page enters the free funnel at the quiz, which
-    // is the only qualifier now that the Cal.com booking form has no questions.
     window.location.href = "/decode/quiz";
   }, []);
 
   const value: ScarcityContextValue = {
-    scarcityLine: SCARCITY_LINE,
-    scarcityShort: SCARCITY_SHORT,
     goToCta,
   };
 

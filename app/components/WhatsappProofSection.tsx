@@ -356,18 +356,17 @@ function ProofCard({
 // ── Section ───────────────────────────────────────────────────────────────────
 
 /**
- * `hideCta`: the closing SectionCta routes to the FREE booking flow. /decode
- * reuses this proof block but must not hand paid-intent traffic to that flow,
- * so it renders the screenshots without the button. Default false — the home
- * page is unchanged.
+ * `hideCta`: render the screenshots without the closing SectionCta. /decode
+ * reuses this proof block and carries its own buttons to the quiz, so it hides
+ * this one. Default false — the home page keeps its button.
  */
 export default function WhatsappProofSection({
   hideCta = false,
   limit,
 }: { hideCta?: boolean; limit?: number } = {}) {
   // `limit`: /decode shows three screenshots, not eight. Proof works by
-  // accumulation up to a point and then stops — a woman deciding on a Rs 299
-  // call is convinced by six proof units or she is gone, and the page was
+  // accumulation up to a point and then stops — a woman deciding whether to
+  // book the call is convinced by six proof units or she is gone, and the page was
   // carrying twenty-two. Cutting the count is what shortens the page; cutting
   // the ARGUMENT would cost a sale. Default undefined = all of them, so the
   // home page is unchanged.
@@ -471,7 +470,7 @@ export default function WhatsappProofSection({
               className="mx-auto mt-12 max-w-sm"
               buttonClassName=""
               label="Schedule My 1-1 Thyroid Consultation"
-              sublabel="₹299 · 60 minutes · one to one"
+              sublabel="Free · 60 minutes · one to one"
               ariaLabel="Schedule my 1-1 thyroid fat loss session"
               location="transformations"
             />

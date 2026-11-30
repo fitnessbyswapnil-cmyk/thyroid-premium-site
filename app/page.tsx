@@ -73,6 +73,27 @@ export default function Home() {
       <PostTestimonialCta />
       <FitFilter />                {/* for you / not for you + seriousness line */}
       <FAQSection />
+      {/* The privacy link she is owed: every CTA above leads to a quiz that
+          asks for her WhatsApp number and her thyroid answers. Same words as
+          the /decode footer, but on this page's light ground and its own ink
+          (/decode's sits inside the dark band-clinic band and its tokens are
+          written for that band). Colour and underline go in style, not
+          className: globals.css resets every link with an unlayered rule
+          that beats any Tailwind utility. */}
+      <footer className="bg-[var(--bg-page)] px-4 pb-14 pt-8 text-center md:px-6">
+        <div className="mx-auto w-full max-w-[760px]">
+          <p className="mx-auto text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
+            Individual results vary. Not a substitute for medical advice.
+          </p>
+          <a
+            href="/privacy"
+            className="mt-1 inline-block py-2 text-[length:var(--fs-3xs)] leading-[var(--lh-body)]"
+            style={{ color: "var(--t2)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+          >
+            Privacy policy
+          </a>
+        </div>
+      </footer>
       <StickyBookingBar />
     </main>
   );

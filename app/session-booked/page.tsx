@@ -14,11 +14,15 @@ import { calMetadataConfig } from "@/lib/cal-metadata";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
 
+// One step model, end to end. The score screen on /decode/quiz lists the same
+// three steps (NextSteps in app/decode/ScoreReport.tsx) and its booking card
+// says "Step 1 of 3"; this calendar is still step 1, picking her time. Until
+// 30-Nov this page showed a four-step bar (profile, details, time, confirmed)
+// left over from the paid flow, with her on step 3.
 const STEPS = [
-  { id: 1, label: "Your Profile" },
-  { id: 2, label: "Your Details" },
-  { id: 3, label: "Pick Time" },
-  { id: 4, label: "Confirmed" },
+  { id: 1, label: "Pick your time" },
+  { id: 2, label: "Send your report" },
+  { id: 3, label: "Get your answer" },
 ];
 
 function ProgressStepper({ activeStep }: { activeStep: number }) {
@@ -72,7 +76,7 @@ function ProgressStepper({ activeStep }: { activeStep: number }) {
   );
 }
 
-// ── Cal.com Step (Step 3) ────────────────────────────────────────────────────
+// ── Cal.com Step (step 1: pick your time) ────────────────────────────────────
 
 // Normalise an Indian mobile number to E.164 (+91XXXXXXXXXX). Handles bare
 // 10-digit input, 91-prefixed 12-digit input, and passes anything else
@@ -166,6 +170,11 @@ function CalcomStep({
 
           let dateStr = "";
           let timeStr = "";
+          // Formatted in India time, not the device's own zone. These strings
+          // are shown on /booking-confirmed under "India Standard Time", turned
+          // into the Google Calendar link there (pinned to Asia/Kolkata), and
+          // posted to /api/booking as bookingDate / bookingTime. A phone set to
+          // another zone used to get all three in its own local time.
           if (startTime) {
             const dt = new Date(startTime);
             if (!isNaN(dt.getTime())) {
@@ -174,11 +183,13 @@ function CalcomStep({
                 day: "numeric",
                 month: "long",
                 year: "numeric",
+                timeZone: "Asia/Kolkata",
               });
               timeStr = dt.toLocaleTimeString("en-IN", {
                 hour: "2-digit",
                 minute: "2-digit",
                 hour12: true,
+                timeZone: "Asia/Kolkata",
               });
             }
           }
@@ -576,7 +587,7 @@ export default function SessionBooked() {
           transform: show ? "translateY(0)" : "translateY(18px)",
         }}
       >
-        <ProgressStepper activeStep={3} />
+        <ProgressStepper activeStep={1} />
 
         {access === "checking" && (
           <div className="py-20 text-center">
@@ -589,7 +600,7 @@ export default function SessionBooked() {
               }}
             />
             <p className="text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>
-              Confirming your payment…
+              Opening your calendar…
             </p>
             <style>{`@keyframes sb-spin { to { transform: rotate(360deg); } }`}</style>
           </div>
@@ -644,7 +655,7 @@ export default function SessionBooked() {
             exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
           >
-            {/* Payment-received confirmation — unmistakable, then the calendar. */}
+            {/* Place-held confirmation — unmistakable, then the calendar. */}
             <div
               className="mb-6 rounded-2xl border p-4 text-center"
               style={{ borderColor: "rgba(160,124,51,0.45)", background: "rgba(160,124,51,0.08)" }}
@@ -666,7 +677,7 @@ export default function SessionBooked() {
                 </p>
               </div>
               <p className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
-                Last step: pick your call time below.
+                Pick your call time below.
               </p>
               <p className="mt-1.5 text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>
                 After booking, send your latest thyroid reports (TSH, T3, T4) on WhatsApp — Swapnil reviews them personally before your call.

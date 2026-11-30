@@ -117,5 +117,8 @@ test("the progress indicator never shows a total", () => {
   // "Question 1 of 12" tells her at the first tap how much work is left, and
   // twelve is a number people quit at.
   assert.ok(!/Question \{i \+ 1\} of/.test(QUIZ));
-  assert.match(QUIZ, /Step 1 of 2/);
+  // Until 30-Nov the header also said "Step 1 of 2", a second step model in
+  // front of the booking card's "Step 1 of 3". The step model now starts at
+  // the score; lib/free-consult-copy.test.ts holds the counts together.
+  assert.match(QUIZ, /About 90 seconds/);
 });
