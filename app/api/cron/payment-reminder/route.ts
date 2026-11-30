@@ -179,7 +179,7 @@ function paidFunnelRowsOnly(
 // four stamp columns straight over Quiz Tier, Source Path, Webinar Date and
 // Amount Agreed — the first two of which the webinar reminder cron runs on.
 // Renaming them makes findCol miss, so fresh columns are claimed at the true
-// end of the now-untruncated header. See /api/admin/repair-leads-header.
+// end of the now-untruncated header. See retired/2026-11/app/api/admin/repair-leads-header.
 const FREE_NUDGE_TEMPLATE = "free_booking_nudge_v1";
 const FREE_NUDGE_SENT_TITLE = "Free Booking Nudge Sent";
 const FREE_NUDGE_AT_TITLE = "Free Booking Nudge At";

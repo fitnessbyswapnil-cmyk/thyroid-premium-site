@@ -96,7 +96,7 @@ export type LeadRow = {
 };
 
 // ── Cal.com live booking sync ────────────────────────────────────────────────
-// Shared by /api/admin/dashboard and /api/admin/digest so both agree on which
+// Used by /api/admin/dashboard (and by the 08:00 digest until Nov-2026) to see which
 // calls are actually still happening. v2 API first (dedicated meetingUrl field
 // and a status filter), v1 as fallback. Every outcome is summarized in a
 // CalStatus the dashboard header displays, so a failed sync is visible and

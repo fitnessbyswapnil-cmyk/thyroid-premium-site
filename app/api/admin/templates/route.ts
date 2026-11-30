@@ -46,7 +46,7 @@ const BUTTON_TEXT = "Find My Blocker";
 const BUTTON_URL = "https://www.swapnilumbarkarfitness.in/how-it-works";
 
 function token(): string | undefined {
-  return process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN;
+  return process.env.WHATSAPP_TOKEN;
 }
 
 export async function GET(req: NextRequest) {

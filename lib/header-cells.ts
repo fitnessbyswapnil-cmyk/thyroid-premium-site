@@ -5,7 +5,8 @@
  * Writing `Leads!1:1` with the full header array writes back every header the
  * caller happened to read. On 24-Sep-2026 a truncated read turned exactly that
  * into a silent overwrite of four live columns (Quiz Tier, Source Path, Webinar
- * Date, Amount Agreed), repaired by /api/admin/repair-leads-header. A header
+ * Date, Amount Agreed), repaired by a one-off route now kept in
+ * retired/2026-11/app/api/admin/repair-leads-header. A header
  * cell written on its own can only ever touch the cell it names.
  *
  * Callers check headerAppendRefusal (below) and widen the grid first

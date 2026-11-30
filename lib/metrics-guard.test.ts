@@ -37,7 +37,7 @@ test("every tab takes its headline numbers from lib/metrics", () => {
 });
 
 test("no tab or feed carries a private revenue or win rule", () => {
-  const files = [...TABS, "app/api/admin/today/route.ts", "app/api/admin/crm/route.ts", "app/api/admin/digest/route.ts"];
+  const files = [...TABS, "app/api/admin/today/route.ts", "app/api/admin/crm/route.ts"];
   for (const f of files) {
     const src = read(f);
     assert.ok(!has(src, /CONSULT_PRICE/), `${f}: paid rows are not priced at a constant`);
@@ -52,7 +52,6 @@ test("the CRM screens send nothing to Meta", () => {
     "app/api/admin/call-outcome/route.ts",
     "app/api/admin/today/route.ts",
     "app/api/admin/crm/route.ts",
-    "app/api/admin/digest/route.ts",
     "lib/metrics.ts",
     "lib/metrics-source.ts",
     "lib/journey.ts",
@@ -66,14 +65,13 @@ test("the CRM screens send nothing to Meta", () => {
   }
 });
 
-test("'needs action' is one list: every tab and the digest read lib/journey's, none builds its own", () => {
-  // Pipeline and Analytics take it from /api/admin/metrics; Today and the digest
-  // from the same loader on the server.
+test("'needs action' is one list: every tab reads lib/journey's, none builds its own", () => {
+  // Pipeline and Analytics take it from /api/admin/metrics; Today from the same
+  // loader on the server.
   assert.ok(has(read("app/admin/Pipeline.tsx"), /journey\.needsAction/), "Pipeline must count the shared list");
   assert.ok(has(read("app/admin/AnalyticsDashboard.tsx"), /journey\.needsAction\.items/), "Analytics must list the shared items");
   assert.ok(has(read("app/api/admin/today/route.ts"), /J\.needsAction\.items/), "Today must list the shared items");
-  assert.ok(has(read("app/api/admin/digest/route.ts"), /J\.needsAction/), "the digest must count the shared list");
-  for (const f of ["app/admin/Pipeline.tsx", "app/admin/AnalyticsDashboard.tsx", "app/api/admin/today/route.ts", "app/api/admin/digest/route.ts"]) {
+  for (const f of ["app/admin/Pipeline.tsx", "app/admin/AnalyticsDashboard.tsx", "app/api/admin/today/route.ts"]) {
     const src = read(f);
     assert.ok(!has(src, /buildQueue\(/), `${f}: no private queue`);
     assert.ok(!has(src, /queue\.slice\(0,\s*\d+\)/), `${f}: the list is never capped, so its count is the real count`);

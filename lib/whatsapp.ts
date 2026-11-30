@@ -12,10 +12,9 @@
  * ENV VARS (Vercel):
  *   WHATSAPP_TOKEN            — permanent System User token, scopes
  *                               whatsapp_business_messaging + _management.
- *                               WHATSAPP_ACCESS_TOKEN is accepted as an alias
- *                               so either naming works; whichever is set wins.
  *   WHATSAPP_PHONE_NUMBER_ID  — 1238533092683765 (+91 79784 60386), on WABA
- *     976081968452524. The id CHANGED when /api/admin/wa-migrate moved the
+ *     976081968452524. The id CHANGED when the one-off wa-migrate route
+ *     (now retired/2026-11/app/api/admin/wa-migrate) moved the
  *     number off WABA 864737596644382 (17-Sep-2026): a migration issues a new
  *     phone number id. The old one, 1187443147793855, is dead.
  *   WHATSAPP_TEMPLATE_LANG    — optional, defaults to "en". Meta stores some
@@ -66,10 +65,8 @@ async function logTemplateToInbox(
   }
 }
 
-/** The brief specifies WHATSAPP_ACCESS_TOKEN; the first deploy shipped
- *  WHATSAPP_TOKEN. Accept either so neither naming silently no-ops. */
 function readToken(): string | undefined {
-  return process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN
+  return process.env.WHATSAPP_TOKEN
 }
 
 export type WhatsAppResult = {

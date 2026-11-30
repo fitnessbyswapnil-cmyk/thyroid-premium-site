@@ -19,9 +19,7 @@ import { default as handler } from "./.open-next/worker.js";
  * free-plan) slot spare.
  */
 const CRON_ROUTES = {
-  // 08:00 IST: pipeline housekeeping (stages, nurture), THEN the digest, so the
-  // brief counts the pipeline after the day's moves.
-  "30 2 * * *": ["/api/cron/journey", "/api/admin/digest"],
+  "30 2 * * *": "/api/cron/journey", // 08:00 IST: pipeline housekeeping (stages, nurture)
   "50 23 * * *": "/api/cron/payment-reminder", // daily safety net; cron-job.org polls every 5 min
   "*/15 * * * *": "/api/cron/meta-retry", // resend failed Meta CAPI events recorded in the D1 ledger
   // The masterclass reminders get their OWN trigger, offset by 5 minutes, and

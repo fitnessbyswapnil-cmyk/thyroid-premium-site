@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const hasToken = !!(process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN);
+  const hasToken = !!process.env.WHATSAPP_TOKEN;
   const hasPhoneId = !!process.env.WHATSAPP_PHONE_NUMBER_ID;
   const hasVerifyToken = !!process.env.WHATSAPP_VERIFY_TOKEN;
 
@@ -103,7 +103,6 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     sending,
     receiving,
-    autoReply: process.env.WHATSAPP_AUTOREPLY ? "on" : "off",
     templateLanguage: process.env.WHATSAPP_TEMPLATE_LANG || "en",
     env: {
       token: hasToken,

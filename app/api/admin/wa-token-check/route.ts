@@ -37,13 +37,13 @@ async function ask(token: string, phoneNumberId: string) {
 export async function GET(req: NextRequest) {
   if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const raw = process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN || "";
+  const raw = process.env.WHATSAPP_TOKEN || "";
   const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || "").trim();
   const cleaned = raw.trim().replace(/^["']+|["']+$/g, "").trim();
 
   const shape = {
     present: raw.length > 0,
-    source: process.env.WHATSAPP_TOKEN ? "WHATSAPP_TOKEN" : process.env.WHATSAPP_ACCESS_TOKEN ? "WHATSAPP_ACCESS_TOKEN" : "none",
+    source: process.env.WHATSAPP_TOKEN ? "WHATSAPP_TOKEN" : "none",
     length: raw.length,
     startsWithEAA: raw.startsWith("EAA"),
     hasLeadingOrTrailingSpace: raw !== raw.trim(),

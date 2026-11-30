@@ -13,8 +13,7 @@
  * Cal.com "mark Booked" step (matches by email E) and the lifecycle emails — both
  * of which just READ the row this route now writes reliably.
  *
- * FAIL LOUD: a write failure is logged AND (if ALERT_WEBHOOK_URL is set) posted
- * to an alert webhook, and returns 500 — never a silent success.
+ * FAIL LOUD: a write failure is logged and returns 500 — never a silent success.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { scoreLead, type Answers } from "@/lib/lead-scoring";
@@ -49,21 +48,6 @@ function arr(v: unknown): string {
 
 async function notifyFailure(message: string, detail: unknown) {
   console.error(`[lead] ${message}`, detail);
-  const url = process.env.ALERT_WEBHOOK_URL;
-  if (!url) return;
-  try {
-    await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text: `🚨 Lead capture failed: ${message}`,
-        detail: String(detail),
-        at: new Date().toISOString(),
-      }),
-    });
-  } catch (e) {
-    console.error("[lead] alert webhook also failed", e);
-  }
 }
 
 export async function POST(req: NextRequest) {
