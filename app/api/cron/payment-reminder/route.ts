@@ -1,14 +1,14 @@
 /**
  * GET /api/cron/payment-reminder
  *
- * Sends the approved `payment_reminder` template to women who completed the
- * quiz, saw their Thyroid Score, and never finished the Rs299 payment.
+ * Daily WhatsApp jobs on the Leads sheet: the two free booking nudges (quiz
+ * done, slot never picked) and the two call reminders (24h and 1h before her
+ * call). The route keeps its old name because the crons call it by this path.
  *
- * This template has been approved and idle since the WhatsApp number was set
- * up — welcome_lead and booking_confirmation both had callers, this one had
- * none. Meanwhile the abandoning path is roughly twice the size of the paying
- * path, so the single largest recoverable group in the funnel was the one group
- * nothing ever spoke to.
+ * The four Rs 299 jobs that used to run here (checkout_pending_v2,
+ * payment_reminder_day2_v2, booking_nudge_1h_v2, booking_nudge_day3_v2) were
+ * removed on 30-Nov-2026: the consultation is free, so there is no payment to
+ * chase. Reverting that PR restores them.
  *
  * AUTHORIZATION — one of:
  *   Authorization: Bearer <CRON_SECRET>     (Vercel Cron, and any external
@@ -22,45 +22,31 @@
  *               involved at any point — this job never touches the Pixel or the
  *               Conversions API, so it cannot affect the running ad's learning.
  *   ?limit=1    Cap a live run to a single send while you watch one arrive.
- *   ?minAge=0   Ignore the "give her a chance to pay" delay so a lead you just
- *               created is immediately eligible.
  *
- * IDEMPOTENCY: a "Reminder Sent" stamp is written into her row. The cron is
- * stateless and Vercel may retry it; the sheet is what remembers.
+ * IDEMPOTENCY: each job writes its own "... Sent" stamp into her row. The cron
+ * is stateless and may be retried; the sheet is what remembers.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { google } from "googleapis";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { checkAdminKey, fetchCalBookingState } from "../../admin/_lib";
 import { colLetter, RESERVED_INDEXES, ensureGridColumns } from "@/lib/lead-sheet";
-import { GATE_OUTCOME_HEADER, isNurtureGated } from "@/lib/decode-gate";
+import { GATE_OUTCOME_HEADER } from "@/lib/decode-gate";
 import {
   sendWhatsAppTemplate,
-  sendCheckoutPending,
-  sendPaymentReminderWithLink,
   sendTryingLanguages,
   isTemplateMissing,
   isTemplateConfigError,
   isWhatsAppConfigured,
 } from "@/lib/whatsapp";
 import {
-  planReminders,
-  planBookingNudges,
   planFreeBookingNudges,
   planCallReminders,
   callReminderGateFrom,
   freeNudgeCalGateFrom,
   formatSessionTimeIST,
   firstNameOf,
-  BOOKING_NUDGE_STAGE1_MAX_DAYS,
-  BOOKING_NUDGE_STAGE2_MIN_HOURS,
-  REMINDER2_MIN_AGE_MINUTES,
-  REMINDER2_MAX_AGE_HOURS,
   DEFAULT_LIMIT,
-  DEFAULT_MAX_AGE_HOURS,
-  DEFAULT_MIN_AGE_MINUTES,
-  type ReminderColumns,
-  type BookingNudgeColumns,
   type CallReminderColumns,
   type FreeBookingNudgeColumns,
   type ReminderCandidate,
@@ -73,107 +59,15 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const LEADS_SHEET = "Leads";
-// payment_reminder_link: same copy as the original payment_reminder, but its
-// button deep-links to /complete-payment?leadId=... instead of the quiz
-// intro (Meta 2026-08-18 approval). Submitted as a SEPARATE template so the
-// original keeps sending, untouched, while this one clears review.
-const TEMPLATE = "checkout_pending_v2";
-// Kept as the fallback until checkout_pending_v2 clears review: a config-level
-// failure must not mean she hears nothing at all.
-const TEMPLATE_FALLBACK = "payment_reminder_link_v2";
-
-const SENT_TITLE = "Reminder Sent";
-const AT_TITLE = "Reminder At";
-// Touch two of the payment sequence. Its own stamp columns, so touch one's
-// "Reminder Sent" can never suppress it and vice versa.
-const TEMPLATE2 = "payment_reminder_day2_v2";
-const SENT2_TITLE = "Reminder 2 Sent";
-const AT2_TITLE = "Reminder 2 At";
-
-// ── Second job in the same daily run: paid but never booked ──────────────────
-// She paid ₹299, got ONE booking_confirmation at payment time, and if she
-// missed it nothing ever followed up — the money was spent with no call behind
-// it (two of three payers ended there). The day after payment she gets the
-// same UTILITY template once more, with its booking button.
-// Stage 1 now uses a purpose-written template rather than re-sending the
-// payment receipt. booking_confirmation stays as the fallback so this is safe
-// to deploy before Meta approves booking_nudge_1h.
-const BOOKING_TEMPLATE = "booking_nudge_1h_v2";
-const BOOKING_TEMPLATE_FALLBACK = "booking_confirmation";
-
-// ── Paid-funnel reminders: retired ──────────────────────────────────────────
-// The consultation is free. Four of the six jobs in this cron exist only for a
-// funnel that charged Rs299:
-//
-//   payment_reminder / payment_reminder_day2  — chase a payment nobody owes
-//   booking_nudge_1h / booking_nudge_day3     — chase "paid but never booked",
-//                                               a state that can no longer exist
-//                                               because booking IS the first act
-//
-// Sending any of them now would be worse than useless: it would ask a woman for
-// money she was told she does not owe, which is the fastest way to lose the
-// trust the whole funnel is built on.
-//
-// Gated rather than deleted. The plans still compute, so the logs still show
-// what WOULD have matched, and turning payment back on is one boolean.
-// 2026-09-07: back ON — but only for leads that entered through a paid path.
-// Free-consultation leads must never be asked for money they do not owe, so
-// rows from any other source have their phone blanked in a mapped COPY before
-// planning (index-preserving, so per-row stamping still lands on the right row).
-// 2026-09-23: OFF again. The /decode consultation is free, so nobody arriving
-// through the cold funnel owes anything, and all four payment jobs would be
-// asking for money that is not due.
-//
-// The leadId-prefix filter below does NOT cover this, which is the trap.
-// paidFunnelRowsOnly only lets `sched_` and `dq_` rows through, and those are
-// exactly the prefixes the free path still mints (ScheduleClient and
-// DecodeQuiz). The prefix answers "which funnel did she come from", which
-// stopped being a proxy for "does she owe money" the moment the main funnel
-// went free. So the switch, not the filter, is what protects her.
-//
-// Still gated rather than deleted: the plans compute either way, so a dry run
-// keeps showing what WOULD have matched, and /schedule and /complete-payment
-// still charge anyone who genuinely owes.
-const PAID_FUNNEL_ACTIVE = false;
-const PAID_LEAD_ID_PREFIXES = ["sched_", "dq_"];
-// Turnstile: a quiz lead saved without a bot-check token is stamped
-// "unverified" in the "Bot Check" column. quiz-lead already skips its WhatsApp
-// welcome and Meta events; this keeps the paid reminders off it too, so a bot
-// never costs a message. botCheckCol is -1 when the column does not exist yet.
-//
-// Timing gate: a lead stamped "nurture_timing" in the "Gate Outcome" column was
-// never shown the Rs 299 checkout at all. She was sent to the free masterclass,
-// so there is no payment to remind her about, and "your consultation is still
-// open" would be about something she was never offered. Same shape as the bot
-// check above: blank the phone in the mapped COPY, keeping the row index, so
-// per-row stamping still lands on the right row. gateCol is -1 until the column
-// exists, and a BLANK cell is a lead from before the gate did — she keeps
-// behaving exactly as she always has.
-function paidFunnelRowsOnly(
-  rows: string[][],
-  cols: { leadId: number; phone: number },
-  botCheckCol = -1,
-  gateCol = -1,
-): string[][] {
-  return rows.map((r) => {
-    const id = String(r?.[cols.leadId] ?? "");
-    const unverified =
-      botCheckCol >= 0 && String(r?.[botCheckCol] ?? "").trim().toLowerCase() === "unverified";
-    const nurtured = gateCol >= 0 && isNurtureGated(r?.[gateCol]);
-    if (!unverified && !nurtured && PAID_LEAD_ID_PREFIXES.some((p) => id.startsWith(p))) return r;
-    const copy = [...(r ?? [])]; copy[cols.phone] = ""; return copy;
-  });
-}
 
 // ── Free funnel: quiz done, slot never picked ───────────────────────────────
-// The replacement for the four jobs PAID_FUNNEL_ACTIVE switched off. It is the
+// The replacement for the four Rs 299 jobs removed on 30-Nov-2026. It is the
 // only thing in this cron that speaks to a woman who has not booked, and the
 // only one whose copy is written for a call that costs nothing.
 //
-// These two run whatever PAID_FUNNEL_ACTIVE says, because neither asks for
-// money. Until Meta approves them every send fails with a template error, the
-// row is left UNSTAMPED, and the next run tries again — so approval is the
-// only switch that has to be flipped.
+// Neither of these two asks for money. Until Meta approves them every send
+// fails with a template error, the row is left UNSTAMPED, and the next run
+// tries again — so approval is the only switch that has to be flipped.
 // The titles below are deliberately NOT the ones this job first used. Reading
 // the sheet as A1:BZ hid every column past 78, so its first run appended its
 // four stamp columns straight over Quiz Tier, Source Path, Webinar Date and
@@ -190,8 +84,8 @@ const FREE_NUDGE2_AT_TITLE = "Free Booking Nudge 2 At";
 /**
  * Who this job may never speak to, regardless of booking state.
  *
- * Same index-preserving shape as paidFunnelRowsOnly — the phone is blanked in
- * a mapped COPY so per-row stamping still lands on the right row — but it does
+ * Same index-preserving shape as the retired paid-funnel filter — the phone is
+ * blanked in a mapped COPY so per-row stamping still lands on the right row — but it does
  * NOT filter by leadId prefix. The prefix answered "which funnel did she come
  * from", and the free funnel mints the same `dq_` and `sched_` ids, so a
  * prefix test here would exclude nobody and pretend to be a guard.
@@ -217,14 +111,6 @@ function nudgeableRowsOnly(
     const copy = [...(r ?? [])]; copy[phoneCol] = ""; return copy;
   });
 }
-
-const NUDGE_SENT_TITLE = "Booking Nudge Sent";
-const NUDGE_AT_TITLE = "Booking Nudge At";
-
-// Stage 2, three days after payment, for anyone stage 1 did not move.
-const BOOKING_TEMPLATE2 = "booking_nudge_day3_v2";
-const NUDGE2_SENT_TITLE = "Booking Nudge 2 Sent";
-const NUDGE2_AT_TITLE = "Booking Nudge 2 At";
 
 // ── Call reminders ──────────────────────────────────────────────────────────
 // Anchored to her session time rather than elapsed time. call_reminder_24h
@@ -280,8 +166,6 @@ export async function GET(req: NextRequest) {
   const q = new URL(req.url).searchParams;
   const dryRun = q.get("dryRun") === "1" || q.get("dryRun") === "true";
   const limit = num(q.get("limit"), DEFAULT_LIMIT);
-  const minAgeMinutes = num(q.get("minAge"), DEFAULT_MIN_AGE_MINUTES);
-  const maxAgeHours = num(q.get("maxAge"), DEFAULT_MAX_AGE_HOURS);
 
   try {
     const { sheets, spreadsheetId } = getSheets();
@@ -320,74 +204,7 @@ export async function GET(req: NextRequest) {
     const callGate = callReminderGateFrom(cal);
     const freeGate = freeNudgeCalGateFrom(cal);
 
-    const cols: ReminderColumns = {
-      timestamp: 0, // pinned column A, written by the quiz on create
-      leadId: 1, // pinned column B, written by the quiz on create
-      name: 2,
-      phone: 3,
-      email: findCol(header, "Email"),
-      paid: findCol(header, "Paid"),
-      paidAt: findCol(header, "Paid At"),
-      reminderSent: findCol(header, SENT_TITLE),
-      bookingStatus: byNameOr("Booking Status", BOOKING_STATUS_FALLBACK),
-      sessionDate: byNameOr("Session Date", SESSION_DATE_FALLBACK),
-    };
-
-    const paidRows = paidFunnelRowsOnly(
-      rows,
-      cols,
-      findCol(header, "Bot Check"),
-      findCol(header, GATE_OUTCOME_HEADER),
-    );
     const bookedEmails = cal?.state.active;
-    const plan = planReminders({ rows: paidRows, cols, now: Date.now(), minAgeMinutes, maxAgeHours, limit, bookedEmails });
-
-    // Second payment touch, a day later, stamped in its OWN column so it can
-    // never be confused with touch one. Everything else — phone dedup, paid
-    // exclusion, per-row stamping — is the same tested planner.
-    const plan2 = planReminders({
-      rows: paidRows,
-      cols: { ...cols, reminderSent: findCol(header, SENT2_TITLE) },
-      now: Date.now(),
-      minAgeMinutes: REMINDER2_MIN_AGE_MINUTES,
-      maxAgeHours: REMINDER2_MAX_AGE_HOURS,
-      limit,
-      bookedEmails,
-    });
-
-    const nudgeColsBase = {
-      name: 2,
-      phone: 3,
-      paid: findCol(header, "Paid"),
-      paidAt: findCol(header, "Paid At"),
-      bookingStatus: byNameOr("Booking Status", BOOKING_STATUS_FALLBACK),
-      sessionDate: byNameOr("Session Date", SESSION_DATE_FALLBACK),
-    };
-    const nudgeCols: BookingNudgeColumns = {
-      ...nudgeColsBase,
-      nudgeSent: findCol(header, NUDGE_SENT_TITLE),
-    };
-    // Stage 1: one hour after payment, capped at 24h so it can never overlap
-    // stage 2's window.
-    const nudgePlan = planBookingNudges({
-      rows,
-      cols: nudgeCols,
-      now: Date.now(),
-      maxAgeDays: BOOKING_NUDGE_STAGE1_MAX_DAYS,
-    });
-
-    // Stage 2: three days later, separate stamp column. A woman who booked
-    // after stage 1 is excluded here by bookedEvidence, exactly as before.
-    const nudge2Cols: BookingNudgeColumns = {
-      ...nudgeColsBase,
-      nudgeSent: findCol(header, NUDGE2_SENT_TITLE),
-    };
-    const nudge2Plan = planBookingNudges({
-      rows,
-      cols: nudge2Cols,
-      now: Date.now(),
-      minAgeHours: BOOKING_NUDGE_STAGE2_MIN_HOURS,
-    });
 
     // Free funnel, quiz done and never booked. Cal.com's active set is passed
     // in because the sheet's booking columns miss most real bookings; a woman
@@ -490,16 +307,10 @@ export async function GET(req: NextRequest) {
 
     const summary = {
       dryRun,
-      template: TEMPLATE,
       freeNudgeTemplate: FREE_NUDGE_TEMPLATE,
       freeNudgeTemplate2: FREE_NUDGE_TEMPLATE2,
-      bookingTemplate: BOOKING_TEMPLATE,
-      window: { minAgeMinutes, maxAgeHours, limit },
-      scanned: plan.scanned,
-      eligible: plan.candidates.length,
-      bookingNudgeEligible: nudgePlan.candidates.length,
-      skipped: plan.skipped,
-      bookingNudgeSkipped: nudgePlan.skipped,
+      window: { limit },
+      scanned: rows.length,
       whatsappConfigured: isWhatsAppConfigured(),
       // The booking gate's health. `source: "none"` or a non-empty error means
       // Cal.com did not answer and the gate is running on the sheet's booking
@@ -542,7 +353,6 @@ export async function GET(req: NextRequest) {
               pinned: { timestamp: 0, leadId: 1, name: 2, phone: 3 },
               resolved: {
                 Paid: findCol(header, "Paid"),
-                [SENT_TITLE]: findCol(header, SENT_TITLE),
                 Phone: findCol(header, "Phone"),
                 "Lead ID": findCol(header, "Lead ID"),
               },
@@ -553,7 +363,6 @@ export async function GET(req: NextRequest) {
                 phoneAtPinned3: String(r?.[3] ?? "").replace(/\d(?=\d{4})/g, "*"),
                 phoneAtHeaderCol: String(r?.[findCol(header, "Phone")] ?? "").replace(/\d(?=\d{4})/g, "*"),
                 paid: String(r?.[findCol(header, "Paid")] ?? ""),
-                reminderSent: String(r?.[findCol(header, SENT_TITLE)] ?? ""),
                 ts: String(r?.[0] ?? ""),
               })),
             },
@@ -569,19 +378,6 @@ export async function GET(req: NextRequest) {
       ageMinutes: c.ageMinutes,
     });
 
-    // Payment-reminder-specific. A row with no leadId can only ever get the
-    // OLD template, whose button points back at the quiz, so a dry run
-    // answers "why did she get a quiz link?" without spending a send.
-    //
-    // Deliberately NOT shared with the nudge jobs: they do not choose their
-    // template by leadId, and annotating their candidates with payment-
-    // reminder reasoning reported the wrong template for them entirely.
-    const describePayment = (c: ReminderCandidate) => ({
-      ...describe(c),
-      leadId: c.leadId || "(none — would send old quiz-linked template)",
-      wouldUseTemplate: c.leadId ? TEMPLATE : "payment_reminder_v2",
-    });
-
     /** Jobs that always send one known template, whatever the row holds. */
     const describeFixed = (template: string) => (c: ReminderCandidate) => ({
       ...describe(c),
@@ -593,10 +389,6 @@ export async function GET(req: NextRequest) {
       // the list against the sheet by eye before any money is spent.
       return NextResponse.json({
         ...summary,
-        wouldSend: plan.candidates.map(describePayment),
-        wouldSendDay2: plan2.candidates.map(describeFixed(TEMPLATE2)),
-        wouldNudgeBooking: nudgePlan.candidates.map(describeFixed(BOOKING_TEMPLATE)),
-        wouldNudgeBookingDay3: nudge2Plan.candidates.map(describeFixed(BOOKING_TEMPLATE2)),
         wouldNudgeFreeBooking: freeNudgePlan.candidates.map(describeFixed(FREE_NUDGE_TEMPLATE)),
         wouldNudgeFreeBookingDay3: freeNudge2Plan.candidates.map(describeFixed(FREE_NUDGE_TEMPLATE2)),
         freeNudgeSkipped: { stage1: freeNudgePlan.skipped, stage2: freeNudge2Plan.skipped },
@@ -631,19 +423,13 @@ export async function GET(req: NextRequest) {
     }
 
     const nothingToDo =
-      !plan.candidates.length &&
-      !plan2.candidates.length &&
-      !nudgePlan.candidates.length &&
-      !nudge2Plan.candidates.length &&
       !call24Plan.candidates.length &&
       !call1Plan.candidates.length &&
       !freeNudgePlan.candidates.length &&
       !freeNudge2Plan.candidates.length;
     if (nothingToDo) {
       console.log(
-        `[payment-reminder] nothing to send — reminders=${JSON.stringify(plan.skipped)} ` +
-          `reminders2=${JSON.stringify(plan2.skipped)} nudges=${JSON.stringify(nudgePlan.skipped)} ` +
-          `nudges2=${JSON.stringify(nudge2Plan.skipped)} ` +
+        `[payment-reminder] nothing to send — ` +
           `freeNudges=${JSON.stringify(freeNudgePlan.skipped)} ` +
           `freeNudges2=${JSON.stringify(freeNudge2Plan.skipped)} ` +
           `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)}`,
@@ -654,14 +440,6 @@ export async function GET(req: NextRequest) {
     // Create every bookkeeping column before any send, so a send can never
     // happen with nowhere to record that it happened — that would re-nudge her
     // on every future run.
-    let sentCol = cols.reminderSent;
-    let atCol = findCol(header, AT_TITLE);
-    let sent2Col = findCol(header, SENT2_TITLE);
-    let at2Col = findCol(header, AT2_TITLE);
-    let nudgeSentCol = nudgeCols.nudgeSent;
-    let nudgeAtCol = findCol(header, NUDGE_AT_TITLE);
-    let nudge2SentCol = nudge2Cols.nudgeSent;
-    let nudge2AtCol = findCol(header, NUDGE2_AT_TITLE);
     let call24SentCol = call24Cols.reminderSent;
     let call24AtCol = findCol(header, CALL24_AT_TITLE);
     let call1SentCol = call1Cols.reminderSent;
@@ -678,14 +456,6 @@ export async function GET(req: NextRequest) {
         next.push(title);
         return at;
       };
-      sentCol = claim(sentCol, SENT_TITLE);
-      atCol = claim(atCol, AT_TITLE);
-      sent2Col = claim(sent2Col, SENT2_TITLE);
-      at2Col = claim(at2Col, AT2_TITLE);
-      nudgeSentCol = claim(nudgeSentCol, NUDGE_SENT_TITLE);
-      nudgeAtCol = claim(nudgeAtCol, NUDGE_AT_TITLE);
-      nudge2SentCol = claim(nudge2SentCol, NUDGE2_SENT_TITLE);
-      nudge2AtCol = claim(nudge2AtCol, NUDGE2_AT_TITLE);
       call24SentCol = claim(call24SentCol, CALL24_SENT_TITLE);
       call24AtCol = claim(call24AtCol, CALL24_AT_TITLE);
       call1SentCol = claim(call1SentCol, CALL1_SENT_TITLE);
@@ -727,129 +497,7 @@ export async function GET(req: NextRequest) {
 
     // Sequential, not parallel. Meta rate-limits template sends per number, and
     // a batch arriving all at once is also a worse experience than a trickle.
-    for (const c of PAID_FUNNEL_ACTIVE ? plan.candidates : []) {
-      let usedTemplate = c.leadId ? TEMPLATE : "payment_reminder_v2";
-      let r = c.leadId
-        ? await sendTryingLanguages((language) => sendCheckoutPending(c.phone, c.name, c.leadId!, language))
-        // No leadId on this row (older data predating the column) — fall back
-        // to the original template rather than sending a dead/empty button.
-        : await sendWhatsAppTemplate(c.phone, "payment_reminder_v2", [firstNameOf(c.name)]);
-
-      // Self-healing: payment_reminder_link may still not be Meta-approved, or
-      // approved under some language variant sendTryingLanguages didn't cover.
-      // Rather than let every send fail silently until someone notices and
-      // redeploys, fall back to the original payment_reminder — no dynamic
-      // link, but she still gets reminded today. Once the new template
-      // resolves, this stops firing on its own.
-      //
-      // NOTE: this fallback is what sends a button pointing back at the QUIZ,
-      // since the original payment_reminder's button is a static /assessment
-      // link. It is the lesser evil versus sending nothing, but every time it
-      // fires it is a signal that payment_reminder_link is not resolving —
-      // which is why `template` is reported per row below.
-      if (!r.sent && c.leadId && isTemplateMissing(r.error)) {
-        // checkout_pending_v2 has not cleared review yet — use the marketing
-        // link template, which at least carries the same resume URL.
-        usedTemplate = `${TEMPLATE_FALLBACK} (fallback)`;
-        r = await sendTryingLanguages((language) => sendPaymentReminderWithLink(c.phone, c.name, c.leadId!, language));
-      }
-      if (!r.sent && isTemplateMissing(r.error)) {
-        usedTemplate = "payment_reminder_v2 (fallback)";
-        r = await sendWhatsAppTemplate(c.phone, "payment_reminder_v2", [firstNameOf(c.name)]);
-      }
-      results.push({
-        job: "payment_reminder",
-        row: c.rowNumber,
-        phone: `***${c.phone.slice(-4)}`,
-        sent: r.sent,
-        template: usedTemplate,
-        detail: r.error || r.skipped,
-      });
-
-      // Only a delivered send is stamped. A failure must stay eligible so the
-      // next run retries it rather than writing her off permanently.
-      if (r.sent) {
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(sentCol)}${c.rowNumber}`, values: [["Y"]] });
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(atCol)}${c.rowNumber}`, values: [[stampedAt]] });
-      }
-    }
-
-    // Payment touch two, a day later. Unlike touch one there is NO fallback:
-    // if payment_reminder_day2 is not approved yet, she simply does not get a
-    // second message. Falling back to payment_reminder here would re-send her
-    // the identical text she already ignored, and stamp it as a new touch.
-    for (const c of PAID_FUNNEL_ACTIVE ? plan2.candidates : []) {
-      const r = await sendTryingLanguages((language) =>
-        c.leadId
-          ? sendWhatsAppTemplate(c.phone, TEMPLATE2, [firstNameOf(c.name)], language, c.leadId)
-          : sendWhatsAppTemplate(c.phone, TEMPLATE2, [firstNameOf(c.name)], language),
-      );
-      results.push({
-        job: "payment_reminder_day2",
-        row: c.rowNumber,
-        phone: `***${c.phone.slice(-4)}`,
-        sent: r.sent,
-        template: TEMPLATE2,
-        detail: r.error || r.skipped,
-      });
-      if (r.sent) {
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(sent2Col)}${c.rowNumber}`, values: [["Y"]] });
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(at2Col)}${c.rowNumber}`, values: [[stampedAt]] });
-      }
-    }
-
-    // Paid-but-unbooked, stage 1: ONE HOUR after payment, while the decision
-    // is still warm. Falls back to booking_confirmation so this is safe to
-    // deploy before booking_nudge_1h clears Meta review — she still gets the
-    // Cal.com button either way.
-    for (const c of PAID_FUNNEL_ACTIVE ? nudgePlan.candidates : []) {
-      let usedTemplate: string = BOOKING_TEMPLATE;
-      let r = await sendTryingLanguages((language) =>
-        c.leadId
-          ? sendWhatsAppTemplate(c.phone, BOOKING_TEMPLATE, [firstNameOf(c.name)], language, c.leadId)
-          : sendWhatsAppTemplate(c.phone, BOOKING_TEMPLATE, [firstNameOf(c.name)], language),
-      );
-      if (!r.sent && isTemplateConfigError(r.error)) {
-        usedTemplate = `${BOOKING_TEMPLATE_FALLBACK} (fallback)`;
-        r = await sendWhatsAppTemplate(c.phone, BOOKING_TEMPLATE_FALLBACK, [firstNameOf(c.name)]);
-      }
-      results.push({
-        job: "booking_nudge_1h",
-        row: c.rowNumber,
-        phone: `***${c.phone.slice(-4)}`,
-        sent: r.sent,
-        template: usedTemplate,
-        detail: r.error || r.skipped,
-      });
-      if (r.sent) {
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(nudgeSentCol)}${c.rowNumber}`, values: [["Y"]] });
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(nudgeAtCol)}${c.rowNumber}`, values: [[stampedAt]] });
-      }
-    }
-
-    // Stage 2, three days after payment. No fallback: re-sending stage 1's
-    // text as a "second" nudge would just repeat herself back at her, and
-    // stamp it as new contact.
-    for (const c of PAID_FUNNEL_ACTIVE ? nudge2Plan.candidates : []) {
-      const r = await sendTryingLanguages((language) =>
-        c.leadId
-          ? sendWhatsAppTemplate(c.phone, BOOKING_TEMPLATE2, [firstNameOf(c.name)], language, c.leadId)
-          : sendWhatsAppTemplate(c.phone, BOOKING_TEMPLATE2, [firstNameOf(c.name)], language),
-      );
-      results.push({
-        job: "booking_nudge_day3",
-        row: c.rowNumber,
-        phone: `***${c.phone.slice(-4)}`,
-        sent: r.sent,
-        template: BOOKING_TEMPLATE2,
-        detail: r.error || r.skipped,
-      });
-      if (r.sent) {
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(nudge2SentCol)}${c.rowNumber}`, values: [["Y"]] });
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(nudge2AtCol)}${c.rowNumber}`, values: [[stampedAt]] });
-      }
-    }
-
+    //
     // Call reminder, 24h out. TWO body params: her name and her session time,
     // rendered in IST because that is how she will read it.
     for (const c of call24Plan.candidates) {
@@ -933,9 +581,7 @@ export async function GET(req: NextRequest) {
 
     const sent = results.filter((r) => r.sent).length;
     console.log(
-      `[payment-reminder] sent=${sent} failed=${results.length - sent} scanned=${plan.scanned} ` +
-        `reminders=${plan.candidates.length} bookingNudges=${nudgePlan.candidates.length} ` +
-        `skipped=${JSON.stringify(plan.skipped)} nudgeSkipped=${JSON.stringify(nudgePlan.skipped)}`,
+      `[payment-reminder] sent=${sent} failed=${results.length - sent} scanned=${rows.length}`,
     );
 
     return NextResponse.json({ ...summary, sent, failed: results.length - sent, results });

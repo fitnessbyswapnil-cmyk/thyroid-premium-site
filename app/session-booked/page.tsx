@@ -8,8 +8,8 @@ import { getFbc as getFbcCookie, getFbp, getVisitorId } from "@/lib/tracking";
 import { trackPurchase, getFbc as getFbcCached } from "../lib/analytics";
 import { SESSION_PRICE } from "../lib/pricing";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
-import { NATIVE_BOOKING_KEY } from "../book/components/BookingFlow";
-import type { Step1Data } from "../book/components/BookingFlow";
+import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
+import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig } from "@/lib/cal-metadata";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────

@@ -34,7 +34,6 @@ const SCOPE = [
   "app/decode/DecodeQuiz.tsx",
   "app/decode/ScoreReport.tsx",
   "app/decode/quiz/page.tsx",
-  "app/decode/ShareWithFamily.tsx",
   "app/decode/DecodeStickyCta.tsx",
   "app/decode/CoachIntro.tsx",
   "app/session-booked/page.tsx",
