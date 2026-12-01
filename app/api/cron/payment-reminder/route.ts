@@ -1,9 +1,11 @@
 /**
  * GET /api/cron/payment-reminder
  *
- * Daily WhatsApp jobs on the Leads sheet: the two free booking nudges (quiz
- * done, slot never picked) and the two call reminders (24h and 1h before her
- * call). The route keeps its old name because the crons call it by this path.
+ * WhatsApp jobs on the Leads sheet, polled every five minutes: the delayed
+ * welcome (quiz done ~10 minutes ago and not booked yet, lib/welcome-plan.ts),
+ * the two free booking nudges (quiz done, slot never picked) and the two call
+ * reminders (24h and 1h before her call). The route keeps its old name because
+ * the crons call it by this path.
  *
  * The four Rs 299 jobs that used to run here (checkout_pending_v2,
  * payment_reminder_day2_v2, booking_nudge_1h_v2, booking_nudge_day3_v2) were
@@ -38,6 +40,8 @@ import {
   isTemplateMissing,
   isTemplateConfigError,
   isWhatsAppConfigured,
+  sendWelcomeLead,
+  sendWelcomeLeadWithLink,
 } from "@/lib/whatsapp";
 import {
   planFreeBookingNudges,
@@ -55,6 +59,17 @@ import {
   FREE_NUDGE_STAGE2,
 } from "@/lib/reminder-plan";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
+import {
+  planDelayedWelcomes,
+  WELCOME_HEADER,
+  WELCOME_AT_HEADER,
+  WELCOME_SENT,
+  WELCOME_OPTED_OUT,
+  WELCOME_LIMIT,
+  WELCOME_MAX_AGE_HOURS,
+  type WelcomeCandidate,
+} from "@/lib/welcome-plan";
+import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { sameIstDay } from "@/lib/next-action";
 
 export const dynamic = "force-dynamic";
@@ -258,6 +273,31 @@ export async function GET(req: NextRequest) {
       cal: freeGate,
     });
 
+    // The welcome WhatsApp, queued by quiz-lead ("due" in the Welcome column)
+    // and sent here once the row is WELCOME_DELAY_MINUTES old, unless she has
+    // booked by then (lib/welcome-plan.ts). Same Cal.com evidence as the free
+    // nudges, so a woman who booked straight away is never told to book.
+    const welcomeCol = findCol(header, WELCOME_HEADER);
+    const welcomePlan = planDelayedWelcomes({
+      rows: nudgeableRows,
+      cols: {
+        leadId: 1,
+        name: 2,
+        phone: 3,
+        createdAt: 0,
+        bookingStatus: freeNudgeColsBase.bookingStatus,
+        sessionDate: freeNudgeColsBase.sessionDate,
+        email: freeNudgeColsBase.email,
+        welcome: welcomeCol,
+        score: findCol(header, THYROID_SCORE_HEADER),
+        markers: findCol(header, BLOCKERS_HEADER),
+      },
+      now: Date.now(),
+      bookedEmails,
+      cal: freeGate,
+      limit: Math.min(limit, WELCOME_LIMIT),
+    });
+
     // Call reminders. Windows are deliberately disjoint: the 24h stage stops
     // at 2h out, the 1h stage runs from 1h to 0. Neither can ever fire after
     // the call has started.
@@ -311,9 +351,17 @@ export async function GET(req: NextRequest) {
     // of this run, then each list drops the women who opted out. Unreadable:
     // the nudges wait for the next run; the call reminders go.
     const everyone = [
-      ...freeNudgePlan.candidates, ...freeNudge2Plan.candidates, ...call24Plan.candidates, ...call1Plan.candidates,
+      ...welcomePlan.candidates, ...freeNudgePlan.candidates, ...freeNudge2Plan.candidates,
+      ...call24Plan.candidates, ...call1Plan.candidates,
     ].map((c) => c.phone);
     const optedOut = everyone.length ? await optedOutSet(everyone) : new Set<string>();
+    // The welcome is marketing. A woman who replied STOP is settled as
+    // "optout" rather than left "due", so she is not re-checked every poll.
+    const welcomeOpt = applyOptOut(welcomePlan.candidates, optedOut, "marketing");
+    const welcomeOptedOut: WelcomeCandidate[] = optedOut
+      ? welcomePlan.candidates.filter((c) => !welcomeOpt.keep.includes(c))
+      : [];
+    welcomePlan.candidates = welcomeOpt.keep;
     const nudge1Opt = applyOptOut(freeNudgePlan.candidates, optedOut, "marketing");
     const nudge2Opt = applyOptOut(freeNudge2Plan.candidates, optedOut, "marketing");
     const call24Opt = applyOptOut(call24Plan.candidates, optedOut, "booking");
@@ -324,11 +372,22 @@ export async function GET(req: NextRequest) {
     call1Plan.candidates = call1Opt.keep;
     const optOut = {
       listReadable: optedOut !== null,
-      skipped: { stage1: nudge1Opt.optedOut, stage2: nudge2Opt.optedOut, h24: call24Opt.optedOut, h1: call1Opt.optedOut },
-      held: { stage1: nudge1Opt.held, stage2: nudge2Opt.held },
+      skipped: { welcome: welcomeOpt.optedOut, stage1: nudge1Opt.optedOut, stage2: nudge2Opt.optedOut, h24: call24Opt.optedOut, h1: call1Opt.optedOut },
+      held: { welcome: welcomeOpt.held, stage1: nudge1Opt.held, stage2: nudge2Opt.held },
     };
     if (optedOut === null) {
       console.warn(`[payment-reminder] opt-out list unreadable: free nudges held this run (stage1=${nudge1Opt.held} stage2=${nudge2Opt.held}), call reminders sent`);
+    }
+
+    if (!freeGate && welcomePlan.skipped.calUnavailable) {
+      console.warn(
+        `[payment-reminder] welcomes held: Cal.com recent bookings unavailable ` +
+          `(${cal?.status.recent || cal?.status.error || "fetchCalBookingState threw"}) — ` +
+          `${welcomePlan.skipped.calUnavailable} not sent this run; they expire after ${WELCOME_MAX_AGE_HOURS} h`,
+      );
+    }
+    if (optedOut === null && welcomeOpt.held) {
+      console.warn(`[payment-reminder] opt-out list unreadable: ${welcomeOpt.held} welcome(s) held this run`);
     }
 
     if (!freeGate && (freeNudgePlan.skipped.calUnavailable || freeNudge2Plan.skipped.calUnavailable)) {
@@ -368,6 +427,15 @@ export async function GET(req: NextRequest) {
       // because the list could not be read. Counts only.
       optOut,
       call24SameDaySkipped: sameDay24,
+      // The delayed welcome (lib/welcome-plan.ts), counts only. `due` is how
+      // many rows still wait for it; `settled` is how many get a final stamp
+      // this run without a message (booked first, a duplicate, or too old).
+      welcome: {
+        due: welcomePlan.due,
+        toSend: welcomePlan.candidates.length,
+        settled: welcomePlan.settle.length + welcomeOptedOut.length,
+        skipped: welcomePlan.skipped,
+      },
       // The free nudges' Cal.com check (B7), in every response. `open: false`
       // means no free nudge went out this run. `recentBookedPhones` is how many
       // women Cal.com knows booked within the window (a count, nothing else).
@@ -427,6 +495,15 @@ export async function GET(req: NextRequest) {
       // the list against the sheet by eye before any money is spent.
       return NextResponse.json({
         ...summary,
+        wouldWelcome: welcomePlan.candidates.map((c) => ({
+          row: c.rowNumber, firstName: firstNameOf(c.name), phone: `***${c.phone.slice(-4)}`,
+          ageMinutes: c.ageMinutes,
+          wouldUseTemplate: c.leadId && c.score && c.markers ? "welcome_lead_score_v2" : "welcome_lead_v2",
+        })),
+        wouldSettleWelcome: [
+          ...welcomePlan.settle,
+          ...welcomeOptedOut.map((c) => ({ rowNumber: c.rowNumber, outcome: WELCOME_OPTED_OUT })),
+        ],
         wouldNudgeFreeBooking: freeNudgePlan.candidates.map(describeFixed(FREE_NUDGE_TEMPLATE)),
         wouldNudgeFreeBookingDay3: freeNudge2Plan.candidates.map(describeFixed(FREE_NUDGE_TEMPLATE2)),
         freeNudgeSkipped: { stage1: freeNudgePlan.skipped, stage2: freeNudge2Plan.skipped },
@@ -436,6 +513,8 @@ export async function GET(req: NextRequest) {
         // nudge goes out twice.
         sheetColumns: {
           headerWidth: header.length,
+          welcome: welcomeCol,
+          welcomeAt: findCol(header, WELCOME_AT_HEADER),
           freeNudgeSent: findCol(header, FREE_NUDGE_SENT_TITLE),
           freeNudgeAt: findCol(header, FREE_NUDGE_AT_TITLE),
           freeNudge2Sent: findCol(header, FREE_NUDGE2_SENT_TITLE),
@@ -461,6 +540,9 @@ export async function GET(req: NextRequest) {
     }
 
     const nothingToDo =
+      !welcomePlan.candidates.length &&
+      !welcomePlan.settle.length &&
+      !welcomeOptedOut.length &&
       !call24Plan.candidates.length &&
       !call1Plan.candidates.length &&
       !freeNudgePlan.candidates.length &&
@@ -468,6 +550,7 @@ export async function GET(req: NextRequest) {
     if (nothingToDo) {
       console.log(
         `[payment-reminder] nothing to send — ` +
+          `welcome=${JSON.stringify({ due: welcomePlan.due, ...welcomePlan.skipped })} ` +
           `freeNudges=${JSON.stringify(freeNudgePlan.skipped)} ` +
           `freeNudges2=${JSON.stringify(freeNudge2Plan.skipped)} ` +
           `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)}`,
@@ -486,6 +569,8 @@ export async function GET(req: NextRequest) {
     let freeNudgeAtCol = findCol(header, FREE_NUDGE_AT_TITLE);
     let freeNudge2SentCol = freeNudge2Cols.nudgeSent;
     let freeNudge2AtCol = findCol(header, FREE_NUDGE2_AT_TITLE);
+    let welcomeSentCol = welcomeCol;
+    let welcomeAtCol = findCol(header, WELCOME_AT_HEADER);
     {
       const next = [...header];
       const claim = (idx: number, title: string): number => {
@@ -502,6 +587,12 @@ export async function GET(req: NextRequest) {
       freeNudgeAtCol = claim(freeNudgeAtCol, FREE_NUDGE_AT_TITLE);
       freeNudge2SentCol = claim(freeNudge2SentCol, FREE_NUDGE2_SENT_TITLE);
       freeNudge2AtCol = claim(freeNudge2AtCol, FREE_NUDGE2_AT_TITLE);
+      // The Welcome column itself is placed by quiz-lead when it queues the
+      // first welcome, so a due row always has it; only "Welcome At" may be new.
+      if (welcomePlan.candidates.length || welcomePlan.settle.length || welcomeOptedOut.length) {
+        welcomeSentCol = claim(welcomeSentCol, WELCOME_HEADER);
+        welcomeAtCol = claim(welcomeAtCol, WELCOME_AT_HEADER);
+      }
       if (next.length > header.length) {
         // Widen the fixed-width grid before writing past its last column.
         await ensureGridColumns(sheets, spreadsheetId, LEADS_SHEET, next.length - 1);
@@ -565,6 +656,55 @@ export async function GET(req: NextRequest) {
         updates.push({ range: `${LEADS_SHEET}!${colLetter(call1SentCol)}${c.rowNumber}`, values: [["Y"]] });
         updates.push({ range: `${LEADS_SHEET}!${colLetter(call1AtCol)}${c.rowNumber}`, values: [[stampedAt]] });
       }
+    }
+
+    // The delayed welcome, after the call reminders and before the nudges: it
+    // answers a quiz she finished minutes ago, so it is the next most
+    // time-sensitive. No civil-hours gate, deliberately: it used to go out the
+    // instant she submitted, at whatever hour that was, and it still answers
+    // her own action. Rows that settle without a message are stamped first.
+    //
+    // Its stamps are written in their OWN batch straight after this loop, not
+    // with the rest at the end. If a later send in this run exhausted the
+    // Workers subrequest budget, the final batch would throw, nothing would be
+    // stamped, and every welcome here would go out again five minutes later.
+    const welcomeUpdates: { range: string; values: string[][] }[] = [];
+    const stampWelcome = (rowNumber: number, value: string) => {
+      welcomeUpdates.push({ range: `${LEADS_SHEET}!${colLetter(welcomeSentCol)}${rowNumber}`, values: [[value]] });
+      welcomeUpdates.push({ range: `${LEADS_SHEET}!${colLetter(welcomeAtCol)}${rowNumber}`, values: [[stampedAt]] });
+    };
+    for (const s of welcomePlan.settle) stampWelcome(s.rowNumber, s.outcome);
+    for (const c of welcomeOptedOut) stampWelcome(c.rowNumber, WELCOME_OPTED_OUT);
+    for (const c of welcomePlan.candidates) {
+      // Same choice quiz-lead made: the personal template needs all three of
+      // her lead id, score and blocker count; without them, the plain one.
+      const personal = !!(c.leadId && c.score && c.markers);
+      let template = personal ? "welcome_lead_score_v2" : "welcome_lead_v2";
+      let r = personal
+        ? await sendTryingLanguages((language) =>
+            sendWelcomeLeadWithLink(c.phone, c.name, c.leadId, { score: c.score, markers: c.markers }, language),
+          )
+        : await sendWelcomeLead(c.phone, c.name);
+      // A config-level failure keeps failing until a human fixes it, so fall
+      // back to the template that works; a transient one is retried next poll.
+      if (!r.sent && personal && isTemplateConfigError(r.error)) {
+        template = "welcome_lead_v2 (fallback)";
+        r = await sendWelcomeLead(c.phone, c.name);
+      }
+      results.push({
+        job: "welcome", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
+        sent: r.sent, template, detail: r.error || r.skipped,
+      });
+      if (r.sent) stampWelcome(c.rowNumber, WELCOME_SENT);
+      else if (r.skipped) stampWelcome(c.rowNumber, `skipped: ${r.skipped}`.slice(0, 60));
+      // A failed send stays "due" and is retried by the next poll, until
+      // WELCOME_MAX_AGE_HOURS settles it as expired.
+    }
+    if (welcomeUpdates.length) {
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId,
+        requestBody: { valueInputOption: "USER_ENTERED", data: welcomeUpdates },
+      });
     }
 
     // Free funnel last, deliberately. The call reminders above are the only

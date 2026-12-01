@@ -24,6 +24,7 @@ import { readHeaderRow, columnPlacer, THYROID_SCORE_HEADER, BLOCKERS_HEADER } fr
 import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall } from "@/lib/decode-commitment";
 import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "@/lib/decode-gate";
 import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
+import { WELCOME_HEADER, WELCOME_DUE, WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
 
 export const dynamic = "force-dynamic";
@@ -164,6 +165,11 @@ export async function POST(req: NextRequest) {
     console.warn(`[quiz-lead] bot check UNVERIFIED (${bot.reason}) leadId=${str(payload.leadId) || "(none)"}: lead saved and marked; WhatsApp and Meta skipped`);
   }
 
+  // Does her welcome WhatsApp wait for the five-minute poll? Set below only
+  // when the "due" stamp is actually placed in her row; if it is not, the
+  // welcome goes out straight away exactly as before, so no woman loses it.
+  let welcomeQueued = false;
+
   try {
     const { sheets, sheetId } = await getSheetsClient();
     // All of row 1. This used to read A1:BC1, which stops at 55 columns on a
@@ -298,6 +304,20 @@ export async function POST(req: NextRequest) {
       else console.error("[quiz-lead] could not place the Gate Outcome column; lead saved unstamped");
     }
 
+    // Her welcome WhatsApp is queued, not sent (lib/welcome-plan.ts). Sent the
+    // instant she submitted, it reached a woman who booked straight away next
+    // to her booking confirmation, telling her to book a call she had just
+    // booked. The poll sends it WELCOME_DELAY_MINUTES later only if she has not
+    // booked by then. Same audience as the old instant send: every verified
+    // submission except the Cal.com pay-at-end path, which gets its booking
+    // confirmation below instead.
+    let welcomeIdx = -1;
+    if (str(payload.phone) && !unverified && str(payload.source) !== "calcom_pay_at_end") {
+      welcomeIdx = await placeColumn(WELCOME_HEADER);
+      if (welcomeIdx >= 0) cells.set(welcomeIdx, WELCOME_DUE);
+      else console.error("[quiz-lead] could not place the Welcome column; welcome sent straight away instead");
+    }
+
     const width = cells.size ? Math.max(...cells.keys()) + 1 : 0;
     const row = Array.from({ length: width }, (_, i) => cells.get(i) ?? "");
 
@@ -342,6 +362,11 @@ export async function POST(req: NextRequest) {
         { length: Math.max(existing.length, row.length) },
         (_, i) => (row[i] ?? "") !== "" ? row[i] : (existing[i] ?? ""),
       );
+      // A second post for the same lead (resume link, retried request) must
+      // not re-queue a welcome that was already sent or settled.
+      if (welcomeIdx >= 0 && (existing[welcomeIdx] ?? "").trim() !== "") {
+        merged[welcomeIdx] = existing[welcomeIdx];
+      }
       await sheets.spreadsheets.values.update({
         spreadsheetId: sheetId,
         range: `${SHEET_NAME}!A${targetRow}`,
@@ -357,6 +382,7 @@ export async function POST(req: NextRequest) {
         requestBody: { values: [row] },
       });
     }
+    welcomeQueued = welcomeIdx >= 0;
   } catch (err) {
     console.error("[quiz-lead] sheet write failed:", err instanceof Error ? err.message : String(err));
     return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });
@@ -372,7 +398,10 @@ export async function POST(req: NextRequest) {
   const metaRouting = metaRoutingFor({ name: str(payload.name), email: str(payload.email), phone: str(payload.phone) });
   const metaTestCode = metaRouting.send && metaRouting.testCode ? { testCode: metaRouting.testCode } : {};
 
-  // First-touch WhatsApp, fired the instant the quiz is finished.
+  // First-touch WhatsApp. Since 1-Dec-2026 it is queued in her row and sent by
+  // the five-minute poll ~10 minutes later, unless she has booked by then
+  // (lib/welcome-plan.ts); it is sent from here only if the queue stamp could
+  // not be written. The history below is why it must not wait for hours.
   //
   // This is the fix for the funnel's biggest measured leak: leads were
   // sitting 2-9 hours waiting for a manual WhatsApp, by which point the pain
@@ -521,6 +550,15 @@ export async function POST(req: NextRequest) {
               (rb.error ? ` error=${rb.error}` : "") +
               (rb.skipped ? ` skipped=${rb.skipped}` : ""),
           );
+          return;
+        }
+
+        // Queued in her row: /api/cron/payment-reminder sends it after the
+        // delay unless she books first (lib/welcome-plan.ts). What follows is
+        // the old instant send, kept for the one case where the stamp could
+        // not be written.
+        if (welcomeQueued) {
+          console.log(`[quiz-lead] welcome queued leadId=${leadId || "(none)"}: the poll sends it after ${WELCOME_DELAY_MINUTES} min unless she books first`);
           return;
         }
 
