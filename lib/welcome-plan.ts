@@ -1,0 +1,277 @@
+/**
+ * The welcome WhatsApp (welcome_lead_score_v2), sent a few minutes AFTER the
+ * quiz instead of the instant she submits her details, and only if she has not
+ * booked in the meantime.
+ *
+ * Why it moved (1-Dec-2026). The welcome reads "your score is 43/100 … Book
+ * your 1-1 thyroid consultation". It used to go out from /api/quiz-lead the
+ * moment the gate was submitted. A woman who books straight away, which is
+ * what the page asks her to do, picks a slot within a minute or two, so the
+ * welcome and booking_confirmed_free_v2 reach her together: "book your call"
+ * next to "your call is confirmed". On the owner's E2E test both landed in the
+ * same second. The welcome is MARKETING and the confirmation is UTILITY, so
+ * Meta may even deliver the welcome second.
+ *
+ * Now quiz-lead stamps her row "due" in the Welcome column and the five-minute
+ * poll (/api/cron/payment-reminder, called by cron-job.org) sends it once the
+ * row is WELCOME_DELAY_MINUTES old. If she booked first, the row is stamped
+ * "booked" and nothing is sent: booking_confirmed_free_v2 is the message she
+ * needs. A woman who has not booked still hears from us within ~15 minutes,
+ * which keeps the reason the welcome exists (leads used to wait 2-9 hours for
+ * a manual message, by which time the pain had faded).
+ *
+ * Pure: no I/O, so the tests run it on plain arrays.
+ */
+import { phoneKey, parseSheetTime, FREE_NUDGE_RECENT_BOOKING_DAYS, type FreeNudgeCalGate } from "./reminder-plan.ts";
+
+export const WELCOME_HEADER = "Welcome";
+export const WELCOME_AT_HEADER = "Welcome At";
+
+/** What quiz-lead writes. The only value this planner acts on. */
+export const WELCOME_DUE = "due";
+/** Outcomes written back by the cron. Anything but "due" settles the row. */
+export const WELCOME_SENT = "Y";
+export const WELCOME_BOOKED = "booked";
+export const WELCOME_DUPLICATE = "dup";
+export const WELCOME_EXPIRED = "expired";
+export const WELCOME_OPTED_OUT = "optout";
+/** A due row the poll can never send to. Settled so it does not sit "due". */
+export const WELCOME_NO_PHONE = "skipped: no phone";
+export const WELCOME_NO_TIME = "skipped: no time";
+
+/**
+ * Minutes after the quiz before the welcome may go. The poll runs every five
+ * minutes, so she hears from us 10 to 15 minutes after the quiz. Both E2E
+ * bookings on 1-Dec were made under a minute after the quiz; a slower woman
+ * who is still choosing a slot at minute 10 gets the welcome as a nudge, which
+ * is what it is for.
+ */
+export const WELCOME_DELAY_MINUTES = 10;
+
+/**
+ * After this the welcome is stale and is not sent at all: the moment it
+ * answers has passed, and the next-morning free nudge (FREE_NUDGE_STAGE1, 20 h)
+ * takes over. It only matters if the poll was down for hours.
+ */
+export const WELCOME_MAX_AGE_HOURS = 6;
+
+/** One welcome per woman per day, however many times she retakes the quiz. */
+export const WELCOME_REPEAT_HOURS = 24;
+
+/**
+ * Workers free plan: 50 subrequests per run. A welcome costs about five (the
+ * Graph send plus the Messages-tab mirror the coach reads in /inbox), and the
+ * same run may also carry call reminders and nudges. Three per run is 36 an
+ * hour at the five-minute poll, far above the quiz rate.
+ */
+export const WELCOME_LIMIT = 3;
+
+export type WelcomeColumns = {
+  leadId: number;
+  name: number;
+  phone: number;
+  /** Column A, "Timestamp", written by quiz-lead when it creates the row. */
+  createdAt: number;
+  bookingStatus: number;
+  sessionDate: number;
+  email: number;
+  welcome: number;
+  /** "Thyroid Score": the number she saw on screen. -1 when absent. */
+  score: number;
+  /** "Blockers": how many of the seven her answers flagged. -1 when absent. */
+  markers: number;
+};
+
+export type WelcomeCandidate = {
+  rowNumber: number;
+  name: string;
+  phone: string;
+  leadId: string;
+  score: string;
+  markers: string;
+  ageMinutes: number;
+};
+
+export type WelcomeSettle = {
+  rowNumber: number;
+  outcome:
+    | typeof WELCOME_BOOKED
+    | typeof WELCOME_DUPLICATE
+    | typeof WELCOME_EXPIRED
+    | typeof WELCOME_NO_PHONE
+    | typeof WELCOME_NO_TIME;
+};
+
+export type WelcomeSkips = {
+  /** Due, but she already has a booking: stamped "booked", nothing sent. */
+  booked: number;
+  /** Due, but another row of hers is fresher or was welcomed today. */
+  duplicate: number;
+  /** Due, but older than WELCOME_MAX_AGE_HOURS. Stamped "expired". */
+  expired: number;
+  /** Due, still inside the delay. Picked up by a later poll. */
+  tooNew: number;
+  noPhone: number;
+  unparseableTime: number;
+  /** Would be sent, but Cal.com could not be read in full, so she is held for
+   *  the next poll rather than risk "book your call" after she booked. */
+  calUnavailable: number;
+  overCap: number;
+};
+
+export type WelcomePlan = {
+  candidates: WelcomeCandidate[];
+  /** Rows to stamp with a final outcome this run, nothing sent to them. */
+  settle: WelcomeSettle[];
+  skipped: WelcomeSkips;
+  /** Rows whose Welcome cell is "due". */
+  due: number;
+};
+
+const cell = (row: string[], i: number): string => (i < 0 ? "" : String(row?.[i] ?? "").trim());
+
+export function planDelayedWelcomes(opts: {
+  rows: string[][];
+  cols: WelcomeColumns;
+  now: number;
+  /** Cal.com: emails with an upcoming booking (CalState.active). */
+  bookedEmails?: Set<string>;
+  /** Same gate as the free nudges. Null: Cal.com unreadable, hold every send. */
+  cal: FreeNudgeCalGate | null;
+  delayMinutes?: number;
+  maxAgeHours?: number;
+  limit?: number;
+}): WelcomePlan {
+  const {
+    rows,
+    cols,
+    now,
+    bookedEmails,
+    cal,
+    delayMinutes = WELCOME_DELAY_MINUTES,
+    maxAgeHours = WELCOME_MAX_AGE_HOURS,
+    limit = WELCOME_LIMIT,
+  } = opts;
+
+  const skipped: WelcomeSkips = {
+    booked: 0, duplicate: 0, expired: 0, tooNew: 0, noPhone: 0, unparseableTime: 0, calUnavailable: 0, overCap: 0,
+  };
+  const settle: WelcomeSettle[] = [];
+
+  const sheetBooked = (r: string[]): boolean => !!(cell(r, cols.bookingStatus) || cell(r, cols.sessionDate));
+  const calBooked = (r: string[]): boolean => {
+    const email = cell(r, cols.email).toLowerCase();
+    if (email && bookedEmails?.has(email)) return true;
+    const key = phoneKey(cell(r, cols.phone));
+    return !!key && !!cal?.bookedPhones.has(key);
+  };
+
+  // One woman, many rows: a retaken quiz is a new row, and her booking may be
+  // written to a different row from the one that is due. A booking on another
+  // of her rows settles this one too, but only from a row of this round of the
+  // funnel (the same window Cal.com's recent-booking read uses): a booking
+  // status from months ago must not silence a woman who has come back. A
+  // welcome sent on any of her rows in the last day means no second one.
+  const recentFrom = now - FREE_NUDGE_RECENT_BOOKING_DAYS * 24 * 3600_000;
+  const bookedPhones = new Set<string>();
+  const welcomedPhones = new Set<string>();
+  for (const r of rows) {
+    const row = r ?? [];
+    const key = phoneKey(cell(row, cols.phone));
+    if (!key) continue;
+    const created = parseSheetTime(cell(row, cols.createdAt));
+    if (calBooked(row) || (sheetBooked(row) && created !== null && created >= recentFrom)) bookedPhones.add(key);
+    if (cell(row, cols.welcome).toUpperCase() === WELCOME_SENT) {
+      const at = parseSheetTime(cell(row, cols.createdAt));
+      if (at !== null && now - at <= WELCOME_REPEAT_HOURS * 3600_000) welcomedPhones.add(key);
+    }
+  }
+
+  let due = 0;
+  const eligible: WelcomeCandidate[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i] ?? [];
+    if (cell(row, cols.welcome).toLowerCase() !== WELCOME_DUE) continue;
+    due++;
+    const rowNumber = i + 2;
+
+    const phone = cell(row, cols.phone).replace(/\.0$/, "").replace(/\D/g, "");
+    const key = phoneKey(phone);
+    if (!key) {
+      // Includes a row the bot check marked unverified after it was queued
+      // (the cron blanks those phones). Settled, so it never sits "due".
+      skipped.noPhone++;
+      settle.push({ rowNumber, outcome: WELCOME_NO_PHONE });
+      continue;
+    }
+
+    // Booked first: the confirmation is the message she needs. Settled even
+    // inside the delay, so a row never sits "due" after she has booked. Her
+    // OWN row's booking state counts whatever its age.
+    if (bookedPhones.has(key) || sheetBooked(row)) {
+      skipped.booked++;
+      settle.push({ rowNumber, outcome: WELCOME_BOOKED });
+      continue;
+    }
+
+    const createdAt = parseSheetTime(cell(row, cols.createdAt));
+    if (createdAt === null) {
+      skipped.unparseableTime++;
+      settle.push({ rowNumber, outcome: WELCOME_NO_TIME });
+      continue;
+    }
+    const ageMinutes = (now - createdAt) / 60000;
+    if (ageMinutes > maxAgeHours * 60) {
+      skipped.expired++;
+      settle.push({ rowNumber, outcome: WELCOME_EXPIRED });
+      continue;
+    }
+    if (welcomedPhones.has(key)) {
+      skipped.duplicate++;
+      settle.push({ rowNumber, outcome: WELCOME_DUPLICATE });
+      continue;
+    }
+    if (ageMinutes < delayMinutes) {
+      skipped.tooNew++;
+      continue;
+    }
+
+    eligible.push({
+      rowNumber,
+      name: cell(row, cols.name),
+      phone,
+      leadId: cell(row, cols.leadId),
+      score: cell(row, cols.score),
+      markers: cell(row, cols.markers),
+      ageMinutes: Math.round(ageMinutes),
+    });
+  }
+
+  // Several due rows for one phone (she retook the quiz): the freshest carries
+  // the score she saw last, so it is the one sent; the rest are settled.
+  eligible.sort((a, b) => a.ageMinutes - b.ageMinutes);
+  const claimed = new Set<string>();
+  const unique: WelcomeCandidate[] = [];
+  for (const c of eligible) {
+    const key = phoneKey(c.phone);
+    if (claimed.has(key)) {
+      skipped.duplicate++;
+      settle.push({ rowNumber: c.rowNumber, outcome: WELCOME_DUPLICATE });
+      continue;
+    }
+    claimed.add(key);
+    unique.push(c);
+  }
+
+  // Cal.com unreadable: a booking the sheet has not heard of yet would be
+  // invisible, which is the exact case this delay exists for. Hold; the next
+  // poll is five minutes away and the window is hours wide.
+  if (!cal) {
+    skipped.calUnavailable = unique.length;
+    return { candidates: [], settle, skipped, due };
+  }
+
+  const candidates = unique.slice(0, limit);
+  skipped.overCap = unique.length - candidates.length;
+  return { candidates, settle, skipped, due };
+}
