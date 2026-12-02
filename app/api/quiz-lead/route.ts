@@ -14,7 +14,7 @@
  * rather than guessed, so nothing ever gets written to the wrong column.
  */
 import { NextRequest, NextResponse, after } from "next/server";
-import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent } from "@/lib/server-tracking";
+import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent, getCookieFromReq } from "@/lib/server-tracking";
 import { quizCompleteCustomData } from "@/lib/meta-custom-data";
 import { metaRoutingFor } from "@/lib/owner-filter";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
@@ -25,6 +25,8 @@ import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall } from "@/lib/decode-com
 import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "@/lib/decode-gate";
 import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
 import { WELCOME_HEADER, WELCOME_DUE, WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
+import { saveBookingHint } from "@/lib/booking-hints";
+import { getLedgerDb } from "@/lib/ledger";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
 
 export const dynamic = "force-dynamic";
@@ -430,6 +432,21 @@ export async function POST(req: NextRequest) {
         const phone = str(payload.phone);
         const name = str(payload.name);
         const leadId = str(payload.leadId);
+
+        // Her own IP and user agent, for the server Schedule sent when she
+        // books. That event comes from Cal.com's server, which cannot see
+        // her device, so /api/cal-webhook reads this hint back by her lead id
+        // (lib/booking-hints.ts). Verified submissions only: this block never
+        // runs for a bot-check failure. Never throws, gives up after 2 s.
+        // Her fbc/fbp ride along as a FALLBACK for bookings that reach Cal.com
+        // without them: same order as QuizComplete below (the page's value,
+        // else the cookie, else fbc built from fbclid).
+        if (leadId) {
+          const hintAt = payload.attribution ?? {};
+          const hintFbc = hintAt.fbc || getCookieFromReq(req, "_fbc") || (hintAt.fbclid ? `fb.1.${Date.now()}.${hintAt.fbclid}` : "");
+          const hintFbp = hintAt.fbp || getCookieFromReq(req, "_fbp");
+          await saveBookingHint(await getLedgerDb(), { leadId, ip: clientIp, ua: userAgent, fbc: hintFbc, fbp: hintFbp, at: Date.now() });
+        }
 
         // QuizComplete → Meta, server-side: she finished the /decode quiz.
         // custom_data is value and currency ONLY (lib/meta-custom-data.ts). Her

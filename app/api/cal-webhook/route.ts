@@ -46,6 +46,8 @@ import { metaRoutingFor } from '@/lib/owner-filter'
 import { QUALIFIED_MIN_SCORE } from '@/lib/booking-lead-score'
 import { lookupSheetScore } from '@/lib/booking-lead-score-sheet'
 import { applyBookingState } from '@/lib/booking-state-sheet'
+import { readBookingHint, describeHint, firstSignal } from '@/lib/booking-hints'
+import { getLedgerDb } from '@/lib/ledger'
 import crypto from 'crypto'
 
 const CAL_WEBHOOK_SECRET = process.env.CAL_WEBHOOK_SECRET
@@ -246,15 +248,37 @@ export async function POST(req: NextRequest) {
     // SAME external_id the browser Schedule sends (visitor_id) so they match;
     // uid only as a last resort. event_id (schedule_<uid>) is unchanged either way.
     const externalId = metaValue(metadata, 'visitor_id') || uid
-    const fbc = metaValue(metadata, 'fbc') || getCookieFromReq(req, '_fbc')
-    const fbp = metaValue(metadata, 'fbp') || getCookieFromReq(req, '_fbp')
+    // Device and click signals saved from HER request at the quiz
+    // (lib/booking-hints.ts), found by the lead id /session-booked passes to
+    // Cal.com. See the user-data comment below for why. Fail-open: no hint, no
+    // binding, an error or a 2 s timeout → null, and everything below is
+    // exactly as before.
+    const hint = await readBookingHint(await getLedgerDb(), metaValue(metadata, 'leadId'), Date.now())
+    // Booking metadata first, then a cookie riding on this request, and the
+    // hint ONLY when both are empty: it fills a gap, it never replaces what the
+    // booking carried. 2-Dec-2026 ledger: the server Schedule had fbc on 77% of
+    // real bookings (Lead 92%) and fbp on 95%.
+    const fbcPick = firstSignal(['metadata', metaValue(metadata, 'fbc')], ['cookie', getCookieFromReq(req, '_fbc')], ['hint', hint?.fbc])
+    const fbpPick = firstSignal(['metadata', metaValue(metadata, 'fbp')], ['cookie', getCookieFromReq(req, '_fbp')], ['hint', hint?.fbp])
+    const fbc = fbcPick.value
+    const fbp = fbpPick.value
+    console.log(`[cal-webhook] device hint uid=${uid}: ${describeHint(hint)} fbc_from=${fbcPick.source} fbp_from=${fbpPick.source}`)
 
-    // clientIp / userAgent are deliberately ABSENT: this request is Cal.com's
+    // This request's own IP and user agent are NEVER used: it is Cal.com's
     // server calling ours, so getClientIp/getUserAgent would report Cal's
     // datacenter egress IP and Cal's HTTP client as if they were the woman who
     // booked — actively wrong signals that pollute matching. Her real browser
     // identifiers arrive via metadata (fbc/fbp/visitor_id) when she booked
     // through the site embed, and via the browser Schedule leg's own request.
+    //
+    // Her real IP and user agent come from the hint /api/quiz-lead saved from
+    // HER request when she submitted the quiz (lib/booking-hints.ts), found by
+    // the lead id /session-booked passes to Cal.com. Until 2-Dec-2026 the
+    // server Schedule carried no device signals at all (client_user_agent on 0%
+    // of real Schedules in the ledger, 100% of Leads), though Meta requires the
+    // user agent for website events and Schedule is what the ads optimise for.
+    // Fail-open: no hint → sent without them, exactly as before. Logged as
+    // presence only (above), never the values.
     const userData = buildUserData({
       email,
       phone,
@@ -264,6 +288,8 @@ export async function POST(req: NextRequest) {
       externalId,
       fbc,
       fbp,
+      clientIp: hint?.ip || undefined,
+      userAgent: hint?.ua || undefined,
       country: 'in',
     })
 
