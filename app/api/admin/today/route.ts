@@ -51,6 +51,7 @@ import { readFlags } from "@/lib/automation-flags";
 import { liveBridgeConfig } from "@/lib/bridge-settings";
 import { DRIVE_BRIDGE_VERSION } from "@/lib/drive-bridge-source";
 import { payLinkFor, readPaymentLinks } from "@/lib/payment-links";
+import { IDEAL_CLIENT_AT_HEADER, IDEAL_CLIENT_HEADER, idealRowsOf, isFreshIdeal, laterIso } from "@/lib/ideal-client-stamp";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -133,6 +134,10 @@ export async function GET(req: NextRequest) {
     // the plain exact-match helper, not the tolerant one above: this column is
     // written by /api/admin/mark under a fixed title, never typed by hand.
     dmPresent: col(header, "DM Present"),
+    // Written by /api/cal-webhook when a booking is an ideal client
+    // (lib/ideal-client-stamp). Absent until the first one: -1 reads as none.
+    idealClient: col(header, IDEAL_CLIENT_HEADER),
+    idealClientAt: col(header, IDEAL_CLIENT_AT_HEADER),
   };
 
   // ── Acquisition ───────────────────────────────────────────────────────────
@@ -404,11 +409,25 @@ export async function GET(req: NextRequest) {
     for (const k of j.keys) byKey.set(k, j);
     for (const b of j.person.bookings) byUid.set(b.uid, j);
   }
+  // Ideal clients (lib/ideal-client-stamp): every row the webhook marked,
+  // joined to her journey by phone or email, newest verdict kept. One pass
+  // over rows already in memory; no extra read.
+  const idealAt = new Map<string, string>();
+  for (const r of idealRowsOf(rows, { ideal: C.idealClient, at: C.idealClientAt, phone: C.phone, email: C.email })) {
+    const j = identityKeys({ phone: r.phone, email: r.email }).map((k) => byKey.get(k)).find(Boolean);
+    if (j) idealAt.set(j.id, laterIso(idealAt.get(j.id), r.at));
+  }
   const shown = new Set<string>();
   const maybe = new Set<string>();
   const queueAt = new Map(J.needsAction.items.map((item, index) => [item.personId, { item, index }]));
   for (const id of queueAt.keys()) shown.add(id);
   for (const c of callsToday) shown.add(c.personId);
+  // A NEW ideal booking always gets a card, whatever else she has pending:
+  // she is the one to reach within minutes. Cancelled bookings are left out.
+  for (const [id, at] of idealAt) {
+    const j = byId.get(id);
+    if (j && !j.booking?.cancelled && isFreshIdeal(at, now)) shown.add(id);
+  }
   for (const t of toMark) {
     const j = byUid.get(t.bookingUid);
     if (j) shown.add(j.id);
@@ -484,6 +503,7 @@ export async function GET(req: NextRequest) {
     drafts,
     paidAsk,
     badges,
+    ideal: idealAt,
     payLink: (amount: number) => payLinkFor(amount, links),
     templates: { followups: !!flags?.followup_templates_approved, reminder: !!flags?.confirm_reminder_template_approved },
   };

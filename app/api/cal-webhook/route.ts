@@ -45,6 +45,7 @@ import { qualifiedScheduleCustomData } from '@/lib/meta-custom-data'
 import { metaRoutingFor } from '@/lib/owner-filter'
 import { lookupSheetAnswers } from '@/lib/booking-lead-score-sheet'
 import { idealClientVerdict } from '@/lib/ideal-client'
+import { stampIdealClientOnSheet } from '@/lib/ideal-client-stamp-sheet'
 import { applyBookingState } from '@/lib/booking-state-sheet'
 import crypto from 'crypto'
 
@@ -349,6 +350,13 @@ export async function POST(req: NextRequest) {
             ...(testCode ? { testCode } : {}),
           })
           console.log(`[cal-webhook] QualifiedSchedule uid=${uid} ideal: yes source=${source} result=${JSON.stringify(q).slice(0, 160)}`)
+          // Speed to lead: the same verdict on HER Leads row ("Ideal Client" =
+          // Y, "Ideal Client At"), so Today puts her at the top with an
+          // "Ideal client" badge and the coach reaches her within minutes
+          // (lib/ideal-client-stamp). After the Meta send on purpose: a sheet
+          // problem costs only the badge. Never throws.
+          const stamped = await stampIdealClientOnSheet(found?.rows, new Date().toISOString())
+          console.log(`[cal-webhook] Ideal Client stamp uid=${uid}: ${stamped}`)
         } else {
           console.log(`[cal-webhook] Schedule not qualified uid=${uid} ideal: no (${verdict.reasons.join(',')}) source=${source}`)
         }

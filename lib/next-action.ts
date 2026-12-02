@@ -163,6 +163,8 @@ export type CardFacts = {
   templates: { followups: boolean; reminder: boolean };
   paidAsk: PaidAsk | null;
   badge: Badge | null;
+  /** Her booking was judged an ideal client (lib/ideal-client-stamp): when. Null or absent otherwise. */
+  ideal?: { at: string } | null;
 };
 
 export type CardContext = {
@@ -176,6 +178,8 @@ export type CardContext = {
   templates?: { followups: boolean; reminder: boolean };
   paidAsk?: Map<string, PaidAsk>;
   badges?: Map<string, Badge>;
+  /** Journey id → when her booking was judged an ideal client. */
+  ideal?: Map<string, string>;
 };
 
 // ── The card ────────────────────────────────────────────────────────────────
@@ -252,6 +256,8 @@ export type ClientCard = {
   firstLeadAt: string | null;
   paidAsk: PaidAsk | null;
   badge: Badge | null;
+  /** Ideal client (lib/ideal-client-stamp): shown as a badge, and first among equally urgent cards. */
+  ideal?: { at: string } | null;
 };
 
 // ── Small pure helpers ──────────────────────────────────────────────────────
@@ -394,6 +400,7 @@ export function factsOf(j: Journey, ctx: CardContext): CardFacts {
     templates: ctx.templates ?? { followups: false, reminder: false },
     paidAsk: ctx.paidAsk?.get(j.id) ?? null,
     badge: ctx.badges?.get(j.id) ?? null,
+    ideal: ctx.ideal?.has(j.id) ? { at: ctx.ideal.get(j.id) ?? "" } : null,
   };
 }
 
@@ -1173,13 +1180,20 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
     firstLeadAt: f.firstLeadAt,
     paidAsk: f.paidAsk,
     badge: f.badge,
+    ideal: f.ideal ?? null,
   };
 }
 
-/** Rank, then the clock: the sooner thing first inside a rank. */
+/**
+ * Rank, then an ideal client before anyone else in the same rank, then the
+ * clock: the sooner thing first. Ideal never jumps a MORE urgent rank (an
+ * overdue summary still comes first); among equals, the booking worth the
+ * most is the one he reaches first.
+ */
 export function sortCards(cards: ClientCard[]): ClientCard[] {
   const at = (c: ClientCard) => firstFinite(ms(c.summaryDue?.at), ms(c.callAt), Infinity);
-  return [...cards].sort((a, b) => a.rank - b.rank || at(a) - at(b) || a.name.localeCompare(b.name));
+  const idealFirst = (c: ClientCard) => (c.ideal ? 0 : 1);
+  return [...cards].sort((a, b) => a.rank - b.rank || idealFirst(a) - idealFirst(b) || at(a) - at(b) || a.name.localeCompare(b.name));
 }
 
 /** The Today tiles that are counts of the cards themselves (lib/metrics owns the rest). */
