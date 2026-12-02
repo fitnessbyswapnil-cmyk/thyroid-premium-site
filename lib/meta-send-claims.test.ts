@@ -600,7 +600,7 @@ test("a broken claim table never fails the cron: the purge just reports null", a
 });
 
 test("a full cron run fits the free plan's 50 subrequests even if every D1 call counts", () => {
-  const fixed = 3; // due list, claim table create-if-missing, purge
+  const fixed = 4; // due list, claim table create-if-missing, claim purge, booking-hint purge (route)
   const perRow = 5; // live claim, run lease, Meta send, outcome write, claim release
   assert.ok(fixed + RETRY_BATCH_SIZE * perRow <= 50, `${fixed} + ${RETRY_BATCH_SIZE} × ${perRow}`);
 });

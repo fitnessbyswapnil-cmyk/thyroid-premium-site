@@ -337,7 +337,7 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             <Button t={t} variant="quiet" size="sm" onClick={() => setBar(null)}>Show all</Button>
           </div>
         ) : null}
-        {d && doNow.length === 0 && overdue.length === 0 && (
+        {d && doNow.length === 0 && overdue.length === 0 && idealNow.length === 0 && (
           <div style={{ ...box, color: t.ink2, fontSize: 14 }}>{bar ? "Nobody in that bar needs you right now." : "Nothing waiting on you. Rare — enjoy it."}</div>
         )}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>{doNow.map(card)}</div>

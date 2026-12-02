@@ -63,13 +63,14 @@ export const EXPIRY_MARGIN_S = 60 * 60
  * invocation, counting every D1 call as one: whether D1 counts toward the 50
  * was not confirmed (2-Dec-2026), so this assumes it does. A run makes 3 fixed
  * calls (the due list, the claim table's create-if-missing, the stale-claim
- * purge), then at most 5 per row: the live send claim, the run lease
- * (claimRetry), the Meta send, the outcome write, the claim release.
- * 3 + 9 × 5 = 48. It was 20 (20 × 3 + 1 = 61) before the send claim, which
- * could already overflow if D1 counts. At one run every 15 minutes that is 36
- * resends an hour, far above the failure rate.
+ * purge), the route adds 1 more (the 7-day booking-hint purge), then at most 5
+ * per row: the live send claim, the run lease (claimRetry), the Meta send, the
+ * outcome write, the claim release. 4 + 8 × 5 = 44, leaving headroom. It was
+ * 20 (20 × 3 + 1 = 61) before the send claim, which could already overflow if
+ * D1 counts. At one run every 15 minutes that is 32 resends an hour, far above
+ * the failure rate.
  */
-export const RETRY_BATCH_SIZE = 9
+export const RETRY_BATCH_SIZE = 8
 /** How long a cron run holds a row it is resending, so an overlapping run skips it. */
 export const RETRY_LEASE_MS = 10 * 60 * 1000
 

@@ -381,8 +381,14 @@ export async function POST(req: NextRequest) {
           // "Ideal client" badge and the coach reaches her within minutes
           // (lib/ideal-client-stamp). After the Meta send on purpose: a sheet
           // problem costs only the badge. Never throws.
-          const stamped = await stampIdealClientOnSheet(found?.rows, new Date().toISOString())
-          console.log(`[cal-webhook] Ideal Client stamp uid=${uid}: ${stamped}`)
+          // Not for the owner's own test bookings (routed with a Test Events
+          // code): they would show on Today as an ideal client for 48 h.
+          if (testCode) {
+            console.log(`[cal-webhook] Ideal Client stamp uid=${uid}: skipped (owner test)`)
+          } else {
+            const stamped = await stampIdealClientOnSheet(found?.rows, new Date().toISOString())
+            console.log(`[cal-webhook] Ideal Client stamp uid=${uid}: ${stamped}`)
+          }
         } else {
           console.log(`[cal-webhook] Schedule not qualified uid=${uid} ideal: no (${verdict.reasons.join(',')}) source=${source}`)
         }
