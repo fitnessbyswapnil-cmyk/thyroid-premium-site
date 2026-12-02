@@ -173,3 +173,9 @@ test("the /decode quiz passes her city to the lead score", () => {
   const fn = quiz.slice(quiz.indexOf("function toLeadAnswers("), quiz.indexOf("\n}\n", quiz.indexOf("function toLeadAnswers(")));
   assert.match(fn, /city: a\.city \?\? ""/);
 });
+
+test("Kolkata and Ahmedabad already count as metro if the quiz ever offers them", () => {
+  for (const c of ["Kolkata", "Ahmedabad"]) {
+    assert.equal(scoreIcp({ profession: "Homemaker", city: c }), 7, c);
+  }
+});

@@ -22,7 +22,8 @@
  * writes them to the Leads sheet (app/decode/DecodeQuiz.tsx). A test reads
  * that file and fails if any label here stops existing there.
  */
-import { DECIDES_ALONE, PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
+import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
+import { classifyDecisionRole, classifyPartnerOnCall } from "./decision-maker.ts";
 
 /** What she answered, read back from her Leads row by header name. */
 export type IdealAnswers = {
@@ -32,7 +33,7 @@ export type IdealAnswers = {
   timing?: string;
   /** "City": "Delhi NCR", "Mumbai", … "Somewhere else", or free text from older funnels. */
   city?: string;
-  /** "Decision Maker": DECIDES_ALONE, or the "discuss it with my spouse" option. */
+  /** "Decision Maker": free text, several wordings across funnels (lib/decision-maker). */
   decisionMaker?: string;
   /** "Partner On Call": "yes" | "unsure" | "no" (lib/decode-commitment). */
   partnerOnCall?: string;
@@ -53,7 +54,7 @@ export const BUDGET_HIGH: readonly string[] = ["I can invest ₹50,000", "I can 
 export const BUDGET_MID = "I can invest ₹15,000";
 export const TIMING_THIS_WEEK = "This week";
 export const TIMING_THIS_MONTH = "This month";
-/** Partner On Call value meaning the decision-maker joins the call. */
+/** Partner On Call value meaning the decision-maker joins the call (classifyPartnerOnCall). */
 export const PARTNER_JOINS = "yes";
 
 /**
@@ -101,6 +102,10 @@ const t = (v: string | undefined) => String(v ?? "").trim();
  *  - timing: "This week" or "This month";
  *  - city: a metro area (isMetroCity);
  *  - decision: she decides on her own, or her partner will join the call.
+ *    Read through lib/decision-maker, which knows every funnel's wording
+ *    ("Yes, I decide on my own", /assessment's "Yes, I am the sole financial
+ *    decision-maker", /book's "I decide for myself", …) and reads a shared
+ *    answer as shared first. "unsure" and "no" partners do not count.
  * Missing answers fail their check. A booking with no answers at all is not ideal.
  */
 export function idealClientVerdict(a: IdealAnswers | null | undefined): IdealVerdict {
@@ -108,7 +113,7 @@ export function idealClientVerdict(a: IdealAnswers | null | undefined): IdealVer
   const timing = t(a?.timing);
   const city = t(a?.city);
   const decision = t(a?.decisionMaker);
-  const partner = t(a?.partnerOnCall).toLowerCase();
+  const partner = t(a?.partnerOnCall);
 
   if (!budget && !timing && !city && !decision && !partner) return { ideal: false, reasons: ["no_answers"] };
 
@@ -117,6 +122,7 @@ export function idealClientVerdict(a: IdealAnswers | null | undefined): IdealVer
   if (!budgetOk) reasons.push("budget");
   if (timing !== TIMING_THIS_WEEK && timing !== TIMING_THIS_MONTH) reasons.push("timing");
   if (!isMetroCity(city)) reasons.push("city");
-  if (decision !== DECIDES_ALONE && partner !== PARTNER_JOINS) reasons.push("decision");
+  const decides = classifyDecisionRole(decision) === "sole" || classifyPartnerOnCall(partner) === PARTNER_JOINS;
+  if (!decides) reasons.push("decision");
   return { ideal: reasons.length === 0, reasons };
 }

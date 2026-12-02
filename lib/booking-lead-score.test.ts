@@ -123,3 +123,17 @@ test("answer columns are found by header, rightmost first, like quiz-lead writes
   assert.deepEqual(answerColumns(header), { budget: 3, timing: 4, city: 5, decisionMaker: 6, partnerOnCall: 7 });
   assert.deepEqual(answerColumns([" Budget "]), { budget: 0, timing: -1, city: -1, decisionMaker: -1, partnerOnCall: -1 });
 });
+
+test("a phone match with no answers falls through to email, like the score lookup did", () => {
+  // Her phone is only on a later booking row; her quiz answers sit on a row found by email.
+  const all = [HEADER, arow({ 3: "7987880954" }), arow({ 4: "her@example.com", 55: "I can invest ₹30,000", 37: "Mumbai" })];
+  assert.deepEqual(findBookingAnswers(all, { phone: "7987880954", email: "her@example.com" }, ACOLS), {
+    answers: { budget: "I can invest ₹30,000", city: "Mumbai" },
+    matchedBy: "email",
+    rows: [3],
+  });
+  // Phone and email both answerless: nothing found, rather than an empty match.
+  assert.equal(findBookingAnswers([HEADER, arow({ 3: "7987880954" }), arow({ 4: "her@example.com" })], { phone: "7987880954", email: "her@example.com" }, ACOLS), null);
+  // A lead id is still the only key used when she has one, answers or not.
+  assert.deepEqual(findBookingAnswers([HEADER, arow({ 1: "dq_1" }), arow({ 4: "her@example.com", 55: "I can invest ₹30,000" })], { leadId: "dq_1", email: "her@example.com" }, ACOLS), { answers: {}, matchedBy: "leadId", rows: [2] });
+});

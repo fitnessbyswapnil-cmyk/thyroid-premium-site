@@ -115,8 +115,9 @@ export function answerColumns(header: string[]): Record<AnswerKey, number> {
 
 /**
  * Her answers, merged newest non-empty per column across every row that is
- * hers. Null when no row matches. A match whose answer cells are all blank
- * comes back with empty answers, and lib/ideal-client reads that as not ideal.
+ * hers. Null when no row matches. By lead id, a match whose answer cells are
+ * all blank comes back with empty answers (lib/ideal-client: not ideal). By
+ * phone or email, a match with no answers is skipped so the next key is tried.
  *
  * @param all  Every sheet row, header at index 0 (sparse rows are fine).
  */
@@ -159,7 +160,12 @@ export function findBookingAnswers(
         if (v) cells[c] = v;
       }
     }
-    return rows.length ? { answers: read(cells), matchedBy, rows } : null;
+    // A match must carry at least one answer, else the next key is tried:
+    // her phone may sit only on a later booking row while the quiz row that
+    // holds her answers was found by email (the old score lookup worked the
+    // same way).
+    const answers = read(cells);
+    return rows.length && Object.keys(answers).length ? { answers, matchedBy, rows } : null;
   };
 
   const phone = last10(who.phone);

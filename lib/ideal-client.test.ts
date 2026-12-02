@@ -64,6 +64,25 @@ test("decision: decides alone, or the partner joins the call; 'unsure' and 'no' 
   assert.equal(verdict({ decisionMaker: "", partnerOnCall: " YES " }).ideal, true, "trimmed, case-insensitive");
 });
 
+test("decision: every funnel's wording is read by meaning (lib/decision-maker)", () => {
+  for (const sole of [
+    "Yes, I am the sole financial decision-maker", // /assessment
+    "Yes, I decide on my own", // /decode
+    "I decide for myself", // /book
+    "I decide, then tell my family",
+    "I discuss with my partner, but it's my choice",
+  ]) assert.equal(verdict({ decisionMaker: sole }).ideal, true, sole);
+  for (const shared of [
+    "No, I need to discuss it with my spouse/family", // /assessment
+    "No, I need to discuss it with my spouse or family", // /decode
+    "My partner / family decides", // /book
+  ]) {
+    assert.deepEqual(verdict({ decisionMaker: shared }).reasons, ["decision"], shared);
+    assert.equal(verdict({ decisionMaker: shared, partnerOnCall: "Yes" }).ideal, true, `${shared} + partner joins`);
+    assert.deepEqual(verdict({ decisionMaker: shared, partnerOnCall: "not sure" }).reasons, ["decision"], `${shared} + unsure`);
+  }
+});
+
 test("every failing check is reported, as codes only", () => {
   assert.deepEqual(
     idealClientVerdict({ budget: "I'll decide on the call", timing: "Just exploring for now", city: "Kerala" }),
