@@ -2370,6 +2370,8 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                                       ? `Sale sent to Meta with ${metaSend.keys} match signals`
                                       : metaSend.status === "already_sent"
                                       ? "Already reported to Meta — not sent twice"
+                                      : metaSend.status === "in_flight"
+                                      ? "Another request is sending this sale to Meta right now — not sent twice"
                                       : "Meta did not accept this conversion — check Vercel logs"
                                   }
                                   style={{
@@ -2379,7 +2381,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                                     color:
                                       metaSend.status === "sent"
                                         ? t.teal
-                                        : metaSend.status === "already_sent"
+                                        : metaSend.status === "already_sent" || metaSend.status === "in_flight"
                                         ? t.ink2
                                         : t.clay,
                                   }}
@@ -2388,6 +2390,8 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                                     ? `→ Meta ✓ (${metaSend.keys} signals)`
                                     : metaSend.status === "already_sent"
                                     ? "→ Meta ✓ earlier"
+                                    : metaSend.status === "in_flight"
+                                    ? "→ Meta sending…"
                                     : "→ Meta failed"}
                                 </span>
                               )}

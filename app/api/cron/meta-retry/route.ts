@@ -23,27 +23,21 @@
  *
  * ?dryRun=1  reports what would be resent or retired and changes nothing.
  *
+ * THE RUN ITSELF is lib/meta-retry-run.ts (runMetaRetry), so it can be tested
+ * on real SQLite. It also takes the live send claim before each resend (a live
+ * resend of the same id and this run cannot both send) and purges send claims
+ * older than a day. Batch size and its subrequest arithmetic: RETRY_BATCH_SIZE.
+ *
  * Off Cloudflare (the Vercel rollback copy) there is no ledger: 200, skipped.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../../admin/_lib";
 import { sendToCAPI } from "@/lib/server-tracking";
-import {
-  getLedgerDb,
-  listDueRetries,
-  claimRetry,
-  recordRetry,
-  markDead,
-  parseStoredEvent,
-  retryDecision,
-  MAX_ATTEMPTS,
-  RETRY_BATCH_SIZE,
-} from "@/lib/ledger";
+import { getLedgerDb } from "@/lib/ledger";
+import { runMetaRetry } from "@/lib/meta-retry-run";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-type Outcome = { event_name: string; event_id: string; attempts: number; outcome: string };
 
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -65,60 +59,12 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const rows = await listDueRetries(db, Date.now(), RETRY_BATCH_SIZE);
-  const tally = { sent: 0, failed: 0, dead: 0, skipped: 0, wouldRetry: 0 };
-  const results: Outcome[] = [];
-
-  for (const row of rows) {
-    const base = { event_name: row.event_name, event_id: row.event_id, attempts: row.attempts };
-    const event = parseStoredEvent(row.payload_json, row.event_id);
-    const decision = event ? retryDecision(row, event.event_time, Date.now()) : "expire";
-
-    if (!event || decision === "expire") {
-      const reason = !event
-        ? "stored payload unreadable"
-        : row.attempts >= MAX_ATTEMPTS
-          ? `out of attempts (${row.attempts})`
-          : "past Meta's 7-day event_time window";
-      if (!dryRun) await markDead(db, row, reason);
-      tally.dead++;
-      results.push({ ...base, outcome: `${dryRun ? "would_retire" : "dead"}: ${reason}` });
-      continue;
-    }
-    if (decision !== "retry") {
-      tally.skipped++;
-      results.push({ ...base, outcome: decision });
-      continue;
-    }
-    if (dryRun) {
-      tally.wouldRetry++;
-      results.push({ ...base, outcome: "would_retry" });
-      continue;
-    }
-    // Hold the row for this run, so an overlapping run (the cron plus a manual
-    // call) cannot send it twice.
-    if (!(await claimRetry(db, row, Date.now()))) {
-      tally.skipped++;
-      results.push({ ...base, outcome: "claimed_by_another_run" });
-      continue;
-    }
-
-    // No test code, deliberately: test rows are never selected (see header).
-    const result = await sendToCAPI([event]);
-    const status = await recordRetry(db, { row, event, result });
-    if (result.success) tally.sent++;
-    else if (status === "dead") tally.dead++;
-    else tally.failed++;
-    results.push({
-      ...base,
-      attempts: row.attempts + 1,
-      outcome: result.success ? "sent" : `${status ?? "failed"}: ${(result.error || "unknown error").slice(0, 200)}`,
-    });
-  }
+  // No test code, deliberately: test rows are never selected (see header).
+  const run = await runMetaRetry({ db, send: (events) => sendToCAPI(events), dryRun });
 
   console.log(
-    `[meta-retry] due=${rows.length} sent=${tally.sent} failed=${tally.failed} dead=${tally.dead} skipped=${tally.skipped}` +
-      (dryRun ? ` dryRun wouldRetry=${tally.wouldRetry}` : ""),
+    `[meta-retry] due=${run.due} sent=${run.sent} failed=${run.failed} dead=${run.dead} skipped=${run.skipped}` +
+      (dryRun ? ` dryRun wouldRetry=${run.wouldRetry}` : ` purgedClaims=${run.purgedClaims ?? "n/a"}`),
   );
-  return NextResponse.json({ ok: true, dryRun, due: rows.length, ...tally, results });
+  return NextResponse.json({ ok: true, dryRun, ...run });
 }

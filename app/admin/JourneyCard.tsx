@@ -405,6 +405,7 @@ function PaidControl({ t, card, hooks, nowMs }: { t: Tokens; card: ClientCard; h
         const body = (await r.json().catch(() => ({}))) as { meta?: { status?: string; tooOld?: boolean } };
         const m = body.meta;
         if (m?.tooOld) hooks.onNotice?.(`Saved. Meta had to move the event time forward: this sale is older than ${META_ATTRIBUTION_WINDOW_DAYS} days, so its attribution is unreliable.`);
+        else if (m?.status === "in_flight") hooks.onNotice?.("Saved. Meta is still receiving this sale from another request. If it does not show as sent in a minute, mark it again.");
         else if (m && m.status !== "sent" && m.status !== "already_sent") hooks.onNotice?.(`Saved to the sheet, but Meta did not accept the sale (${m.status}).`);
         hooks.onChanged();
       } catch (e) {
