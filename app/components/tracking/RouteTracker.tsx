@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { trackPageView } from "../../lib/analytics";
-import { isTrackingHost } from "@/lib/tracking-host";
+import { isInternalPath, isTrackingHost } from "@/lib/tracking-host";
 
 export function RouteTracker() {
   const pathname = usePathname();
@@ -15,6 +15,12 @@ export function RouteTracker() {
     // URLs ended up feeding the live dataset. Checked here rather than at
     // render time so static generation is untouched.
     if (!isTrackingHost(window.location.hostname)) return;
+    // Operator pages (/admin, /crm, /inbox) are never tracked. A hard load of
+    // one already loads no GTM (inlineHostGuard in GTM.tsx), but a client-side
+    // navigation INTO one from a public page keeps the GTM that page loaded,
+    // so this page_view would still reach the Meta pixel and GA4 as the
+    // owner's own visit. Same list as the inline guard (lib/tracking-host).
+    if (isInternalPath(pathname)) return;
     // Anonymous: external_id, fbc and fbp only. Her email and phone ride on
     // the conversion pushes, never on page_view (see app/lib/analytics.ts).
     trackPageView(pathname);
