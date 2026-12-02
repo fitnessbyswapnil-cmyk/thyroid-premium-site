@@ -1,7 +1,15 @@
 /**
- * The welcome WhatsApp (welcome_lead_score_v2), sent a few minutes AFTER the
+ * The first WhatsApp after the quiz (her result), sent a few minutes AFTER the
  * quiz instead of the instant she submits her details, and only if she has not
  * booked in the meantime.
+ *
+ * Which template (2-Dec-2026): assessment_result_v1, UTILITY, approved that
+ * day. It used to be welcome_lead_score_v2, MARKETING, and Meta's per-person
+ * marketing cap (#131049) withheld 62 of the 89 sent to real leads between
+ * 8-Sep and 2-Nov. Utility templates are outside that cap. The marketing one
+ * is kept only as a fallback for a template config error (sendQuizResult in
+ * lib/whatsapp.ts). docs/templates/approved/assessment_result_v1.md has the wording
+ * rules; never add a booking line to it, or Meta re-labels it marketing.
  *
  * Why it moved (1-Dec-2026). The welcome reads "your score is 43/100 … Book
  * your 1-1 thyroid consultation". It used to go out from /api/quiz-lead the
@@ -90,6 +98,8 @@ export type WelcomeCandidate = {
   score: string;
   markers: string;
   ageMinutes: number;
+  /** When she took the quiz (epoch ms): the date her result message names. */
+  createdAt: number;
 };
 
 export type WelcomeSettle = {
@@ -244,6 +254,7 @@ export function planDelayedWelcomes(opts: {
       score: cell(row, cols.score),
       markers: cell(row, cols.markers),
       ageMinutes: Math.round(ageMinutes),
+      createdAt,
     });
   }
 
@@ -274,4 +285,20 @@ export function planDelayedWelcomes(opts: {
   const candidates = unique.slice(0, limit);
   skipped.overCap = unique.length - candidates.length;
   return { candidates, settle, skipped, due };
+}
+
+/**
+ * The day she took the quiz, as she reads it, in India time: "2 December 2026".
+ * assessment_result_v1 names it ("the thyroid assessment you completed on
+ * {{2}}"): Meta keeps a template utility only when it names what she did and
+ * carries a concrete date. India time, not UTC: a quiz at 00:30 IST is "today"
+ * to her, though it is still yesterday in UTC.
+ */
+export function formatQuizDate(ms: number): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(ms));
 }
