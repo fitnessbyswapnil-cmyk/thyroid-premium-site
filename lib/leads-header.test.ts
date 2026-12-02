@@ -26,6 +26,7 @@ import {
 } from "./lead-sheet.ts";
 import { BLOCKERS_HEADER, THYROID_SCORE_HEADER, columnPlacer, readHeaderRow } from "./leads-header.ts";
 import { BOOKING_WEBHOOK_TITLES, META_SENT_HEADER, openLeadsColumns, programmeCloseCells, sendWinOnce, writeRowCells } from "./leads-mark.ts";
+import { IN_FLIGHT_RESULT } from "./server-tracking.ts";
 import { BOOKING_STATUS_HEADER, SESSION_DATE_HEADER } from "./booking-state.ts";
 import { headerIndex, readLeadsColumns } from "./leads-columns.ts";
 import { BOT_CHECK_HEADER } from "./turnstile.ts";
@@ -455,6 +456,24 @@ test("a send Meta refuses leaves the win unstamped, so it can be sent again", as
   const again = await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 4, amount: 20000, cols, send: async () => accepted });
   assert.equal(again.status, "sent");
   assert.deepEqual(dataWrites(s.ops).map((o) => o.range), ["Leads!CJ4"]);
+});
+
+test("a send held by another request (in flight) is never stamped, and the win can still be sent", async () => {
+  // The double tap on "closed": the first request holds the Meta send claim
+  // (lib/server-tracking IN_FLIGHT_RESULT). The second must not stamp "Meta
+  // Sent", or its guard would answer already_sent for ever even if the first
+  // send then fails.
+  const s = fakeSheet(LIVE_HEADER, 120, { 6: liveRow({ "Lead ID": "dq_test_inflight" }) });
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  const held = await sendWinOnce({
+    sheets: s.sheets, ...SHEET, row: 6, amount: 20000, cols,
+    send: async () => ({ ...accepted, ...IN_FLIGHT_RESULT }),
+  });
+  assert.equal(held.status, "in_flight", "its own status, not a Meta failure to alarm the owner with");
+  assert.deepEqual(dataWrites(s.ops), [], "no stamp while nobody has confirmed Meta accepted it");
+  const later = await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 6, amount: 20000, cols, send: async () => accepted });
+  assert.equal(later.status, "sent");
+  assert.deepEqual(dataWrites(s.ops).map((o) => o.range), ["Leads!CJ6"]);
 });
 
 test("a send that skips (the owner's own test row, #218) returns its status and leaves the row unstamped", async () => {

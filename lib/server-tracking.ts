@@ -15,11 +15,16 @@ import crypto from 'crypto'
 // resolves ESM paths literally. ledger.ts loads nothing Cloudflare-specific at
 // import time, so this stays safe to import from unit tests.
 import {
+  claimMetaSend,
   getLedgerDb,
   getMetaEventState,
   isDuplicateSend,
   isLedgerable,
   recordMetaSend,
+  markMetaEventSent,
+  recordMetaSendPending,
+  releaseMetaSendClaim,
+  type D1Database,
 } from './ledger.ts'
 // Same explicit-extension rule as ledger.ts above: tracking-host.ts imports
 // nothing, so it loads cleanly under the --experimental-strip-types test runner.
@@ -172,6 +177,24 @@ export type CAPIResult = {
    * no request was made (success is true, events_received 0). Absent otherwise.
    */
   duplicate?: boolean
+  /**
+   * True when another invocation was sending this same event_id at that
+   * moment (it holds the send claim), so nothing was sent here. success is
+   * FALSE on purpose: nobody has confirmed Meta accepted the event yet, and
+   * a caller that stamps "sent" on success (lib/leads-mark sendWinOnce) must
+   * not stamp on this. Callers that only log or answer a webhook are
+   * unaffected. Not an error either: the other invocation is sending it, and
+   * if it dies the retry cron sends it (lib/ledger recordMetaSendPending).
+   */
+  inFlight?: boolean
+}
+
+/** What a send held back by another invocation's claim returns. */
+export const IN_FLIGHT_RESULT: CAPIResult = {
+  success: false,
+  events_received: 0,
+  inFlight: true,
+  error: 'in_flight: another request is sending this event right now; nothing was sent here',
 }
 
 export async function sendToCAPI(
@@ -265,25 +288,54 @@ export async function sendCAPIEvent(
 
 /**
  * sendToCAPI wrapped in the D1 ledger (lib/ledger.ts). Every existing caller
- * gets the same result shape it always did, plus two behaviours:
+ * gets the same result shape it always did, plus three behaviours:
  *
  *  - EXACTLY ONCE: an event_id the ledger already shows as having reached Meta
  *    is not sent again. The caller gets a success-shaped result with
  *    `duplicate: true` and events_received 0, since nothing went out this time.
+ *  - ONE SENDER AT A TIME: before sending, the id is claimed in
+ *    meta_send_claims with one atomic statement. A second invocation carrying
+ *    the same id while the first is still sending gets IN_FLIGHT_RESULT
+ *    (success false, inFlight true) instead of a second send. Before this
+ *    (until 2-Dec-2026) two racing invocations both read "not sent" and both
+ *    sent: Cal.com delivered one booking twice and Meta received its server
+ *    Schedule twice.
  *  - NOT LOST: a failed send is recorded 'failed' with a retry time, and
  *    /api/cron/meta-retry resends it with its original event_id and event_time.
+ *    A failed send also releases its claim at once, so a quick resend really
+ *    resends. A live send with no row yet writes its row first, due for
+ *    retry after the lease, so a holder that dies mid-send is recovered by
+ *    the cron. A claim is a 60-second lease, so it cannot block the id for good.
  *
  * Off Cloudflare (Vercel, `next dev`, tests), or for an id that must not be
  * stored (one embedding a phone number), this is the plain send it always was.
  * The ledger calls never throw and give up after 2s, so they cannot fail or
- * stall a send. A failed ledger READ means "not known to be sent", so the
- * event goes out.
+ * stall a send. A failed ledger READ, or a claim that could not be made, means
+ * "not known to be sent", so the event goes out.
  *
  * Batch sends through sendToCAPI directly are not ledgered; no caller makes one.
  */
 async function sendWithLedger(event: CAPIEvent, testCode?: string): Promise<CAPIResult> {
   const db = isLedgerable(event.event_id) ? await getLedgerDb() : null
-  if (!db) return sendToCAPI([event], testCode)
+  return sendThroughLedger(event, testCode, { db, send: sendToCAPI })
+}
+
+/**
+ * The ledgered send itself, with the database and the network call passed in
+ * so meta-send-claims.test.ts can run it against real SQLite. sendWithLedger
+ * above is the only production caller.
+ */
+export async function sendThroughLedger(
+  event: CAPIEvent,
+  testCode: string | undefined,
+  deps: {
+    db: D1Database | null
+    send: (events: CAPIEvent[], testCode?: string) => Promise<CAPIResult>
+    now?: () => number
+  },
+): Promise<CAPIResult> {
+  const { db, send } = deps
+  if (!db) return send([event], testCode)
 
   const previous = await getMetaEventState(db, event.event_id)
   if (isDuplicateSend(previous, testCode)) {
@@ -294,8 +346,47 @@ async function sendWithLedger(event: CAPIEvent, testCode?: string): Promise<CAPI
     return { success: true, events_received: 0, duplicate: true }
   }
 
-  const result = await sendToCAPI([event], testCode)
-  await recordMetaSend(db, { event, testCode, result, previous })
+  const kind = testCode ? 'test' : 'live'
+  const claimedAt = (deps.now ?? Date.now)()
+  const claim = await claimMetaSend(db, event.event_id, kind, claimedAt)
+  if (claim === 'held') {
+    console.log(
+      `[CAPI] ${event.event_name} ${event.event_id} is being sent by another invocation (claim held) — in flight, not sent here` +
+        (testCode ? ' [test]' : ''),
+    )
+    return { ...IN_FLIGHT_RESULT }
+  }
+
+  // A live event with no row yet, only a Test Events row, or a real 'dead'
+  // row: write the row first ('failed', due after the lease), so the retry
+  // cron can recover it if this invocation dies before recordMetaSend. A test
+  // send is never retried, so it needs no row first; a real 'sent' row was
+  // answered above as a duplicate, and a real 'failed' row is already due.
+  if (!testCode && (!previous || previous.test_code || previous.status === 'dead')) {
+    await recordMetaSendPending(db, event, claimedAt)
+  }
+
+  const result = await send([event], testCode)
+  const recordedAt = (deps.now ?? Date.now)()
+  const recorded = await recordMetaSend(db, { event, testCode, result, previous, nowMs: recordedAt })
+  // Meta ACCEPTED it but the outcome did not land: the row may still say
+  // 'failed' and due (written first, above), and the cron would send an
+  // accepted event again. One minimal "mark sent" write. If that is lost too,
+  // the resend carries the same event_id, and Meta's own event_id
+  // deduplication is the last line; logged loudly so it can be checked.
+  if (result.success && !recorded && !testCode) {
+    if (!(await markMetaEventSent(db, event.event_id, recordedAt))) {
+      console.error(
+        `[CAPI] ${event.event_name} ${event.event_id} reached Meta but the ledger write was lost twice; ` +
+          'the retry cron may resend it (same event_id, Meta should dedupe)',
+      )
+    }
+  }
+  // Failed: give the claim back now, so a resend seconds later is not told
+  // "in flight" by a claim nobody is using. Only our own claim time is deleted.
+  if (!result.success && claim === 'claimed') {
+    await releaseMetaSendClaim(db, event.event_id, kind, claimedAt)
+  }
   return result
 }
 

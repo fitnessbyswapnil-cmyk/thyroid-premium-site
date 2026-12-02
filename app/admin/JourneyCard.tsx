@@ -405,6 +405,7 @@ function PaidControl({ t, card, hooks, nowMs }: { t: Tokens; card: ClientCard; h
         const body = (await r.json().catch(() => ({}))) as { meta?: { status?: string; tooOld?: boolean } };
         const m = body.meta;
         if (m?.tooOld) hooks.onNotice?.(`Saved. Meta had to move the event time forward: this sale is older than ${META_ATTRIBUTION_WINDOW_DAYS} days, so its attribution is unreliable.`);
+        else if (m?.status === "in_flight") hooks.onNotice?.("Saved. Meta is still receiving this sale from another request. If it does not show as sent in a minute, mark it again.");
         else if (m && m.status !== "sent" && m.status !== "already_sent") hooks.onNotice?.(`Saved to the sheet, but Meta did not accept the sale (${m.status}).`);
         hooks.onChanged();
       } catch (e) {
@@ -584,11 +585,20 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
         <JourneySteps t={t} steps={card.steps} compact ariaLabel={`${card.name || "Her"} journey`} />
       </div>
 
-      {card.badge ? (
-        <div style={{ marginTop: 8 }}>
-          <StatusPill t={t} tone={card.badge.tone === "warn" ? "attention" : "ok"}>
-            {card.badge.label}
-          </StatusPill>
+      {card.badge || card.ideal ? (
+        <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {/* Ideal client (lib/ideal-client-stamp): budget, urgency, metro and
+              the decision all fit. The booking to reach first. */}
+          {card.ideal ? (
+            <StatusPill t={t} tone="ok" title="Can invest, starts now, metro, and decides or brings the person who does">
+              Ideal client
+            </StatusPill>
+          ) : null}
+          {card.badge ? (
+            <StatusPill t={t} tone={card.badge.tone === "warn" ? "attention" : "ok"}>
+              {card.badge.label}
+            </StatusPill>
+          ) : null}
         </div>
       ) : null}
 

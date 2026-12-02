@@ -62,11 +62,20 @@ type Result = {
 };
 
 /**
- * Per run. Workers on the free plan allow 50 outbound requests per invocation:
- * up to 17 go on listing meetings, bookings and existing calls, and each call
- * then costs a transcript fetch, the sheet write and the Meta send.
+ * Per run. Workers on the free plan allow 50 subrequests per invocation. Up to
+ * 17 go on listing meetings, bookings and existing calls. Each call then costs
+ * up to 12:
+ *   - the transcript fetch (1) and the AI analysis when a key is set (1);
+ *   - the Calls-tab write (up to 4);
+ *   - the Meta send (1), plus its D1 ledger calls (lib/server-tracking
+ *     sendThroughLedger): read, claim, the row written before the send,
+ *     record, and on a failed send the claim release (up to 5).
+ * The claim table's create-if-missing adds 1 once per isolate. Whether D1
+ * calls count toward the 50 on the free plan was not confirmed (2-Dec-2026),
+ * so the batch is sized to fit even if they do: 17 + 2 × 12 + 1 = 42. It was
+ * 5 before the send claim, when the per-call count left out D1 and the AI call.
  */
-const MAX_BATCH = 5;
+const MAX_BATCH = 2;
 
 /** Meta rejects server events older than this. */
 const META_MAX_EVENT_AGE_MS = 7 * 86_400_000;
@@ -248,7 +257,7 @@ export async function POST(req: NextRequest) {
   } catch {
     /* empty body is fine */
   }
-  const limit = Math.max(1, Math.min(MAX_BATCH, Number(body.limit) || 3));
+  const limit = Math.max(1, Math.min(MAX_BATCH, Number(body.limit) || MAX_BATCH));
   try {
     return NextResponse.json(await backfill(limit, !!body.force, !!body.dry));
   } catch (err) {
@@ -258,7 +267,7 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const limit = Math.max(1, Math.min(MAX_BATCH, Number(req.nextUrl.searchParams.get("limit")) || 3));
+  const limit = Math.max(1, Math.min(MAX_BATCH, Number(req.nextUrl.searchParams.get("limit")) || MAX_BATCH));
   const force = req.nextUrl.searchParams.get("force") === "1";
   const dry = req.nextUrl.searchParams.get("dry") === "1";
   try {

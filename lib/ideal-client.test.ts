@@ -1,0 +1,152 @@
+/**
+ * The ideal-client rule behind QualifiedSchedule (lib/ideal-client.ts), and
+ * the metro matcher the lead score shares. Run: `npm test`.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  idealClientVerdict,
+  isMetroCity,
+  IDEAL_ANSWER_HEADERS,
+  BUDGET_HIGH,
+  BUDGET_MID,
+  TIMING_THIS_WEEK,
+  TIMING_THIS_MONTH,
+  PARTNER_JOINS,
+  type IdealAnswers,
+} from "./ideal-client.ts";
+import { DECIDES_ALONE, PARTNER_ON_CALL_OPTIONS } from "./decode-commitment.ts";
+import { SCORING } from "./lead-scoring.ts";
+
+const IDEAL: IdealAnswers = {
+  budget: "I can invest ₹30,000",
+  timing: "This month",
+  city: "Mumbai",
+  decisionMaker: DECIDES_ALONE,
+};
+const verdict = (over: Partial<IdealAnswers>) => idealClientVerdict({ ...IDEAL, ...over });
+
+// ── The rule ────────────────────────────────────────────────────────────────
+
+test("the ideal client: ₹30,000+, starting this week or month, metro, decides", () => {
+  assert.deepEqual(idealClientVerdict(IDEAL), { ideal: true, reasons: [] });
+  assert.equal(verdict({ budget: "I can invest ₹50,000" }).ideal, true);
+  assert.equal(verdict({ timing: "This week" }).ideal, true);
+});
+
+test("budget: ₹15,000 counts only with 'This week'; 'decide on the call' never counts", () => {
+  assert.equal(verdict({ budget: BUDGET_MID, timing: "This week" }).ideal, true);
+  assert.deepEqual(verdict({ budget: BUDGET_MID, timing: "This month" }), { ideal: false, reasons: ["budget"] });
+  assert.deepEqual(verdict({ budget: "I'll decide on the call", timing: "This week" }), { ideal: false, reasons: ["budget"] });
+  assert.deepEqual(verdict({ budget: "" }), { ideal: false, reasons: ["budget"] });
+});
+
+test("timing: only this week or this month", () => {
+  for (const t of ["In a month or two", "Just exploring for now", ""]) {
+    assert.deepEqual(verdict({ timing: t }).reasons, ["timing"], t);
+  }
+});
+
+test("city: a metro, not elsewhere", () => {
+  for (const c of ["Kerala", "Somewhere else", ""]) assert.deepEqual(verdict({ city: c }).reasons, ["city"], c);
+  for (const c of ["Delhi NCR", "Bengaluru", "Hyderabad", "Pune", "Chennai"]) assert.equal(verdict({ city: c }).ideal, true, c);
+});
+
+test("decision: decides alone, or the partner joins the call; 'unsure' and 'no' do not count", () => {
+  const family = "No, I need to discuss it with my spouse or family";
+  assert.equal(verdict({ decisionMaker: family, partnerOnCall: "yes" }).ideal, true);
+  assert.deepEqual(verdict({ decisionMaker: family, partnerOnCall: "unsure" }).reasons, ["decision"]);
+  assert.deepEqual(verdict({ decisionMaker: family, partnerOnCall: "no" }).reasons, ["decision"]);
+  assert.deepEqual(verdict({ decisionMaker: family }).reasons, ["decision"]);
+  assert.deepEqual(verdict({ decisionMaker: "" }).reasons, ["decision"]);
+  assert.equal(verdict({ decisionMaker: "", partnerOnCall: " YES " }).ideal, true, "trimmed, case-insensitive");
+});
+
+test("decision: every funnel's wording is read by meaning (lib/decision-maker)", () => {
+  for (const sole of [
+    "Yes, I am the sole financial decision-maker", // /assessment
+    "Yes, I decide on my own", // /decode
+    "I decide for myself", // /book
+    "I decide, then tell my family",
+    "I discuss with my partner, but it's my choice",
+  ]) assert.equal(verdict({ decisionMaker: sole }).ideal, true, sole);
+  for (const shared of [
+    "No, I need to discuss it with my spouse/family", // /assessment
+    "No, I need to discuss it with my spouse or family", // /decode
+    "My partner / family decides", // /book
+  ]) {
+    assert.deepEqual(verdict({ decisionMaker: shared }).reasons, ["decision"], shared);
+    assert.equal(verdict({ decisionMaker: shared, partnerOnCall: "Yes" }).ideal, true, `${shared} + partner joins`);
+    assert.deepEqual(verdict({ decisionMaker: shared, partnerOnCall: "not sure" }).reasons, ["decision"], `${shared} + unsure`);
+  }
+});
+
+test("every failing check is reported, as codes only", () => {
+  assert.deepEqual(
+    idealClientVerdict({ budget: "I'll decide on the call", timing: "Just exploring for now", city: "Kerala" }),
+    { ideal: false, reasons: ["budget", "timing", "city", "decision"] },
+  );
+});
+
+test("no answers at all (a booking with no quiz row) is never ideal", () => {
+  assert.deepEqual(idealClientVerdict(undefined), { ideal: false, reasons: ["no_answers"] });
+  assert.deepEqual(idealClientVerdict(null), { ideal: false, reasons: ["no_answers"] });
+  assert.deepEqual(idealClientVerdict({}), { ideal: false, reasons: ["no_answers"] });
+  assert.deepEqual(idealClientVerdict({ budget: " ", city: "" }), { ideal: false, reasons: ["no_answers"] });
+});
+
+test("answers are compared trimmed", () => {
+  assert.equal(idealClientVerdict({ budget: " I can invest ₹30,000 ", timing: "This month ", city: " Pune", decisionMaker: ` ${DECIDES_ALONE}` }).ideal, true);
+});
+
+// ── Metro ───────────────────────────────────────────────────────────────────
+
+test("metro: the quiz's options and the usual free-text forms", () => {
+  for (const c of [
+    "Mumbai", "mumbai", "Navi Mumbai", "Thane", "Bombay", "Mumbai suburbs", "Andheri, Mumbai",
+    "Delhi NCR", "New Delhi", "delhi", "Noida", "Greater Noida", "Gurgaon", "Gurugram", "Ghaziabad", "Faridabad",
+    "Bengaluru", "Bangalore", "Banglore", "Pune", "Pimpri-Chinchwad", "Hyderabad", "Secunderabad",
+    "Chennai", "Madras", "Kolkata", "Calcutta", "Ahmedabad", "Amdavad", "  KOLKATA  ",
+  ]) assert.equal(isMetroCity(c), true, c);
+});
+
+test("not metro: other cities, states and the catch-alls", () => {
+  for (const c of [
+    "Nagpur", "Indore", "Surat", "Jaipur", "Other", "Somewhere else", "Kerala", "Lucknow", "Nashik",
+    "Punekar town", "Delhite", "", "   ", null, undefined,
+  ]) assert.equal(isMetroCity(c as string), false, String(c));
+});
+
+// ── The labels here are the quiz's own, and the headers are quiz-lead's ──────
+
+const ROOT = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
+const QUIZ = ROOT("app/decode/DecodeQuiz.tsx");
+const QUIZ_LEAD = ROOT("app/api/quiz-lead/route.ts");
+
+test("every answer label the rule compares is an option the quiz really offers", () => {
+  for (const label of [...BUDGET_HIGH, BUDGET_MID, TIMING_THIS_WEEK, TIMING_THIS_MONTH, DECIDES_ALONE]) {
+    assert.ok(QUIZ.includes(`"${label}"`), `${label} is not a quiz option any more`);
+  }
+  for (const label of [...BUDGET_HIGH, BUDGET_MID]) assert.ok(label in SCORING.investment, label);
+  assert.ok(PARTNER_ON_CALL_OPTIONS.some((o) => o.value === PARTNER_JOINS));
+});
+
+test("every metro option in the quiz's city question is matched, and the catch-alls are not", () => {
+  const q = QUIZ.slice(QUIZ.indexOf('id: "city"'), QUIZ.indexOf("]", QUIZ.indexOf('id: "city"')));
+  const options = [...q.matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((o) => o !== "city" && !o.endsWith("?"));
+  assert.ok(options.length >= 6, "the city options were found");
+  for (const o of options) {
+    const expected = !["Kerala", "Somewhere else"].includes(o);
+    assert.equal(isMetroCity(o), expected, o);
+  }
+});
+
+test("the rule reads the same headers /api/quiz-lead writes", () => {
+  assert.match(QUIZ_LEAD, new RegExp(`placeColumn\\("${IDEAL_ANSWER_HEADERS.budget}"\\)`));
+  assert.match(QUIZ_LEAD, new RegExp(`set\\("${IDEAL_ANSWER_HEADERS.timing}", str\\(payload\\.timing\\)\\)`));
+  assert.match(QUIZ_LEAD, new RegExp(`set\\("${IDEAL_ANSWER_HEADERS.city}", str\\(payload\\.city\\)\\)`));
+  assert.match(QUIZ_LEAD, new RegExp(`placeColumn\\("${IDEAL_ANSWER_HEADERS.decisionMaker}"\\)`));
+  assert.match(QUIZ_LEAD, /placeColumn\(PARTNER_ON_CALL_HEADER\)/);
+});

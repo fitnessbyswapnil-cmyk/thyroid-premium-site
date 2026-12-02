@@ -12,8 +12,12 @@
  * from recordings — nothing got marked, and the show-up rate was built on
  * three calls.
  *
- * Sends NOTHING to Meta. A payment is still recorded through /api/admin/mark,
- * the one path that sends the programme sale, unchanged.
+ * META: CallHeld only (since 2-Dec-2026, owner-approved). When she attended,
+ * lib/call-held sends CallHeld after the response, under the same event id
+ * Fathom uses (call_<booking uid>). Fathom recording has been off since
+ * 1-Oct-2026, so this tap is now how Meta learns a booked woman showed up.
+ * Nothing else goes to Meta from here: a payment is still recorded through
+ * /api/admin/mark, the one path that sends the programme sale, unchanged.
  *
  * THE THANK-YOU HOOK (additive). When she attended and the outcome was
  * recorded, lib/thank-you's autoThankYou runs after the response. It does
@@ -25,6 +29,7 @@ import { checkAdminKey } from "../_lib";
 import { writeCall, type CallFields } from "@/lib/crm-calls";
 import { SCORECARD_KEYS, type ScorecardKey } from "@/lib/scorecard";
 import { autoThankYou } from "@/lib/thank-you";
+import { sendCallHeld } from "@/lib/call-held";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +95,20 @@ export async function POST(req: NextRequest) {
           email: fields.email ?? "",
           phone: fields.phone ?? "",
           callStart: fields.occurredAt ?? "",
+        }),
+      );
+      // CallHeld → Meta (lib/call-held), the same event Fathom sends, under
+      // the same id (call_<booking uid>), so a recorded AND marked call counts
+      // once. In after(), off the request path, and sendCallHeld never
+      // throws: the outcome above is saved whatever Meta does.
+      after(() =>
+        sendCallHeld({
+          attended: true,
+          bookingUid: uid,
+          name: fields.name ?? "",
+          email: fields.email ?? "",
+          phone: fields.phone ?? "",
+          occurredAt: fields.occurredAt ?? "",
         }),
       );
     }

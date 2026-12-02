@@ -49,7 +49,9 @@ test("the CRM screens send nothing to Meta", () => {
   const files = [
     ...TABS,
     "app/api/admin/metrics/route.ts",
-    "app/api/admin/call-outcome/route.ts",
+    // call-outcome is NOT in this list since 2-Dec-2026: marking a call
+    // attended sends CallHeld (owner-approved; Fathom is off). The next test
+    // holds it to exactly that one event, through lib/call-held only.
     "app/api/admin/today/route.ts",
     "app/api/admin/crm/route.ts",
     "lib/metrics.ts",
@@ -64,6 +66,24 @@ test("the CRM screens send nothing to Meta", () => {
     assert.ok(!has(src, /meta-conversion|server-tracking|sendProgramConversion|graph\.facebook\.com/), `${f} must not reach Meta`);
   }
 });
+
+test("call-outcome reaches Meta only to send CallHeld, only through lib/call-held, only when she attended", () => {
+  const src = read("app/api/admin/call-outcome/route.ts");
+  // No direct Meta sender, no programme sale, no Graph call.
+  assert.ok(!has(src, /meta-conversion|server-tracking|sendProgramConversion|sendCAPIEvent|graph\.facebook\.com/), "only lib/call-held");
+  assert.match(src, /import \{ sendCallHeld \} from "@\/lib\/call-held";/);
+  assert.equal(src.match(/sendCallHeld\(/g)?.length, 1, "one call site");
+  // Inside `if (body.attended)`, after the outcome was written, in after().
+  const writeAt = src.indexOf("await writeCall(fields)");
+  const sendAt = src.indexOf("sendCallHeld(");
+  const attendedAt = src.lastIndexOf("if (body.attended) {", sendAt);
+  assert.ok(writeAt > 0 && writeAt < attendedAt && attendedAt < sendAt, "sent only after the outcome is saved, only when attended");
+  assert.match(src.slice(sendAt - 40, sendAt), /after\(\(\) =>\s*$/, "in after(), not awaited");
+  // lib/call-held sends only CallHeld.
+  const lib = read("lib/call-held.ts");
+  assert.deepEqual([...lib.matchAll(/send\('([A-Za-z]+)'/g)].map((m) => m[1]), ["CallHeld"]);
+});
+
 
 test("'needs action' is one list: every tab reads lib/journey's, none builds its own", () => {
   // Pipeline and Analytics take it from /api/admin/metrics; Today from the same

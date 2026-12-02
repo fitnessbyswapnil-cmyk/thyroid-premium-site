@@ -103,9 +103,12 @@ async function replay(uid: string) {
   );
 
   return {
-    status: result.success ? 200 : 502,
+    // 409, not 502: another request is sending this Schedule right now
+    // (lib/server-tracking IN_FLIGHT_RESULT). Nothing failed; check again in a minute.
+    status: result.success ? 200 : result.inFlight ? 409 : 502,
     body: {
       ok: result.success,
+      ...(result.inFlight ? { hint: "in_flight: another request is sending this Schedule right now. Nothing was sent here; check again in a minute." } : {}),
       uid,
       event_id: `schedule_${uid}`,
       event_time: new Date(createdAt).toISOString(),

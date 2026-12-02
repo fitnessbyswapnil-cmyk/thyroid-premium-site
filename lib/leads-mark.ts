@@ -194,7 +194,14 @@ export type WinLead = {
   leadCreatedAtMs?: number;
 };
 
-type SendOutcome = { success: boolean; eventName: string; eventId: string; timestampAdjusted: boolean };
+type SendOutcome = {
+  success: boolean;
+  eventName: string;
+  eventId: string;
+  timestampAdjusted: boolean;
+  /** Another request was sending this same event at that moment (lib/server-tracking IN_FLIGHT_RESULT). */
+  inFlight?: boolean;
+};
 
 /**
  * What `send` returns when it decided, from her row, not to send at all (the
@@ -253,7 +260,12 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
   });
 
   if ("skipped" in detail) return { status: detail.skipped };
-  if (!detail.success) return { status: "capi_failed", tooOld: detail.timestampAdjusted, detail };
+  // Not stamped either way: only an accepted send is. "in_flight" is the
+  // double tap: the first request is sending this sale right now and stamps
+  // it when Meta accepts, so it is not a failure to show the owner.
+  if (!detail.success) {
+    return { status: detail.inFlight ? "in_flight" : "capi_failed", tooOld: detail.timestampAdjusted, detail };
+  }
 
   const stamp = await cols.resolve(META_SENT_HEADER);
   if (!stamp.ok) return { status: "sent_unstamped", tooOld: detail.timestampAdjusted, detail };
