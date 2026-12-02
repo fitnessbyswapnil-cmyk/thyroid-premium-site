@@ -103,7 +103,25 @@ test("QuizComplete still fires on the same condition, inside the bot-check fence
   assert.ok(QUIZ_ROUTE.indexOf('sendCAPIEvent("QuizComplete"') > cond);
 });
 
-test("QualifiedSchedule still fires only on a qualifying score, from after()", () => {
-  assert.match(CAL_ROUTE, /if \(qScore >= 3\) \{\s*\n\s*const q = await sendCAPIEvent\('QualifiedSchedule'/);
+test("QualifiedSchedule fires only for the ideal client, from after() (2-Dec-2026)", () => {
+  assert.match(CAL_ROUTE, /const verdict = idealClientVerdict\(found\?\.answers\)/);
+  assert.match(CAL_ROUTE, /if \(verdict\.ideal\) \{\s*\n\s*const q = await sendCAPIEvent\('QualifiedSchedule'/);
   assert.match(CAL_ROUTE, /after\(qualifyBooking\)/);
+  // The score bar and its fallbacks are gone: the decision is the answers.
+  assert.doesNotMatch(CAL_ROUTE, /QUALIFIED_MIN_SCORE|qScore|qualifiedScore\(|lookupSheetScore/);
+});
+
+test("an unreadable sheet sends NO QualifiedSchedule, and her answers never reach Meta", () => {
+  const block = sendBlock(CAL_ROUTE, "QualifiedSchedule");
+  for (const k of ["budget", "timing", "city", "decisionMaker", "partnerOnCall", "answers", "verdict", "reasons"]) {
+    assert.doesNotMatch(block, new RegExp(`\\b${k}\\s*:`), `${k} must not be in the event`);
+  }
+  // The lookup's catch returns before any send.
+  const a = CAL_ROUTE.indexOf("found = await lookupSheetAnswers(");
+  const fail = CAL_ROUTE.indexOf("QualifiedSchedule not sent: answers could not be read", a);
+  const ret = CAL_ROUTE.indexOf("return", fail);
+  const send = CAL_ROUTE.indexOf("sendCAPIEvent('QualifiedSchedule'", a);
+  assert.ok(a > 0 && fail > a && ret > fail && ret < send, "the failed lookup returns before the send");
+  // The log carries reason codes, never her answers.
+  assert.match(CAL_ROUTE, /ideal: no \(\$\{verdict\.reasons\.join\(','\)\}\)/);
 });

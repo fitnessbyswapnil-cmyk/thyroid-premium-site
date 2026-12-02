@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findBookingLeadScore, scoreColumn } from "./booking-lead-score.ts";
+import { answerColumns, findBookingAnswers, findBookingLeadScore, scoreColumn } from "./booking-lead-score.ts";
 
 const COLS = { leadId: 1, phone: 3, email: 4, score: 52 };
 const HEADER: string[] = [];
@@ -72,4 +72,54 @@ test("nothing to go on returns null rather than guessing", () => {
 test("the score column is found by header, rightmost first, with a fallback", () => {
   assert.equal(scoreColumn(["a", "Lead Score", "b", "Lead Score"]), 3);
   assert.equal(scoreColumn(["a", "b"]), 52);
+});
+
+// ── Her answers, for the ideal-client rule (2-Dec-2026) ─────────────────────
+
+const ACOLS = { leadId: 1, phone: 3, email: 4, answers: { budget: 55, timing: 47, city: 37, decisionMaker: 56, partnerOnCall: 57 } };
+const arow = (at: Record<number, string>) => {
+  const r: string[] = Array.from({ length: 58 }, () => "");
+  for (const [k, v] of Object.entries(at)) r[Number(k)] = v;
+  return r;
+};
+
+test("answers by lead id, newest non-empty per column across her rows", () => {
+  const all = [
+    HEADER,
+    arow({ 1: "dq_1", 55: "I can invest ₹15,000", 47: "This month", 37: "Pune" }),
+    arow({ 1: "dq_1", 55: "I can invest ₹30,000", 56: "Yes, I decide on my own" }),
+    arow({ 1: "dq_1" }), // a later booking row with blanks never erases an answer
+  ];
+  const m = findBookingAnswers(all, { leadId: "dq_1" }, ACOLS);
+  assert.deepEqual(m, {
+    answers: { budget: "I can invest ₹30,000", timing: "This month", city: "Pune", decisionMaker: "Yes, I decide on my own" },
+    matchedBy: "leadId",
+    rows: [2, 3, 4],
+  });
+});
+
+test("a known lead id never borrows another woman's answers on the same phone", () => {
+  const all = [HEADER, arow({ 1: "dq_her", 3: "7987880954" }), arow({ 1: "dq_other", 3: "7987880954", 55: "I can invest ₹50,000" })];
+  assert.deepEqual(findBookingAnswers(all, { leadId: "dq_her", phone: "7987880954" }, ACOLS)?.answers, {});
+  assert.equal(findBookingAnswers(all, { leadId: "dq_missing", phone: "7987880954" }, ACOLS), null);
+});
+
+test("no lead id: phone (last ten digits), then email; the placeholder email never matches", () => {
+  const all = [HEADER, arow({ 3: "+91 79878 80954", 47: "This week" }), arow({ 4: "Her@Example.com", 37: "Mumbai" }), arow({ 4: "noreply@site.in", 37: "Delhi NCR" })];
+  assert.deepEqual(findBookingAnswers(all, { phone: "917987880954" }, ACOLS), { answers: { timing: "This week" }, matchedBy: "phone", rows: [2] });
+  assert.deepEqual(findBookingAnswers(all, { email: "her@example.com" }, ACOLS), { answers: { city: "Mumbai" }, matchedBy: "email", rows: [3] });
+  assert.equal(findBookingAnswers(all, { email: "noreply@site.in" }, ACOLS, "noreply@site.in"), null);
+  assert.equal(findBookingAnswers(all, {}, ACOLS), null);
+});
+
+test("a header the sheet does not have reads as a blank answer, never another column", () => {
+  const cols = { ...ACOLS, answers: { ...ACOLS.answers, partnerOnCall: -1 } };
+  const all = [HEADER, arow({ 1: "dq_1", 55: "I can invest ₹30,000", 57: "yes" })];
+  assert.deepEqual(findBookingAnswers(all, { leadId: "dq_1" }, cols)?.answers, { budget: "I can invest ₹30,000" });
+});
+
+test("answer columns are found by header, rightmost first, like quiz-lead writes them", () => {
+  const header = ["Timestamp", "City", "x", "Budget", "Timing", "City", "Decision Maker", "Partner On Call"];
+  assert.deepEqual(answerColumns(header), { budget: 3, timing: 4, city: 5, decisionMaker: 6, partnerOnCall: 7 });
+  assert.deepEqual(answerColumns([" Budget "]), { budget: 0, timing: -1, city: -1, decisionMaker: -1, partnerOnCall: -1 });
 });

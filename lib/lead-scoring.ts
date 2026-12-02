@@ -12,13 +12,22 @@
  *   Commitment & readiness ........ 15   (commitment, 1–10 scale)
  *   Problem severity & fit ........ 15   (diagnosis + duration + goal/challenge)
  *   Tried & failed before ......... 10   (tried, multi-select)
- *   ICP fit ....................... 10   (profession; age is NOT collected)
+ *   ICP fit ....................... 10   (profession up to 6 + metro city 4)
  *
  * Tier: Best 70–100 · Average 45–69 · Worst 0–44.
  *
  * TO TUNE: edit the point tables in SCORING and the cutoffs in TIER_CUTOFFS.
- * Answer labels MUST match the option labels in QualifyingFlow STEPS exactly.
+ * Answer labels MUST match the quiz's option labels exactly
+ * (app/decode/DecodeQuiz.tsx, mapped by toLeadAnswers).
+ *
+ * 2-Dec-2026: metro city joined the ICP-fit dimension. The quiz has always
+ * asked her city, but it never counted. Of the 11 paying clients so far, 5 are
+ * metro, against 38% of bookings. ICP stays 10 points in total: profession now
+ * gives up to 6 (was 10) and a metro city adds 4 (lib/ideal-client
+ * isMetroCity), so the maximum is still 100 and TIER_CUTOFFS keep their
+ * meaning. Every profession lost the same 40%, so they rank as before.
  */
+import { isMetroCity } from "./ideal-client.ts";
 
 export type Answers = Record<string, string | string[] | number | undefined>;
 export type LeadTier = "Best" | "Average" | "Worst";
@@ -51,15 +60,16 @@ export const SCORING = {
   // 5. Tried & failed before — 10 pts (count of real prior attempts)
   tried: { multiple: 10, some: 6, none: 3 },
 
-  // 6. ICP fit — 10 pts (working woman / metro; age not asked, so profession-led)
+  // 6. ICP fit — 10 pts: profession up to 6, plus 4 for a metro city.
   icp: {
-    "Corporate / IT professional": 10,
-    "Business owner / entrepreneur": 10,
-    "Doctor / healthcare": 10,
-    "Teacher / educator": 5,
-    "Homemaker": 5,
-    "Something else": 5,
+    "Corporate / IT professional": 6,
+    "Business owner / entrepreneur": 6,
+    "Doctor / healthcare": 6,
+    "Teacher / educator": 3,
+    "Homemaker": 3,
+    "Something else": 3,
   } as Record<string, number>,
+  metro: 4,
 } as const;
 
 export const TIER_CUTOFFS = { best: 70, average: 45 } as const;
@@ -152,7 +162,7 @@ export function scoreTried(a: Answers): number {
 }
 
 export function scoreIcp(a: Answers): number {
-  return SCORING.icp[asString(a.profession)] ?? 0;
+  return (SCORING.icp[asString(a.profession)] ?? 0) + (isMetroCity(asString(a.city)) ? SCORING.metro : 0);
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────────

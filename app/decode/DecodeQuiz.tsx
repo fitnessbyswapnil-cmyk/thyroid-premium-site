@@ -207,6 +207,8 @@ function toLeadAnswers(a: A) {
     challenge,
     tried: a.tried && a.tried !== "No, never" ? ["Paid coach or programme"] : [],
     profession: a.profession ?? "",
+    // Scored as metro or not (lib/lead-scoring ICP fit, lib/ideal-client).
+    city: a.city ?? "",
   };
 }
 
