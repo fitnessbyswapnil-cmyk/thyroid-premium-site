@@ -36,6 +36,7 @@ import { DM_PRESENCE_TARGET_PCT, formatDmPresence, type PresenceRate } from "@/l
 import type { Summary, ChecklistSummary } from "@/lib/metrics";
 import { showConnectCard, type DriveStatus, type SavedReport } from "@/lib/admin-actions";
 import { inDropBar, type ClientCard, type DropKey, type FunnelBar } from "@/lib/next-action";
+import { isFreshIdeal } from "@/lib/ideal-client-fresh";
 import { useRange, RANGE_CHOICES, rangeLabel, pct } from "./useMetrics";
 import { LIGHT, DARK, FONT, RADIUS, type Tokens } from "./tokens";
 import { inkOf } from "./RowTools";
@@ -196,8 +197,12 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   const week = { from: generated - 7 * 86_400_000, to: generated + 1 };
   const shown = bar ? cards.filter((c) => inDropBar(c, bar, week)) : cards;
   const overdue = shown.filter((c) => c.primary?.danger);
-  const doNow = shown.filter((c) => !c.primary?.danger && (c.primary || c.secondary.length));
-  const waiting = shown.filter((c) => !c.primary && !c.secondary.length);
+  // New ideal-client bookings (lib/ideal-client-stamp): pulled above
+  // everything but the overdue, so the coach reaches her within minutes.
+  const idealNow = shown.filter((c) => !c.primary?.danger && !!c.ideal && isFreshIdeal(c.ideal.at, generated));
+  const isIdealNow = (c: ClientCard) => idealNow.includes(c);
+  const doNow = shown.filter((c) => !c.primary?.danger && !isIdealNow(c) && (c.primary || c.secondary.length));
+  const waiting = shown.filter((c) => !isIdealNow(c) && !c.primary && !c.secondary.length);
   const bars = d?.dropFunnel?.bars ?? [];
   const drop = worstDrop(bars);
   const checksMissed = d?.checklist.checks.slice(0, 3) ?? [];
@@ -273,6 +278,17 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
               Overdue · {overdue.length} {overdue.length === 1 ? "summary" : "summaries"} past 30 minutes
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>{overdue.map(card)}</div>
+          </section>
+        )}
+
+        {/* 0b — New ideal clients: budget, urgency, metro and the decision all
+            fit. Reach her within minutes; her card and its button are here. */}
+        {idealNow.length > 0 && (
+          <section aria-label="New ideal clients" style={{ marginTop: 16 }}>
+            <div style={{ ...kicker, color: t.won, marginBottom: 8 }}>
+              Ideal client booked · {idealNow.length === 1 ? "reach her" : `reach these ${idealNow.length}`} within 5 minutes
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>{idealNow.map(card)}</div>
           </section>
         )}
 

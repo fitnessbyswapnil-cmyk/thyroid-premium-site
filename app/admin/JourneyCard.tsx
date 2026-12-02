@@ -585,11 +585,20 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
         <JourneySteps t={t} steps={card.steps} compact ariaLabel={`${card.name || "Her"} journey`} />
       </div>
 
-      {card.badge ? (
-        <div style={{ marginTop: 8 }}>
-          <StatusPill t={t} tone={card.badge.tone === "warn" ? "attention" : "ok"}>
-            {card.badge.label}
-          </StatusPill>
+      {card.badge || card.ideal ? (
+        <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {/* Ideal client (lib/ideal-client-stamp): budget, urgency, metro and
+              the decision all fit. The booking to reach first. */}
+          {card.ideal ? (
+            <StatusPill t={t} tone="ok" title="Can invest, starts now, metro, and decides or brings the person who does">
+              Ideal client
+            </StatusPill>
+          ) : null}
+          {card.badge ? (
+            <StatusPill t={t} tone={card.badge.tone === "warn" ? "attention" : "ok"}>
+              {card.badge.label}
+            </StatusPill>
+          ) : null}
         </div>
       ) : null}
 
