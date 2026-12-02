@@ -21,6 +21,7 @@ import {
   isDuplicateSend,
   isLedgerable,
   recordMetaSend,
+  markMetaEventSent,
   recordMetaSendPending,
   releaseMetaSendClaim,
   type D1Database,
@@ -356,15 +357,31 @@ export async function sendThroughLedger(
     return { ...IN_FLIGHT_RESULT }
   }
 
-  // A live event with no row yet (or only a Test Events row): write the row
-  // first, so the retry cron can recover it if this invocation dies before
-  // recordMetaSend. A test send is never retried, so it needs no row first.
-  if (!testCode && (!previous || previous.test_code)) {
+  // A live event with no row yet, only a Test Events row, or a real 'dead'
+  // row: write the row first ('failed', due after the lease), so the retry
+  // cron can recover it if this invocation dies before recordMetaSend. A test
+  // send is never retried, so it needs no row first; a real 'sent' row was
+  // answered above as a duplicate, and a real 'failed' row is already due.
+  if (!testCode && (!previous || previous.test_code || previous.status === 'dead')) {
     await recordMetaSendPending(db, event, claimedAt)
   }
 
   const result = await send([event], testCode)
-  await recordMetaSend(db, { event, testCode, result, previous, nowMs: (deps.now ?? Date.now)() })
+  const recordedAt = (deps.now ?? Date.now)()
+  const recorded = await recordMetaSend(db, { event, testCode, result, previous, nowMs: recordedAt })
+  // Meta ACCEPTED it but the outcome did not land: the row may still say
+  // 'failed' and due (written first, above), and the cron would send an
+  // accepted event again. One minimal "mark sent" write. If that is lost too,
+  // the resend carries the same event_id, and Meta's own event_id
+  // deduplication is the last line; logged loudly so it can be checked.
+  if (result.success && !recorded && !testCode) {
+    if (!(await markMetaEventSent(db, event.event_id, recordedAt))) {
+      console.error(
+        `[CAPI] ${event.event_name} ${event.event_id} reached Meta but the ledger write was lost twice; ` +
+          'the retry cron may resend it (same event_id, Meta should dedupe)',
+      )
+    }
+  }
   // Failed: give the claim back now, so a resend seconds later is not told
   // "in flight" by a claim nobody is using. Only our own claim time is deleted.
   if (!result.success && claim === 'claimed') {

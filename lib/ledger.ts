@@ -58,8 +58,18 @@ export const META_MAX_EVENT_AGE_S = 7 * 24 * 60 * 60
 /** Give up an hour before the edge so a retry never lands a second too late. */
 export const EXPIRY_MARGIN_S = 60 * 60
 
-/** Rows resent per cron run. 20 sequential sends fit easily in one invocation. */
-export const RETRY_BATCH_SIZE = 20
+/**
+ * Rows resent per cron run. Sized to the Workers free plan's 50 subrequests per
+ * invocation, counting every D1 call as one: whether D1 counts toward the 50
+ * was not confirmed (2-Dec-2026), so this assumes it does. A run makes 3 fixed
+ * calls (the due list, the claim table's create-if-missing, the stale-claim
+ * purge), then at most 5 per row: the live send claim, the run lease
+ * (claimRetry), the Meta send, the outcome write, the claim release.
+ * 3 + 9 × 5 = 48. It was 20 (20 × 3 + 1 = 61) before the send claim, which
+ * could already overflow if D1 counts. At one run every 15 minutes that is 36
+ * resends an hour, far above the failure rate.
+ */
+export const RETRY_BATCH_SIZE = 9
 /** How long a cron run holds a row it is resending, so an overlapping run skips it. */
 export const RETRY_LEASE_MS = 10 * 60 * 1000
 
@@ -369,7 +379,7 @@ export async function recordMetaSend(
     previous: LedgerState | null
     nowMs?: number
   },
-): Promise<void> {
+): Promise<boolean> {
   const now = o.nowMs ?? Date.now()
   const testCode = o.testCode || null
   const sameKind = !!o.previous && !!o.previous.test_code === !!testCode
@@ -386,7 +396,7 @@ export async function recordMetaSend(
   }
   const payload = payloadForStorage(o.event, status === 'failed' && !testCode)
 
-  await safely('write', () =>
+  const written = await safely('write', () =>
     db
       .prepare(
         `INSERT INTO meta_events
@@ -427,6 +437,32 @@ export async function recordMetaSend(
         (testCode ? ' [test event, not retried]' : ''),
     )
   }
+  // True when the write reached D1 (even if its WHERE left the row as it was);
+  // false when it threw or did not answer in 2 s.
+  return written !== null
+}
+
+/**
+ * The fallback when a live send SUCCEEDED but recordMetaSend's write did not
+ * land. Since the row is written before the send ('failed', due after the
+ * lease), a lost outcome would leave an event Meta already accepted due for
+ * the retry cron, which would send it again. One minimal statement marks it
+ * sent instead. Real rows only, and never a row already 'sent'. False when
+ * this write did not land either. Never throws.
+ */
+export async function markMetaEventSent(db: D1Database | null, eventId: string, nowMs: number = Date.now()): Promise<boolean> {
+  if (!db || !eventId) return false
+  const r = await safely('sent fallback', () =>
+    db
+      .prepare(
+        `UPDATE meta_events
+         SET status = 'sent', sent_at = ?1, next_retry_at = NULL, last_error = NULL, attempts = attempts + 1
+         WHERE event_id = ?2 AND status <> 'sent' AND test_code IS NULL`,
+      )
+      .bind(nowMs, eventId)
+      .run(),
+  )
+  return r !== null
 }
 
 // ── Meta events: one sender at a time (the send claim) ───────────────────────
@@ -451,8 +487,9 @@ export async function recordMetaSend(
 //   - a FAILED send releases its own claim at once (releaseMetaSendClaim), so
 //     a resend seconds later (the owner re-marking a sale, a Cal.com retry)
 //     really resends instead of being told someone else is sending;
-//   - a LIVE send with no ledger row yet writes its row BEFORE the network
-//     call (recordMetaSendPending), as 'failed' and due for retry once the
+//   - a LIVE send with no ledger row yet (or only a test row, or a real
+//     'dead' one) writes its row BEFORE the network call
+//     (recordMetaSendPending), as 'failed' and due for retry once the
 //     lease is over. If the holder then dies, its twin has already been told
 //     "in flight" and answered 200, and Cal.com does not redeliver; the retry
 //     cron finds the row and sends it. recordMetaSend overwrites the row with
@@ -492,6 +529,22 @@ export type MetaSendClaim = 'claimed' | 'held' | 'unclaimed'
 const claimTableReady = new WeakSet<D1Database>()
 
 /**
+ * Create meta_send_claims if it is missing (once per isolate and database).
+ * Lazily, like booking_claims, so the claim works before the migration file is
+ * applied; applying it keeps the schema on record. False when D1 did not answer.
+ */
+async function ensureMetaSendClaimTable(db: D1Database): Promise<boolean> {
+  if (claimTableReady.has(db)) return true
+  const made = await safely('claim table', async () => {
+    await db.batch(META_SEND_CLAIMS_DDL.map((sql) => db.prepare(sql)))
+    return true
+  })
+  if (!made) return false
+  claimTableReady.add(db)
+  return true
+}
+
+/**
  * Claim the right to send `eventId` now. ONE statement, so two racing callers
  * cannot both win: the INSERT adds the row (claimed), or the conflict clause
  * refreshes a claim older than the lease (claimed, a takeover), or it changes
@@ -504,16 +557,7 @@ export async function claimMetaSend(
   nowMs: number = Date.now(),
 ): Promise<MetaSendClaim> {
   if (!db || !eventId) return 'unclaimed'
-  if (!claimTableReady.has(db)) {
-    // Created lazily, like booking_claims, so the claim works before the
-    // migration file is applied; applying it keeps the schema on record.
-    const made = await safely('claim table', async () => {
-      await db.batch(META_SEND_CLAIMS_DDL.map((sql) => db.prepare(sql)))
-      return true
-    })
-    if (!made) return 'unclaimed'
-    claimTableReady.add(db)
-  }
+  if (!(await ensureMetaSendClaimTable(db))) return 'unclaimed'
   const r = await safely('claim', () =>
     db
       .prepare(
@@ -554,13 +598,16 @@ export async function releaseMetaSendClaim(
  * Write a LIVE event's row before it is sent, so a sender that dies between
  * the claim and recordMetaSend cannot lose it.
  *
- * The row is 'failed' with attempts 0 (nothing is known to have reached Meta,
- * and the send about to happen is counted by recordMetaSend, whose conflict
- * clause adds 1 to the stored count), the retryable payload (IP kept, as for
- * any row the cron may resend), and next_retry_at after the lease. Only a
- * missing row or a TEST row is written: a real row ('sent', 'failed' or
- * 'dead') is never touched, so "a real 'sent' row is final" and "a test send
- * never overwrites a real row" both still hold. Never throws.
+ * The row becomes 'failed', with the retryable payload (IP kept, as for any
+ * row the cron may resend) and next_retry_at after the lease:
+ *   - no row, or a TEST row: attempts 0 (nothing is known to have reached
+ *     Meta; the send about to happen is counted by recordMetaSend, whose
+ *     conflict clause adds 1);
+ *   - a real 'dead' row: back to 'failed', its attempts kept as they are, so
+ *     the retry cron's own rules (out of attempts, too old) still decide.
+ * A real 'sent' or 'failed' row is never touched, so "a real 'sent' row is
+ * final" and "a test send never overwrites a real row" both still hold, and a
+ * 'failed' row keeps its own count and retry time. Never throws.
  */
 export async function recordMetaSendPending(db: D1Database | null, event: CAPIEvent, nowMs: number = Date.now()): Promise<void> {
   if (!db) return
@@ -573,14 +620,14 @@ export async function recordMetaSendPending(db: D1Database | null, event: CAPIEv
          ON CONFLICT (event_id) DO UPDATE SET
            event_name    = excluded.event_name,
            status        = 'failed',
-           attempts      = 0,
+           attempts      = CASE WHEN meta_events.test_code IS NOT NULL THEN 0 ELSE meta_events.attempts END,
            last_error    = excluded.last_error,
            payload_json  = excluded.payload_json,
            test_code     = NULL,
-           created_at    = excluded.created_at,
+           created_at    = CASE WHEN meta_events.test_code IS NOT NULL THEN excluded.created_at ELSE meta_events.created_at END,
            sent_at       = NULL,
            next_retry_at = excluded.next_retry_at
-         WHERE meta_events.test_code IS NOT NULL`,
+         WHERE meta_events.test_code IS NOT NULL OR meta_events.status = 'dead'`,
       )
       .bind(
         event.event_id,
@@ -592,6 +639,24 @@ export async function recordMetaSendPending(db: D1Database | null, event: CAPIEv
       )
       .run(),
   )
+}
+
+/** A send claim older than this is never needed again: purged by the retry cron. */
+export const META_SEND_CLAIM_PURGE_AGE_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Delete send claims older than META_SEND_CLAIM_PURGE_AGE_MS. Claims are only
+ * removed after a failed send otherwise, so the table would only grow. A claim
+ * that old is far past its 60-second lease and guards nothing. Returns how
+ * many were deleted, or null when D1 did not answer. Never throws.
+ */
+export async function purgeMetaSendClaims(db: D1Database | null, nowMs: number = Date.now()): Promise<number | null> {
+  if (!db) return null
+  if (!(await ensureMetaSendClaimTable(db))) return null
+  const r = await safely('claim purge', () =>
+    db.prepare('DELETE FROM meta_send_claims WHERE at < ?1').bind(nowMs - META_SEND_CLAIM_PURGE_AGE_MS).run(),
+  )
+  return r ? (r.meta?.changes ?? 0) : null
 }
 
 // ── Meta events: retries (/api/cron/meta-retry) ──────────────────────────────

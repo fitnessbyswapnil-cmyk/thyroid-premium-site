@@ -18,6 +18,8 @@ import {
   BACKOFF_BASE_MS,
   claimMetaSend,
   listDueRetries,
+  META_SEND_CLAIM_PURGE_AGE_MS,
+  RETRY_BATCH_SIZE,
   META_SEND_CLAIMS_DDL,
   META_SEND_LEASE_MS,
   META_SEND_PENDING_RETRY_MS,
@@ -28,6 +30,7 @@ import {
   type D1PreparedStatement,
 } from "./ledger.ts";
 import { IN_FLIGHT_RESULT, sendThroughLedger, type CAPIEvent, type CAPIResult } from "./server-tracking.ts";
+import { runMetaRetry } from "./meta-retry-run.ts";
 
 const NOW = Date.parse("2026-12-02T14:16:05.000Z");
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -45,7 +48,11 @@ type SqliteDb = {
  * D1 on node:sqlite. `trouble` makes every statement that touches the claim
  * table throw, or never answer, to prove the send goes out regardless.
  */
-async function openDb(trouble?: "throw" | "hang"): Promise<{ db: D1Database; sqlite: SqliteDb } | null> {
+async function openDb(
+  trouble?: "throw" | "hang",
+  /** Which statements get the trouble. Default: everything touching the claim table. */
+  hits: (sql: string) => boolean = (sql) => sql.includes("meta_send_claims"),
+): Promise<{ db: D1Database; sqlite: SqliteDb } | null> {
   const specifier = "node:sqlite";
   const mod = (await import(specifier).catch(() => null)) as { DatabaseSync: new (path: string) => SqliteDb } | null;
   if (!mod) return null;
@@ -53,7 +60,7 @@ async function openDb(trouble?: "throw" | "hang"): Promise<{ db: D1Database; sql
   sqlite.exec(src("migrations/0001_init.sql"));
   const plain = (r: unknown) => (r ? { ...(r as object) } : null);
   const guard = (sql: string): Promise<void> => {
-    if (!trouble || !sql.includes("meta_send_claims")) return Promise.resolve();
+    if (!trouble || !hits(sql)) return Promise.resolve();
     if (trouble === "throw") return Promise.reject(new Error("D1_ERROR: simulated"));
     return new Promise<void>(() => {}); // never answers
   };
@@ -299,7 +306,8 @@ test("the live send path claims before the network call and keeps fail-open", ()
     "ledger check, claim, in-flight answer, row written first, send, release on failure",
   );
   assert.match(fn, /if \(!result\.success && claim === 'claimed'\) \{\s*await releaseMetaSendClaim/);
-  assert.match(fn, /if \(!testCode && \(!previous \|\| previous\.test_code\)\) \{\s*await recordMetaSendPending/);
+  assert.match(fn, /if \(!testCode && \(!previous \|\| previous\.test_code \|\| previous\.status === 'dead'\)\) \{\s*await recordMetaSendPending/);
+  assert.match(fn, /if \(result\.success && !recorded && !testCode\) \{\s*if \(!\(await markMetaEventSent/);
   assert.match(st, /async function sendWithLedger[\s\S]*?sendThroughLedger\(event, testCode, \{ db, send: sendToCAPI \}\)/);
 });
 
@@ -428,4 +436,171 @@ test("a live send after a Test Events send of the same id replaces the test row 
     | { status: string; attempts: number; test_code: string | null }
     | undefined;
   assert.deepEqual({ ...row }, { status: "sent", attempts: 1, test_code: null });
+});
+
+// ── Second review (2-Dec-2026) ───────────────────────────────────────────────
+
+/** recordMetaSend's own upsert (the only meta_events INSERT using excluded.status). */
+const isOutcomeWrite = (sql: string) => sql.includes("INSERT INTO meta_events") && sql.includes("excluded.status");
+/** markMetaEventSent's fallback. */
+const isSentFallback = (sql: string) => sql.includes("SET status = 'sent', sent_at = ?1");
+
+test("Meta accepted it but the outcome write was lost: the fallback marks it sent, and the cron never resends it", async (t) => {
+  const o = await openDb("throw", isOutcomeWrite);
+  if (!o) return t.skip("node:sqlite unavailable");
+  const r = await sendThroughLedger(schedule(), undefined, { db: o.db, send: fakeMeta().send, now: () => NOW });
+  assert.equal(r.success, true);
+  const row = metaRow(o.sqlite, "schedule_E2Euid");
+  assert.equal(row?.status, "sent", "the minimal fallback landed");
+  assert.equal(row?.attempts, 1, "the written-first row had 0; this send makes 1");
+  assert.equal(row?.next_retry_at, null);
+  assert.deepEqual(await listDueRetries(o.db, NOW + META_SEND_PENDING_RETRY_MS + 60_000), [], "nothing left for the cron to resend");
+});
+
+test("both ledger writes lost after Meta accepted it: logged loudly with the event id (Meta's event_id dedupe is the last line)", async (t) => {
+  const o = await openDb("throw", (sql) => isOutcomeWrite(sql) || isSentFallback(sql));
+  if (!o) return t.skip("node:sqlite unavailable");
+  const logged: string[] = [];
+  const original = console.error;
+  console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")); };
+  try {
+    await sendThroughLedger(schedule(), undefined, { db: o.db, send: fakeMeta().send, now: () => NOW });
+  } finally {
+    console.error = original;
+  }
+  assert.ok(logged.some((l) => l.includes("schedule_E2Euid") && l.includes("lost twice")), "the loud log names the event");
+});
+
+test("a FAILED send whose outcome write is lost is not marked sent by the fallback", async (t) => {
+  const o = await openDb("throw", isOutcomeWrite);
+  if (!o) return t.skip("node:sqlite unavailable");
+  await sendThroughLedger(schedule(), undefined, { db: o.db, send: fakeMeta({ success: false, error: "x" }).send, now: () => NOW });
+  assert.equal(metaRow(o.sqlite, "schedule_E2Euid")?.status, "failed", "still the written-first row: due, so the cron resends it");
+});
+
+test("a real 'dead' row: written first (back to 'failed', attempts kept), so a holder that dies cannot leave it behind", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  o.sqlite
+    .prepare(
+      `INSERT INTO meta_events (event_id, event_name, status, attempts, last_error, payload_json, test_code, created_at, sent_at, next_retry_at)
+       VALUES ('schedule_E2Euid', 'Schedule', 'dead', 3, 'old', '{}', NULL, ?1, NULL, NULL)`,
+    )
+    .run(NOW - 60_000);
+  const seen: { during?: ReturnType<typeof metaRow> } = {};
+  const r = await sendThroughLedger(schedule(), undefined, {
+    db: o.db,
+    now: () => NOW,
+    send: async () => {
+      seen.during = metaRow(o.sqlite, "schedule_E2Euid");
+      return { success: true, events_received: 1 };
+    },
+  });
+  assert.equal(seen.during?.status, "failed");
+  assert.equal(seen.during?.attempts, 3, "its attempts are kept");
+  assert.equal(seen.during?.next_retry_at, NOW + META_SEND_PENDING_RETRY_MS);
+  assert.equal(r.success, true);
+  assert.deepEqual({ ...metaRow(o.sqlite, "schedule_E2Euid") }, { status: "sent", attempts: 4, next_retry_at: null });
+
+  // And if the holder dies on a dead row, the cron finds it after the lease.
+  o.sqlite
+    .prepare(
+      `INSERT INTO meta_events (event_id, event_name, status, attempts, last_error, payload_json, test_code, created_at, sent_at, next_retry_at)
+       VALUES ('schedule_dead2', 'Schedule', 'dead', 2, 'old', '{}', NULL, ?1, NULL, NULL)`,
+    )
+    .run(NOW - 60_000);
+  await recordMetaSendPending(o.db, schedule("schedule_dead2"), NOW);
+  const due = await listDueRetries(o.db, NOW + META_SEND_PENDING_RETRY_MS + 1);
+  assert.ok(due.some((d) => d.event_id === "schedule_dead2" && d.attempts === 2));
+});
+
+// ── The retry cron and the live claim ───────────────────────────────────────
+
+/** A real row due for the cron now, with a resendable payload. */
+async function dueRow(o: { db: D1Database }, id = "schedule_E2Euid") {
+  await sendThroughLedger(schedule(id), undefined, { db: o.db, send: fakeMeta({ success: false, error: "Meta 500" }).send, now: () => NOW });
+  return NOW + BACKOFF_BASE_MS + 1; // when it is due
+}
+
+test("the cron skips a row a live send is sending right now, and leaves it due", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const at = await dueRow(o);
+  await claimMetaSend(o.db, "schedule_E2Euid", "live", at - 1_000); // a Cal.com retry, in flight
+  const meta = fakeMeta();
+  const run = await runMetaRetry({ db: o.db, send: meta.send, dryRun: false, now: () => at });
+  assert.equal(meta.calls.length, 0);
+  assert.deepEqual(run.results.map((r) => r.outcome), ["live_send_in_flight"]);
+  assert.equal(metaRow(o.sqlite, "schedule_E2Euid")?.next_retry_at, NOW + BACKOFF_BASE_MS, "retry time untouched: due next run");
+
+  // Once that claim is past its lease, the next run sends it.
+  const later = at + META_SEND_LEASE_MS + 1;
+  const run2 = await runMetaRetry({ db: o.db, send: meta.send, dryRun: false, now: () => later });
+  assert.equal(meta.calls.length, 1);
+  assert.equal(run2.sent, 1);
+});
+
+test("while the cron resends, a live resend of the same id is told in flight: Meta gets it once; the claim is given back after", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const at = await dueRow(o);
+  let liveDuring: CAPIResult | undefined;
+  let calls = 0;
+  const cronSend = async (): Promise<CAPIResult> => {
+    calls++;
+    liveDuring = await sendThroughLedger(schedule(), undefined, {
+      db: o.db,
+      now: () => at + 100,
+      send: async () => { calls++; return { success: true, events_received: 1 }; },
+    });
+    return { success: true, events_received: 1 };
+  };
+  const run = await runMetaRetry({ db: o.db, send: cronSend, dryRun: false, now: () => at });
+  assert.equal(run.sent, 1);
+  assert.equal(liveDuring?.inFlight, true, "the live resend did not send");
+  assert.equal(calls, 1, "one call to Meta in all");
+  assert.equal(claimRow(o.sqlite, "schedule_E2Euid", "live"), undefined, "the cron gave the claim back");
+  assert.equal(metaRow(o.sqlite, "schedule_E2Euid")?.status, "sent");
+});
+
+test("the cron with the claim table broken (unclaimed) resends exactly as before", async (t) => {
+  const o = await openDb("throw");
+  if (!o) return t.skip("node:sqlite unavailable");
+  const at = await dueRow(o);
+  const meta = fakeMeta();
+  const run = await runMetaRetry({ db: o.db, send: meta.send, dryRun: false, now: () => at });
+  assert.equal(meta.calls.length, 1);
+  assert.equal(run.sent, 1);
+});
+
+test("the cron purges claims older than a day, keeps fresh ones, and purges nothing on a dry run", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  await claimMetaSend(o.db, "old_1", "live", NOW - META_SEND_CLAIM_PURGE_AGE_MS - 1);
+  await claimMetaSend(o.db, "old_2", "test", NOW - 3 * META_SEND_CLAIM_PURGE_AGE_MS);
+  await claimMetaSend(o.db, "fresh", "live", NOW - 60_000);
+  const count = () => (o.sqlite.prepare("SELECT COUNT(*) AS n FROM meta_send_claims").get() as { n: number }).n;
+
+  const dry = await runMetaRetry({ db: o.db, send: fakeMeta().send, dryRun: true, now: () => NOW });
+  assert.equal(dry.purgedClaims, null);
+  assert.equal(count(), 3);
+
+  const run = await runMetaRetry({ db: o.db, send: fakeMeta().send, dryRun: false, now: () => NOW });
+  assert.equal(run.purgedClaims, 2);
+  assert.equal(count(), 1);
+  assert.ok(claimRow(o.sqlite, "fresh", "live"));
+});
+
+test("a broken claim table never fails the cron: the purge just reports null", async (t) => {
+  const o = await openDb("throw");
+  if (!o) return t.skip("node:sqlite unavailable");
+  const run = await runMetaRetry({ db: o.db, send: fakeMeta().send, dryRun: false, now: () => NOW });
+  assert.equal(run.purgedClaims, null);
+  assert.equal(run.due, 0);
+});
+
+test("a full cron run fits the free plan's 50 subrequests even if every D1 call counts", () => {
+  const fixed = 3; // due list, claim table create-if-missing, purge
+  const perRow = 5; // live claim, run lease, Meta send, outcome write, claim release
+  assert.ok(fixed + RETRY_BATCH_SIZE * perRow <= 50, `${fixed} + ${RETRY_BATCH_SIZE} × ${perRow}`);
 });
