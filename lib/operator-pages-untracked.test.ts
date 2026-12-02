@@ -144,3 +144,17 @@ test("no code reads NEXT_PUBLIC_SGTM_URL or loads from the Stape host, so a stal
     for (const pattern of banned) assert.doesNotMatch(text, pattern, `${f} still reads or loads the Stape host`);
   }
 });
+
+// RouteTracker pushes page_view on every client-side route change. A hard load
+// of an operator page loads no GTM, but navigating INTO one from a public page
+// keeps the GTM that page loaded, so the tracker itself must skip them.
+test("the route tracker never pushes a page_view for an operator page", () => {
+  const src = readFileSync(join(root, "app/components/tracking/RouteTracker.tsx"), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  const skip = src.indexOf("if (isInternalPath(pathname)) return;");
+  const push = src.indexOf("trackPageView(pathname)");
+  assert.ok(skip > 0, "RouteTracker checks isInternalPath");
+  assert.ok(push > skip, "the operator-page check runs before the page_view push");
+  assert.match(src, /import \{ isInternalPath, isTrackingHost \} from "@\/lib\/tracking-host"/);
+});

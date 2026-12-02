@@ -72,3 +72,12 @@ test("/api/events never reads user_data or custom_data from the body and sends P
   assert.doesNotMatch(src, /sendCAPIEvent\((?!'PageView')/);
   assert.match(src, /checkPageViewRelay\(/);
 });
+
+test("the relay refuses a PageView from an operator page, and still accepts look-alike public paths", () => {
+  for (const path of ["/admin", "/admin/today", "/crm", "/crm/x", "/inbox", "/inbox/thread", "/admin?x=1"]) {
+    assert.equal(status({ sourceUrl: `https://www.swapnilumbarkarfitness.in${path}` }), 403, path);
+  }
+  for (const path of ["/administrator", "/decode/admin", "/crm-guide", "/", "/decode/quiz?leadId=dq_1_ab"]) {
+    assert.equal(status({ sourceUrl: `https://www.swapnilumbarkarfitness.in${path}` }), 200, path);
+  }
+});
