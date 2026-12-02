@@ -2,8 +2,8 @@
 
 **SUBMITTED 2-Dec-2026** on the owner's OK, through `POST /api/admin/templates`
 to WABA `976081968452524` ("Heal Thyroid With Swapnil", +91 79784 60386).
-Template id `1902795197819236`, submitted as UTILITY, status PENDING when last
-checked. No code sends it yet.
+Template id `1902795197819236`. **APPROVED as UTILITY by Meta at 16:30 IST,
+2-Dec-2026.** It is sent by `sendQuizResult` in `lib/whatsapp.ts` from PR #226.
 
 | Field | Value |
 |---|---|
@@ -91,7 +91,7 @@ label risks penalties. Meta escalates from a warning, to a utility rate limit,
 to every utility template being treated as marketing for 7 to 30 days, and
 that would hit the booking confirmation and call reminders.
 
-## Code change after approval (not made yet)
+## Code change after approval (PR #226)
 
 In the welcome loop of `/api/cron/payment-reminder`, send
 `assessment_result_v1` when it is approved, and otherwise fall back to
