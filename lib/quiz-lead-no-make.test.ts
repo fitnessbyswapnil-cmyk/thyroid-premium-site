@@ -41,5 +41,7 @@ test("the rest of the quiz-lead flow is still wired", () => {
   assert.ok(ROUTE.indexOf("after(async () => {", fence) > fence, "WhatsApp + Meta must still run in after()");
   // Lead CAPI and the WhatsApp welcome are still sent.
   assert.ok(ROUTE.indexOf('sendCAPIEvent("Lead"') > fence, "server Lead must still be sent");
-  assert.ok(ROUTE.indexOf("sendWelcomeLead(phone, name)") > fence, "WhatsApp welcome must still be sent");
+  // Since 2-Dec-2026 the welcome is her result (assessment_result_v1), sent
+  // through the shared chain in lib/whatsapp.ts.
+  assert.ok(ROUTE.indexOf("await sendQuizResult(") > fence, "WhatsApp welcome must still be sent");
 });

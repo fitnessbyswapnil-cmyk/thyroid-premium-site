@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   planDelayedWelcomes,
+  formatQuizDate,
   WELCOME_DELAY_MINUTES,
   WELCOME_MAX_AGE_HOURS,
   WELCOME_DUE,
@@ -56,6 +57,7 @@ test("a woman who has not booked gets her welcome once the delay has passed", ()
   assert.equal(c.leadId, "dq_1_abc");
   assert.equal(c.score, "43");
   assert.equal(c.markers, "3");
+  assert.equal(c.createdAt, NOW - (WELCOME_DELAY_MINUTES + 2) * 60_000, "the quiz time rides along for the date in her message");
   assert.deepEqual(p.settle, []);
 });
 
@@ -190,7 +192,7 @@ const CRON = readFileSync(join(import.meta.dirname, "../app/api/cron/payment-rem
 test("quiz-lead stamps the welcome as due and returns before the instant send when it did", () => {
   assert.match(QUIZ, /cells\.set\(welcomeIdx, WELCOME_DUE\)/);
   const queued = QUIZ.indexOf("if (welcomeQueued) {");
-  const instant = QUIZ.indexOf("sendWelcomeLeadWithLink(phone, name, leadId, personal, language)");
+  const instant = QUIZ.indexOf("await sendQuizResult(");
   assert.ok(queued > 0 && instant > queued, "the queued branch must come before the old instant send");
   // The Cal.com pay-at-end path is not a quiz: it never queues a welcome.
   assert.match(QUIZ, /str\(payload\.source\) !== "calcom_pay_at_end"\) \{\s*welcomeIdx = await placeColumn\(WELCOME_HEADER\)/);
@@ -217,4 +219,44 @@ test("the dry run still lists stage-1 nudge candidates next to the welcome", () 
   assert.match(CRON, /wouldWelcome:/);
   assert.match(CRON, /wouldNudgeFreeBooking: freeNudgePlan\.candidates\.map/);
   assert.match(CRON, /wouldNudgeFreeBookingDay3: freeNudge2Plan\.candidates\.map/);
+});
+
+// ── The result message: assessment_result_v1 (UTILITY) ──────────────────────
+
+test("the date in her result is the day in India, not in UTC", () => {
+  assert.equal(formatQuizDate(Date.parse("2026-12-02T05:00:00Z")), "2 December 2026");
+  // 00:30 IST on 2 December is still 1 December in UTC.
+  assert.equal(formatQuizDate(Date.parse("2026-12-01T19:00:00Z")), "2 December 2026");
+  assert.equal(formatQuizDate(Date.parse("2026-12-01T18:29:00Z")), "1 December 2026");
+});
+
+const WA = readFileSync(join(import.meta.dirname, "whatsapp.ts"), "utf8");
+const fnBody = (src: string, fn: string) => {
+  const at = src.indexOf(`export async function ${fn}(`);
+  assert.ok(at > 0, fn);
+  return src.slice(at, src.indexOf("\n}\n", at));
+};
+
+test("assessment_result_v1 gets its four body values in the approved order, and her lead id for the button", () => {
+  const b = fnBody(WA, "sendAssessmentResult");
+  assert.match(WA, /export const ASSESSMENT_RESULT_TEMPLATE = 'assessment_result_v1'/);
+  assert.match(b, /\[firstName, result\.completedOn, result\.score, result\.markers\],\s*languageOverride,\s*leadId,/);
+});
+
+test("the result goes as utility first; the marketing welcomes are config-error fallbacks only", () => {
+  const b = fnBody(WA, "sendQuizResult");
+  const utility = b.indexOf("sendAssessmentResult(");
+  const scoreMk = b.indexOf("sendWelcomeLeadWithLink(");
+  const plain = b.lastIndexOf("sendWelcomeLead(phone, fullName)");
+  assert.ok(utility > 0 && utility < scoreMk && scoreMk < plain, "utility, then score marketing, then plain");
+  // Each step falls through ONLY on a template config error: a transient
+  // failure or an opt-out skip must come back as it is.
+  assert.equal(b.split("if (r.sent || !isTemplateConfigError(r.error)) return").length - 1, 2);
+});
+
+test("the poll and quiz-lead both send through the shared chain", () => {
+  assert.match(CRON, /await sendQuizResult\(\s*c\.phone, c\.name, c\.leadId, \{ score: c\.score, markers: c\.markers \}, c\.createdAt,/);
+  assert.match(QUIZ, /await sendQuizResult\(\s*phone, name, leadId, \{ score, markers \}, Date\.now\(\),/);
+  assert.doesNotMatch(CRON, /sendWelcomeLeadWithLink\(/, "the poll never picks the marketing welcome itself");
+  assert.doesNotMatch(QUIZ, /sendWelcomeLeadWithLink\(/, "nor does quiz-lead");
 });

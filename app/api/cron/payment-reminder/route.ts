@@ -40,8 +40,8 @@ import {
   isTemplateMissing,
   isTemplateConfigError,
   isWhatsAppConfigured,
-  sendWelcomeLead,
-  sendWelcomeLeadWithLink,
+  sendQuizResult,
+  ASSESSMENT_RESULT_TEMPLATE,
 } from "@/lib/whatsapp";
 import {
   planFreeBookingNudges,
@@ -498,7 +498,7 @@ export async function GET(req: NextRequest) {
         wouldWelcome: welcomePlan.candidates.map((c) => ({
           row: c.rowNumber, firstName: firstNameOf(c.name), phone: `***${c.phone.slice(-4)}`,
           ageMinutes: c.ageMinutes,
-          wouldUseTemplate: c.leadId && c.score && c.markers ? "welcome_lead_score_v2" : "welcome_lead_v2",
+          wouldUseTemplate: c.leadId && c.score && c.markers ? ASSESSMENT_RESULT_TEMPLATE : "welcome_lead_v2",
         })),
         wouldSettleWelcome: [
           ...welcomePlan.settle,
@@ -676,21 +676,13 @@ export async function GET(req: NextRequest) {
     for (const s of welcomePlan.settle) stampWelcome(s.rowNumber, s.outcome);
     for (const c of welcomeOptedOut) stampWelcome(c.rowNumber, WELCOME_OPTED_OUT);
     for (const c of welcomePlan.candidates) {
-      // Same choice quiz-lead made: the personal template needs all three of
-      // her lead id, score and blocker count; without them, the plain one.
-      const personal = !!(c.leadId && c.score && c.markers);
-      let template = personal ? "welcome_lead_score_v2" : "welcome_lead_v2";
-      let r = personal
-        ? await sendTryingLanguages((language) =>
-            sendWelcomeLeadWithLink(c.phone, c.name, c.leadId, { score: c.score, markers: c.markers }, language),
-          )
-        : await sendWelcomeLead(c.phone, c.name);
-      // A config-level failure keeps failing until a human fixes it, so fall
-      // back to the template that works; a transient one is retried next poll.
-      if (!r.sent && personal && isTemplateConfigError(r.error)) {
-        template = "welcome_lead_v2 (fallback)";
-        r = await sendWelcomeLead(c.phone, c.name);
-      }
+      // Her result as the UTILITY template assessment_result_v1, with the
+      // marketing welcomes only as config-error fallbacks (sendQuizResult in
+      // lib/whatsapp.ts, the same chain quiz-lead uses). A transient failure
+      // is not fallen through: the row stays due and the next poll retries.
+      const { result: r, template } = await sendQuizResult(
+        c.phone, c.name, c.leadId, { score: c.score, markers: c.markers }, c.createdAt,
+      );
       results.push({
         job: "welcome", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
         sent: r.sent, template, detail: r.error || r.skipped,

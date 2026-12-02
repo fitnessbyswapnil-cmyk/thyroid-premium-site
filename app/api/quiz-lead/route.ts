@@ -18,7 +18,7 @@ import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent } from "@/lib/s
 import { quizCompleteCustomData } from "@/lib/meta-custom-data";
 import { metaRoutingFor } from "@/lib/owner-filter";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
-import { sendWelcomeLead, sendWelcomeLeadWithLink, sendTryingLanguages, isTemplateConfigError, sendBookingConfirmation, sendBookingConfirmedFree } from "@/lib/whatsapp";
+import { sendQuizResult, sendBookingConfirmation, sendBookingConfirmedFree } from "@/lib/whatsapp";
 import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, BOT_CHECK_HEADER, UNVERIFIED } from "@/lib/turnstile";
 import { readHeaderRow, columnPlacer, THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall } from "@/lib/decode-commitment";
@@ -405,7 +405,7 @@ export async function POST(req: NextRequest) {
   //
   // This is the fix for the funnel's biggest measured leak: leads were
   // sitting 2-9 hours waiting for a manual WhatsApp, by which point the pain
-  // that made them fill the form has faded. sendWelcomeLead is a no-op until
+  // that made them fill the form has faded. The WhatsApp senders are no-ops until
   // WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID exist, so this is inert until
   // billing is live on the WABA.
   //
@@ -562,42 +562,23 @@ export async function POST(req: NextRequest) {
           return;
         }
 
-        // Prefer welcome_lead_link. Two things make it better than the
-        // original: its button deep-links to /complete-payment?leadId=...
-        // rather than /assessment (the original's static button sends her
-        // back to the quiz she just finished), and it reads her own answers
-        // back to her instead of being a mail-merge.
-        //
-        // Her symptoms arrive comma-joined ("Tired by 4pm, Hair in the
-        // comb"). Only the FIRST is used: it is the one she picked first and
-        // reads naturally mid-sentence, where a full list would not.
-        // The page shows patternScore — markers out of 7, rendered as N/100.
-        // leadScore is a separate internal lead-quality number, and sending it
-        // made the WhatsApp contradict the score she had just read on screen.
-        // symptoms is pipe-delimited ("Report: Yes | Work: …"), so splitting it
-        // on a comma returned the whole string and dropped it into a slot that
-        // reads "… bothers you most". The decode quiz never asks for a symptom;
-        // it counts blockers, so the message now says how many are present.
+        // The score is patternScore, the number she just saw on screen
+        // (markers out of 7, shown as N/100), and markers is how many of the 7
+        // her answers flagged. Never leadScore: that is a separate internal
+        // lead-quality number, and sending it made the WhatsApp contradict the
+        // page.
         const score = typeof payload.patternScore === "number" ? String(payload.patternScore) : "";
         const markers = typeof payload.markersHit === "number" ? String(payload.markersHit) : "";
 
-        const canPersonalise = !!(leadId && score && markers);
-        const personal = { score, markers };
-
-        let r = canPersonalise
-          ? await sendTryingLanguages((language) => sendWelcomeLeadWithLink(phone, name, leadId, personal, language))
-          : await sendWelcomeLead(phone, name);
-        let usedTemplate = canPersonalise ? "welcome_lead_score_v2" : "welcome_lead_v2";
-
-        // Config-level failure (template absent, or param count wrong) keeps
-        // failing until a human intervenes, so fall back to the template that
-        // definitely works. A transient failure deliberately does NOT fall
-        // back — retrying it here would send the quiz-linked message for a
-        // problem that may have resolved by the next attempt.
-        if (!r.sent && isTemplateConfigError(r.error)) {
-          usedTemplate = "welcome_lead_v2 (fallback)";
-          r = await sendWelcomeLead(phone, name);
-        }
+        // Her result as the UTILITY template assessment_result_v1 when the
+        // lead id, score and markers are all known; the marketing welcomes
+        // only as config-error fallbacks. One chain, shared with the poll
+        // (sendQuizResult in lib/whatsapp.ts). A transient failure does NOT
+        // fall through: that would send a second template for a problem that
+        // may be gone by the next attempt.
+        const { result: r, template: usedTemplate } = await sendQuizResult(
+          phone, name, leadId, { score, markers }, Date.now(),
+        );
 
         console.log(
           `[quiz-lead] ${usedTemplate} sent=${r.sent}` +

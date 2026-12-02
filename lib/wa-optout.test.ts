@@ -208,6 +208,8 @@ test("the welcome and the booking confirmations ask before they send", () => {
   for (const [fn, kind] of [
     ["sendWelcomeLead", "marketing"],
     ["sendWelcomeLeadWithLink", "marketing"],
+    // Utility to Meta, but a woman who replied STOP still does not get it.
+    ["sendAssessmentResult", "marketing"],
     ["sendBookingConfirmedFree", "booking"],
     ["sendBookingConfirmedSlot", "booking"],
   ] as const) {

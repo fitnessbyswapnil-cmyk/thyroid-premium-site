@@ -29,6 +29,7 @@
 
 import { appendMessage } from './wa-messages.ts'
 import { optOutSkip } from './wa-optout.ts'
+import { formatQuizDate } from './welcome-plan.ts'
 
 const GRAPH_VERSION = 'v21.0'
 
@@ -344,6 +345,86 @@ export async function sendWelcomeLeadWithLink(
     languageOverride,
     leadId,
   )
+}
+
+/**
+ * Her quiz result, as the UTILITY template assessment_result_v1 (approved
+ * 2-Dec-2026). Same facts as welcome_lead_score_v2 (her score and how many of
+ * the 7 markers she has), same button to her result page, but no sales line.
+ *
+ * Why it replaced the marketing welcome: Meta caps how many MARKETING messages
+ * one person may receive, across every business, and withholds the rest with
+ * #131049. That cap took 62 of the 89 welcome_lead_score_v2 sent to real leads
+ * (8-Sep to 2-Nov-2026), while the utility booking confirmation and call
+ * reminders lost 0 of 114. She asked for this result ("Where should I send
+ * it?"), which is what makes it utility.
+ *
+ * Body params, in order: first name, the day she took the quiz (formatQuizDate),
+ * score out of 100, markers out of 7. The button's {{1}} is her lead id.
+ * Wording rules: docs/templates/approved/assessment_result_v1.md.
+ *
+ * A woman who replied STOP does not get it: she asked for her result once, but
+ * STOP means no automated message she did not book a call for, so it is asked
+ * as 'marketing' here even though Meta bills it as utility.
+ */
+export const ASSESSMENT_RESULT_TEMPLATE = 'assessment_result_v1'
+
+export async function sendAssessmentResult(
+  phone: string,
+  fullName: string,
+  leadId: string,
+  result: { score: string; markers: string; completedOn: string },
+  languageOverride?: string,
+): Promise<WhatsAppResult> {
+  const skip = await optOutSkip(phone, 'marketing')
+  if (skip) return { sent: false, skipped: skip }
+  const firstName = (fullName || '').trim().split(/\s+/)[0] || 'there'
+  return sendWhatsAppTemplate(
+    phone,
+    ASSESSMENT_RESULT_TEMPLATE,
+    [firstName, result.completedOn, result.score, result.markers],
+    languageOverride,
+    leadId,
+  )
+}
+
+/**
+ * The first message after the quiz, whichever template can carry it. Shared
+ * by the five-minute poll (the normal path) and quiz-lead (its instant
+ * fallback), so both always choose the same way:
+ *
+ *   1. assessment_result_v1 (utility) when her lead id, score and markers are
+ *      all known;
+ *   2. welcome_lead_score_v2 (marketing) only if (1) fails on a template
+ *      CONFIG error (missing template, wrong parameter count), which keeps
+ *      failing until a human fixes it;
+ *   3. welcome_lead_v2 (marketing, no score) if that fails the same way, or
+ *      when there is no score to report.
+ *
+ * A transient failure, or a send skipped for an opt-out, is returned as it is:
+ * falling through would send a second template for a problem that may be gone
+ * by the next attempt.
+ */
+export async function sendQuizResult(
+  phone: string,
+  fullName: string,
+  leadId: string,
+  personal: { score: string; markers: string },
+  completedAtMs: number,
+): Promise<{ result: WhatsAppResult; template: string }> {
+  if (!(leadId && personal.score && personal.markers)) {
+    return { result: await sendWelcomeLead(phone, fullName), template: 'welcome_lead_v2' }
+  }
+  const completedOn = formatQuizDate(completedAtMs)
+  let r = await sendTryingLanguages((language) =>
+    sendAssessmentResult(phone, fullName, leadId, { ...personal, completedOn }, language),
+  )
+  if (r.sent || !isTemplateConfigError(r.error)) return { result: r, template: ASSESSMENT_RESULT_TEMPLATE }
+
+  r = await sendTryingLanguages((language) => sendWelcomeLeadWithLink(phone, fullName, leadId, personal, language))
+  if (r.sent || !isTemplateConfigError(r.error)) return { result: r, template: 'welcome_lead_score_v2 (fallback)' }
+
+  return { result: await sendWelcomeLead(phone, fullName), template: 'welcome_lead_v2 (fallback)' }
 }
 
 /**
