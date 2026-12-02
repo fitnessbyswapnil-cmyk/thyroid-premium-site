@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, Suspense } from "react";
 import { motion } from "framer-motion";
 import { claimScheduleOnce, trackSchedule } from "../lib/analytics";
+import { clarityTag } from "../lib/clarity";
 import { reportsWhatsAppHref } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 
@@ -157,6 +158,9 @@ function BookingConfirmedInner() {
     try {
       if (name) persistUserIdentity({ first_name: name.split(" ")[0] });
     } catch { /* non-critical */ }
+
+    // Clarity session tag: she booked (stage only; app/lib/clarity).
+    if (uid) clarityTag("funnel_stage", "booked");
 
     // ── Schedule on load ──────────────────────────────────────────────────────
     if (!scheduleFiredRef.current && uid) {

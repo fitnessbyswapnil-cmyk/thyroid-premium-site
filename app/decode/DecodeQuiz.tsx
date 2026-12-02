@@ -48,6 +48,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { generateEventId, pushDL, trackLead } from "@/app/lib/analytics";
+import { clarityTag, leadTierTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
 import ScoreReport, { NextSteps } from "./ScoreReport";
@@ -319,7 +320,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     } catch { /* no window */ }
   }, []);
   useEffect(() => {
-    if (autostart) pushDL({ event: "decode_quiz_start" });
+    if (autostart) {
+      pushDL({ event: "decode_quiz_start" });
+      clarityTag("funnel_stage", "quiz_started");
+    }
   }, [autostart]);
   // Bot check on the gate. Inert unless NEXT_PUBLIC_TURNSTILE_SITE_KEY was set
   // at build time. The script starts loading with the quiz so the invisible
@@ -481,6 +485,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     } catch { /* score is shown regardless; the row write is best-effort */ }
     if (bot.enabled && counted && !resubmit) trackLead(leadUser, leadEventId);
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
+    // Clarity session tags (app/lib/clarity): the stage and the quality tier
+    // only, never her answers, so recordings can be filtered to ideal clients.
+    clarityTag("funnel_stage", "quiz_completed");
+    const tierTag = leadTierTag(leadNow.tier);
+    if (tierTag) clarityTag("lead_tier", tierTag);
   }, [a, gate, gateBusy, bot, leadId]);
 
   if (i === -1) {
@@ -493,7 +502,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         </p>
         <button
           type="button"
-          onClick={() => { pushDL({ event: "decode_quiz_start" }); setI(0); }}
+          onClick={() => { pushDL({ event: "decode_quiz_start" }); clarityTag("funnel_stage", "quiz_started"); setI(0); }}
           className="cta-button mx-auto mt-7"
           style={{ maxWidth: "24rem" }}
         >
