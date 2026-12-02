@@ -127,6 +127,17 @@ export async function POST(req: NextRequest) {
   // request object is no longer safe to read.
   const clientIp = getClientIp(req);
   const userAgent = getUserAgent(req);
+  // Same reason: her Meta cookies, for the booking hint saved in after()
+  // (lib/booking-hints.ts). A malformed Cookie header must never cost the
+  // submission anything, so a failure here just means "no cookie".
+  let cookieFbc = "";
+  let cookieFbp = "";
+  try {
+    cookieFbc = getCookieFromReq(req, "_fbc");
+    cookieFbp = getCookieFromReq(req, "_fbp");
+  } catch {
+    /* unreadable cookies: the hint falls back to the page's values only */
+  }
   let payload: QuizLeadPayload;
   try {
     payload = (await req.json()) as QuizLeadPayload;
@@ -440,11 +451,12 @@ export async function POST(req: NextRequest) {
         // runs for a bot-check failure. Never throws, gives up after 2 s.
         // Her fbc/fbp ride along as a FALLBACK for bookings that reach Cal.com
         // without them: same order as QuizComplete below (the page's value,
-        // else the cookie, else fbc built from fbclid).
+        // else the cookie read at the top of POST, else fbc built from fbclid).
+        // Nothing here touches the request: after() runs once it has gone.
         if (leadId) {
           const hintAt = payload.attribution ?? {};
-          const hintFbc = hintAt.fbc || getCookieFromReq(req, "_fbc") || (hintAt.fbclid ? `fb.1.${Date.now()}.${hintAt.fbclid}` : "");
-          const hintFbp = hintAt.fbp || getCookieFromReq(req, "_fbp");
+          const hintFbc = hintAt.fbc || cookieFbc || (hintAt.fbclid ? `fb.1.${Date.now()}.${hintAt.fbclid}` : "");
+          const hintFbp = hintAt.fbp || cookieFbp;
           await saveBookingHint(await getLedgerDb(), { leadId, ip: clientIp, ua: userAgent, fbc: hintFbc, fbp: hintFbp, at: Date.now() });
         }
 

@@ -21,6 +21,7 @@ import {
   describeHint,
   firstSignal,
   isHintLeadId,
+  purgeBookingHints,
   readBookingHint,
   saveBookingHint,
 } from "./booking-hints.ts";
@@ -102,6 +103,21 @@ test("a second quiz post for the same lead replaces the hint, never duplicates i
   assert.equal((await readBookingHint(h.db, LEAD, NOW + 2000))?.ip, "2001:db8::1");
 });
 
+test("a later post without her click id keeps the one she arrived with; newer values still win", async (t) => {
+  const h = await openDb();
+  if (!h) return t.skip("node:sqlite unavailable");
+  await saveBookingHint(h.db, { leadId: LEAD, ip: "203.0.113.7", ua: UA, fbc: FBC, fbp: FBP, at: NOW });
+  // The gate's Back button resubmits: same lead, new IP, no fbc/fbp this time.
+  await saveBookingHint(h.db, { leadId: LEAD, ip: "203.0.113.99", ua: UA, at: NOW + 60_000 });
+  assert.deepEqual(await readBookingHint(h.db, LEAD, NOW + 61_000), { ip: "203.0.113.99", ua: UA, fbc: FBC, fbp: FBP });
+  const NEW_FBC = "fb.1.1796221000000.IwARnewerClick";
+  await saveBookingHint(h.db, { leadId: LEAD, ua: UA, fbc: NEW_FBC, at: NOW + 120_000 });
+  const after = await readBookingHint(h.db, LEAD, NOW + 121_000);
+  assert.equal(after?.fbc, NEW_FBC, "a newer click id replaces the old one");
+  assert.equal(after?.ip, "203.0.113.99", "an empty IP keeps the earlier one");
+  assert.equal(h.rows().length, 1);
+});
+
 test("a booking more than 7 days after the quiz gets no hint", async (t) => {
   const h = await openDb();
   if (!h) return t.skip("node:sqlite unavailable");
@@ -121,9 +137,9 @@ test("PRIVACY: every save deletes rows older than 7 days", async (t) => {
 
 // ── What is stored ───────────────────────────────────────────────────────────
 
-test("only the funnels' own lead ids are accepted; nothing that could carry a phone", async (t) => {
+test("only the exact ids the two booking paths mint are accepted (dq_/sched_, 13-digit ms, 1-6 base-36)", async (t) => {
   for (const ok of ["dq_1796220933529_ixdcsg", "sched_1796220933529_a1b2c3", "dq_1796220933529_x"]) assert.ok(isHintLeadId(ok), ok);
-  for (const bad of ["", "9876543210", "dq_9876543210", "dq_abc_ixdcsg", "DQ_1796220933529_ixdcsg", "dq_1796220933529_ixd csg", `dq_1796220933529_${"a".repeat(60)}`, "lead_1796220933_2jpd'; DROP TABLE x"]) {
+  for (const bad of ["", "9876543210", "dq_abc_ixdcsg", "DQ_1796220933529_ixdcsg", "dq_1796220933529_ixd csg", "dq_1796220933529_ixdcsgx", `dq_1796220933529_${"a".repeat(60)}`, "lead_1796220933_2jpd", "u_1796220933529_abcdefgh", "dq_1796220933529_ab'; DROP TABLE x"]) {
     assert.ok(!isHintLeadId(bad), bad);
   }
   const h = await openDb();
@@ -205,6 +221,64 @@ test("cal-webhook reads fbc/fbp as metadata, then cookie, then hint, and the use
   assert.equal(CAL.split("readBookingHint(").length - 1, 1, "read once per booking");
 });
 
+test("PRIVACY: an id that could carry a phone number is never accepted, whatever its prefix", async (t) => {
+  for (const phoneLike of ["ph_9876543210_x", "dq_9876543210_x", "sched_9876543210_ab", "dq_919876543210_ab", "dq_09876543210_ab", "dq_+919876543210_ab", "9876543210", "dq_98765432101_x"]) {
+    assert.ok(!isHintLeadId(phoneLike), phoneLike);
+  }
+  const h = await openDb();
+  if (!h) return t.skip("node:sqlite unavailable");
+  assert.equal(await saveBookingHint(h.db, { leadId: "ph_9876543210_x", ip: "203.0.113.7", ua: UA, at: NOW }), false);
+  assert.equal(await readBookingHint(h.db, "ph_9876543210_x", NOW), null);
+});
+
+// ── The scheduled purge: the 7-day limit holds with no quiz coming in ───────
+
+test("PRIVACY: the cron purge deletes hints older than 7 days and keeps newer ones", async (t) => {
+  const h = await openDb();
+  if (!h) return t.skip("node:sqlite unavailable");
+  await saveBookingHint(h.db, { leadId: "dq_1790000000000_old111", ip: "203.0.113.9", ua: UA, at: NOW - 10 * 86_400_000 });
+  await saveBookingHint(h.db, { leadId: "dq_1795000000000_mid222", ip: "203.0.113.8", ua: UA, at: NOW - 6 * 86_400_000 });
+  await saveBookingHint(h.db, { leadId: LEAD, ip: "203.0.113.7", ua: UA, at: NOW - 1000 });
+  // Weeks pass with no quiz at all: only the cron runs.
+  const later = NOW + 2 * 86_400_000;
+  assert.equal(await purgeBookingHints(h.db, later), 1, "the 6-day-old hint is now 8 days old");
+  assert.deepEqual(h.rows().map((r) => r!.lead_id), [LEAD]);
+  assert.equal(await purgeBookingHints(h.db, later), 0, "nothing left to delete");
+});
+
+test("the cron purge is best-effort: 0 before the table exists, null on an error or a hang, never a throw", async (t) => {
+  assert.equal(await purgeBookingHints(null, NOW), null);
+  const h = await openDb();
+  if (h) assert.equal(await purgeBookingHints(h.db, NOW), 0, "no table yet is not a failure");
+  else t.diagnostic("node:sqlite unavailable; skipped the no-table case");
+  const throwing: D1Database = {
+    prepare: () => {
+      throw new Error("D1_ERROR: boom");
+    },
+    batch: async () => [],
+  };
+  assert.equal(await purgeBookingHints(throwing, NOW), null);
+  const never = new Promise<never>(() => {});
+  const hanging: D1Database = {
+    prepare: () => {
+      const stmt: D1PreparedStatement = { bind: () => stmt, first: () => never, all: () => never, run: () => never };
+      return stmt;
+    },
+    batch: () => never,
+  };
+  assert.equal(await purgeBookingHints(hanging, NOW), null);
+});
+
+test("/api/cron/meta-retry (every 15 minutes) runs the purge, after the retries, never on a dry run", () => {
+  const RETRY = src("app/api/cron/meta-retry/route.ts");
+  const call = RETRY.indexOf("const hintsPurged = dryRun ? null : await purgeBookingHints(db, Date.now());");
+  assert.ok(call > RETRY.indexOf("for (const row of rows)"), "after the retry loop");
+  assert.ok(call > RETRY.indexOf("if (!db) {"), "only with a ledger binding");
+  assert.match(RETRY, /return NextResponse\.json\(\{ ok: true, dryRun, due: rows\.length, \.\.\.tally, hintsPurged, results \}\);/);
+  assert.match(src("wrangler.jsonc"), /"\*\/15 \* \* \* \*"/);
+  assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": "\/api\/cron\/meta-retry"/);
+});
+
 // ── Fail-open ────────────────────────────────────────────────────────────────
 
 test("no ledger binding: nothing saved, no hint, nothing thrown", async () => {
@@ -273,8 +347,23 @@ test("quiz-lead saves the hint only inside the verified after() block, from her 
   assert.equal(QUIZ.split("saveBookingHint(").length - 1, 1, "saved in exactly one place");
   assert.match(QUIZ, /saveBookingHint\(await getLedgerDb\(\), \{ leadId, ip: clientIp, ua: userAgent, fbc: hintFbc, fbp: hintFbp, at: Date\.now\(\) \}\)/);
   // fbc in the same order QuizComplete uses: the page's value, the cookie, then built from fbclid.
-  assert.match(QUIZ, /const hintFbc = hintAt\.fbc \|\| getCookieFromReq\(req, "_fbc"\) \|\| \(hintAt\.fbclid \? `fb\.1\.\$\{Date\.now\(\)\}\.\$\{hintAt\.fbclid\}` : ""\);/);
-  assert.match(QUIZ, /const hintFbp = hintAt\.fbp \|\| getCookieFromReq\(req, "_fbp"\);/);
+  assert.match(QUIZ, /const hintFbc = hintAt\.fbc \|\| cookieFbc \|\| \(hintAt\.fbclid \? `fb\.1\.\$\{Date\.now\(\)\}\.\$\{hintAt\.fbclid\}` : ""\);/);
+  assert.match(QUIZ, /const hintFbp = hintAt\.fbp \|\| cookieFbp;/);
+});
+
+test("quiz-lead reads her cookies at the top of POST, guarded; nothing in after() touches the request for the hint", () => {
+  const post = QUIZ.indexOf("export async function POST(req: NextRequest) {");
+  const fence = QUIZ.indexOf("if (str(payload.phone) && !unverified) {");
+  const fbcRead = QUIZ.indexOf('cookieFbc = getCookieFromReq(req, "_fbc");');
+  const fbpRead = QUIZ.indexOf('cookieFbp = getCookieFromReq(req, "_fbp");');
+  assert.ok(post > 0 && fbcRead > post && fbpRead > post && fbcRead < fence && fbpRead < fence, "read before the response, not in after()");
+  const guard = QUIZ.slice(QUIZ.lastIndexOf("try {", fbcRead), fbpRead);
+  assert.ok(QUIZ.lastIndexOf("try {", fbcRead) > post && !guard.includes("}"), "inside a try that yields \"\" on a bad Cookie header");
+  // The hint block in after(): from after() up to the save, no request access.
+  const afterAt = QUIZ.indexOf("after(async () => {", fence);
+  const save = QUIZ.indexOf("await saveBookingHint(", afterAt);
+  const hintBlock = QUIZ.slice(afterAt, QUIZ.indexOf("\n", save));
+  assert.doesNotMatch(hintBlock, /\breq\b/, "no req.* / getCookieFromReq(req…) inside after() for the hint");
   assert.match(QUIZ, /const clientIp = getClientIp\(req\);/);
   assert.match(QUIZ, /const userAgent = getUserAgent\(req\);/);
 });

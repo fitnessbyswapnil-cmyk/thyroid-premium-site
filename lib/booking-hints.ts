@@ -30,7 +30,9 @@
  *
  * PRIVACY. An IP address is personal data. A row holds only the lead id (a
  * random id, never a phone or email), the IP and the user agent. It is kept at
- * most HINT_MAX_AGE_MS: every save also deletes older rows, and a read ignores
+ * most HINT_MAX_AGE_MS: purgeBookingHints deletes older rows from the
+ * every-15-minutes /api/cron/meta-retry run (so the limit holds even when no
+ * quiz comes in for weeks), every save deletes them too, and a read ignores
  * them. fbc and fbp are Meta's own cookie values, kept on the same terms.
  * Never a name, phone or email.
  */
@@ -60,14 +62,16 @@ const MAX_FBP_LENGTH = 128;
 const readyDbs = new WeakSet<D1Database>();
 
 /**
- * The ids the funnels mint: `dq_<ms>_<base36>` (/decode quiz) and
- * `sched_<ms>_<base36>` (/schedule). Anything else, including an id that could
- * carry a phone number, is not stored.
+ * Exactly the ids the two booking paths mint, and nothing else:
+ *   app/decode/DecodeQuiz.tsx      `dq_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+ *   app/schedule/ScheduleClient.tsx `sched_${Date.now()}_${…same…}`
+ * Date.now() is 13 digits; slice(2, 8) gives 1 to 6 base-36 characters. A
+ * 10-digit run (a phone number) can never match, whatever its prefix.
  */
-const LEAD_ID = /^[a-z]{1,12}_\d{10,16}_[a-z0-9]{1,16}$/;
+const LEAD_ID = /^(dq|sched)_\d{13}_[a-z0-9]{1,6}$/;
 
 export function isHintLeadId(leadId: string): boolean {
-  return typeof leadId === "string" && leadId.length <= 64 && LEAD_ID.test(leadId);
+  return typeof leadId === "string" && LEAD_ID.test(leadId);
 }
 
 /** A plain IPv4 or IPv6 address, or null. Anything else is not kept. */
@@ -126,8 +130,12 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
 }
 
 /**
- * Save her device signals under her lead id (upsert), and drop every row past
+ * Save her device signals under her lead id, and drop every row past
  * HINT_MAX_AGE_MS in the same batch. True only when the write landed.
+ *
+ * A second post for the same lead (the gate's Back button resubmits it) keeps
+ * what the first one had unless it brings a newer value: a later post without
+ * her click id must not wipe the one she arrived with (COALESCE below).
  */
 export async function saveBookingHint(
   db: D1Database | null,
@@ -151,7 +159,11 @@ export async function saveBookingHint(
           .prepare(
             `INSERT INTO booking_hints (lead_id, ip, ua, fbc, fbp, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (lead_id) DO UPDATE SET
-               ip = excluded.ip, ua = excluded.ua, fbc = excluded.fbc, fbp = excluded.fbp, at = excluded.at`,
+               ip  = COALESCE(excluded.ip,  booking_hints.ip),
+               ua  = COALESCE(excluded.ua,  booking_hints.ua),
+               fbc = COALESCE(excluded.fbc, booking_hints.fbc),
+               fbp = COALESCE(excluded.fbp, booking_hints.fbp),
+               at  = excluded.at`,
           )
           .bind(h.leadId, ip, ua, fbc, fbp, h.at),
         db.prepare(`DELETE FROM booking_hints WHERE at < ?1`).bind(h.at - HINT_MAX_AGE_MS),
@@ -184,6 +196,29 @@ export async function readBookingHint(db: D1Database | null, leadId: string, now
     return hint.ip || hint.ua || hint.fbc || hint.fbp ? hint : null;
   } catch (err) {
     console.error("[booking-hints] read failed (Schedule goes without device signals):", err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
+/**
+ * Delete every hint older than HINT_MAX_AGE_MS. Called by /api/cron/meta-retry
+ * every 15 minutes, which is what guarantees the 7-day limit: the purge inside
+ * saveBookingHint only runs while quizzes keep coming. Best-effort: the number
+ * of rows deleted, 0 before the table exists, null on any other failure.
+ * Never throws, gives up after 2 s.
+ */
+export async function purgeBookingHints(db: D1Database | null, nowMs: number): Promise<number | null> {
+  if (!db) return null;
+  try {
+    const r = await within(
+      D1_TIMEOUT_MS,
+      db.prepare(`DELETE FROM booking_hints WHERE at < ?1`).bind(nowMs - HINT_MAX_AGE_MS).run(),
+    );
+    return Number(r?.meta?.changes ?? 0);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/no such table/i.test(msg)) return 0;
+    console.error("[booking-hints] purge failed (retried on the next run):", msg);
     return null;
   }
 }

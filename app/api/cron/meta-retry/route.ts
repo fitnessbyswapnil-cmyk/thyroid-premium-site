@@ -23,6 +23,9 @@
  *
  * ?dryRun=1  reports what would be resent or retired and changes nothing.
  *
+ * It also deletes booking hints older than 7 days (lib/booking-hints.ts), the
+ * purge that keeps that privacy limit when no quiz comes in for a while.
+ *
  * Off Cloudflare (the Vercel rollback copy) there is no ledger: 200, skipped.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -39,6 +42,7 @@ import {
   MAX_ATTEMPTS,
   RETRY_BATCH_SIZE,
 } from "@/lib/ledger";
+import { purgeBookingHints } from "@/lib/booking-hints";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -116,9 +120,16 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  // PRIVACY: booking hints (her IP, user agent and Meta cookies, kept so the
+  // server Schedule can carry them; lib/booking-hints.ts) live at most 7 days.
+  // This is the purge that guarantees it, every 15 minutes, whether or not any
+  // quiz comes in. Best-effort: it never fails the run, and the retries above
+  // have already gone out. Not on a dry run, which changes nothing.
+  const hintsPurged = dryRun ? null : await purgeBookingHints(db, Date.now());
+
   console.log(
     `[meta-retry] due=${rows.length} sent=${tally.sent} failed=${tally.failed} dead=${tally.dead} skipped=${tally.skipped}` +
-      (dryRun ? ` dryRun wouldRetry=${tally.wouldRetry}` : ""),
+      (dryRun ? ` dryRun wouldRetry=${tally.wouldRetry}` : ` hintsPurged=${hintsPurged ?? "failed"}`),
   );
-  return NextResponse.json({ ok: true, dryRun, due: rows.length, ...tally, results });
+  return NextResponse.json({ ok: true, dryRun, due: rows.length, ...tally, hintsPurged, results });
 }
