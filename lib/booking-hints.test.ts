@@ -272,9 +272,11 @@ test("the cron purge is best-effort: 0 before the table exists, null on an error
 test("/api/cron/meta-retry (every 15 minutes) runs the purge, after the retries, never on a dry run", () => {
   const RETRY = src("app/api/cron/meta-retry/route.ts");
   const call = RETRY.indexOf("const hintsPurged = dryRun ? null : await purgeBookingHints(db, Date.now());");
-  assert.ok(call > RETRY.indexOf("for (const row of rows)"), "after the retry loop");
+  // The retry loop itself lives in lib/meta-retry-run.ts (runMetaRetry, PR #227).
+  assert.ok(call > RETRY.indexOf("await runMetaRetry("), "after the retry run");
+  assert.ok(RETRY.indexOf("await runMetaRetry(") > 0, "the run is called");
   assert.ok(call > RETRY.indexOf("if (!db) {"), "only with a ledger binding");
-  assert.match(RETRY, /return NextResponse\.json\(\{ ok: true, dryRun, due: rows\.length, \.\.\.tally, hintsPurged, results \}\);/);
+  assert.match(RETRY, /return NextResponse\.json\(\{ ok: true, dryRun, \.\.\.run, hintsPurged \}\);/);
   assert.match(src("wrangler.jsonc"), /"\*\/15 \* \* \* \*"/);
   assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": "\/api\/cron\/meta-retry"/);
 });
