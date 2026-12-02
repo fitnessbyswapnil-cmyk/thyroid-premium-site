@@ -134,7 +134,7 @@ const QUESTIONS: Q[] = [
   {
     id: "city",
     q: "Which city do you live in?",
-    options: ["Delhi NCR", "Mumbai", "Bengaluru", "Hyderabad", "Pune", "Chennai", "Kerala", "Somewhere else"],
+    options: ["Delhi NCR", "Mumbai", "Bengaluru", "Hyderabad", "Pune", "Chennai", "Kolkata", "Ahmedabad", "Kerala", "Somewhere else"],
   },
   {
     id: "profession",
