@@ -15,13 +15,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  BACKOFF_BASE_MS,
   claimMetaSend,
+  listDueRetries,
   META_SEND_CLAIMS_DDL,
   META_SEND_LEASE_MS,
+  META_SEND_PENDING_RETRY_MS,
+  recordMetaSendPending,
+  releaseMetaSendClaim,
+  retryDecision,
   type D1Database,
   type D1PreparedStatement,
 } from "./ledger.ts";
-import { sendThroughLedger, type CAPIEvent, type CAPIResult } from "./server-tracking.ts";
+import { IN_FLIGHT_RESULT, sendThroughLedger, type CAPIEvent, type CAPIResult } from "./server-tracking.ts";
 
 const NOW = Date.parse("2026-12-02T14:16:05.000Z");
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -123,7 +129,9 @@ test("Cal.com delivers one booking twice at once: Meta gets the Schedule ONCE", 
     sendThroughLedger(schedule(), undefined, deps),
   ]);
   assert.equal(meta.calls.length, 1, "exactly one network send");
-  assert.equal([a, b].filter((r) => r.duplicate).length, 1, "the other invocation is told it was a duplicate");
+  const held = [a, b].filter((r) => r.inFlight);
+  assert.equal(held.length, 1, "the other invocation is told the event is in flight");
+  assert.equal(held[0].success, false, "in flight is never reported as accepted");
   assert.equal(metaRow(o.sqlite, "schedule_E2Euid")?.status, "sent");
   assert.equal(metaRow(o.sqlite, "schedule_E2Euid")?.attempts, 1);
 });
@@ -146,7 +154,9 @@ test("a send in flight elsewhere holds the id: this one is skipped", async (t) =
   const meta = fakeMeta();
   const r = await sendThroughLedger(schedule(), undefined, { db: o.db, send: meta.send, now: () => NOW });
   assert.equal(meta.calls.length, 0);
-  assert.deepEqual(r, { success: true, events_received: 0, duplicate: true });
+  assert.deepEqual(r, IN_FLIGHT_RESULT);
+  assert.equal(r.success, false, "held is not success: nobody has confirmed Meta accepted it");
+  assert.equal(r.duplicate, undefined, "and it is not the ledger's 'already reached Meta' either");
 });
 
 test("an id already sent is skipped before any claim is made, as before", async (t) => {
@@ -182,16 +192,19 @@ test("a holder that died: inside the lease the id waits, after it the next deliv
   assert.equal(metaRow(o.sqlite, "schedule_E2Euid")?.status, "sent");
 });
 
-test("the holder's send failed: the skipped twin is not the end of it, the row is left for the retry cron", async (t) => {
+test("the holder's send failed: the twin was told in flight, the row is left for the retry cron, the claim is released", async (t) => {
   const o = await openDb();
   if (!o) return t.skip("node:sqlite unavailable");
   const meta = fakeMeta({ success: false, error: "Meta 500" });
   const deps = { db: o.db, send: meta.send, now: () => NOW };
-  await Promise.all([sendThroughLedger(schedule(), undefined, deps), sendThroughLedger(schedule(), undefined, deps)]);
+  const results = await Promise.all([sendThroughLedger(schedule(), undefined, deps), sendThroughLedger(schedule(), undefined, deps)]);
   assert.equal(meta.calls.length, 1);
+  assert.equal(results.filter((r) => r.inFlight).length, 1);
   const row = metaRow(o.sqlite, "schedule_E2Euid");
   assert.equal(row?.status, "failed");
-  assert.ok(row?.next_retry_at, "/api/cron/meta-retry will resend it");
+  assert.equal(row?.attempts, 1, "the written-first row does not count as an attempt; the failed send does");
+  assert.equal(row?.next_retry_at, NOW + BACKOFF_BASE_MS, "/api/cron/meta-retry will resend it on the normal backoff");
+  assert.equal(claimRow(o.sqlite, "schedule_E2Euid", "live"), undefined, "the failed sender gave its claim back");
 });
 
 test("no ledger (Vercel copy, next dev): the plain send, exactly as before", async () => {
@@ -276,9 +289,143 @@ test("the live send path claims before the network call and keeps fail-open", ()
   const st = src("lib/server-tracking.ts");
   const fn = st.slice(st.indexOf("export async function sendThroughLedger("));
   const dup = fn.indexOf("isDuplicateSend(previous, testCode)");
-  const claim = fn.indexOf("await claimMetaSend(db, event.event_id, testCode ? 'test' : 'live'");
+  const claim = fn.indexOf("await claimMetaSend(db, event.event_id, kind, claimedAt)");
   const held = fn.indexOf("if (claim === 'held')");
+  const pending = fn.indexOf("await recordMetaSendPending(db, event, claimedAt)");
   const send = fn.indexOf("const result = await send([event], testCode)");
-  assert.ok(dup > 0 && dup < claim && claim < held && held < send, "ledger check, then claim, then send");
+  const release = fn.indexOf("await releaseMetaSendClaim(db, event.event_id, kind, claimedAt)");
+  assert.ok(
+    dup > 0 && dup < claim && claim < held && held < pending && pending < send && send < release,
+    "ledger check, claim, in-flight answer, row written first, send, release on failure",
+  );
+  assert.match(fn, /if \(!result\.success && claim === 'claimed'\) \{\s*await releaseMetaSendClaim/);
+  assert.match(fn, /if \(!testCode && \(!previous \|\| previous\.test_code\)\) \{\s*await recordMetaSendPending/);
   assert.match(st, /async function sendWithLedger[\s\S]*?sendThroughLedger\(event, testCode, \{ db, send: sendToCAPI \}\)/);
+});
+
+// ── Review fixes (2-Dec-2026): a failed send, a held send, a dead holder ─────
+
+test("a failed send gives its claim back: a resend seconds later really resends", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const down = fakeMeta({ success: false, error: "Meta 500" });
+  const first = await sendThroughLedger(schedule(), undefined, { db: o.db, send: down.send, now: () => NOW });
+  assert.equal(first.success, false);
+
+  const up = fakeMeta();
+  const again = await sendThroughLedger(schedule(), undefined, { db: o.db, send: up.send, now: () => NOW + 5_000 });
+  assert.equal(up.calls.length, 1, "5 s later, inside the old lease, the event is sent again");
+  assert.equal(again.success, true);
+  assert.equal(again.inFlight, undefined);
+  const row = metaRow(o.sqlite, "schedule_E2Euid");
+  assert.equal(row?.status, "sent");
+  assert.equal(row?.attempts, 2, "two real attempts, the failed one and this one");
+});
+
+test("a failed TEST send also gives its claim back (test sends are never retried, so it must not be held)", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  await sendThroughLedger(schedule(), "TEST86963", { db: o.db, send: fakeMeta({ success: false, error: "x" }).send, now: () => NOW });
+  const up = fakeMeta();
+  const r = await sendThroughLedger(schedule(), "TEST86963", { db: o.db, send: up.send, now: () => NOW + 1_000 });
+  assert.equal(up.calls.length, 1);
+  assert.equal(r.success, true);
+});
+
+test("a release deletes only its own claim, never a newer one another sender took over", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  await claimMetaSend(o.db, "schedule_E2Euid", "live", NOW);
+  const takeover = NOW + META_SEND_LEASE_MS + 1;
+  assert.equal(await claimMetaSend(o.db, "schedule_E2Euid", "live", takeover), "claimed");
+  await releaseMetaSendClaim(o.db, "schedule_E2Euid", "live", NOW); // the first sender, failing late
+  assert.equal(claimRow(o.sqlite, "schedule_E2Euid", "live")?.at, takeover, "the newer claim stands");
+  await releaseMetaSendClaim(o.db, "schedule_E2Euid", "live", takeover);
+  assert.equal(claimRow(o.sqlite, "schedule_E2Euid", "live"), undefined);
+});
+
+test("held is never reported as accepted, by any field a caller could read as success", () => {
+  assert.equal(IN_FLIGHT_RESULT.success, false);
+  assert.equal(IN_FLIGHT_RESULT.inFlight, true);
+  assert.equal(IN_FLIGHT_RESULT.duplicate, undefined);
+  assert.equal(IN_FLIGHT_RESULT.events_received, 0);
+  assert.match(IN_FLIGHT_RESULT.error ?? "", /^in_flight/);
+});
+
+test("a live send writes its row BEFORE the network call; a test send does not", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const seen: { live?: ReturnType<typeof metaRow>; test?: ReturnType<typeof metaRow> | "unset" } = { test: "unset" };
+  await sendThroughLedger(schedule(), undefined, {
+    db: o.db,
+    now: () => NOW,
+    send: async () => {
+      seen.live = metaRow(o.sqlite, "schedule_E2Euid");
+      return { success: true, events_received: 1 };
+    },
+  });
+  assert.equal(seen.live?.status, "failed", "while the send is in the air the row says: not confirmed");
+  assert.equal(seen.live?.attempts, 0, "and counts no attempt yet");
+  assert.equal(seen.live?.next_retry_at, NOW + META_SEND_PENDING_RETRY_MS, "due for the cron only after the lease");
+  assert.equal(metaRow(o.sqlite, "schedule_E2Euid")?.status, "sent", "then the outcome replaces it");
+  assert.equal(metaRow(o.sqlite, "schedule_E2Euid")?.attempts, 1);
+
+  await sendThroughLedger(schedule("schedule_testonly"), "TEST86963", {
+    db: o.db,
+    now: () => NOW,
+    send: async () => {
+      seen.test = metaRow(o.sqlite, "schedule_testonly");
+      return { success: true, events_received: 1 };
+    },
+  });
+  assert.equal(seen.test, undefined, "a test send is never retried, so nothing is written first");
+});
+
+test("a dead holder: its twin was told in flight, and after the lease the retry cron finds the event", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  // Sender A claims and writes its row first, then dies before sending or recording.
+  assert.equal(await claimMetaSend(o.db, "schedule_E2Euid", "live", NOW), "claimed");
+  await recordMetaSendPending(o.db, schedule(), NOW);
+
+  // Its twin B (Cal.com's second delivery) is told in flight and answers 200.
+  const meta = fakeMeta();
+  const b = await sendThroughLedger(schedule(), undefined, { db: o.db, send: meta.send, now: () => NOW + 500 });
+  assert.equal(b.inFlight, true);
+  assert.equal(meta.calls.length, 0);
+
+  // Inside the lease the cron leaves it alone; after it, the row is due.
+  assert.deepEqual(await listDueRetries(o.db, NOW + 30_000), [], "not while A might still be sending");
+  const due = await listDueRetries(o.db, NOW + META_SEND_PENDING_RETRY_MS + 1);
+  assert.deepEqual(due.map((r) => r.event_id), ["schedule_E2Euid"], "the cron finds it");
+  assert.equal(retryDecision(due[0], Math.floor(NOW / 1000), NOW + META_SEND_PENDING_RETRY_MS + 1), "retry");
+  assert.equal(due[0].attempts, 0, "the dead attempt is not counted: nothing is known to have reached Meta");
+  assert.equal(JSON.parse(due[0].payload_json).event_id, "schedule_E2Euid", "the stored payload is resendable");
+});
+
+test("writing first never touches a real row: a 'sent' row stays final, a 'failed' row keeps its count and retry time", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  await sendThroughLedger(schedule("s_sent"), undefined, { db: o.db, send: fakeMeta().send, now: () => NOW });
+  await recordMetaSendPending(o.db, schedule("s_sent"), NOW + 1_000); // a racer that read "no row" a moment ago
+  assert.deepEqual({ ...metaRow(o.sqlite, "s_sent") }, { status: "sent", attempts: 1, next_retry_at: null });
+
+  await sendThroughLedger(schedule("s_failed"), undefined, { db: o.db, send: fakeMeta({ success: false, error: "x" }).send, now: () => NOW });
+  const before = { ...metaRow(o.sqlite, "s_failed") };
+  await recordMetaSendPending(o.db, schedule("s_failed"), NOW + 1_000);
+  assert.deepEqual({ ...metaRow(o.sqlite, "s_failed") }, before);
+});
+
+test("a live send after a Test Events send of the same id replaces the test row and counts afresh", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  await sendThroughLedger(schedule(), "TEST86963", { db: o.db, send: fakeMeta().send, now: () => NOW });
+  const meta = fakeMeta();
+  const r = await sendThroughLedger(schedule(), undefined, { db: o.db, send: meta.send, now: () => NOW + 1_000 });
+  assert.equal(meta.calls.length, 1, "a test row never holds back the real send");
+  assert.equal(r.success, true);
+  const row = o.sqlite.prepare("SELECT status, attempts, test_code FROM meta_events WHERE event_id = ?1").get("schedule_E2Euid") as
+    | { status: string; attempts: number; test_code: string | null }
+    | undefined;
+  assert.deepEqual({ ...row }, { status: "sent", attempts: 1, test_code: null });
 });

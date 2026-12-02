@@ -21,6 +21,8 @@ import {
   isDuplicateSend,
   isLedgerable,
   recordMetaSend,
+  recordMetaSendPending,
+  releaseMetaSendClaim,
   type D1Database,
 } from './ledger.ts'
 // Same explicit-extension rule as ledger.ts above: tracking-host.ts imports
@@ -174,6 +176,24 @@ export type CAPIResult = {
    * no request was made (success is true, events_received 0). Absent otherwise.
    */
   duplicate?: boolean
+  /**
+   * True when another invocation was sending this same event_id at that
+   * moment (it holds the send claim), so nothing was sent here. success is
+   * FALSE on purpose: nobody has confirmed Meta accepted the event yet, and
+   * a caller that stamps "sent" on success (lib/leads-mark sendWinOnce) must
+   * not stamp on this. Callers that only log or answer a webhook are
+   * unaffected. Not an error either: the other invocation is sending it, and
+   * if it dies the retry cron sends it (lib/ledger recordMetaSendPending).
+   */
+  inFlight?: boolean
+}
+
+/** What a send held back by another invocation's claim returns. */
+export const IN_FLIGHT_RESULT: CAPIResult = {
+  success: false,
+  events_received: 0,
+  inFlight: true,
+  error: 'in_flight: another request is sending this event right now; nothing was sent here',
 }
 
 export async function sendToCAPI(
@@ -274,14 +294,17 @@ export async function sendCAPIEvent(
  *    `duplicate: true` and events_received 0, since nothing went out this time.
  *  - ONE SENDER AT A TIME: before sending, the id is claimed in
  *    meta_send_claims with one atomic statement. A second invocation carrying
- *    the same id while the first is still sending gets the same duplicate
- *    result instead of a second send. Before this (until 2-Dec-2026) two
- *    racing invocations both read "not sent" and both sent: Cal.com delivered
- *    one booking twice and Meta received its server Schedule twice.
+ *    the same id while the first is still sending gets IN_FLIGHT_RESULT
+ *    (success false, inFlight true) instead of a second send. Before this
+ *    (until 2-Dec-2026) two racing invocations both read "not sent" and both
+ *    sent: Cal.com delivered one booking twice and Meta received its server
+ *    Schedule twice.
  *  - NOT LOST: a failed send is recorded 'failed' with a retry time, and
  *    /api/cron/meta-retry resends it with its original event_id and event_time.
- *    A claim is a 60-second lease, so a holder that died before recording
- *    anything cannot block the id for good.
+ *    A failed send also releases its claim at once, so a quick resend really
+ *    resends. A live send with no row yet writes its row first, due for
+ *    retry after the lease, so a holder that dies mid-send is recovered by
+ *    the cron. A claim is a 60-second lease, so it cannot block the id for good.
  *
  * Off Cloudflare (Vercel, `next dev`, tests), or for an id that must not be
  * stored (one embedding a phone number), this is the plain send it always was.
@@ -322,17 +345,31 @@ export async function sendThroughLedger(
     return { success: true, events_received: 0, duplicate: true }
   }
 
-  const claim = await claimMetaSend(db, event.event_id, testCode ? 'test' : 'live', (deps.now ?? Date.now)())
+  const kind = testCode ? 'test' : 'live'
+  const claimedAt = (deps.now ?? Date.now)()
+  const claim = await claimMetaSend(db, event.event_id, kind, claimedAt)
   if (claim === 'held') {
     console.log(
-      `[CAPI] ${event.event_name} ${event.event_id} is being sent by another invocation (claim held) — not sent again` +
+      `[CAPI] ${event.event_name} ${event.event_id} is being sent by another invocation (claim held) — in flight, not sent here` +
         (testCode ? ' [test]' : ''),
     )
-    return { success: true, events_received: 0, duplicate: true }
+    return { ...IN_FLIGHT_RESULT }
+  }
+
+  // A live event with no row yet (or only a Test Events row): write the row
+  // first, so the retry cron can recover it if this invocation dies before
+  // recordMetaSend. A test send is never retried, so it needs no row first.
+  if (!testCode && (!previous || previous.test_code)) {
+    await recordMetaSendPending(db, event, claimedAt)
   }
 
   const result = await send([event], testCode)
-  await recordMetaSend(db, { event, testCode, result, previous })
+  await recordMetaSend(db, { event, testCode, result, previous, nowMs: (deps.now ?? Date.now)() })
+  // Failed: give the claim back now, so a resend seconds later is not told
+  // "in flight" by a claim nobody is using. Only our own claim time is deleted.
+  if (!result.success && claim === 'claimed') {
+    await releaseMetaSendClaim(db, event.event_id, kind, claimedAt)
+  }
   return result
 }
 

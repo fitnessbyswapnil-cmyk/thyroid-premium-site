@@ -446,9 +446,27 @@ export async function recordMetaSend(
 //
 // A test send and a live send of the same id claim separately (kind), so a
 // Test Events send can never hold back the real one.
+//
+// Two more rules close the ways a claim could lose an event:
+//   - a FAILED send releases its own claim at once (releaseMetaSendClaim), so
+//     a resend seconds later (the owner re-marking a sale, a Cal.com retry)
+//     really resends instead of being told someone else is sending;
+//   - a LIVE send with no ledger row yet writes its row BEFORE the network
+//     call (recordMetaSendPending), as 'failed' and due for retry once the
+//     lease is over. If the holder then dies, its twin has already been told
+//     "in flight" and answered 200, and Cal.com does not redeliver; the retry
+//     cron finds the row and sends it. recordMetaSend overwrites the row with
+//     the real outcome a moment later in the normal case.
 
 /** How long a send holds its event_id before another sender may take it over. */
 export const META_SEND_LEASE_MS = 60 * 1000
+
+/**
+ * When the retry cron may pick up a live send that wrote its row first and
+ * then never recorded an outcome (recordMetaSendPending): the lease plus a
+ * margin, so the cron never resends while the holder may still be sending.
+ */
+export const META_SEND_PENDING_RETRY_MS = META_SEND_LEASE_MS + 30 * 1000
 
 /** Same schema as migrations/0011_meta_send_claims.sql (a test holds the two together). */
 export const META_SEND_CLAIMS_DDL = [
@@ -510,6 +528,70 @@ export async function claimMetaSend(
   if (changes === 1) return 'claimed'
   if (changes === 0) return 'held'
   return 'unclaimed'
+}
+
+/**
+ * Give back a claim this sender holds, after its send FAILED. Deletes only the
+ * row with this sender's own claim time, so it can never remove a newer claim
+ * another sender took over in the meantime. Never throws.
+ */
+export async function releaseMetaSendClaim(
+  db: D1Database | null,
+  eventId: string,
+  kind: MetaSendKind,
+  claimedAt: number,
+): Promise<void> {
+  if (!db || !eventId) return
+  await safely('release claim', () =>
+    db
+      .prepare('DELETE FROM meta_send_claims WHERE event_id = ?1 AND kind = ?2 AND at = ?3')
+      .bind(eventId, kind, claimedAt)
+      .run(),
+  )
+}
+
+/**
+ * Write a LIVE event's row before it is sent, so a sender that dies between
+ * the claim and recordMetaSend cannot lose it.
+ *
+ * The row is 'failed' with attempts 0 (nothing is known to have reached Meta,
+ * and the send about to happen is counted by recordMetaSend, whose conflict
+ * clause adds 1 to the stored count), the retryable payload (IP kept, as for
+ * any row the cron may resend), and next_retry_at after the lease. Only a
+ * missing row or a TEST row is written: a real row ('sent', 'failed' or
+ * 'dead') is never touched, so "a real 'sent' row is final" and "a test send
+ * never overwrites a real row" both still hold. Never throws.
+ */
+export async function recordMetaSendPending(db: D1Database | null, event: CAPIEvent, nowMs: number = Date.now()): Promise<void> {
+  if (!db) return
+  await safely('pending write', () =>
+    db
+      .prepare(
+        `INSERT INTO meta_events
+           (event_id, event_name, status, attempts, last_error, payload_json, test_code, created_at, sent_at, next_retry_at)
+         VALUES (?1, ?2, 'failed', 0, ?3, ?4, NULL, ?5, NULL, ?6)
+         ON CONFLICT (event_id) DO UPDATE SET
+           event_name    = excluded.event_name,
+           status        = 'failed',
+           attempts      = 0,
+           last_error    = excluded.last_error,
+           payload_json  = excluded.payload_json,
+           test_code     = NULL,
+           created_at    = excluded.created_at,
+           sent_at       = NULL,
+           next_retry_at = excluded.next_retry_at
+         WHERE meta_events.test_code IS NOT NULL`,
+      )
+      .bind(
+        event.event_id,
+        event.event_name,
+        'in flight: written before the send; the retry cron resends it if no outcome is recorded',
+        payloadForStorage(event, true),
+        nowMs,
+        nowMs + META_SEND_PENDING_RETRY_MS,
+      )
+      .run(),
+  )
 }
 
 // ── Meta events: retries (/api/cron/meta-retry) ──────────────────────────────

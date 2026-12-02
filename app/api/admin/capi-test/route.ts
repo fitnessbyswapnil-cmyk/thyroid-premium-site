@@ -55,8 +55,9 @@ export async function GET(req: NextRequest) {
       {
         eventName: "ReportReceived", eventId, actionSource: e.actionSource, testCode: code, ...result,
         ...(result.duplicate ? { hint: "duplicate: this id already reached Meta, nothing was sent. Call again for a fresh id." } : {}),
+        ...(result.inFlight ? { hint: "in_flight: another request is sending this id right now, nothing was sent here. Call again for a fresh id." } : {}),
       },
-      { status: result.success ? 200 : 502 },
+      { status: result.success ? 200 : result.inFlight ? 409 : 502 },
     );
   }
 
@@ -74,6 +75,6 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json(
     { eventName: "PageView", eventId, testCode: code, ...result },
-    { status: result.success ? 200 : 502 },
+    { status: result.success ? 200 : result.inFlight ? 409 : 502 },
   );
 }
