@@ -429,6 +429,89 @@ export async function recordMetaSend(
   }
 }
 
+// ── Meta events: one sender at a time (the send claim) ───────────────────────
+//
+// WHY: the ledger above is read → send → record. Two invocations carrying the
+// same event_id at the same moment both read "not sent" and both send. That
+// happened on the owner's E2E booking of 2-Dec-2026: Cal.com delivered
+// BOOKING_CREATED twice, and Meta Test Events showed two identical server
+// Schedule rows with the same schedule_<uid> at 19:46:05. The WhatsApp
+// confirmation of the same booking went out once, because booking_claims
+// (lib/booking-state.ts) is claimed with one atomic INSERT before sending.
+// This gives Meta sends the same kind of claim, with one difference: it is a
+// LEASE. A confirmation that is skipped is a lost courtesy; a Schedule that is
+// skipped is a lost ad signal. If the sender that holds the claim dies before
+// recording anything, the next delivery after META_SEND_LEASE_MS takes the
+// claim over and sends.
+//
+// A test send and a live send of the same id claim separately (kind), so a
+// Test Events send can never hold back the real one.
+
+/** How long a send holds its event_id before another sender may take it over. */
+export const META_SEND_LEASE_MS = 60 * 1000
+
+/** Same schema as migrations/0011_meta_send_claims.sql (a test holds the two together). */
+export const META_SEND_CLAIMS_DDL = [
+  `CREATE TABLE IF NOT EXISTS meta_send_claims (
+    event_id TEXT NOT NULL,
+    kind     TEXT NOT NULL,
+    at       INTEGER NOT NULL,
+    PRIMARY KEY (event_id, kind)
+  )`,
+]
+
+export type MetaSendKind = 'live' | 'test'
+
+/**
+ * claimed    this call holds the id: send.
+ * held       another sender claimed it less than META_SEND_LEASE_MS ago: do not send.
+ * unclaimed  the claim could not be made or read (no table, D1 error, no answer
+ *            in 2 s): send anyway. Fail-open, like every other ledger call: a
+ *            bookkeeping problem must never cost a Schedule.
+ */
+export type MetaSendClaim = 'claimed' | 'held' | 'unclaimed'
+
+const claimTableReady = new WeakSet<D1Database>()
+
+/**
+ * Claim the right to send `eventId` now. ONE statement, so two racing callers
+ * cannot both win: the INSERT adds the row (claimed), or the conflict clause
+ * refreshes a claim older than the lease (claimed, a takeover), or it changes
+ * nothing because a fresh claim exists (held). Never throws.
+ */
+export async function claimMetaSend(
+  db: D1Database | null,
+  eventId: string,
+  kind: MetaSendKind,
+  nowMs: number = Date.now(),
+): Promise<MetaSendClaim> {
+  if (!db || !eventId) return 'unclaimed'
+  if (!claimTableReady.has(db)) {
+    // Created lazily, like booking_claims, so the claim works before the
+    // migration file is applied; applying it keeps the schema on record.
+    const made = await safely('claim table', async () => {
+      await db.batch(META_SEND_CLAIMS_DDL.map((sql) => db.prepare(sql)))
+      return true
+    })
+    if (!made) return 'unclaimed'
+    claimTableReady.add(db)
+  }
+  const r = await safely('claim', () =>
+    db
+      .prepare(
+        `INSERT INTO meta_send_claims (event_id, kind, at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (event_id, kind) DO UPDATE SET at = excluded.at
+         WHERE meta_send_claims.at < ?4`,
+      )
+      .bind(eventId, kind, nowMs, nowMs - META_SEND_LEASE_MS)
+      .run(),
+  )
+  const changes = r?.meta?.changes
+  if (changes === 1) return 'claimed'
+  if (changes === 0) return 'held'
+  return 'unclaimed'
+}
+
 // ── Meta events: retries (/api/cron/meta-retry) ──────────────────────────────
 
 const ROW_COLUMNS =

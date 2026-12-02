@@ -15,11 +15,13 @@ import crypto from 'crypto'
 // resolves ESM paths literally. ledger.ts loads nothing Cloudflare-specific at
 // import time, so this stays safe to import from unit tests.
 import {
+  claimMetaSend,
   getLedgerDb,
   getMetaEventState,
   isDuplicateSend,
   isLedgerable,
   recordMetaSend,
+  type D1Database,
 } from './ledger.ts'
 // Same explicit-extension rule as ledger.ts above: tracking-host.ts imports
 // nothing, so it loads cleanly under the --experimental-strip-types test runner.
@@ -265,25 +267,51 @@ export async function sendCAPIEvent(
 
 /**
  * sendToCAPI wrapped in the D1 ledger (lib/ledger.ts). Every existing caller
- * gets the same result shape it always did, plus two behaviours:
+ * gets the same result shape it always did, plus three behaviours:
  *
  *  - EXACTLY ONCE: an event_id the ledger already shows as having reached Meta
  *    is not sent again. The caller gets a success-shaped result with
  *    `duplicate: true` and events_received 0, since nothing went out this time.
+ *  - ONE SENDER AT A TIME: before sending, the id is claimed in
+ *    meta_send_claims with one atomic statement. A second invocation carrying
+ *    the same id while the first is still sending gets the same duplicate
+ *    result instead of a second send. Before this (until 2-Dec-2026) two
+ *    racing invocations both read "not sent" and both sent: Cal.com delivered
+ *    one booking twice and Meta received its server Schedule twice.
  *  - NOT LOST: a failed send is recorded 'failed' with a retry time, and
  *    /api/cron/meta-retry resends it with its original event_id and event_time.
+ *    A claim is a 60-second lease, so a holder that died before recording
+ *    anything cannot block the id for good.
  *
  * Off Cloudflare (Vercel, `next dev`, tests), or for an id that must not be
  * stored (one embedding a phone number), this is the plain send it always was.
  * The ledger calls never throw and give up after 2s, so they cannot fail or
- * stall a send. A failed ledger READ means "not known to be sent", so the
- * event goes out.
+ * stall a send. A failed ledger READ, or a claim that could not be made, means
+ * "not known to be sent", so the event goes out.
  *
  * Batch sends through sendToCAPI directly are not ledgered; no caller makes one.
  */
 async function sendWithLedger(event: CAPIEvent, testCode?: string): Promise<CAPIResult> {
   const db = isLedgerable(event.event_id) ? await getLedgerDb() : null
-  if (!db) return sendToCAPI([event], testCode)
+  return sendThroughLedger(event, testCode, { db, send: sendToCAPI })
+}
+
+/**
+ * The ledgered send itself, with the database and the network call passed in
+ * so meta-send-claims.test.ts can run it against real SQLite. sendWithLedger
+ * above is the only production caller.
+ */
+export async function sendThroughLedger(
+  event: CAPIEvent,
+  testCode: string | undefined,
+  deps: {
+    db: D1Database | null
+    send: (events: CAPIEvent[], testCode?: string) => Promise<CAPIResult>
+    now?: () => number
+  },
+): Promise<CAPIResult> {
+  const { db, send } = deps
+  if (!db) return send([event], testCode)
 
   const previous = await getMetaEventState(db, event.event_id)
   if (isDuplicateSend(previous, testCode)) {
@@ -294,7 +322,16 @@ async function sendWithLedger(event: CAPIEvent, testCode?: string): Promise<CAPI
     return { success: true, events_received: 0, duplicate: true }
   }
 
-  const result = await sendToCAPI([event], testCode)
+  const claim = await claimMetaSend(db, event.event_id, testCode ? 'test' : 'live', (deps.now ?? Date.now)())
+  if (claim === 'held') {
+    console.log(
+      `[CAPI] ${event.event_name} ${event.event_id} is being sent by another invocation (claim held) — not sent again` +
+        (testCode ? ' [test]' : ''),
+    )
+    return { success: true, events_received: 0, duplicate: true }
+  }
+
+  const result = await send([event], testCode)
   await recordMetaSend(db, { event, testCode, result, previous })
   return result
 }
