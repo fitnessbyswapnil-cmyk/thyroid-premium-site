@@ -43,8 +43,8 @@ import {
 import { FREE_CALL_VALUE } from '@/app/lib/pricing'
 import { qualifiedScheduleCustomData } from '@/lib/meta-custom-data'
 import { metaRoutingFor } from '@/lib/owner-filter'
-import { QUALIFIED_MIN_SCORE } from '@/lib/booking-lead-score'
-import { lookupSheetScore } from '@/lib/booking-lead-score-sheet'
+import { lookupSheetAnswers } from '@/lib/booking-lead-score-sheet'
+import { idealClientVerdict } from '@/lib/ideal-client'
 import { applyBookingState } from '@/lib/booking-state-sheet'
 import { readBookingHint, describeHint, firstSignal } from '@/lib/booking-hints'
 import { getLedgerDb } from '@/lib/ledger'
@@ -112,31 +112,6 @@ function metaValue(metadata: Record<string, unknown> | undefined, key: string): 
   return typeof v === 'string' ? v : ''
 }
 
-
-/**
- * QualifiedSchedule — fired ALONGSIDE Schedule when the booking-form answers
- * clear a bar, so the account can report (and one day optimise on) bookings
- * that look like buyers rather than bookings. Key-agnostic on purpose: Cal.com
- * slugs its question labels, so this scans every answer VALUE instead of
- * guessing keys. Scoring uses only what the form asks today.
- */
-function qualifiedScore(responses: Record<string, { value?: unknown } | undefined> | undefined): number {
-  const vals = Object.values(responses ?? {})
-    .map((r) => (typeof r?.value === 'string' ? r.value : Array.isArray(r?.value) ? r!.value.join(' ') : ''))
-    .join(' | ')
-  const onMeds = /on medication|hypothyroid and on|take(s)? (thyroid )?medic/i.test(vals) && !/not on medication/i.test(vals)
-  const diagnosed = /hypothyroid|hashimoto|diagnosed/i.test(vals)
-  const stuck = /more than 3 years|more than 2 years|over 2 years|1\s*[-–]\s*3 years|2\s*[-–]\s*3 years|over a year/i.test(vals)
-  const decidesAlone = /sole financial decision/i.test(vals)
-  const startsSoon = /immediately|within the next month|this month|this week/i.test(vals)
-  const budgetOk = /₹\s?(15|20|25|30|50),?000|15,000|20,000|25,000|30,000|50,000/i.test(vals) && !/decide on the call/i.test(vals)
-  let n = 0
-  if (onMeds || diagnosed) n++
-  if (stuck) n++
-  if (decidesAlone || (startsSoon && budgetOk)) n++
-  if (startsSoon) n++
-  return n
-}
 
 export async function POST(req: NextRequest) {
   // ── 1. Read the raw body ONCE — required to HMAC the exact signed bytes ──
@@ -348,18 +323,19 @@ export async function POST(req: NextRequest) {
 
     // ── QualifiedSchedule (additive; never affects the Schedule send above) ──
     //
-    // It had never once fired. The quiz score reached this webhook only as
-    // Cal booking metadata `qscore`, carried there by the browser — quiz page,
-    // then local storage, then /session-booked, then the Cal embed. Any hop
-    // could drop it: another phone, cleared storage, a link forwarded to her
-    // husband, or (until 13-Sep) /api/lead-status reading the wrong sheet row.
-    // With no qscore, the fallback scanned Cal's booking-form answers, empty
-    // since those questions were removed on 08-Sep, and scored every booking 0.
+    // Fires only for the owner's IDEAL client (lib/ideal-client, 2-Dec-2026):
+    // she can invest ₹30,000+ (or ₹15,000 and starts this week), starts this
+    // week or this month, lives in a metro, and decides alone or brings her
+    // partner to the call. It used to fire at a lead score of 45, which 43 of
+    // the 49 real bookings since September cleared, so it told Meta nothing.
     //
-    // Now: metadata `qscore` first (cheapest, already right), then the sheet
-    // itself — by the lead id Cal carries, else the phone or email she booked
-    // with. The browser is no longer a link in the chain. The old form scan
-    // stays as the last resort for bookings older than the quiz.
+    // Her answers come from her Leads row, found by the lead id Cal carries,
+    // else the phone or email she booked with (lib/booking-lead-score). The
+    // browser is not a link in the chain. No row, no answers, or a sheet that
+    // cannot be read: no QualifiedSchedule. That is the conservative side, and
+    // Schedule has already gone either way. The old fallbacks (Cal metadata
+    // `qscore`, and a scan of Cal's booking-form answers, empty since 08-Sep)
+    // carried a score, not answers, so they are gone.
     //
     // It runs in after(): the sheet lookup is a network round trip, and Cal.com
     // must get its 200 without waiting on it. A bare promise would die when the
@@ -367,26 +343,17 @@ export async function POST(req: NextRequest) {
     // through the ledger, so a Cal retry cannot double-send it.
     const qualifyBooking = async () => {
       try {
-        const metaScore = Number(metaValue(metadata, 'qscore'))
-        let score = Number.isFinite(metaScore) && metaScore > 0 ? metaScore : 0
-        let source = score ? 'metadata' : ''
-
-        if (!score) {
-          try {
-            const found = await lookupSheetScore({ leadId: metaValue(metadata, 'leadId'), phone, email })
-            if (found) {
-              score = found.score
-              source = `sheet:${found.matchedBy}`
-            }
-          } catch (lookupErr) {
-            console.error('[cal-webhook] sheet score lookup failed (falling back to form scan):', lookupErr instanceof Error ? lookupErr.message : String(lookupErr))
-          }
+        let found: Awaited<ReturnType<typeof lookupSheetAnswers>> = null
+        try {
+          found = await lookupSheetAnswers({ leadId: metaValue(metadata, 'leadId'), phone, email })
+        } catch (lookupErr) {
+          console.error('[cal-webhook] QualifiedSchedule not sent: answers could not be read:', lookupErr instanceof Error ? lookupErr.message : String(lookupErr))
+          return
         }
+        const source = found ? `sheet:${found.matchedBy}` : 'none'
+        const verdict = idealClientVerdict(found?.answers)
 
-        const qScore = score ? (score >= QUALIFIED_MIN_SCORE ? 3 : 0) : qualifiedScore(payload.responses)
-        if (!score) source = 'form'
-
-        if (qScore >= 3) {
+        if (verdict.ideal) {
           const q = await sendCAPIEvent('QualifiedSchedule', {
             eventId: `qsched_${uid}`,
             sourceUrl: SOURCE_URL,
@@ -400,16 +367,16 @@ export async function POST(req: NextRequest) {
             // that omits them, and QualifiedSchedule was the last one still
             // sending custom_data without a currency.
             //
-            // The score is NOT sent (30-Nov). It is built from her thyroid
+            // Her answers, score and city are NOT sent. They are her own
             // answers, this dataset is flagged under Meta's health-data terms,
-            // and Meta never needed it: it only decides whether this event
-            // fires (the qScore check above). See lib/meta-custom-data.ts.
+            // and Meta never needs them: they only decide whether this event
+            // fires (idealClientVerdict above). See lib/meta-custom-data.ts.
             customData: qualifiedScheduleCustomData(),
             ...(testCode ? { testCode } : {}),
           })
-          console.log(`[cal-webhook] QualifiedSchedule uid=${uid} source=${source} score=${score || qScore} result=${JSON.stringify(q).slice(0, 160)}`)
+          console.log(`[cal-webhook] QualifiedSchedule uid=${uid} ideal: yes source=${source} result=${JSON.stringify(q).slice(0, 160)}`)
         } else {
-          console.log(`[cal-webhook] Schedule not qualified uid=${uid} source=${source} score=${score || qScore}`)
+          console.log(`[cal-webhook] Schedule not qualified uid=${uid} ideal: no (${verdict.reasons.join(',')}) source=${source}`)
         }
       } catch (qErr) {
         console.error('[cal-webhook] QualifiedSchedule failed (swallowed):', qErr instanceof Error ? qErr.message : String(qErr))

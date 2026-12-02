@@ -13,6 +13,8 @@ import {
   scoreCommitment,
   scoreSeverity,
   scoreTried,
+  scoreIcp,
+  SCORING,
   type Answers,
 } from "./lead-scoring.ts";
 
@@ -93,7 +95,8 @@ test("perfect lead → 100 / Best", () => {
     goal: "Lose the stubborn weight",
     duration: "Over a year",
     tried: ["Multiple diets / nutritionists", "Online programs / YouTube"],
-    profession: "Corporate / IT professional",
+    profession: "Corporate / IT professional", // 6
+    city: "Mumbai", // metro 4
   };
   const r = scoreLead(a);
   assert.equal(r.score, 100);
@@ -107,10 +110,10 @@ test("mid lead → Average band", () => {
     commitment: 6, // 8
     diagnosis: "Yes — Hashimoto's", // severity mild = 8
     tried: ["Gym / personal trainer"], // 6
-    profession: "Teacher / educator", // 5
+    profession: "Teacher / educator", // 3
   };
   const r = scoreLead(a);
-  assert.equal(r.score, 54);
+  assert.equal(r.score, 52);
   assert.equal(r.tier, "Average");
 });
 
@@ -120,15 +123,59 @@ test("cold lead → Worst band", () => {
     commitment: 2, // 2
     diagnosis: "No, not diagnosed", // 3
     tried: ["Nothing structured yet"], // 3
-    profession: "Something else", // 5
+    profession: "Something else", // 3
     // no investment → 0
   };
   const r = scoreLead(a);
-  assert.equal(r.score, 17);
+  assert.equal(r.score, 15);
   assert.equal(r.tier, "Worst");
 });
 
 test("score is clamped to 0..100", () => {
   const r = scoreLead({});
   assert.ok(r.score >= 0 && r.score <= 100);
+});
+
+// ── ICP fit: profession up to 6 + metro city 4 (2-Dec-2026) ─────────────────
+
+test("ICP fit is still worth 10 at most: the best profession plus a metro city", () => {
+  const top = Math.max(...Object.values(SCORING.icp));
+  assert.equal(top + SCORING.metro, 10);
+  assert.equal(scoreIcp({ profession: "Corporate / IT professional", city: "Delhi NCR" }), 10);
+  assert.equal(scoreIcp({ profession: "Corporate / IT professional", city: "Somewhere else" }), 6);
+  assert.equal(scoreIcp({ profession: "Homemaker", city: "Bengaluru" }), 7);
+  assert.equal(scoreIcp({ city: "Pune" }), 4, "metro counts even with no profession answer");
+  assert.equal(scoreIcp({}), 0);
+});
+
+test("professions keep their order after the rescale", () => {
+  const p = SCORING.icp;
+  assert.ok(p["Corporate / IT professional"] > p["Teacher / educator"]);
+  assert.equal(p["Business owner / entrepreneur"], p["Doctor / healthcare"]);
+  assert.equal(p["Homemaker"], p["Something else"]);
+});
+
+test("a metro city moves the same lead up by exactly 4", () => {
+  const base: Answers = { investment: "I can invest ₹30,000", timing: "This month", profession: "Homemaker" };
+  assert.equal(scoreLead({ ...base, city: "Hyderabad" }).score - scoreLead({ ...base, city: "Kerala" }).score, 4);
+});
+
+test("the maximum is still 100 and the tiers keep their cutoffs", () => {
+  const max =
+    Math.max(...Object.values(SCORING.investment)) + Math.max(...Object.values(SCORING.timing)) +
+    SCORING.commitment.veryReady + SCORING.severity.full + SCORING.tried.multiple +
+    Math.max(...Object.values(SCORING.icp)) + SCORING.metro;
+  assert.equal(max, 100);
+});
+
+test("the /decode quiz passes her city to the lead score", () => {
+  const quiz = readFileSync(join(import.meta.dirname, "..", "app/decode/DecodeQuiz.tsx"), "utf8");
+  const fn = quiz.slice(quiz.indexOf("function toLeadAnswers("), quiz.indexOf("\n}\n", quiz.indexOf("function toLeadAnswers(")));
+  assert.match(fn, /city: a\.city \?\? ""/);
+});
+
+test("Kolkata and Ahmedabad already count as metro if the quiz ever offers them", () => {
+  for (const c of ["Kolkata", "Ahmedabad"]) {
+    assert.equal(scoreIcp({ profession: "Homemaker", city: c }), 7, c);
+  }
 });

@@ -134,7 +134,7 @@ const QUESTIONS: Q[] = [
   {
     id: "city",
     q: "Which city do you live in?",
-    options: ["Delhi NCR", "Mumbai", "Bengaluru", "Hyderabad", "Pune", "Chennai", "Kerala", "Somewhere else"],
+    options: ["Delhi NCR", "Mumbai", "Bengaluru", "Hyderabad", "Pune", "Chennai", "Kolkata", "Ahmedabad", "Kerala", "Somewhere else"],
   },
   {
     id: "profession",
@@ -207,6 +207,8 @@ function toLeadAnswers(a: A) {
     challenge,
     tried: a.tried && a.tried !== "No, never" ? ["Paid coach or programme"] : [],
     profession: a.profession ?? "",
+    // Scored as metro or not (lib/lead-scoring ICP fit, lib/ideal-client).
+    city: a.city ?? "",
   };
 }
 
