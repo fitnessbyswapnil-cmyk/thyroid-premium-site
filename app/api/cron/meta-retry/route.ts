@@ -28,6 +28,9 @@
  * resend of the same id and this run cannot both send) and purges send claims
  * older than a day. Batch size and its subrequest arithmetic: RETRY_BATCH_SIZE.
  *
+ * It also deletes booking hints older than 7 days (lib/booking-hints.ts), the
+ * purge that keeps that privacy limit when no quiz comes in for a while.
+ *
  * Off Cloudflare (the Vercel rollback copy) there is no ledger: 200, skipped.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -35,6 +38,7 @@ import { checkAdminKey } from "../../admin/_lib";
 import { sendToCAPI } from "@/lib/server-tracking";
 import { getLedgerDb } from "@/lib/ledger";
 import { runMetaRetry } from "@/lib/meta-retry-run";
+import { purgeBookingHints } from "@/lib/booking-hints";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -62,9 +66,18 @@ export async function GET(req: NextRequest) {
   // No test code, deliberately: test rows are never selected (see header).
   const run = await runMetaRetry({ db, send: (events) => sendToCAPI(events), dryRun });
 
+  // PRIVACY: booking hints (her IP, user agent and Meta cookies, kept so the
+  // server Schedule can carry them; lib/booking-hints.ts) live at most 7 days.
+  // This is the purge that guarantees it, every 15 minutes, whether or not any
+  // quiz comes in. Best-effort: it never fails the run, and the retries above
+  // have already gone out. Not on a dry run, which changes nothing.
+  const hintsPurged = dryRun ? null : await purgeBookingHints(db, Date.now());
+
   console.log(
     `[meta-retry] due=${run.due} sent=${run.sent} failed=${run.failed} dead=${run.dead} skipped=${run.skipped}` +
-      (dryRun ? ` dryRun wouldRetry=${run.wouldRetry}` : ` purgedClaims=${run.purgedClaims ?? "n/a"}`),
+      (dryRun
+        ? ` dryRun wouldRetry=${run.wouldRetry}`
+        : ` purgedClaims=${run.purgedClaims ?? "n/a"} hintsPurged=${hintsPurged ?? "failed"}`),
   );
-  return NextResponse.json({ ok: true, dryRun, ...run });
+  return NextResponse.json({ ok: true, dryRun, ...run, hintsPurged });
 }
