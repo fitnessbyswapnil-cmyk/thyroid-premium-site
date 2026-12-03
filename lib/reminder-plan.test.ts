@@ -987,3 +987,33 @@ test("calBookingPhoneKeys reads the booker's phone from every field Cal.com uses
   assert.deepEqual(calBookingPhoneKeys({}), []);
   assert.deepEqual(calBookingPhoneKeys({ responses: { attendeePhoneNumber: "12345" } }), [], "too short to be a number");
 });
+
+// ── one booking on two rows (3-Dec-2026) ────────────────────────────────────
+// Two BOOKING_CREATED deliveries can each append a row for one booking. The
+// reminder goes from one row and stamps only that one; the twin must not be
+// reminded again on the next run.
+
+test("a call already reminded from its twin row is not reminded again", () => {
+  const rows = [callRow({ session: inHrs(23), sent: "Y" }), callRow({ session: inHrs(23) })];
+  const plan = planConfirmed({ rows, cols: CRCOLS, now: NOW, withinHours: 24, notWithinHours: 2 });
+  assert.equal(plan.candidates.length, 0);
+  assert.equal(plan.skipped.alreadySent, 2);
+});
+
+test("the twin rule matches the number however the sheet wrote it", () => {
+  const rows = [callRow({ session: inHrs(23), sent: "Y", phone: "919876543210.0" }), callRow({ session: inHrs(23), phone: "9876543210" })];
+  const plan = planConfirmed({ rows, cols: CRCOLS, now: NOW, withinHours: 24, notWithinHours: 2 });
+  assert.equal(plan.candidates.length, 0);
+});
+
+test("a NEW slot for the same woman is still reminded", () => {
+  const rows = [callRow({ session: inHrs(-48), sent: "Y" }), callRow({ session: inHrs(23) })];
+  const plan = planConfirmed({ rows, cols: CRCOLS, now: NOW, withinHours: 24, notWithinHours: 2 });
+  assert.equal(plan.candidates.length, 1);
+});
+
+test("another woman at the same time is still reminded", () => {
+  const rows = [callRow({ session: inHrs(23), sent: "Y" }), callRow({ session: inHrs(23), phone: "9123456780" })];
+  const plan = planConfirmed({ rows, cols: CRCOLS, now: NOW, withinHours: 24, notWithinHours: 2 });
+  assert.equal(plan.candidates.length, 1);
+});

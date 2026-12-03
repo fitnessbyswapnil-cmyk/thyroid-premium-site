@@ -622,29 +622,48 @@ export async function GET(req: NextRequest) {
     // healthy one in the response — the exact ambiguity that made "she got a
     // link back to the quiz" impossible to diagnose from the outside.
     const results: { job: string; row: number; phone: string; sent: boolean; template?: string; detail?: string }[] = [];
-    const updates: { range: string; values: string[][] }[] = [];
+
+    // THE SEND BUDGET. A free-plan Worker invocation may make 50 outside calls
+    // in all. Each send here costs about four (the Graph call, plus the Messages
+    // tab mirror: a Sheets client, ensureTab, append), and the run itself
+    // spends about six before the first send (token, sheet read, Cal.com,
+    // header). Past roughly eleven sends the next call throws, the stamps
+    // below are never written, and the next poll, five minutes later, sends
+    // the same messages again. So one run sends at most MAX_SENDS_PER_RUN, in
+    // order of urgency, and leaves the rest unstamped for the next poll:
+    // 8 x 4 + 6 + up to 5 stamp writes = 43, under 50. A deferred message is
+    // five minutes late, never lost and never doubled.
+    const MAX_SENDS_PER_RUN = 8;
+    let sendsLeft = MAX_SENDS_PER_RUN;
+    let deferredForBudget = 0;
+    const takeSend = (): boolean => {
+      if (sendsLeft <= 0) {
+        deferredForBudget++;
+        return false;
+      }
+      sendsLeft--;
+      return true;
+    };
+    // Each job's stamps are written straight after that job, in its own
+    // batch, so a failure later in the run can never un-record a message that
+    // already went out (the same rule the welcome follows below).
+    type Stamp = { range: string; values: string[][] };
+    const writeStamps = async (stamps: Stamp[]) => {
+      if (!stamps.length) return;
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId,
+        requestBody: { valueInputOption: "USER_ENTERED", data: stamps },
+      });
+    };
 
     // Sequential, not parallel. Meta rate-limits template sends per number, and
     // a batch arriving all at once is also a worse experience than a trickle.
     //
-    // Call reminder, 24h out. TWO body params: her name and her session time,
-    // rendered in IST because that is how she will read it.
-    for (const c of call24Plan.candidates) {
-      const r = await sendTryingLanguages((language) =>
-        sendWhatsAppTemplate(c.phone, CALL_TEMPLATE_24H, [firstNameOf(c.name), formatSessionTimeIST(c.sessionAt)], language),
-      );
-      results.push({
-        job: "call_reminder_24h", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
-        sent: r.sent, template: CALL_TEMPLATE_24H, detail: r.error || r.skipped,
-      });
-      if (r.sent) {
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(call24SentCol)}${c.rowNumber}`, values: [["Y"]] });
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(call24AtCol)}${c.rowNumber}`, values: [[stampedAt]] });
-      }
-    }
-
-    // Call reminder, 1h out. One body param.
+    // Call reminder, 1h out, FIRST: "starts in one hour" is worthless late, so
+    // it gets the budget before anything else. One body param.
+    const call1Stamps: Stamp[] = [];
     for (const c of call1Plan.candidates) {
+      if (!takeSend()) continue;
       const r = await sendTryingLanguages((language) =>
         sendWhatsAppTemplate(c.phone, CALL_TEMPLATE_1H, [firstNameOf(c.name)], language),
       );
@@ -653,10 +672,30 @@ export async function GET(req: NextRequest) {
         sent: r.sent, template: CALL_TEMPLATE_1H, detail: r.error || r.skipped,
       });
       if (r.sent) {
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(call1SentCol)}${c.rowNumber}`, values: [["Y"]] });
-        updates.push({ range: `${LEADS_SHEET}!${colLetter(call1AtCol)}${c.rowNumber}`, values: [[stampedAt]] });
+        call1Stamps.push({ range: `${LEADS_SHEET}!${colLetter(call1SentCol)}${c.rowNumber}`, values: [["Y"]] });
+        call1Stamps.push({ range: `${LEADS_SHEET}!${colLetter(call1AtCol)}${c.rowNumber}`, values: [[stampedAt]] });
       }
     }
+    await writeStamps(call1Stamps);
+
+    // Call reminder, 24h out. TWO body params: her name and her session time,
+    // rendered in IST because that is how she will read it.
+    const call24Stamps: Stamp[] = [];
+    for (const c of call24Plan.candidates) {
+      if (!takeSend()) continue;
+      const r = await sendTryingLanguages((language) =>
+        sendWhatsAppTemplate(c.phone, CALL_TEMPLATE_24H, [firstNameOf(c.name), formatSessionTimeIST(c.sessionAt)], language),
+      );
+      results.push({
+        job: "call_reminder_24h", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
+        sent: r.sent, template: CALL_TEMPLATE_24H, detail: r.error || r.skipped,
+      });
+      if (r.sent) {
+        call24Stamps.push({ range: `${LEADS_SHEET}!${colLetter(call24SentCol)}${c.rowNumber}`, values: [["Y"]] });
+        call24Stamps.push({ range: `${LEADS_SHEET}!${colLetter(call24AtCol)}${c.rowNumber}`, values: [[stampedAt]] });
+      }
+    }
+    await writeStamps(call24Stamps);
 
     // The delayed welcome, after the call reminders and before the nudges: it
     // answers a quiz she finished minutes ago, so it is the next most
@@ -676,6 +715,8 @@ export async function GET(req: NextRequest) {
     for (const s of welcomePlan.settle) stampWelcome(s.rowNumber, s.outcome);
     for (const c of welcomeOptedOut) stampWelcome(c.rowNumber, WELCOME_OPTED_OUT);
     for (const c of welcomePlan.candidates) {
+      // Out of budget: the row stays "due" and the next poll sends it.
+      if (!takeSend()) continue;
       // Her result as the UTILITY template assessment_result_v1, with the
       // marketing welcomes only as config-error fallbacks (sendQuizResult in
       // lib/whatsapp.ts, the same chain quiz-lead uses). A transient failure
@@ -722,7 +763,10 @@ export async function GET(req: NextRequest) {
       console.log(`[payment-reminder] free nudges held: outside 09:00-21:00 IST`);
     }
     for (const stage of civilHour ? freeStages : []) {
+      const stageStamps: Stamp[] = [];
       for (const c of stage.candidates) {
+        // Out of budget: left unstamped, so the next poll picks her up.
+        if (!takeSend()) continue;
         const r = await sendTryingLanguages((language) =>
           sendWhatsAppTemplate(c.phone, stage.template, [firstNameOf(c.name)], language, c.leadId || undefined),
         );
@@ -731,8 +775,8 @@ export async function GET(req: NextRequest) {
           sent: r.sent, template: stage.template, detail: r.error || r.skipped,
         });
         if (r.sent) {
-          updates.push({ range: `${LEADS_SHEET}!${colLetter(stage.sentCol)}${c.rowNumber}`, values: [["Y"]] });
-          updates.push({ range: `${LEADS_SHEET}!${colLetter(stage.atCol)}${c.rowNumber}`, values: [[stampedAt]] });
+          stageStamps.push({ range: `${LEADS_SHEET}!${colLetter(stage.sentCol)}${c.rowNumber}`, values: [["Y"]] });
+          stageStamps.push({ range: `${LEADS_SHEET}!${colLetter(stage.atCol)}${c.rowNumber}`, values: [[stampedAt]] });
         } else if (isTemplateMissing(r.error) || isTemplateConfigError(r.error)) {
           // Not yet approved by Meta. Nothing was stamped, so every woman in
           // this stage is picked up again by the next run.
@@ -740,21 +784,16 @@ export async function GET(req: NextRequest) {
           break;
         }
       }
-    }
-
-    if (updates.length) {
-      await sheets.spreadsheets.values.batchUpdate({
-        spreadsheetId,
-        requestBody: { valueInputOption: "USER_ENTERED", data: updates },
-      });
+      await writeStamps(stageStamps);
     }
 
     const sent = results.filter((r) => r.sent).length;
     console.log(
-      `[payment-reminder] sent=${sent} failed=${results.length - sent} scanned=${rows.length}`,
+      `[payment-reminder] sent=${sent} failed=${results.length - sent} scanned=${rows.length}` +
+        (deferredForBudget ? ` deferredForBudget=${deferredForBudget} (next poll sends them)` : ""),
     );
 
-    return NextResponse.json({ ...summary, sent, failed: results.length - sent, results });
+    return NextResponse.json({ ...summary, sent, failed: results.length - sent, deferredForBudget, results });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[payment-reminder] failed:", message);
