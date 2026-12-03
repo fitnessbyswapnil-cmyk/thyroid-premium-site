@@ -250,6 +250,12 @@ export async function sendCAPIEvent(
     // Only with actionSource 'business_messaging' (ReportReceived), where Meta
     // requires it. Ignored for every other source.
     messagingChannel?: MessagingChannel
+    // false: straight to Meta, without the D1 ledger (no meta_events row, no
+    // send claim, no retry). For PageView only (/api/events): at real traffic
+    // the ledger would be a row and three D1 writes per page view, for an
+    // event whose duplicates Meta folds by event_id anyway and whose loss is
+    // one uncounted view. Every other sender leaves it unset.
+    ledger?: false
   }
 ): Promise<CAPIResult> {
   // Last-resort backstop. /api/events rejects off-host callers at the door, but
@@ -283,6 +289,7 @@ export async function sendCAPIEvent(
     ...(opts.customData ? { custom_data: opts.customData } : {}),
   }
 
+  if (opts.ledger === false) return sendToCAPI([event], opts.testCode)
   return sendWithLedger(event, opts.testCode)
 }
 

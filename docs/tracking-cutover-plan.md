@@ -69,7 +69,9 @@ Every GTM row is an item to check in the console (§4).
 | GTM "Meta Ads PageView" | web GTM, trigger Initialization – All Pages | Browser | **GTM: check** | This tag loads fbevents.js and inits the pixel today, with no advanced matching. It is the ~1.5 s chain. |
 | Head script (flag on) | `MetaPixel.tsx` → `directPixelBootstrap` | Browser | `page_view_<unix>_<rand4>`, minted in the browser | Also pushes `meta_pageview_event_id` to the dataLayer before gtm.js loads. |
 | `trackPageView` fbq (flag on) | client-side route changes only | Browser | same id as that route's dataLayer push | `fbq.disablePushState = true` stops fbevents' own id-less PageViews. |
-| Stape CAPI PageView | sGTM, fed by a web GA4 tag | Server | **GTM: check** which variable | Today it pairs with the GTM browser tag ("Deduplicated"). |
+| Stape CAPI PageView | sGTM, fed by a web GA4 tag | Server | **GTM: check** which variable | Retired: Stape was cancelled 28-Nov-2026. |
+| Site server leg, full page load (since 3-Dec-2026) | `PageViewServerLeg.tsx` inline `<head>` script → `/api/events` | Server | `window._pageViewId` (`pv_<ms>_<rand9>`), set before GTM so tag 75's variable 167 reuses it | Pairs with tag 75. Flag on: renders nothing. `lib/pageview-beacon.ts`. |
+| Site server leg, client-side route change | `RouteTracker` → `/api/events` | Server | fresh `pv_<ms>_<rand9>`, never written to `_pageViewId` | No browser leg exists (tag 75 fires once per document, disablePushState on). Flag on: not sent. |
 | `/api/admin/capi-test` | admin only | Server | `capitest_<ms>`; with `event=report`, `capitest_<ms>_<ReportReceived id>` | Always carries a test code, so it never counts. A fresh id per call, so the ledger never answers a repeat check as a duplicate. |
 
 Dedup today: yes (browser GTM + sGTM share an id, source unseen). Flag on: only
@@ -359,6 +361,10 @@ the id it reads is the same kind of value as today.
   PageView at all, because GTM's is paused.
 - Check view-source of `https://www.swapnilumbarkarfitness.in/decode`: the
   `<head>` contains `<script id="meta-pixel-direct">`.
+- With the flag on, the site's own PageView server leg (`meta-pageview-server-leg`
+  and RouteTracker's route-change send, both `pv_` ids) stands down, because
+  it could pair with nothing: the head pixel uses `page_view_` ids. PageView then
+  has no server leg until that leg is moved onto `__metaPageViewId`.
 
 **B5. Publish the B2 workspace immediately.** Between B4 and B5 every page sends
 two browser PageViews, so keep that gap to minutes. A brief double PageView is

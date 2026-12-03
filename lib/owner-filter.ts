@@ -182,3 +182,21 @@ export function metaRoutingFor(
 ): MetaRouting {
   return metaTestRouting(isOwnerTestIdentity(who), code);
 }
+
+/**
+ * metaRoutingFor for a send that carries no identity at all: /api/events'
+ * PageView (PageView is anonymous; app/lib/analytics.ts). Its one owner signal
+ * is the browser's own word that it is one of his devices, i.e. it holds the
+ * dashboard key (lib/pageview-beacon owner_device). That word is not verified
+ * and need not be: as the owner it can only go to Test Events or not at all,
+ * so it can take that one request out of the real counts, never add to them.
+ * Without it the send is a real visitor's, with no test code, exactly as
+ * metaRoutingFor({}) answers. Reads META_TEST_EVENT_CODE here for the same
+ * reason metaRoutingFor does.
+ */
+export function metaRoutingForDevice(
+  ownerDevice: boolean,
+  code: string | undefined = typeof process !== "undefined" ? process.env.META_TEST_EVENT_CODE : undefined,
+): MetaRouting {
+  return metaTestRouting(ownerDevice === true, code);
+}
