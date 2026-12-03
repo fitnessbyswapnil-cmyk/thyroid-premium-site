@@ -28,9 +28,25 @@
  *    when the browser sends it, must be same-origin. (Not required, so an
  *    older Safari that omits it still counts.)
  *
- * Imports only tracking-host.ts (which imports nothing), with an explicit .ts
- * extension, so `node --test` can load it.
+ * Since 3-Dec-2026 the site calls it (lib/pageview-beacon.ts): once per full
+ * page load with the pixel's own id, and once per client-side route change
+ * with a fresh pv_ id. Two things follow from that:
+ *
+ *  - The URL Meta receives keeps only fbclid and utm_* (redactSourceUrl, the
+ *    same rule the ledger applies). The landing beacon fires while the HTML is
+ *    still parsing, before /booking-confirmed scrubs her name out of its query
+ *    string, and /decode/quiz carries ?leadId=.
+ *  - owner_device: the one field read from the body besides the event itself,
+ *    and only as the literal `true`. It says the browser holds the dashboard
+ *    key, so the route can send the owner's own PageView the way every server
+ *    sender sends his (lib/owner-filter: Test Events, or not at all). It is
+ *    not verified and need not be: it can only move that one request out of
+ *    the real counts, never put anything into them.
+ *
+ * Imports tracking-host.ts (which imports nothing) and ledger.ts (type-only
+ * imports), with explicit .ts extensions, so `node --test` can load it.
  */
+import { redactSourceUrl } from "./ledger.ts";
 import { isInternalPath, isTrackingHost, isTrackingUrl, PRODUCTION_HOST } from "./tracking-host.ts";
 
 export const RELAYED_EVENTS: ReadonlySet<string> = new Set(["PageView"]);
@@ -42,13 +58,15 @@ export type RelayRequest = {
   eventName: unknown;
   eventId: unknown;
   sourceUrl: unknown;
+  /** The body's owner_device. Only the literal `true` counts. */
+  ownerDevice?: unknown;
   host: string | null;
   origin: string | null;
   secFetchSite: string | null;
 };
 
 export type RelayVerdict =
-  | { ok: true; eventId: string; sourceUrl: string }
+  | { ok: true; eventId: string; sourceUrl: string; ownerDevice: boolean }
   | { ok: false; status: 400 | 403 | 409; error: string; reason: string };
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -100,5 +118,5 @@ export function checkPageViewRelay(req: RelayRequest): RelayVerdict {
     return { ok: false, status: 403, error: "Forbidden page", reason: "source_url is an operator page" };
   }
 
-  return { ok: true, eventId, sourceUrl };
+  return { ok: true, eventId, sourceUrl: redactSourceUrl(sourceUrl), ownerDevice: req.ownerDevice === true };
 }

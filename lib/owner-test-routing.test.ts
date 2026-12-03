@@ -22,6 +22,7 @@ import {
   PLACEHOLDER_EMAIL,
   isOwnerTestIdentity,
   metaRoutingFor,
+  metaRoutingForDevice,
   metaTestRouting,
 } from "./owner-filter.ts";
 import { PLACEHOLDER_EMAIL as METRICS_PLACEHOLDER, isTestIdentity } from "./metrics.ts";
@@ -216,15 +217,26 @@ test("/api/cal-webhook returns 200 for the owner without sending, and routes bot
   assert.match(CAL, /\.\.\.\(testCode \? \{ testCode \} : \{\}\),/, "QualifiedSchedule shares the decision");
 });
 
-// Integration of #218 with #220: /api/events is now the PageView-only relay
-// and ignores user_data, so there is no identity to route on. The rule that
-// carries over is metaRoutingFor's: a send with no owner identity is a real
-// one and never carries a test code, whatever META_TEST_EVENT_CODE says.
-test("/api/events (PageView only, no identity) is always a real send and never carries a test code", () => {
+// Integration of #218 with #220: /api/events is the PageView-only relay and
+// ignores user_data, so there is no identity to route on. Since the site calls
+// it on every page (3-Dec-2026, lib/pageview-beacon), the owner's own devices
+// say so with owner_device (the browser holds the dashboard key), and the
+// route asks metaRoutingForDevice, which is metaTestRouting like every other
+// sender. Without that flag a PageView is a real one and never carries a test
+// code, whatever META_TEST_EVENT_CODE says.
+test("/api/events: a real visitor's PageView never carries a test code; the owner's device goes to Test Events or nowhere", () => {
   assert.deepEqual(metaRoutingFor({}, "TEST12345"), { send: true }, "no identity is never the owner");
+  assert.deepEqual(metaRoutingForDevice(false, "TEST12345"), { send: true }, "no owner_device: real, no code");
+  assert.deepEqual(metaRoutingForDevice(true, "TEST16993"), { send: true, testCode: "TEST16993" });
+  assert.deepEqual(metaRoutingForDevice(true, undefined), { send: false, reason: "owner_test" });
+  assert.deepEqual(metaRoutingForDevice(true, "LIVE1"), { send: false, reason: "owner_test" });
+
+  const decide = EVENTS.indexOf("const routing = metaRoutingForDevice(verdict.ownerDevice)");
+  const skip = EVENTS.indexOf("if (!routing.send) {", decide);
   const send = EVENTS.indexOf("sendCAPIEvent('PageView'");
-  assert.ok(send > 0, "the PageView send is there");
-  assert.doesNotMatch(EVENTS.slice(send, EVENTS.indexOf("})", send)), /testCode/, "no test code on a real visitor's PageView");
+  assert.ok(decide > 0 && skip > decide && send > skip, "decided, and the owner skipped, before the PageView send");
+  const call = EVENTS.slice(send, EVENTS.indexOf("return NextResponse.json(result)", send));
+  assert.match(call, /\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),/, "only the routing's code");
   assert.doesNotMatch(EVENTS, /user_data\./, "the route still ignores the posted user_data");
 });
 

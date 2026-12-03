@@ -4,6 +4,7 @@ import "./globals.css";
 import { ScarcityProvider } from "./context/ScarcityProvider";
 import { GTMScript, GTMNoScript } from "./components/tracking/GTM";
 import { MetaPixelHead } from "./components/tracking/MetaPixel";
+import { PageViewServerLeg } from "./components/tracking/PageViewServerLeg";
 import { RouteTracker } from "./components/tracking/RouteTracker";
 
 // SELF-HOSTED since 30-Nov-2026. The files live in app/fonts/ (made by
@@ -130,6 +131,8 @@ export default function RootLayout({
                 <head>
                         {/* Renders nothing unless NEXT_PUBLIC_DIRECT_PIXEL is on — see docs/tracking-cutover-plan.md */}
                         <MetaPixelHead />
+                        {/* Sets window._pageViewId before GTM reads it, and sends the landing PageView's server leg with it (lib/pageview-beacon.ts) */}
+                        <PageViewServerLeg />
                         <GTMScript />
                 </head>
                 <body className="min-h-full flex flex-col">
