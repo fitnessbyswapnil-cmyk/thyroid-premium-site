@@ -1436,6 +1436,21 @@ export function planCallReminders(opts: {
   const claimedPhones = new Set<string>();
   const eligible: CallReminderCandidate[] = [];
 
+  // One booking can sit on TWO rows: two BOOKING_CREATED deliveries for the
+  // same booking can each append a row (lib/booking-state.ts). The reminder
+  // goes out from one and stamps only that one, so without this the twin is
+  // reminded again on the next run. A phone + slot already stamped on ANY
+  // row counts as sent for every row that carries it.
+  const slotKey = (phone: string, sessionAt: number) => `${phoneKey(phone)}|${sessionAt}`;
+  const sentSlots = new Set<string>();
+  for (const r of rows) {
+    const row = r ?? [];
+    if (!cell(row, cols.reminderSent)) continue;
+    const at = sessionInstant(cell(row, cols.sessionDate), cell(row, cols.sessionTime));
+    const phone = cell(row, cols.phone).replace(/\.0$/, "").replace(/\D/g, "");
+    if (at !== null && phone.length >= 10) sentSlots.add(slotKey(phone, at));
+  }
+
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i] ?? [];
     const rowNumber = i + 2;
@@ -1469,6 +1484,12 @@ export function planCallReminders(opts: {
     const phone = cell(row, cols.phone).replace(/\.0$/, "").replace(/\D/g, "");
     if (phone.length < 10) {
       skipped.noPhone++;
+      continue;
+    }
+
+    // The same call already reminded from its twin row (see sentSlots).
+    if (sentSlots.has(slotKey(phone, sessionAt))) {
+      skipped.alreadySent++;
       continue;
     }
 

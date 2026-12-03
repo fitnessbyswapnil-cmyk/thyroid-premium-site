@@ -18,7 +18,7 @@ import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent, getCookieFromR
 import { quizCompleteCustomData } from "@/lib/meta-custom-data";
 import { metaRoutingFor } from "@/lib/owner-filter";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
-import { sendQuizResult, sendBookingConfirmation, sendBookingConfirmedFree } from "@/lib/whatsapp";
+import { sendQuizResult } from "@/lib/whatsapp";
 import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, BOT_CHECK_HEADER, UNVERIFIED } from "@/lib/turnstile";
 import { readHeaderRow, columnPlacer, THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall } from "@/lib/decode-commitment";
@@ -549,36 +549,14 @@ export async function POST(req: NextRequest) {
         // UTILITY category, which is both cheaper and more deliverable than
         // marketing because it follows an action she just took.
         if (str(payload.source) === "calcom_pay_at_end") {
-          // LIVE since 22 Aug 2026. booking_confirmed_free is approved.
-          //
-          // It replaced booking_confirmation, whose body reads "your payment is
-          // confirmed ✅ … Pick your call time below", with a button back to the
-          // Cal.com picker. Sending that to a woman who paid nothing and has
-          // already chosen a slot is worse than sending nothing: it invents a
-          // payment, then invites a duplicate booking.
-          //
-          // The template cannot currently be rewritten — WhatsApp Manager's
-          // editor is inert on this WABA, gated behind "set up a payment
-          // configuration", and Meta has separately reclassified it from
-          // UTILITY to MARKETING.
-          //
-          // Cal.com still sends its own confirmation email, so she is not left
-          // with nothing. Flip this to true the moment a correct template
-          // exists. booking_confirmed_free was created 22 Aug 2026 and is IN
-          // REVIEW — flip this the moment Meta approves it.
-          const BOOKING_TEMPLATE_READY = true;
-          if (!BOOKING_TEMPLATE_READY) {
-            console.warn(
-              "[quiz-lead] booking confirmation HELD — template still says 'payment confirmed'",
-            );
-            return;
-          }
-          const rb = await sendBookingConfirmedFree(phone, name);
-          console.log(
-            `[quiz-lead] booking_confirmation sent=${rb.sent}` +
-              (rb.error ? ` error=${rb.error}` : "") +
-              (rb.skipped ? ` skipped=${rb.skipped}` : ""),
-          );
+          // RETIRED 3-Dec-2026: this branch sends NOTHING now. Its only caller,
+          // /api/booking-payment, is retired, and every real booking's
+          // confirmation comes from /api/cal-webhook, which holds a once-only
+          // claim per Cal.com booking uid. Sending from here needed no booking
+          // at all: any POST naming a phone could make the business WhatsApp
+          // a stranger "your call is confirmed". The branch stays, and returns,
+          // so such a POST can never fall through to the quiz welcome below.
+          console.warn("[quiz-lead] calcom_pay_at_end: retired source, no WhatsApp sent");
           return;
         }
 

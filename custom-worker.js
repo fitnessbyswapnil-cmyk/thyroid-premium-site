@@ -20,7 +20,9 @@ import { default as handler } from "./.open-next/worker.js";
  */
 const CRON_ROUTES = {
   "30 2 * * *": "/api/cron/journey", // 08:00 IST: pipeline housekeeping (stages, nurture)
-  "50 23 * * *": "/api/cron/payment-reminder", // daily safety net; cron-job.org polls every 5 min
+  // 23:52, not 23:50: cron-job.org polls this route every 5 minutes (:50, :55), and
+  // two runs at once could both send a reminder that falls due in that minute.
+  "52 23 * * *": "/api/cron/payment-reminder", // daily safety net; cron-job.org polls every 5 min
   "*/15 * * * *": "/api/cron/meta-retry", // resend failed Meta CAPI events recorded in the D1 ledger
   "7 * * * *": "/api/cron/ads-refresh", // cache Windsor ad spend in D1 — pages never call Windsor
 };

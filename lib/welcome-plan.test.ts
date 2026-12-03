@@ -210,9 +210,9 @@ test("the poll plans the welcome against the same Cal.com gate as the free nudge
 test("welcome stamps are written in their own batch, before anything later in the run can fail", () => {
   const loopEnd = CRON.indexOf("data: welcomeUpdates");
   const nudges = CRON.indexOf("const freeStages");
-  const finalBatch = CRON.indexOf("data: updates");
-  assert.ok(loopEnd > 0 && loopEnd < nudges && nudges < finalBatch);
-  assert.doesNotMatch(CRON, /const stampWelcome[\s\S]{0,200}updates\.push\(/, "welcome stamps must not ride the final batch");
+  const nudgeStamps = CRON.indexOf("await writeStamps(stageStamps)");
+  assert.ok(loopEnd > 0 && loopEnd < nudges && nudges < nudgeStamps);
+  assert.doesNotMatch(CRON, /const stampWelcome[\s\S]{0,200}(?:stageStamps|call1Stamps|call24Stamps)\.push\(/, "welcome stamps must not ride another job's batch");
 });
 
 test("the dry run still lists stage-1 nudge candidates next to the welcome", () => {
