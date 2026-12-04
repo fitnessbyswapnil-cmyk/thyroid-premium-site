@@ -1,0 +1,374 @@
+/* Concept "Combination": four split-flap reels land on L, E, A, N, a red rule
+   locks under them, the names fade up. Story and timeline in Combination.tsx.
+   The default styles ARE the finished board; only the waiting state (the
+   global .reveal-wait RevealOnScroll puts on the root) is an override, and it
+   exists only when motion is allowed. Motion is transform and opacity only,
+   once, finished by about 2.9 s. */
+
+.root {
+  --tile-w: 76px;
+  --gap: 9px;
+  --radius: 13px;
+  margin-top: 2.25rem;
+}
+
+@media (min-width: 640px) {
+  .root {
+    --tile-w: 104px;
+    --gap: 14px;
+    --radius: 14px;
+    margin-top: 3rem;
+  }
+}
+
+@media (min-width: 900px) {
+  .root {
+    --tile-w: 124px;
+    --gap: 18px;
+  }
+}
+
+.board {
+  width: min(100%, calc(4 * var(--tile-w) + 3 * var(--gap)));
+  margin-inline: auto;
+}
+
+/* ── The tiles ─────────────────────────────────────────────────────────── */
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+.tile {
+  position: relative;
+  aspect-ratio: 76 / 100;
+  border-radius: var(--radius);
+  box-shadow:
+    0 18px 28px -18px rgba(79, 7, 22, 0.62),
+    0 4px 10px -4px rgba(34, 9, 15, 0.28);
+  user-select: none;
+  transform: none;
+  transition: transform 0.34s cubic-bezier(0.3, 1.6, 0.5, 1) var(--seat);
+}
+
+/* The face: deep wine with a soft vertical band of light across it. */
+.window {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  clip-path: inset(0 round var(--radius));
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.2) 0%, rgba(255, 255, 255, 0.07) 34%, rgba(255, 255, 255, 0) 60%, rgba(0, 0, 0, 0.22) 100%),
+    linear-gradient(180deg, #5e0c1f 0%, #4f0716 52%, #3d0410 100%);
+}
+
+/* Over the reel: the drum shading that letters roll into at the top and
+   bottom, the two flaps (upper catches the light, lower sits in shade), and
+   the faint inner edge. */
+.window::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(22, 2, 7, 0.62) 0%, rgba(22, 2, 7, 0) 22%, rgba(22, 2, 7, 0) 78%, rgba(22, 2, 7, 0.68) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 50%, rgba(0, 0, 0, 0.12) 50%, rgba(0, 0, 0, 0.03) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(16, 1, 5, 0.4),
+    inset 0 -10px 16px -10px rgba(0, 0, 0, 0.5);
+}
+
+/* One tile tall; the letters stack below it and the reel rolls up by whole
+   tiles to the target (--land, from the TSX). */
+.reel {
+  position: absolute;
+  inset: 0;
+  opacity: 1;
+  transform: translateY(calc(var(--land) * -100%));
+  transition:
+    transform var(--spin) var(--ease) var(--start),
+    opacity 0.2s linear var(--start);
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: calc(var(--fs-3xl) * 1.25);
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--clinic-cream);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  opacity: 0.42;
+}
+
+.cell::before {
+  content: attr(data-c);
+}
+
+/* The target letter is the only one at full strength. */
+.final {
+  opacity: 1;
+}
+
+/* The split: a dark hairline with a lit lip under it, and the two axle pins
+   at the edges. Above the reel, so it cuts the letter like a real flap. */
+.hinge {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(16, 1, 5, 0.92);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07);
+  pointer-events: none;
+}
+
+.hinge::before,
+.hinge::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  width: 3px;
+  height: 9px;
+  background: #1c0207;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.hinge::before {
+  left: 0;
+  border-radius: 0 2px 2px 0;
+}
+
+.hinge::after {
+  right: 0;
+  border-radius: 2px 0 0 2px;
+}
+
+/* ── The lock: a red rule from the centre out, an index tick under each tile ─ */
+
+.lock {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: end;
+  height: 10px;
+  margin-top: 10px;
+}
+
+.lock::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--clinic-red);
+  transform: none;
+  transform-origin: center;
+  transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1) var(--lock);
+}
+
+.tick {
+  justify-self: center;
+  width: 2px;
+  height: 9px;
+  border-radius: 1px 1px 0 0;
+  background: var(--clinic-red);
+  transform: none;
+  transform-origin: bottom;
+  transition: transform 0.26s cubic-bezier(0.3, 1.5, 0.5, 1) var(--tick);
+}
+
+/* ── The names ───────────────────────────────────────────────────────────
+   Phone: two columns, filled down, so L and E sit under the left pair of
+   tiles and A and N under the right pair. The grid runs one gap past the
+   board so each column starts exactly at its tile's left edge. Wider: one
+   name centred under each tile. */
+
+.names {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto auto;
+  grid-auto-flow: column;
+  row-gap: 16px;
+  margin: 22px calc(-1 * var(--gap)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.45s ease var(--at),
+    transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) var(--at);
+}
+
+.initial {
+  flex: none;
+  width: 0.8em;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: var(--fs-xl);
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--clinic-wine);
+}
+
+.label {
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  color: var(--clinic-ink);
+}
+
+.word {
+  display: block;
+}
+
+/* ── The closing line ──────────────────────────────────────────────────── */
+
+.close {
+  max-width: 30rem;
+  margin: 30px auto 0;
+  text-align: center;
+  text-wrap: balance;
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: var(--fs-base);
+  line-height: var(--lh-body);
+  color: var(--clinic-muted);
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.45s ease var(--at),
+    transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) var(--at);
+}
+
+.accent {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: var(--fs-lg);
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--clinic-wine);
+}
+
+.then {
+  display: block;
+}
+
+/* ── Wider screens ─────────────────────────────────────────────────────── */
+
+@media (min-width: 640px) {
+  .cell {
+    font-size: calc(var(--fs-3xl) * 1.4);
+  }
+
+  .lock {
+    height: 12px;
+    margin-top: 14px;
+  }
+
+  .tick {
+    height: 11px;
+  }
+
+  .names {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: auto;
+    grid-auto-flow: row;
+    column-gap: var(--gap);
+    margin: 26px 0 0;
+  }
+
+  .name {
+    justify-content: center;
+  }
+
+  .close {
+    margin-top: 40px;
+  }
+}
+
+@media (min-width: 900px) {
+  .cell {
+    font-size: calc(var(--fs-3xl) * 1.6);
+  }
+
+  .hinge::before,
+  .hinge::after {
+    top: -5px;
+    width: 4px;
+    height: 11px;
+  }
+}
+
+/* ── Waiting (below the fold, motion allowed) ──────────────────────────────
+   transition: none here, so when the page first marks the block nothing rolls
+   backwards; the default styles carry the forward transitions.
+   The tiles are objects, so the block opts out of the page's blur-and-rise:
+   the blank wine tiles are already there, and only their letters arrive,
+   rolling in. Everything else waits for the lock. */
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(.theme-clinic) .root[data-reveal]:global(.reveal-wait) {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+
+  .root:global(.reveal-wait) .reel {
+    opacity: 0;
+    transform: none;
+    transition: none;
+  }
+
+  .root:global(.reveal-wait) .tile {
+    transform: translateY(-2px);
+    transition: none;
+  }
+
+  .root:global(.reveal-wait) .lock::before {
+    transform: scaleX(0);
+    transition: none;
+  }
+
+  .root:global(.reveal-wait) .tick {
+    transform: scaleY(0);
+    transition: none;
+  }
+
+  .root:global(.reveal-wait) .name,
+  .root:global(.reveal-wait) .close {
+    opacity: 0;
+    transform: translateY(8px);
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile,
+  .reel,
+  .lock::before,
+  .tick,
+  .name,
+  .close {
+    transition: none;
+  }
+}

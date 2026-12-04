@@ -1,0 +1,284 @@
+/* "Decoded": the L.E.A.N. lab-report card. The rules with no [data-phase]
+   are the finished card the server sends; [data-phase] (set by the client
+   only when the card starts off screen) holds it encoded, [data-end] plays
+   the closing tag and marker. */
+
+.wrap {
+  max-width: 500px;
+  margin: 2.25rem auto 0;
+}
+
+.card {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 20px 20px;
+  background: #ffffff;
+  border: 1px solid rgba(34, 9, 15, 0.1);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 1px rgba(34, 9, 15, 0.03),
+    0 3px 8px rgba(34, 9, 15, 0.04),
+    0 22px 48px -18px rgba(79, 7, 22, 0.18);
+  color: var(--clinic-ink);
+  font-family: var(--font-body), system-ui, sans-serif;
+  text-align: left;
+}
+
+/* ── Header: eyebrow left, DECODED tag right ─────────────────────────────── */
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(34, 9, 15, 0.1);
+}
+
+/* .head raises it past the global `.theme-decode p` line-height. */
+.head .eyebrow {
+  margin: 0;
+  color: var(--clinic-muted);
+  font-size: var(--fs-3xs);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px 3px 7px;
+  background: rgba(27, 127, 82, 0.05);
+  border: 1px solid rgba(27, 127, 82, 0.36);
+  border-radius: 6px;
+  color: var(--clinic-green-ink, #156640);
+  font-size: var(--fs-3xs);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform-origin: 100% 50%;
+}
+
+.tick {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── The four rows ───────────────────────────────────────────────────────── */
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+}
+
+.row + .row {
+  border-top: 1px solid rgba(34, 9, 15, 0.08);
+}
+
+.badge {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(79, 7, 22, 0.55);
+  color: var(--clinic-wine);
+  font-family: var(--font-display), Georgia, serif;
+  font-size: var(--fs-xl);
+  font-style: italic;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* The wine fill with its cream letter, laid exactly over the outlined one. */
+.fill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: var(--clinic-wine);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: var(--clinic-cream);
+  clip-path: inset(0 0 0 0);
+}
+
+.name {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  color: var(--clinic-ink);
+  font-size: var(--fs-base);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+/* The glyph overlay: same box as the name, so the row never moves. */
+.code {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.todo {
+  color: var(--clinic-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  opacity: 0.5;
+  transition: opacity 0.2s ease;
+}
+
+.row[data-live] .todo {
+  opacity: 1;
+}
+
+/* ── The scan line ───────────────────────────────────────────────────────── */
+
+.scan {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--clinic-red);
+  box-shadow:
+    0 0 0 0.5px rgba(176, 16, 48, 0.2),
+    0 0 12px 1px rgba(176, 16, 48, 0.42);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* A faint wash trailing above the line, the part already read. */
+.scan::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 40px;
+  background: linear-gradient(to bottom, rgba(176, 16, 48, 0), rgba(176, 16, 48, 0.06));
+  content: "";
+}
+
+/* ── Footer: the closing line and its marker ─────────────────────────────── */
+
+.foot {
+  margin-top: 4px;
+  padding-top: 18px;
+  border-top: 1px dashed rgba(34, 9, 15, 0.2);
+}
+
+.close {
+  margin: 0;
+  color: var(--clinic-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+  text-wrap: pretty;
+}
+
+.mark {
+  margin: 0 -0.12em;
+  padding: 0 0.12em;
+  background-image: linear-gradient(to bottom, transparent 55%, var(--clinic-marker) 55%);
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  color: var(--clinic-ink);
+  font-weight: 500;
+  white-space: nowrap;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* ── Armed and running (client only) ─────────────────────────────────────── */
+
+.card[data-phase] .row:not([data-clear]) .real {
+  opacity: 0;
+}
+
+.card[data-phase] .fill {
+  clip-path: inset(0 0 100% 0);
+}
+
+.card[data-phase] .tag {
+  opacity: 0;
+  transform: scale(0.94);
+}
+
+.card[data-phase] .mark {
+  background-size: 0% 100%;
+}
+
+.card[data-phase="run"] .scan {
+  will-change: transform, opacity;
+}
+
+.card[data-end] .tag {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.35s ease,
+    transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+
+.card[data-end] .mark {
+  background-size: 100% 100%;
+  transition: background-size 0.6s cubic-bezier(0.65, 0, 0.35, 1) 0.2s;
+}
+
+@media (min-width: 480px) {
+  .card {
+    padding: 28px 32px 26px;
+  }
+
+  .row {
+    gap: 18px;
+    padding: 16px 0;
+  }
+}
+
+@media (min-width: 768px) {
+  .wrap {
+    margin-top: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan {
+    display: none;
+  }
+
+  .tag,
+  .mark,
+  .todo {
+    transition: none !important;
+  }
+}
