@@ -2274,78 +2274,104 @@ a {
    to the new creatives: the button matches the ad that sent her.
 
    It works the way .band-deep does: by redefining the ink and surface tokens
-   on the wrapper, so every proof component re-skins with no markup fork. */
+   on the wrapper, so every proof component re-skins with no markup fork.
+
+   5-DEC-2026, CREAM / WINE / RED (owner chose this colour scheme from the
+   4-Dec plan, docs/decode-redesign-plan-2026-12.md). The petrol skin is replaced by the
+   palette of the Meta creatives now running: cream ground, deep ink, the
+   ad's red for the button, the ad's green for ticks, the ad's yellow marker
+   for one highlighted line, and Fitelo's wine for the two dark panels.
+   Colours and words only: no section, media or quiz step moved. Headings stay
+   Newsreader (already self-hosted); Besley would need a new font file.
+   Red as TYPE is kept to what the ads do with it: the eyebrow pills and one
+   accent phrase per heading. Every other accent word is wine, so the red
+   still means "press this". Green is ticks and edges; its darker ink
+   (#156640) is for green words.
+   Contrast on cream: ink 17:1, muted 7.5:1, wine 14:1, red 6.6:1;
+   white on the red button 7.1:1. */
 .theme-clinic {
-  --clinic-ivory: #faf7f2;
-  --clinic-sand: #f1ece3;
-  --clinic-ink: #14282d;
-  --clinic-muted: #56676b;
-  --clinic-amber: #e0a042;
-  --clinic-amber-ink: #87580f;
-  --clinic-amber-wash: #fbf1e0;
-  --clinic-petrol: #0e3f49;
-  --clinic-line: rgba(20, 40, 45, 0.1);
+  --clinic-cream: #fbf7f0;
+  --clinic-sand: #f3eedd;
+  --clinic-ink: #22090f;
+  --clinic-muted: #5b4e48;
+  --clinic-wine: #4f0716;
+  --clinic-red: #b01030;
+  --clinic-red-wash: #f5e6e2;
+  --clinic-red-line: #e1a9b0;
+  --clinic-green: #1b7f52;
+  --clinic-green-ink: #156640;
+  --clinic-marker: #ffd75e;
+  --clinic-line: rgba(34, 9, 15, 0.1);
 
-  background: var(--clinic-ivory);
+  background: var(--clinic-cream);
 
-  --t1: #14282d;
-  --t2: #56676b;
-  --t3: #56676b;
-  --t4: #56676b;
-  --t5: #56676b;
-  --t2-decode: #56676b;
+  --t1: #22090f;
+  --t2: #5b4e48;
+  --t3: #5b4e48;
+  --t4: #5b4e48;
+  --t5: #5b4e48;
+  --t2-decode: #5b4e48;
 
-  --accent-yellow: #e0a042;
-  --accent-wash: #fbf1e0;
-  --accent-ink: #87580f;
-  --gold-ink: #87580f;
-  --p300: #87580f;
-  --p400: #87580f;
-  --p500: #87580f;
-  --p600: #87580f;
-  --p-subtle: rgba(224, 160, 66, 0.1);
-  --p-tint: rgba(224, 160, 66, 0.07);
-  --p-border: rgba(224, 160, 66, 0.45);
+  /* The marker yellow is a FILL only (1.3:1 on cream). Accent TYPE is wine
+     (--gold-ink); the --p* steps stay red because the proof components use
+     them for fills and edges (play button, progress bar, chosen answer). */
+  --accent-yellow: #ffd75e;
+  --accent-wash: #f5e6e2;
+  --accent-ink: #4f0716;
+  --gold-ink: #4f0716;
+  --p300: #b01030;
+  --p400: #b01030;
+  --p500: #b01030;
+  --p600: #b01030;
+  --p-subtle: rgba(176, 16, 48, 0.06);
+  --p-tint: rgba(176, 16, 48, 0.04);
+  --p-border: rgba(176, 16, 48, 0.4);
 
-  /* One action colour: petrol, white label (11.5:1). */
-  --cta-bg: #0e3f49;
+  /* One action colour: the ad's red, white label (7.1:1), the ad's pink
+     sub-line (5.3:1). */
+  --cta-bg: #b01030;
   --cta-fg: #ffffff;
-  --cta-sub-fg: #ffffff;
-  --cta-sub-opacity: 0.88;
-  --cta-bg-hover: #0a2f37;
-  --cta-bg-active: #082730;
-  --cta-shadow-hover: 0 12px 28px rgba(14, 63, 73, 0.24);
-  --focus-ring: #0e3f49;
+  --cta-sub-fg: #f7d9df;
+  --cta-sub-opacity: 1;
+  --cta-bg-hover: #9a0d29;
+  --cta-bg-active: #860b23;
+  --cta-shadow-hover: 0 12px 28px rgba(176, 16, 48, 0.26);
+  --focus-ring: #b01030;
+}
+
+/* The ad's button corner (10px on a 1080 canvas), not the old 8px. */
+.theme-clinic .cta-button {
+  border-radius: 12px;
 }
 
 /* The light bands that replace .band-deep / .band-deeper on this page. */
 .theme-clinic .band-clinic,
 .theme-clinic .band-sand {
-  --bg-page: #faf7f2;
-  --bg-section: #faf7f2;
-  --bg-elevated: #faf7f2;
-  --surface-page: #faf7f2;
-  --surface-wash: #faf7f2;
-  --surface-wash-strong: #f1ece3;
+  --bg-page: #fbf7f0;
+  --bg-section: #fbf7f0;
+  --bg-elevated: #fbf7f0;
+  --surface-page: #fbf7f0;
+  --surface-wash: #fbf7f0;
+  --surface-wash-strong: #f3eedd;
   --surface-card: #ffffff;
-  --border-hairline: rgba(20, 40, 45, 0.1);
-  --border-on-wash: rgba(20, 40, 45, 0.12);
-  --border-strong: rgba(20, 40, 45, 0.2);
-  --b-soft: rgba(20, 40, 45, 0.1);
-  --b-mid: rgba(20, 40, 45, 0.18);
-  --s1: rgba(20, 40, 45, 0.03);
-  --s2: rgba(20, 40, 45, 0.05);
-  --s3: rgba(20, 40, 45, 0.07);
-  --shadow-card: 0 1px 2px rgba(20, 40, 45, 0.04), 0 8px 24px rgba(20, 40, 45, 0.06);
-  background: #faf7f2;
+  --border-hairline: rgba(34, 9, 15, 0.1);
+  --border-on-wash: rgba(34, 9, 15, 0.12);
+  --border-strong: rgba(34, 9, 15, 0.2);
+  --b-soft: rgba(34, 9, 15, 0.1);
+  --b-mid: rgba(34, 9, 15, 0.18);
+  --s1: rgba(34, 9, 15, 0.03);
+  --s2: rgba(34, 9, 15, 0.05);
+  --s3: rgba(34, 9, 15, 0.07);
+  --shadow-card: 0 1px 2px rgba(34, 9, 15, 0.04), 0 8px 24px rgba(34, 9, 15, 0.06);
+  background: #fbf7f0;
 }
 .theme-clinic .band-sand {
-  --bg-page: #f1ece3;
-  --bg-section: #f1ece3;
-  --bg-elevated: #f1ece3;
-  --surface-page: #f1ece3;
-  --surface-wash: #f1ece3;
-  background: #f1ece3;
+  --bg-page: #f3eedd;
+  --bg-section: #f3eedd;
+  --bg-elevated: #f3eedd;
+  --surface-page: #f3eedd;
+  --surface-wash: #f3eedd;
+  background: #f3eedd;
 }
 .theme-clinic .band-clinic section,
 .theme-clinic .band-sand section {
@@ -2353,7 +2379,7 @@ a {
 }
 
 .theme-clinic .decode-hero {
-  background: #faf7f2;
+  background: #fbf7f0;
 }
 
 /* Headings: Newsreader at 500, never bold, in ink. */
@@ -2370,19 +2396,25 @@ a {
   font-size: var(--fs-2xl);
 }
 
-/* Eyebrow: 13px caps, 0.12em, amber ink; the dash in amber. */
+/* Eyebrow: the ad's pill (red ink on blush, blush edge). The "— " prefix
+   the rest of the site prints is dropped here: no em dashes in this copy. */
 .theme-clinic .section-label {
-  color: var(--clinic-amber-ink);
+  display: inline-block;
+  color: var(--clinic-red);
+  background: var(--clinic-red-wash);
+  border: 1px solid var(--clinic-red-line);
+  border-radius: 999px;
+  padding: 5px 12px;
   font-weight: 600;
 }
 .theme-clinic .section-label::before {
-  color: var(--clinic-amber);
+  content: none;
 }
 
-/* The heading half that used to be gold: amber ink, italic serif. Amber itself
-   is 2.1:1 on ivory and can never be type. */
+/* The heading half that used to be gold: the ad's red, italic serif, the way
+   the creatives colour one or two words of a headline (6.6:1 on cream). */
 .theme-clinic .decode-gold {
-  color: var(--clinic-amber-ink);
+  color: var(--clinic-red);
   font-weight: 600;
 }
 .theme-clinic :is(h1, h2, h3, .section-title) .decode-gold {
@@ -2392,15 +2424,15 @@ a {
 
 .theme-clinic .decode-card {
   background: #ffffff;
-  border: 1px solid rgba(20, 40, 45, 0.08);
-  box-shadow: 0 1px 2px rgba(20, 40, 45, 0.04), 0 8px 24px rgba(20, 40, 45, 0.05);
+  border: 1px solid rgba(34, 9, 15, 0.08);
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.04), 0 8px 24px rgba(34, 9, 15, 0.05);
 }
 
-/* Sticky bar: a calm ivory bar with one petrol button, clear of the home
+/* Sticky bar: a calm cream bar with one red button, clear of the home
    indicator. Other pages keep the dark scrim in DecodeStickyCta. */
 .theme-clinic .decode-sticky-bar {
-  background: rgba(250, 247, 242, 0.97) !important;
-  border-top: 1px solid rgba(20, 40, 45, 0.1);
+  background: rgba(251, 247, 240, 0.97) !important;
+  border-top: 1px solid rgba(34, 9, 15, 0.1);
   padding-top: 12px !important;
   padding-bottom: calc(12px + env(safe-area-inset-bottom)) !important;
 }
@@ -2444,36 +2476,36 @@ a {
 }
 
 /* The comparison on /decode: the old way on a quiet translucent card, the
-   thyroid way on a white card with an amber edge. */
+   thyroid way on a white card with a green edge (the ad's tick colour). */
 .theme-clinic .compare-col {
-  border: 1px solid rgba(20, 40, 45, 0.12);
+  border: 1px solid rgba(34, 9, 15, 0.12);
   background: rgba(255, 255, 255, 0.55);
 }
 .theme-clinic .compare-col .compare-tag {
-  color: #8f3f2f;
-  background: rgba(180, 83, 63, 0.09);
+  color: var(--clinic-muted);
+  background: rgba(34, 9, 15, 0.06);
 }
 .theme-clinic .compare-col--good {
-  border-color: rgba(224, 160, 66, 0.55);
+  border-color: rgba(27, 127, 82, 0.45);
   background: #ffffff;
-  box-shadow: 0 1px 2px rgba(20, 40, 45, 0.04), 0 10px 28px rgba(20, 40, 45, 0.07);
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.04), 0 10px 28px rgba(34, 9, 15, 0.07);
 }
 .theme-clinic .compare-col--good .compare-tag {
-  color: #87580f;
-  background: rgba(224, 160, 66, 0.14);
+  color: var(--clinic-green-ink);
+  background: rgba(27, 127, 82, 0.1);
 }
 
-/* One-tap start on /decode: quiet white tiles, petrol edge on hover/focus so
+/* One-tap start on /decode: quiet white tiles, red edge on hover/focus so
    they read as choices, not as a second button style competing with the CTA. */
 .theme-clinic .one-tap {
   background: #ffffff;
-  border: 1px solid rgba(20, 40, 45, 0.14);
+  border: 1px solid rgba(34, 9, 15, 0.14);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .theme-clinic .one-tap:hover,
 .theme-clinic .one-tap:focus-visible {
-  border-color: #0e3f49;
-  box-shadow: 0 0 0 1px #0e3f49;
+  border-color: var(--clinic-red);
+  box-shadow: 0 0 0 1px var(--clinic-red);
 }
 
 /* ── 27-Nov: finishing the owner's design doc on /decode ───────────────── */
@@ -2511,29 +2543,32 @@ a {
   font-size: var(--fs-3xs);
   font-weight: 500;
   letter-spacing: var(--ls-caps);
-  color: #87580f;
-  background: #fbf1e0;
-  border: 1px solid rgba(224, 160, 66, 0.45);
+  color: var(--clinic-red);
+  background: var(--clinic-red-wash);
+  border: 1px solid var(--clinic-red-line);
   border-radius: 999px;
   padding: 6px 12px;
 }
 
-/* The one petrol band: white ink, amber button with ink label. */
-.theme-clinic .band-petrol {
-  background: #0e3f49;
+/* The one wine band (Fitelo's dark panel): white ink, and a cream button
+   with the red label (6.6:1), because a red button on wine would vanish
+   (2.2:1). The sticky bar hides while this button is on screen, so no screen
+   shows two button styles. */
+.theme-clinic .band-wine {
+  background: var(--clinic-wine);
   --t1: #ffffff;
-  --t2: rgba(255, 255, 255, 0.78);
-  --t3: rgba(255, 255, 255, 0.78);
-  --cta-bg: #e0a042;
-  --cta-fg: #14282d;
-  --cta-sub-fg: #14282d;
+  --t2: rgba(255, 255, 255, 0.8);
+  --t3: rgba(255, 255, 255, 0.8);
+  --cta-bg: #fbf7f0;
+  --cta-fg: #b01030;
+  --cta-sub-fg: #4f0716;
   --cta-sub-opacity: 0.85;
-  --cta-bg-hover: #eab25e;
-  --cta-bg-active: #d39434;
-  --cta-shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.25);
-  --focus-ring: #e0a042;
+  --cta-bg-hover: #ffffff;
+  --cta-bg-active: #f3eedd;
+  --cta-shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.3);
+  --focus-ring: #ffd75e;
 }
-.theme-clinic .band-petrol h2 {
+.theme-clinic .band-wine h2 {
   color: #ffffff;
 }
 
@@ -2563,7 +2598,7 @@ a {
   color: var(--t2);
   padding: 8px 14px;
   margin-right: 10px;
-  border: 1px solid rgba(20, 40, 45, 0.1);
+  border: 1px solid rgba(34, 9, 15, 0.1);
   border-radius: 999px;
   background: #ffffff;
 }
@@ -2584,7 +2619,7 @@ a {
 }
 
 /* ── Score report (28-Nov-2026) ─────────────────────────────────────────────
-   The quiz result as a short report: a petrol head with the gauge, an ivory
+   The quiz result as a short report: a wine head with the gauge, a white
    sheet with the signs found in her answers, then the three next steps.
    Scoped to .theme-clinic like everything else on /decode. */
 .theme-clinic .score-report {
@@ -2592,15 +2627,15 @@ a {
   overflow: hidden;
   background: #ffffff;
   border: 1px solid var(--clinic-line);
-  box-shadow: 0 1px 2px rgba(20, 40, 45, 0.06), 0 18px 44px rgba(20, 40, 45, 0.12);
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.06), 0 18px 44px rgba(34, 9, 15, 0.12);
 }
 .theme-clinic .score-report__head {
   padding: 26px 22px 24px;
   text-align: center;
-  color: #faf7f2;
+  color: #fbf7f0;
   background:
-    radial-gradient(120% 80% at 50% 0%, rgba(224, 160, 66, 0.16), rgba(224, 160, 66, 0) 60%),
-    linear-gradient(180deg, #0e3f49 0%, #14282d 100%);
+    radial-gradient(120% 80% at 50% 0%, rgba(255, 215, 94, 0.14), rgba(255, 215, 94, 0) 60%),
+    linear-gradient(180deg, #4f0716 0%, #22090f 100%);
 }
 .theme-clinic .score-report__body {
   padding: 22px 22px 20px;
@@ -2618,7 +2653,7 @@ a {
   padding: 6px 11px;
   border-radius: 999px;
   color: var(--t2);
-  background: var(--clinic-ivory);
+  background: var(--clinic-cream);
   border: 1px solid var(--clinic-line);
 }
 .theme-clinic .score-gauge {
@@ -2684,9 +2719,9 @@ a {
 }
 .theme-clinic .next-steps__item.is-now .next-steps__num {
   color: #ffffff;
-  background: var(--clinic-petrol);
-  border-color: var(--clinic-petrol);
-  box-shadow: 0 0 0 5px rgba(14, 63, 73, 0.12);
+  background: var(--clinic-red);
+  border-color: var(--clinic-red);
+  box-shadow: 0 0 0 5px rgba(176, 16, 48, 0.12);
 }
 .theme-clinic .next-steps__now {
   display: inline-block;
@@ -2696,8 +2731,8 @@ a {
   font-size: var(--fs-3xs);
   font-weight: 500;
   vertical-align: 1px;
-  color: var(--clinic-amber-ink);
-  background: var(--clinic-amber-wash);
+  color: var(--clinic-red);
+  background: var(--clinic-red-wash);
 }
 .theme-clinic .score-bands {
   display: grid;
