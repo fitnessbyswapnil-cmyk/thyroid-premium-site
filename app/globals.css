@@ -2739,3 +2739,80 @@ a {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
+
+/* ── 5-Dec-2026: two light diagrams on /decode ─────────────────────────────────
+   No JavaScript of their own: each sits in a [data-reveal] block, and the
+   moment RevealOnScroll lifts .reveal-wait the elements below transition to
+   their finished state, each on its own delay. Anything that starts on
+   screen, or any visitor with reduced motion, just sees the finished state. */
+
+/* The diet loop (app/decode/StuckLoop.tsx): four boxes, arrows drawn in turn. */
+.theme-clinic .loop-label {
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: var(--fs-3xs);
+  font-weight: 500;
+}
+.theme-clinic .loop-centre {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: var(--fs-lg);
+  font-style: italic;
+}
+.theme-clinic .loop-arc {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.theme-clinic .loop-head,
+.theme-clinic .loop-node {
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+.theme-clinic .reveal-wait .loop-arc {
+  stroke-dashoffset: 100;
+}
+.theme-clinic .reveal-wait :is(.loop-head, .loop-node) {
+  opacity: 0;
+}
+
+/* How booking works: the rail between the numbers fills top to bottom and
+   each number fills as the line reaches it. Wine, not red: red stays the
+   button's colour. */
+.theme-clinic .steps-rail {
+  left: 19px;
+  width: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(79, 7, 22, 0.14);
+}
+.theme-clinic .steps-rail__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--clinic-wine);
+  transform-origin: top;
+  transform: scaleY(1);
+  transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.theme-clinic .steps-num {
+  color: #ffffff;
+  background: var(--clinic-wine);
+  border: 1.5px solid var(--clinic-wine);
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+.theme-clinic .reveal-wait .steps-rail__fill {
+  transform: scaleY(0);
+}
+.theme-clinic .reveal-wait .steps-num {
+  color: var(--clinic-wine);
+  background: #ffffff;
+}
+.theme-clinic .steps-list > li:nth-child(1) .steps-num { transition-delay: 0.45s; }
+.theme-clinic .steps-list > li:nth-child(1) .steps-rail__fill { transition-delay: 0.65s; }
+.theme-clinic .steps-list > li:nth-child(2) .steps-num { transition-delay: 1.35s; }
+.theme-clinic .steps-list > li:nth-child(2) .steps-rail__fill { transition-delay: 1.55s; }
+.theme-clinic .steps-list > li:nth-child(3) .steps-num { transition-delay: 2.25s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic :is(.loop-arc, .loop-head, .loop-node, .steps-rail__fill, .steps-num) {
+    transition: none;
+  }
+}
