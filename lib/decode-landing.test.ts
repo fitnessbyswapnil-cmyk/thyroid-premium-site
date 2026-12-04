@@ -355,3 +355,17 @@ test("the proof claim is never inflated", () => {
     for (const n of claims) assert.equal(n, "100");
   }
 });
+
+test("the L.E.A.N. method names the four areas and never gives the programme away", () => {
+  // 5-Dec-2026, owner: the full form must sound technical but reveal nothing an
+  // educated reader could do alone. Names only (his option B), no numbers, no
+  // instructions; the free call is where she learns which letter is hers.
+  const lean = rendered("app/decode/LeanMethod.tsx"); // comments stripped: the history may name the old chips
+  for (const w of ["Labs", "Decoded", "Eat for", "Hormones", "Activate", "Metabolism", "Nourish", "Recovery"]) {
+    assert.ok(lean.includes(`"${w}"`), `missing ${w}`);
+  }
+  assert.ok(lean.includes("The free call finds which one."));
+  assert.ok(!/g\/kg|protein|hours|days a week|TSH|ferritin|vitamin/i.test(lean), "no programme details on the page");
+  assert.match(PAGE, /<LeanMethod \/>/);
+});
+

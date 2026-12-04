@@ -44,6 +44,8 @@ const SCOPE = [
   "app/components/WhatsappProofSection.tsx",
   "app/components/VideoTestimonial.tsx",
   "app/components/CertificationsSection.tsx",
+  "app/decode/LeanMethod.tsx",
+  "app/decode/LeanMethod.module.css",
 ];
 
 // The nine sizes, four tracks, four leadings and two measures. Anything else

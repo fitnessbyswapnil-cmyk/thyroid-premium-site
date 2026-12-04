@@ -12,6 +12,9 @@ import { useEffect } from "react";
 export default function RevealOnScroll() {
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Very old in-app browsers (iOS before 12.2) have no IntersectionObserver:
+    // never hide anything there, or it would stay hidden.
+    if (!("IntersectionObserver" in window)) return;
     const vh = window.innerHeight;
     const pending = [...document.querySelectorAll<HTMLElement>("[data-reveal]")].filter(
       (el) => el.getBoundingClientRect().top > vh * 0.92,
