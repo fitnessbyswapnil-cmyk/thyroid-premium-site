@@ -26,7 +26,7 @@ not general fat loss.
 | Paid entry | ₹299 private 60-minute 1-on-1 thyroid consultation |
 | Back-end offer | 3-month reversal programme. Price quoted only on the call, after seeing reports. ₹299 is credited against it. |
 | Guarantee | Leave the call without knowing your blocker and the ₹299 is refunded |
-| Method | Home page: T.H.Y.R.O.I.D. Lean Method, presented as 3 pillars: Fix the Root, Fuel the Body, Flow into Fitness. /decode (since 5-Dec-2026): the Thyroid L.E.A.N. Method, Labs first · Eat enough · Activate muscle · Night recovery (app/decode/LeanMethod.tsx, sources in its header) |
+| Method | Home page: T.H.Y.R.O.I.D. Lean Method, presented as 3 pillars: Fix the Root, Fuel the Body, Flow into Fitness. /decode (since 5-Dec-2026): the Thyroid L.E.A.N. Method, Labs Decoded · Eat for Hormones · Activate Metabolism · Nourish Recovery, as an ink-drawn monogram (app/decode/LeanMethod.tsx). Names only, never numbers or how-to: the owner does not want the programme given away on the page |
 | Core promise | "Your weight isn't stuck. It's blocked." The tablet corrects TSH; it does not rebuild metabolism. |
 | Proprietary word | **blocker** — used on the CTA, the quiz, the guarantee and the pillars. Keep it. |
 
