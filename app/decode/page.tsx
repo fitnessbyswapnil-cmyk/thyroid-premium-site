@@ -10,6 +10,7 @@ import { COACH_IMAGE } from "@/app/lib/authority";
 import { FIRST_QUESTION } from "./first-question";
 import { HERO_FACES } from "./hero-faces";
 import RevealOnScroll from "./RevealOnScroll";
+import StuckLoop from "./StuckLoop";
 
 /**
  * /decode — the FREE 1-1 consultation offer. Ad traffic only.
@@ -299,6 +300,8 @@ function CompareSection() {
             Normal fat loss and <span className="decode-gold">thyroid fat loss</span> are not the same thing
           </h2>
         </header>
+
+        <StuckLoop />
 
         <div className="mt-8 grid grid-cols-1 items-stretch gap-4 md:grid-cols-[1fr_auto_1fr] md:gap-5" data-reveal>
           <CompareColumn tag="EVERY OTHER PLAN" title="What you have been handed" lines={COMPARE_OLD} good={false} />
@@ -618,20 +621,17 @@ export default function DecodePage() {
                 Three steps to <span className="decode-gold">your call</span>
               </h2>
             </header>
-            <ol className="mx-auto mt-8 flex max-w-[480px] list-none flex-col p-0" data-reveal>
+            {/* The rail fills and each number lights up in turn as the list
+                comes into view (5-Dec-2026; CSS .steps-rail / .steps-num). */}
+            <ol className="steps-list mx-auto mt-8 flex max-w-[480px] list-none flex-col p-0" data-reveal>
               {STEPS.map((s, i) => (
                 <li key={s.h} className="relative flex gap-4 pb-8 last:pb-2">
                   {i < STEPS.length - 1 && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute left-5 top-11 w-px"
-                      style={{ bottom: "4px", background: "rgba(79,7,22,0.22)" }}
-                    />
+                    <span aria-hidden="true" className="steps-rail absolute top-11" style={{ bottom: "4px" }}>
+                      <span className="steps-rail__fill" />
+                    </span>
                   )}
-                  <span
-                    className="relative flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white text-[length:var(--fs-xs)] font-semibold"
-                    style={{ border: "1.5px solid var(--clinic-wine)", color: "var(--clinic-wine)" }}
-                  >
+                  <span className="steps-num relative flex h-10 w-10 flex-none items-center justify-center rounded-full text-[length:var(--fs-xs)] font-semibold">
                     {i + 1}
                   </span>
                   <div className="pt-1.5">
