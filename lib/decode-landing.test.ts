@@ -74,6 +74,14 @@ test("every link goes to the quiz, except one privacy link in the footer", () =>
   assert.equal(hrefs.filter((h) => h === "/privacy").length, 1, "exactly one /privacy link");
   assert.match(PAGE, /<footer[\s\S]*href="\/privacy"[\s\S]*<\/footer>/, "the privacy link lives in the footer");
   for (const h of hrefs) if (h !== "/privacy") assert.equal(h, "/decode/quiz");
+  // 5-Dec-2026: the certificate thumbnails (CertificateShelf, outside this
+  // file) are links to the certificate image itself, the fallback when a tap
+  // lands before the page's script or in a browser without <dialog>. They may
+  // point at the certificate images and nowhere else.
+  const shelf = read("app/decode/CertificateShelf.tsx");
+  assert.deepEqual([...new Set([...shelf.matchAll(/href=\{([^}]+)\}/g)].map((m) => m[1]))], ["cert.src"]);
+  const certs = read("app/decode/certificates.ts");
+  for (const [, src] of certs.matchAll(/src: "([^"]+)"/g)) assert.match(src, /^\/certifications\/hd\/[a-z-]+\.webp$/);
 });
 
 test("the one-tap start is the quiz's own first question, posted to the quiz", () => {
@@ -214,8 +222,12 @@ test("the coach section says only what the owner said, and the hype stays off", 
   assert.ok(!/no obligation|spots left|limited spots/i.test(rendered("app/decode/page.tsx")));
   assert.ok(COACH.includes("Scientific Thyroid Lean Method for fat loss"));
   // 27-Nov: badges. Exactly the four he names in the /decode VSL, no more.
-  const creds = COACH.match(/\{\[([^\]]*)\]\.map\(\(c\) =>/)?.[1] ?? "";
-  assert.deepEqual([...creds.matchAll(/"([^"]+)"/g)].map((m) => m[1]), ["ACE", "INFS", "AIHM", "AHA BLS"]);
+  // 5-Dec: the badges became his real certificates (app/decode/certificates.ts),
+  // so the same rule now holds for the certificate list: nothing beyond those four.
+  const certs = read("app/decode/certificates.ts");
+  const shorts = [...certs.matchAll(/short: "([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(shorts, ["ACE", "INFS", "AIHM", "AHA BLS"]);
+  assert.match(COACH, /<CertificateShelf ids=\{COACH_CERT_IDS\}/);
   // "50,000+ women trained" and the S.H.A.P.E. framework belong to the page this
   // one is benchmarked against. They are not his and never go on this page.
   // The keep-coaching-free guarantee USED to be banned by this same line; the
@@ -323,9 +335,18 @@ test("neither templated \"Real X. Real Y.\" heading is back", () => {
   assert.ok(!/\b(Three|Four|Five) women\./.test(wall), "the count must not be typed by hand");
 });
 
-test("credentials are a line in the coach section, no certificate scans", () => {
-  assert.ok(!PAGE.includes("<Image"), "no certificate scans on the page");
-  assert.ok(!COACH.includes("Certificate"), "the coach photo only, not scans");
+// Was "no certificate scans" (14-Sep trim, when the page was cut for length).
+// On 5-Dec-2026 the owner sent his certificates and asked for them on the
+// page with minimal text, so they come back as small thumbnails that open full
+// size on a tap: never a full-size wall of scans in the page itself.
+test("certificates are thumbnails that open on a tap, never a wall of scans", () => {
+  assert.ok(!PAGE.includes("<Image"), "no certificate scans in page.tsx itself");
+  assert.ok(!COACH.includes("CertificationsSection"), "not the home page's full certificate grid");
+  assert.match(COACH, /<CertificateShelf/);
+  const shelf = read("app/decode/CertificateShelf.tsx");
+  assert.match(shelf, /showModal/, "full size only inside the tap-to-open view");
+  assert.match(shelf, /\{open \? \(/, "the full-size image is not even in the page until she taps");
+  assert.match(shelf, /loading="lazy"/);
 });
 
 test("the proof claim is never inflated", () => {

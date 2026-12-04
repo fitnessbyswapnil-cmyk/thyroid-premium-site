@@ -147,7 +147,7 @@ type WallEntry = (typeof WALL)[number];
 const NUMBER_WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const COUNT_WORD = NUMBER_WORDS[WALL.length] ?? String(WALL.length);
 
-function Card({ entry, index, countUp = false, showAge = false }: { entry: WallEntry; index: number; countUp?: boolean; showAge?: boolean }) {
+function Card({ entry, index, countUp = false, showAge = false, noPillars = false }: { entry: WallEntry; index: number; countUp?: boolean; showAge?: boolean; noPillars?: boolean }) {
   const { ref, visible } = useInView(0.08);
   // Clarity, 14 days to 21-Sep: on /decode mobile both dead-click leaders were
   // these images (4 taps each, 53% of all dead taps between them) and four of
@@ -256,7 +256,10 @@ function Card({ entry, index, countUp = false, showAge = false }: { entry: WallE
         </p>
 
         <p className="mt-2 text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-          {entry.story}
+          {/* /decode shows the L.E.A.N. method, not the numbered pillars, so
+              "Her blocker was in Pillar 1. The root, not her diet." reads
+              "Her blocker was the root, not her diet." there. */}
+          {noPillars ? entry.story.replace(/\bin Pillar \d\. The\b/, "the") : entry.story}
         </p>
       </figcaption>
 
@@ -323,7 +326,8 @@ export default function TransformationWall({
   compact = false,
   countUp = false,
   showAge = false,
-}: { compact?: boolean; countUp?: boolean; showAge?: boolean } = {}) {
+  noPillars = false,
+}: { compact?: boolean; countUp?: boolean; showAge?: boolean; noPillars?: boolean } = {}) {
   return (
     <section
       className="cv-auto section-pad-tight relative bg-[var(--bg-elevated)]"
@@ -368,7 +372,7 @@ export default function TransformationWall({
             so all four must sit in the vertical scroll path. */}
         <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-7">
           {WALL.map((entry, i) => (
-            <Card key={entry.src} entry={entry} index={i} countUp={countUp} showAge={showAge} />
+            <Card key={entry.src} entry={entry} index={i} countUp={countUp} showAge={showAge} noPillars={noPillars} />
           ))}
         </div>
 

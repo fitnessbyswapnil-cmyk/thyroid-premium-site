@@ -20,6 +20,8 @@
 // When real, dated, permissioned markers exist for a named client, they go in
 // MARKERS below and render as a row under her quote. Free T3, ferritin and
 // vitamin D are the ones that genuinely move inside twelve weeks.
+import CertificateShelf from "@/app/decode/CertificateShelf";
+
 type HashimotoStory = {
   name: string;
   where: string;
@@ -129,6 +131,9 @@ export default function HashimotoProof() {
             Hashimoto&rsquo;s is not the same condition as hypothyroidism, and it does not get the same plan.
           </p>
         </header>
+        {/* 5-Dec-2026: the proof behind the "Yes": the coach's AIHM course
+            certificate on exactly this, one tap from full size. */}
+        <CertificateShelf ids={["aihm"]} variant="single" />
 
         <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
           {HASHIMOTO_STORIES.map((h) => (
