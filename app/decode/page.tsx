@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import dynamic from "next/dynamic";
 import HeroProofStrip from "@/app/components/HeroProofStrip";
 import HeroVideo from "@/app/components/HeroVideo";
-import { PILLARS } from "@/app/components/PillarsSection";
 import DecodeStickyCta from "./DecodeStickyCta";
 import CoachIntro from "./CoachIntro";
 import HashimotoProof, { HASHIMOTO_STORIES } from "@/app/components/HashimotoProof";
@@ -11,6 +10,7 @@ import { FIRST_QUESTION } from "./first-question";
 import { HERO_FACES } from "./hero-faces";
 import RevealOnScroll from "./RevealOnScroll";
 import StuckLoop from "./StuckLoop";
+import LeanMethod from "./LeanMethod";
 
 /**
  * /decode — the FREE 1-1 consultation offer. Ad traffic only.
@@ -35,7 +35,7 @@ import StuckLoop from "./StuckLoop";
  *   2 symptoms .......... six lines, tap the true ones
  *   3 proof ............. before/afters · video stories · WhatsApp screenshots
  *   4 meet your coach ... the owner's own words
- *   5 the method ........ the three pillars
+ *   5 the method ........ Thyroid L.E.A.N. (4 letters, LeanMethod.tsx)
  *   6 what you get ...... three lines, then how booking works in three steps
  *   7 who this is for ... five checkmarks
  *   8 FAQ ............... three one-line answers
@@ -534,7 +534,7 @@ export default function DecodePage() {
 
       <div className="band-sand">
         {/* ── 3. Proof ─────────────────────────────────────────────────── */}
-        <TransformationWall compact countUp showAge />
+        <TransformationWall compact countUp showAge noPillars />
         <ButtonRow quote="Divya M." />
       </div>
 
@@ -563,22 +563,10 @@ export default function DecodePage() {
             <header className="text-center" data-reveal>
               <p className="section-label">The method</p>
               <h2 id="method-heading" className="section-title mx-auto text-balance">
-                The <span className="decode-gold">Scientific Thyroid Lean Method</span>
+                The Thyroid <span className="decode-gold">L.E.A.N.</span> Method
               </h2>
             </header>
-            <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3" data-reveal>
-              {PILLARS.map((p) => (
-                <article key={p.n} className="decode-card p-5 md:p-6">
-                  <p className="m-0 text-[length:var(--fs-3xs)] font-bold tracking-[var(--ls-caps)] decode-gold">
-                    PILLAR {p.n}
-                  </p>
-                  <h3 className="mb-2 mt-2 text-[length:var(--fs-base)] font-bold leading-[var(--lh-tight)] text-[var(--t1)]">
-                    {p.name}
-                  </h3>
-                  <p className="m-0 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">{p.body}</p>
-                </article>
-              ))}
-            </div>
+            <LeanMethod />
           </div>
         </section>
 

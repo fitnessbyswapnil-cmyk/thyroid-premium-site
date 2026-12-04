@@ -1,0 +1,143 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+import { DECODE_CERTS, type DecodeCert } from "./certificates";
+
+/**
+ * Real certificates instead of text badges (5-Dec-2026). A small picture of
+ * the actual document says "this is real" faster than an acronym does, and a
+ * tap opens it full size. Nothing loads at full size until she taps.
+ *
+ * `row`: a strip of thumbnails with one short label each (Meet your coach).
+ * `single`: one certificate beside its title, for the section it proves
+ * (AIHM's Hashimoto's course under "Do you coach Hashimoto's? Yes").
+ *
+ * Each thumbnail is a link to the image itself, so with no JavaScript, or an
+ * old in-app browser without <dialog>, a tap still opens the certificate.
+ */
+export default function CertificateShelf({
+  ids,
+  variant = "row",
+}: {
+  ids: readonly DecodeCert["id"][];
+  variant?: "row" | "single";
+}) {
+  const certs = ids
+    .map((id) => DECODE_CERTS.find((c) => c.id === id))
+    .filter((c): c is DecodeCert => Boolean(c));
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<DecodeCert | null>(null);
+
+  // showModal() runs before React has rendered the contents, so focus would
+  // land on an empty dialog. Move it to Close once the certificate is in.
+  useEffect(() => {
+    if (open) closeRef.current?.focus();
+  }, [open]);
+
+  const show = (e: React.MouseEvent, cert: DecodeCert) => {
+    const d = dialogRef.current;
+    if (!d || typeof d.showModal !== "function") return;
+    // A cmd/ctrl/shift or middle click asks for a new tab: leave it alone.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    setOpen(cert);
+    d.showModal();
+  };
+
+  const thumb = (cert: DecodeCert, width: string) => (
+    <span className="cred-thumb relative block w-full overflow-hidden rounded-lg" style={{ aspectRatio: "4 / 3" }}>
+      <Image src={cert.src} alt="" fill sizes={width} className="object-contain p-1" loading="lazy" />
+    </span>
+  );
+
+  return (
+    <>
+      {variant === "single" ? (
+        certs.map((cert) => (
+          <a
+            key={cert.id}
+            href={cert.src}
+            onClick={(e) => show(e, cert)}
+            aria-label={`Open the certificate: ${cert.award}, ${cert.issuer}`}
+            className="cred-card mx-auto mt-6 flex w-full max-w-[400px] items-center gap-4 rounded-2xl p-3 text-left"
+          >
+            <span className="w-[104px] flex-none">{thumb(cert, "104px")}</span>
+            <span className="min-w-0">
+              <span className="block text-[length:var(--fs-2xs)] font-semibold leading-[var(--lh-tight)] text-[var(--t1)]">
+                {cert.award}
+              </span>
+              <span className="mt-1 block text-[length:var(--fs-3xs)] text-[var(--t2)]">
+                {cert.short} certificate &middot; tap to view
+              </span>
+            </span>
+          </a>
+        ))
+      ) : (
+        <>
+          <ul className="mt-5 grid list-none grid-cols-4 gap-2.5 p-0" aria-label="Certificates">
+            {certs.map((cert) => (
+              <li key={cert.id}>
+                <a
+                  href={cert.src}
+                  onClick={(e) => show(e, cert)}
+                  aria-label={`Open the ${cert.short} certificate`}
+                  className="cred-link block"
+                >
+                  {thumb(cert, "(max-width: 768px) 25vw, 130px")}
+                  <span className="mt-1.5 block text-center text-[length:var(--fs-3xs)] font-medium text-[var(--t2)]">
+                    {cert.short}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[length:var(--fs-3xs)] text-[var(--t3)]">Tap to view</p>
+        </>
+      )}
+
+      <dialog
+        ref={dialogRef}
+        aria-label={open ? `${open.short} certificate` : "Certificate"}
+        onClose={() => setOpen(null)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+        /* m-auto centres a modal <dialog>: Tailwind's preflight zeroes every
+           margin, which pins it to the top-left corner. */
+        className="m-auto w-[min(56rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl bg-white p-0 backdrop:bg-black/70"
+      >
+        {open ? (
+          <>
+            <Image
+              src={open.src}
+              alt={`${open.award} certificate, ${open.issuer}, issued to Swapnil Umbarkar`}
+              width={open.w}
+              height={open.h}
+              sizes="(max-width: 896px) 100vw, 896px"
+              className="block h-auto max-h-[72vh] w-full object-contain"
+            />
+            <div className="flex items-center justify-between gap-3 border-t border-[var(--clinic-line)] px-4 py-3">
+              <p className="m-0 min-w-0 text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+                <span className="font-semibold text-[var(--t1)]">{open.award}</span>
+                <br />
+                {open.issuer}
+              </p>
+              <form method="dialog" className="flex-none">
+                <button
+                  ref={closeRef}
+                  type="submit"
+                  className="rounded-lg bg-white px-4 py-2.5 text-[length:var(--fs-3xs)] font-bold text-[var(--t1)]"
+                  style={{ border: "1.5px solid var(--border-strong)" }}
+                >
+                  Close
+                </button>
+              </form>
+            </div>
+          </>
+        ) : null}
+      </dialog>
+    </>
+  );
+}

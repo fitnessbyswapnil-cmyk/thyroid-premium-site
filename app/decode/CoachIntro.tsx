@@ -1,14 +1,18 @@
 import Image from "next/image";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
+import CertificateShelf from "./CertificateShelf";
+import { COACH_CERT_IDS } from "./certificates";
 
 /**
  * "Meet your coach" on /decode, in the owner's own words (14-Sep-2026):
- * "Scientific Thyroid Lean Method for fat loss" and "ACE, INFS, BLS
- * certified". AIHM is deliberately NOT on this line: the owner did not list it
- * when asked, and a credential is not added on anyone else's say-so. The quote
- * is a line the site already uses, not a new testimonial.
+ * "Scientific Thyroid Lean Method for fat loss". The credentials are the four
+ * he names himself in the /decode VSL ("ACE certified, INFS certified and AIHM
+ * certified ... AHA BLS certified"), shown since 5-Dec-2026 as the certificates
+ * themselves (CertificateShelf). The owner chose, on 5-Dec, to show all four
+ * as issued, knowing ACE, AHA BLS and INFS are past their printed dates; the
+ * dates stay visible in the full-size view. Nothing is added beyond those four.
  *
- * Sits on the page's dark band, so it takes the band's light ink.
+ * Sits on the light clinic band.
  */
 export default function CoachIntro() {
   return (
@@ -33,17 +37,9 @@ export default function CoachIntro() {
           <p className="mt-4 text-[length:var(--fs-lg)] font-bold leading-[var(--lh-tight)] text-[var(--t1)]">
             Scientific Thyroid Lean Method for fat loss
           </p>
-          {/* Credentials as badges (owner's design doc, 27-Nov). The four are
-              the ones he names himself in the /decode VSL: "an ACE certified,
-              INFS certified and AIHM certified thyroid fat loss specialist,
-              AHA BLS certified coach". Nothing here is added beyond that. */}
-          <ul className="coach-creds mt-4 flex list-none flex-wrap gap-2 p-0" aria-label="Certifications">
-            {["ACE", "INFS", "AIHM", "AHA BLS"].map((c) => (
-              <li key={c} className="cred-badge">
-                {c}
-              </li>
-            ))}
-          </ul>
+          {/* 5-Dec-2026: the badges became the certificates themselves
+              (owner sent the originals). Each opens full size on a tap. */}
+          <CertificateShelf ids={COACH_CERT_IDS} />
           <p className="mt-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">
             <span className="decode-gold">100+</span> thyroid women coached
           </p>

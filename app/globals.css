@@ -2539,17 +2539,6 @@ a {
 }
 
 /* Credential badges in the coach section. */
-.theme-clinic .cred-badge {
-  font-size: var(--fs-3xs);
-  font-weight: 500;
-  letter-spacing: var(--ls-caps);
-  color: var(--clinic-red);
-  background: var(--clinic-red-wash);
-  border: 1px solid var(--clinic-red-line);
-  border-radius: 999px;
-  padding: 6px 12px;
-}
-
 /* The one wine band (Fitelo's dark panel): white ink, and a cream button
    with the red label (6.6:1), because a red button on wine would vanish
    (2.2:1). The sticky bar hides while this button is on screen, so no screen
@@ -2815,4 +2804,87 @@ a {
   .theme-clinic :is(.loop-arc, .loop-head, .loop-node, .steps-rail__fill, .steps-num) {
     transition: none;
   }
+}
+
+/* ── 5-Dec-2026: the coach's certificates as small real documents (/decode).
+   White paper on a soft edge so each reads as a document, not a logo; a tap
+   opens it full size (app/decode/CertificateShelf.tsx). ── */
+.theme-clinic .cred-thumb {
+  background: #ffffff;
+  border: 1px solid rgba(34, 9, 15, 0.12);
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.06), 0 4px 12px rgba(34, 9, 15, 0.06);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.theme-clinic .cred-card {
+  background: #ffffff;
+  border: 1px solid rgba(34, 9, 15, 0.1);
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.05);
+}
+.theme-clinic .cred-card .cred-thumb { box-shadow: none; }
+.theme-clinic :is(.cred-link, .cred-card):focus-visible {
+  outline: 2px solid var(--clinic-wine);
+  outline-offset: 3px;
+}
+.theme-clinic .cred-link:focus-visible { border-radius: 10px; }
+@media (hover: hover) {
+  .theme-clinic .cred-link:hover .cred-thumb {
+    transform: translateY(-2px);
+    box-shadow: 0 2px 4px rgba(34, 9, 15, 0.08), 0 8px 18px rgba(34, 9, 15, 0.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic .cred-thumb { transition: none; }
+}
+
+
+/* ── 5-Dec-2026: the Thyroid L.E.A.N. method on /decode (app/decode/LeanMethod.tsx).
+   Four wine tiles spell the word down the page; a spine draws through them and
+   each letter pops in after the one before it. Keyed off RevealOnScroll's
+   .reveal-wait like the diet loop; reduced motion shows the finished list. ── */
+.theme-clinic .lean-spine {
+  left: 27px;
+  top: 28px;
+  bottom: 40px;
+  width: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(79, 7, 22, 0.14);
+}
+.theme-clinic .lean-spine__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--clinic-wine);
+  transform-origin: top;
+  transform: scaleY(1);
+  transition: transform 1.6s cubic-bezier(0.4, 0, 0.2, 1) 0.3s;
+}
+.theme-clinic .lean-letter {
+  z-index: 1;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: var(--fs-2xl);
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--clinic-cream);
+  background: var(--clinic-wine);
+  box-shadow: 0 0 0 4px var(--clinic-cream), 0 6px 14px rgba(79, 7, 22, 0.18);
+  opacity: 1;
+  transform: none;
+  transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease;
+}
+.theme-clinic .lean-text {
+  opacity: 1;
+  transform: none;
+  transition: transform 0.45s ease, opacity 0.45s ease;
+}
+.theme-clinic .lean-chip {
+  color: #156640;
+  background: rgba(27, 127, 82, 0.1);
+  border: 1px solid rgba(27, 127, 82, 0.22);
+}
+.theme-clinic .reveal-wait .lean-spine__fill { transform: scaleY(0); }
+.theme-clinic .reveal-wait .lean-letter { opacity: 0; transform: scale(0.4) rotate(-12deg); }
+.theme-clinic .reveal-wait .lean-text { opacity: 0; transform: translateX(-10px); }
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic :is(.lean-spine__fill, .lean-letter, .lean-text) { transition: none; }
 }
