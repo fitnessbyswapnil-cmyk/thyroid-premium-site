@@ -47,7 +47,7 @@ export const HASHIMOTO_STORIES: readonly HashimotoStory[] = [
 ] as const;
 
 const HASHIMOTO_MOVES = [
-  "Free T3 \u2014 the hormone that actually does the work",
+  "Free T3, the hormone that actually does the work",
   "Ferritin, so T4 can convert to T3 at all",
   "Vitamin D, which almost nobody has checked",
   "Energy through the afternoon, and sleep",
@@ -63,9 +63,9 @@ const HASHIMOTO_DOES_NOT = [
 function Tick() {
   return (
     <span aria-hidden="true" className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
-      style={{ background: "rgba(255,201,30,0.16)" }}>
+      style={{ background: "rgba(27,127,82,0.12)" }}>
       <svg width="11" height="11" viewBox="0 0 12 12">
-        <path d="M2 6.4l2.6 2.6L10 3" fill="none" stroke="#ffc91e" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M2 6.4l2.6 2.6L10 3" fill="none" stroke="#1b7f52" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
   );
@@ -74,9 +74,9 @@ function Tick() {
 function Cross() {
   return (
     <span aria-hidden="true" className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
-      style={{ background: "rgba(220,52,52,0.16)" }}>
+      style={{ background: "rgba(176,16,48,0.08)" }}>
       <svg width="10" height="10" viewBox="0 0 12 12">
-        <path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="#ff6b6b" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="#b01030" strokeWidth="2.2" strokeLinecap="round" />
       </svg>
     </span>
   );
@@ -91,7 +91,7 @@ function Column({ tag, tagColor, tagBg, borderColor, title, lines, good }: {
       style={{
         border: `1px solid ${borderColor}`,
         background: good
-          ? "linear-gradient(180deg, rgba(255,201,30,0.05) 0%, var(--s1) 45%)"
+          ? "linear-gradient(180deg, rgba(27,127,82,0.05) 0%, var(--s1) 45%)"
           : "var(--s1)",
       }}>
       <p className="m-0 inline-block rounded-lg px-2.5 py-1 text-[length:var(--fs-3xs)] font-bold tracking-[var(--ls-caps)]"
@@ -114,9 +114,16 @@ export default function HashimotoProof() {
     <section className="px-4 py-12 md:px-6 md:py-16" aria-labelledby="hashimoto-heading">
       <div className="mx-auto w-full max-w-[880px]">
         <header className="text-center">
-          <p className="section-label">If you have Hashimoto&rsquo;s</p>
+          {/* 5-Dec-2026: was "If you have Hashimoto's" over "Yes — and…". The
+              label told the reader she has a condition (Meta's personal-
+              attributes rule) and the heading carried an em dash. The label
+              is now her question to the coach, so the "Yes" still answers it.
+              Colours are for the light /decode band (the only page that
+              renders this); the yellow and pink were written for a dark band
+              and read at about 1.5:1 on cream. */}
+          <p className="section-label">Do you coach Hashimoto&rsquo;s?</p>
           <h2 id="hashimoto-heading" className="section-title mx-auto text-balance">
-            Yes &mdash; and I will tell you <span className="decode-gold">what actually changes</span>
+            Yes, and I will tell you <span className="decode-gold">what actually changes</span>
           </h2>
           <p className="mx-auto mt-3 max-w-[560px] text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
             Hashimoto&rsquo;s is not the same condition as hypothyroidism, and it does not get the same plan.
@@ -158,18 +165,18 @@ export default function HashimotoProof() {
         <div className="mt-4 grid grid-cols-1 gap-4 md:mt-5 md:grid-cols-2 md:gap-5">
           <Column
             tag="WHAT USUALLY MOVES"
-            tagColor="#ffc91e"
-            tagBg="rgba(255,201,30,0.16)"
-            borderColor="rgba(255,201,30,0.28)"
+            tagColor="#156640"
+            tagBg="rgba(27,127,82,0.1)"
+            borderColor="rgba(27,127,82,0.3)"
             title="In the first eight to twelve weeks"
             lines={HASHIMOTO_MOVES}
             good
           />
           <Column
             tag="WHAT USUALLY DOES NOT"
-            tagColor="#ff8a8a"
-            tagBg="rgba(220,52,52,0.16)"
-            borderColor="rgba(220,52,52,0.26)"
+            tagColor="#b01030"
+            tagBg="rgba(176,16,48,0.08)"
+            borderColor="rgba(176,16,48,0.22)"
             title="And I would rather say it now"
             lines={HASHIMOTO_DOES_NOT}
             good={false}

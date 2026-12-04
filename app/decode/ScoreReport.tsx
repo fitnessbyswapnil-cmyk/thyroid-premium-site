@@ -26,10 +26,10 @@ export type Marker = { label: string; hit: boolean };
  *  Coaching language, no medical claims: nothing here says a marker IS the
  *  cause, only why it is worth looking at. */
 const WHY: Record<string, string> = {
-  "A thyroid diagnosis": "Your plan has to work with your thyroid, not around it.",
+  "A thyroid diagnosis": "The plan has to be built for the thyroid.",
   "Weight stuck even on the tablet": "The tablet treats the report. It does not always move the weight.",
-  "Stuck for more than a year": "A long plateau points to the plan, not to your effort.",
-  "Eating less did not move it": "Eating even less is not your lever. Something else is.",
+  "Stuck for more than a year": "A long plateau usually points to the plan.",
+  "Eating less did not move it": "Eating even less rarely moves it at this stage.",
   "Already paid for help that did not hold": "Help that was not built around a thyroid tends not to last.",
   "Ten kilos or more to lose": "At this size, a structured plan matters more than willpower.",
   "In the age band where thyroid and hormones shift together": "After 40, thyroid and hormone changes often overlap.",
@@ -61,8 +61,8 @@ function Gauge({ score }: { score: number }) {
     <svg viewBox="0 0 240 132" className="score-gauge" aria-hidden="true">
       <defs>
         <linearGradient id="score-arc-fill" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0" stopColor="#f3cf8c" />
-          <stop offset="1" stopColor="#e0a042" />
+          <stop offset="0" stopColor="#ffe9a8" />
+          <stop offset="1" stopColor="#ffd75e" />
         </linearGradient>
       </defs>
       <path d="M20 120 A100 100 0 0 1 220 120" pathLength={100} fill="none"
@@ -77,7 +77,7 @@ function Gauge({ score }: { score: number }) {
 function Check() {
   return (
     <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" className="flex-none">
-      <circle cx="10" cy="10" r="10" fill="var(--clinic-amber)" />
+      <circle cx="10" cy="10" r="10" fill="var(--clinic-marker)" />
       <path d="M5.6 10.4l2.9 2.8 5.9-6.2" fill="none" stroke="var(--clinic-ink)" strokeWidth="2"
         strokeLinecap="round" strokeLinejoin="round" />
     </svg>
@@ -112,11 +112,11 @@ export default function ScoreReport({
       <div className="score-report">
         {/* The dark head: the number and what it means, at a glance. */}
         <div className="score-report__head">
-          <p className="text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)]" style={{ color: "var(--clinic-amber)" }}>
-            Your thyroid metabolism score
+          <p className="text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)]" style={{ color: "var(--clinic-marker)" }}>
+            Your metabolism score
           </p>
           {first && (
-            <p className="mt-1 text-[length:var(--fs-3xs)]" style={{ color: "rgba(250,247,242,0.72)" }}>
+            <p className="mt-1 text-[length:var(--fs-3xs)]" style={{ color: "rgba(251,247,240,0.72)" }}>
               Prepared for {first}
             </p>
           )}
@@ -127,7 +127,7 @@ export default function ScoreReport({
               <span className="text-[length:var(--fs-3xl)] font-medium leading-[var(--lh-display)] tracking-[var(--ls-display)]" style={{ fontFamily: "var(--font-display), Georgia, serif" }} data-tabular>
                 {score100}
               </span>
-              <span className="text-[length:var(--fs-sm)]" style={{ color: "rgba(250,247,242,0.6)" }}> / 100</span>
+              <span className="text-[length:var(--fs-sm)]" style={{ color: "rgba(251,247,240,0.6)" }}> / 100</span>
             </div>
           </div>
 
@@ -137,8 +137,8 @@ export default function ScoreReport({
               const on = b.key === band.key;
               return (
                 <div key={b.key} className="text-center">
-                  <div className="h-1.5 rounded-full" style={{ background: on ? "var(--clinic-amber)" : "rgba(255,255,255,0.14)" }} />
-                  <div className={`mt-1.5 text-[length:var(--fs-3xs)] ${on ? "font-semibold" : "font-normal"}`} style={{ color: on ? "#faf7f2" : "rgba(250,247,242,0.5)" }}>
+                  <div className="h-1.5 rounded-full" style={{ background: on ? "var(--clinic-marker)" : "rgba(255,255,255,0.14)" }} />
+                  <div className={`mt-1.5 text-[length:var(--fs-3xs)] ${on ? "font-semibold" : "font-normal"}`} style={{ color: on ? "#fbf7f0" : "rgba(251,247,240,0.6)" }}>
                     {b.word}
                   </div>
                 </div>
@@ -146,8 +146,8 @@ export default function ScoreReport({
             })}
           </div>
 
-          <p className="mx-auto mt-5 max-w-[420px] text-center text-[length:var(--fs-sm)] leading-[var(--lh-body)]" style={{ color: "#faf7f2" }}>
-            Your answers show <strong className="font-semibold" style={{ color: "var(--clinic-amber)" }}>{hits} of the 7 signs</strong> that keep thyroid weight stuck.
+          <p className="mx-auto mt-5 max-w-[420px] text-center text-[length:var(--fs-sm)] leading-[var(--lh-body)]" style={{ color: "#fbf7f0" }}>
+            Your answers show <strong className="font-semibold" style={{ color: "var(--clinic-marker)" }}>{hits} of the 7 signs</strong> that keep thyroid weight stuck.
           </p>
         </div>
 
@@ -156,7 +156,7 @@ export default function ScoreReport({
           {markers && (
             <>
               <div className="flex items-baseline justify-between gap-3">
-                <p className="text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] text-[var(--clinic-amber-ink)]">
+                <p className="text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] text-[var(--clinic-wine)]">
                   Found in your answers
                 </p>
                 <span className="text-[length:var(--fs-3xs)] text-[var(--t2)]" data-tabular>{found.length} of 7</span>
@@ -246,7 +246,7 @@ export function NextSteps({ hasReport, noRush = false }: { hasReport: boolean; n
   ];
   return (
     <div id="next-step" className="mx-auto mt-12 w-full max-w-[560px] text-left" style={{ scrollMarginTop: 16 }}>
-      <p className="text-center text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] text-[var(--clinic-amber-ink)]">
+      <p className="text-center text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] text-[var(--clinic-wine)]">
         {noRush ? "No rush" : "Your next step"}
       </p>
       <h2 className="section-title mx-auto mt-2 text-balance text-center">Book your free Thyroid Root Cause Session</h2>

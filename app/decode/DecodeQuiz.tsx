@@ -531,7 +531,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             <input id="gate-phone" value={gate.phone} onChange={(e) => setGate((g) => ({ ...g, phone: e.target.value }))} placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel"
               className="w-full rounded-r-lg bg-white px-4 py-3 text-[length:var(--fs-xs)] text-[var(--t1)]" style={{ border: "1.5px solid var(--border-strong)" }} />
           </div>
-          {gateErr && <p className="mt-2 text-[length:var(--fs-3xs)]" style={{ color: "var(--red-cta)" }}>{gateErr}</p>}
+          {gateErr && <p className="mt-2 text-[length:var(--fs-3xs)]" style={{ color: "var(--clinic-red)" }}>{gateErr}</p>}
           <TurnstileBox bot={bot} hint="One quick check. Tap the box to see your score." hintColor="var(--t2)" />
           <button type="button" onClick={submitGate} disabled={gateBusy} className="cta-button mt-5 w-full" style={{ opacity: gateBusy ? 0.7 : 1 }}>
             {gateBusy ? "One moment…" : "Show my score"}
@@ -660,7 +660,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 heading="Pick your time"
                 subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
                 ctaLabel={"Book my free session"}
-                ctaBg="var(--clinic-petrol)"
+                ctaBg="var(--clinic-red)"
                 rationaleTitle="Not starting yet?"
                 rationaleBody="That is fine. You do not have to be starting this week to book. One free hour tells you what your answers point to and what to do first, so when you do start, you start on the right thing."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
@@ -702,7 +702,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 heading="Pick your time"
                 subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
                 ctaLabel={"Book my free session"}
-                ctaBg="var(--clinic-petrol)"
+                ctaBg="var(--clinic-red)"
                 rationaleTitle="Why it is free"
                 rationaleBody="I would rather the money was never the reason you did not come. Bring your report and turn up on time, that is the whole price. Only a few slots open each week, and I read every report before the call."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
@@ -722,7 +722,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 heading="Pick your time"
                 subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
                 ctaLabel={"Book my free session"}
-                ctaBg="var(--clinic-petrol)"
+                ctaBg="var(--clinic-red)"
                 rationaleTitle="Why it is free"
                 rationaleBody="I would rather the money was never the reason you did not come. Turn up on time and come ready to talk, that is the whole price. Only a few slots open each week, and I prepare from your answers before we speak."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}

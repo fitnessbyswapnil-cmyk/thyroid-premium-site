@@ -65,6 +65,12 @@ import RevealOnScroll from "./RevealOnScroll";
  * ages on the wall, read off each client's own composite). Every fact here
  * already existed in the project; nothing was invented.
  *
+ * 5-DEC-2026, LOOK (owner chose the colour scheme in
+ * docs/decode-redesign-plan-2026-12.md): the petrol skin became the Meta creatives' cream / red / green / yellow, with
+ * Fitelo's wine for the closing band (globals.css, .theme-clinic). Owner's
+ * limit for this pass: colours and words only. No section, media or quiz
+ * step was cut or moved, so the 14-part order below is untouched.
+ *
  * Unchanged, and must stay so: every button goes to /decode/quiz with the ad's
  * own label; the proof claim is "100+"; testimonial words are verbatim. (The
  * ₹299 and its refund sentence were in this list until 23-Sep. The call is free
@@ -118,13 +124,16 @@ const STEPS = [
   { h: "We talk", p: "On a video call." },
 ] as const;
 
-// Self-qualification. TWO LINES ARE DELIBERATELY ABSENT and must not be added:
+// Self-qualification. 5-Dec-2026: the second line said "You have been
+// diagnosed hypothyroid", which tells the reader she has a condition (Meta's
+// personal-attributes rule, see the header). It now describes the situation.
+// TWO LINES ARE DELIBERATELY ABSENT and must not be added:
 // a price filter ("if you cannot invest…") and a decision-maker filter — on the
 // recorded calls neither predicted the buyer, and the quiz asks the second one
 // far more softly.
 const FOR_YOU = [
   "Your report says normal and your body says otherwise",
-  "You have been diagnosed hypothyroid and take the tablet, but the weight has not moved in two years or more",
+  "Two years or more on the tablet, and the scale has not moved",
   "You have already paid someone else to fix this at least once",
   "You are ready to start within the next 30 days",
 ] as const;
@@ -201,7 +210,7 @@ const COMPARE_OLD = [
 const COMPARE_NEW = [
   "Your blood report read line by line, first",
   "Food built around what your report shows",
-  "Roti, dal, sabzi, curd \u2014 nothing banned",
+  "Roti, dal, sabzi, curd. Nothing banned",
   "Joint-friendly training, 30\u201340 minutes",
   "Weekly check-ins on energy, sleep and bloating",
   "A repeat blood test at the end",
@@ -212,10 +221,10 @@ function Cross() {
     <span
       aria-hidden="true"
       className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
-      style={{ background: "rgba(180,83,63,0.1)" }}
+      style={{ background: "rgba(176,16,48,0.08)" }}
     >
       <svg width="10" height="10" viewBox="0 0 12 12">
-        <path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="#b4533f" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="#b01030" strokeWidth="2.2" strokeLinecap="round" />
       </svg>
     </span>
   );
@@ -226,10 +235,10 @@ function Tick() {
     <span
       aria-hidden="true"
       className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
-      style={{ background: "rgba(224,160,66,0.18)" }}
+      style={{ background: "rgba(27,127,82,0.12)" }}
     >
       <svg width="11" height="11" viewBox="0 0 12 12">
-        <path d="M2 6.4l2.6 2.6L10 3" fill="none" stroke="#a8701c" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M2 6.4l2.6 2.6L10 3" fill="none" stroke="#1b7f52" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
   );
@@ -277,7 +286,7 @@ function CompareSection() {
               <li
                 key={line}
                 className="rounded-full px-4 py-2 text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]"
-                style={{ border: "1px solid rgba(20,40,45,0.12)", background: "#ffffff" }}
+                style={{ border: "1px solid rgba(34,9,15,0.12)", background: "#ffffff" }}
               >
                 {line}
               </li>
@@ -297,7 +306,7 @@ function CompareSection() {
           <div className="flex items-center justify-center md:px-1">
             <span
               className="flex h-11 w-11 items-center justify-center rounded-full text-[length:var(--fs-3xs)] font-bold tracking-[var(--ls-caps)] text-[var(--t2)]"
-              style={{ border: "1px solid rgba(20,40,45,0.14)", background: "#ffffff" }}
+              style={{ border: "1px solid rgba(34,9,15,0.14)", background: "#ffffff" }}
             >
               VS
             </span>
@@ -389,11 +398,11 @@ export default function DecodePage() {
                 therefore stated as what coaching can honestly move — metabolism,
                 energy, strength — and the guarantee carries the weight the
                 kilogram figure used to. */}
-            I&rsquo;ll Help You Lose 10+ kg, Improve Your Metabolism &amp; Energy Levels In 90 Days
+            I&rsquo;ll help you lose 10+ kg, improve your metabolism &amp; energy levels in 90 days
           </h1>
 
-          <p className="mx-auto mt-4 text-[length:var(--fs-base)] font-bold leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]" style={{ color: "#87580f" }}>
-            Or I&rsquo;ll Keep Coaching You Free Until You Get There.
+          <p className="mx-auto mt-4 text-[length:var(--fs-base)] font-bold leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]" style={{ color: "var(--clinic-wine)" }}>
+            Or I&rsquo;ll keep coaching you free until you get there.
           </p>
 
           {/* THE META QUALIFIER WAS REMOVED HERE ON 08-NOV-2026, on the owner's
@@ -467,7 +476,7 @@ export default function DecodePage() {
                 above the CTA. It answers "my reports are normal, why would a call
                 help", which is the objection the ad traffic arrives with. */}
             <p className="mx-auto mt-4 text-[length:var(--fs-xs)] font-bold leading-[var(--lh-tight)] text-[var(--t1)] md:text-[length:var(--fs-base)]">
-              <span className="rounded-lg px-2 py-1" style={{ background: "#f6e6c8", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
+              <span className="rounded-lg px-2 py-1" style={{ background: "var(--clinic-marker)", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
                 A &ldquo;normal&rdquo; report is not the same as a thyroid that is working.
               </span>
             </p>
@@ -513,8 +522,8 @@ export default function DecodePage() {
         </div>
       </section>
 
-      {/* After the hero: ivory, with sand every third block (26-Nov clinic
-          skin; was the near-black band). */}
+      {/* After the hero: cream, with sand every third block (5-Dec; was
+          ivory from 26-Nov, the near-black band before that). */}
       <div className="band-clinic">
         {/* ── 2. Why nothing has worked (was SymptomChips) ─────────────── */}
         <CompareSection />
@@ -591,7 +600,7 @@ export default function DecodePage() {
                   <span
                     aria-hidden="true"
                     className="absolute left-4 top-1/2 h-3 w-3 -translate-y-1/2 rounded-full"
-                    style={{ background: "var(--accent-yellow)" }}
+                    style={{ background: "var(--clinic-green)" }}
                   />
                   {line}
                 </li>
@@ -616,12 +625,12 @@ export default function DecodePage() {
                     <span
                       aria-hidden="true"
                       className="absolute left-5 top-11 w-px"
-                      style={{ bottom: "4px", background: "rgba(224,160,66,0.45)" }}
+                      style={{ bottom: "4px", background: "rgba(79,7,22,0.22)" }}
                     />
                   )}
                   <span
                     className="relative flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white text-[length:var(--fs-xs)] font-semibold"
-                    style={{ border: "1.5px solid var(--accent-yellow)", color: "#87580f" }}
+                    style={{ border: "1.5px solid var(--clinic-wine)", color: "var(--clinic-wine)" }}
                   >
                     {i + 1}
                   </span>
@@ -681,7 +690,7 @@ export default function DecodePage() {
               {FOR_YOU.map((line) => (
                 <li key={line} className="flex gap-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t1)]">
                   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" className="mt-[3px] flex-none">
-                    <path d="M4 10.5l4 4 8-9" fill="none" stroke="#a8701c" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M4 10.5l4 4 8-9" fill="none" stroke="#1b7f52" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                   <span>{line}</span>
                 </li>
@@ -714,7 +723,7 @@ export default function DecodePage() {
                   <summary className="flex items-center justify-between gap-4 text-[length:var(--fs-sm)] font-semibold leading-[var(--lh-tight)] text-[var(--t1)]">
                     {f.q}
                     <svg aria-hidden="true" width="14" height="14" viewBox="0 0 10 10" className="faq-chevron flex-none">
-                      <polyline points="2,4 5,7 8,4" fill="none" stroke="#a8701c" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                      <polyline points="2,4 5,7 8,4" fill="none" stroke="#5b4e48" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </summary>
                   <p className="m-0 mt-2 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">{f.a}</p>
@@ -726,12 +735,12 @@ export default function DecodePage() {
 
       </div>
 
-      {/* ── 9. Last button, on the page's ONE petrol band (owner's design
-          doc, 27-Nov). The button turns amber with ink text here (6.8:1),
-          the doc's own A/B colour, because a petrol button on petrol would
-          vanish; the sticky bar is hidden while this button is on screen, so
-          no screen ever shows two button styles. */}
-      <div className="band-petrol">
+      {/* ── 9. Last button, on the page's ONE wine band (5-Dec; was petrol
+          from 27-Nov). The button turns cream with a red label here (6.6:1),
+          because a red button on wine would vanish; the sticky bar is hidden
+          while this button is on screen, so no screen ever shows two button
+          styles. */}
+      <div className="band-wine">
         <section className="px-4 py-16 text-center md:px-6 md:py-28">
           <div className="mx-auto w-full max-w-[760px]">
             <h2 className="m-0 mb-8 text-[length:var(--fs-2xl)] leading-[var(--lh-display)]">Find your blocker.</h2>
