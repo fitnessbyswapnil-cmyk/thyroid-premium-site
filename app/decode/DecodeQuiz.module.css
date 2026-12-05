@@ -1,0 +1,679 @@
+/* The /decode quiz as a private consultation (DecodeQuiz.tsx, 5-Dec-2026).
+
+   Cream everywhere, the .theme-clinic palette, and every font-size,
+   line-height and letter-spacing a token from globals.css. Red only where she
+   acts (her chosen answer, the button). Motion moves opacity and transform
+   only, eased cubic-bezier(.2,.7,.2,1), and stops under reduced motion.
+
+   Selectors sit under .root on purpose: .theme-clinic h2 and
+   .theme-decode p are (0,1,1) and would otherwise win over a single class. */
+
+.root {
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ink: var(--clinic-ink);
+  --muted: var(--clinic-muted);
+  --hair: var(--clinic-line);
+  --hair-strong: rgba(34, 9, 15, 0.16);
+  --lift: rgba(255, 255, 255, 0.55);
+  --serif: var(--font-display), Georgia, "Times New Roman", serif;
+  --sticky-h: 72px;
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 0 20px 64px;
+  color: var(--ink);
+  text-align: left;
+}
+
+/* ── The leave control (page header) ─────────────────────────────────── */
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+  border-radius: 50%;
+  color: var(--clinic-muted);
+  transition: color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.close:hover {
+  color: var(--clinic-ink);
+  background-color: rgba(34, 9, 15, 0.05);
+}
+.close:focus-visible {
+  border-radius: 50%;
+}
+
+/* ── Him, at the top the whole way ───────────────────────────────────── */
+
+.root .coach {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 10px -20px 0;
+  padding: 12px 20px 0;
+  background: var(--clinic-cream);
+}
+/* Lines that scroll under him fade out rather than meeting a hard edge. */
+.root .coach::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
+  background: linear-gradient(var(--clinic-cream), rgba(251, 247, 240, 0));
+  pointer-events: none;
+}
+.root .coachRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+.root .avatar {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #1b1f2b;
+  box-shadow: 0 0 0 2px var(--clinic-cream), 0 0 0 3px rgba(79, 7, 22, 0.18);
+}
+/* The portrait is a wide square; at 44px his face needs the frame. */
+.root .avatarImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.75);
+  transform-origin: 54% 23%;
+}
+.root .who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.root .name {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: var(--fs-base);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  color: var(--ink);
+}
+.root .role {
+  font-size: var(--fs-3xs);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  color: var(--muted);
+}
+.root .time {
+  margin-left: auto;
+  font-size: var(--fs-3xs);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  animation: fade 420ms var(--ease) backwards;
+}
+.root .track {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(34, 9, 15, 0.08);
+}
+.root .fill {
+  position: absolute;
+  inset: 0;
+  background: var(--clinic-wine);
+  transform-origin: 0 50%;
+  transition: transform 600ms var(--ease);
+}
+
+/* ── The thread: older turns, faint and scrollable ───────────────────── */
+
+.root .history {
+  margin-top: 8px;
+  max-height: clamp(56px, 12vh, 140px);
+  padding-top: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px);
+  mask-image: linear-gradient(to bottom, transparent, #000 26px);
+}
+.root .history::-webkit-scrollbar {
+  display: none;
+}
+.root .history:focus-visible {
+  border-radius: 12px;
+  outline-offset: 2px;
+}
+.root .exchange {
+  padding: 8px 0;
+  opacity: 0.45;
+  animation: recede 420ms var(--ease) backwards;
+}
+.root .latest {
+  padding-top: 18px;
+}
+.root .exChapter {
+  margin: 0 0 4px;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  color: var(--muted);
+}
+.root .exLine {
+  max-width: 88%;
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-heading);
+  letter-spacing: var(--ls-body);
+  color: var(--ink);
+  transform-origin: 0 0;
+}
+/* Her reply: small, wine on the red wash, a hairline, settled right. */
+.root .reply {
+  display: block;
+  width: fit-content;
+  max-width: 82%;
+  margin: 8px 0 0 auto;
+  padding: 7px 14px;
+  border: 1px solid var(--clinic-red-line);
+  border-radius: 12px;
+  background: var(--clinic-red-wash);
+  color: var(--clinic-wine);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+}
+
+/* ── The current turn ────────────────────────────────────────────────── */
+
+.root .stage {
+  margin-top: 26px;
+  scroll-margin-top: calc(var(--sticky-h) + 24px);
+  scroll-margin-bottom: 16px;
+}
+.root .his {
+  position: relative;
+}
+.root .dots {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: calc(var(--fs-xl) * var(--lh-heading));
+  animation: dotsOut 120ms var(--ease) var(--dots) forwards;
+}
+.root .dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--clinic-wine);
+  opacity: 0.2;
+  animation: dot 600ms ease-in-out infinite;
+}
+.root .dots i:nth-child(2) {
+  animation-delay: 120ms;
+}
+.root .dots i:nth-child(3) {
+  animation-delay: 240ms;
+}
+.root .chapter {
+  margin: 0 0 10px;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: var(--fs-base);
+  line-height: var(--lh-heading);
+  letter-spacing: var(--ls-body);
+  color: var(--muted);
+  animation: rise 320ms var(--ease) var(--chapter-at) backwards;
+}
+.root .ask {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: var(--fs-xl);
+  line-height: var(--lh-heading);
+  letter-spacing: var(--ls-heading);
+  color: var(--ink);
+  animation: rise 360ms var(--ease) var(--ask-at) backwards;
+}
+.root .note {
+  margin: 10px 0 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-body);
+  letter-spacing: var(--ls-body);
+  color: var(--muted);
+  animation: rise 320ms var(--ease) calc(var(--ask-at) + 80ms) backwards;
+}
+
+/* ── Her choices ─────────────────────────────────────────────────────── */
+
+.root .list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 22px;
+}
+.root .grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 22px;
+}
+.root .grid > .option:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.root .option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--hair-strong);
+  border-radius: 12px;
+  background: var(--lift);
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    border-color 160ms var(--ease),
+    background-color 160ms var(--ease),
+    color 160ms var(--ease),
+    box-shadow 160ms var(--ease),
+    opacity 200ms var(--ease),
+    transform 120ms var(--ease);
+  animation: rise 300ms var(--ease) calc(var(--opt-at) + var(--i) * 30ms) backwards;
+}
+@media (hover: hover) {
+  .root .option:hover {
+    border-color: rgba(34, 9, 15, 0.34);
+    background: #ffffff;
+  }
+}
+.root .option:active {
+  transform: scale(0.99);
+}
+/* Ink, not red: a red ring would read as an answer already chosen. */
+.root .option:focus-visible {
+  outline: 2px solid var(--clinic-ink);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+/* Back on a question she already answered: her earlier answer, quietly. */
+.root .option[data-prev] {
+  border-color: rgba(79, 7, 22, 0.45);
+}
+/* The chosen moment: the one place red appears before the button. */
+.root .option[data-chosen] {
+  border-color: var(--clinic-red);
+  background: var(--clinic-red-wash);
+  box-shadow: inset 0 0 0 1px var(--clinic-red);
+  color: var(--clinic-wine);
+}
+.root [data-busy] .option:not([data-chosen]) {
+  opacity: 0.4;
+}
+.root .optText {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-wrap: pretty;
+}
+.root .check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 140ms var(--ease), transform 220ms var(--ease);
+}
+.root .option[data-chosen] .check {
+  opacity: 1;
+  transform: none;
+}
+
+/* Grid chips: centred label, the mark pinned to the edge so nothing reflows. */
+.root .grid .option {
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 12px;
+  text-align: center;
+}
+.root .grid .optText {
+  flex: 0 1 auto;
+}
+.root .grid .check {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+}
+
+/* Number keys, shown only where there is a keyboard and a fine pointer. */
+.root .key {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .root .key {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--hair-strong);
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: var(--fs-3xs);
+    line-height: var(--lh-tight);
+    letter-spacing: var(--ls-body);
+    font-variant-numeric: tabular-nums;
+    transition: border-color 160ms var(--ease), color 160ms var(--ease);
+  }
+  .root .option[data-chosen] .key {
+    border-color: var(--clinic-red-line);
+    color: var(--clinic-wine);
+  }
+  .root .grid .option {
+    padding: 10px 42px;
+  }
+  .root .grid .key {
+    position: absolute;
+    top: 50%;
+    left: 10px;
+    margin-top: -11px;
+  }
+}
+
+/* ── One back control ────────────────────────────────────────────────── */
+
+.root .backRow {
+  display: flex;
+  margin-top: 14px;
+}
+.root .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: -10px;
+  padding: 0 14px 0 8px;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  transition: color 160ms var(--ease);
+}
+.root .back:hover {
+  color: var(--ink);
+}
+.root .back:focus-visible {
+  border-radius: 10px;
+}
+.root .back[data-hidden] {
+  visibility: hidden;
+}
+
+/* ── The gate: her reply composer ────────────────────────────────────── */
+
+.root .composer {
+  max-width: 440px;
+  margin: 22px 0 0 auto;
+  padding: 18px 16px 14px;
+  border: 1px solid var(--hair-strong);
+  border-radius: 16px;
+  background: var(--lift);
+  animation: rise 360ms var(--ease) calc(var(--ask-at) + 160ms) backwards;
+}
+.root .field + .field {
+  margin-top: 14px;
+}
+.root .label {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: var(--fs-3xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+}
+/* 16px or more, or iOS zooms the page when the field takes focus. */
+.root .input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--hair-strong);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  transition: border-color 160ms var(--ease);
+}
+.root .input::placeholder {
+  color: rgba(91, 78, 72, 0.8);
+}
+.root .input:focus-visible {
+  border-color: var(--clinic-red);
+  outline: 2px solid var(--clinic-red);
+  outline-offset: 1px;
+  border-radius: 10px;
+}
+.root .phone {
+  display: flex;
+}
+.root .prefix {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--hair-strong);
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  background: var(--clinic-sand);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  font-variant-numeric: tabular-nums;
+}
+.root .phone .input,
+.root .phone .input:focus-visible {
+  border-radius: 0 10px 10px 0;
+}
+.root .err {
+  margin: 10px 0 0;
+  color: var(--clinic-red);
+  font-size: var(--fs-3xs);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+}
+.root .submit {
+  margin-top: 18px;
+}
+.root .privacy {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-3xs);
+  line-height: var(--lh-body);
+  letter-spacing: var(--ls-body);
+  text-align: center;
+}
+/* Colour and underline here, not in Tailwind: globals.css resets every link
+   with an unlayered rule that beats any utility. */
+.root .privacyLink {
+  padding: 6px 0;
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ── Reading your answers ────────────────────────────────────────────── */
+
+.root .signs {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--hair);
+}
+.root .sign {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hair);
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+}
+.root .sign[data-hit] {
+  color: var(--ink);
+}
+.root .mark {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.root .pending {
+  position: absolute;
+  inset: 5px;
+  border: 1px solid rgba(34, 9, 15, 0.28);
+  border-radius: 50%;
+  opacity: 0;
+  animation: pendingOut 140ms var(--ease) var(--d) backwards;
+}
+.root .tick {
+  position: absolute;
+  inset: 0;
+  animation: pop 280ms var(--ease) var(--d) backwards;
+}
+.root .dash {
+  position: absolute;
+  top: 50%;
+  left: 5px;
+  right: 5px;
+  height: 1.5px;
+  margin-top: -0.75px;
+  border-radius: 1px;
+  background: rgba(34, 9, 15, 0.28);
+  animation: fade 220ms var(--ease) var(--d) backwards;
+}
+.root .signText {
+  animation: settle 240ms var(--ease) var(--d) backwards;
+}
+
+/* ── The score ───────────────────────────────────────────────────────── */
+
+/* The report, the steps and the booking are the live components, unchanged.
+   His bar stops being sticky here, so "Book my free session" can scroll the
+   booking card to the very top of the screen. */
+.root .coach[data-static] {
+  position: static;
+}
+.root .coach[data-static]::after {
+  display: none;
+}
+.root .scoreLine {
+  margin-bottom: 18px;
+}
+
+/* ── Motion ──────────────────────────────────────────────────────────── */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes recede {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0.4;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes pendingOut {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes dot {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.6;
+  }
+}
+@keyframes dotsOut {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root *,
+  .root *::before,
+  .root *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .root .dots {
+    display: none;
+  }
+  .close {
+    transition: none;
+  }
+}

@@ -44,9 +44,31 @@
  * ScheduleClient lost its paid leg and the `free` switch that skipped it. The
  * resume screen no longer has a "your payment is received" branch either: the
  * sheet's Paid flag now means a programme payment (D6), not a call fee.
+ *
+ * THE LOOK (5-Dec-2026, the owner's pick of three built concepts): the quiz
+ * reads as the first minutes of his call. His photo and name stay at the top
+ * with a hairline progress bar and a time line that walks down; each question
+ * arrives as his line after a short typing beat, her tap holds red for a
+ * moment and then settles above as her reply, and older turns recede into a
+ * faint thread. Two short chapter lines from him mark the way, budget carries
+ * one quiet line saying any answer is fine, and a "Reading your answers" beat
+ * ticks through her seven signs before the score. Only the presentation
+ * changed: the questions, the gate, every event, the score report and the
+ * booking screens are the same code as before.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type FormEvent,
+} from "react";
 import { generateEventId, pushDL, trackLead } from "@/app/lib/analytics";
 import { clarityTag, leadTierTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
@@ -68,6 +90,8 @@ import {
   type GateOutcome,
 } from "@/lib/decode-gate";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
+import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
+import s from "./DecodeQuiz.module.css";
 
 type Q = { id: string; q: string; options: string[] };
 
@@ -242,6 +266,138 @@ function recallGateOutcome(leadId: string): GateOutcome | "" {
   } catch { return ""; }
 }
 
+/* ── The consultation look (5-Dec-2026) ──────────────────────────────────── */
+
+/** His chapter lines, keyed by the question they introduce, never by index.
+ *  "Last three" counts the questions from budget to the end of the list, and
+ *  lib/decode-quiz-order.test.ts fails if a reorder makes that untrue. */
+const CHAPTER: Record<string, string> = {
+  goal: "Thank you. Now a few about what you want.",
+  budget: "Last three. These help me plan your call.",
+};
+/** A quiet second line under a question. Budget never decides whether she can book. */
+const NOTE: Record<string, string> = {
+  budget: "Any answer is fine. The call stays free.",
+};
+/** Short-option questions sit in two columns, so nothing scrolls off a phone. */
+const GRID = new Set(["age", "goal", "city"]);
+
+const PARTNER_NOTE = "Either way you keep your slot. It just helps to have them hear the same answers you do.";
+const GATE_ASK = "Where should I send it?";
+const GATE_NOTE = "Your score shows here now. I also WhatsApp it to you, with the one thing to do next.";
+const READING_LINE = "Reading your answers";
+const SCORE_LINE = "Here is what your answers show.";
+
+/**
+ * Timings (normal motion), all inside half a second per question:
+ *   her tap      -> 180ms "chosen" hold, then the turn moves on
+ *   his dots     -> 450ms before the first question, 250ms after
+ *   chapter line -> replaces the dots, 120ms in; the question 150ms after it
+ *   options      -> 40ms after his line (30ms after a chapter), 30ms apart
+ *   travel       -> 420ms, her choice and his line glide into the thread
+ *   reading      -> 1.6s, one sign every 190ms
+ * Reduced motion: no dots, no travel, no reading beat; the chosen colour still
+ * holds for 120ms so the tap registers.
+ */
+const EASE = "cubic-bezier(.2,.7,.2,1)";
+const CHOSEN_MS = 180;
+const CHOSEN_MS_REDUCED = 120;
+const DOTS_FIRST_MS = 450;
+const DOTS_NEXT_MS = 250;
+const CHAPTER_AT_MS = 120;
+const CHAPTER_BEAT_MS = 150;
+const CHAPTER_LAG_MS = 30;
+const OPTIONS_LAG_MS = 40;
+const TRAVEL_MS = 420;
+const READING_LEAD_MS = 150;
+const READING_STEP_MS = 190;
+const READING_TOTAL_MS = 1600;
+
+/**
+ * The remaining-time line beside his name. About 6 seconds a tap and 18 for
+ * the name and number, so the first screen honestly reads "About 90 seconds"
+ * and the line walks down from there. Never a count of questions: "Question 1
+ * of 12" tells a woman at her first tap exactly how much work is left, and
+ * twelve is a number people quit at. No step count either: the flow has ONE
+ * step model and it starts at the score (NextSteps in ./ScoreReport.tsx, the
+ * booking card's "Step 1 of 3", /session-booked).
+ */
+const SECONDS_PER_TAP = 6;
+const GATE_SECONDS = 18;
+function remainingLabel(tapsLeft: number): string {
+  const sec = tapsLeft * SECONDS_PER_TAP + GATE_SECONDS;
+  if (sec >= 75) return "About 90 seconds";
+  if (sec >= 50) return "About a minute";
+  if (sec >= 30) return "Under a minute";
+  return "Nearly done";
+}
+
+/* Reduced motion, read without an effect. */
+const RM_QUERY = "(prefers-reduced-motion: reduce)";
+function subscribeReduced(cb: () => void) {
+  const m = window.matchMedia(RM_QUERY);
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+}
+const readReduced = () => window.matchMedia(RM_QUERY).matches;
+const readReducedOnServer = () => false;
+
+const vars = (v: Record<string, string | number>) => v as CSSProperties;
+
+type Phase = "intro" | "ask" | "gate" | "reading" | "score";
+type Turn = { key: string; chapter?: string; line: string; note?: string; options: string[]; grid: boolean; prev?: string };
+type Ex = { key: string; chapter?: string; line: string; reply: string };
+type Entry = "first" | "next" | "back";
+type Flight = { reply: DOMRect | null; line: DOMRect | null; lineSize: number };
+
+/** When each part of a new turn appears, in ms after it mounts. */
+function beats(entry: Entry, hasChapter: boolean, reduced: boolean) {
+  if (reduced || entry === "back") return { dots: 0, chapterAt: 0, askAt: 0, optAt: 0 };
+  if (hasChapter && entry === "next") {
+    const askAt = CHAPTER_AT_MS + CHAPTER_BEAT_MS;
+    return { dots: 0, chapterAt: CHAPTER_AT_MS, askAt, optAt: askAt + CHAPTER_LAG_MS };
+  }
+  const d = entry === "first" ? DOTS_FIRST_MS : DOTS_NEXT_MS;
+  return { dots: d, chapterAt: d, askAt: d, optAt: d + OPTIONS_LAG_MS };
+}
+
+function Dots() {
+  return (
+    <span className={s.dots} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+function Tick({ className, fill = "var(--clinic-green)" }: { className?: string; fill?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" className={className}>
+      <circle cx="10" cy="10" r="10" fill={fill} />
+      <path d="M5.8 10.3l2.8 2.8 5.6-5.9" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ExchangeBody({ ex }: { ex: Ex }) {
+  return (
+    <>
+      {ex.chapter && (
+        <p className={s.exChapter} data-ex-chapter>
+          {ex.chapter}
+        </p>
+      )}
+      <p className={s.exLine} data-ex-line>
+        {ex.line}
+      </p>
+      <p className={s.reply} data-reply>
+        {ex.reply}
+      </p>
+    </>
+  );
+}
+
 /** `autostart`: begin at question 1. Used by /decode/quiz, where the CTA she
  *  just tapped WAS the intro — a second "start" screen would be a second ask. */
 export default function DecodeQuiz({ autostart = false }: { autostart?: boolean } = {}) {
@@ -332,6 +488,24 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const bot = useTurnstile("decode_gate");
   useEffect(() => { void loadTurnstile(); }, []);
   const [a, setA] = useState<A>({});
+  // Presentation only (the consultation look, further down): how the next
+  // turn enters, the answer held red for a beat, the follow-up open under the
+  // decision question, and the reading beat before the score.
+  const reduced = useSyncExternalStore(subscribeReduced, readReduced, readReducedOnServer);
+  const [entry, setEntry] = useState<Entry>("first");
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [partnerOpen, setPartnerOpen] = useState(false);
+  const [reading, setReading] = useState(false);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const latestRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const timer = useRef(0);
+  const busy = useRef(false);
+  const readyAt = useRef(0);
+  const flight = useRef<Flight | null>(null);
+  const moved = useRef(false);
+  const focusNext = useRef<"option" | "back" | null>(null);
 
   const pick = useCallback(
     (q: Q, value: string) => {
@@ -345,11 +519,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         return next;
       });
       pushDL({ event: "decode_quiz_answer", quiz_step: String(i + 1), quiz_question: q.id });
-      // The commitment follow-up opens UNDERNEATH the decision question rather
-      // than on a screen of its own, so the progress bar does not jump and the
-      // quiz does not get longer for the woman who triggers it. Holding
-      // position here is what makes that inline reveal possible.
-      if (q.id === "decision" && needsPartnerQuestion(value)) return;
+      // The commitment follow-up arrives as his next line while the decision
+      // question holds position, so the progress bar does not jump and the
+      // quiz does not get longer for the woman who triggers it.
+      if (q.id === "decision" && needsPartnerQuestion(value)) {
+        setPartnerOpen(true);
+        return;
+      }
       setI((n) => n + 1);
     },
     [i],
@@ -377,6 +553,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const pickPartner = (label: string) => {
     setA((prev) => ({ ...prev, partner: label }));
     pushDL({ event: "decode_quiz_answer", quiz_step: String(i + 1), quiz_question: "partner_on_call" });
+    setPartnerOpen(false);
     setI((n) => n + 1);
   };
 
@@ -492,96 +669,454 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     if (tierTag) clarityTag("lead_tier", tierTag);
   }, [a, gate, gateBusy, bot, leadId]);
 
+  // ── The consultation look ───────────────────────────────────────────────
+  // Everything from here down is presentation. It reads the state above and
+  // calls pick(), pickPartner() and submitGate() exactly as the old buttons
+  // did; it decides nothing about what is tracked, stored or posted.
+  const N = QUESTIONS.length;
+  const q: Q | null = i >= 0 && i < N ? QUESTIONS[i] : null;
+  // WHY THIS QUESTION EXISTS: the point is not the data, it is that reading the
+  // question sets the expectation that the decision-maker joins the call. It is
+  // asked only of a woman who has just said the money decision is shared, and
+  // every one of its three answers continues to the booking step.
+  const showPartner = !!q && q.id === "decision" && partnerOpen && needsPartnerQuestion(a.decision);
+  const phase: Phase = i < 0 ? "intro" : q ? "ask" : atGate ? "gate" : reading ? "reading" : "score";
+  const turn: Turn | null = !q
+    ? null
+    : showPartner
+      ? {
+          key: "partner",
+          line: PARTNER_ON_CALL_QUESTION,
+          note: PARTNER_NOTE,
+          options: PARTNER_ON_CALL_OPTIONS.map((o) => o.label as string),
+          grid: false,
+          prev: a.partner,
+        }
+      : { key: q.id, chapter: CHAPTER[q.id], line: q.q, note: NOTE[q.id], options: q.options, grid: GRID.has(q.id), prev: a[q.id] };
+  const turnKey = `${phase}:${turn?.key ?? ""}`;
+
+  // Every exchange already answered, in order. The newest stays fully
+  // visible; the rest recede into a faint thread she can scroll.
+  const exchanges: Ex[] = [];
+  if (phase === "ask" || phase === "gate") {
+    for (let k = 0; k < Math.min(i, N); k++) {
+      const qq = QUESTIONS[k];
+      if (a[qq.id]) exchanges.push({ key: qq.id, chapter: CHAPTER[qq.id], line: qq.q, reply: a[qq.id] });
+      if (qq.id === "decision" && needsPartnerQuestion(a.decision) && a.partner) {
+        exchanges.push({ key: "partner", line: PARTNER_ON_CALL_QUESTION, reply: a.partner });
+      }
+    }
+    if (showPartner && q && a[q.id]) exchanges.push({ key: q.id, chapter: CHAPTER[q.id], line: q.q, reply: a[q.id] });
+  }
+  const older = exchanges.slice(0, -1);
+  const latest = exchanges.at(-1);
+
+  // Questions, then the gate, then the score. The follow-up shares the
+  // decision question's place, so it never makes the bar jump.
+  const total = N + 2;
+  const progress = phase === "ask" ? (i + 1) / total : phase === "gate" ? (N + 1) / total : 1;
+  const timeLabel = phase === "ask" ? remainingLabel(N - i) : phase === "gate" ? remainingLabel(0) : null;
+
+  const b = beats(entry, !!turn?.chapter, reduced);
+  const turnVars = vars({
+    "--dots": `${b.dots}ms`,
+    "--chapter-at": `${b.chapterAt}ms`,
+    "--ask-at": `${b.askAt}ms`,
+    "--opt-at": `${b.optAt}ms`,
+  });
+  const restVars = vars({ "--ask-at": "0ms" });
+
+  const announce =
+    phase === "ask" && turn
+      ? [turn.chapter, turn.line, turn.note].filter(Boolean).join(" ")
+      : phase === "gate"
+        ? `${GATE_ASK} ${GATE_NOTE}`
+        : phase === "reading"
+          ? READING_LINE
+          : SCORE_LINE;
+
+  /** When the next turn's options may take a tap: a double tap must not
+   *  answer a question she has not seen yet. */
+  const armAfter = (nextI: number, nextIsPartner: boolean) => {
+    const chapter = !nextIsPartner && nextI < N && !!CHAPTER[QUESTIONS[nextI].id];
+    const { optAt } = beats("next", chapter, reduced);
+    readyAt.current = optAt ? performance.now() + optAt : 0;
+  };
+
+  const commit = (label: string) => {
+    busy.current = false;
+    // Where her choice and his line are now, before React moves them.
+    const block = stageRef.current;
+    if (!reduced && block) {
+      const opt = block.querySelector<HTMLElement>("[data-chosen]");
+      const ask = block.querySelector<HTMLElement>("[data-ask]");
+      flight.current = {
+        reply: opt ? opt.getBoundingClientRect() : null,
+        line: ask ? ask.getBoundingClientRect() : null,
+        lineSize: ask ? parseFloat(getComputedStyle(ask).fontSize) : 0,
+      };
+    }
+    moved.current = true;
+    setChosen(null);
+    setEntry("next");
+    if (showPartner) {
+      pickPartner(label);
+      armAfter(i + 1, false);
+      return;
+    }
+    if (!q) return;
+    const opensPartner = q.id === "decision" && needsPartnerQuestion(label);
+    pick(q, label);
+    armAfter(opensPartner ? i : i + 1, opensPartner);
+  };
+
+  /** Her tap holds red for a beat, then pick() records it exactly as before.
+   *  `moveFocus`: she pressed Enter or Space on a focused option, so focus
+   *  follows to the next turn. Taps and number keys leave focus alone. */
+  const choose = (label: string, moveFocus: boolean) => {
+    if (!turn || busy.current || performance.now() < readyAt.current) return;
+    busy.current = true;
+    focusNext.current = moveFocus ? "option" : null;
+    setChosen(label);
+    timer.current = window.setTimeout(() => commit(label), reduced ? CHOSEN_MS_REDUCED : CHOSEN_MS);
+  };
+
+  const goBack = (viaKeyboard: boolean) => {
+    window.clearTimeout(timer.current);
+    busy.current = false;
+    readyAt.current = 0;
+    flight.current = null;
+    moved.current = true;
+    setChosen(null);
+    setEntry("back");
+    if (showPartner) {
+      setPartnerOpen(false);
+      focusNext.current = viaKeyboard ? "back" : null;
+      return;
+    }
+    const prev = i - 1;
+    if (prev < 0) return;
+    const toPartner = QUESTIONS[prev].id === "decision" && needsPartnerQuestion(a.decision) && !!a.partner;
+    setPartnerOpen(toPartner);
+    setI(prev);
+    // Back keeps focus for the next press, unless it is about to disappear.
+    focusNext.current = !viaKeyboard ? null : prev === 0 && !toPartner ? "option" : "back";
+  };
+
+  const onGateSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    // The reading beat shows only once submitGate has moved her past the
+    // gate; a name or number it rejects leaves her here with the message.
+    if (!reduced) setReading(true);
+    flight.current = null;
+    moved.current = true;
+    setEntry("next");
+    void submitGate();
+  };
+
+  // Desktop: number keys 1 to 9 pick an option.
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (!turn || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (!/^[1-9]$/.test(e.key)) return;
+    const label = turn.options[Number(e.key) - 1];
+    if (!label) return;
+    e.preventDefault();
+    choose(label, false);
+  });
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  // Clear a pending hold if the page goes away mid-tap.
+  useEffect(() => {
+    const t = timer;
+    return () => window.clearTimeout(t.current);
+  }, []);
+
+  // "Reading your answers": a fixed beat, then the score.
+  useEffect(() => {
+    if (phase !== "reading") return;
+    const t = window.setTimeout(() => {
+      moved.current = true;
+      setReading(false);
+    }, READING_TOTAL_MS);
+    return () => window.clearTimeout(t);
+  }, [phase]);
+
+  // After each turn: pin the thread to its newest line, glide her choice and
+  // his line into place (FLIP, transform only), keep the new turn in view, and
+  // put keyboard focus somewhere useful.
+  useLayoutEffect(() => {
+    const hist = historyRef.current;
+    if (hist) hist.scrollTop = hist.scrollHeight;
+    if (!moved.current) return; // first paint or a resume link: leave the page where it is
+    moved.current = false;
+
+    const f = flight.current;
+    flight.current = null;
+    const latestEl = latestRef.current;
+    if (latestEl && !reduced) {
+      const reply = latestEl.querySelector<HTMLElement>("[data-reply]");
+      const line = latestEl.querySelector<HTMLElement>("[data-ex-line]");
+      const chapter = latestEl.querySelector<HTMLElement>("[data-ex-chapter]");
+      if (f?.reply && reply) {
+        const to = reply.getBoundingClientRect();
+        reply.animate(
+          [
+            { transform: `translate(${f.reply.right - to.right}px, ${f.reply.top - to.top}px)`, opacity: 0.7 },
+            { transform: "none", opacity: 1 },
+          ],
+          { duration: TRAVEL_MS, easing: EASE },
+        );
+      }
+      if (f?.line && line) {
+        const to = line.getBoundingClientRect();
+        const k = f.lineSize / parseFloat(getComputedStyle(line).fontSize) || 1;
+        line.animate(
+          [
+            { transform: `translate(${f.line.left - to.left}px, ${f.line.top - to.top}px) scale(${k})` },
+            { transform: "none" },
+          ],
+          { duration: TRAVEL_MS, easing: EASE },
+        );
+      }
+      const fadeTargets = f ? [chapter] : [latestEl];
+      for (const el of fadeTargets) {
+        el?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: EASE });
+      }
+    }
+
+    const stage = stageRef.current;
+    stage?.scrollIntoView({ block: phase === "score" ? "start" : "nearest", behavior: reduced ? "instant" : "smooth" });
+
+    const want = focusNext.current;
+    focusNext.current = null;
+    if (want === "back" && backRef.current) {
+      backRef.current.focus({ preventScroll: true });
+    } else if (want === "option") {
+      stage?.querySelector<HTMLElement>("[data-opt]")?.focus({ preventScroll: true });
+    }
+  }, [turnKey, phase, reduced]);
+
+  // His photo and name stay at the top the whole way, with a hairline bar and
+  // a time line that walks down. No "online" dot: he is not live.
+  const coachBar = (
+    <div className={s.coach} data-static={phase === "score" ? "" : undefined}>
+      <div className={s.coachRow}>
+        <span className={s.avatar}>
+          <Image src={COACH_IMAGE} alt="" width={160} height={160} sizes="76px" loading="eager" className={s.avatarImg} />
+        </span>
+        <span className={s.who}>
+          <span className={s.name}>{COACH_NAME}</span>
+          <span className={s.role}>Thyroid fat-loss coach</span>
+        </span>
+        {timeLabel && (
+          <span key={timeLabel} className={s.time} aria-hidden="true">
+            {timeLabel}
+          </span>
+        )}
+      </div>
+      <div
+        className={s.track}
+        role="progressbar"
+        aria-label="Progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(progress * 100)}
+        aria-valuetext={timeLabel ?? undefined}
+      >
+        <span className={s.fill} style={{ transform: `scaleX(${progress})` }} />
+      </div>
+    </div>
+  );
+
+  const thread = (
+    <>
+      {older.length > 0 && (
+        <div ref={historyRef} className={s.history} role="region" aria-label="Earlier answers" tabIndex={0}>
+          {older.map((ex) => (
+            <div key={ex.key} className={s.exchange}>
+              <ExchangeBody ex={ex} />
+            </div>
+          ))}
+        </div>
+      )}
+      {latest && (
+        <div ref={latestRef} key={latest.key} className={s.latest}>
+          <ExchangeBody ex={latest} />
+        </div>
+      )}
+    </>
+  );
+
+  // ONE back control, under the answers. Clarity, 14 days to 21-Sep: the old
+  // Back was a bare underlined span well under the 44px minimum tap target,
+  // so taps around it landed on nothing and one woman tapped it repeatedly.
+  // This one is 44px both ways. The page header's link back to /decode is a
+  // quiet close now, so there are no longer two "Back"s that do different
+  // things.
+  const backHidden = phase === "ask" && i === 0 && !showPartner;
+  const backRow = (
+    <div className={s.backRow}>
+      <button
+        ref={backRef}
+        type="button"
+        className={s.back}
+        data-hidden={backHidden ? "" : undefined}
+        aria-hidden={backHidden || undefined}
+        tabIndex={backHidden ? -1 : undefined}
+        onClick={(e) => goBack(e.detail === 0)}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M10 3.5L5.5 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Back
+      </button>
+    </div>
+  );
+
   if (i === -1) {
     return (
       <Shell>
-        <p className="section-label">Start here</p>
-        <h2 className="section-title mx-auto text-balance">Twelve questions. About forty seconds.</h2>
-        <p className="mx-auto mt-3 max-w-[540px] text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-          No typing. Just tap. At the end you get your score, and I tell you what to do next.
-        </p>
-        <button
-          type="button"
-          onClick={() => { pushDL({ event: "decode_quiz_start" }); clarityTag("funnel_stage", "quiz_started"); setI(0); }}
-          className="cta-button mx-auto mt-7"
-          style={{ maxWidth: "24rem" }}
-        >
-          Get my score
-          <span className="cta-sub">Free. Nothing to fill in.</span>
-        </button>
+        <div className="pt-10 text-center">
+          <p className="section-label">Start here</p>
+          <h2 className="section-title mx-auto text-balance">Twelve questions. About forty seconds.</h2>
+          <p className="mx-auto mt-3 max-w-[540px] text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+            No typing. Just tap. At the end you get your score, and I tell you what to do next.
+          </p>
+          <button
+            type="button"
+            onClick={() => { pushDL({ event: "decode_quiz_start" }); clarityTag("funnel_stage", "quiz_started"); setI(0); }}
+            className="cta-button mx-auto mt-7"
+            style={{ maxWidth: "24rem" }}
+          >
+            Get my score
+            <span className="cta-sub">Free. Nothing to fill in.</span>
+          </button>
+        </div>
       </Shell>
     );
   }
 
   if (atGate) {
     return (
-      <Shell>
-        <p className="section-label">Last step before your score</p>
-        <h2 className="section-title mx-auto text-balance">Where should I send it?</h2>
-        <p className="mx-auto mt-3 max-w-[520px] text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-          Your score shows here now. I also WhatsApp it to you, with the one thing to do next.
-        </p>
-        <div className="mx-auto mt-6 w-full max-w-[420px] text-left">
-          <label className="block text-[length:var(--fs-3xs)] font-medium text-[var(--t1)]" htmlFor="gate-name">Your name</label>
-          <input id="gate-name" value={gate.name} onChange={(e) => setGate((g) => ({ ...g, name: e.target.value }))} placeholder="First name" autoComplete="given-name"
-            className="mt-1 w-full rounded-lg bg-white px-4 py-3 text-[length:var(--fs-xs)] text-[var(--t1)]" style={{ border: "1.5px solid var(--border-strong)" }} />
-          <label className="mt-4 block text-[length:var(--fs-3xs)] font-medium text-[var(--t1)]" htmlFor="gate-phone">WhatsApp number</label>
-          <div className="mt-1 flex">
-            <span aria-hidden="true" className="flex items-center rounded-l-lg bg-white px-3 text-[length:var(--fs-2xs)] text-[var(--t2)]" style={{ border: "1.5px solid var(--border-strong)", borderRight: 0 }}>+91</span>
-            <input id="gate-phone" value={gate.phone} onChange={(e) => setGate((g) => ({ ...g, phone: e.target.value }))} placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel"
-              className="w-full rounded-r-lg bg-white px-4 py-3 text-[length:var(--fs-xs)] text-[var(--t1)]" style={{ border: "1.5px solid var(--border-strong)" }} />
-          </div>
-          {gateErr && <p className="mt-2 text-[length:var(--fs-3xs)]" style={{ color: "var(--clinic-red)" }}>{gateErr}</p>}
-          <TurnstileBox bot={bot} hint="One quick check. Tap the box to see your score." hintColor="var(--t2)" />
-          <button type="button" onClick={submitGate} disabled={gateBusy} className="cta-button mt-5 w-full" style={{ opacity: gateBusy ? 0.7 : 1 }}>
-            {gateBusy ? "One moment…" : "Show my score"}
-            <span className="cta-sub">I&rsquo;ll WhatsApp your score. No spam, reply stop any time.</span>
-          </button>
-          <p className="mt-3 text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-            How I use your answers and your number:{" "}
-            <a
-              href="/privacy"
-              target="_blank"
-              rel="noopener"
-              onClick={(e) => {
-                const d = privacyRef.current;
-                // No <dialog> support: let the link open the policy in a new tab.
-                if (!d || typeof d.showModal !== "function") return;
-                e.preventDefault();
-                setPrivacyOpen(true);
-                d.showModal();
-              }}
-              /* Colour and underline in style: globals.css resets every link
-                 with an unlayered rule that beats any Tailwind utility, which
-                 left this link looking exactly like the sentence around it. */
-              className="py-2 font-medium"
-              style={{ color: "var(--t1)", textDecoration: "underline", textUnderlineOffset: "2px" }}
-            >
-              Privacy policy
-            </a>
-          </p>
-          <dialog
-            ref={privacyRef}
-            aria-label="Privacy policy"
-            onClose={() => setPrivacyOpen(false)}
-            onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
-            /* m-auto is what centres a modal <dialog>. Tailwind's preflight
-               zeroes every margin, which pins it to the top-left corner. */
-            className="m-auto w-[min(40rem,calc(100vw-2rem))] overflow-hidden rounded-2xl bg-white p-0 backdrop:bg-black/60"
-          >
-            {privacyOpen && <iframe src="/privacy" title="Privacy policy" className="block h-[70vh] w-full border-0" />}
-            <form method="dialog" className="p-3">
-              <button type="submit" className="w-full rounded-lg bg-white py-3 text-[length:var(--fs-xs)] font-bold text-[var(--t1)]" style={{ border: "1.5px solid var(--border-strong)" }}>
-                Close
+      <Shell coach={coachBar} announce={announce}>
+        {thread}
+        <div ref={stageRef} className={s.stage}>
+          <div key={turnKey} className={s.turn} style={turnVars}>
+            <div className={s.his}>
+              {b.dots > 0 && <Dots />}
+              <h2 className={s.ask} data-ask>
+                {GATE_ASK}
+              </h2>
+              <p className={s.note}>{GATE_NOTE}</p>
+            </div>
+            {/* Her reply, as a composer. A form, so Enter submits; the privacy
+                dialog sits outside it because the dialog holds a form of its own. */}
+            <form className={s.composer} onSubmit={onGateSubmit} noValidate>
+              <div className={s.field}>
+                <label className={s.label} htmlFor="gate-name">Your name</label>
+                <input id="gate-name" className={s.input} value={gate.name} onChange={(e) => setGate((g) => ({ ...g, name: e.target.value }))} placeholder="First name" autoComplete="given-name" />
+              </div>
+              <div className={s.field}>
+                <label className={s.label} htmlFor="gate-phone">WhatsApp number</label>
+                <div className={s.phone}>
+                  <span className={s.prefix} aria-hidden="true">+91</span>
+                  <input id="gate-phone" className={s.input} value={gate.phone} onChange={(e) => setGate((g) => ({ ...g, phone: e.target.value }))} placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel" />
+                </div>
+              </div>
+              {gateErr && <p className={s.err} role="alert">{gateErr}</p>}
+              <TurnstileBox bot={bot} hint="One quick check. Tap the box to see your score." hintColor="var(--t2)" />
+              <button type="submit" disabled={gateBusy} className={`cta-button w-full ${s.submit}`} style={{ opacity: gateBusy ? 0.7 : 1 }}>
+                {gateBusy ? "One moment…" : "Show my score"}
+                <span className="cta-sub">I&rsquo;ll WhatsApp your score. No spam, reply stop any time.</span>
               </button>
+              <p className={s.privacy}>
+                How I use your answers and your number:{" "}
+                <a
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener"
+                  onClick={(e) => {
+                    const d = privacyRef.current;
+                    // No <dialog> support: let the link open the policy in a new tab.
+                    if (!d || typeof d.showModal !== "function") return;
+                    e.preventDefault();
+                    setPrivacyOpen(true);
+                    d.showModal();
+                  }}
+                  /* Colour and underline live in .privacyLink: globals.css
+                     resets every link with an unlayered rule that beats any
+                     Tailwind utility. */
+                  className={s.privacyLink}
+                >
+                  Privacy policy
+                </a>
+              </p>
             </form>
-          </dialog>
+            <dialog
+              ref={privacyRef}
+              aria-label="Privacy policy"
+              onClose={() => setPrivacyOpen(false)}
+              onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
+              /* m-auto is what centres a modal <dialog>. Tailwind's preflight
+                 zeroes every margin, which pins it to the top-left corner. */
+              className="m-auto w-[min(40rem,calc(100vw-2rem))] overflow-hidden rounded-2xl bg-white p-0 backdrop:bg-black/60"
+            >
+              {privacyOpen && <iframe src="/privacy" title="Privacy policy" className="block h-[70vh] w-full border-0" />}
+              <form method="dialog" className="p-3">
+                <button type="submit" className="w-full rounded-lg bg-white py-3 text-[length:var(--fs-xs)] font-bold text-[var(--t1)]" style={{ border: "1.5px solid var(--border-strong)" }}>
+                  Close
+                </button>
+              </form>
+            </dialog>
+          </div>
+          {backRow}
         </div>
       </Shell>
     );
   }
 
   if (done) {
+    if (phase === "reading") {
+      // "Reading your answers": her seven signs ticked one by one from her own
+      // taps, so the score arrives as something worked out for her. The labels
+      // are markers() itself, the same ones the report lists.
+      return (
+        <Shell coach={coachBar} announce={announce}>
+          <div ref={stageRef} className={s.stage}>
+            <div key={turnKey} className={s.turn} style={restVars}>
+              <div className={s.his}>
+                <h2 className={s.ask} data-ask>
+                  {READING_LINE}
+                </h2>
+              </div>
+              <ul className={s.signs}>
+                {ms.map((m, n) => (
+                  <li
+                    key={m.label}
+                    className={s.sign}
+                    data-hit={m.hit ? "" : undefined}
+                    style={vars({ "--d": `${READING_LEAD_MS + n * READING_STEP_MS}ms` })}
+                  >
+                    <span className={s.mark} aria-hidden="true">
+                      <span className={s.pending} />
+                      {m.hit ? <Tick className={s.tick} /> : <span className={s.dash} />}
+                    </span>
+                    <span className={s.signText}>{m.label}</span>
+                    <span className="sr-only">{m.hit ? ", found in your answers" : ", not in your answers"}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </Shell>
+      );
+    }
     // Every booking on this screen, eligible or "not now", carries the same
     // answers into the same sheet columns.
     const bookingAnswers = {
@@ -603,8 +1138,14 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       leadTier: lead?.tier,
     };
     return (
-      <Shell>
-        <p className="section-label">Your score</p>
+      <Shell coach={coachBar} announce={announce}>
+        <div ref={stageRef} className={`${s.stage} ${s.scoreLine}`} style={restVars}>
+          <div className={s.his}>
+            <h2 className={s.ask} data-ask>
+              {SCORE_LINE}
+            </h2>
+          </div>
+        </div>
         <ScoreReport
           name={resumeInit?.name || gate.name}
           score100={score100}
@@ -738,105 +1279,73 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     );
   }
 
-  const q = QUESTIONS[i];
-  // WHY THIS QUESTION EXISTS: the point is not the data, it is that reading the
-  // question sets the expectation that the decision-maker joins the call. It is
-  // asked only of a woman who has just said the money decision is shared, and
-  // every one of its three answers continues to the booking step.
-  const showPartner = q.id === "decision" && needsPartnerQuestion(a.decision);
+  if (!turn) return null;
   return (
-    <Shell>
-      <div className="mx-auto mb-6 w-full max-w-[560px]">
-        {/* No count. "Question 1 of 12" tells a woman at her first tap exactly
-            how much work is left, and twelve is a number people quit at — the
-            bar says the same thing without putting a total in front of her.
-            No step count either. The flow has ONE step model, and it starts at
-            the score: Pick your time, Send your report, Get your answer
-            (NextSteps in ./ScoreReport.tsx). The booking card says "Step 1 of
-            3" and /session-booked shows the same three steps. This header
-            said "Step 1 of 2" until 30-Nov, so she met three different counts
-            on the way to one calendar. */}
-        <div className="mb-2 flex items-baseline justify-between">
-          <span className="text-[length:var(--fs-3xs)] font-bold uppercase tracking-[var(--ls-caps)] text-[var(--t3)]">
-            About 90 seconds
-          </span>
-          {/* Clarity, 14 days to 21-Sep: this progress header absorbed 2 of the
-              6 dead taps on the quiz AND its only rage tap. The Back control was
-              a bare underlined span of text at --fs-3xs, well under the 44px
-              minimum tap target, so taps around it landed on nothing and one
-              woman tapped it repeatedly. Same words, a real target. */}
-          {i > 0 && (
-            <button
-              type="button"
-              onClick={() => setI((n) => n - 1)}
-              className="-mr-2 flex items-center justify-end rounded px-3 text-[length:var(--fs-2xs)] font-bold text-[var(--t2)] underline"
-              style={{ minHeight: 44, minWidth: 64 }}
-            >
-              Back
-            </button>
-          )}
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: "var(--border-hairline)" }}>
-          <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${((i + 1) / QUESTIONS.length) * 100}%`, background: "var(--p500)" }} />
-        </div>
-      </div>
-      <h2 className="section-title mx-auto max-w-[600px] text-balance">{q.q}</h2>
-      <div className="mx-auto mt-7 flex w-full max-w-[560px] flex-col gap-3">
-        {q.options.map((o) => {
-          // Only the decision question ever stays on screen after a tap, so it
-          // is the only one that needs to show which option she chose.
-          const chosen = showPartner && a[q.id] === o;
-          return (
-            <button
-              key={o}
-              type="button"
-              onClick={() => pick(q, o)}
-              aria-pressed={showPartner ? chosen : undefined}
-              className="w-full rounded-lg px-5 py-4 text-left text-[length:var(--fs-xs)] font-medium leading-[var(--lh-tight)] text-[var(--t1)] transition-colors"
-              style={{
-                background: chosen ? "var(--p-subtle)" : "#fff",
-                border: chosen ? "1.5px solid var(--p500)" : "1.5px solid var(--border-strong)",
-              }}
-            >
-              {o}
-            </button>
-          );
-        })}
-      </div>
-      {showPartner && (
-        <div className="mx-auto mt-8 w-full max-w-[560px] text-left">
-          <p className="text-[length:var(--fs-3xs)] font-bold uppercase tracking-[var(--ls-caps)] text-[var(--t3)]">
-            One quick follow-up
-          </p>
-          <h3 className="mt-2 text-[length:var(--fs-lg)] font-bold leading-[var(--lh-tight)] text-[var(--t1)]">
-            {PARTNER_ON_CALL_QUESTION}
-          </h3>
-          <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-            Either way you keep your slot. It just helps to have them hear the same answers you do.
-          </p>
-          <div className="mt-4 flex w-full flex-col gap-3">
-            {PARTNER_ON_CALL_OPTIONS.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                onClick={() => pickPartner(o.label)}
-                className="w-full rounded-lg bg-white px-5 py-4 text-left text-[length:var(--fs-xs)] font-medium leading-[var(--lh-tight)] text-[var(--t1)] transition-colors"
-                style={{ border: "1.5px solid var(--border-strong)" }}
-              >
-                {o.label}
-              </button>
-            ))}
+    <Shell coach={coachBar} announce={announce}>
+      {thread}
+      <div ref={stageRef} className={s.stage}>
+        <div key={turnKey} className={s.turn} style={turnVars}>
+          <div className={s.his}>
+            {b.dots > 0 && <Dots />}
+            {turn.chapter && <p className={s.chapter}>{turn.chapter}</p>}
+            <h2 className={s.ask} data-ask>
+              {turn.line}
+            </h2>
+            {turn.note && <p className={s.note}>{turn.note}</p>}
+          </div>
+          <div
+            className={turn.grid ? s.grid : s.list}
+            role="group"
+            aria-label={turn.line}
+            data-busy={chosen ? "" : undefined}
+          >
+            {turn.options.map((o, n) => {
+              const isChosen = chosen === o;
+              // Back on a question she already answered: her earlier answer, quietly.
+              const isPrev = !chosen && turn.prev === o;
+              return (
+                <button
+                  key={o}
+                  type="button"
+                  className={s.option}
+                  style={vars({ "--i": n })}
+                  data-opt={n}
+                  data-chosen={isChosen ? "" : undefined}
+                  data-prev={isPrev ? "" : undefined}
+                  onClick={(e) => choose(o, e.detail === 0)}
+                >
+                  {/* Keys 1 to 9 only: there is no "10" key to press. */}
+                  {n < 9 && (
+                    <span className={s.key} aria-hidden="true">
+                      {n + 1}
+                    </span>
+                  )}
+                  <span className={s.optText}>{o}</span>
+                  {isPrev && <span className="sr-only">, your earlier answer</span>}
+                  <Tick className={s.check} fill="var(--clinic-red)" />
+                </button>
+              );
+            })}
           </div>
         </div>
-      )}
+        {backRow}
+      </div>
     </Shell>
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+/** Cream to the edges (the page is cream too), so the quiz never sits in a
+ *  white block. `announce` is the polite live region for screen readers. */
+function Shell({ children, coach, announce }: { children: React.ReactNode; coach?: React.ReactNode; announce?: string }) {
   return (
-    <section id="quiz" className="bg-[var(--bg-page)]" style={{ scrollMarginTop: 12 }}>
-      <div className="mx-auto w-full max-w-[900px] px-4 py-11 text-center md:px-6 md:py-14">{children}</div>
+    <section id="quiz" className={s.root} style={{ scrollMarginTop: 12 }}>
+      {announce !== undefined && (
+        <p className="sr-only" aria-live="polite">
+          {announce}
+        </p>
+      )}
+      {coach}
+      {children}
     </section>
   );
 }
