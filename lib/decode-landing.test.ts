@@ -171,7 +171,7 @@ test("the page keeps its order, and the long argument stays off it", () => {
     // Added 25-Sep: prospects ask for Hashimoto's proof by name. Its own
     // guards live in lib/hashimoto-proof.test.ts.
     ["proof: Hashimoto's", "<HashimotoProof />"],
-    ["proof: screenshots", "<WhatsappProofSection hideCta limit={3} />"],
+    ["proof: screenshots", "<WhatsappProofSection hideCta limit={3} verbatim />"],
     ["meet your coach", "<CoachIntro />"],
     ["the method", 'id="method-heading"'],
     ["what you get", 'id="get-heading"'],
@@ -260,7 +260,7 @@ test("the page's own words stay under budget", () => {
 });
 
 test("proof is capped, and never cut", () => {
-  assert.match(PAGE, /<WhatsappProofSection hideCta limit=\{3\} \/>/);
+  assert.match(PAGE, /<WhatsappProofSection hideCta limit=\{3\} verbatim \/>/);
   // Faces and voices: owner's explicit call — never cut.
   assert.match(PAGE, /<TransformationWall compact[^>]*\/>/);
   assert.ok(PAGE.includes("<VideoTestimonial compact />"));
