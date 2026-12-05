@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import DecodeQuiz from "../DecodeQuiz";
+import s from "../DecodeQuiz.module.css";
 
 /**
  * /decode/quiz — the quiz on a page of its own.
@@ -24,23 +25,24 @@ export default function DecodeQuizPage() {
     // line, the progress bar and every selected-answer border rendered in the
     // free funnel's electric green, one tap after a red CTA — which is the
     // ad-to-page break the palette exists to close, reopened at the step where
-    // she is actually deciding. theme-clinic (26-Nov) carries the same rule
-    // forward: /decode is petrol and ivory now, so the quiz is too.
-    <main className="theme-decode theme-clinic min-h-screen bg-[var(--bg-page)]">
-      <header className="mx-auto flex w-full max-w-[900px] items-center justify-between px-4 pt-5 md:px-6">
-        <a href="/decode" className="text-[length:var(--fs-3xs)] font-medium text-[var(--t3)]" aria-label="Back to the page">
-          &larr; Back
+    // she is actually deciding. theme-clinic carries the same rule forward.
+    //
+    // Cream to the edges (5-Dec-2026): the quiz used to sit in a white block
+    // on this page. The header holds the session's name and a quiet close; the
+    // coach's name and photo now live in the quiz's own bar, so the page no
+    // longer prints his name twice, and its old "Back" link (which left the
+    // quiz and lost every answer) no longer sits beside the quiz's own Back.
+    <main className="theme-decode theme-clinic min-h-screen" style={{ background: "var(--clinic-cream)" }}>
+      <header className="mx-auto flex w-full max-w-[600px] items-center justify-between gap-3 pl-5 pr-5 pt-3">
+        <p className="m-0 text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] text-[var(--t3)]">
+          Your free Thyroid Root Cause Session
+        </p>
+        <a href="/decode" className={s.close} aria-label="Leave the quiz and go back to the page">
+          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+            <path d="M1.5 1.5l11 11M12.5 1.5l-11 11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
         </a>
-        <span className="text-[length:var(--fs-3xs)] font-bold uppercase tracking-[var(--ls-caps)] text-[var(--gold-ink)]">
-          Swapnil Umbarkar
-        </span>
       </header>
-      {/* This used to end "— step 1 of 2". The quiz's own progress row now
-          says exactly that, one line below, so the page was telling her twice
-          in two different type sizes. */}
-      <p className="mx-auto mt-6 max-w-[900px] px-4 text-center text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] text-[var(--t3)] md:px-6">
-        Your free Thyroid Root Cause Session
-      </p>
       <DecodeQuiz autostart />
     </main>
   );

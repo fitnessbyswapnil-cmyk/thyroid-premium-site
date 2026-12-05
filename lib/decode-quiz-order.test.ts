@@ -122,3 +122,18 @@ test("the progress indicator never shows a total", () => {
   // the score; lib/free-consult-copy.test.ts holds the counts together.
   assert.match(QUIZ, /About 90 seconds/);
 });
+
+test("his chapter lines still fit the question order", () => {
+  // 5-Dec-2026: the quiz reads as his consultation, and two short lines from
+  // him are keyed by question id. "Last three" must open the third question
+  // from the end, so a reorder that moves budget has to move this line too.
+  const ids = questions().map((q) => q.id);
+  const at = QUIZ.indexOf("const CHAPTER: Record<string, string> = {");
+  const block = QUIZ.slice(at, QUIZ.indexOf("};", at));
+  const keys = [...block.matchAll(/^\s+([a-z]+): "/gm)].map((m) => m[1]);
+  assert.ok(keys.length > 0, "the chapter lines were not found");
+  for (const k of keys) assert.ok(ids.includes(k), `${k} is not a question id`);
+  const last = block.match(/([a-z]+): "Last three\./)?.[1];
+  assert.ok(last, 'the "Last three" line was not found');
+  assert.equal(ids.length - ids.indexOf(last), 3, '"Last three" must open the third question from the end');
+});

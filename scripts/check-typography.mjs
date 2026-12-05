@@ -46,6 +46,7 @@ const SCOPE = [
   "app/components/CertificationsSection.tsx",
   "app/decode/LeanMethod.tsx",
   "app/decode/LeanMethod.module.css",
+  "app/decode/DecodeQuiz.module.css",
 ];
 
 // The nine sizes, four tracks, four leadings and two measures. Anything else
