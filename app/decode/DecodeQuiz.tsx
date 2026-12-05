@@ -89,6 +89,7 @@ import {
   normalizeGateOutcome,
   type GateOutcome,
 } from "@/lib/decode-gate";
+import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import s from "./DecodeQuiz.module.css";
@@ -254,6 +255,12 @@ function rememberGateOutcome(leadId: string, outcome: GateOutcome) {
   try {
     window.localStorage.setItem(GATE_MEMORY_KEY, JSON.stringify({ leadId, outcome }));
   } catch { /* private mode, quota, no window */ }
+}
+
+/** localStorage for her saved taps (lib/decode-quiz-progress), or null where
+ *  the browser refuses it: private mode throws on the accessor itself. */
+function progressStore(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
 }
 
 function recallGateOutcome(leadId: string): GateOutcome | "" {
@@ -521,6 +528,38 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     },
     [i],
   );
+
+  // A reload puts her back where she was (5-Dec-2026). The Instagram and
+  // Facebook in-app browsers often reload when she switches to WhatsApp and
+  // back. lib/decode-quiz-progress decides what is kept and where she resumes.
+  // Two cases skip it: a WhatsApp resume link (it has its own path above) and
+  // a fresh one-tap start from /decode (she just chose her first answer, so
+  // the old taps are dropped). Declared before the one-tap effect below, so
+  // that effect runs after this one.
+  useEffect(() => {
+    if (!autostart) return;
+    const url = new URLSearchParams(window.location.search);
+    if (url.get("leadId") || url.get("lead")) return;
+    const store = progressStore();
+    if (url.get(QUESTIONS[0].id)) { clearProgress(store); return; }
+    const saved = loadProgress(store, QUESTIONS);
+    if (!saved) return;
+    // Storage exists only after hydration, so this cannot be initial state.
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setA(saved.a);
+    setPartnerOpen(saved.partnerOpen);
+    setI(saved.i);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [autostart]);
+  // Saved on every tap. Once the gate has made her a lead, or the score is
+  // showing, the taps are cleared: from then on her lead id carries her, and a
+  // reload at the gate must not let her mint a second lead.
+  useEffect(() => {
+    if (!autostart) return;
+    const store = progressStore();
+    if (leadId || i > QUESTIONS.length) { clearProgress(store); return; }
+    if (Object.keys(a).length > 0) saveProgress(store, a);
+  }, [autostart, a, i, leadId]);
 
   // One-tap start from /decode (26-Nov): the page's first-question buttons
   // submit ?stuck=<option>. Recorded through pick() itself, so it is the same

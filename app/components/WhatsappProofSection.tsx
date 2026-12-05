@@ -10,6 +10,11 @@ type ProofCard = {
   id: string
   image: string
   headline: string
+  // Her own line, word for word from the screenshot under it. Shown instead
+  // of `headline` only on /decode (the `verbatim` prop, 5-Dec-2026, Impeccable
+  // critique F1): two headlines claimed things the chat never says. The
+  // homepage keeps `headline` until the owner asks for it there too.
+  quote?: string
   client: string
 }
 
@@ -58,42 +63,49 @@ const ALL_CARDS: ProofCard[] = [
     id: 'c1',
     image: '/whatsapp-proof/Shariya-Sultana.jpeg',
     headline: 'TSH is Finally in Range.',
+    quote: 'Pehli baar without starving kuch result mila.',
     client: 'Shariya Sultana · Thyroid client',
   },
   {
     id: 'c3',
     image: '/whatsapp-proof/Pooja-Sharma.jpeg',
     headline: 'Hair Loss Finally Stopped.',
+    quote: 'TSH 11.2 se 4.1',
     client: 'Pooja Sharma · Hypothyroid client',
   },
   {
     id: 'c4',
     image: '/whatsapp-proof/Priya-Shree.jpeg',
     headline: 'Metabolism Feels Alive Again.',
+    quote: '6 weeks and I’m already 5.8 kg down.',
     client: 'Priya Shree · Thyroid client',
   },
   {
     id: 'c5',
     image: '/whatsapp-proof/Ritika-Deshmukh.jpeg',
     headline: 'No More Morning Exhaustion.',
+    quote: '5.3 kg down already.',
     client: 'Ritika Deshmukh · Thyroid client',
   },
   {
     id: 'c15',
     image: '/whatsapp-proof/Sima R1.png',
     headline: 'Weight Started Moving. Finally.',
+    quote: 'Swapnil helped me lose 4 kg despite my thyroid condition',
     client: 'Sima · Thyroid client',
   },
   {
     id: 'c2',
     image: '/whatsapp-proof/Sruthi-Reddy.jpeg',
     headline: 'Weight Started Moving Again.',
+    quote: 'Itna achha feel ho raha hai coach',
     client: 'Sruthi Reddy · Thyroid client',
   },
   {
     id: 'c10',
     image: '/whatsapp-proof/Namarata R9.png',
     headline: 'Finally not Tired all Day.',
+    quote: 'No more constant tiredness.',
     client: 'Namrata · Hypothyroid client',
   },
 ]
@@ -256,9 +268,11 @@ function ProofCard({
   card,
   isMobile = false,
   ariaHidden = false,
+  verbatim = false,
 }: {
   card: ProofCard
   isMobile?: boolean
+  verbatim?: boolean
   // Marquee clone copies are presentation-only — hide them from the
   // accessibility tree so screen readers announce each client exactly once.
   ariaHidden?: boolean
@@ -311,7 +325,7 @@ function ProofCard({
           proof blocks the same anatomy: claim, then evidence, then who. */}
       <div className="px-5 pt-6 text-center">
         <h3 className="mx-auto mb-0 max-w-[var(--measure-caption)] text-[length:var(--fs-lg)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[var(--t1)]">
-          {card.headline}
+          {verbatim && card.quote ? <>&ldquo;{card.quote}&rdquo;</> : card.headline}
         </h3>
       </div>
 
@@ -329,7 +343,7 @@ function ProofCard({
       >
         <Image
           src={card.image}
-          alt={`WhatsApp screenshot, ${card.headline} (${card.client})`}
+          alt={`WhatsApp screenshot, ${verbatim && card.quote ? card.quote : card.headline} (${card.client})`}
           fill
           sizes="(max-width: 767px) 90vw, 350px"
           className="object-contain z-0"
@@ -363,7 +377,8 @@ function ProofCard({
 export default function WhatsappProofSection({
   hideCta = false,
   limit,
-}: { hideCta?: boolean; limit?: number } = {}) {
+  verbatim = false,
+}: { hideCta?: boolean; limit?: number; verbatim?: boolean } = {}) {
   // `limit`: /decode shows three screenshots, not eight. Proof works by
   // accumulation up to a point and then stops — a woman deciding whether to
   // book the call is convinced by six proof units or she is gone, and the page was
@@ -446,7 +461,7 @@ export default function WhatsappProofSection({
               // text visibly crooked. The tilt suited empty placeholders in
               // the prototype; it fights legibility with actual content.
               <div key={card.id}>
-                <ProofCard card={card} isMobile />
+                <ProofCard card={card} isMobile verbatim={verbatim} />
               </div>
             ))}
           </div>

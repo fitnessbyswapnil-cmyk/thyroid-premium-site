@@ -119,10 +119,13 @@ const GET = [
   "What your next 90 days should look like.",
 ] as const;
 
+// The steps she actually goes through (5-Dec-2026, Impeccable critique F2).
+// They used to read "intake form / slot / we talk", so the WhatsApp number the
+// quiz asks for came as a surprise. If the quiz flow changes, change these too.
 const STEPS = [
-  { h: "Fill your intake form", p: "12 quick taps. I read your answers before we speak." },
-  { h: "Pick your slot", p: "Choose a time that suits you." },
-  { h: "We talk", p: "On a video call." },
+  { h: "Answer 12 quick taps", p: "I read them before we speak." },
+  { h: "See your score", p: "Add your name and WhatsApp number to see it." },
+  { h: "Pick your slot", p: "We talk on a video call." },
 ] as const;
 
 // Self-qualification. 5-Dec-2026: the second line said "You have been
@@ -549,7 +552,7 @@ export default function DecodePage() {
       </div>
 
       <div className="band-sand">
-        <WhatsappProofSection hideCta limit={3} />
+        <WhatsappProofSection hideCta limit={3} verbatim />
         <ButtonRow />
       </div>
 
