@@ -523,23 +523,6 @@
 .root .submit {
   margin-top: 18px;
 }
-.root .privacy {
-  margin: 10px 0 0;
-  color: var(--muted);
-  font-size: var(--fs-3xs);
-  line-height: var(--lh-body);
-  letter-spacing: var(--ls-body);
-  text-align: center;
-}
-/* Colour and underline here, not in Tailwind: globals.css resets every link
-   with an unlayered rule that beats any utility. */
-.root .privacyLink {
-  padding: 6px 0;
-  color: var(--ink);
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
 
 /* ── Reading your answers ────────────────────────────────────────────── */
 
