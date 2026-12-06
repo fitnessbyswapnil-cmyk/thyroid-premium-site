@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import CountUp from "./CountUp";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useInView } from "../lib/useInView";
 
@@ -147,8 +147,83 @@ type WallEntry = (typeof WALL)[number];
 const NUMBER_WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const COUNT_WORD = NUMBER_WORDS[WALL.length] ?? String(WALL.length);
 
-function Card({ entry, index, countUp = false, showAge = false, noPillars = false }: { entry: WallEntry; index: number; countUp?: boolean; showAge?: boolean; noPillars?: boolean }) {
+// /decode premium (6-Dec-2026) sets every caption in sentence case. Case only:
+// the words are the WALL's own and never change. An acronym ("IT") keeps its
+// capitals; every other word after the first goes to lower case.
+const isAcronym = (w: string) => /^[A-Z]{2,}$/.test(w);
+const sentenceCase = (s: string) =>
+  s
+    .split(" ")
+    .map((w, i) => (i === 0 || isAcronym(w) ? w : w.toLowerCase()))
+    .join(" ");
+/** A phrase that sits mid-sentence ("despite hypothyroidism"): no capital at all. */
+const midSentence = (s: string) =>
+  s
+    .split(" ")
+    .map((w) => (isAcronym(w) ? w : w.toLowerCase()))
+    .join(" ");
+
+/**
+ * Premium-only entrance, for the header's parts and for each card. Today's
+ * cards are server-rendered at opacity 0 and wait for the script, so a slow
+ * in-app browser shows a gap where the proof is. Here nothing is hidden in the
+ * HTML: a block is held back only once the script has run, motion is allowed,
+ * and the block is still below the screen, so she never sees one vanish and
+ * come back. If the observer never reports (a broken WebView), it is shown
+ * anyway after WATCHDOG_MS. The look and timing live in
+ * app/decode/premium/wall.css (20px rise, 550ms, 70ms steps, as the rest of
+ * /decode). Its own attribute, not [data-reveal], so the page's
+ * RevealOnScroll never picks these up a second time.
+ */
+const WATCHDOG_MS = 2500;
+function useQuietReveal(ref: React.RefObject<HTMLElement | null>, on: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el || !("IntersectionObserver" in window)) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (el.getBoundingClientRect().top < window.innerHeight) return;
+    el.dataset.wallReveal = "waiting";
+    let heard = false;
+    const show = () => {
+      el.dataset.wallReveal = "shown";
+      io.disconnect();
+    };
+    const io = new IntersectionObserver(
+      ([e]) => {
+        heard = true;
+        if (e?.isIntersecting) show();
+      },
+      { threshold: 0.08 },
+    );
+    io.observe(el);
+    const watchdog = window.setTimeout(() => {
+      if (!heard) show();
+    }, WATCHDOG_MS);
+    return () => {
+      io.disconnect();
+      window.clearTimeout(watchdog);
+      delete el.dataset.wallReveal;
+    };
+  }, [ref, on]);
+}
+
+function Card({
+  entry,
+  index,
+  countUp = false,
+  showAge = false,
+  noPillars = false,
+  premium = false,
+}: {
+  entry: WallEntry;
+  index: number;
+  countUp?: boolean;
+  showAge?: boolean;
+  noPillars?: boolean;
+  premium?: boolean;
+}) {
   const { ref, visible } = useInView(0.08);
+  useQuietReveal(ref, premium);
   // Clarity, 14 days to 21-Sep: on /decode mobile both dead-click leaders were
   // these images (4 taps each, 53% of all dead taps between them) and four of
   // the top ten taps on the whole page were non-interactive photos. Women expect
@@ -167,12 +242,16 @@ function Card({ entry, index, countUp = false, showAge = false, noPillars = fals
   return (
     <figure
       ref={ref}
-      className="proof-card m-0 flex flex-col overflow-hidden"
-      style={{
-        opacity: visible ? 1 : 0,
-        transform: visible ? "translateY(0)" : "translateY(14px)",
-        transition: `opacity 0.55s var(--ease) ${index * 60}ms, transform 0.55s var(--ease) ${index * 60}ms`,
-      }}
+      className={premium ? "proof-card wall-card m-0 flex flex-col overflow-hidden" : "proof-card m-0 flex flex-col overflow-hidden"}
+      style={
+        premium
+          ? undefined
+          : {
+              opacity: visible ? 1 : 0,
+              transform: visible ? "translateY(0)" : "translateY(14px)",
+              transition: `opacity 0.55s var(--ease) ${index * 60}ms, transform 0.55s var(--ease) ${index * 60}ms`,
+            }
+      }
     >
       {/* PHOTOS FIRST. The claim used to lead and the picture followed, which
           is the order a document uses, not the order a proof card is read in:
@@ -234,7 +313,9 @@ function Card({ entry, index, countUp = false, showAge = false, noPillars = fals
             {entry.name}
             {showAge ? <span className="font-normal text-[var(--t2)]">, {entry.age}</span> : null}
           </h3>
-          {entry.occupation ? <span className="proof-tag">{entry.occupation}</span> : null}
+          {entry.occupation ? (
+            <span className="proof-tag">{premium ? sentenceCase(entry.occupation) : entry.occupation}</span>
+          ) : null}
         </div>
 
         {/* The two numbers, and they are the card. "Lost 12 Kg" was the same
@@ -247,12 +328,17 @@ function Card({ entry, index, countUp = false, showAge = false, noPillars = fals
             {entry.from} &rarr; {entry.to}
           </span>
           <span className="wall-delta">
-            &minus;{countUp && /^\d+ kg$/.test(entry.kg) ? <CountUp value={parseInt(entry.kg, 10)} suffix=" kg" /> : entry.kg}
+            &minus;
+            {countUp && /^\d+ kg$/.test(entry.kg) ? (
+              <CountUp value={parseInt(entry.kg, 10)} suffix=" kg" premium={premium} />
+            ) : (
+              entry.kg
+            )}
           </span>
         </p>
 
         <p className="mt-3 text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-          In 90 days, despite <span className="proof-cond">{entry.condition}</span>
+          In 90 days, despite <span className="proof-cond">{premium ? midSentence(entry.condition) : entry.condition}</span>
         </p>
 
         <p className="mt-2 text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
@@ -298,7 +384,8 @@ function Card({ entry, index, countUp = false, showAge = false, noPillars = fals
  * they are read (Meta Health and Wellness). Reduced motion: a still,
  * swipeable row instead.
  */
-export function ResultsMarquee() {
+export function ResultsMarquee({ premium = false }: { premium?: boolean } = {}) {
+  if (premium) return <ResultsStill />;
   const items = [
     ...WALL.map((w) => `${w.name}, ${w.age}${w.occupation ? ` \u00b7 ${w.occupation}` : ""} \u00b7 \u2212${w.kg} in 90 days`),
     "Individual results vary",
@@ -320,22 +407,61 @@ export function ResultsMarquee() {
   );
 }
 
+/**
+ * /decode premium (critique F34): the same results, standing still. Premium
+ * pages do not scroll tickers, so there is one copy of the list, no motion and
+ * no faded edges. The words are the marquee's own, split into their parts so
+ * each can carry its own weight: name and age, occupation (sentence case),
+ * the loss and its timeframe. The results-vary line stays directly under the
+ * figures, where they are read.
+ */
+function ResultsStill() {
+  return (
+    <div className="results-still mx-auto mt-8 w-full max-w-[560px]">
+      <ul className="results-still__list" aria-label="Client results">
+        {WALL.map((w) => (
+          <li key={w.name} className="results-still__item">
+            <span className="results-still__who">
+              {w.name}, {w.age}
+            </span>
+            {w.occupation ? <span className="results-still__role">{sentenceCase(w.occupation)}</span> : null}
+            <span className="results-still__result">
+              <span className="results-still__kg">&minus;{w.kg}</span> in 90 days
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="results-still__note">Individual results vary</p>
+    </div>
+  );
+}
+
 /** `compact`: drops the line under the heading (the 100+ claim, already in the
- *  /decode hero). The cards and their words are never touched. Default off. */
+ *  /decode hero). The cards and their words are never touched. Default off.
+ *  `premium`: the /decode premium look (6-Dec-2026). Sentence-case captions,
+ *  a script-safe entrance and a wider desktop grid; the words and the photos
+ *  are the same. Default off, so the homepage renders exactly as before. */
 export default function TransformationWall({
   compact = false,
   countUp = false,
   showAge = false,
   noPillars = false,
-}: { compact?: boolean; countUp?: boolean; showAge?: boolean; noPillars?: boolean } = {}) {
+  premium = false,
+}: { compact?: boolean; countUp?: boolean; showAge?: boolean; noPillars?: boolean; premium?: boolean } = {}) {
+  const headerRef = useRef<HTMLElement>(null);
+  useQuietReveal(headerRef, premium);
   return (
     <section
-      className="cv-auto section-pad-tight relative bg-[var(--bg-elevated)]"
+      className={
+        premium
+          ? "cv-auto section-pad-tight relative bg-[var(--bg-elevated)] wall-premium"
+          : "cv-auto section-pad-tight relative bg-[var(--bg-elevated)]"
+      }
       aria-labelledby="transformations-heading"
     >
       <div className="container-default relative z-10">
-        <header className="section-header">
-          <p className="section-label">The Proof</p>
+        <header ref={headerRef} className="section-header">
+          <p className="section-label">{premium ? "The proof" : "The Proof"}</p>
           {/* The count is DERIVED. This heading read "Real women. Real
               reports. Real results." — the most templated construction in the
               category, and near-identical to the WhatsApp heading two sections
@@ -347,7 +473,15 @@ export default function TransformationWall({
             className="section-title mx-auto text-balance"
             style={{ maxWidth: "22ch" }}
           >
-            {COUNT_WORD} Women. {COUNT_WORD} Reports.
+            {premium ? (
+              <>
+                {COUNT_WORD} women. {COUNT_WORD} reports.
+              </>
+            ) : (
+              <>
+                {COUNT_WORD} Women. {COUNT_WORD} Reports.
+              </>
+            )}
           </h2>
           {/* Shown in compact mode too, deliberately. Every card headline carries
               a kilogram figure and a 90-day timeframe, and Meta's Health and
@@ -370,9 +504,23 @@ export default function TransformationWall({
             swipe most people never discover. Proof only works by accumulation:
             one before/after is an anecdote, four seen together are a pattern,
             so all four must sit in the vertical scroll path. */}
-        <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-7">
+        <div
+          className={
+            premium
+              ? "wall-grid mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6"
+              : "mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-7"
+          }
+        >
           {WALL.map((entry, i) => (
-            <Card key={entry.src} entry={entry} index={i} countUp={countUp} showAge={showAge} noPillars={noPillars} />
+            <Card
+              key={entry.src}
+              entry={entry}
+              index={i}
+              countUp={countUp}
+              showAge={showAge}
+              noPillars={noPillars}
+              premium={premium}
+            />
           ))}
         </div>
 

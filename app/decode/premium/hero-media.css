@@ -1,0 +1,309 @@
+/* /decode premium: hero-media. Scope every rule to .theme-clinic.decode-premium (see base.css).
+
+   Two pieces of the first screen:
+   1. The proof strip (HeroProofStrip, `premium`): his real photo first and
+      clearly the biggest face, three client faces tucked in beside it, then
+      "100+" in the page's one family with its label in sentence case.
+   2. The video (HeroVideo, cut="decode"): a real poster image instead of a
+      black box, an 18px frame with no glow or outline, a cream play disc on a
+      flat neutral scrim, a solid control bar (no glass) once she has started.
+
+   Sizes on phones are set so the whole strip stays on one line at 360px, the
+   narrowest common Android width (328px of content inside the hero's 16px
+   gutters): the label alone is ~167px at 14px and ~179px at 15px, so it
+   takes the 15px step only from 390px. Avatar sizes are the photo; the 2px
+   cream ring sits outside them (content-box). */
+
+/* ── 1. Proof strip ───────────────────────────────────────────────────── */
+
+.theme-clinic.decode-premium .hero-proof {
+  /* The hero's own container already gives the side gutters; a second
+     container's padding would squeeze the row on a 360px phone. */
+  padding-inline: 0;
+  margin-top: 28px;
+}
+
+.theme-clinic.decode-premium .hero-proof__claim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.theme-clinic.decode-premium .hero-proof__faces {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+/* One round window per face. The cream ring is the hero's own ground, so an
+   overlapping face reads as cut out of the one behind it: a separation, not
+   a decoration. No glow, no shadow. */
+.theme-clinic.decode-premium .hero-proof__avatar {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+  box-sizing: content-box;
+  border: 2px solid var(--dp-cream);
+  border-radius: 999px;
+  background: var(--dp-sand);
+  isolation: isolate;
+}
+
+.theme-clinic.decode-premium .hero-proof__avatar--coach {
+  z-index: 4;
+  width: 56px;
+  height: 56px;
+}
+
+.theme-clinic.decode-premium .hero-proof__avatar--client {
+  width: 34px;
+  height: 34px;
+  margin-left: -10px;
+}
+.theme-clinic.decode-premium .hero-proof__avatar--client:nth-child(2) {
+  z-index: 3;
+}
+.theme-clinic.decode-premium .hero-proof__avatar--client:nth-child(3) {
+  z-index: 2;
+}
+.theme-clinic.decode-premium .hero-proof__avatar--client:nth-child(4) {
+  z-index: 1;
+}
+
+.theme-clinic.decode-premium .hero-proof__avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The coach photo is a square studio portrait with his head in the top
+   third (face centre at about 54% across, 25% down). Set the image 155% of
+   the window, top edge pinned, and shift it so his face sits in the middle
+   of the circle: a face at 56-64px, not a torso. Every edge still covers the
+   window (left -34% + 155% = 121%). */
+.theme-clinic.decode-premium .hero-proof__avatar--coach img.hero-proof__coach-img {
+  position: absolute;
+  top: 0;
+  left: -34%;
+  width: 155%;
+  max-width: none;
+  height: 155%;
+}
+
+.theme-clinic.decode-premium .hero-proof__text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.theme-clinic.decode-premium .hero-proof__num {
+  display: block;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: var(--fs-2xl);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: var(--ls-display);
+  color: var(--dp-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* CountUp sizes its digit box to 3ch so nothing shifts while it counts. In
+   Plus Jakarta Sans `ch` (the proportional zero) is about 4px wider per digit
+   than the tabular digits it draws, so "100" sat ~12px in from the label's
+   left edge. Here nothing beside it can shift: the label below sets the
+   column's width. The width is an inline style, hence !important, limited to
+   this one number. */
+.theme-clinic.decode-premium .hero-proof__num [aria-hidden="true"] {
+  min-width: 0 !important;
+}
+
+.theme-clinic.decode-premium .hero-proof__label {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  color: var(--dp-muted);
+  text-transform: none;
+}
+
+@media (min-width: 375px) {
+  .theme-clinic.decode-premium .hero-proof__claim {
+    gap: 12px;
+  }
+  .theme-clinic.decode-premium .hero-proof__avatar--coach {
+    width: 60px;
+    height: 60px;
+  }
+  .theme-clinic.decode-premium .hero-proof__avatar--client {
+    width: 38px;
+    height: 38px;
+    margin-left: -12px;
+  }
+}
+
+@media (min-width: 390px) {
+  .theme-clinic.decode-premium .hero-proof__claim {
+    gap: 14px;
+  }
+  .theme-clinic.decode-premium .hero-proof__label {
+    font-size: var(--fs-xs);
+  }
+}
+
+@media (min-width: 640px) {
+  .theme-clinic.decode-premium .hero-proof {
+    margin-top: 36px;
+  }
+  .theme-clinic.decode-premium .hero-proof__claim {
+    gap: 16px;
+  }
+  .theme-clinic.decode-premium .hero-proof__avatar--coach {
+    width: 64px;
+    height: 64px;
+  }
+  .theme-clinic.decode-premium .hero-proof__avatar--client {
+    width: 42px;
+    height: 42px;
+  }
+}
+
+/* ── 2. Video (cut="decode") ──────────────────────────────────────────── */
+
+/* 18px like every card on the page; a tone step against the cream, no
+   outline, no glow shadow. */
+.theme-clinic.decode-premium .hero-video__frame {
+  border: 0;
+  border-radius: var(--dp-radius);
+  background: #171213;
+  box-shadow: none;
+}
+
+/* The poster as a real image (see HeroVideo): fills the 16:9 window exactly
+   like the video's own object-fit. */
+.theme-clinic.decode-premium .hero-video__poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The whole frame is the play target; a flat neutral scrim (no gradient)
+   calms the frame and keeps the cream disc reading. */
+.theme-clinic.decode-premium .hero-video__play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: rgba(14, 10, 11, 0.16);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.theme-clinic.decode-premium .hero-video__disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  background: var(--dp-cream);
+  color: var(--dp-wine);
+  box-shadow: none;
+  transition:
+    transform 160ms var(--dp-ease-out),
+    background-color 160ms var(--dp-ease-out);
+}
+/* The triangle's visual centre sits left of its box. */
+.theme-clinic.decode-premium .hero-video__disc svg {
+  transform: translateX(2px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium .hero-video__play:hover .hero-video__disc {
+    background: var(--dp-white);
+  }
+}
+
+.theme-clinic.decode-premium .hero-video__play:active .hero-video__disc {
+  transform: scale(0.97);
+}
+
+.theme-clinic.decode-premium .hero-video__play:focus-visible {
+  outline: none;
+}
+.theme-clinic.decode-premium .hero-video__play:focus-visible .hero-video__disc {
+  outline: 2px solid var(--dp-cream);
+  outline-offset: 4px;
+}
+
+@media (min-width: 640px) {
+  .theme-clinic.decode-premium .hero-video__disc {
+    width: 72px;
+    height: 72px;
+  }
+}
+
+/* Control bar: solid, no glass blur, no hairline on top. Focus rings in
+   cream, which reads on the dark bar (the red ring did not). */
+.theme-clinic.decode-premium .hero-video__bar {
+  border: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.theme-clinic.decode-premium .hero-video__bar button {
+  color: rgba(246, 237, 227, 0.86);
+}
+.theme-clinic.decode-premium .hero-video__bar button:focus-visible {
+  outline: 2px solid var(--dp-cream);
+  outline-offset: 2px;
+}
+
+.theme-clinic.decode-premium .hero-video__time {
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: var(--fs-3xs);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: var(--ls-body);
+  color: rgba(246, 237, 227, 0.78);
+  font-variant-numeric: tabular-nums;
+}
+
+.theme-clinic.decode-premium .hero-video .vsl-seek {
+  accent-color: var(--dp-cream);
+}
+.theme-clinic.decode-premium .hero-video .vsl-seek::-webkit-slider-thumb {
+  background: var(--dp-cream);
+}
+.theme-clinic.decode-premium .hero-video .vsl-seek::-moz-range-thumb {
+  background: var(--dp-cream);
+}
+.theme-clinic.decode-premium .hero-video .vsl-seek:focus-visible {
+  outline-color: var(--dp-cream);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .hero-video__disc {
+    transition: none;
+  }
+  .theme-clinic.decode-premium .hero-video__play:active .hero-video__disc {
+    transform: none;
+  }
+}

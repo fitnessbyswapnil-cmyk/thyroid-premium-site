@@ -167,11 +167,14 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["why nothing has worked", "<CompareSection />"],
     // 26-Nov: the clinic skin adds countUp; the marker matches with or without it.
     ["proof: transformations", "<TransformationWall compact"],
-    ["proof: videos", "<VideoTestimonial compact />"],
+    // 6-Dec-2026: the proof components take `premium` on /decode (the
+    // premium look, docs/decode-premium-plan-2026-12-06.md); the homepage
+    // renders them without it.
+    ["proof: videos", "<VideoTestimonial compact premium />"],
     // Added 25-Sep: prospects ask for Hashimoto's proof by name. Its own
     // guards live in lib/hashimoto-proof.test.ts.
-    ["proof: Hashimoto's", "<HashimotoProof />"],
-    ["proof: screenshots", "<WhatsappProofSection hideCta limit={3} verbatim />"],
+    ["proof: Hashimoto's", "<HashimotoProof premium />"],
+    ["proof: screenshots", "<WhatsappProofSection hideCta limit={3} verbatim premium />"],
     ["meet your coach", "<CoachIntro />"],
     ["the method", 'id="method-heading"'],
     ["what you get", 'id="get-heading"'],
@@ -260,10 +263,10 @@ test("the page's own words stay under budget", () => {
 });
 
 test("proof is capped, and never cut", () => {
-  assert.match(PAGE, /<WhatsappProofSection hideCta limit=\{3\} verbatim \/>/);
+  assert.match(PAGE, /<WhatsappProofSection hideCta limit=\{3\} verbatim premium \/>/);
   // Faces and voices: owner's explicit call — never cut.
   assert.match(PAGE, /<TransformationWall compact[^>]*\/>/);
-  assert.ok(PAGE.includes("<VideoTestimonial compact />"));
+  assert.ok(PAGE.includes("<VideoTestimonial compact premium />"));
   assert.equal((WALL.match(/src: "\/transformations\//g) ?? []).length, 4);
 });
 

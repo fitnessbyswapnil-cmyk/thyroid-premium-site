@@ -1,0 +1,23 @@
+/* /decode premium: quiz. Scope every rule to .theme-clinic.decode-premium (see base.css).
+
+   The quiz's own look lives in app/decode/DecodeQuiz.module.css, which only
+   /decode/quiz renders. This file holds the page-level pieces a CSS module
+   cannot reach: the air above the quiz, and the global .cta-button inside
+   the gate. .decode-quiz-page sits only on the quiz
+   page's <main>, so none of this reaches /decode itself. */
+
+/* The air above the quiz. globals.css gives every top-level section of
+   .theme-decode 56 to 96px on top, which here left the coach bar floating a
+   long way under the session's name. Enough to separate the two, and the
+   first question still lands high on a 667px phone. */
+.theme-clinic.decode-premium.decode-quiz-page > section {
+  padding-top: clamp(1rem, 4vw, 3rem);
+}
+
+/* The gate's button: the page's red pill, full width, a comfortable 56px. */
+.theme-clinic.decode-premium.decode-quiz-page form .cta-button {
+  min-height: 56px;
+}
+.theme-clinic.decode-premium.decode-quiz-page form .cta-button:disabled {
+  cursor: progress;
+}

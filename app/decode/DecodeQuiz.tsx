@@ -47,7 +47,7 @@
  *
  * THE LOOK (5-Dec-2026, the owner's pick of three built concepts): the quiz
  * reads as the first minutes of his call. His photo and name stay at the top
- * with a hairline progress bar and a time line that walks down; each question
+ * with a thin progress bar and a time line that walks down; each question
  * arrives as his line after a short typing beat, her tap holds red for a
  * moment and then settles above as her reply, and older turns recede into a
  * faint thread. Two short chapter lines from him mark the way, budget carries
@@ -932,7 +932,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     }
   }, [turnKey, phase, reduced]);
 
-  // His photo and name stay at the top the whole way, with a hairline bar and
+  // His photo and name stay at the top the whole way, with a thin bar and
   // a time line that walks down. No "online" dot: he is not live.
   const coachBar = (
     <div className={s.coach} data-static={phase === "score" ? "" : undefined}>
@@ -1157,8 +1157,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // cal.com from here (C6): a bare cal.com page would book a second
           // call with no leadId. Her own reschedule and cancel links are in
           // her Cal.com confirmation email, so that is where this points.
-          <div className="mx-auto mt-8 max-w-[560px] rounded-2xl p-6 text-left"
-               style={{ background: "var(--p-subtle)", border: "1.5px solid var(--p-border)" }}>
+          // White card on cream, no outline (premium look, 6-Dec-2026).
+          <div className="mx-auto mt-8 max-w-[560px] p-6 text-left"
+               style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}>
             {/* Booked is the only "already" state. The paid-but-not-booked
                 branch ("Your payment is already received" plus a raw cal.com
                 link) is gone: the call is free (D1), and since #194 Paid = Y
@@ -1204,8 +1205,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               />
             </div>
             <div
-              className="mx-auto mt-8 max-w-[560px] rounded-2xl p-6 text-center"
-              style={{ background: "var(--p-subtle)", border: "1.5px solid var(--p-border)" }}
+              className="mx-auto mt-8 max-w-[560px] p-6 text-center"
+              style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}
             >
               <p className="text-[length:var(--fs-xs)] font-bold text-[var(--t1)]">Not booking today?</p>
               <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">

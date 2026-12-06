@@ -1,0 +1,186 @@
+/* ── /decode PREMIUM BASE (6-Dec-2026) ──────────────────────────────────────
+   docs/decode-premium-plan-2026-12-06.md. The tokens, type, button, card and
+   band rules every other file in this folder builds on.
+
+   SCOPE RULE for this whole folder: every selector starts with
+   `.theme-clinic.decode-premium`. Both classes sit on the <main> of /decode
+   and of /decode/quiz, nowhere else, and the doubled class also outranks the
+   older `.theme-clinic X` / `.theme-decode X` rules in globals.css without
+   !important.
+
+   Colours: the ads' cream, red and green stay (the click should feel like
+   the ad she tapped). New: deep wine "night" bands with champagne gold, the
+   premium layer. The yellow highlighter is replaced by a champagne wash. */
+
+.theme-clinic.decode-premium {
+  --dp-cream: #fbf7f0;
+  --dp-sand: #f3eedd;
+  --dp-white: #ffffff;
+  --dp-ink: #22090f;
+  --dp-muted: #5b4e48;
+  --dp-red: #b01030;
+  --dp-red-hover: #9a0d29;
+  --dp-red-press: #860b23;
+  --dp-green: #1b7f52;
+  --dp-green-ink: #156640;
+  --dp-wine: #4f0716;
+  --dp-night: #2b0811;
+  --dp-night-card: #3d0b18;
+  --dp-on-night: #f6ede3;
+  --dp-on-night-muted: #d9c7b9;
+  --dp-gold: #c9a25a;
+  --dp-gold-ink: #7a561c;
+  --dp-gold-wash: #f2e4c6;
+  --dp-radius: 18px;
+  --dp-radius-sm: 14px;
+  --dp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* The yellow marker becomes champagne everywhere it was used as a fill. */
+  --clinic-marker: var(--dp-gold-wash);
+  --accent-yellow: var(--dp-gold-wash);
+
+  /* One family. Every rule elsewhere that reads var(--font-display) or
+     var(--font-body) gets Plus Jakarta Sans inside this scope. */
+  --font-display: var(--font-pjs);
+  --font-body: var(--font-pjs);
+  font-family: var(--font-pjs), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-weight: 500;
+  color: var(--dp-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── Type ─────────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium :is(h1, h2, h3, h4, .section-title) {
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--t1);
+}
+.theme-clinic.decode-premium h1 {
+  line-height: 1.08;
+}
+.theme-clinic.decode-premium .section-title {
+  line-height: 1.12;
+}
+.theme-clinic.decode-premium :is(h3, h4) {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+/* The accent phrase: the ads' red on light ground, upright (no synthesised
+   italic), gold on the night bands. */
+.theme-clinic.decode-premium .decode-gold,
+.theme-clinic.decode-premium :is(h1, h2, h3, .section-title) .decode-gold {
+  color: var(--dp-red);
+  font-style: normal;
+  font-weight: inherit;
+}
+
+/* The label above a heading: sentence case at a readable size, gold-ink.
+   No pill, no caps tracking (taste-skill: no tiny letter-spaced eyebrows). */
+.theme-clinic.decode-premium .section-label {
+  display: inline-block;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--dp-gold-ink);
+}
+
+/* ── Button: one shape on the whole page, a full pill ─────────────────── */
+.theme-clinic.decode-premium .cta-button {
+  border-radius: 999px;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  box-shadow: none;
+  transition:
+    transform 160ms var(--dp-ease-out),
+    background-color 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .cta-button:hover {
+  transform: none;
+  box-shadow: none;
+}
+.theme-clinic.decode-premium .cta-button:active {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .cta-button:active {
+    transform: none;
+  }
+}
+
+/* ── Cards: white on cream or sand, a tone step, no outline, no shadow ── */
+.theme-clinic.decode-premium .decode-card {
+  background: var(--dp-white);
+  border: 0;
+  box-shadow: none;
+  border-radius: var(--dp-radius);
+}
+
+/* ── Bands ─────────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .decode-hero,
+.theme-clinic.decode-premium .band-clinic {
+  background: var(--dp-cream);
+}
+.theme-clinic.decode-premium .band-sand {
+  background: var(--dp-sand);
+}
+
+/* The night band: deep wine with champagne gold. Components inside read the
+   page's own tokens (--t1, --t2, --surface-card, --border-hairline...), so
+   they turn light-on-dark by themselves; anything with a hard-coded colour
+   is fixed in its own file in this folder. .band-wine (the closing band)
+   takes the same look. */
+.theme-clinic.decode-premium :is(.band-night, .band-wine) {
+  --bg-page: var(--dp-night);
+  --bg-section: var(--dp-night);
+  --bg-elevated: var(--dp-night-card);
+  --surface-page: var(--dp-night);
+  --surface-wash: var(--dp-night-card);
+  --surface-wash-strong: var(--dp-night-card);
+  --surface-card: var(--dp-night-card);
+  --border-hairline: rgba(246, 237, 227, 0.12);
+  --border-on-wash: rgba(246, 237, 227, 0.14);
+  --border-strong: rgba(246, 237, 227, 0.24);
+  --b-soft: rgba(246, 237, 227, 0.12);
+  --b-mid: rgba(246, 237, 227, 0.2);
+  --shadow-card: none;
+  --t1: var(--dp-on-night);
+  --t2: var(--dp-on-night-muted);
+  --t3: var(--dp-on-night-muted);
+  --t4: var(--dp-on-night-muted);
+  --t5: var(--dp-on-night-muted);
+  --t2-decode: var(--dp-on-night-muted);
+  --gold-ink: var(--dp-gold);
+  --accent-ink: var(--dp-gold);
+  --cta-bg: var(--dp-cream);
+  --cta-fg: var(--dp-wine);
+  --cta-sub-fg: var(--dp-muted);
+  --cta-sub-opacity: 1;
+  --cta-bg-hover: var(--dp-white);
+  --cta-bg-active: var(--dp-sand);
+  --cta-shadow-hover: none;
+  --focus-ring: var(--dp-gold);
+  background: var(--dp-night);
+  color: var(--dp-on-night);
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) section {
+  background: transparent;
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) :is(h1, h2, h3, h4, .section-title) {
+  color: var(--dp-on-night);
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) :is(.section-label, .decode-gold) {
+  color: var(--dp-gold);
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .decode-card {
+  background: var(--dp-night-card);
+  color: var(--dp-on-night);
+}

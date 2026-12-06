@@ -116,7 +116,7 @@ export const metadata: Metadata = {
 const GET = [
   "Your Root Cause Map: your biggest fat-loss blocker, in plain words",
   "Your report read line by line: TSH, T3, T4, and antibodies if you have them",
-  "What your next 90 days should look like.",
+  "What your next 90 days should look like",
 ] as const;
 
 // The steps she actually goes through (5-Dec-2026, Impeccable critique F2).
@@ -162,13 +162,26 @@ const WHY_NOW = [
   "Knees that hurt on the stairs",
 ] as const;
 
+// 6-Dec-2026 (premium pass, NEEDS OWNER APPROVAL before it ships): "Who is
+// on the call?" became "What happens on the call?", keeping its "not an
+// assistant, not a sales team" answer, and "What about thyroid medicine?" was
+// added. Both answers use only facts the page already states. The medicine
+// answer gives no medical advice: her doctor's prescription stands, and he
+// never touches a dose.
 const FAQ = [
   { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call, nothing added at the end." },
+  {
+    q: "What happens on the call?",
+    a: "You talk to me, not an assistant or a sales team, for 60 minutes. I read your report line by line and you leave with your Root Cause Map.",
+  },
   {
     q: "No blood report yet?",
     a: "Answer the questions anyway. On the call I tell you which tests to get and why.",
   },
-  { q: "Who is on the call?", a: "Me. Not an assistant, not a sales team. Sixty minutes, one to one." },
+  {
+    q: "What about thyroid medicine?",
+    a: "Keep taking it as your doctor prescribed. I never change a dose; the coaching works alongside it.",
+  },
   { q: "I work long hours. Will this fit?", a: "Yes. 30 to 40 minutes of training, and your family's food." },
 ] as const;
 
@@ -215,37 +228,20 @@ const COMPARE_NEW = [
   "Your blood report read line by line, first",
   "Food built around what your report shows",
   "Roti, dal, sabzi, curd. Nothing banned",
-  "Joint-friendly training, 30\u201340 minutes",
+  "Joint-friendly training, 30\u2013\u206040 minutes",
   "Weekly check-ins on energy, sleep and bloating",
   "A repeat blood test at the end",
 ] as const;
 
+// Tick and cross: the shape and both colours live in premium/page.css (a
+// masked icon on a tinted disc), so this file carries no colour codes and no
+// path data, which the word-budget test would otherwise count as words.
 function Cross() {
-  return (
-    <span
-      aria-hidden="true"
-      className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
-      style={{ background: "rgba(176,16,48,0.08)" }}
-    >
-      <svg width="10" height="10" viewBox="0 0 12 12">
-        <path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="#b01030" strokeWidth="2.2" strokeLinecap="round" />
-      </svg>
-    </span>
-  );
+  return <span aria-hidden="true" className="dp-mark dp-mark--cross" />;
 }
 
 function Tick() {
-  return (
-    <span
-      aria-hidden="true"
-      className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
-      style={{ background: "rgba(27,127,82,0.12)" }}
-    >
-      <svg width="11" height="11" viewBox="0 0 12 12">
-        <path d="M2 6.4l2.6 2.6L10 3" fill="none" stroke="#1b7f52" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </span>
-  );
+  return <span aria-hidden="true" className="dp-mark dp-mark--tick" />;
 }
 
 function CompareColumn({
@@ -253,23 +249,17 @@ function CompareColumn({
 }: {
   tag: string; title: string; lines: readonly string[]; good: boolean;
 }) {
-  // Colours live in globals.css (.compare-col): one place, and no colour codes
-  // inflating this page's word count.
+  // Colours live in premium/page.css (.compare-col): one place, and no colour
+  // codes inflating this page's word count. data-good marks the thyroid way.
   return (
-    <article className={`compare-col rounded-2xl p-5 md:p-7${good ? " compare-col--good" : ""}`}>
-      <p className="compare-tag m-0 inline-block rounded-lg px-2.5 py-1 text-[length:var(--fs-3xs)] font-bold tracking-[var(--ls-caps)]">
-        {tag}
-      </p>
-      <h3 className="mb-0 mt-3 text-[length:var(--fs-lg)] font-bold leading-[var(--lh-tight)] text-[var(--t1)]">
+    <article className="compare-col p-5 md:p-7" data-good={good || undefined}>
+      <p className="compare-tag m-0">{tag}</p>
+      <h3 className="mb-0 mt-2 text-[length:var(--fs-lg)] leading-[var(--lh-tight)] text-[var(--t1)]">
         {title}
       </h3>
       <ul className="mt-5 flex list-none flex-col gap-3.5 p-0">
         {lines.map((line) => (
-          <li
-            key={line}
-            className="flex gap-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)]"
-            style={{ color: good ? "var(--t1)" : "var(--t2)" }}
-          >
+          <li key={line} className="compare-line flex gap-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)]">
             {good ? <Tick /> : <Cross />}
             <span>{line}</span>
           </li>
@@ -282,16 +272,12 @@ function CompareColumn({
 function CompareSection() {
   return (
     <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="compare-why-heading">
-      <div className="mx-auto w-full max-w-[880px]">
+      <div className="mx-auto w-full max-w-[960px]">
         <div className="mb-12 text-center">
           <p className="section-label">Sound familiar?</p>
-          <ul className="mx-auto mt-4 flex max-w-[680px] list-none flex-wrap justify-center gap-2.5 p-0">
+          <ul className="mx-auto mt-4 flex w-fit list-none flex-col items-start gap-2 p-0 text-left md:flex-row md:flex-wrap md:justify-center md:gap-x-6">
             {FAMILIAR.map((line) => (
-              <li
-                key={line}
-                className="rounded-full px-4 py-2 text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]"
-                style={{ border: "1px solid rgba(34,9,15,0.12)", background: "#ffffff" }}
-              >
+              <li key={line} className="familiar-chip text-[length:var(--fs-sm)] leading-[var(--lh-tight)]">
                 {line}
               </li>
             ))}
@@ -302,39 +288,57 @@ function CompareSection() {
           <h2 id="compare-why-heading" className="section-title mx-auto text-balance">
             Normal fat loss and <span className="decode-gold">thyroid fat loss</span> are not the same thing
           </h2>
+          {/* Moved here from the hero on 6-Dec-2026 (premium plan, step 2):
+              the hero keeps one line under its button, and this is the
+              section where the line makes its point. Champagne wash, not the
+              old yellow marker. */}
+          <p className="compare-highlight mx-auto mt-5 text-[length:var(--fs-base)] leading-[var(--lh-tight)]">
+            <span>A &ldquo;normal&rdquo; report is not the same as a thyroid that is working.</span>
+          </p>
         </header>
 
         <StuckLoop />
 
         <div className="mt-8 grid grid-cols-1 items-stretch gap-4 md:grid-cols-[1fr_auto_1fr] md:gap-5" data-reveal>
-          <CompareColumn tag="EVERY OTHER PLAN" title="What you have been handed" lines={COMPARE_OLD} good={false} />
+          <CompareColumn tag="Every other plan" title="What you have been handed" lines={COMPARE_OLD} good={false} />
 
           <div className="flex items-center justify-center md:px-1">
-            <span
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[length:var(--fs-3xs)] font-bold tracking-[var(--ls-caps)] text-[var(--t2)]"
-              style={{ border: "1px solid rgba(34,9,15,0.14)", background: "#ffffff" }}
-            >
-              VS
-            </span>
+            <span className="compare-vs">VS</span>
           </div>
 
-          <CompareColumn tag="THE THYROID WAY" title="What we do instead" lines={COMPARE_NEW} good />
+          <CompareColumn tag="The thyroid way" title="What we do instead" lines={COMPARE_NEW} good />
         </div>
       </div>
     </section>
   );
 }
 
+/** The pill's arrow. Stroke, width and size come from premium/page.css; the
+ *  coordinates are kept short so the word-budget test does not read them as
+ *  words. */
+function Arrow() {
+  return (
+    <svg aria-hidden="true" className="cta-arrow" width="18" height="18" viewBox="0 0 10 10" fill="none">
+      <path d="M1 5h7.5" />
+      <polyline points="5,1 9,5 5,9" />
+    </svg>
+  );
+}
+
+// The label sits alone inside the pill, on one line at 390px; the cost line
+// sits right under it as small text (6-Dec-2026). The sticky bar keeps its own
+// layout (DecodeStickyCta); the cost test reads the same sentence everywhere.
 function BookButton() {
   return (
-    <a
-      href="/decode/quiz"
-      className="cta-button mx-auto"
-      style={{ maxWidth: "24rem", textDecoration: "none" }}
-    >
-      Book my 1-1 Thyroid Consultation
-      <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
-    </a>
+    <div className="book-block">
+      <a href="/decode/quiz" className="cta-button cta-pill">
+        Book my 1-1 Thyroid Consultation
+        <Arrow />
+      </a>
+      <p className="cta-cost">
+        <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
+      </p>
+    </div>
   );
 }
 
@@ -342,11 +346,15 @@ function BookButton() {
  *  decides. Verbatim from HashimotoProof's data, never retyped here. */
 function ButtonQuote({ who, sentences = 1 }: { who: string; sentences?: number }) {
   const story = HASHIMOTO_STORIES.find((h) => h.name === who);
-  if (!story) return null;
+  // Braced on purpose: the word-budget test reads text between ">" and "<",
+  // and without the brace it counted this line of code as twelve words.
+  if (!story) {
+    return null;
+  }
   const words = story.quote.split(/(?<=\.)\s/).slice(0, sentences).join(" ");
   return (
-    <figure className="mx-auto mt-5 max-w-[440px] text-center">
-      <blockquote className="m-0 text-[length:var(--fs-sm)] italic leading-[var(--lh-body)] text-[var(--t1)]">
+    <figure className="button-quote mx-auto mt-6 max-w-[440px] text-center">
+      <blockquote className="m-0 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t1)]">
         &ldquo;{words}&rdquo;
       </blockquote>
       <figcaption className="mt-1.5 text-[length:var(--fs-3xs)] text-[var(--t2)]">
@@ -370,12 +378,23 @@ function ButtonRow({ quote }: { quote?: string } = {}) {
 export default function DecodePage() {
   return (
     // theme-decode: red buttons, gold accents (globals.css).
-    <main className="theme-decode theme-clinic">
+    // decode-premium: the 6-Dec-2026 look (app/decode/premium/*.css).
+    <main className="theme-decode theme-clinic decode-premium">
       <RevealOnScroll />
-      {/* ── 1. Hero (white) ─────────────────────────────────────────────── */}
-      <section className="decode-hero bg-white">
-        <div className="container-default mx-auto w-full max-w-[760px] px-4 pb-10 pt-7 text-center md:px-6 md:pb-14 md:pt-14">
-          <p className="m-0 text-[length:var(--fs-3xs)] font-medium text-[var(--t2)]">
+      {/* ── 0. Top bar (6-Dec-2026, premium plan step 1, critique F5). Names
+          the coach in the first second. Cream, not sticky, no links and no
+          button: the page still has one job. */}
+      <header className="decode-topbar">
+        <div className="decode-topbar__inner">
+          <p className="decode-topbar__name">Swapnil Umbarkar</p>
+          <p className="decode-topbar__role">Thyroid fat-loss coach</p>
+        </div>
+      </header>
+
+      {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
+      <section className="decode-hero">
+        <div className="decode-hero__inner container-default mx-auto w-full max-w-[760px] px-4 text-center md:px-6">
+          <p className="hero-for m-0 text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
             For working Indian women 28+ who are doing everything right and still feel stuck
           </p>
           {/* The family is NOT pinned here any more. It used to be set inline
@@ -404,10 +423,10 @@ export default function DecodePage() {
                 therefore stated as what coaching can honestly move — metabolism,
                 energy, strength — and the guarantee carries the weight the
                 kilogram figure used to. */}
-            I&rsquo;ll help you lose 10+ kg, improve your metabolism &amp; energy levels in 90 days
+            I&rsquo;ll help you lose 10+&nbsp;kg, improve your metabolism &amp; energy levels in 90 days
           </h1>
 
-          <p className="mx-auto mt-4 text-[length:var(--fs-base)] font-bold leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]" style={{ color: "var(--clinic-wine)" }}>
+          <p className="hero-guarantee mx-auto mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
             Or I&rsquo;ll keep coaching you free until you get there.
           </p>
 
@@ -454,37 +473,32 @@ export default function DecodePage() {
               text, and the video stays below the button so it cannot push the CTA
               down the page. Anything added to this hero in future goes BELOW the
               button, not above it. */}
-          <HeroProofStrip claimsOnly countUp face={COACH_IMAGE} faces={HERO_FACES} />
+          <HeroProofStrip claimsOnly countUp face={COACH_IMAGE} faces={HERO_FACES} premium />
 
-          <div className="mt-6 flex flex-col items-center">
-            <a
-              href="/decode/quiz"
-              className="cta-button"
-              style={{ maxWidth: "24rem", textDecoration: "none" }}
-            >
+          <div className="hero-cta flex flex-col items-center">
+            <a href="/decode/quiz" className="cta-button cta-pill">
               Book my 1-1 Thyroid Consultation
-              <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
+              <Arrow />
             </a>
-            <p className="mx-auto mt-3 max-w-[420px] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-              Every case is personally reviewed before the call.
+            <p className="cta-cost">
+              <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
             </p>
-            {/* The refund line was this page's strongest risk-reversal sentence
-                and it was quoted, never reworded. With nothing to refund it is
-                meaningless, so it is replaced rather than deleted: the promise
+            {/* ONE trust line under the button (6-Dec-2026, premium plan step
+                2). It merges two lines: "Every case is personally reviewed
+                before the call." and "No card, nothing to pay. Come with your
+                report and leave knowing your blocker."
+
+                That second line replaced the refund line, this page's
+                strongest risk-reversal sentence. With nothing to refund it was
+                meaningless, so it was replaced rather than deleted: the promise
                 it made was "you will not leave empty-handed", and that still
-                stands. Do not reinstate the ₹299 wording while the call is
-                free. */}
-            <p className="mx-auto mt-3 max-w-[560px] text-[length:var(--fs-sm)] font-bold leading-[var(--lh-body)] text-[var(--t1)]">
-              No card, nothing to pay. Come with your report and leave knowing your blocker.
-            </p>
-            {/* The one line that reframes the whole offer, moved below the button
-                on 23-Sep: the fold rule from Clarity is that nothing new goes
-                above the CTA. It answers "my reports are normal, why would a call
-                help", which is the objection the ad traffic arrives with. */}
-            <p className="mx-auto mt-4 text-[length:var(--fs-xs)] font-bold leading-[var(--lh-tight)] text-[var(--t1)] md:text-[length:var(--fs-base)]">
-              <span className="rounded-lg px-2 py-1" style={{ background: "var(--clinic-marker)", boxDecorationBreak: "clone", WebkitBoxDecorationBreak: "clone" }}>
-                A &ldquo;normal&rdquo; report is not the same as a thyroid that is working.
-              </span>
+                stands (lib/decode-landing.test.ts holds the words). Do not
+                reinstate the ₹299 wording while the call is free.
+
+                The highlighted "normal report" line that sat under these moved
+                to CompareSection, where it makes its point. */}
+            <p className="hero-trust mx-auto max-w-[460px] text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
+              No card, nothing to pay. I review your case before the call, and you leave knowing your blocker.
             </p>
           </div>
 
@@ -492,21 +506,21 @@ export default function DecodePage() {
               first act is a tap about herself, not "book a consultation". A
               GET form, not links: each option lands on /decode/quiz?stuck=…,
               which records it exactly like a tap inside the quiz. */}
-          <form action="/decode/quiz" method="get" className="mx-auto mt-8 w-full max-w-[560px]">
-            <p className="m-0 text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] text-[var(--t2)]">
+          <form action="/decode/quiz" method="get" className="one-tap-form mx-auto w-full max-w-[560px]">
+            <p className="one-tap-kicker m-0 text-[length:var(--fs-xs)] leading-[var(--lh-tight)]">
               Or start with one tap
             </p>
-            <p className="mb-0 mt-2 text-[length:var(--fs-lg)] font-semibold leading-[var(--lh-tight)] text-[var(--t1)]">
+            <p className="one-tap-q mb-0 mt-2 text-[length:var(--fs-lg)] leading-[var(--lh-tight)] text-[var(--t1)]">
               {FIRST_QUESTION.q}
             </p>
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <div className="mt-4 grid grid-cols-2 gap-2">
               {FIRST_QUESTION.options.map((o) => (
                 <button
                   key={o}
                   type="submit"
                   name={FIRST_QUESTION.id}
                   value={o}
-                  className="one-tap rounded-xl px-3 py-3.5 text-[length:var(--fs-sm)] font-medium leading-[var(--lh-tight)] text-[var(--t1)]"
+                  className="one-tap text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]"
                 >
                   {o}
                 </button>
@@ -518,32 +532,35 @@ export default function DecodePage() {
               session (the homepage keeps the original; see CUTS in
               HeroVideo). Only its poster loads until she taps play, so it
               costs the page almost nothing. */}
-          <div className="mx-auto mt-8 w-full max-w-[560px]">
-            <p className="mb-3 text-[length:var(--fs-xs)] font-bold text-[var(--t1)]">
+          <div className="hero-video mx-auto w-full max-w-[560px]">
+            <p className="hero-video__label mb-3 text-[length:var(--fs-xs)] text-[var(--t1)]">
               Why thyroid fat loss is not the same
             </p>
             <HeroVideo cut="decode" />
           </div>
-          <ResultsMarquee />
+          <ResultsMarquee premium />
         </div>
       </section>
 
-      {/* After the hero: cream, with sand every third block (5-Dec; was
-          ivory from 26-Nov, the near-black band before that). */}
-      <div className="band-clinic">
+      {/* BAND RHYTHM (6-Dec-2026, premium plan section 4): cream hero, then
+          sand, cream, the first deep wine "night" band (video stories and the
+          TSH proof), cream, sand, night again for the method, then cream and
+          sand alternating down to the wine close. The section ORDER is the
+          one lib/decode-landing.test.ts pins; only the grounds changed. */}
+      <div className="band-sand">
         {/* ── 2. Why nothing has worked (was SymptomChips) ─────────────── */}
         <CompareSection />
       </div>
 
-      <div className="band-sand">
+      <div className="band-clinic">
         {/* ── 3. Proof ─────────────────────────────────────────────────── */}
-        <TransformationWall compact countUp showAge noPillars />
+        <TransformationWall compact countUp showAge noPillars premium />
         <ButtonRow quote="Divya M." />
       </div>
 
-      <div className="band-clinic">
-        <VideoTestimonial compact />
-        <HashimotoProof />
+      <div className="band-night">
+        <VideoTestimonial compact premium />
+        <HashimotoProof premium />
         {/* The Hashimoto's reader is at her most convinced right here: she came
             looking for someone who works with her condition and has just been
             told, plainly, what will and will not change. Without a button she
@@ -551,52 +568,49 @@ export default function DecodePage() {
         <ButtonRow />
       </div>
 
-      <div className="band-sand">
-        <WhatsappProofSection hideCta limit={3} verbatim />
+      <div className="band-clinic">
+        <WhatsappProofSection hideCta limit={3} verbatim premium />
         <ButtonRow />
       </div>
 
-      <div className="band-clinic">
+      <div className="band-sand">
         {/* ── 4. Meet your coach ───────────────────────────────────────── */}
         <CoachIntro />
+      </div>
 
+      <div className="band-night">
         {/* ── 5. The method ────────────────────────────────────────────── */}
         <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="method-heading">
           <div className="mx-auto w-full max-w-[880px]">
             <header className="text-center" data-reveal>
               <p className="section-label">The method</p>
               <h2 id="method-heading" className="section-title mx-auto text-balance">
-                The Thyroid <span className="decode-gold">L.E.A.N.</span> Method
+                The Thyroid <span className="decode-gold">L.E.A.N.</span> method
               </h2>
             </header>
             <LeanMethod />
           </div>
         </section>
-
       </div>
 
-      <div className="band-sand">
+      <div className="band-clinic">
         {/* ── 6. What you get · how booking works ──────────────────────── */}
         <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="get-heading">
           <div className="mx-auto w-full max-w-[640px]">
             <header className="text-center" data-reveal>
               <p className="section-label">Your Root Cause Session</p>
               <h2 id="get-heading" className="section-title mx-auto text-balance">
-                What you leave <span className="decode-gold">with</span>
+                What you leave with
               </h2>
             </header>
             <ul className="mx-auto mt-7 flex list-none flex-col gap-3 p-0">
               {GET.map((line) => (
                 <li
                   key={line}
-                  className="decode-card relative py-4 pl-11 pr-4 text-[length:var(--fs-xs)] font-medium leading-[var(--lh-tight)] text-[var(--t1)]"
+                  className="decode-card flex gap-3 px-4 py-4 text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-4 top-1/2 h-3 w-3 -translate-y-1/2 rounded-full"
-                    style={{ background: "var(--clinic-green)" }}
-                  />
-                  {line}
+                  <Tick />
+                  <span>{line}</span>
                 </li>
               ))}
             </ul>
@@ -609,7 +623,7 @@ export default function DecodePage() {
             <header className="mt-14 text-center" data-reveal>
               <p className="section-label">How booking works</p>
               <h2 id="steps-heading" className="section-title mx-auto text-balance">
-                Three steps to <span className="decode-gold">your call</span>
+                Three steps to your call
               </h2>
             </header>
             {/* The rail fills and each number lights up in turn as the list
@@ -640,10 +654,9 @@ export default function DecodePage() {
             </div>
           </div>
         </section>
-
       </div>
 
-      <div className="band-clinic">
+      <div className="band-sand">
         {/* ── 7a. Why now ──────────────────────────────────────────────── */}
         <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="now-heading">
           <div className="mx-auto w-full max-w-[640px]">
@@ -653,10 +666,10 @@ export default function DecodePage() {
                 What will the <span className="decode-gold">next year</span> look like?
               </h2>
             </header>
-            <p className="mt-7 text-center text-[length:var(--fs-xs)] font-bold text-[var(--t1)]">It often starts with:</p>
-            <ul className="mt-4 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
+            <p className="lead-in mt-7 text-center text-[length:var(--fs-xs)] text-[var(--t1)]">It often starts with:</p>
+            <ul className="mx-auto mt-4 grid w-fit list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 sm:gap-x-10">
               {WHY_NOW.map((line) => (
-                <li key={line} className="decode-card px-4 py-3.5 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t1)]">
+                <li key={line} className="why-now-line text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t1)]">
                   {line}
                 </li>
               ))}
@@ -666,7 +679,9 @@ export default function DecodePage() {
             </p>
           </div>
         </section>
+      </div>
 
+      <div className="band-clinic">
         {/* ── 7. Who this is for ───────────────────────────────────────── */}
         <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="fit-heading">
           <div className="mx-auto w-full max-w-[640px]">
@@ -676,18 +691,16 @@ export default function DecodePage() {
                 Not another diet chart. <span className="decode-gold">Your report, read properly.</span>
               </h2>
             </header>
-            <p className="mt-7 text-[length:var(--fs-xs)] font-bold text-[var(--t1)]">This is for you if:</p>
+            <p className="lead-in mt-7 text-[length:var(--fs-xs)] text-[var(--t1)]">This is for you if:</p>
             <ul className="mt-3 flex list-none flex-col gap-3 p-0">
               {FOR_YOU.map((line) => (
                 <li key={line} className="flex gap-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t1)]">
-                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" className="mt-[3px] flex-none">
-                    <path d="M4 10.5l4 4 8-9" fill="none" stroke="#1b7f52" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
+                  <Tick />
                   <span>{line}</span>
                 </li>
               ))}
             </ul>
-            <p className="mt-8 text-[length:var(--fs-xs)] font-bold text-[var(--t1)]">This is not for you if:</p>
+            <p className="lead-in mt-8 text-[length:var(--fs-xs)] text-[var(--t1)]">This is not for you if:</p>
             <ul className="mt-3 flex list-none flex-col gap-3 p-0">
               {NOT_FOR_YOU.map((line) => (
                 <li key={line} className="flex gap-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">
@@ -698,51 +711,53 @@ export default function DecodePage() {
             </ul>
           </div>
         </section>
+      </div>
 
+      <div className="band-sand">
         {/* ── 8. FAQ ───────────────────────────────────────────────────── */}
         <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="faq-heading">
           <div className="mx-auto w-full max-w-[640px]">
             <header className="text-center" data-reveal>
               <p className="section-label">Before you book</p>
               <h2 id="faq-heading" className="section-title mx-auto text-balance">
-                Quick <span className="decode-gold">questions</span>
+                Quick questions
               </h2>
             </header>
             <div className="mt-7 flex flex-col gap-3" data-reveal>
               {FAQ.map((f) => (
-                <details key={f.q} className="faq-item decode-card px-5 py-4">
-                  <summary className="flex items-center justify-between gap-4 text-[length:var(--fs-sm)] font-semibold leading-[var(--lh-tight)] text-[var(--t1)]">
+                <details key={f.q} className="faq-item decode-card px-5">
+                  <summary className="flex items-center justify-between gap-4 py-4 text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]">
                     {f.q}
                     <svg aria-hidden="true" width="14" height="14" viewBox="0 0 10 10" className="faq-chevron flex-none">
-                      <polyline points="2,4 5,7 8,4" fill="none" stroke="#5b4e48" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                      <polyline points="2,4 5,7 8,4" />
                     </svg>
                   </summary>
-                  <p className="m-0 mt-2 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">{f.a}</p>
+                  <p className="m-0 pb-5 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">{f.a}</p>
                 </details>
               ))}
             </div>
           </div>
         </section>
-
       </div>
 
-      {/* ── 9. Last button, on the page's ONE wine band (5-Dec; was petrol
-          from 27-Nov). The button turns cream with a red label here (6.6:1),
-          because a red button on wine would vanish; the sticky bar is hidden
-          while this button is on screen, so no screen ever shows two button
-          styles. */}
+      {/* ── 9. Last button, on the closing wine band (5-Dec; was petrol
+          from 27-Nov; deep wine "night" with gold since 6-Dec, base.css). The
+          button turns cream with a wine label here, because a red button on
+          wine would vanish; the sticky bar is hidden while this button is on
+          screen, so no screen ever shows two button styles. */}
       <div className="band-wine">
         <section className="px-4 py-16 text-center md:px-6 md:py-28">
           <div className="mx-auto w-full max-w-[760px]">
             <h2 className="m-0 mb-8 text-[length:var(--fs-2xl)] leading-[var(--lh-display)]">Find your blocker.</h2>
-            <a
-              href="/decode/quiz"
-              className="cta-button mx-auto"
-              style={{ maxWidth: "24rem", textDecoration: "none" }}
-            >
-              Book my 1-1 Thyroid Consultation
-              <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
-            </a>
+            <div className="book-block">
+              <a href="/decode/quiz" className="cta-button cta-pill">
+                Book my 1-1 Thyroid Consultation
+                <Arrow />
+              </a>
+              <p className="cta-cost">
+                <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
+              </p>
+            </div>
             {SHOW_PROGRAMME_PRICE && (
               <p className="mx-auto mt-4 max-w-[var(--measure-caption)] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
                 After the consultation, if the full 3-month programme is the
@@ -752,30 +767,30 @@ export default function DecodePage() {
             )}
           </div>
         </section>
-      </div>
 
-      <div className="band-clinic">
         {/* THE PAGE'S ONE EXIT. Every other link here goes to the quiz, and the
             page test enforces it; /privacy is the exception she is owed,
             because the next screen asks for her WhatsApp number and her
             answers about her thyroid. The footer stays inside <main> and inside
-            this dark band on purpose: moved out of the band it would lose the
-            band's ground and the ink written for it, the same shape as the
-            08-Nov proof-card bug. */}
-        <footer className="px-4 pb-14 pt-8 text-center md:px-6">
+            this dark band on purpose (back inside it since 6-Dec-2026, so the
+            page closes on one dark ground): moved out of the band it would
+            lose the band's ground and the ink written for it, the same shape
+            as the 08-Nov proof-card bug. */}
+        <footer className="decode-footer px-4 pb-14 pt-2 text-center md:px-6">
           <div className="mx-auto w-full max-w-[760px]">
             <p className="mx-auto text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
               Individual results vary. Not a substitute for medical advice.
             </p>
-            {/* Colour and underline go in style, not className: globals.css
-                resets every link with an unlayered rule (color: inherit,
-                text-decoration: none), and unlayered CSS beats any Tailwind
-                utility. As utilities they rendered navy on this dark band, at
-                about 1.1:1, with no underline. */}
+            {/* Colour and underline come from .decode-footer__link in
+                premium/page.css, not from Tailwind: globals.css resets every
+                link with an unlayered rule (color: inherit, text-decoration:
+                none), and unlayered CSS beats any Tailwind utility. As
+                utilities they rendered navy on this dark band, at about
+                1.1:1, with no underline. The scoped page.css rule is unlayered
+                too, and more specific than the reset. */}
             <a
               href="/privacy"
-              className="mt-1 inline-block py-2 text-[length:var(--fs-3xs)] leading-[var(--lh-body)]"
-              style={{ color: "var(--t2)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+              className="decode-footer__link mt-1 inline-block py-2 text-[length:var(--fs-3xs)] leading-[var(--lh-body)]"
             >
               Privacy policy
             </a>

@@ -72,6 +72,23 @@ function fmt(t: number): string {
 
 export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
   const vsl = CUTS[cut];
+  // /decode premium look (6-Dec-2026, docs/decode-premium-plan-2026-12-06.md).
+  // Keyed on the cut, which only /decode plays: every `decode ?` below leaves
+  // the original cut's markup exactly as it was, so the homepage is unchanged.
+  // On the decode cut:
+  //  - the poster is ALSO a real <img> over the player until she taps play
+  //    (critique F8: the frame read as a black box). A <video poster> is
+  //    painted by the media pipeline, and some in-app browsers and every
+  //    DOM-to-image capture leave it black; an <img> paints everywhere. Same
+  //    URL as the poster attribute, so it is one download, and the attribute
+  //    still covers the gap between her tap and the first frame;
+  //  - the whole frame is the play button, a cream disc on a flat neutral
+  //    scrim, with a press scale;
+  //  - no handwritten note (premium rule: no handwritten type), no glow
+  //    shadow, no hairline border, no glass blur on the control bar, and the
+  //    bar waits until she has started, so the poster carries nothing else.
+  // Styling: app/decode/premium/hero-media.css.
+  const decode = cut === "decode";
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [started, setStarted] = useState(false);
@@ -208,10 +225,10 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
   };
 
   return (
-    <div className="relative mx-auto w-full max-w-[860px]">
+    <div className={decode ? "hero-video relative mx-auto w-full max-w-[860px]" : "relative mx-auto w-full max-w-[860px]"}>
       <div
-        className="relative overflow-hidden rounded-[var(--r-xl)] border border-[var(--p-border)]"
-        style={{
+        className={decode ? "hero-video__frame relative overflow-hidden rounded-[18px] bg-[#171213]" : "relative overflow-hidden rounded-[var(--r-xl)] border border-[var(--p-border)]"}
+        style={decode ? undefined : {
           background: "#111114",
           boxShadow:
             "0 0 0 1px rgba(36, 31, 26,0.05), 0 24px 70px -20px rgba(36, 31, 26,0.28)",
@@ -236,8 +253,37 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
                 onError={() => setMissing(true)}
               />
 
+              {/* Decode cut: the poster as a real image until she starts. */}
+              {decode && !started && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={vsl.poster}
+                  alt=""
+                  aria-hidden="true"
+                  decoding="async"
+                  className="hero-video__poster"
+                />
+              )}
+
+              {/* Decode cut: the whole frame plays; the disc is the target she
+                  sees. Same handler and tracking as the button below. */}
+              {decode && !playing && (
+                <button
+                  type="button"
+                  onClick={toggle}
+                  aria-label="Play the video"
+                  className="hero-video__play"
+                >
+                  <span className="hero-video__disc" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M8 5.5v13l11-6.5-11-6.5z" />
+                    </svg>
+                  </span>
+                </button>
+              )}
+
               {/* Centre play button — hidden once playing */}
-              {!playing && (
+              {!decode && !playing && (
                 <button
                   type="button"
                   onClick={toggle}
@@ -256,7 +302,7 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
               )}
 
               {/* Handwritten annotation — sm+ only, hidden once started */}
-              {!started && (
+              {!decode && !started && (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute left-1/2 top-1/2 hidden translate-x-[52px] translate-y-[34px] items-end gap-1 sm:flex"
@@ -295,13 +341,14 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
 
               {/* Custom control bar — fades out during playback so it never
                   covers the video's burned-in subtitles. */}
+              {(!decode || started) && (
               <div
                 onMouseEnter={revealControls}
                 onMouseMove={revealControls}
-                className="absolute inset-x-0 bottom-0 z-[2] flex h-[44px] items-center gap-3 border-t border-white/10 px-4"
+                className={decode ? "hero-video__bar absolute inset-x-0 bottom-0 z-[2] flex h-[44px] items-center gap-3 px-4" : "absolute inset-x-0 bottom-0 z-[2] flex h-[44px] items-center gap-3 border-t border-white/10 px-4"}
                 style={{
-                  background: "rgba(15,16,18,0.72)",
-                  backdropFilter: "blur(12px)",
+                  background: decode ? "rgba(20,14,15,0.86)" : "rgba(15,16,18,0.72)",
+                  ...(decode ? {} : { backdropFilter: "blur(12px)" }),
                   opacity: controlsVisible ? 1 : 0,
                   pointerEvents: controlsVisible ? "auto" : "none",
                   transition: "opacity 320ms ease",
@@ -332,8 +379,8 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
                 />
 
                 <span
-                  className="shrink-0 text-[length:var(--text-2xs)] text-white/55"
-                  style={{ fontFamily: "var(--font-geist-mono, monospace)" }}
+                  className={decode ? "hero-video__time shrink-0" : "shrink-0 text-[length:var(--text-2xs)] text-white/55"}
+                  style={decode ? undefined : { fontFamily: "var(--font-geist-mono, monospace)" }}
                 >
                   {fmt(time)} / {fmt(duration)}
                 </span>
@@ -360,6 +407,7 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" /></svg>
                 </button>
               </div>
+              )}
             </>
           )}
         </div>

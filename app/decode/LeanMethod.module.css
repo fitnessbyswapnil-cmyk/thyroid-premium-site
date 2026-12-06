@@ -1,156 +1,121 @@
-/* The Thyroid L.E.A.N. monogram (LeanMethod.tsx). Finished state is the
-   default; RevealOnScroll's .reveal-wait is the only override. Only
-   stroke-dashoffset, opacity and transform move. */
+/* The Thyroid L.E.A.N. monogram (LeanMethod.tsx), premium look 6-Dec-2026.
+   Four gold letters, each with its area name under it: two by two on a phone,
+   four across once the column is wide enough. No boxes, no lines, no glow.
+
+   Colours are three custom properties set in app/decode/premium/lean.css
+   (gold and cream on the night band, gold-ink and ink on a light one); the
+   fallbacks here are the night band's.
+
+   Finished state is the default; RevealOnScroll's .reveal-wait is the only
+   override. Only stroke-dashoffset, opacity and transform move. */
 
 .root {
   container-type: inline-size;
-  margin-top: clamp(2.25rem, 7vw, 3.75rem);
+  margin-top: clamp(2.5rem, 8vw, 4rem);
 }
 
 /* The page's generic reveal fades and blurs the whole block. Here the pen is
-   the reveal, so the block itself stays sharp while it waits. */
+   the reveal, so the block itself stays sharp while it waits (lean.css holds
+   the same rule at the premium scope's weight). */
 :global(.theme-clinic) .root[data-reveal]:global(.reveal-wait) {
   opacity: 1;
   transform: none;
   filter: none;
 }
 
-.frame {
-  max-width: 720px;
-  margin-inline: auto;
-}
-
-/* ── The monogram ─────────────────────────────────────────────────────── */
-.mark {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-  color: var(--clinic-wine);
-}
-
-/* The pen: masked to the outside of the glyphs, so 4 units of stroke show as
-   a 2-unit line (about 0.9px on a phone, 1.8px at 720px). */
-.pen {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 4;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  stroke-dasharray: 1 2;
-  stroke-dashoffset: 0;
-}
-
-/* The fill carries a hairline of its own colour so it overlaps the pen line
-   by a fraction: without it the two anti-aliased edges leave a pale seam. */
-.ink {
-  fill: currentColor;
-  stroke: currentColor;
-  stroke-width: 1.2;
-  stroke-linejoin: round;
-  opacity: 1;
-}
-
-/* ── The hairline ─────────────────────────────────────────────────────── */
-.rule {
-  height: 1px;
-  margin: clamp(1.25rem, 4.5vw, 2.25rem) 5% 0;
-  background: rgba(79, 7, 22, 0.4);
-  transform: scaleX(1);
-  transform-origin: 50% 50%;
-}
-
-/* ── The names. Phone: an index whose initials spell the word again. ──── */
+/* ── The four letters ─────────────────────────────────────────────────── */
 .list {
   list-style: none;
-  width: fit-content;
-  margin: clamp(1.75rem, 6vw, 2.5rem) auto 0;
+  max-width: 880px;
+  margin: 0 auto;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.75rem 1rem;
+}
+
+@container (min-width: 640px) {
+  .list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
 }
 
 .item {
   display: flex;
-  align-items: baseline;
-  gap: 0.875rem;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(1rem, 3.5cqi, 1.5rem);
   margin: 0;
+  text-align: center;
 }
 
-.initial {
-  flex: none;
-  width: 1.2em;
-  text-align: center;
-  font-family: var(--font-display), Georgia, serif;
-  font-size: var(--fs-xl);
-  font-style: italic;
-  font-weight: 600;
-  line-height: 1;
-  color: var(--clinic-wine);
+/* About 90px of letter on a phone, 135px on a desktop. */
+.mark {
+  display: block;
+  width: min(100%, clamp(5.5rem, 26cqi, 8.75rem));
+  height: auto;
+  overflow: visible;
+  color: var(--lean-letter, #c9a25a);
+}
+
+/* The pen: a gold line that traces each contour, then stays under the fill
+   (pathLength="1", so every contour finishes with its transition). */
+.pen {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: butt;
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 0;
+}
+
+.ink {
+  fill: currentColor;
+  opacity: 1;
 }
 
 .name {
-  font-family: var(--font-body), system-ui, sans-serif;
-  font-size: var(--fs-3xs);
-  font-weight: 500;
-  line-height: var(--lh-tight);
-  letter-spacing: var(--ls-caps);
-  text-transform: uppercase;
-  color: var(--clinic-muted);
+  display: block;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: var(--lh-heading);
+  letter-spacing: var(--ls-heading);
+  color: var(--lean-name, #f6ede3);
 }
 
-/* Wider: four columns, each name centred under its letter on two lines. */
-@container (min-width: 560px) {
-  .list {
-    width: auto;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0;
-  }
-
-  .item {
-    flex-direction: column;
-    align-items: center;
-    gap: 0.625rem;
-    text-align: center;
-  }
-
-  .initial {
-    width: auto;
-  }
-
-  /* Tracking trails the last letter; pull it back so the line centres. */
-  .word {
-    display: block;
-    margin-inline-end: calc(-1 * var(--ls-caps));
-  }
+.word {
+  display: block;
 }
 
 /* ── The closing line ─────────────────────────────────────────────────── */
 .close {
   max-width: 30em;
-  margin: clamp(2.25rem, 7vw, 3.25rem) auto 0;
-  font-family: var(--font-body), system-ui, sans-serif;
+  margin: clamp(3rem, 9vw, 4.5rem) auto 0;
+  font-family: var(--font-pjs), system-ui, sans-serif;
   font-size: var(--fs-base);
+  font-weight: 500;
   line-height: var(--lh-body);
   text-align: center;
   text-wrap: balance;
-  color: var(--clinic-muted);
+  color: var(--lean-note, #d9c7b9);
 }
 
 .sentence {
   display: block;
 }
 
+.answer {
+  font-weight: 700;
+  color: var(--lean-name, #f6ede3);
+}
+
 .em {
-  font-family: var(--font-display), Georgia, serif;
-  font-size: var(--fs-lg);
-  font-style: italic;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  color: var(--clinic-wine);
+  font-style: normal;
+  font-weight: 700;
+  color: var(--lean-letter, #c9a25a);
 }
 
 /* ── Waiting (below the fold, before it is seen) ──────────────────────── */
@@ -160,37 +125,31 @@
 .root:global(.reveal-wait) .ink {
   opacity: 0;
 }
-.root:global(.reveal-wait) .rule {
-  transform: scaleX(0);
-}
-.root:global(.reveal-wait) .item {
+.root:global(.reveal-wait) .name {
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(12px);
 }
 .root:global(.reveal-wait) .close {
   opacity: 0;
-  transform: translateY(6px);
+  transform: translateY(8px);
 }
 
 /* Transitions run only on the way in, so hiding it on load is instant. The
    per-element delays are inline (LeanMethod.tsx). */
 .root:not(:global(.reveal-wait)) .pen {
-  transition: stroke-dashoffset 0.6s cubic-bezier(0.45, 0.05, 0.3, 1);
+  transition: stroke-dashoffset 0.8s cubic-bezier(0.45, 0.05, 0.3, 1);
 }
 .root:not(:global(.reveal-wait)) .ink {
   transition: opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.root:not(:global(.reveal-wait)) .rule {
-  transition: transform 1s cubic-bezier(0.65, 0, 0.35, 1);
-}
-.root:not(:global(.reveal-wait)) :is(.item, .close) {
+.root:not(:global(.reveal-wait)) :is(.name, .close) {
   transition:
     opacity 0.6s ease,
-    transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transform 0.6s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .root:not(:global(.reveal-wait)) :is(.pen, .ink, .rule, .item, .close) {
+  .root:not(:global(.reveal-wait)) :is(.pen, .ink, .name, .close) {
     transition: none;
   }
 }

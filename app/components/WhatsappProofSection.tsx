@@ -367,18 +367,55 @@ function ProofCard({
   )
 }
 
+// ── PremiumProofCard (/decode only) ───────────────────────────────────────────
+// 6-Dec-2026, docs/decode-premium-plan-2026-12-06.md §4.7. The same three
+// parts in the same order (her line, the screenshot, who sent it), drawn the
+// premium way: a white card on the cream band, 18px corners, no outline, no
+// shadow, no hover lift. Every colour and size lives in
+// app/decode/premium/coach.css. Nothing is printed on the screenshot.
+
+function PremiumProofCard({ card, verbatim }: { card: ProofCard; verbatim: boolean }) {
+  const line = verbatim && card.quote ? card.quote : card.headline
+  return (
+    <article className="wa-card">
+      <h3 className="wa-card__quote">
+        {verbatim && card.quote ? <>&ldquo;{card.quote}&rdquo;</> : card.headline}
+      </h3>
+      <div className="wa-card__shot">
+        <Image
+          src={card.image}
+          alt={`WhatsApp screenshot, ${line} (${card.client})`}
+          fill
+          sizes="(max-width: 1023px) min(90vw, 420px), 330px"
+          className="object-contain"
+          draggable={false}
+          loading="lazy"
+        />
+      </div>
+      <p className="wa-card__client">{card.client}</p>
+    </article>
+  )
+}
+
 // ── Section ───────────────────────────────────────────────────────────────────
 
 /**
  * `hideCta`: render the screenshots without the closing SectionCta. /decode
  * reuses this proof block and carries its own buttons to the quiz, so it hides
  * this one. Default false — the home page keeps its button.
+ *
+ * `premium` (6-Dec-2026, /decode only): the premium look. No ambient glows,
+ * the band's own ground shows through, a sentence-case heading (same words,
+ * case only), and PremiumProofCard in a stack (one column on phones, one row
+ * of three on wide screens; never a carousel). Default false = the home page's
+ * output exactly as it was.
  */
 export default function WhatsappProofSection({
   hideCta = false,
   limit,
   verbatim = false,
-}: { hideCta?: boolean; limit?: number; verbatim?: boolean } = {}) {
+  premium = false,
+}: { hideCta?: boolean; limit?: number; verbatim?: boolean; premium?: boolean } = {}) {
   // `limit`: /decode shows three screenshots, not eight. Proof works by
   // accumulation up to a point and then stops — a woman deciding whether to
   // book the call is convinced by six proof units or she is gone, and the page was
@@ -386,6 +423,46 @@ export default function WhatsappProofSection({
   // the ARGUMENT would cost a sale. Default undefined = all of them, so the
   // home page is unchanged.
   const cards = typeof limit === "number" ? ALL_CARDS.slice(0, limit) : ALL_CARDS
+  if (premium) {
+    // No `cv-auto` here: content-visibility skipped painting these cards in
+    // full-page captures, and with three cards it saves next to nothing.
+    return (
+      <section className="wa-proof" aria-labelledby="whatsapp-proof-heading">
+        <div className="wa-proof__head container-default">
+          <Reveal as="p" className="section-label">
+            Unedited screenshots
+          </Reveal>
+          <Reveal
+            as="h2"
+            id="whatsapp-proof-heading"
+            delay={0.12}
+            className="section-title mx-auto text-balance"
+            style={{ maxWidth: "20ch" }}
+          >
+            What they sent afterwards.
+          </Reveal>
+        </div>
+        <div className="wa-proof__grid">
+          {cards.map((card) => (
+            <PremiumProofCard key={card.id} card={card} verbatim={verbatim} />
+          ))}
+        </div>
+        {!hideCta && (
+          <div className="container-default">
+            <SectionCta
+              variant="primary"
+              className="mx-auto mt-12 max-w-sm"
+              buttonClassName=""
+              label="Schedule My 1-1 Thyroid Consultation"
+              sublabel="Free · 60 minutes · one to one"
+              ariaLabel="Schedule my 1-1 thyroid fat loss session"
+              location="transformations"
+            />
+          </div>
+        )}
+      </section>
+    )
+  }
   return (
     // White is mandatory here: WhatsApp green against a yellow wash plus a red
     // CTA makes a red-yellow-green traffic light, on the calmest section of the

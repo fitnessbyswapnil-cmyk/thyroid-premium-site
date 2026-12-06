@@ -79,8 +79,8 @@ test("the section carries the same qualifier the rest of the page carries", () =
 });
 
 test("the page renders it inside the proof block", () => {
-  const at = PAGE.indexOf("<HashimotoProof />");
+  const at = PAGE.indexOf("<HashimotoProof premium />");
   assert.ok(at > -1, "the section is on the page");
-  assert.ok(at > PAGE.indexOf("<VideoTestimonial compact />"), "it follows the video proof");
+  assert.ok(at > PAGE.indexOf("<VideoTestimonial compact premium />"), "it follows the video proof");
   assert.ok(at < PAGE.indexOf("<WhatsappProofSection"), "and comes before the screenshots");
 });

@@ -73,7 +73,22 @@ export default function HeroProofStrip({
   countUp = false,
   face = "",
   faces = [],
-}: { claimsOnly?: boolean; countUp?: boolean; face?: string; faces?: readonly string[] } = {}) {
+  premium = false,
+}: {
+  claimsOnly?: boolean;
+  countUp?: boolean;
+  face?: string;
+  faces?: readonly string[];
+  /** /decode premium look (docs/decode-premium-plan-2026-12-06.md). Styled
+   *  only by app/decode/premium/hero-media.css. Default false: every other
+   *  caller renders exactly what it did before. */
+  premium?: boolean;
+} = {}) {
+  if (premium) {
+    return (
+      <PremiumStrip claimsOnly={claimsOnly} countUp={countUp} face={face} faces={faces} />
+    );
+  }
   return (
     // All five items visible on a 390px screen with NO horizontal scrolling —
     // the old row overflowed, cutting quotes mid-word ("Lost 4.5 …") unless
@@ -126,22 +141,84 @@ export default function HeroProofStrip({
         </div>
 
         {/* Quotes — 2x2 grid on mobile, inline row from sm up */}
-        {!claimsOnly && (
-        <div className="grid w-full grid-cols-2 gap-x-3 gap-y-3 sm:flex sm:w-auto sm:items-center sm:gap-6">
-          {PROOF.map((a) => (
-            <Fragment key={a.initials}>
-              <span aria-hidden="true" className="hidden h-12 w-px shrink-0 bg-[var(--b-soft)] sm:block" />
-              <div role="listitem" className="flex min-w-0 items-center gap-2 sm:shrink-0 sm:gap-3">
-                <Avatar a={a} />
-                <div className="min-w-0 sm:max-w-[150px]">
-                  <p className="text-[length:var(--fs-3xs)] leading-[var(--lh-heading)] text-[var(--t1)] sm:text-[length:var(--fs-2xs)] sm:leading-[var(--lh-tight)]">&ldquo;{a.claim}&rdquo;</p>
-                  <p className="mt-0.5 truncate text-[length:var(--fs-3xs)] font-medium text-[var(--p400)] sm:text-[length:var(--fs-3xs)]">&ndash; {a.name}</p>
-                </div>
-              </div>
-            </Fragment>
-          ))}
+        {!claimsOnly && <ProofQuotes />}
+      </div>
+    </div>
+  );
+}
+
+function ProofQuotes() {
+  return (
+    <div className="grid w-full grid-cols-2 gap-x-3 gap-y-3 sm:flex sm:w-auto sm:items-center sm:gap-6">
+      {PROOF.map((a) => (
+        <Fragment key={a.initials}>
+          <span aria-hidden="true" className="hidden h-12 w-px shrink-0 bg-[var(--b-soft)] sm:block" />
+          <div role="listitem" className="flex min-w-0 items-center gap-2 sm:shrink-0 sm:gap-3">
+            <Avatar a={a} />
+            <div className="min-w-0 sm:max-w-[150px]">
+              <p className="text-[length:var(--fs-3xs)] leading-[var(--lh-heading)] text-[var(--t1)] sm:text-[length:var(--fs-2xs)] sm:leading-[var(--lh-tight)]">&ldquo;{a.claim}&rdquo;</p>
+              <p className="mt-0.5 truncate text-[length:var(--fs-3xs)] font-medium text-[var(--p400)] sm:text-[length:var(--fs-3xs)]">&ndash; {a.name}</p>
+            </div>
+          </div>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * /decode premium (6-Dec-2026). His real photo leads, clearly bigger than the
+ * client faces tucked in beside it, then the 100+ claim in the page's one
+ * family. No hairline rule, no glow ring, no caps label: the label reads in
+ * sentence case, the same three words as above. Every size, ring and colour
+ * lives in app/decode/premium/hero-media.css.
+ *
+ * The coach photo is a square studio portrait with his head in the top
+ * third; the stylesheet frames the face in the circle (the img is set larger
+ * than its round window), so the face reads at 60px instead of a torso.
+ */
+function PremiumStrip({
+  claimsOnly,
+  countUp,
+  face,
+  faces,
+}: {
+  claimsOnly: boolean;
+  countUp: boolean;
+  face: string;
+  faces: readonly string[];
+}) {
+  return (
+    <div className="container-default hero-proof">
+      <div role="list" aria-label="Client results" className="hero-proof__list">
+        <div role="listitem" className="hero-proof__claim">
+          {face ? (
+            <span className="hero-proof__faces">
+              <span className="hero-proof__avatar hero-proof__avatar--coach">
+                <Image
+                  src={face}
+                  alt="Coach Swapnil"
+                  width={192}
+                  height={192}
+                  preload
+                  className="hero-proof__coach-img"
+                />
+              </span>
+              {faces.map((src) => (
+                <span key={src} className="hero-proof__avatar hero-proof__avatar--client">
+                  <Image src={src} alt="" width={40} height={40} loading="eager" />
+                </span>
+              ))}
+            </span>
+          ) : null}
+          <span className="hero-proof__text">
+            <span data-tabular className="hero-proof__num">
+              {countUp ? <CountUp value={100} suffix="+" premium /> : "100+"}
+            </span>
+            <span className="hero-proof__label">Thyroid women coached</span>
+          </span>
         </div>
-        )}
+        {!claimsOnly && <ProofQuotes />}
       </div>
     </div>
   );

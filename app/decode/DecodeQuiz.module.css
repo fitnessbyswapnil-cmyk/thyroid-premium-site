@@ -1,26 +1,42 @@
-/* The /decode quiz as a private consultation (DecodeQuiz.tsx, 5-Dec-2026).
+/* The /decode quiz as a private consultation (DecodeQuiz.tsx, 5-Dec-2026),
+   in the premium look (6-Dec-2026, docs/decode-premium-plan-2026-12-06.md).
 
-   Cream everywhere, the .theme-clinic palette, and every font-size,
-   line-height and letter-spacing a token from globals.css. Red only where she
-   acts (her chosen answer, the button). Motion moves opacity and transform
-   only, eased cubic-bezier(.2,.7,.2,1), and stops under reduced motion.
+   This module is only ever rendered on /decode/quiz, whose <main> carries
+   .decode-premium, so the premium look lives here directly rather than as a
+   second layer of overrides. One family (Plus Jakarta Sans), cream ground,
+   white tiles with no outline, red only where she acts (the answer she taps,
+   the button), her replies settled into wine pills, and tone steps instead of
+   hairlines. Every font-size, line-height and letter-spacing is a token from
+   globals.css (scripts/check-typography.mjs). Motion moves opacity and
+   transform only and stops under reduced motion.
 
-   Selectors sit under .root on purpose: .theme-clinic h2 and
-   .theme-decode p are (0,1,1) and would otherwise win over a single class. */
+   Selectors sit under .root on purpose: .theme-clinic h2 and .theme-decode p
+   are (0,1,1) and would otherwise win over a single class. */
 
 .root {
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --ink: var(--clinic-ink);
-  --muted: var(--clinic-muted);
-  --hair: var(--clinic-line);
-  --hair-strong: rgba(34, 9, 15, 0.16);
-  --lift: rgba(255, 255, 255, 0.55);
-  --serif: var(--font-display), Georgia, "Times New Roman", serif;
+  --press: cubic-bezier(0.23, 1, 0.32, 1);
+  --face: var(--font-pjs, var(--font-body)), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ink: var(--dp-ink, #22090f);
+  --muted: var(--dp-muted, #5b4e48);
+  --cream: var(--dp-cream, #fbf7f0);
+  --sand: var(--dp-sand, #f3eedd);
+  --tile: var(--dp-white, #ffffff);
+  --red: var(--dp-red, #b01030);
+  --wine: var(--dp-wine, #4f0716);
+  --gold-ink: var(--dp-gold-ink, #7a561c);
+  --wash: var(--dp-gold-wash, #f2e4c6);
+  --blush: var(--clinic-red-wash, #f5e6e2);
+  --tone: rgba(34, 9, 15, 0.08);
+  --edge: rgba(34, 9, 15, 0.22);
+  --r-tile: var(--dp-radius-sm, 14px);
+  --r-card: var(--dp-radius, 18px);
   --sticky-h: 72px;
   max-width: 600px;
   margin: 0 auto;
   padding: 0 20px 64px;
   color: var(--ink);
+  font-family: var(--face);
   text-align: left;
 }
 
@@ -34,12 +50,18 @@
   height: 44px;
   margin-right: -12px;
   border-radius: 50%;
-  color: var(--clinic-muted);
-  transition: color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  color: var(--dp-muted, #5b4e48);
+  transition:
+    color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .close:hover {
-  color: var(--clinic-ink);
+  color: var(--dp-ink, #22090f);
   background-color: rgba(34, 9, 15, 0.05);
+}
+.close:active {
+  transform: scale(0.97);
 }
 .close:focus-visible {
   border-radius: 50%;
@@ -47,42 +69,32 @@
 
 /* ── Him, at the top the whole way ───────────────────────────────────── */
 
+/* Solid cream with the progress track as its lower edge: lines that scroll
+   under him meet the bar itself, so no fade is needed. */
 .root .coach {
   position: sticky;
   top: 0;
   z-index: 3;
-  margin: 10px -20px 0;
+  margin: 4px -20px 0;
   padding: 12px 20px 0;
-  background: var(--clinic-cream);
-}
-/* Lines that scroll under him fade out rather than meeting a hard edge. */
-.root .coach::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 14px;
-  background: linear-gradient(var(--clinic-cream), rgba(251, 247, 240, 0));
-  pointer-events: none;
+  background: var(--cream);
 }
 .root .coachRow {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-bottom: 12px;
+  padding-bottom: 14px;
 }
 .root .avatar {
   position: relative;
   flex: none;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   overflow: hidden;
   border-radius: 50%;
-  background: #1b1f2b;
-  box-shadow: 0 0 0 2px var(--clinic-cream), 0 0 0 3px rgba(79, 7, 22, 0.18);
+  background: var(--wine);
 }
-/* The portrait is a wide square; at 44px his face needs the frame. */
+/* The portrait is a wide square; at 48px his face needs the frame. */
 .root .avatarImg {
   width: 100%;
   height: 100%;
@@ -93,25 +105,28 @@
 .root .who {
   display: flex;
   flex-direction: column;
+  gap: 1px;
   min-width: 0;
 }
 .root .name {
-  font-family: var(--serif);
-  font-weight: 600;
+  font-family: var(--face);
+  font-weight: 700;
   font-size: var(--fs-base);
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
   color: var(--ink);
 }
 .root .role {
-  font-size: var(--fs-3xs);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
   color: var(--muted);
 }
 .root .time {
   margin-left: auto;
-  font-size: var(--fs-3xs);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
   color: var(--muted);
@@ -119,17 +134,20 @@
   font-variant-numeric: tabular-nums;
   animation: fade 420ms var(--ease) backwards;
 }
+/* A real progress indicator, so a thin bar is right here: a tone-step track
+   and a wine fill with round ends. */
 .root .track {
   position: relative;
-  height: 2px;
+  height: 4px;
   overflow: hidden;
-  border-radius: 2px;
-  background: rgba(34, 9, 15, 0.08);
+  border-radius: 999px;
+  background: var(--tone);
 }
 .root .fill {
   position: absolute;
   inset: 0;
-  background: var(--clinic-wine);
+  border-radius: 999px;
+  background: var(--wine);
   transform-origin: 0 50%;
   transition: transform 600ms var(--ease);
 }
@@ -143,6 +161,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  /* An alpha mask, not a colour: the oldest line dissolves at the top edge. */
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px);
   mask-image: linear-gradient(to bottom, transparent, #000 26px);
 }
@@ -159,21 +178,21 @@
   animation: recede 420ms var(--ease) backwards;
 }
 .root .latest {
-  padding-top: 18px;
+  padding-top: 20px;
 }
 .root .exChapter {
   margin: 0 0 4px;
-  font-family: var(--serif);
+  font-family: var(--face);
   font-weight: 600;
   font-size: var(--fs-2xs);
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
-  color: var(--muted);
+  color: var(--gold-ink);
 }
 .root .exLine {
   max-width: 88%;
   margin: 0;
-  font-family: var(--serif);
+  font-family: var(--face);
   font-weight: 600;
   font-size: var(--fs-sm);
   line-height: var(--lh-heading);
@@ -181,19 +200,20 @@
   color: var(--ink);
   transform-origin: 0 0;
 }
-/* Her reply: small, wine on the red wash, a hairline, settled right. */
+/* Her reply: a wine pill, white type, settled right. The tile she tapped
+   was red; it glides here and settles into the darker wine. */
 .root .reply {
   display: block;
   width: fit-content;
   max-width: 82%;
-  margin: 8px 0 0 auto;
-  padding: 7px 14px;
-  border: 1px solid var(--clinic-red-line);
-  border-radius: 12px;
-  background: var(--clinic-red-wash);
-  color: var(--clinic-wine);
-  font-size: var(--fs-2xs);
-  font-weight: 500;
+  margin: 10px 0 0 auto;
+  padding: 9px 16px;
+  border-radius: 22px;
+  background: var(--wine);
+  color: #ffffff;
+  font-family: var(--face);
+  font-size: var(--fs-xs);
+  font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
 }
@@ -201,7 +221,7 @@
 /* ── The current turn ────────────────────────────────────────────────── */
 
 .root .stage {
-  margin-top: 26px;
+  margin-top: 28px;
   scroll-margin-top: calc(var(--sticky-h) + 24px);
   scroll-margin-bottom: 16px;
 }
@@ -219,10 +239,10 @@
   animation: dotsOut 120ms var(--ease) var(--dots) forwards;
 }
 .root .dots i {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--clinic-wine);
+  background: var(--wine);
   opacity: 0.2;
   animation: dot 600ms ease-in-out infinite;
 }
@@ -232,29 +252,31 @@
 .root .dots i:nth-child(3) {
   animation-delay: 240ms;
 }
+/* His chapter line: the page's label voice, gold ink, sentence case. */
 .root .chapter {
   margin: 0 0 10px;
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: var(--fs-base);
+  font-family: var(--face);
+  font-weight: 700;
+  font-size: var(--fs-sm);
   line-height: var(--lh-heading);
   letter-spacing: var(--ls-body);
-  color: var(--muted);
+  color: var(--gold-ink);
   animation: rise 320ms var(--ease) var(--chapter-at) backwards;
 }
+/* Weight 800 and the heading track come from base.css's heading rule. */
 .root .ask {
   margin: 0;
-  font-family: var(--serif);
-  font-weight: 600;
+  font-family: var(--face);
   font-size: var(--fs-xl);
   line-height: var(--lh-heading);
-  letter-spacing: var(--ls-heading);
   color: var(--ink);
+  text-wrap: balance;
   animation: rise 360ms var(--ease) var(--ask-at) backwards;
 }
 .root .note {
   margin: 10px 0 0;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
+  font-weight: 500;
   line-height: var(--lh-body);
   letter-spacing: var(--ls-body);
   color: var(--muted);
@@ -266,72 +288,72 @@
 .root .list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 22px;
+  gap: 10px;
+  margin-top: 24px;
 }
 .root .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 22px;
+  gap: 10px;
+  margin-top: 24px;
 }
 .root .grid > .option:last-child:nth-child(odd) {
   grid-column: 1 / -1;
 }
+/* White tiles on cream: the tone step is the edge, so no outline. */
 .root .option {
   position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 52px;
+  min-height: 56px;
   margin: 0;
-  padding: 12px 16px;
-  border: 1px solid var(--hair-strong);
-  border-radius: 12px;
-  background: var(--lift);
+  padding: 14px 18px;
+  border: 0;
+  border-radius: var(--r-tile);
+  background: var(--tile);
   color: var(--ink);
-  font-size: var(--fs-xs);
-  font-weight: 500;
+  font-family: var(--face);
+  font-size: var(--fs-sm);
+  font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
   text-align: left;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   transition:
-    border-color 160ms var(--ease),
-    background-color 160ms var(--ease),
-    color 160ms var(--ease),
-    box-shadow 160ms var(--ease),
+    background-color 160ms var(--press),
+    color 160ms var(--press),
     opacity 200ms var(--ease),
-    transform 120ms var(--ease);
+    transform 160ms var(--press);
   animation: rise 300ms var(--ease) calc(var(--opt-at) + var(--i) * 30ms) backwards;
 }
+/* A blush preview of the choice; solid red is kept for the tap itself. */
 @media (hover: hover) {
   .root .option:hover {
-    border-color: rgba(34, 9, 15, 0.34);
-    background: #ffffff;
+    background: var(--blush);
   }
 }
 .root .option:active {
-  transform: scale(0.99);
+  transform: scale(0.97);
 }
 /* Ink, not red: a red ring would read as an answer already chosen. */
 .root .option:focus-visible {
-  outline: 2px solid var(--clinic-ink);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
-  border-radius: 12px;
+  border-radius: var(--r-tile);
 }
-/* Back on a question she already answered: her earlier answer, quietly. */
+/* Back on a question she already answered: her earlier answer, in the
+   champagne wash. */
 .root .option[data-prev] {
-  border-color: rgba(79, 7, 22, 0.45);
+  background: var(--wash);
 }
-/* The chosen moment: the one place red appears before the button. */
+/* The chosen moment: solid red, white type, held 180ms before it settles
+   into the thread as her reply. */
 .root .option[data-chosen] {
-  border-color: var(--clinic-red);
-  background: var(--clinic-red-wash);
-  box-shadow: inset 0 0 0 1px var(--clinic-red);
-  color: var(--clinic-wine);
+  background: var(--red);
+  color: #ffffff;
 }
 .root [data-busy] .option:not([data-chosen]) {
   opacity: 0.4;
@@ -342,6 +364,7 @@
   min-width: 0;
   text-wrap: pretty;
 }
+/* The tick's red disc melts into the red tile, leaving a white check. */
 .root .check {
   flex: none;
   width: 20px;
@@ -358,8 +381,8 @@
 /* Grid chips: centred label, the mark pinned to the edge so nothing reflows. */
 .root .grid .option {
   justify-content: center;
-  min-height: 48px;
-  padding: 10px 12px;
+  min-height: 52px;
+  padding: 12px 14px;
   text-align: center;
 }
 .root .grid .optText {
@@ -368,13 +391,14 @@
 .root .grid .check {
   position: absolute;
   top: 50%;
-  right: 6px;
+  right: 8px;
   width: 16px;
   height: 16px;
   margin-top: -8px;
 }
 
-/* Number keys, shown only where there is a keyboard and a fine pointer. */
+/* Number keys, shown only where there is a keyboard and a fine pointer.
+   A cream chip inside the white tile, no outline. */
 .root .key {
   display: none;
 }
@@ -383,29 +407,37 @@
     display: inline-grid;
     place-items: center;
     flex: none;
-    width: 22px;
-    height: 22px;
-    border: 1px solid var(--hair-strong);
-    border-radius: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    background: var(--cream);
     color: var(--muted);
     font-size: var(--fs-3xs);
-    line-height: var(--lh-tight);
+    font-weight: 600;
+    line-height: 1;
     letter-spacing: var(--ls-body);
     font-variant-numeric: tabular-nums;
-    transition: border-color 160ms var(--ease), color 160ms var(--ease);
+    transition: background-color 160ms var(--press), color 160ms var(--press);
+  }
+  .root .option:hover .key {
+    background: #ffffff;
+  }
+  .root .option[data-prev] .key {
+    background: rgba(255, 255, 255, 0.6);
+    color: var(--ink);
   }
   .root .option[data-chosen] .key {
-    border-color: var(--clinic-red-line);
-    color: var(--clinic-wine);
+    background: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
   }
   .root .grid .option {
-    padding: 10px 42px;
+    padding: 12px 44px;
   }
   .root .grid .key {
     position: absolute;
     top: 50%;
-    left: 10px;
-    margin-top: -11px;
+    left: 12px;
+    margin-top: -12px;
   }
 }
 
@@ -413,7 +445,7 @@
 
 .root .backRow {
   display: flex;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 .root .back {
   display: inline-flex;
@@ -423,20 +455,24 @@
   min-height: 44px;
   margin-left: -10px;
   padding: 0 14px 0 8px;
-  border-radius: 10px;
+  border-radius: 999px;
   background: none;
   color: var(--muted);
-  font-size: var(--fs-2xs);
-  font-weight: 500;
+  font-family: var(--face);
+  font-size: var(--fs-xs);
+  font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
-  transition: color 160ms var(--ease);
+  transition: color 160ms var(--press), transform 160ms var(--press);
 }
 .root .back:hover {
   color: var(--ink);
 }
+.root .back:active {
+  transform: scale(0.97);
+}
 .root .back:focus-visible {
-  border-radius: 10px;
+  border-radius: 999px;
 }
 .root .back[data-hidden] {
   visibility: hidden;
@@ -444,24 +480,27 @@
 
 /* ── The gate: her reply composer ────────────────────────────────────── */
 
+/* A sand card, right-aligned like her replies; white fields sit on it as a
+   tone step, with a soft edge so each field still reads as a field. */
 .root .composer {
   max-width: 440px;
-  margin: 22px 0 0 auto;
-  padding: 18px 16px 14px;
-  border: 1px solid var(--hair-strong);
-  border-radius: 16px;
-  background: var(--lift);
+  margin: 24px 0 0 auto;
+  padding: 20px 18px 18px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--sand);
   animation: rise 360ms var(--ease) calc(var(--ask-at) + 160ms) backwards;
 }
 .root .field + .field {
-  margin-top: 14px;
+  margin-top: 16px;
 }
 .root .label {
   display: block;
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   color: var(--ink);
-  font-size: var(--fs-3xs);
-  font-weight: 500;
+  font-family: var(--face);
+  font-size: var(--fs-xs);
+  font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
 }
@@ -470,82 +509,104 @@
   display: block;
   width: 100%;
   min-width: 0;
-  min-height: 48px;
+  min-height: 52px;
   margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--hair-strong);
-  border-radius: 10px;
-  background: #ffffff;
+  padding: 13px 16px;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-tile);
+  background: var(--tile);
   color: var(--ink);
   font: inherit;
+  font-family: var(--face);
   font-size: var(--fs-sm);
+  font-weight: 500;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
-  transition: border-color 160ms var(--ease);
+  transition: border-color 160ms var(--press);
 }
 .root .input::placeholder {
   color: rgba(91, 78, 72, 0.8);
 }
 .root .input:focus-visible {
-  border-color: var(--clinic-red);
-  outline: 2px solid var(--clinic-red);
-  outline-offset: 1px;
-  border-radius: 10px;
+  border-color: var(--wine);
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+  border-radius: var(--r-tile);
 }
+/* The number field: +91 and the digits share one white field, so the ring
+   goes round the whole of it. */
 .root .phone {
   display: flex;
+  align-items: stretch;
+  min-height: 52px;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-tile);
+  background: var(--tile);
+  transition: border-color 160ms var(--press);
+}
+.root .phone:focus-within {
+  border-color: var(--wine);
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
 }
 .root .prefix {
   display: inline-flex;
   align-items: center;
-  padding: 0 12px;
-  border: 1px solid var(--hair-strong);
-  border-right: 0;
-  border-radius: 10px 0 0 10px;
-  background: var(--clinic-sand);
+  padding: 0 2px 0 16px;
   color: var(--muted);
   font-size: var(--fs-sm);
+  font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
   font-variant-numeric: tabular-nums;
 }
-.root .phone .input,
+.root .phone .input {
+  min-height: 0;
+  padding-left: 8px;
+  border: 0;
+  border-radius: 0 var(--r-tile) var(--r-tile) 0;
+  background: transparent;
+}
 .root .phone .input:focus-visible {
-  border-radius: 0 10px 10px 0;
+  outline: none;
 }
 .root .err {
-  margin: 10px 0 0;
-  color: var(--clinic-red);
-  font-size: var(--fs-3xs);
+  margin: 12px 0 0;
+  color: var(--red);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
 }
 .root .submit {
-  margin-top: 18px;
+  margin-top: 20px;
 }
 
 /* ── Reading your answers ────────────────────────────────────────────── */
 
+/* One white card; the rows need no dividers inside it. */
 .root .signs {
-  margin: 18px 0 0;
-  padding: 0;
+  margin: 20px 0 0;
+  padding: 6px 18px;
   list-style: none;
-  border-top: 1px solid var(--hair);
+  border-radius: var(--r-card);
+  background: var(--tile);
 }
 .root .sign {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 44px;
+  min-height: 48px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--hair);
   color: var(--muted);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-sm);
+  font-weight: 500;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
 }
 .root .sign[data-hit] {
   color: var(--ink);
+  font-weight: 600;
 }
 .root .mark {
   position: relative;
@@ -555,9 +616,9 @@
 }
 .root .pending {
   position: absolute;
-  inset: 5px;
-  border: 1px solid rgba(34, 9, 15, 0.28);
+  inset: 4px;
   border-radius: 50%;
+  background: var(--tone);
   opacity: 0;
   animation: pendingOut 140ms var(--ease) var(--d) backwards;
 }
@@ -571,8 +632,8 @@
   top: 50%;
   left: 5px;
   right: 5px;
-  height: 1.5px;
-  margin-top: -0.75px;
+  height: 2px;
+  margin-top: -1px;
   border-radius: 1px;
   background: rgba(34, 9, 15, 0.28);
   animation: fade 220ms var(--ease) var(--d) backwards;
@@ -589,11 +650,8 @@
 .root .coach[data-static] {
   position: static;
 }
-.root .coach[data-static]::after {
-  display: none;
-}
 .root .scoreLine {
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 }
 
 /* ── Motion ──────────────────────────────────────────────────────────── */
@@ -653,10 +711,17 @@
     animation: none !important;
     transition: none !important;
   }
+  .root .option:active,
+  .root .back:active {
+    transform: none;
+  }
   .root .dots {
     display: none;
   }
   .close {
     transition: none;
+  }
+  .close:active {
+    transform: none;
   }
 }
