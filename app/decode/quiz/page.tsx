@@ -28,13 +28,14 @@ export default function DecodeQuizPage() {
     // she is actually deciding. theme-clinic carries the same rule forward.
     //
     // Cream to the edges (5-Dec-2026): the quiz used to sit in a white block
-    // on this page. The header holds the session's name and a quiet close; the
-    // coach's name and photo now live in the quiz's own bar, so the page no
-    // longer prints his name twice, and its old "Back" link (which left the
-    // quiz and lost every answer) no longer sits beside the quiz's own Back.
+    // on this page. The header holds the session's name and a quiet close;
+    // its old "Back" link (which left the quiz and lost every answer) no
+    // longer sits beside the quiz's own Back. Since 6-Dec-2026 the coach's
+    // name and photo appear nowhere on the question screens (owner: "it is a
+    // distraction"), so each question has the screen to itself.
     //
     // Premium look (6-Dec-2026): the session's name is a sentence-case label in
-    // gold ink, the page's label voice, rather than tiny tracked capitals.
+    // muted ink, the page's label voice, rather than tiny tracked capitals.
     // decode-quiz-page lets app/decode/premium/quiz.css reach this page alone.
     <main className="theme-decode theme-clinic decode-premium decode-quiz-page min-h-screen" style={{ background: "var(--clinic-cream)" }}>
       <header className="mx-auto flex w-full max-w-[600px] items-center justify-between gap-3 pl-5 pr-5 pt-3">

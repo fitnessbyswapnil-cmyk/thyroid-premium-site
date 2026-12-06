@@ -1,5 +1,6 @@
 'use client'
 
+import type { CSSProperties } from 'react'
 import Image from 'next/image'
 import Reveal from './Reveal'
 import SectionCta from './SectionCta'
@@ -15,6 +16,10 @@ type ProofCard = {
   // critique F1): two headlines claimed things the chat never says. The
   // homepage keeps `headline` until the owner asks for it there too.
   quote?: string
+  // /decode only (premium, 6-Dec-2026): the ONE phrase of `quote` drawn with
+  // the ads' yellow marker. Must be copied out of `quote` exactly; a phrase
+  // that is not found there is simply not marked. The homepage never reads it.
+  mark?: string
   client: string
 }
 
@@ -64,6 +69,7 @@ const ALL_CARDS: ProofCard[] = [
     image: '/whatsapp-proof/Shariya-Sultana.jpeg',
     headline: 'TSH is Finally in Range.',
     quote: 'Pehli baar without starving kuch result mila.',
+    mark: 'without starving',
     client: 'Shariya Sultana · Thyroid client',
   },
   {
@@ -71,6 +77,7 @@ const ALL_CARDS: ProofCard[] = [
     image: '/whatsapp-proof/Pooja-Sharma.jpeg',
     headline: 'Hair Loss Finally Stopped.',
     quote: 'TSH 11.2 se 4.1',
+    mark: '11.2 se 4.1',
     client: 'Pooja Sharma · Hypothyroid client',
   },
   {
@@ -78,6 +85,7 @@ const ALL_CARDS: ProofCard[] = [
     image: '/whatsapp-proof/Priya-Shree.jpeg',
     headline: 'Metabolism Feels Alive Again.',
     quote: '6 weeks and I’m already 5.8 kg down.',
+    mark: '5.8 kg down',
     client: 'Priya Shree · Thyroid client',
   },
   {
@@ -85,6 +93,7 @@ const ALL_CARDS: ProofCard[] = [
     image: '/whatsapp-proof/Ritika-Deshmukh.jpeg',
     headline: 'No More Morning Exhaustion.',
     quote: '5.3 kg down already.',
+    mark: '5.3 kg down',
     client: 'Ritika Deshmukh · Thyroid client',
   },
   {
@@ -92,6 +101,7 @@ const ALL_CARDS: ProofCard[] = [
     image: '/whatsapp-proof/Sima R1.png',
     headline: 'Weight Started Moving. Finally.',
     quote: 'Swapnil helped me lose 4 kg despite my thyroid condition',
+    mark: 'lose 4 kg',
     client: 'Sima · Thyroid client',
   },
   {
@@ -99,6 +109,7 @@ const ALL_CARDS: ProofCard[] = [
     image: '/whatsapp-proof/Sruthi-Reddy.jpeg',
     headline: 'Weight Started Moving Again.',
     quote: 'Itna achha feel ho raha hai coach',
+    mark: 'achha feel',
     client: 'Sruthi Reddy · Thyroid client',
   },
   {
@@ -106,6 +117,7 @@ const ALL_CARDS: ProofCard[] = [
     image: '/whatsapp-proof/Namarata R9.png',
     headline: 'Finally not Tired all Day.',
     quote: 'No more constant tiredness.',
+    mark: 'No more',
     client: 'Namrata · Hypothyroid client',
   },
 ]
@@ -368,32 +380,82 @@ function ProofCard({
 }
 
 // ── PremiumProofCard (/decode only) ───────────────────────────────────────────
-// 6-Dec-2026, docs/decode-premium-plan-2026-12-06.md §4.7. The same three
-// parts in the same order (her line, the screenshot, who sent it), drawn the
-// premium way: a white card on the cream band, 18px corners, no outline, no
-// shadow, no hover lift. Every colour and size lives in
-// app/decode/premium/coach.css. Nothing is printed on the screenshot.
+// 6-Dec-2026, docs/decode-premium-plan-2026-12-06.md §4.7; phase 2 the same
+// day. The same three parts in the same order (her line, the screenshot, who
+// sent it), in the page's one card style. Her line keeps every word; one
+// phrase of it, copied out of the quote (`mark`), sits on the ads' yellow
+// marker. The screenshot sits in a phone drawn in CSS: every phone is the
+// same size, and the picture is cropped from the top (object-cover,
+// object-top) so the phone shows her first messages. The image file is never
+// edited and nothing is printed on it. Every colour and size lives in
+// app/decode/premium/whatsapp.css.
 
-function PremiumProofCard({ card, verbatim }: { card: ProofCard; verbatim: boolean }) {
-  const line = verbatim && card.quote ? card.quote : card.headline
+/** Her quote with its one marked phrase; the quote alone if `mark` is not in it. */
+function MarkedQuote({ quote, mark }: { quote: string; mark?: string }) {
+  const at = mark ? quote.indexOf(mark) : -1
+  if (!mark || at < 0) return <>{quote}</>
   return (
-    <article className="wa-card">
+    <>
+      {quote.slice(0, at)}
+      <mark className="wa-card__mark">{mark}</mark>
+      {quote.slice(at + mark.length)}
+    </>
+  )
+}
+
+function PremiumProofCard({
+  card,
+  verbatim,
+  index,
+}: {
+  card: ProofCard
+  verbatim: boolean
+  index: number
+}) {
+  const line = verbatim && card.quote ? card.quote : card.headline
+  // "Shariya Sultana · Thyroid client": her name, then what she is, on one line.
+  const [name, ...rest] = card.client.split(' · ')
+  const role = rest.join(' · ')
+  return (
+    // Reveal: each card rises as it comes into view (side by side on a wide
+    // screen, 90ms apart: --wa-i), then its yellow marker draws across the
+    // phrase. Timings live in whatsapp.css. Reduced motion shows the finished
+    // card at once.
+    <Reveal as="article" className="wa-card" style={{ '--wa-i': index } as CSSProperties}>
       <h3 className="wa-card__quote">
-        {verbatim && card.quote ? <>&ldquo;{card.quote}&rdquo;</> : card.headline}
+        {verbatim && card.quote ? (
+          <>
+            &ldquo;
+            <MarkedQuote quote={card.quote} mark={card.mark} />
+            &rdquo;
+          </>
+        ) : (
+          card.headline
+        )}
       </h3>
-      <div className="wa-card__shot">
-        <Image
-          src={card.image}
-          alt={`WhatsApp screenshot, ${line} (${card.client})`}
-          fill
-          sizes="(max-width: 1023px) min(90vw, 420px), 330px"
-          className="object-contain"
-          draggable={false}
-          loading="lazy"
-        />
+      <div className="wa-card__phone">
+        <div className="wa-card__screen">
+          <Image
+            src={card.image}
+            alt={`WhatsApp screenshot, ${line} (${card.client})`}
+            fill
+            sizes="(max-width: 767px) min(86vw, 340px), 300px"
+            className="wa-card__img"
+            draggable={false}
+            loading="lazy"
+          />
+        </div>
       </div>
-      <p className="wa-card__client">{card.client}</p>
-    </article>
+      <p className="wa-card__client">
+        <span className="wa-card__name">{name}</span>
+        {role && (
+          <>
+            {' '}
+            <span className="wa-card__role">{role}</span>
+          </>
+        )}
+      </p>
+    </Reveal>
   )
 }
 
@@ -429,20 +491,23 @@ export default function WhatsappProofSection({
     return (
       <section className="wa-proof" aria-labelledby="whatsapp-proof-heading">
         <div className="wa-proof__head container-default">
-          {/* No "Unedited screenshots" label on /decode (6-Dec-2026, less
-              reading): the screenshots show it. The homepage keeps it. */}
+          {/* The page's section system (base.css): a two-word pill, then the
+              title with one red word. The homepage keeps its own label. */}
+          <Reveal as="p" className="section-label">
+            Client messages
+          </Reveal>
           <Reveal
             as="h2"
             id="whatsapp-proof-heading"
+            delay={0.08}
             className="section-title mx-auto text-balance"
-            style={{ maxWidth: "20ch" }}
           >
-            What they sent afterwards.
+            What they sent <span className="decode-gold">afterwards</span>.
           </Reveal>
         </div>
         <div className="wa-proof__grid">
-          {cards.map((card) => (
-            <PremiumProofCard key={card.id} card={card} verbatim={verbatim} />
+          {cards.map((card, i) => (
+            <PremiumProofCard key={card.id} card={card} verbatim={verbatim} index={i} />
           ))}
         </div>
         {!hideCta && (

@@ -1,163 +1,58 @@
-/* /decode premium: WhatsApp proof, coach intro, certificates (6-Dec-2026).
+/* /decode premium: coach intro, certificates (6-Dec-2026).
    docs/decode-premium-plan-2026-12-06.md §4.7 and §4.8. Every selector is
    scoped to .theme-clinic.decode-premium (see base.css).
 
-   Files this styles:
-   - app/components/WhatsappProofSection.tsx, its `premium` branch only
-     (.wa-proof, .wa-card). The home page renders no such class.
+   Files this styles (the WhatsApp proof moved to whatsapp.css, 6-Dec-2026):
    - app/decode/CoachIntro.tsx (.coach-intro), /decode only.
    - app/decode/CertificateShelf.tsx (.cred-*), /decode only: the coach's row
-     of four and the single AIHM card under the Hashimoto's proof. */
-
-/* ── WhatsApp proof ───────────────────────────────────────────────────── */
-
-/* The band's own ground (cream) shows through: no ambient glows, no
-   section colour of its own. Section rhythm: 56px phones, 112px desktop. */
-.theme-clinic.decode-premium .wa-proof {
-  position: relative;
-  background: transparent;
-  padding-block: 56px;
-}
-.theme-clinic.decode-premium .wa-proof__head {
-  margin-bottom: 32px;
-  text-align: center;
-}
-
-/* Stacked: one column on phones and tablets, one row of three on wide
-   screens. Never a carousel, never a horizontal scroll. */
-.theme-clinic.decode-premium .wa-proof__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 420px);
-  justify-content: center;
-  gap: 16px;
-  padding-inline: 20px;
-}
-
-.theme-clinic.decode-premium .wa-card {
-  display: grid;
-  grid-template-rows: auto auto auto;
-  align-content: start;
-  background: var(--dp-white);
-  border: 0;
-  border-radius: var(--dp-radius);
-  box-shadow: none;
-  padding: 22px 12px 18px;
-  color: var(--dp-ink);
-}
-
-/* Her own words, verbatim: Plus Jakarta Sans 700 in ink, a quote rather than
-   a headline, so it is set smaller and calmer than the section title. */
-.theme-clinic.decode-premium .wa-card__quote {
-  margin: 0;
-  padding-inline: 8px;
-  font-family: var(--font-pjs), system-ui, sans-serif;
-  font-size: var(--fs-lg);
-  font-weight: 700;
-  line-height: var(--lh-heading);
-  letter-spacing: var(--ls-heading);
-  color: var(--dp-ink);
-  text-wrap: balance;
-}
-
-/* The evidence itself. A cream tone step behind the letterboxing instead of
-   an outline; nothing is laid over the picture. */
-.theme-clinic.decode-premium .wa-card__shot {
-  position: relative;
-  margin-top: 18px;
-  aspect-ratio: 9 / 15;
-  overflow: hidden;
-  border-radius: var(--dp-radius-sm);
-  background: var(--dp-cream);
-  border: 0;
-  box-shadow: none;
-}
-
-.theme-clinic.decode-premium .wa-card__client {
-  margin: 0;
-  padding: 14px 8px 0;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  line-height: var(--lh-tight);
-  color: var(--dp-muted);
-  text-wrap: pretty;
-}
-
-@media (min-width: 768px) {
-  .theme-clinic.decode-premium .wa-proof {
-    padding-block: 112px;
-  }
-  .theme-clinic.decode-premium .wa-proof__head {
-    margin-bottom: 48px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .theme-clinic.decode-premium .wa-proof__grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    max-width: 1040px;
-    margin-inline: auto;
-    gap: 24px;
-    padding-inline: 32px;
-  }
-  /* Subgrid lines the three screenshots up on one level, however many lines
-     each quote takes. Browsers without subgrid simply don't align them. */
-  .theme-clinic.decode-premium .wa-card {
-    grid-row: span 3;
-    grid-template-rows: subgrid;
-    row-gap: 0;
-  }
-  /* 16px at this width; keeps "Name · Hypothyroid client" on one line. */
-  .theme-clinic.decode-premium .wa-card__client {
-    font-size: var(--fs-xs);
-  }
-}
+     of four tiles and the single card variant. */
 
 /* ── Coach intro ──────────────────────────────────────────────────────── */
 
+/* Vertical rhythm comes from the band rule in globals.css (64px phones,
+   112px desktop), like every other section. 24px sides on phones make the
+   column, and so the photo, about 88% of a 390px screen. */
 .theme-clinic.decode-premium .coach-intro {
-  padding: 56px 20px;
+  padding-inline: 24px;
 }
 
-/* Phones: heading, then the big photo, then his words and certificates.
-   Wide screens: the photo on the left (2 of 5 columns, about 40%), the
-   heading and words beside it. */
+/* The section system: pill, then the heading, both centred. */
+.theme-clinic.decode-premium .coach-intro__head {
+  margin: 0 auto 28px;
+  max-width: 40rem;
+  text-align: center;
+}
+.theme-clinic.decode-premium .coach-intro__head .section-title {
+  margin: 14px auto 0;
+}
+
+/* Phones and tablets: one centred column, photo then words then the
+   certificates, all on the photo's edges. */
 .theme-clinic.decode-premium .coach-intro__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas:
-    "head"
-    "photo"
-    "body";
-  gap: 24px;
+  row-gap: 24px;
   width: 100%;
-  max-width: 1040px;
+  max-width: 440px;
   margin-inline: auto;
-}
-
-.theme-clinic.decode-premium .coach-intro__head {
-  grid-area: head;
-}
-.theme-clinic.decode-premium .coach-intro__head .section-title {
-  margin-top: 8px;
 }
 
 /* Square, because the photo is square: a portrait crop would cut his arms.
    The dark studio backdrop is the photograph itself; nothing is laid over
-   it. */
+   it. 24px corners and the cards' soft shadow. */
 .theme-clinic.decode-premium .coach-intro__photo {
-  grid-area: photo;
   position: relative;
   width: 100%;
-  max-width: 480px;
   aspect-ratio: 1 / 1;
   overflow: hidden;
-  border-radius: var(--dp-radius);
+  border-radius: 24px;
   background: var(--dp-ink);
+  box-shadow: var(--dp-card-shadow);
 }
 
 .theme-clinic.decode-premium .coach-intro__body {
-  grid-area: body;
   min-width: 0;
+  text-align: left;
 }
 
 .theme-clinic.decode-premium .coach-intro__method {
@@ -171,7 +66,7 @@
 }
 
 .theme-clinic.decode-premium .coach-intro__focus {
-  margin: 12px 0 0;
+  margin: 8px 0 0;
   max-width: 34rem;
   font-size: var(--fs-base);
   font-weight: 500;
@@ -183,8 +78,8 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  column-gap: 10px;
-  margin: 20px 0 0;
+  column-gap: 8px;
+  margin: 14px 0 0;
   font-size: var(--fs-sm);
   font-weight: 600;
   line-height: var(--lh-tight);
@@ -195,86 +90,156 @@
   font-weight: 800;
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
-  color: var(--dp-red);
+  color: var(--dp-ink);
 }
 
-@media (min-width: 768px) {
+/* Wide screens: photo left, words and certificates right, centred against
+   the photo. Below 960px the right column would squeeze four tiles. */
+@media (min-width: 960px) {
   .theme-clinic.decode-premium .coach-intro {
-    padding: 112px 32px;
-  }
-  .theme-clinic.decode-premium .coach-intro__grid {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    /* The photo spans both rows; the spare height splits evenly between
-       them, so the heading and words sit centred beside the photo. */
-    grid-template-rows: auto auto;
-    grid-template-areas:
-      "photo head"
-      "photo body";
-    column-gap: clamp(40px, 5vw, 64px);
-    row-gap: 20px;
-    align-items: start;
+    padding-inline: 32px;
   }
   .theme-clinic.decode-premium .coach-intro__head {
-    align-self: end;
+    margin-bottom: 56px;
   }
-  .theme-clinic.decode-premium .coach-intro__photo {
-    max-width: none;
-    align-self: center;
+  .theme-clinic.decode-premium .coach-intro__grid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: clamp(48px, 5vw, 72px);
+    align-items: center;
+    max-width: 1040px;
+  }
+  .theme-clinic.decode-premium .coach-intro__method {
+    font-size: var(--fs-xl);
+  }
+  .theme-clinic.decode-premium .coach-intro__focus {
+    margin-top: 10px;
+  }
+  .theme-clinic.decode-premium .coach-intro__count {
+    margin-top: 18px;
   }
 }
 
-/* ── Certificates ─────────────────────────────────────────────────────── */
+/* ── Certificates: the row of four tiles ──────────────────────────────── */
 
-/* The row under "Meet your coach": four white tiles on the sand band, a
-   tone step instead of the old outline and shadow. object-contain inside
-   keeps every printed date in the picture. */
+/* 2x2 on phones (four in a row at 390px would make each certificate a
+   stamp); one row from 560px up. */
 .theme-clinic.decode-premium .cred-row {
-  margin-top: 24px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 560px) {
+  .theme-clinic.decode-premium .cred-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+@media (min-width: 960px) {
+  .theme-clinic.decode-premium .cred-row {
+    margin-top: 28px;
+  }
+  .theme-clinic.decode-premium .cred-tile .cred-thumb__img {
+    padding: 6px;
+  }
+}
+.theme-clinic.decode-premium .cred-row__item {
+  display: flex;
+  min-width: 0;
 }
 
-.theme-clinic.decode-premium .cred-thumb {
-  background: var(--dp-white);
-  border: 0;
-  border-radius: var(--dp-radius-sm);
-  box-shadow: none;
-  transition: transform 160ms var(--dp-ease-out);
-}
-.theme-clinic.decode-premium .cred-thumb__img {
-  padding: 6px;
-}
-
-.theme-clinic.decode-premium .cred-link {
+/* One tile: the page's card (white, hairline, soft shadow, 20px corners).
+   The deeper hover shadow sits on ::after and only its opacity moves, so
+   the lift animates transform and opacity alone. */
+.theme-clinic.decode-premium .cred-link.cred-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   min-height: 44px;
-  border-radius: var(--dp-radius-sm);
+  padding: 8px 8px 12px;
+  background: var(--dp-white);
+  border: var(--dp-card-border);
+  border-radius: var(--dp-card-radius);
+  box-shadow: var(--dp-card-shadow);
+  color: var(--dp-ink);
+  text-decoration: none;
   -webkit-tap-highlight-color: transparent;
+  transition: transform 200ms var(--dp-ease-out);
 }
-.theme-clinic.decode-premium .cred-caption {
-  margin-top: 8px;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: var(--lh-tight);
-  color: var(--dp-muted);
+.theme-clinic.decode-premium .cred-tile::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 2px 4px rgba(34, 9, 15, 0.05), 0 20px 40px -18px rgba(34, 9, 15, 0.26);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--dp-ease-out);
 }
-.theme-clinic.decode-premium .cred-hint {
+
+/* The certificate on a cream mat, so white paper reads as a document on a
+   white tile. Corners concentric with the tile (20 - 8). object-contain
+   keeps every printed date in the picture; the drop shadow follows the
+   paper itself, not the letterbox. */
+.theme-clinic.decode-premium .cred-tile .cred-thumb {
+  background: var(--dp-cream);
+  border: 0;
+  border-radius: 12px;
+  box-shadow: none;
+  transform: none;
+  transition: none;
+}
+.theme-clinic.decode-premium .cred-tile .cred-thumb__img {
+  padding: 8px;
+  filter: drop-shadow(0 1px 1.5px rgba(34, 9, 15, 0.16));
+}
+
+.theme-clinic.decode-premium .cred-tile__name {
   margin-top: 10px;
+  padding-inline: 4px;
   font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-heading);
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .cred-tile__tap {
+  margin-top: 2px;
+  padding-inline: 4px;
+  font-size: var(--fs-3xs);
   font-weight: 500;
   line-height: var(--lh-tight);
   color: var(--dp-muted);
 }
 
-/* No hover lift or hover shadow (globals.css has both for .theme-clinic);
-   a resting tile never casts one. Then the press feel (Emil): the tile gives
-   a little under the finger. The press rule comes second so it also wins
-   while a mouse is hovering. */
+/* Hover (a real pointer) and press (a finger): a 2px lift and the deeper
+   shadow. Keyboard focus gets the shadow and the red ring. */
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium .cred-link.cred-tile:hover {
+    transform: translateY(-2px);
+  }
+  .theme-clinic.decode-premium .cred-tile:hover::after {
+    opacity: 1;
+  }
+}
+.theme-clinic.decode-premium .cred-link.cred-tile:active {
+  transform: translateY(-2px);
+}
+.theme-clinic.decode-premium .cred-tile:is(:active, :focus-visible)::after {
+  opacity: 1;
+}
+
+/* globals.css lifts the thumbnail itself on hover; inside a tile the whole
+   tile moves instead. */
 @media (hover: hover) {
   .theme-clinic.decode-premium .cred-link:hover .cred-thumb {
     transform: none;
     box-shadow: none;
   }
 }
-.theme-clinic.decode-premium .cred-link:active .cred-thumb,
 .theme-clinic.decode-premium .cred-card:active {
   transform: scale(0.97);
 }
@@ -282,9 +247,14 @@
   outline: 2px solid var(--dp-red);
   outline-offset: 3px;
 }
+.theme-clinic.decode-premium .cred-link.cred-tile:focus-visible {
+  border-radius: var(--dp-card-radius);
+}
 
-/* The single card (AIHM, under the Hashimoto's proof): one white tile, the
-   certificate beside its title. */
+/* ── Certificates: the single card ─────────────────────────────────────── */
+
+/* One white tile, the certificate beside its title (was under the
+   Hashimoto's proof). */
 .theme-clinic.decode-premium .cred-card {
   background: var(--dp-white);
   border: 0;
@@ -295,6 +265,12 @@
 }
 .theme-clinic.decode-premium .cred-card .cred-thumb {
   background: var(--dp-cream);
+  border: 0;
+  border-radius: var(--dp-radius-sm);
+  box-shadow: none;
+}
+.theme-clinic.decode-premium .cred-card .cred-thumb__img {
+  padding: 6px;
 }
 .theme-clinic.decode-premium .cred-card__title {
   font-size: var(--fs-sm);
@@ -313,25 +289,26 @@
 /* On a night band (dormant: none renders on /decode since 6-Dec-2026) the
    card turns the band's own card colour, the paper stays white, and the
    words go light, so nothing glares. */
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card {
+.theme-clinic.decode-premium :is(.band-night, .band-wine) :is(.cred-card, .cred-link.cred-tile) {
   background: var(--dp-night-card);
 }
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card .cred-thumb {
+.theme-clinic.decode-premium :is(.band-night, .band-wine) :is(.cred-card, .cred-tile) .cred-thumb {
   background: var(--dp-white);
 }
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card__title {
+.theme-clinic.decode-premium :is(.band-night, .band-wine) :is(.cred-card__title, .cred-tile__name) {
   color: var(--dp-on-night);
 }
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card__sub,
-.theme-clinic.decode-premium :is(.band-night, .band-wine) :is(.cred-caption, .cred-hint) {
+.theme-clinic.decode-premium :is(.band-night, .band-wine) :is(.cred-card__sub, .cred-tile__tap) {
   color: var(--dp-on-night-muted);
 }
 .theme-clinic.decode-premium :is(.band-night, .band-wine) :is(.cred-link, .cred-card):focus-visible {
   outline-color: var(--dp-on-night);
 }
 
-/* The full-size view. It is always a white sheet with dark ink, whatever
-   band opened it, so it resets the band's light-on-dark tokens. */
+/* ── The full-size view ───────────────────────────────────────────────── */
+
+/* Always a white sheet with dark ink, whatever band opened it, so it resets
+   the band's light-on-dark tokens. */
 .theme-clinic.decode-premium .cred-dialog {
   --t1: var(--dp-ink);
   --t2: var(--dp-muted);
@@ -381,11 +358,14 @@
   outline-offset: 2px;
 }
 
+/* Reduced motion: no lift and no press scale; the tile still answers with
+   its deeper shadow, at once. */
 @media (prefers-reduced-motion: reduce) {
-  .theme-clinic.decode-premium :is(.cred-thumb, .cred-card, .cred-dialog__close) {
+  .theme-clinic.decode-premium :is(.cred-thumb, .cred-card, .cred-link.cred-tile, .cred-dialog__close),
+  .theme-clinic.decode-premium .cred-tile::after {
     transition: none;
   }
-  .theme-clinic.decode-premium .cred-link:active .cred-thumb,
+  .theme-clinic.decode-premium .cred-link.cred-tile:is(:hover, :active),
   .theme-clinic.decode-premium .cred-card:active,
   .theme-clinic.decode-premium .cred-dialog__close:active {
     transform: none;

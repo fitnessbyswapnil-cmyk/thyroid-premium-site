@@ -358,11 +358,19 @@
   line-height: var(--lh-heading);
   box-shadow: none !important;
 }
+/* The sub-line ("Free · 60-min call · 100+ thyroid women coached", the same
+   words as every button on the page): 13px, one line at 360px and up, so
+   the bar stays one pill plus one short line. The paragraph takes the
+   line's own size and leading, or its 16px body strut adds 7px of air. */
 .theme-clinic.decode-premium .decode-sticky-bar .cta-cost {
   margin-top: 6px;
+  font-size: var(--fs-3xs);
+  line-height: var(--lh-tight);
 }
 .theme-clinic.decode-premium .decode-sticky-bar .cta-cost .cta-sub {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-3xs);
+  font-weight: 600;
+  letter-spacing: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   .theme-clinic.decode-premium .decode-sticky-bar,

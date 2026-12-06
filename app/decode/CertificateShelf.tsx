@@ -9,7 +9,8 @@ import { DECODE_CERTS, type DecodeCert } from "./certificates";
  * the actual document says "this is real" faster than an acronym does, and a
  * tap opens it full size. Nothing loads at full size until she taps.
  *
- * `row`: a strip of thumbnails with one short label each (Meet your coach).
+ * `row`: four white tiles, each a thumbnail, its short name and "Tap to
+ * view" (Meet your coach).
  * `single`: one certificate beside its title, for the section it proves
  * (AIHM's Hashimoto's course under "Do you coach Hashimoto's? Yes").
  *
@@ -77,26 +78,26 @@ export default function CertificateShelf({
           </a>
         ))
       ) : (
-        <>
-          <ul className="cred-row mt-5 grid list-none grid-cols-4 gap-2.5 p-0" aria-label="Certificates">
-            {certs.map((cert) => (
-              <li key={cert.id}>
-                <a
-                  href={cert.src}
-                  onClick={(e) => show(e, cert)}
-                  aria-label={`Open the ${cert.short} certificate`}
-                  className="cred-link block"
-                >
-                  {thumb(cert, "(max-width: 768px) 25vw, 130px")}
-                  <span className="cred-caption mt-1.5 block text-center text-[length:var(--fs-3xs)] font-medium text-[var(--t2)]">
-                    {cert.short}
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          <p className="cred-hint mt-1.5 text-[length:var(--fs-3xs)] text-[var(--t3)]">Tap to view</p>
-        </>
+        // 6-Dec-2026: four equal white tiles, each the certificate on a cream
+        // mat, its short name and its own "Tap to view" (the one hint line
+        // under the row is gone). 2x2 on phones, one row from 560px up
+        // (app/decode/premium/coach.css).
+        <ul className="cred-row mt-6 grid list-none grid-cols-2 gap-2.5 p-0" aria-label="Certificates">
+          {certs.map((cert) => (
+            <li key={cert.id} className="cred-row__item">
+              <a
+                href={cert.src}
+                onClick={(e) => show(e, cert)}
+                aria-label={`Open the ${cert.short} certificate`}
+                className="cred-link cred-tile block"
+              >
+                {thumb(cert, "(max-width: 559px) 42vw, 130px")}
+                <span className="cred-tile__name block">{cert.short}</span>
+                <span className="cred-tile__tap block">Tap to view</span>
+              </a>
+            </li>
+          ))}
+        </ul>
       )}
 
       <dialog

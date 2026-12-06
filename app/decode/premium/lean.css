@@ -1,78 +1,35 @@
-/* /decode premium: the Thyroid L.E.A.N. method and the diet loop.
-   Scope every rule to .theme-clinic.decode-premium (see base.css).
-   Components: app/decode/LeanMethod.tsx (+ its .module.css) and
-   app/decode/StuckLoop.tsx. */
+/* /decode premium: the Thyroid L.E.A.N. path (the diet loop moved to
+   loop.css, 6-Dec-2026). Scope every rule to .theme-clinic.decode-premium.
+   Component: app/decode/LeanMethod.tsx (+ its .module.css). */
 
 /* ── L.E.A.N. colours ─────────────────────────────────────────────────────
    Deep wine letters (the ads' red, a shade darker: 14:1 on cream, 13:1 on
-   sand), the only wine on the page; ink names, muted notes. The night-band
-   rule is dormant (no /decode section renders one since 6-Dec-2026) and
-   carries no gold: cream letters and names there. */
+   sand), the only wine on the page; ink names, muted notes. The path is the
+   ads' red on a hairline rail, and its nodes are cut out of the band's own
+   ground. The night-band rule is dormant (no /decode section renders one
+   since 6-Dec-2026) and carries no gold: cream letters and names there. */
 .theme-clinic.decode-premium .lean-method {
   --lean-letter: var(--dp-wine);
   --lean-name: var(--dp-ink);
   --lean-note: var(--dp-muted);
+  --lean-red: var(--dp-red);
+  --lean-rail: rgba(34, 9, 15, 0.14);
+  --lean-ground: var(--dp-cream);
+}
+.theme-clinic.decode-premium .band-sand .lean-method {
+  --lean-ground: var(--dp-sand);
 }
 .theme-clinic.decode-premium :is(.band-night, .band-wine) .lean-method {
   --lean-letter: var(--dp-on-night);
   --lean-name: var(--dp-on-night);
   --lean-note: var(--dp-on-night-muted);
+  --lean-rail: rgba(246, 237, 227, 0.22);
+  --lean-ground: var(--dp-night);
 }
 
-/* The pen is the reveal here, so the block never fades or blurs as a whole,
-   whatever the page's generic [data-reveal] rule does. */
-.theme-clinic.decode-premium .lean-method[data-reveal].reveal-wait {
-  opacity: 1;
-  transform: none;
-  filter: none;
-}
-
-/* ── The diet loop: type ──────────────────────────────────────────────────
-   Sizes are SVG user units: the drawing is 360 wide, so 16 here is about
-   16px on a phone and 18px at its 420px desktop width. */
-.theme-clinic.decode-premium .stuck-loop .loop-label {
-  font-family: var(--font-pjs), system-ui, sans-serif;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-.theme-clinic.decode-premium .stuck-loop :is(.loop-label--pain, .loop-label--out) {
-  font-weight: 700;
-}
-.theme-clinic.decode-premium .stuck-loop .loop-centre {
-  font-family: var(--font-pjs), system-ui, sans-serif;
-  font-size: 19px;
-  font-style: normal;
+/* "one letter" in the closing line: the ads' red at 800 (the heading
+   weight; LeanMethod.module.css stays on the lint's 400 to 700 scale). */
+.theme-clinic.decode-premium .lean-method .lean-one {
+  color: var(--dp-red);
   font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-/* ── The diet loop: motion ────────────────────────────────────────────────
-   globals.css draws the arrows (stroke-dashoffset) and fades the boxes in.
-   Here each box also settles from a touch smaller, from its own centre.
-   Hiding is instant: globals.css transitions in both directions, so the way
-   out (delay 3 s) used to fade OUT on load and could still be half visible
-   when a quick scroller reached it. */
-.theme-clinic.decode-premium .stuck-loop .loop-node {
-  transform-box: fill-box;
-  transform-origin: center;
-  transform: none;
-}
-.theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-node {
-  transition:
-    opacity 0.35s ease,
-    transform 0.45s var(--dp-ease-out);
-}
-.theme-clinic.decode-premium .stuck-loop.reveal-wait :is(.loop-arc, .loop-head, .loop-node) {
-  transition: none;
-}
-.theme-clinic.decode-premium .stuck-loop.reveal-wait .loop-node {
-  transform: scale(0.94);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .theme-clinic.decode-premium .stuck-loop .loop-node,
-  .theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-node {
-    transition: none;
-  }
 }

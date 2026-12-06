@@ -1,35 +1,36 @@
-/* The /decode quiz as a private consultation (DecodeQuiz.tsx, 5-Dec-2026),
-   in the premium look (6-Dec-2026, docs/decode-premium-plan-2026-12-06.md).
+/* The /decode quiz (DecodeQuiz.tsx), one clean screen per question
+   (6-Dec-2026, owner: "a clean surface where only the question and the
+   options are there, nothing else").
 
    This module is only ever rendered on /decode/quiz, whose <main> carries
-   .decode-premium, so the premium look lives here directly rather than as a
-   second layer of overrides. One family (Plus Jakarta Sans), cream ground,
-   white tiles with no outline, red only where she acts (the answer she taps,
-   the button), her replies settled into ink pills, and tone steps instead of
-   hairlines. Colours are the Meta ads' set only (6-Dec-2026): no gold, and
-   no wine (kept for the L.E.A.N. letters on /decode). Every font-size,
-   line-height and letter-spacing is a token from globals.css
-   (scripts/check-typography.mjs). Motion moves opacity and transform only
-   and stops under reduced motion.
+   .decode-premium, so the premium look lives here directly. Each screen is
+   a thin red progress line with a small "3 of 12", the question as a large
+   heading, the answers as full-width cards in the page's one card style
+   (white, hairline border, soft shadow, 20px corners; the --dp-card-* tokens
+   in app/decode/premium/base.css), and a small Back. Red only where she
+   acts: the card she taps and the button. Every font-size, line-height and
+   letter-spacing is a token from globals.css (scripts/check-typography.mjs);
+   the question's phone size is set in app/decode/premium/quiz.css, which the
+   scale has no step for. Motion moves opacity and transform only and stops
+   under reduced motion.
 
    Selectors sit under .root on purpose: .theme-clinic h2 and .theme-decode p
    are (0,1,1) and would otherwise win over a single class. */
 
 .root {
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --press: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease: var(--dp-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
   --face: var(--font-pjs, var(--font-body)), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --ink: var(--dp-ink, #22090f);
   --muted: var(--dp-muted, #5b4e48);
   --cream: var(--dp-cream, #fbf7f0);
-  --sand: var(--dp-sand, #f3eedd);
   --tile: var(--dp-white, #ffffff);
   --red: var(--dp-red, #b01030);
-  --tone: rgba(34, 9, 15, 0.08);
-  --edge: rgba(34, 9, 15, 0.22);
-  --r-tile: var(--dp-radius-sm, 14px);
-  --r-card: var(--dp-radius, 18px);
-  --sticky-h: 72px;
+  --line: rgba(34, 9, 15, 0.09);
+  --edge: rgba(34, 9, 15, 0.18);
+  --card-border: var(--dp-card-border, 1px solid rgba(34, 9, 15, 0.07));
+  --card-shadow: var(--dp-card-shadow, 0 1px 2px rgba(34, 9, 15, 0.04), 0 12px 32px -16px rgba(34, 9, 15, 0.14));
+  --card-radius: var(--dp-card-radius, 20px);
+  --field-radius: var(--dp-radius-sm, 14px);
   max-width: 600px;
   margin: 0 auto;
   padding: 0 20px 64px;
@@ -65,202 +66,90 @@
   border-radius: 50%;
 }
 
-/* ── Him, at the top the whole way ───────────────────────────────────── */
+/* ── Progress: a 3px line and "3 of 12" ──────────────────────────────── */
 
-/* Solid cream with the progress track as its lower edge: lines that scroll
-   under him meet the bar itself, so no fade is needed. */
-.root .coach {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  margin: 4px -20px 0;
-  padding: 12px 20px 0;
-  background: var(--cream);
-}
-.root .coachRow {
+.root .progress {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding-bottom: 14px;
+  gap: 14px;
+  min-height: 20px;
+  scroll-margin-top: 16px;
 }
-.root .avatar {
-  position: relative;
-  flex: none;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  border-radius: 50%;
-  background: var(--ink);
-}
-/* The portrait is a wide square; at 48px his face needs the frame. */
-.root .avatarImg {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scale(1.75);
-  transform-origin: 54% 23%;
-}
-.root .who {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.root .name {
-  font-family: var(--face);
-  font-weight: 700;
-  font-size: var(--fs-base);
-  line-height: var(--lh-tight);
-  letter-spacing: var(--ls-body);
-  color: var(--ink);
-}
-.root .role {
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  line-height: var(--lh-tight);
-  letter-spacing: var(--ls-body);
-  color: var(--muted);
-}
-.root .time {
-  margin-left: auto;
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  line-height: var(--lh-tight);
-  letter-spacing: var(--ls-body);
-  color: var(--muted);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  animation: fade 420ms var(--ease) backwards;
-}
-/* A real progress indicator, so a thin bar is right here: a tone-step track
-   and an ink fill with round ends. */
 .root .track {
   position: relative;
-  height: 4px;
+  flex: 1 1 auto;
+  height: 3px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--tone);
+  background: var(--line);
 }
 .root .fill {
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  background: var(--ink);
+  background: var(--red);
   transform-origin: 0 50%;
-  transition: transform 600ms var(--ease);
+  transition: transform 300ms var(--ease);
 }
-
-/* ── The thread: older turns, faint and scrollable ───────────────────── */
-
-.root .history {
-  margin-top: 8px;
-  max-height: clamp(56px, 12vh, 140px);
-  padding-top: 10px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-  /* An alpha mask, not a colour: the oldest line dissolves at the top edge. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px);
-  mask-image: linear-gradient(to bottom, transparent, #000 26px);
-}
-.root .history::-webkit-scrollbar {
-  display: none;
-}
-.root .history:focus-visible {
-  border-radius: 12px;
-  outline-offset: 2px;
-}
-.root .exchange {
-  padding: 8px 0;
-  opacity: 0.45;
-  animation: recede 420ms var(--ease) backwards;
-}
-.root .latest {
-  padding-top: 20px;
-}
-.root .exChapter {
-  margin: 0 0 4px;
-  font-family: var(--face);
-  font-weight: 600;
-  font-size: var(--fs-2xs);
-  line-height: var(--lh-tight);
-  letter-spacing: var(--ls-body);
+/* A fixed width, so "9 of 12" becoming "10 of 12" never nudges the line. */
+.root .count {
+  flex: none;
+  min-width: 4.75em;
   color: var(--muted);
-}
-.root .exLine {
-  max-width: 88%;
-  margin: 0;
-  font-family: var(--face);
-  font-weight: 600;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-heading);
-  letter-spacing: var(--ls-body);
-  color: var(--ink);
-  transform-origin: 0 0;
-}
-/* Her reply: an ink pill, white type (18:1), settled right. The tile she
-   tapped was red; it glides here and settles into the darker ink. */
-.root .reply {
-  display: block;
-  width: fit-content;
-  max-width: 82%;
-  margin: 10px 0 0 auto;
-  padding: 9px 16px;
-  border-radius: 22px;
-  background: var(--ink);
-  color: #ffffff;
-  font-family: var(--face);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-3xs);
   font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-/* ── The current turn ────────────────────────────────────────────────── */
+/* ── One screen ──────────────────────────────────────────────────────── */
 
+/* The stage holds the screen she is on and, while it leaves, a still copy
+   of the one before (the ghost), laid over the same spot. */
 .root .stage {
-  margin-top: 28px;
-  scroll-margin-top: calc(var(--sticky-h) + 24px);
-  scroll-margin-bottom: 16px;
-}
-.root .his {
   position: relative;
+  margin-top: 28px;
 }
-.root .dots {
+.root .stage.plain {
+  margin-top: 8px;
+  scroll-margin-top: 16px;
+}
+.root .ghost {
   position: absolute;
-  top: 0;
-  left: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: calc(var(--fs-xl) * var(--lh-heading));
-  animation: dotsOut 120ms var(--ease) var(--dots) forwards;
+  inset: 0 0 auto;
+  z-index: 0;
+  pointer-events: none;
 }
-.root .dots i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink);
-  opacity: 0.2;
-  animation: dot 600ms ease-in-out infinite;
+.root .ghost * {
+  animation: none !important;
+  transition: none !important;
 }
-.root .dots i:nth-child(2) {
-  animation-delay: 120ms;
+/* Where a new screen comes from: the right for an answer, the left for
+   Back, and a short rise in place for the first one. --slide comes from
+   SLIDE_PX in DecodeQuiz.tsx, which the leaving copy uses too. After an
+   answer or Back the new screen waits 70ms, by which time the leaving copy
+   (180ms, ease-out) is mostly gone, so the two questions never sit on top
+   of each other legibly. */
+.root .turn {
+  position: relative;
+  z-index: 1;
+  --dx: 0px;
+  --dy: 8px;
+  --at: 0ms;
 }
-.root .dots i:nth-child(3) {
-  animation-delay: 240ms;
+.root .stage[data-dir="next"] .turn {
+  --dx: var(--slide, 32px);
+  --dy: 0px;
+  --at: 70ms;
 }
-/* His chapter line: the page's label voice, muted ink, sentence case. */
-.root .chapter {
-  margin: 0 0 10px;
-  font-family: var(--face);
-  font-weight: 700;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-heading);
-  letter-spacing: var(--ls-body);
-  color: var(--muted);
-  animation: rise 320ms var(--ease) var(--chapter-at) backwards;
+.root .stage[data-dir="back"] .turn {
+  --dx: calc(var(--slide, 32px) * -1);
+  --dy: 0px;
+  --at: 70ms;
 }
+
 /* Weight 800 and the heading track come from base.css's heading rule. */
 .root .ask {
   margin: 0;
@@ -269,95 +158,82 @@
   line-height: var(--lh-heading);
   color: var(--ink);
   text-wrap: balance;
-  animation: rise 360ms var(--ease) var(--ask-at) backwards;
-}
-.root .note {
-  margin: 10px 0 0;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  line-height: var(--lh-body);
-  letter-spacing: var(--ls-body);
-  color: var(--muted);
-  animation: rise 320ms var(--ease) calc(var(--ask-at) + 80ms) backwards;
+  animation: enter 300ms var(--ease) var(--at, 0ms) backwards;
 }
 
-/* ── Her choices ─────────────────────────────────────────────────────── */
+/* ── Her answers: one card style ─────────────────────────────────────── */
 
 .root .list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   margin-top: 24px;
 }
 .root .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   margin-top: 24px;
 }
-.root .grid > .option:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
-}
-/* White tiles on cream: the tone step is the edge, so no outline. */
 .root .option {
   position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 56px;
+  min-height: 60px;
   margin: 0;
-  padding: 14px 18px;
-  border: 0;
-  border-radius: var(--r-tile);
+  padding: 16px 16px 16px 20px;
+  border: var(--card-border);
+  border-radius: var(--card-radius);
   background: var(--tile);
+  box-shadow: var(--card-shadow);
   color: var(--ink);
   font-family: var(--face);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
   font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
   text-align: left;
+  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   transition:
-    background-color 160ms var(--press),
-    color 160ms var(--press),
+    background-color 150ms var(--ease),
+    border-color 150ms var(--ease),
+    color 150ms var(--ease),
     opacity 200ms var(--ease),
-    transform 160ms var(--press);
-  animation: rise 300ms var(--ease) calc(var(--opt-at) + var(--i) * 30ms) backwards;
+    transform 150ms var(--ease);
+  animation: enter 300ms var(--ease) calc(var(--at, 0ms) + 40ms + var(--i) * 30ms) backwards;
 }
-/* A sand preview of the choice; solid red is kept for the tap itself. */
 @media (hover: hover) {
   .root .option:hover {
-    background: var(--sand);
+    border-color: rgba(34, 9, 15, 0.22);
   }
 }
 .root .option:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 /* Ink, not red: a red ring would read as an answer already chosen. */
 .root .option:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
-  border-radius: var(--r-tile);
+  border-radius: var(--card-radius);
 }
-/* Back on a question she already answered: her earlier answer stays a
-   white tile, set in 700 ink inside a 2px ink ring. */
+/* Back on a question she already answered: her earlier answer in a 2px ink
+   ring (border plus a 1px ring, so nothing moves) with an ink tick. */
 .root .option[data-prev] {
-  background: var(--tile);
-  box-shadow: inset 0 0 0 2px var(--ink);
-  font-weight: 700;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink), var(--card-shadow);
 }
-/* The chosen moment: solid red, white type, held 180ms before it settles
-   into the thread as her reply. */
+/* The tap: the ads' red, white type (6.6:1), a white tick. */
 .root .option[data-chosen] {
+  border-color: var(--red);
   background: var(--red);
   color: #ffffff;
-  box-shadow: none;
 }
 .root [data-busy] .option:not([data-chosen]) {
-  opacity: 0.4;
+  opacity: 0.5;
 }
 .root .optText {
   display: block;
@@ -365,41 +241,45 @@
   min-width: 0;
   text-wrap: pretty;
 }
-/* The tick's red disc melts into the red tile, leaving a white check. */
 .root .check {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   opacity: 0;
   transform: scale(0.6);
-  transition: opacity 140ms var(--ease), transform 220ms var(--ease);
+  transition: opacity 150ms var(--ease), transform 200ms var(--ease);
 }
+.root .check circle {
+  fill: var(--ink);
+}
+.root .check path {
+  stroke: #ffffff;
+}
+.root .option[data-prev] .check,
 .root .option[data-chosen] .check {
   opacity: 1;
   transform: none;
 }
-
-/* Grid chips: centred label, the mark pinned to the edge so nothing reflows. */
-.root .grid .option {
-  justify-content: center;
-  min-height: 52px;
-  padding: 12px 14px;
-  text-align: center;
+.root .option[data-chosen] .check circle {
+  fill: #ffffff;
 }
-.root .grid .optText {
-  flex: 0 1 auto;
+.root .option[data-chosen] .check path {
+  stroke: var(--red);
+}
+
+/* Two columns (the cities): the tick is pinned to the edge so the name
+   keeps the whole width. */
+.root .grid .option {
+  padding-right: 40px;
 }
 .root .grid .check {
   position: absolute;
   top: 50%;
-  right: 8px;
-  width: 16px;
-  height: 16px;
-  margin-top: -8px;
+  right: 12px;
+  margin-top: -11px;
 }
 
-/* Number keys, shown only where there is a keyboard and a fine pointer.
-   A cream chip inside the white tile, no outline. */
+/* Number keys, shown only where there is a keyboard and a fine pointer. */
 .root .key {
   display: none;
 }
@@ -408,8 +288,9 @@
     display: inline-grid;
     place-items: center;
     flex: none;
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
+    border: 1px solid rgba(34, 9, 15, 0.1);
     border-radius: 8px;
     background: var(--cream);
     color: var(--muted);
@@ -418,27 +299,12 @@
     line-height: 1;
     letter-spacing: var(--ls-body);
     font-variant-numeric: tabular-nums;
-    transition: background-color 160ms var(--press), color 160ms var(--press);
-  }
-  .root .option:hover .key {
-    background: #ffffff;
-  }
-  .root .option[data-prev] .key {
-    background: var(--cream);
-    color: var(--ink);
+    transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
   }
   .root .option[data-chosen] .key {
+    border-color: transparent;
     background: rgba(255, 255, 255, 0.18);
     color: #ffffff;
-  }
-  .root .grid .option {
-    padding: 12px 44px;
-  }
-  .root .grid .key {
-    position: absolute;
-    top: 50%;
-    left: 12px;
-    margin-top: -12px;
   }
 }
 
@@ -447,6 +313,7 @@
 .root .backRow {
   display: flex;
   margin-top: 16px;
+  animation: enter 300ms var(--ease) calc(var(--at, 0ms) + 100ms) backwards;
 }
 .root .back {
   display: inline-flex;
@@ -464,7 +331,7 @@
   font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
-  transition: color 160ms var(--press), transform 160ms var(--press);
+  transition: color 150ms var(--ease), transform 150ms var(--ease);
 }
 .root .back:hover {
   color: var(--ink);
@@ -479,21 +346,14 @@
   visibility: hidden;
 }
 
-/* ── The gate: her reply composer ────────────────────────────────────── */
+/* ── The gate: two fields and the button ─────────────────────────────── */
 
-/* A sand card, right-aligned like her replies; white fields sit on it as a
-   tone step, with a soft edge so each field still reads as a field. */
-.root .composer {
-  max-width: 440px;
-  margin: 24px 0 0 auto;
-  padding: 20px 18px 18px;
-  border: 0;
-  border-radius: var(--r-card);
-  background: var(--sand);
-  animation: rise 360ms var(--ease) calc(var(--ask-at) + 160ms) backwards;
+.root .form {
+  margin-top: 24px;
+  animation: enter 300ms var(--ease) calc(var(--at, 0ms) + 40ms) backwards;
 }
 .root .field + .field {
-  margin-top: 16px;
+  margin-top: 18px;
 }
 .root .label {
   display: block;
@@ -510,20 +370,21 @@
   display: block;
   width: 100%;
   min-width: 0;
-  min-height: 52px;
+  min-height: 56px;
   margin: 0;
-  padding: 13px 16px;
-  border: 1.5px solid var(--edge);
-  border-radius: var(--r-tile);
+  padding: 14px 16px;
+  border: 1px solid var(--edge);
+  border-radius: var(--field-radius);
   background: var(--tile);
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.04);
   color: var(--ink);
   font: inherit;
   font-family: var(--face);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
   font-weight: 500;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
-  transition: border-color 160ms var(--press);
+  transition: border-color 150ms var(--ease);
 }
 .root .input::placeholder {
   color: rgba(91, 78, 72, 0.8);
@@ -532,18 +393,19 @@
   border-color: var(--red);
   outline: 2px solid var(--red);
   outline-offset: 2px;
-  border-radius: var(--r-tile);
+  border-radius: var(--field-radius);
 }
 /* The number field: +91 and the digits share one white field, so the ring
    goes round the whole of it. */
 .root .phone {
   display: flex;
   align-items: stretch;
-  min-height: 52px;
-  border: 1.5px solid var(--edge);
-  border-radius: var(--r-tile);
+  min-height: 56px;
+  border: 1px solid var(--edge);
+  border-radius: var(--field-radius);
   background: var(--tile);
-  transition: border-color 160ms var(--press);
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.04);
+  transition: border-color 150ms var(--ease);
 }
 .root .phone:focus-within {
   border-color: var(--red);
@@ -555,7 +417,7 @@
   align-items: center;
   padding: 0 2px 0 16px;
   color: var(--muted);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
   font-weight: 600;
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
@@ -565,8 +427,9 @@
   min-height: 0;
   padding-left: 8px;
   border: 0;
-  border-radius: 0 var(--r-tile) var(--r-tile) 0;
+  border-radius: 0 var(--field-radius) var(--field-radius) 0;
   background: transparent;
+  box-shadow: none;
 }
 .root .phone .input:focus-visible {
   outline: none;
@@ -580,18 +443,29 @@
   letter-spacing: var(--ls-body);
 }
 .root .submit {
-  margin-top: 20px;
+  margin-top: 24px;
+}
+.root .gateNote {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  text-align: center;
 }
 
 /* ── Reading your answers ────────────────────────────────────────────── */
 
-/* One white card; the rows need no dividers inside it. */
+/* One card in the page's card style; the rows need no dividers inside it. */
 .root .signs {
   margin: 20px 0 0;
   padding: 6px 18px;
   list-style: none;
-  border-radius: var(--r-card);
+  border: var(--card-border);
+  border-radius: var(--card-radius);
   background: var(--tile);
+  box-shadow: var(--card-shadow);
 }
 .root .sign {
   display: flex;
@@ -619,7 +493,7 @@
   position: absolute;
   inset: 4px;
   border-radius: 50%;
-  background: var(--tone);
+  background: var(--line);
   opacity: 0;
   animation: pendingOut 140ms var(--ease) var(--d) backwards;
 }
@@ -645,32 +519,23 @@
 
 /* ── The score ───────────────────────────────────────────────────────── */
 
-/* The report, the steps and the booking are the live components, unchanged.
-   His bar stops being sticky here, so "Book my free session" can scroll the
-   booking card to the very top of the screen. */
-.root .coach[data-static] {
-  position: static;
-}
+/* The report, the steps and the booking are the live components, unchanged. */
 .root .scoreLine {
   margin-bottom: 20px;
 }
 
 /* ── Motion ──────────────────────────────────────────────────────────── */
 
-@keyframes rise {
+/* --dx / --dy are set on .turn: from the right, from the left, or a rise. */
+@keyframes enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translate3d(var(--dx, 0px), var(--dy, 8px), 0);
   }
 }
 @keyframes fade {
   from {
     opacity: 0;
-  }
-}
-@keyframes recede {
-  from {
-    opacity: 1;
   }
 }
 @keyframes settle {
@@ -689,21 +554,6 @@
     opacity: 1;
   }
 }
-@keyframes dot {
-  0%,
-  100% {
-    opacity: 0.2;
-  }
-  45% {
-    opacity: 0.6;
-  }
-}
-@keyframes dotsOut {
-  to {
-    opacity: 0;
-    visibility: hidden;
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .root *,
@@ -715,9 +565,6 @@
   .root .option:active,
   .root .back:active {
     transform: none;
-  }
-  .root .dots {
-    display: none;
   }
   .close {
     transition: none;

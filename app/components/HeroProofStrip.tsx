@@ -167,16 +167,30 @@ function ProofQuotes() {
 }
 
 /**
- * /decode premium (6-Dec-2026). His real photo leads, clearly bigger than the
- * client faces tucked in beside it, then the 100+ claim in the page's one
- * family. No hairline rule, no glow ring, no caps label: the label reads in
- * sentence case, the same three words as above. Every size, ring and colour
- * lives in app/decode/premium/hero-media.css.
+ * /decode premium stat tiles (6-Dec-2026, phase 1, from the Fittr study).
+ * Three true numbers, each on a white card in the page's one card style, in
+ * one full-width row of equal tiles under the hero copy. Every size and colour
+ * lives in app/decode/premium/stats.css.
  *
- * The coach photo is a square studio portrait with his head in the top
- * third; the stylesheet frames the face in the circle (the img is set larger
- * than its round window), so the face reads at 60px instead of a torso.
+ * - 100+ is the count claim (C16). 5 years and the four certificates (ACE,
+ *   INFS, AIHM, AHA BLS) are his own words in the /decode VSL and CoachIntro.
+ * - The server renders the final numbers. With `countUp`, CountUp's premium
+ *   mode counts only a number that was still below the screen when the script
+ *   ran, holds each number's final width while it counts, and never moves
+ *   under reduced motion.
+ * - His photo and three client faces stay as one small left-aligned row
+ *   above the tiles (hero-media.css), so his face is still on the first screen.
+ * - Screen readers get one plain phrase per tile (the visual number is hidden
+ *   from them, since CountUp's aria-label sits on a plain span).
  */
+type HeroStat = { value: number; suffix?: string; unit?: string; label: string };
+
+const HERO_STATS: readonly HeroStat[] = [
+  { value: 100, suffix: "+", label: "Thyroid women coached" },
+  { value: 5, unit: "years", label: "Coaching thyroid clients" },
+  { value: 4, label: "Certifications" },
+];
+
 function PremiumStrip({
   claimsOnly,
   countUp,
@@ -190,36 +204,38 @@ function PremiumStrip({
 }) {
   return (
     <div className="container-default hero-proof">
-      <div role="list" aria-label="Client results" className="hero-proof__list">
-        <div role="listitem" className="hero-proof__claim">
-          {face ? (
-            <span className="hero-proof__faces">
-              <span className="hero-proof__avatar hero-proof__avatar--coach">
-                <Image
-                  src={face}
-                  alt="Coach Swapnil"
-                  width={192}
-                  height={192}
-                  preload
-                  className="hero-proof__coach-img"
-                />
-              </span>
-              {faces.map((src) => (
-                <span key={src} className="hero-proof__avatar hero-proof__avatar--client">
-                  <Image src={src} alt="" width={40} height={40} loading="eager" />
-                </span>
-              ))}
-            </span>
-          ) : null}
-          <span className="hero-proof__text">
-            <span data-tabular className="hero-proof__num">
-              {countUp ? <CountUp value={100} suffix="+" premium /> : "100+"}
-            </span>
-            <span className="hero-proof__label">Thyroid women coached</span>
+      {face ? (
+        <span className="hero-proof__faces">
+          <span className="hero-proof__avatar hero-proof__avatar--coach">
+            <Image
+              src={face}
+              alt="Coach Swapnil"
+              width={192}
+              height={192}
+              preload
+              className="hero-proof__coach-img"
+            />
           </span>
-        </div>
-        {!claimsOnly && <ProofQuotes />}
+          {faces.map((src) => (
+            <span key={src} className="hero-proof__avatar hero-proof__avatar--client">
+              <Image src={src} alt="" width={40} height={40} loading="eager" />
+            </span>
+          ))}
+        </span>
+      ) : null}
+      <div role="list" aria-label="Coach's record" className="hero-stats">
+        {HERO_STATS.map((s) => (
+          <div key={s.label} role="listitem" className="hero-stat decode-card">
+            <span className="hero-stat__num" aria-hidden="true">
+              {countUp ? <CountUp value={s.value} suffix={s.suffix} premium /> : `${s.value}${s.suffix ?? ""}`}
+              {s.unit ? <span className="hero-stat__unit">{s.unit}</span> : null}
+            </span>
+            <span className="sr-only">{`${s.value}${s.suffix ?? ""}${s.unit ? ` ${s.unit}` : ""}`}</span>
+            <span className="hero-stat__label">{s.label}</span>
+          </div>
+        ))}
       </div>
+      {!claimsOnly && <ProofQuotes />}
     </div>
   );
 }

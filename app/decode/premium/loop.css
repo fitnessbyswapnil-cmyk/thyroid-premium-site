@@ -1,0 +1,97 @@
+/* /decode premium: the diet loop (6-Dec-2026; split out of lean.css).
+   Styles app/decode/StuckLoop.tsx. Scoped to .theme-clinic.decode-premium.
+
+   The look: white pills in the page's card style on one thin muted ring,
+   "Scale stops" in the ads' red, the way out a green pill. Colours and the
+   shadow live in the SVG itself; type and motion live here. */
+
+/* ── Type ─────────────────────────────────────────────────────────────────
+   Sizes are SVG user units: the drawing is 360 wide, so 16 here is 15.9px at
+   390px (the figure is 358px there) and 18.7px at its 420px desktop width.
+   Nothing is under 15 units, so nothing is under 14px on a 390px phone. */
+.theme-clinic.decode-premium .stuck-loop .loop-label {
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.theme-clinic.decode-premium .stuck-loop :is(.loop-label--pain, .loop-label--report) {
+  font-weight: 700;
+}
+.theme-clinic.decode-premium .stuck-loop .loop-label--out {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.theme-clinic.decode-premium .stuck-loop .loop-centre {
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 19px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────────
+   Runs once, when RevealOnScroll lifts .reveal-wait off the figure. Each
+   element's delay is inline in StuckLoop.tsx.
+   1. The pills (and the centre words) settle in from a touch smaller.
+   2. The red dot turns one lap round the ring's centre while the ring's
+      stroke-dashoffset runs on the same delay, length and curve, so the
+      ring draws in right behind the dot. The arrowheads fade in as it
+      passes. The lap ends where it began, under "Eat less", so at rest the
+      dot is out of sight and the drawing is the same as with no motion.
+   3. The way out draws down and its pill settles in.
+   Only transform, opacity and stroke-dashoffset move. While waiting
+   nothing transitions, so hiding is instant and never seen running
+   backwards. */
+.theme-clinic.decode-premium .stuck-loop .loop-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: none;
+}
+.theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-node {
+  transition:
+    opacity 0.35s ease,
+    transform 0.5s var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-head {
+  transition: opacity 0.2s ease;
+}
+
+/* The lap: a mild ease-in-out, so the dot is already moving when it comes
+   out from under "Eat less" and runs near-even round the visible ring.
+   StuckLoop.tsx times the arrowheads on this same curve. */
+.theme-clinic.decode-premium .stuck-loop .loop-dot {
+  transform: rotate(360deg);
+  opacity: 1;
+}
+.theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-dot {
+  transition:
+    transform 2.4s cubic-bezier(0.4, 0.12, 0.6, 0.88),
+    opacity 0s linear;
+}
+.theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-ring {
+  transition: stroke-dashoffset 2.4s cubic-bezier(0.4, 0.12, 0.6, 0.88);
+}
+.theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-exit {
+  transition: stroke-dashoffset 0.4s var(--dp-ease-out);
+}
+
+/* Waiting: everything at its start, at once. */
+.theme-clinic.decode-premium .stuck-loop.reveal-wait :is(.loop-arc, .loop-head, .loop-node, .loop-dot) {
+  transition: none;
+}
+.theme-clinic.decode-premium .stuck-loop.reveal-wait .loop-node {
+  transform: scale(0.94);
+}
+.theme-clinic.decode-premium .stuck-loop.reveal-wait .loop-dot {
+  transform: rotate(0deg);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .stuck-loop :is(.loop-arc, .loop-head, .loop-node, .loop-dot),
+  .theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) :is(.loop-arc, .loop-head, .loop-node, .loop-dot) {
+    transition: none;
+  }
+}
