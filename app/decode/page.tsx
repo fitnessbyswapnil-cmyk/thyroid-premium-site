@@ -11,7 +11,6 @@ import { HERO_FACES } from "./hero-faces";
 import RevealOnScroll from "./RevealOnScroll";
 import StuckLoop from "./StuckLoop";
 import LeanMethod from "./LeanMethod";
-import ConsentNote from "@/app/components/legal/ConsentNote";
 
 /**
  * /decode — the FREE 1-1 consultation offer. Ad traffic only.
@@ -338,12 +337,9 @@ function Arrow() {
 // sits right under it as small text (6-Dec-2026). The sticky bar keeps its own
 // layout (DecodeStickyCta); the cost test reads the same sentence everywhere.
 //
-// CONSENT LINE (6-Dec-2026, developer instructions §3.2): every Book pill on
-// /decode, the hero, the middle rows, the last band and the sticky bar, has
-// the consultation consent line directly under its cost line. It links the
-// Terms of Service and the No-Refund Policy, the only links in the page's own
-// content that do not go to the quiz (lib/decode-landing.test.ts holds both
-// rules; the site-wide footer below the page is app/layout.tsx's).
+// NO CONSENT LINE under the pills (owner, 6-Dec-2026: it cluttered every
+// button). The Terms / No-Refund notice sits once, in the site-wide legal
+// footer at the end of the page (app/layout.tsx).
 function BookButton() {
   return (
     <div className="book-block">
@@ -354,7 +350,6 @@ function BookButton() {
       <p className="cta-cost">
         <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
       </p>
-      <ConsentNote variant="consultation" />
     </div>
   );
 }
@@ -501,7 +496,6 @@ export default function DecodePage() {
             <p className="cta-cost">
               <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
             </p>
-            <ConsentNote variant="consultation" />
             {/* ONE trust line under the button (6-Dec-2026, premium plan step
                 2). It merges two lines: "Every case is personally reviewed
                 before the call." and "No card, nothing to pay. Come with your
@@ -783,7 +777,6 @@ export default function DecodePage() {
               <p className="cta-cost">
                 <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
               </p>
-              <ConsentNote variant="consultation" />
             </div>
             {SHOW_PROGRAMME_PRICE && (
               <p className="mx-auto mt-4 max-w-[var(--measure-caption)] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
@@ -796,11 +789,10 @@ export default function DecodePage() {
         </section>
 
         {/* THE PAGE'S EXITS. Every link this file writes goes to the quiz,
-            and the page test enforces it. The exceptions she is owed live
-            outside this file: the consent line under each Book pill links
-            the Terms of Service and the No-Refund Policy (ConsentNote), and
-            the site-wide legal footer from app/layout.tsx carries Terms,
-            No-Refund, Privacy and Contact under every page.
+            and the page test enforces it. The exits she is owed live outside
+            this file, once, at the end of the page: the site-wide legal
+            footer from app/layout.tsx carries Terms, No-Refund, Privacy,
+            Contact and the agreement notice under every page.
 
             Until 6-Dec-2026 this small footer also carried a /privacy link.
             It went when the global footer arrived, so the page never shows
