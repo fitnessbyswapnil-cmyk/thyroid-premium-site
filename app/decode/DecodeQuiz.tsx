@@ -91,7 +91,6 @@ import {
 } from "@/lib/decode-gate";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
-import ConsentNote from "@/app/components/legal/ConsentNote";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import s from "./DecodeQuiz.module.css";
 
@@ -1048,9 +1047,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             </div>
             {/* Her reply, as a composer. A form, so Enter submits. No privacy
                 link here since 5-Dec-2026 (owner's call): the policy stays in
-                the /decode footer. The consent line under the button is the
-                owner's later instruction (6-Dec-2026, legal pages §3.1): Terms
-                and No-Refund Policy only, never the privacy link again. */}
+                the /decode footer. */}
             <form className={s.composer} onSubmit={onGateSubmit} noValidate>
               <div className={s.field}>
                 <label className={s.label} htmlFor="gate-name">Your name</label>
@@ -1069,7 +1066,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 {gateBusy ? "One moment…" : "Show my score"}
                 <span className="cta-sub">I&rsquo;ll WhatsApp your score. No spam, reply stop any time.</span>
               </button>
-              <ConsentNote variant="form" />
             </form>
           </div>
           {backRow}
@@ -1115,9 +1111,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       );
     }
     // Every booking on this screen, eligible or "not now", carries the same
-    // answers into the same sheet columns. Each booking card is followed by
-    // the consultation line (legal pages, 6-Dec-2026), rendered here and not
-    // inside ScheduleClient, which stays untouched.
+    // answers into the same sheet columns.
     const bookingAnswers = {
       age: a.age ?? "",
       diagnosis: a.diagnosis ?? "",
@@ -1136,14 +1130,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
-    // The button under the report books the session (it scrolls to the
-    // booking card), so it carries the consultation line (legal pages §3.2,
-    // 6-Dec-2026). ScoreReport ends on that button, so the line rendered
-    // straight after it sits directly under it.
-    const scoreNext =
-      booking ? { href: "#next-step", label: "Book my free session", sub: "Your next step \u00b7 about a minute" }
-        : notNow ? { href: "#next-step", label: "Book my free session", sub: "No rush \u00b7 whenever it suits you" }
-        : undefined;
     return (
       <Shell coach={coachBar} announce={announce}>
         <div ref={stageRef} className={`${s.stage} ${s.scoreLine}`} style={restVars}>
@@ -1159,9 +1145,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           hits={shownHits}
           markers={resumeScore == null ? ms : null}
           meaning={meaning}
-          next={scoreNext}
+          next={
+            booking ? { href: "#next-step", label: "Book my free session", sub: "Your next step \u00b7 about a minute" }
+              : notNow ? { href: "#next-step", label: "Book my free session", sub: "No rush \u00b7 whenever it suits you" }
+              : undefined
+          }
         />
-        {scoreNext && <ConsentNote variant="consultation" />}
 
         {already ? (
           // Already booked (her resume link, after she booked). No link to
@@ -1214,7 +1203,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
                 extraAnswers={bookingAnswers}
               />
-              <ConsentNote variant="consultation" />
             </div>
             <div
               className="mx-auto mt-8 max-w-[560px] p-6 text-center"
@@ -1257,7 +1245,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
                 extraAnswers={bookingAnswers}
               />
-              <ConsentNote variant="consultation" />
             </div>
           </>
         ) : (
@@ -1278,7 +1265,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
                 extraAnswers={bookingAnswers}
               />
-              <ConsentNote variant="consultation" />
             </div>
 
           </>
