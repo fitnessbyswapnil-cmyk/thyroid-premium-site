@@ -1,0 +1,110 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { markdownToHtml } from "@/lib/legal/markdown";
+import { fillLegal } from "@/lib/legal/fill";
+import "./legal-document.css";
+
+/**
+ * One published policy as a reading page: /terms-of-service, /refund-policy
+ * and their archived /v1-0 copies (developer instructions §1, 6-Dec-2026).
+ *
+ * The policy text is published EXACTLY as supplied. Only its [square-bracket]
+ * placeholders are filled (lib/legal/fill.ts, from lib/legal/details.ts), then
+ * it is rendered to HTML (lib/legal/markdown.ts). That HTML is our own text,
+ * never user input, so it goes in with dangerouslySetInnerHTML.
+ *
+ * Version and Effective Date are not added here: they are already the first
+ * lines of the text, so they show at the top exactly as written.
+ *
+ * Server component, zero client JS. Every page that uses it is force-static,
+ * so this runs at build time only and costs the worker no CPU per request.
+ *
+ * Styles: ./legal-document.css (unlayered, so the global `a` reset in
+ * globals.css does not strip link underlines).
+ */
+export default function LegalDocument({
+  md,
+  seeAlso,
+  archivedNote,
+}: {
+  /** The policy's Markdown, exactly as supplied, placeholders unfilled. */
+  md: string;
+  /** The other policy, linked near the top. */
+  seeAlso: { href: string; label: string };
+  /** Shown in a small line above the text on an archived version's page. */
+  archivedNote?: string;
+}) {
+  const html = wrapTables(markdownToHtml(fillLegal(md)));
+
+  return (
+    <>
+      <header className="legal-doc__header">
+        <Link href="/" className="legal-doc__home">
+          Heal Thyroid with Swapnil
+        </Link>
+      </header>
+      <main className="legal-doc">
+        <article className="legal-doc__article">
+          {archivedNote ? <p className="legal-doc__archived">{archivedNote}</p> : null}
+          <p className="legal-doc__see-also">
+            See also: <a href={seeAlso.href}>{seeAlso.label}</a>
+          </p>
+          <div className="legal-doc__body" dangerouslySetInnerHTML={{ __html: html }} />
+        </article>
+      </main>
+    </>
+  );
+}
+
+/**
+ * Puts each table in its own horizontally scrolling box, so a wide table
+ * scrolls on a phone instead of pushing the whole page sideways. The box is
+ * focusable so it can be scrolled from the keyboard too.
+ */
+function wrapTables(html: string): string {
+  return html
+    .replace(
+      /<table(\s[^>]*)?>/g,
+      (open) => `<div class="legal-doc__table" role="region" aria-label="Table" tabindex="0">${open}`,
+    )
+    .replace(/<\/table>/g, "</table></div>");
+}
+
+/**
+ * Metadata shared by a policy's main page and its archived copies. The
+ * canonical is always the main URL: while a version is current, its /v1-0
+ * copy is the same text, and search should list the main page only.
+ */
+export function legalMetadata({
+  title,
+  description,
+  canonicalPath,
+}: {
+  /** The whole <title>, e.g. "Terms of Service | Heal Thyroid with Swapnil". */
+  title: string;
+  description: string;
+  /** The policy's main URL path, e.g. "/terms-of-service". */
+  canonicalPath: string;
+}): Metadata {
+  return {
+    title,
+    description,
+    alternates: { canonical: canonicalPath },
+    robots: { index: true, follow: true },
+    // Set here because the root layout's openGraph and twitter carry the
+    // homepage's title and url, which a shared policy link would otherwise
+    // show. Next merges metadata shallowly, so these replace those whole.
+    openGraph: {
+      title,
+      description,
+      url: canonicalPath,
+      siteName: "Heal Thyroid with Swapnil",
+      type: "website",
+    },
+    twitter: {
+      card: "summary",
+      title,
+      description,
+    },
+  };
+}

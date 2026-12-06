@@ -62,18 +62,35 @@ test("a Book button after the hero, inside the proof, after the steps and at the
   assert.match(PAGE, /<DecodeStickyCta fromTop \/>/, "the sticky bar shows from page load");
 });
 
-test("every link goes to the quiz, except one privacy link in the footer", () => {
-  // The page has one job, so it has no menu and no exits. The one exception is
-  // /privacy: the next screen asks for her WhatsApp number and her answers
-  // about her thyroid, and a page that collects that owes her the policy.
-  // Exactly one, so it can neither grow into a menu nor quietly disappear. A
-  // link written as an expression would slip past the string match below, so
-  // expressions are refused outright.
-  assert.doesNotMatch(PAGE, /href=\{/, "write hrefs as plain strings so this test can see them");
-  const hrefs = [...PAGE.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(hrefs.filter((h) => h === "/privacy").length, 1, "exactly one /privacy link");
-  assert.match(PAGE, /<footer[\s\S]*href="\/privacy"[\s\S]*<\/footer>/, "the privacy link lives in the footer");
-  for (const h of hrefs) if (h !== "/privacy") assert.equal(h, "/decode/quiz");
+test("every link goes to the quiz, except the consent line's two policies", () => {
+  // The page has one job, so it has no menu and no exits. Every link page.tsx
+  // and the sticky bar write themselves goes to the quiz. A link written as an
+  // expression would slip past the string match below, so expressions are
+  // refused outright.
+  //
+  // 6-Dec-2026 (developer instructions §3.2): the consent line under every
+  // Book pill (ConsentNote) links the Terms of Service and the No-Refund
+  // Policy. Those two, and only from that component, are the page's allowed
+  // exits; she is agreeing to them by booking, so she is owed them right there.
+  const hrefs = (src: string) => [...src.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  const consent = read("app/components/legal/ConsentNote.tsx");
+  for (const [file, src] of [["page.tsx", PAGE], ["DecodeStickyCta.tsx", STICKY], ["ConsentNote.tsx", consent]]) {
+    assert.doesNotMatch(src, /href=\{/, `${file}: write hrefs as plain strings so this test can see them`);
+  }
+  for (const h of [...hrefs(PAGE), ...hrefs(STICKY)]) assert.equal(h, "/decode/quiz");
+  assert.deepEqual([...new Set(hrefs(consent))].sort(), ["/refund-policy", "/terms-of-service"]);
+  // Until 6-Dec-2026 /privacy was this page's one exit, in its own small
+  // footer. It moved to the site-wide legal footer (app/layout.tsx), which
+  // renders under /decode too, so the page carries no second Privacy link.
+  assert.ok(!PAGE.includes('"/privacy"'), "Privacy lives in the site footer, not twice on this page");
+  assert.match(read("app/layout.tsx"), /<LegalFooter \/>/, "the site footer is mounted in the root layout");
+  assert.match(read("app/components/legal/LegalFooter.tsx"), /href="\/privacy"/, "and it carries the privacy link");
+  assert.ok(!/"\/decode"/.test(read("lib/tracking-host.ts")), "/decode is a public page, never one the footer skips");
+  // The disclaimer stays in /decode's own footer.
+  assert.match(
+    rendered("app/decode/page.tsx"),
+    /<footer[\s\S]*Individual results vary\. Not a substitute for medical advice\.[\s\S]*<\/footer>/,
+  );
   // 5-Dec-2026: the certificate thumbnails (CertificateShelf, outside this
   // file) are links to the certificate image itself, the fallback when a tap
   // lands before the page's script or in a browser without <dialog>. They may
@@ -98,6 +115,32 @@ test("the one-tap start is the quiz's own first question, posted to the quiz", (
     assert.ok(q1.includes(`"${piece}"`), `"${piece}" on the page is not in the quiz's first question`);
   }
   for (const m of PAGE.matchAll(/<form action="([^"]+)"/g)) assert.equal(m[1], "/decode/quiz");
+});
+
+test("every Book pill has the consultation consent line right under its cost line", () => {
+  // Developer instructions §3.2 (6-Dec-2026): the consent line goes directly
+  // below every consultation button: the hero, the middle rows, the last band
+  // and the sticky bar. The pill, its cost line, then the line, with nothing
+  // between them, so no new button can ship without it. Read with comments
+  // stripped, so a comment cannot stand in for the component.
+  for (const file of ["app/decode/page.tsx", "app/decode/DecodeStickyCta.tsx"]) {
+    const src = rendered(file);
+    assert.match(src, /import ConsentNote from "@\/app\/components\/legal\/ConsentNote";/, `${file} imports it`);
+    const pills = src.split(/(?=className="cta-button cta-pill)/).slice(1);
+    assert.ok(pills.length > 0, `${file} has no Book pill`);
+    for (const pill of pills) {
+      const after = pill.slice(pill.indexOf("</a>") + "</a>".length);
+      assert.match(
+        after,
+        /^\s*<p className="cta-cost">\s*<span className="cta-sub">[^<]*<\/span>\s*<\/p>\s*<ConsentNote variant="consultation" \/>/,
+        `${file}: a Book pill without the consent line under its cost line`,
+      );
+    }
+  }
+  // Four pills in page.tsx's source (hero, BookButton, last band; BookButton
+  // renders in four places) and one in the bar.
+  assert.ok((PAGE.match(/<ConsentNote variant="consultation" \/>/g) ?? []).length >= 3);
+  assert.ok(STICKY.includes('<ConsentNote variant="consultation" />'));
 });
 
 test("every /decode CTA says the same thing about cost", () => {

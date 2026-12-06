@@ -28,6 +28,15 @@ const nextConfig: NextConfig = {
       // friends; every one of them now lands on the free decode instead.
       { source: "/webinar", destination: "/decode", permanent: false },
       { source: "/webinar/:path*", destination: "/decode", permanent: false },
+      // Legal pages (6-Dec-2026): the common guesses land on the one main URL.
+      // The spec asks for 301, so statusCode is set; `permanent: true` would
+      // send 308. Next and OpenNext both pass statusCode through as written.
+      { source: "/terms", destination: "/terms-of-service", statusCode: 301 },
+      { source: "/terms-and-conditions", destination: "/terms-of-service", statusCode: 301 },
+      { source: "/policy", destination: "/terms-of-service", statusCode: 301 },
+      { source: "/refunds", destination: "/refund-policy", statusCode: 301 },
+      { source: "/refund", destination: "/refund-policy", statusCode: 301 },
+      { source: "/cancellation-policy", destination: "/refund-policy", statusCode: 301 },
       // /payment-success is NOT redirected, on purpose. It was the return page
       // of the Rs 299 Cashfree checkout, and that checkout is retired
       // (30-Nov-2026). Whether the two kept Cashfree programme forms (Rs 5,000

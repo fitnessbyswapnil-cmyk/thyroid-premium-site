@@ -1,0 +1,84 @@
+/* Legal footer and consent lines (developer instructions §2–§4, 6-Dec-2026).
+   Unlayered on purpose: globals.css resets every link with an unlayered
+   `a { color: inherit; text-decoration: none }`, which beats Tailwind
+   utilities, so link colour and underline are set here.
+   Colours are the site's own muted ink (#5B4E48, 7.5:1 on cream, 8:1 on
+   white) and red hover, not the spec's grey and violet (another brand's). */
+
+.consent-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #5b4e48;
+  margin: 8px auto 0;
+  max-width: 420px;
+  text-align: center;
+}
+.consent-note a,
+.legal-footer a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  /* A 24px-high tap target without changing the line's look. */
+  display: inline-block;
+  padding-block: 4px;
+  margin-block: -4px;
+}
+.consent-note a:hover,
+.legal-footer a:hover {
+  color: #b01030;
+}
+.consent-note a:focus-visible,
+.legal-footer a:focus-visible {
+  outline: 2px solid #b01030;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* The site-wide footer (app/components/legal/LegalFooter.tsx), a direct
+   child of the body's flex column. margin-top: auto holds it at the foot of
+   a short page (a thank-you page, /privacy on a tall screen). A page with a
+   sticky bottom bar pads the body for the bar, and the footer sits above
+   that padding rather than under the bar. */
+.legal-footer {
+  margin-top: auto;
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #5b4e48;
+  background: #fbf7f0;
+  text-align: center;
+  padding: 24px 16px;
+  border-top: 1px solid rgba(34, 9, 15, 0.1);
+}
+.legal-footer p {
+  margin: 0;
+}
+.legal-footer__links span {
+  margin: 0 6px;
+}
+/* Two even lines on a phone, not three links and an orphan "· Contact". */
+.legal-footer .legal-footer__links,
+.legal-footer .legal-footer__copy {
+  text-wrap: balance;
+}
+/* Two classes, so it outranks `.legal-footer p` without !important. */
+.legal-footer .legal-footer__notice {
+  max-width: 640px;
+  margin: 8px auto;
+}
+
+.consent-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 10px;
+}
+
+@media print {
+  .legal-footer,
+  .consent-note {
+    display: none !important;
+  }
+}

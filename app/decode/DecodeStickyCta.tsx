@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import ConsentNote from "@/app/components/legal/ConsentNote";
 
 /** `fromTop`: visible from page load, as on the reference page the redesign
  *  follows (docs/decode-redesign-feeldvibes-style.md). Default off keeps the
@@ -115,9 +116,14 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
     // app/decode/premium/score-sticky.css; the logic above is unchanged. The
     // bar takes taps only while it is up, so a tap beside the pill never falls
     // through to whatever the bar is covering.
+    //
+    // `inert` while it is down: the consent line's two links (6-Dec-2026) sit
+    // in here too, and a tab stop inside an aria-hidden bar off the bottom of
+    // the screen is a focus she cannot see. The pill keeps its own tabIndex.
     <div
       ref={barRef}
       aria-hidden={!show}
+      inert={!show}
       className="decode-sticky-bar fixed inset-x-0 bottom-0 z-40"
       style={{
         transform: show ? "translateY(0)" : "translateY(110%)",
@@ -125,7 +131,10 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
       }}
     >
       {/* The same pill as the page's own buttons: label and arrow on one
-          line, the cost as small text under it. */}
+          line, the cost as small text under it, then the consultation
+          consent line (developer instructions §3.2, 6-Dec-2026), set
+          tighter here (score-sticky.css) so the bar stays compact. The body
+          padding above is measured, so it grows with the line. */}
       <div className="book-block">
         <a
           href="/decode/quiz"
@@ -142,6 +151,7 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
         <p className="cta-cost">
           <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
         </p>
+        <ConsentNote variant="consultation" />
       </div>
     </div>
   );

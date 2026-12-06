@@ -1,0 +1,266 @@
+/* Policy reading pages: /terms-of-service, /refund-policy and their /v1-0
+   archived copies (developer instructions §1, 6-Dec-2026).
+
+   UNLAYERED on purpose. globals.css resets every link with an unlayered
+   `a { color: inherit; text-decoration: none }` and sets h1–h3 to Inter 700;
+   these rules are scoped under .legal-doc, so they outrank both.
+
+   Reading pages, not small print: body 16px at line height 1.6, one column
+   at most 760px wide, 16px side padding on a phone. Colours are the site's
+   own (app/decode/premium/base.css): ink #22090F on cream #FBF7F0 (17:1),
+   muted ink #5B4E48 (7.5:1 on cream), red #B01030 for link hover (6.9:1).
+
+   Headings are the site's display face, var(--font-display) from
+   app/layout.tsx (Newsreader), at 600: it ships one weight, and asking for
+   700 would make the browser smear a faux bold. */
+
+.legal-doc__header,
+.legal-doc {
+  background: #fbf7f0;
+  color: #22090f;
+}
+
+.legal-doc__header {
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(34, 9, 15, 0.1);
+}
+.legal-doc__home {
+  display: inline-block;
+  padding-block: 6px;
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.legal-doc {
+  flex: 1 0 auto;
+  width: 100%;
+  font-family: var(--font-body), "Inter", system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.legal-doc__article {
+  max-width: 760px;
+  margin-inline: auto;
+  padding: 24px 16px 56px;
+  overflow-wrap: break-word;
+}
+
+/* The header's link lines up with the column on wider screens. */
+@media (min-width: 792px) {
+  .legal-doc__header {
+    padding-inline: calc((100% - 760px) / 2 + 16px);
+  }
+}
+@media (min-width: 640px) {
+  .legal-doc__article {
+    padding-top: 40px;
+    padding-bottom: 80px;
+  }
+}
+
+/* ── Links ──────────────────────────────────────────────────────────────── */
+.legal-doc a,
+.legal-doc__header a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.legal-doc a:hover,
+.legal-doc__header a:hover {
+  color: #b01030;
+}
+.legal-doc a:focus-visible,
+.legal-doc__header a:focus-visible,
+.legal-doc__table:focus-visible {
+  outline: 2px solid #b01030;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.legal-doc__header a {
+  text-decoration: none;
+}
+.legal-doc__header a:hover {
+  text-decoration: underline;
+}
+
+/* ── The two small lines above the text ─────────────────────────────────── */
+.legal-doc__archived,
+.legal-doc__see-also {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #5b4e48;
+}
+.legal-doc__archived {
+  font-weight: 500;
+}
+/* A 24px-high tap area without changing how the line looks. */
+.legal-doc__see-also a {
+  display: inline-block;
+  padding-block: 2px;
+}
+
+/* ── The policy text ────────────────────────────────────────────────────── */
+.legal-doc__body {
+  margin-top: 24px;
+}
+.legal-doc__body > :first-child {
+  margin-top: 0;
+}
+
+.legal-doc__body h1,
+.legal-doc__body h2,
+.legal-doc__body h3,
+.legal-doc__body h4 {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: #22090f;
+}
+.legal-doc__body h1 {
+  margin: 0 0 16px;
+  font-size: 30px;
+  line-height: 1.15;
+}
+.legal-doc__body h2 {
+  margin: 40px 0 12px;
+  font-size: 22px;
+  line-height: 1.25;
+}
+.legal-doc__body h3,
+.legal-doc__body h4 {
+  margin: 28px 0 8px;
+  font-size: 18px;
+  line-height: 1.3;
+}
+@media (min-width: 640px) {
+  .legal-doc__body h1 {
+    font-size: 38px;
+  }
+  .legal-doc__body h2 {
+    font-size: 24px;
+  }
+}
+
+.legal-doc__body p {
+  margin: 0 0 16px;
+}
+.legal-doc__body strong {
+  font-weight: 700;
+}
+
+/* Tailwind's preflight strips list markers and indents; put them back. */
+.legal-doc__body ul,
+.legal-doc__body ol {
+  margin: 0 0 16px;
+  padding-left: 24px;
+}
+.legal-doc__body ul {
+  list-style: disc;
+}
+.legal-doc__body ol {
+  list-style: decimal;
+}
+.legal-doc__body li {
+  margin-bottom: 8px;
+}
+.legal-doc__body li > ul,
+.legal-doc__body li > ol {
+  margin: 8px 0 0;
+}
+
+.legal-doc__body hr {
+  margin: 32px 0;
+  border: 0;
+  border-top: 1px solid rgba(34, 9, 15, 0.12);
+}
+
+/* Quiet: a thin rule and muted ink, no italics, no fill. */
+.legal-doc__body blockquote {
+  margin: 0 0 16px;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid rgba(34, 9, 15, 0.18);
+  color: #5b4e48;
+}
+.legal-doc__body blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* Tables scroll sideways inside their own box on a phone (LegalDocument.tsx
+   wraps each one), so the page itself never scrolls sideways. */
+.legal-doc__table {
+  margin: 0 0 16px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.legal-doc__body table {
+  width: 100%;
+  min-width: 480px;
+  border-collapse: collapse;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.legal-doc__body th,
+.legal-doc__body td {
+  padding: 8px 12px;
+  border: 1px solid rgba(34, 9, 15, 0.16);
+  text-align: left;
+  vertical-align: top;
+}
+.legal-doc__body th {
+  background: #f3eedd;
+  font-weight: 700;
+}
+
+/* ── Print: the text only, black on white ───────────────────────────────── */
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+  .legal-doc__header,
+  .legal-doc__see-also,
+  .legal-footer,
+  body > header,
+  body > footer,
+  footer,
+  button {
+    display: none !important;
+  }
+  .legal-doc,
+  .legal-doc * {
+    color: #000 !important;
+    background: #fff !important;
+  }
+  .legal-doc__article {
+    max-width: none;
+    padding: 0;
+  }
+  .legal-doc__body blockquote {
+    border-left-color: #000;
+  }
+  .legal-doc__body th,
+  .legal-doc__body td {
+    border-color: #000;
+  }
+  .legal-doc__table {
+    overflow: visible;
+  }
+  .legal-doc__body table {
+    min-width: 0;
+  }
+  .legal-doc__body h1,
+  .legal-doc__body h2,
+  .legal-doc__body h3,
+  .legal-doc__body h4 {
+    break-after: avoid;
+  }
+  .legal-doc__body tr,
+  .legal-doc__body blockquote {
+    break-inside: avoid;
+  }
+}
