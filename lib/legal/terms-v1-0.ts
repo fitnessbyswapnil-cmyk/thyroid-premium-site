@@ -25,7 +25,7 @@ export const TERMS_V1_0_MD = String.raw`# Terms of Service
 **Effective Date:** [DD Month YYYY]
 **Last Updated:** [DD Month YYYY]
 
-These Terms of Service ("**Terms**") constitute a legally binding agreement between **Swapnil Umbarkar**, proprietor of "**Heal Thyroid with Swapnil**", Udyam Registration No. [UDYAM-MH-XX-XXXXXXX], having his principal place of business at [Full Address], Pune, Maharashtra, India (the "**Company**", "**we**", "**us**", "**our**") and any person who accesses the Website, submits a form, books or attends a consultation, or enrols in the Program (the "**Client**", "**User**", "**you**", "**your**").
+These Terms of Service ("**Terms**") constitute a legally binding agreement between **Swapnil Umbarkar**, proprietor of "**Heal Thyroid with Swapnil**", Udyam Registration No. [UDYAM-MH-XX-XXXXXXX], having his principal place of business at [Full Address], Mumbai, Maharashtra, India (the "**Company**", "**we**", "**us**", "**our**") and any person who accesses the Website, submits a form, books or attends a consultation, or enrols in the Program (the "**Client**", "**User**", "**you**", "**your**").
 
 **By accessing the Website, submitting any form, booking or attending a consultation, or making any payment, you confirm that you have read, understood and agreed to these Terms and to our No-Refund, Cancellation & Program Deferment Policy. If you do not agree, you must not use the Website or our services.**
 
@@ -308,9 +308,9 @@ Hours: Monday to Saturday, 10:00 am to 7:00 pm IST
 
 Every grievance shall be acknowledged within forty-eight (48) hours and redressed within one (1) month of receipt.
 
-24.2 Any dispute shall first be referred to the Grievance Officer. If unresolved within one (1) month, either party may refer it to mediation by a mutually agreed mediator in Pune, in person or online, with each party bearing its own costs and sharing the mediator's fee equally.
+24.2 Any dispute shall first be referred to the Grievance Officer. If unresolved within one (1) month, either party may refer it to mediation by a mutually agreed mediator in Mumbai, in person or online, with each party bearing its own costs and sharing the mediator's fee equally.
 
-24.3 These Terms are governed by the laws of India. Subject to Clause 24.4, the courts at Pune, Maharashtra shall have exclusive jurisdiction.
+24.3 These Terms are governed by the laws of India. Subject to Clause 24.4, the courts at Mumbai, Maharashtra shall have exclusive jurisdiction.
 
 24.4 **Nothing in these Terms or the Policy shall exclude, restrict or limit any right of the User that cannot be excluded under Applicable Law, including the right to approach the National Consumer Helpline or a Consumer Disputes Redressal Commission.**
 
@@ -340,7 +340,7 @@ The Company may amend these Terms by publishing a new version with a new Effecti
 
 **Heal Thyroid with Swapnil**
 Swapnil Umbarkar
-[Full Address], Pune, Maharashtra, India
+[Full Address], Mumbai, Maharashtra, India
 Email: [email@domain] · WhatsApp: [+91 XXXXX XXXXX]
 Website: https://swapnilumbarkarfitness.in
 

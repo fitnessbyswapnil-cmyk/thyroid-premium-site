@@ -169,5 +169,5 @@ Nothing in this Policy shall exclude, restrict or limit any right of the Client 
 
 ---
 
-**Heal Thyroid with Swapnil** · Swapnil Umbarkar · [Full Address], Pune, Maharashtra, India · [email@domain]
+**Heal Thyroid with Swapnil** · Swapnil Umbarkar · [Full Address], Mumbai, Maharashtra, India · [email@domain]
 `;

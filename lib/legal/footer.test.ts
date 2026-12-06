@@ -133,7 +133,7 @@ test("every page link opens a new tab with rel=noopener; the mailto does not", (
 test("the copyright line takes its year from LEGAL_DETAILS", () => {
   assert.equal(
     paragraph(render("/privacy"), "legal-footer__copy"),
-    `© ${LEGAL_DETAILS.copyrightYear} Heal Thyroid with Swapnil · Swapnil Umbarkar · Pune, Maharashtra`,
+    `© ${LEGAL_DETAILS.copyrightYear} Heal Thyroid with Swapnil · Swapnil Umbarkar · Mumbai, Maharashtra, India`,
   );
 });
 
