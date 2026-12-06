@@ -356,7 +356,12 @@
   align-items: center;
   text-align: center;
   line-height: var(--lh-heading);
-  box-shadow: none !important;
+  /* A red glow like the page's buttons (#251 had none here, and this is the
+     button she sees most). Tighter, because it sits inside the bar. */
+  box-shadow:
+    0 0 16px 1px rgba(176, 16, 48, 0.28),
+    0 4px 10px -3px rgba(176, 16, 48, 0.55),
+    0 10px 24px -8px rgba(176, 16, 48, 0.5) !important;
 }
 /* The sub-line ("Free · 60-min call · 100+ thyroid women coached", the same
    words as every button on the page): 13px, one line at 360px and up, so

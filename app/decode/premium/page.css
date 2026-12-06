@@ -227,20 +227,28 @@
     transform: none;
   }
 }
-/* ── Book button: a soft red glow and an occasional shine (6-Dec-2026) ──
-   Borrowed from a high-pull sales page, toned down for this audience: one
-   light sweep every 6 seconds (9 on the sticky bar, which stays on screen
-   for the whole scroll), never a constant pulse or wobble. The shine is a
-   pseudo-element that only moves with transform, clipped by the pill. With
-   reduced motion there is no shine at all; the glow stays. */
+/* ── Book button: a red glow and a shine (6-Dec-2026) ──────────────────
+   Borrowed from a high-pull sales page, toned for this audience. The first
+   version (#251) was too faint to notice on cream, so the owner saw nothing:
+   the glow is now a real red halo under the pill, and a bright light streak
+   crosses it every 4 seconds (every 6 on the sticky bar, which stays on
+   screen for the whole scroll). Never a constant pulse or wobble. The shine
+   is a pseudo-element that only moves with transform, clipped by the pill.
+   With reduced motion there is no shine; the glow stays. */
 .theme-clinic.decode-premium .cta-pill {
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  box-shadow: 0 10px 24px -8px rgba(176, 16, 48, 0.45);
+  box-shadow:
+    0 0 22px 2px rgba(176, 16, 48, 0.3),
+    0 6px 14px -4px rgba(176, 16, 48, 0.55),
+    0 16px 36px -8px rgba(176, 16, 48, 0.5);
 }
 .theme-clinic.decode-premium .cta-pill:hover {
-  box-shadow: 0 14px 30px -8px rgba(176, 16, 48, 0.55);
+  box-shadow:
+    0 0 26px 3px rgba(176, 16, 48, 0.36),
+    0 8px 18px -4px rgba(176, 16, 48, 0.6),
+    0 20px 44px -8px rgba(176, 16, 48, 0.55);
 }
 .theme-clinic.decode-premium .cta-pill::after {
   content: "";
@@ -248,27 +256,27 @@
   top: -20%;
   bottom: -20%;
   left: 0;
-  width: 40%;
+  width: 45%;
   background: linear-gradient(
     100deg,
-    rgba(255, 255, 255, 0) 15%,
-    rgba(255, 255, 255, 0.38) 50%,
-    rgba(255, 255, 255, 0) 85%
+    rgba(255, 255, 255, 0) 10%,
+    rgba(255, 255, 255, 0.6) 50%,
+    rgba(255, 255, 255, 0) 90%
   );
   transform: translateX(-150%) skewX(-20deg);
   pointer-events: none;
-  animation: dp-cta-shine 6s cubic-bezier(0.45, 0, 0.25, 1) 1.2s infinite;
+  animation: dp-cta-shine 4s cubic-bezier(0.45, 0, 0.25, 1) 0.8s infinite;
 }
 .theme-clinic.decode-premium .decode-sticky-bar .cta-pill::after {
-  animation-duration: 9s;
+  animation-duration: 6s;
 }
 @keyframes dp-cta-shine {
   0% {
     transform: translateX(-150%) skewX(-20deg);
   }
-  18%,
+  30%,
   100% {
-    transform: translateX(350%) skewX(-20deg);
+    transform: translateX(330%) skewX(-20deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {
