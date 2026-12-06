@@ -63,7 +63,7 @@ export default function LegalFooter() {
         . Heal Thyroid with Swapnil offers lifestyle coaching only and does not provide medical treatment.
       </p>
       <p className="legal-footer__copy">
-        © {LEGAL_DETAILS.copyrightYear} Heal Thyroid with Swapnil · Swapnil Umbarkar · Pune, Maharashtra
+        © {LEGAL_DETAILS.copyrightYear} Heal Thyroid with Swapnil · Swapnil Umbarkar · Mumbai, Maharashtra, India
       </p>
     </footer>
   );

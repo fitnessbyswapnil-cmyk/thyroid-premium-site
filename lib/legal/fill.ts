@@ -11,7 +11,7 @@
  *                                       Updated and "v1.0 dated ...")
  *   [UDYAM-MH-XX-XXXXXXX]               udyam
  *   [Full Address]                      address; null deletes it with its
- *                                       comma ("Pune, Maharashtra, India")
+ *                                       comma ("Mumbai, Maharashtra, India")
  *   [email@domain]                      email
  *   [+91 XXXXX XXXXX]                   whatsapp; null (the owner's choice,
  *                                       6-Dec: no WhatsApp number anywhere)
@@ -104,8 +104,8 @@ export function fillLegal(md: string, d: LegalDetails = LEGAL_DETAILS): string {
   s = swap(s, "[DD Month YYYY]", d.effectiveDate);
   s = swap(s, "[UDYAM-MH-XX-XXXXXXX]", d.udyam);
   // No street address (the owner's choice, 6-Dec): each use reads
-  // "[Full Address], Pune, ...", so the bracket goes with its comma and the
-  // text reads "Pune, Maharashtra, India".
+  // "[Full Address], Mumbai, ...", so the bracket goes with its comma and the
+  // text reads "Mumbai, Maharashtra, India".
   s = absent(d.address) ? swap(s, "[Full Address], ", "") : swap(s, "[Full Address]", d.address.trim());
   s = swap(s, "[email@domain]", d.email);
   if (absent(d.whatsapp)) {

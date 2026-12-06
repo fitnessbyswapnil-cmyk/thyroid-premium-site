@@ -17,7 +17,7 @@ export const LEGAL_DETAILS = {
   effectiveDate: "1 January 2025",
   /** [UDYAM-MH-XX-XXXXXXX] */
   udyam: "UDYAM-MH-07-0124667",
-  /** [Full Address]: the text before ", Pune, Maharashtra, India". null = no street address (owner, 6-Dec). */
+  /** [Full Address]: the text before ", Mumbai, Maharashtra, India". null = no street address (owner, 6-Dec). */
   address: null as string | null,
   /** [email@domain]: business and grievance email. */
   email: "fitnessbyswapnil@gmail.com",

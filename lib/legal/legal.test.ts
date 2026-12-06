@@ -141,12 +141,16 @@ test("(c) null values delete their bracket and its joining words, leaving no str
   // WhatsApp: none, anywhere (the owner's choice).
   assert.ok(refund.includes("13.1 Requests under this Policy shall be made in writing to email fitnessbyswapnil@gmail.com.\n"));
   assert.ok(terms.includes("Name: Swapnil Umbarkar\nEmail: fitnessbyswapnil@gmail.com\nHours: Monday to Saturday"));
-  assert.ok(terms.includes("Swapnil Umbarkar\nPune, Maharashtra, India\nEmail: fitnessbyswapnil@gmail.com\nWebsite: https://swapnilumbarkarfitness.in"));
-  assert.ok(terms.includes("having his principal place of business at Pune, Maharashtra, India (the"));
-  assert.ok(refund.endsWith("Swapnil Umbarkar · Pune, Maharashtra, India · fitnessbyswapnil@gmail.com\n"));
+  assert.ok(terms.includes("Swapnil Umbarkar\nMumbai, Maharashtra, India\nEmail: fitnessbyswapnil@gmail.com\nWebsite: https://swapnilumbarkarfitness.in"));
+  assert.ok(terms.includes("having his principal place of business at Mumbai, Maharashtra, India (the"));
+  assert.ok(refund.endsWith("Swapnil Umbarkar · Mumbai, Maharashtra, India · fitnessbyswapnil@gmail.com\n"));
+  // No "Pune" anywhere (owner, 6-Dec: the business is in Mumbai).
+  assert.doesNotMatch(terms + refund, /Pune/);
+  assert.ok(terms.includes("mediator in Mumbai, in person or online"));
+  assert.ok(terms.includes("the courts at Mumbai, Maharashtra shall have exclusive jurisdiction."));
   // Payment link only: no account named in 12.2.
   assert.ok(terms.includes("12.2 Payment shall be made only through the Company's official payment link. The Company"));
-  assert.ok(fillLegal(TERMS_V1_0_MD, { ...OWNER, address: "Flat 4" }).includes("business at Flat 4, Pune, Maharashtra"));
+  assert.ok(fillLegal(TERMS_V1_0_MD, { ...OWNER, address: "Flat 4" }).includes("business at Flat 4, Mumbai, Maharashtra"));
   assert.doesNotMatch(terms + refund, /\+91|X{5}/, "no phone number or its mask");
   // Named personnel and the re-onboarding sentence: gone, sentence intact.
   assert.ok(terms.includes("limited to the Company. Data is stored on WhatsApp Business"));
@@ -191,9 +195,11 @@ test("(d) versions, paths and the frozen v1.0 texts", () => {
   assert.ok(TERMS_V1_0_MD.includes(`[https://swapnilumbarkarfitness.in${refundMeta.path}]`));
   assert.ok(REFUND_V1_0_MD.includes(`[https://swapnilumbarkarfitness.in${termsMeta.path}]`));
   // Byte-for-byte the owner's files of 6-Dec-2026 (terms-of-service_1.md,
-  // refund-policy_1.md). Clients are bound by the version they accepted: a
-  // new version is a new file, never an edit here.
+  // refund-policy_1.md), with the one change he asked for the same day:
+  // every "Pune" is "Mumbai" (business address, mediation in 24.2, courts in
+  // 24.3). Clients are bound by the version they accepted: a new version is
+  // a new file, never an edit here.
   const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
-  assert.equal(sha(TERMS_V1_0_MD), "d3a3a2a5e499500d1ea6dee25d77ed7191dcd005e0f7a2ba79a359d658767559", "Terms v1.0 text changed");
-  assert.equal(sha(REFUND_V1_0_MD), "fa2a5c58159bbc40a08978c8d7ac43029bc9ac0997f2e38ba9ccf4bd3d7cd726", "Refund v1.0 text changed");
+  assert.equal(sha(TERMS_V1_0_MD), "44be2c66ee2b95ba35e6ec85ad0ac37b5ea1c182d7ef9df5e5ae7cf738ab7434", "Terms v1.0 text changed");
+  assert.equal(sha(REFUND_V1_0_MD), "31d3d456cb8bda202180ba2f6889107b983b9e136bd7c5ff7892d5091d2e0856", "Refund v1.0 text changed");
 });
