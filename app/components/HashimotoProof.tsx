@@ -62,7 +62,17 @@ const HASHIMOTO_DOES_NOT = [
   "Anyone quoting you a fixed antibody drop in four weeks is guessing.",
 ] as const;
 
-function Tick() {
+function Tick({ premium = false }: { premium?: boolean }) {
+  if (premium) {
+    // The night band: a gold disc with a wine tick (proof.css).
+    return (
+      <span aria-hidden="true" className="hp-p-mark hp-p-mark--good">
+        <svg width="11" height="11" viewBox="0 0 12 12">
+          <path d="M2 6.4l2.6 2.6L10 3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+    );
+  }
   return (
     <span aria-hidden="true" className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
       style={{ background: "rgba(27,127,82,0.12)" }}>
@@ -73,7 +83,16 @@ function Tick() {
   );
 }
 
-function Cross() {
+function Cross({ premium = false }: { premium?: boolean }) {
+  if (premium) {
+    return (
+      <span aria-hidden="true" className="hp-p-mark hp-p-mark--bad">
+        <svg width="10" height="10" viewBox="0 0 12 12">
+          <path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      </span>
+    );
+  }
   return (
     <span aria-hidden="true" className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
       style={{ background: "rgba(176,16,48,0.08)" }}>
@@ -84,10 +103,28 @@ function Cross() {
   );
 }
 
-function Column({ tag, tagColor, tagBg, borderColor, title, lines, good }: {
+function Column({ tag, tagColor, tagBg, borderColor, title, lines, good, premium = false }: {
   tag: string; tagColor: string; tagBg: string; borderColor: string;
-  title: string; lines: readonly string[]; good: boolean;
+  title: string; lines: readonly string[]; good: boolean; premium?: boolean;
 }) {
+  if (premium) {
+    // /decode premium: a flat card on the night band, no outline and no
+    // gradient wash. The tag keeps its words in sentence case at a readable
+    // size instead of a small letter-spaced capital pill.
+    return (
+      <article className={`hp-p-col ${good ? "hp-p-col--good" : "hp-p-col--bad"}`}>
+        <p className="hp-p-tag">{tag.charAt(0) + tag.slice(1).toLowerCase()}</p>
+        <h3 className="hp-p-col-title">{title}</h3>
+        <ul className="hp-p-list">
+          {lines.map((line) => (
+            <li key={line}>
+              {good ? <Tick premium /> : <Cross premium />}<span>{line}</span>
+            </li>
+          ))}
+        </ul>
+      </article>
+    );
+  }
   return (
     <article className="rounded-2xl p-5 md:p-7"
       style={{
@@ -111,9 +148,31 @@ function Column({ tag, tagColor, tagBg, borderColor, title, lines, good }: {
   );
 }
 
-export default function HashimotoProof() {
+/** /decode premium only: the detail line with its numbers ("10 weeks",
+ *  "−6 kg") set in gold. The words are the data's own, split on its dots. */
+function Detail({ text }: { text: string }) {
+  const parts = text.split(" \u00b7 ");
   return (
-    <section className="px-4 py-12 md:px-6 md:py-16" aria-labelledby="hashimoto-heading">
+    <>
+      {parts.map((part, i) => (
+        <span key={part}>
+          {i > 0 ? " \u00b7 " : null}
+          {/\d/.test(part) ? <span className="hp-p-num">{part}</span> : part}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** `premium`: /decode's premium look on the deep wine band (6-Dec-2026),
+ *  styled in app/decode/premium/proof.css. Same words, same order; flat night
+ *  cards, gold numbers, no outlines or gradient washes. Default off. */
+export default function HashimotoProof({ premium = false }: { premium?: boolean } = {}) {
+  return (
+    <section
+      className={`px-4 py-12 md:px-6 md:py-16${premium ? " hp-premium" : ""}`}
+      aria-labelledby="hashimoto-heading"
+    >
       <div className="mx-auto w-full max-w-[880px]">
         <header className="text-center">
           {/* 5-Dec-2026: was "If you have Hashimoto's" over "Yes — and…". The
@@ -136,7 +195,27 @@ export default function HashimotoProof() {
         <CertificateShelf ids={["aihm"]} variant="single" />
 
         <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
-          {HASHIMOTO_STORIES.map((h) => (
+          {HASHIMOTO_STORIES.map((h) => premium ? (
+            <article key={h.name} className="hp-p-card">
+              <p className="hp-p-detail"><Detail text={h.detail} /></p>
+              <p className="hp-p-quote">&ldquo;{h.quote}&rdquo;</p>
+              {h.markers?.length ? (
+                <dl className="hp-p-markers">
+                  {h.markers.map((m) => (
+                    <div key={m.label}>
+                      <dt>{m.label}</dt>
+                      <dd>
+                        {m.before} &rarr; <span className="hp-p-num">{m.after}</span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              <p className="hp-p-name">
+                {h.name} &middot; {h.where}
+              </p>
+            </article>
+          ) : (
             <article
               key={h.name}
               className="rounded-2xl p-5 md:p-7"
@@ -176,6 +255,7 @@ export default function HashimotoProof() {
             title="In the first eight to twelve weeks"
             lines={HASHIMOTO_MOVES}
             good
+            premium={premium}
           />
           <Column
             tag="WHAT USUALLY DOES NOT"
@@ -185,10 +265,11 @@ export default function HashimotoProof() {
             title="And I would rather say it now"
             lines={HASHIMOTO_DOES_NOT}
             good={false}
+            premium={premium}
           />
         </div>
 
-        <p className="mx-auto mt-6 max-w-[620px] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+        <p className={premium ? "hp-p-fine" : "mx-auto mt-6 max-w-[620px] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]"}>
           Individual results vary. Nothing here replaces your doctor&rsquo;s advice or your medication.
         </p>
       </div>

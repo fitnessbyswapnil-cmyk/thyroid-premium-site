@@ -1,0 +1,233 @@
+/* /decode premium: the transformation wall, the still results strip under the
+   hero, and their entrances (6-Dec-2026, docs/decode-premium-plan-2026-12-06.md
+   step 3 and 5; critique F10, F16, F34).
+
+   Scope every rule to .theme-clinic.decode-premium (see base.css). The markup
+   hooks (.wall-premium, .wall-card, .wall-grid, .results-still*,
+   [data-wall-reveal]) are rendered only when TransformationWall /
+   ResultsMarquee get `premium`, so the homepage never meets these rules.
+   .proof-card, .proof-tag and .proof-cond are shared with other components,
+   which is why every rule here goes through .wall-premium.
+
+   Nothing is printed on top of a photo: the before/after bands sit ABOVE the
+   pictures, as they always have. */
+
+/* ── Section and container ────────────────────────────────────────────── */
+.theme-clinic.decode-premium .wall-premium {
+  background: transparent;
+}
+
+/* Desktop (F10): a 1040px photo grid instead of a phone column. 1104 = 1040
+   plus the container's 2rem padding a side, which it always has at 1024+. */
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .wall-premium > .container-default {
+    max-width: 1104px;
+  }
+  .theme-clinic.decode-premium .wall-premium .wall-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px;
+    margin-top: 48px;
+  }
+}
+
+/* ── Card: white, 18px, no outline, no shadow ─────────────────────────── */
+.theme-clinic.decode-premium .wall-premium .wall-card {
+  background: var(--dp-white);
+  border: 0;
+  border-radius: var(--dp-radius);
+  box-shadow: none;
+  --t1: var(--dp-ink);
+  --t2: var(--dp-muted);
+  --t3: var(--dp-muted);
+}
+
+/* The photo pair. A 3px white seam instead of the 1px hairline, so the two
+   pictures read as a pair on purpose. Crops are the composites' own. */
+.theme-clinic.decode-premium .wall-premium .wall-card > button > span {
+  gap: 3px;
+}
+/* Each crop still carries a 2px dark frame line and the rounded corners of
+   the old composite's photo box. A 4.5% zoom inside the frame trims about
+   2% off each edge, which removes that line and nothing of her. */
+.theme-clinic.decode-premium .wall-premium .wall-card > button img {
+  transform: scale(1.045);
+}
+.theme-clinic.decode-premium .wall-premium .wall-card > button:focus-visible {
+  outline: 3px solid var(--dp-red);
+  outline-offset: -3px;
+}
+
+/* Before and after bands: still full width, still above the photo, still
+   carrying the number. The loud red and green bars become a tone step:
+   "Before" on sand in ink (15:1), "After" on a pale green in the ads' green
+   ink (6:1). Green still means after. */
+.theme-clinic.decode-premium .wall-premium .wall-band {
+  padding: 9px 8px;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+}
+.theme-clinic.decode-premium .wall-premium .wall-band-before {
+  background: var(--dp-sand);
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .wall-premium .wall-band-after {
+  background: #e3f1e8;
+  color: var(--dp-green-ink);
+}
+
+/* ── Caption ──────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .wall-premium .wall-card figcaption {
+  padding: 22px 22px 26px;
+}
+/* Name and occupation share a row and wrap rather than squeeze when the
+   card is narrow (two columns at 640 to 767px). */
+.theme-clinic.decode-premium .wall-premium .wall-card figcaption > div:first-child {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.theme-clinic.decode-premium .wall-premium .wall-card h3 {
+  font-weight: 700;
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .wall-premium .wall-card h3 > span {
+  font-weight: 500;
+  color: var(--dp-muted);
+}
+
+/* Occupation: sentence case (set in the markup), a champagne pill with no
+   edge, gold ink on it at 5.3:1. */
+.theme-clinic.decode-premium .wall-premium .proof-tag {
+  flex: none;
+  background: var(--dp-gold-wash);
+  border: 0;
+  color: var(--dp-gold-ink);
+  padding: 5px 12px;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: var(--ls-body);
+  text-transform: none;
+  white-space: nowrap;
+}
+
+/* The two numbers: from and to in ink, the loss in the ads' green, both in
+   Plus Jakarta Sans at its heaviest. */
+.theme-clinic.decode-premium .wall-premium .wall-figure {
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-weight: 800;
+  color: var(--dp-ink);
+  letter-spacing: var(--ls-heading);
+}
+.theme-clinic.decode-premium .wall-premium .wall-delta {
+  padding: 4px 12px;
+  background: #e3f1e8;
+  color: var(--dp-green-ink);
+  font-size: var(--fs-base);
+  font-weight: 800;
+}
+
+/* "despite hypothyroidism": a solid champagne wash, not the marker gradient. */
+.theme-clinic.decode-premium .wall-premium .proof-cond {
+  background: var(--dp-gold-wash);
+  color: var(--dp-ink);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+/* ── Entrance (TransformationWall's useQuietReveal) ───────────────────────
+   Only blocks that were below the screen when the script ran ever get
+   data-wall-reveal, so nothing in the HTML is hidden. The header's parts rise
+   20px one after another, 70ms apart, over 550ms, like every other /decode
+   header; each card rises as one, the right-hand card of a row 70ms after the
+   left. Only transform and opacity move. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .theme-clinic.decode-premium .wall-premium .section-header[data-wall-reveal="waiting"] > *,
+  .theme-clinic.decode-premium .wall-premium .wall-card[data-wall-reveal="waiting"] {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  .theme-clinic.decode-premium .wall-premium .section-header[data-wall-reveal="shown"] > *,
+  .theme-clinic.decode-premium .wall-premium .wall-card[data-wall-reveal="shown"] {
+    transition:
+      opacity 550ms var(--dp-ease-out),
+      transform 550ms var(--dp-ease-out);
+  }
+  .theme-clinic.decode-premium .wall-premium .section-header[data-wall-reveal="shown"] > :nth-child(2) {
+    transition-delay: 70ms;
+  }
+  .theme-clinic.decode-premium .wall-premium .section-header[data-wall-reveal="shown"] > :nth-child(n + 3) {
+    transition-delay: 140ms;
+  }
+}
+@media screen and (min-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .theme-clinic.decode-premium .wall-premium .wall-card:nth-child(even)[data-wall-reveal="shown"] {
+    transition-delay: 70ms;
+  }
+}
+
+/* ── Still results strip (ResultsMarquee premium, F34) ────────────────────
+   One white panel of four results, no motion, no copy of the list, no faded
+   edges. Two by two on a phone, one row of four from 640px. 560px wide, the
+   width of the video above it in the hero, so the two edges line up. */
+.theme-clinic.decode-premium .results-still__list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 12px;
+  margin: 0;
+  padding: 22px 16px;
+  list-style: none;
+  background: var(--dp-white);
+  border-radius: var(--dp-radius);
+}
+@media (min-width: 640px) {
+  .theme-clinic.decode-premium .results-still__list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px 8px;
+    padding: 26px 16px;
+  }
+}
+.theme-clinic.decode-premium .results-still__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  text-align: center;
+}
+.theme-clinic.decode-premium .results-still__who {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .results-still__role {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .results-still__result {
+  margin-top: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .results-still__kg {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  letter-spacing: var(--ls-heading);
+  line-height: var(--lh-tight);
+  color: var(--dp-green-ink);
+  font-variant-numeric: tabular-nums;
+}
+.theme-clinic.decode-premium .results-still__note {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-body);
+  color: var(--dp-muted);
+}

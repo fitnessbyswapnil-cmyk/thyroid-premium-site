@@ -44,6 +44,14 @@ type Story = {
   // chipped metrics on a video thumbnail are an infomercial device, and the
   // video is the evidence. Everything in it was already in `name` and `role`.
   caption: string;
+  /** /decode premium only (6-Dec-2026). `headline` with the same words in
+   *  sentence case: the premium page sets every heading in sentence case. */
+  headlineSentence: string;
+  /** /decode premium only. The video's real shape, read from the files with
+   *  ffprobe on 6-Dec-2026 (Kshama 720x720, the other two 1280x720). The
+   *  homepage's strict 9:16 box letterboxes all three, which is why their
+   *  posters looked like black boxes with a strip in the middle (F8). */
+  aspect: "1 / 1" | "16 / 9";
 };
 
 const STORIES: Story[] = [
@@ -58,6 +66,8 @@ const STORIES: Story[] = [
     subtext:
       "After years of failed methods and coaches who didn't understand her condition, Kshama finally started seeing real results.",
     caption: "Kshama Handa · 55 · partial thyroidectomy",
+    headlineSentence: "Half my thyroid was removed. Nothing worked until this.",
+    aspect: "1 / 1",
   },
   {
     id: "fathima",
@@ -69,6 +79,8 @@ const STORIES: Story[] = [
     subtext:
       "Within 2 weeks, her energy returned and confidence shifted for the first time in years.",
     caption: "Fathima P. · thyroid coaching client",
+    headlineSentence: "I thought my body was just broken.",
+    aspect: "16 / 9",
   },
   {
     id: "rashmi",
@@ -80,6 +92,8 @@ const STORIES: Story[] = [
     subtext:
       "Then her specific thyroid blockers were finally identified correctly, and everything changed in 3 weeks.",
     caption: "Rashmi D. · hypothyroid client",
+    headlineSentence: "I was trying everything. My weight wouldn't move.",
+    aspect: "16 / 9",
   },
 ];
 
@@ -93,10 +107,12 @@ function VideoCard({
   story,
   setVideoRef,
   onPlay,
+  premium = false,
 }: {
   story: Story;
   setVideoRef: (el: HTMLVideoElement | null) => void;
   onPlay: () => void;
+  premium?: boolean;
 }) {
   const localRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -177,16 +193,26 @@ function VideoCard({
   return (
     <Reveal
       as="article"
-      className="vt-card group relative flex flex-col overflow-hidden rounded-2xl"
-      style={{
-        background: "var(--bg-elevated)",
-        border: story.featured
-          ? "1px solid rgba(163, 114, 32,0.4)"
-          : "1px solid #ede7dd",
-        boxShadow: story.featured
-          ? "0 0 0 1px rgba(163, 114, 32,0.08), 0 24px 60px rgba(36, 31, 26,0.12)"
-          : "0 1px 2px rgba(36, 31, 26,0.04), 0 16px 48px rgba(36, 31, 26,0.09)",
-      }}
+      className={
+        premium
+          ? `vt-p-card relative flex flex-col overflow-hidden${story.featured ? " vt-p-card--featured" : ""}`
+          : "vt-card group relative flex flex-col overflow-hidden rounded-2xl"
+      }
+      // /decode premium: the card is a flat tone step on the night band
+      // (proof.css), with no outline, no glow and no resting shadow.
+      style={
+        premium
+          ? undefined
+          : {
+              background: "var(--bg-elevated)",
+              border: story.featured
+                ? "1px solid rgba(163, 114, 32,0.4)"
+                : "1px solid #ede7dd",
+              boxShadow: story.featured
+                ? "0 0 0 1px rgba(163, 114, 32,0.08), 0 24px 60px rgba(36, 31, 26,0.12)"
+                : "0 1px 2px rgba(36, 31, 26,0.04), 0 16px 48px rgba(36, 31, 26,0.09)",
+            }
+      }
     >
       {/* Featured badge */}
       {story.featured && (
@@ -200,17 +226,33 @@ function VideoCard({
           same anatomy as the transformation and WhatsApp cards, so the three
           proof blocks read as one system rather than three components. It is
           her own line, transcribed from the video. */}
-      <div className="px-5 pb-1 pt-6 text-center">
-        <h3 className="mx-auto mb-0 max-w-[var(--measure-caption)] text-[length:var(--fs-lg)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[var(--t1)]">
-          {story.headline}
-        </h3>
-      </div>
+      {premium ? (
+        <div className="vt-p-head">
+          <h3 className="vt-p-headline">{story.headlineSentence}</h3>
+        </div>
+      ) : (
+        <div className="px-5 pb-1 pt-6 text-center">
+          <h3 className="mx-auto mb-0 max-w-[var(--measure-caption)] text-[length:var(--fs-lg)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[var(--t1)]">
+            {story.headline}
+          </h3>
+        </div>
+      )}
 
       {/* ── Video container — strict 9:16 ── */}
       <div
         ref={containerRef}
-        className="relative w-full cursor-pointer overflow-hidden"
-        style={{ aspectRatio: "9 / 16", background: "#08070f" }}
+        className={
+          premium
+            ? "vt-p-media relative w-full cursor-pointer overflow-hidden"
+            : "relative w-full cursor-pointer overflow-hidden"
+        }
+        // Premium: the box takes the video's own shape, so the poster fills
+        // it edge to edge instead of floating in black.
+        style={
+          premium
+            ? { aspectRatio: story.aspect }
+            : { aspectRatio: "9 / 16", background: "#08070f" }
+        }
         onClick={handleClick}
         role="button"
         aria-label={`Play story: ${story.name}`}
@@ -244,18 +286,35 @@ function VideoCard({
           aria-label={`Client story video: ${story.name}`}
         />
 
-        {/* Bottom cinematic gradient */}
-        <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5"
-          style={{
-            background:
-              "linear-gradient(to top, rgba(8,7,15,0.92) 0%, rgba(8,7,15,0.45) 50%, transparent 100%)",
-          }}
-          aria-hidden
-        />
+        {/* Bottom cinematic gradient. Not on /decode premium: nothing sits at
+            the bottom of the frame there, and that page uses no gradients. */}
+        {!premium && (
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5"
+            style={{
+              background:
+                "linear-gradient(to top, rgba(8,7,15,0.92) 0%, rgba(8,7,15,0.45) 50%, transparent 100%)",
+            }}
+            aria-hidden
+          />
+        )}
+
+        {/* /decode premium: a flat, even scrim while the video waits, and one
+            solid pill. The old label was white at 45% over a moving picture,
+            about 2:1 (F38); wine on cream is about 15:1 on any frame. */}
+        {premium && !playing && !buffering && (
+          <div className="vt-p-overlay absolute inset-0 flex items-center justify-center">
+            <span className="vt-p-play">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path d="M7 4.5v15l12-7.5L7 4.5z" fill="currentColor" />
+              </svg>
+              Watch story
+            </span>
+          </div>
+        )}
 
         {/* Play / pause overlay */}
-        {!playing && !buffering && (
+        {!premium && !playing && !buffering && (
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <div
               className="vt-pop flex h-[68px] w-[68px] items-center justify-center rounded-full transition-transform duration-200 group-hover:scale-110 active:scale-95"
@@ -286,12 +345,21 @@ function VideoCard({
               if (e.key === "Enter" || e.key === " ") e.stopPropagation();
             }}
             aria-label={muted ? "Unmute video" : "Mute video"}
-            className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full transition-transform duration-200 hover:scale-110 active:scale-95"
-            style={{
-              background: "rgba(0,0,0,0.55)",
-              border: "1px solid rgba(255,255,255,0.3)",
-              backdropFilter: "blur(8px)",
-            }}
+            className={
+              premium
+                ? "vt-p-mute absolute right-3 top-3 z-20 flex items-center justify-center rounded-full"
+                : "absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full transition-transform duration-200 hover:scale-110 active:scale-95"
+            }
+            // Premium: 44px, solid, no blur (proof.css).
+            style={
+              premium
+                ? undefined
+                : {
+                    background: "rgba(0,0,0,0.55)",
+                    border: "1px solid rgba(255,255,255,0.3)",
+                    backdropFilter: "blur(8px)",
+                  }
+            }
           >
             {muted ? (
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -347,11 +415,17 @@ function VideoCard({
       {/* ── Caption ──────────────────────────────────────────────────────
           One line. Was a three-cell stats bar plus an initial-in-a-circle
           standing in for a photograph we do not have. */}
-      <div className="px-5 pb-5 pt-4">
-        <p className="m-0 text-[length:var(--fs-2xs)] leading-[var(--lh-tight)]" style={{ color: "var(--t2)" }}>
-          {story.caption}
-        </p>
-      </div>
+      {premium ? (
+        <div className="vt-p-foot">
+          <p className="vt-p-caption">{story.caption}</p>
+        </div>
+      ) : (
+        <div className="px-5 pb-5 pt-4">
+          <p className="m-0 text-[length:var(--fs-2xs)] leading-[var(--lh-tight)]" style={{ color: "var(--t2)" }}>
+            {story.caption}
+          </p>
+        </div>
+      )}
     </Reveal>
   );
 }
@@ -359,8 +433,17 @@ function VideoCard({
 // ── Main section ──────────────────────────────────────────────────────────────
 
 /** `compact`: drops the "Video testimonials" line under the heading — the cards
- *  are visibly videos. The stories are never touched. Default off. */
-export default function VideoTestimonial({ compact = false }: { compact?: boolean } = {}) {
+ *  are visibly videos. The stories are never touched. Default off.
+ *
+ *  `premium`: /decode's premium look (6-Dec-2026, docs/decode-premium-plan-
+ *  2026-12-06.md), styled in app/decode/premium/proof.css for the deep wine
+ *  band. No glows, sentence-case headings, each video in its own shape with a
+ *  real poster, a solid "Watch story" pill. Default off, so the homepage
+ *  renders exactly what it did. */
+export default function VideoTestimonial({
+  compact = false,
+  premium = false,
+}: { compact?: boolean; premium?: boolean } = {}) {
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
 
   const handlePlay = useCallback((playedIdx: number) => {
@@ -371,15 +454,18 @@ export default function VideoTestimonial({ compact = false }: { compact?: boolea
 
   return (
     <section
-      className="cv-auto section-pad-tight bg-[var(--bg-page)] relative overflow-hidden"
+      className={`cv-auto section-pad-tight bg-[var(--bg-page)] relative overflow-hidden${premium ? " vt-premium" : ""}`}
       aria-labelledby="testimonial-heading"
     >
-      {/* Ambient glows — warm tints on the one dark band of the page */}
-      <div className="pointer-events-none absolute inset-0" aria-hidden>
-        <div className="absolute left-1/2 top-0 h-[560px] w-[900px] -translate-x-1/2 rounded-full bg-[#a37220]/[0.04] blur-[150px]" />
-        <div className="absolute bottom-0 left-[-5%] h-[380px] w-[440px] rounded-full bg-[#b8322b]/[0.04] blur-[110px]" />
-        <div className="absolute bottom-0 right-[-5%] h-[380px] w-[440px] rounded-full bg-[#a37220]/[0.03] blur-[110px]" />
-      </div>
+      {/* Ambient glows — warm tints on the one dark band of the page. Not on
+          /decode premium, which has no glows (critique F39/F40). */}
+      {!premium && (
+        <div className="pointer-events-none absolute inset-0" aria-hidden>
+          <div className="absolute left-1/2 top-0 h-[560px] w-[900px] -translate-x-1/2 rounded-full bg-[#a37220]/[0.04] blur-[150px]" />
+          <div className="absolute bottom-0 left-[-5%] h-[380px] w-[440px] rounded-full bg-[#b8322b]/[0.04] blur-[110px]" />
+          <div className="absolute bottom-0 right-[-5%] h-[380px] w-[440px] rounded-full bg-[#a37220]/[0.03] blur-[110px]" />
+        </div>
+      )}
 
       <div className="container-default relative z-10">
 
@@ -396,8 +482,17 @@ export default function VideoTestimonial({ compact = false }: { compact?: boolea
             className="section-title mx-auto text-balance"
             style={{ maxWidth: "22ch" }}
           >
-            When the Method Is Right,{" "}
-            <span className="hl">the Results Speak.</span>
+            {premium ? (
+              <>
+                When the method is right,{" "}
+                <span className="decode-gold">the results speak.</span>
+              </>
+            ) : (
+              <>
+                When the Method Is Right,{" "}
+                <span className="hl">the Results Speak.</span>
+              </>
+            )}
           </Reveal>
           {/* Was "🎬 Video testimonials" — the only emoji on the page, under a
               heading written in a practitioner's voice. The cards below are
@@ -414,11 +509,21 @@ export default function VideoTestimonial({ compact = false }: { compact?: boolea
         </div>
 
         {/* ── Video grid ── */}
-        <div className="vt-rail grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+        {/* Premium: one column on phones (each video in its own shape), and
+            on desktop the square story large on the left with the two wide
+            ones stacked beside it (proof.css). Stacked, never a carousel. */}
+        <div
+          className={
+            premium
+              ? "vt-p-rail"
+              : "vt-rail grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3"
+          }
+        >
           {STORIES.map((story, i) => (
             <VideoCard
               key={story.id}
               story={story}
+              premium={premium}
               setVideoRef={(el) => {
                 videoRefs.current[i] = el;
               }}

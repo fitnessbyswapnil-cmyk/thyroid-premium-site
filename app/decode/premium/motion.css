@@ -1,0 +1,140 @@
+/* /decode premium: motion and phone-native polish (6-Dec-2026).
+   Scope every rule to .theme-clinic.decode-premium (see base.css).
+
+   Easing everywhere: var(--dp-ease-out) = cubic-bezier(0.23, 1, 0.32, 1).
+   Only transform and opacity move. Any hover effect belongs behind
+   (hover: hover) and (pointer: fine) so phones never get a stuck hover. */
+
+/* ── Scroll entrance ──────────────────────────────────────────────────────
+   RevealOnScroll.tsx adds `.reveal-wait` to [data-reveal] blocks that start
+   below the fold, and `.reveal-stagger` to the plain ones (not to blocks that
+   draw themselves in, like the L.E.A.N. monogram or the diet loop). Without
+   JavaScript neither class exists, so everything is visible.
+
+   The block itself never fades, rises or blurs any more (globals.css did all
+   three, and a blur filter is costly on phones). Its direct parts rise 20px
+   one after another, 70ms apart, over 550ms. */
+.theme-clinic.decode-premium [data-reveal].reveal-wait {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+.theme-clinic.decode-premium .reveal-stagger > * {
+  transition:
+    opacity 550ms var(--dp-ease-out),
+    transform 550ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(2) {
+  transition-delay: 70ms;
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(3) {
+  transition-delay: 140ms;
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(4) {
+  transition-delay: 210ms;
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(5) {
+  transition-delay: 280ms;
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(n + 6) {
+  transition-delay: 350ms;
+}
+
+/* Waiting: hidden at once (no transition on the way out), so nothing is ever
+   seen sliding away. Screen only: a printed page shows everything. */
+@media screen {
+  .theme-clinic.decode-premium .reveal-stagger.reveal-wait > * {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: none;
+  }
+}
+
+/* ── Press feedback ───────────────────────────────────────────────────────
+   The CTA pill has its own in base.css. Here: the one-tap start tiles and
+   the FAQ rows. The transition lists keep the colour changes other files
+   may give these elements. */
+.theme-clinic.decode-premium .one-tap {
+  transition:
+    transform 160ms var(--dp-ease-out),
+    background-color 160ms var(--dp-ease-out),
+    border-color 160ms var(--dp-ease-out),
+    box-shadow 160ms var(--dp-ease-out),
+    color 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .one-tap:active {
+  transform: scale(0.97);
+}
+/* globals.css rings the tile on :hover without a hover media query, so on a
+   phone the ring would stick to the last tile tapped (it is still there
+   after the back button). Touch screens drop it; keyboard focus keeps it. */
+@media (hover: none) {
+  .theme-clinic.decode-premium .one-tap:hover:not(:focus-visible) {
+    box-shadow: none;
+  }
+}
+
+.theme-clinic.decode-premium .faq-item > summary {
+  transition: transform 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .faq-item > summary:active {
+  transform: scale(0.98);
+}
+
+/* The chevron turns over 200ms (the turn itself is in globals.css), and the
+   answer settles in as the row opens. */
+.theme-clinic.decode-premium .faq-chevron {
+  transition: transform 200ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .faq-item[open] > :not(summary) {
+  animation: dp-faq-open 240ms var(--dp-ease-out);
+}
+@keyframes dp-faq-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ── Phone-native ─────────────────────────────────────────────────────────
+   No double-tap zoom delay on anything tappable. */
+.theme-clinic.decode-premium :is(a, button, summary, label, [role="button"]) {
+  touch-action: manipulation;
+}
+
+/* Keyboard focus: a 2px ring 2px out, red on light grounds, gold on the
+   night bands. :where keeps this at low weight, so a component's own focus
+   style still wins. */
+.theme-clinic.decode-premium :where(:focus-visible) {
+  outline: 2px solid var(--dp-red);
+  outline-offset: 2px;
+}
+.theme-clinic.decode-premium :where(.band-night, .band-wine) :where(:focus-visible) {
+  outline-color: var(--dp-gold);
+}
+
+/* ── Reduced motion ───────────────────────────────────────────────────────
+   RevealOnScroll holds nothing back for these visitors. If the setting
+   changes mid-visit, a block still waiting only fades, without travel. */
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .reveal-stagger > :nth-child(n) {
+    transition: opacity 150ms linear;
+  }
+  .theme-clinic.decode-premium .reveal-stagger.reveal-wait > * {
+    transform: none;
+  }
+  .theme-clinic.decode-premium :is(.one-tap, .faq-item > summary):active {
+    transform: none;
+  }
+  .theme-clinic.decode-premium .faq-chevron {
+    transition: none;
+  }
+  .theme-clinic.decode-premium .faq-item[open] > :not(summary) {
+    animation: none;
+  }
+}

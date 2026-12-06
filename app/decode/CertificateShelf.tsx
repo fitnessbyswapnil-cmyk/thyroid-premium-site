@@ -46,9 +46,11 @@ export default function CertificateShelf({
     d.showModal();
   };
 
+  // object-contain on a 4:3 tile: the whole certificate shows, printed dates
+  // included. Never object-cover, which would crop them off the edge.
   const thumb = (cert: DecodeCert, width: string) => (
     <span className="cred-thumb relative block w-full overflow-hidden rounded-lg" style={{ aspectRatio: "4 / 3" }}>
-      <Image src={cert.src} alt="" fill sizes={width} className="object-contain p-1" loading="lazy" />
+      <Image src={cert.src} alt="" fill sizes={width} className="cred-thumb__img object-contain p-1" loading="lazy" />
     </span>
   );
 
@@ -65,10 +67,10 @@ export default function CertificateShelf({
           >
             <span className="w-[104px] flex-none">{thumb(cert, "104px")}</span>
             <span className="min-w-0">
-              <span className="block text-[length:var(--fs-2xs)] font-semibold leading-[var(--lh-tight)] text-[var(--t1)]">
+              <span className="cred-card__title block text-[length:var(--fs-2xs)] font-semibold leading-[var(--lh-tight)] text-[var(--t1)]">
                 {cert.award}
               </span>
-              <span className="mt-1 block text-[length:var(--fs-3xs)] text-[var(--t2)]">
+              <span className="cred-card__sub mt-1 block text-[length:var(--fs-3xs)] text-[var(--t2)]">
                 {cert.short} certificate &middot; tap to view
               </span>
             </span>
@@ -76,7 +78,7 @@ export default function CertificateShelf({
         ))
       ) : (
         <>
-          <ul className="mt-5 grid list-none grid-cols-4 gap-2.5 p-0" aria-label="Certificates">
+          <ul className="cred-row mt-5 grid list-none grid-cols-4 gap-2.5 p-0" aria-label="Certificates">
             {certs.map((cert) => (
               <li key={cert.id}>
                 <a
@@ -86,14 +88,14 @@ export default function CertificateShelf({
                   className="cred-link block"
                 >
                   {thumb(cert, "(max-width: 768px) 25vw, 130px")}
-                  <span className="mt-1.5 block text-center text-[length:var(--fs-3xs)] font-medium text-[var(--t2)]">
+                  <span className="cred-caption mt-1.5 block text-center text-[length:var(--fs-3xs)] font-medium text-[var(--t2)]">
                     {cert.short}
                   </span>
                 </a>
               </li>
             ))}
           </ul>
-          <p className="mt-1.5 text-[length:var(--fs-3xs)] text-[var(--t3)]">Tap to view</p>
+          <p className="cred-hint mt-1.5 text-[length:var(--fs-3xs)] text-[var(--t3)]">Tap to view</p>
         </>
       )}
 
@@ -106,7 +108,7 @@ export default function CertificateShelf({
         }}
         /* m-auto centres a modal <dialog>: Tailwind's preflight zeroes every
            margin, which pins it to the top-left corner. */
-        className="m-auto w-[min(56rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl bg-white p-0 backdrop:bg-black/70"
+        className="cred-dialog m-auto w-[min(56rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl bg-white p-0 backdrop:bg-black/70"
       >
         {open ? (
           <>
@@ -118,18 +120,20 @@ export default function CertificateShelf({
               sizes="(max-width: 896px) 100vw, 896px"
               className="block h-auto max-h-[72vh] w-full object-contain"
             />
-            <div className="flex items-center justify-between gap-3 border-t border-[var(--clinic-line)] px-4 py-3">
-              <p className="m-0 min-w-0 text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-                <span className="font-semibold text-[var(--t1)]">{open.award}</span>
+            {/* 6-Dec-2026: the hairline above this bar became a tone step
+                (cream under white) in app/decode/premium/coach.css. */}
+            <div className="cred-dialog__bar flex items-center justify-between gap-3 px-4 py-3">
+              <p className="cred-dialog__text m-0 min-w-0 text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+                <span className="cred-dialog__award font-semibold text-[var(--t1)]">{open.award}</span>
                 <br />
                 {open.issuer}
               </p>
               <form method="dialog" className="flex-none">
+                {/* A sand pill, no outline (premium look, coach.css). */}
                 <button
                   ref={closeRef}
                   type="submit"
-                  className="rounded-lg bg-white px-4 py-2.5 text-[length:var(--fs-3xs)] font-bold text-[var(--t1)]"
-                  style={{ border: "1.5px solid var(--border-strong)" }}
+                  className="cred-dialog__close rounded-full px-5 py-2.5 text-[length:var(--fs-3xs)] font-bold text-[var(--t1)]"
                 >
                   Close
                 </button>

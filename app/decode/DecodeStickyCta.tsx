@@ -109,44 +109,40 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
   }, [show]);
 
   return (
+    // 6-Dec-2026 premium look (docs/decode-premium-plan-2026-12-06.md): a
+    // cream bar that floats over the page with one red pill in it, clear of
+    // the phone's home bar. Its colours, padding, shadow and motion live in
+    // app/decode/premium/score-sticky.css; the logic above is unchanged. The
+    // bar takes taps only while it is up, so a tap beside the pill never falls
+    // through to whatever the bar is covering.
     <div
       ref={barRef}
       aria-hidden={!show}
-      className="decode-sticky-bar fixed inset-x-0 bottom-0 z-40 px-3 pb-4 pt-6 transition-transform duration-300"
+      className="decode-sticky-bar fixed inset-x-0 bottom-0 z-40"
       style={{
         transform: show ? "translateY(0)" : "translateY(110%)",
-        // No bar. The button floats.
-        //
-        // This was an opaque white plank with a hairline top border, which is
-        // fine for the first screen and wrong for every screen after it: most
-        // of /decode is a near-black ground, so the plank cut a bright white
-        // strip across the bottom of the page and announced itself as chrome
-        // bolted on rather than part of the design.
-        //
-        // A scrim instead of a plank, and one that cannot be the wrong colour
-        // on either ground: it fades from nothing to a touch of the page's own
-        // ink, so it only ever darkens whatever is already behind it. The
-        // button carries its own shadow and reads as a button on white and on
-        // black alike.
-        background:
-          "linear-gradient(to top, rgba(10,9,8,0.55) 0%, rgba(10,9,8,0.28) 45%, rgba(10,9,8,0) 100%)",
-        pointerEvents: "none",
+        pointerEvents: show ? "auto" : "none",
       }}
     >
-      <a
-        href="/decode/quiz"
-        className="cta-button cta-sticky mx-auto"
-        style={{
-          maxWidth: "28rem",
-          textDecoration: "none",
-          pointerEvents: "auto",
-          boxShadow: "0 10px 30px rgba(0,0,0,0.38), 0 2px 6px rgba(0,0,0,0.22)",
-        }}
-        tabIndex={show ? 0 : -1}
-      >
-        Book my 1-1 Thyroid Consultation
-        <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
-      </a>
+      {/* The same pill as the page's own buttons: label and arrow on one
+          line, the cost as small text under it. */}
+      <div className="book-block">
+        <a
+          href="/decode/quiz"
+          className="cta-button cta-pill cta-sticky mx-auto"
+          style={{ textDecoration: "none" }}
+          tabIndex={show ? 0 : -1}
+        >
+          Book my 1-1 Thyroid Consultation
+          <svg aria-hidden="true" className="cta-arrow" width="18" height="18" viewBox="0 0 10 10" fill="none">
+            <path d="M1 5h7.5" />
+            <polyline points="5,1 9,5 5,9" />
+          </svg>
+        </a>
+        <p className="cta-cost">
+          <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
+        </p>
+      </div>
     </div>
   );
 }

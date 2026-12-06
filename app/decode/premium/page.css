@@ -1,0 +1,404 @@
+/* ── /decode PREMIUM: page structure and hero (6-Dec-2026) ─────────────────
+   docs/decode-premium-plan-2026-12-06.md, sections 1, 2, 4 (steps 1, 2, 4,
+   12, 13) and the band rhythm. Everything app/decode/page.tsx itself renders:
+   the top bar, the hero and its one-tap start, the button with its cost line,
+   the comparison, the ticks and crosses, the lead-in lines, the FAQ chevron,
+   the footer link, and the spacing of the new night bands.
+
+   Scope rule (base.css): every selector starts with
+   `.theme-clinic.decode-premium`, which outranks the older `.theme-clinic X`
+   rules in globals.css without !important. No colour codes in page.tsx: the
+   word-budget test counts string literals, and every colour lives here. */
+
+/* ── 0. Top bar: the coach's name in the first second ──────────────────── */
+.theme-clinic.decode-premium .decode-topbar {
+  background: var(--dp-cream);
+  padding: 12px 16px 0;
+}
+.theme-clinic.decode-premium .decode-topbar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 1040px;
+  min-height: 44px;
+  margin: 0 auto;
+}
+.theme-clinic.decode-premium .decode-topbar__name {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: 800;
+  letter-spacing: var(--ls-heading);
+  line-height: var(--lh-tight);
+  color: var(--dp-ink);
+  white-space: nowrap;
+}
+.theme-clinic.decode-premium .decode-topbar__role {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  color: var(--dp-muted);
+  white-space: nowrap;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .decode-topbar {
+    padding: 20px 24px 0;
+  }
+}
+
+/* ── 1. Hero: cream, calm, one button ───────────────────────────────────── */
+/* globals.css zeroes the padding of every `.theme-decode > section > div`,
+   so the hero's own air is set here. */
+.theme-clinic.decode-premium .decode-hero__inner {
+  padding-top: 28px;
+  padding-bottom: clamp(4rem, 9vw, 7rem);
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .decode-hero__inner {
+    padding-top: 56px;
+  }
+}
+.theme-clinic.decode-premium .hero-for {
+  font-weight: 500;
+  max-width: 34ch;
+  margin-inline: auto;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .hero-for {
+    max-width: none;
+  }
+}
+.theme-clinic.decode-premium .hero-guarantee {
+  color: var(--dp-wine);
+  font-weight: 700;
+}
+.theme-clinic.decode-premium .hero-cta {
+  margin-top: 28px;
+}
+.theme-clinic.decode-premium .hero-trust {
+  margin: 10px auto 0;
+  font-weight: 500;
+}
+
+/* The pill: label and arrow on one line, the cost line under it. */
+.theme-clinic.decode-premium .book-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.theme-clinic.decode-premium .cta-pill {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 24rem;
+  min-height: 56px;
+  margin-inline: auto;
+  padding: 16px 20px;
+  font-size: var(--fs-base);
+  line-height: var(--lh-tight);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* 360px phones (common on the Android side of the ads): one step smaller so
+   the label keeps real side padding. Below 360 it may wrap. */
+@media (max-width: 374px) {
+  .theme-clinic.decode-premium .cta-pill {
+    font-size: var(--fs-sm);
+  }
+}
+@media (max-width: 359px) {
+  .theme-clinic.decode-premium .cta-pill {
+    white-space: normal;
+  }
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .cta-pill {
+    width: auto;
+    padding: 18px 32px;
+  }
+}
+.theme-clinic.decode-premium .cta-arrow {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transition: transform 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .cta-arrow :is(path, polyline) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium .cta-pill:hover .cta-arrow {
+    transform: translateX(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .cta-arrow {
+    transition: none;
+  }
+  .theme-clinic.decode-premium .cta-pill:hover .cta-arrow {
+    transform: none;
+  }
+}
+/* The cost line under the pill. globals.css paints .cta-sub for a place
+   INSIDE a red button (pale pink); outside it, it takes the ground's muted
+   ink, which the night bands remap to their own muted cream. */
+.theme-clinic.decode-premium .cta-cost {
+  margin: 10px 0 0;
+  text-align: center;
+}
+.theme-clinic.decode-premium .cta-cost .cta-sub {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  color: var(--t2);
+  opacity: 1;
+}
+
+/* One-tap start: a sand panel with white tiles. A tone step, no outlines. */
+.theme-clinic.decode-premium .one-tap-form {
+  margin-top: 44px;
+  padding: 24px 10px 10px;
+  background: var(--dp-sand);
+  border-radius: var(--dp-radius);
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .one-tap-form {
+    margin-top: 56px;
+    padding: 32px 24px 24px;
+  }
+}
+.theme-clinic.decode-premium .one-tap-kicker {
+  font-weight: 700;
+  color: var(--dp-gold-ink);
+}
+.theme-clinic.decode-premium .one-tap-q {
+  font-weight: 700;
+  letter-spacing: var(--ls-heading);
+}
+.theme-clinic.decode-premium .one-tap,
+.theme-clinic.decode-premium .one-tap:hover,
+.theme-clinic.decode-premium .one-tap:focus-visible {
+  border: 0;
+  box-shadow: none;
+}
+.theme-clinic.decode-premium .one-tap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 12px 8px;
+  background: var(--dp-white);
+  border-radius: var(--dp-radius-sm);
+  font-weight: 600;
+  text-wrap: balance;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform 160ms var(--dp-ease-out),
+    background-color 160ms var(--dp-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium .one-tap:hover {
+    background: var(--dp-gold-wash);
+  }
+}
+.theme-clinic.decode-premium .one-tap:active {
+  transform: scale(0.97);
+}
+.theme-clinic.decode-premium .one-tap:focus-visible {
+  outline: 2px solid var(--dp-red);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .one-tap:active {
+    transform: none;
+  }
+}
+
+.theme-clinic.decode-premium .hero-video {
+  margin-top: 56px;
+}
+/* HeroVideo's own root also carries .hero-video on /decode; only the page's
+   wrapper takes the gap, or the label floats 56px above the video. */
+.theme-clinic.decode-premium .hero-video .hero-video {
+  margin-top: 0;
+}
+.theme-clinic.decode-premium .hero-video__label {
+  font-weight: 700;
+}
+
+/* ── 2. The comparison (sand band) ──────────────────────────────────────── */
+.theme-clinic.decode-premium .familiar-chip {
+  /* Plain lines with a small muted mark: a white pill read as a button. */
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--dp-ink);
+  font-weight: 500;
+}
+.theme-clinic.decode-premium .familiar-chip::before,
+.theme-clinic.decode-premium .why-now-line::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dp-gold);
+  transform: translateY(-2px);
+}
+.theme-clinic.decode-premium .why-now-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+/* The "normal report" line, moved here from the hero. Champagne, a shade
+   deeper than the wash so it still reads as a highlight on sand. */
+.theme-clinic.decode-premium .compare-highlight {
+  max-width: 38rem;
+  font-weight: 700;
+  color: var(--dp-ink);
+  text-wrap: balance;
+}
+.theme-clinic.decode-premium .compare-highlight > span {
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dp-gold) 30%, var(--dp-gold-wash));
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.theme-clinic.decode-premium .compare-col {
+  border: 0;
+  border-radius: var(--dp-radius);
+  box-shadow: none;
+  background: var(--dp-cream);
+}
+.theme-clinic.decode-premium .compare-col[data-good] {
+  background: var(--dp-white);
+}
+.theme-clinic.decode-premium .compare-col .compare-tag {
+  display: block;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  text-transform: none;
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .compare-col[data-good] .compare-tag {
+  color: var(--dp-green-ink);
+}
+.theme-clinic.decode-premium .compare-line {
+  color: var(--t2);
+}
+.theme-clinic.decode-premium .compare-col[data-good] .compare-line {
+  color: var(--t1);
+}
+.theme-clinic.decode-premium .compare-vs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dp-white);
+  color: var(--dp-muted);
+  font-size: var(--fs-3xs);
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* ── Ticks and crosses: a masked icon on a tinted disc ──────────────────── */
+.theme-clinic.decode-premium .dp-mark {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  border-radius: 999px;
+}
+.theme-clinic.decode-premium .dp-mark::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  background: currentColor;
+  -webkit-mask: var(--dp-mark-icon) center / contain no-repeat;
+  mask: var(--dp-mark-icon) center / contain no-repeat;
+}
+.theme-clinic.decode-premium .dp-mark--tick {
+  color: var(--dp-green);
+  background: color-mix(in srgb, var(--dp-green) 13%, transparent);
+  --dp-mark-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.4l2.6 2.6L10 3' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.theme-clinic.decode-premium .dp-mark--cross {
+  color: var(--dp-red);
+  background: color-mix(in srgb, var(--dp-red) 9%, transparent);
+  --dp-mark-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7M9.5 2.5l-7 7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* ── Lead-in lines above a list ("This is for you if:") ─────────────────── */
+.theme-clinic.decode-premium .lead-in {
+  font-weight: 700;
+}
+
+/* ── FAQ ─────────────────────────────────────────────────────────────────── */
+/* The whole question row is the tap target (56px), not just its text. */
+.theme-clinic.decode-premium .faq-item > summary {
+  min-height: 56px;
+  font-weight: 700;
+}
+.theme-clinic.decode-premium .faq-chevron {
+  color: var(--t2);
+}
+.theme-clinic.decode-premium .faq-chevron polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── Night bands: the same rhythm and body size as the light ones ──────── */
+/* globals.css gives .band-clinic and .band-sand 16px body steps and the
+   64px / 112px section rhythm; .band-night is new, so it gets the same here. */
+.theme-clinic.decode-premium .band-night {
+  --fs-2xs: var(--fs-sm);
+  --fs-xs: var(--fs-sm);
+}
+.theme-clinic.decode-premium .band-night > section:not(.button-row) {
+  padding-top: clamp(4rem, 9vw, 7rem);
+  padding-bottom: clamp(4rem, 9vw, 7rem);
+}
+.theme-clinic.decode-premium .band-night > section:not(.button-row):has(+ .button-row) {
+  padding-bottom: 2rem;
+}
+/* Two sections back to back in one night band share the gap, not double it. */
+.theme-clinic.decode-premium .band-night > section:not(.button-row) + section:not(.button-row) {
+  padding-top: 2.5rem;
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .button-quote figcaption {
+  color: var(--t2);
+}
+
+/* ── Footer, inside the closing wine band ───────────────────────────────── */
+.theme-clinic.decode-premium .decode-footer__link {
+  color: var(--t2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

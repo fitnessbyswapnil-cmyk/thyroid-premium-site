@@ -1,0 +1,77 @@
+/* /decode premium: the Thyroid L.E.A.N. method and the diet loop.
+   Scope every rule to .theme-clinic.decode-premium (see base.css).
+   Components: app/decode/LeanMethod.tsx (+ its .module.css) and
+   app/decode/StuckLoop.tsx. */
+
+/* ── L.E.A.N. colours ─────────────────────────────────────────────────────
+   Gold letters, cream names on the night band (its home). If the section is
+   ever moved onto a light band, it falls back to gold-ink and ink, which keep
+   4.5:1 there. */
+.theme-clinic.decode-premium .lean-method {
+  --lean-letter: var(--dp-gold-ink);
+  --lean-name: var(--dp-ink);
+  --lean-note: var(--dp-muted);
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .lean-method {
+  --lean-letter: var(--dp-gold);
+  --lean-name: var(--dp-on-night);
+  --lean-note: var(--dp-on-night-muted);
+}
+
+/* The pen is the reveal here, so the block never fades or blurs as a whole,
+   whatever the page's generic [data-reveal] rule does. */
+.theme-clinic.decode-premium .lean-method[data-reveal].reveal-wait {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+/* ── The diet loop: type ──────────────────────────────────────────────────
+   Sizes are SVG user units: the drawing is 360 wide, so 16 here is about
+   16px on a phone and 18px at its 420px desktop width. */
+.theme-clinic.decode-premium .stuck-loop .loop-label {
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.theme-clinic.decode-premium .stuck-loop :is(.loop-label--pain, .loop-label--out) {
+  font-weight: 700;
+}
+.theme-clinic.decode-premium .stuck-loop .loop-centre {
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 19px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* ── The diet loop: motion ────────────────────────────────────────────────
+   globals.css draws the arrows (stroke-dashoffset) and fades the boxes in.
+   Here each box also settles from a touch smaller, from its own centre.
+   Hiding is instant: globals.css transitions in both directions, so the way
+   out (delay 3 s) used to fade OUT on load and could still be half visible
+   when a quick scroller reached it. */
+.theme-clinic.decode-premium .stuck-loop .loop-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: none;
+}
+.theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-node {
+  transition:
+    opacity 0.35s ease,
+    transform 0.45s var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .stuck-loop.reveal-wait :is(.loop-arc, .loop-head, .loop-node) {
+  transition: none;
+}
+.theme-clinic.decode-premium .stuck-loop.reveal-wait .loop-node {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .stuck-loop .loop-node,
+  .theme-clinic.decode-premium .stuck-loop:not(.reveal-wait) .loop-node {
+    transition: none;
+  }
+}

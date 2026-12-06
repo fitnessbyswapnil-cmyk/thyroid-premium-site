@@ -32,9 +32,13 @@ export default function DecodeQuizPage() {
     // coach's name and photo now live in the quiz's own bar, so the page no
     // longer prints his name twice, and its old "Back" link (which left the
     // quiz and lost every answer) no longer sits beside the quiz's own Back.
-    <main className="theme-decode theme-clinic min-h-screen" style={{ background: "var(--clinic-cream)" }}>
+    //
+    // Premium look (6-Dec-2026): the session's name is a sentence-case label in
+    // gold ink, the page's label voice, rather than tiny tracked capitals.
+    // decode-quiz-page lets app/decode/premium/quiz.css reach this page alone.
+    <main className="theme-decode theme-clinic decode-premium decode-quiz-page min-h-screen" style={{ background: "var(--clinic-cream)" }}>
       <header className="mx-auto flex w-full max-w-[600px] items-center justify-between gap-3 pl-5 pr-5 pt-3">
-        <p className="m-0 text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] text-[var(--t3)]">
+        <p className="m-0 text-[length:var(--fs-2xs)] font-bold text-[var(--dp-gold-ink)]">
           Your free Thyroid Root Cause Session
         </p>
         <a href="/decode" className={s.close} aria-label="Leave the quiz and go back to the page">
