@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+// The legal footer and consent lines. Unlayered, like globals.css's link reset,
+// so their link colour and underline actually apply (see the file's header).
+import "./legal.css";
 import { ScarcityProvider } from "./context/ScarcityProvider";
 import { GTMScript, GTMNoScript } from "./components/tracking/GTM";
 import { MetaPixelHead } from "./components/tracking/MetaPixel";
 import { PageViewServerLeg } from "./components/tracking/PageViewServerLeg";
 import { RouteTracker } from "./components/tracking/RouteTracker";
+import LegalFooter from "./components/legal/LegalFooter";
 
 // SELF-HOSTED since 30-Nov-2026. The files live in app/fonts/ (made by
 // scripts/build-fonts.py from the OFL sources, cut exactly as Google served
@@ -139,6 +143,12 @@ export default function RootLayout({
                         <GTMNoScript />
                         <RouteTracker />
                         <ScarcityProvider>{children}</ScarcityProvider>
+                        {/* Terms, No-Refund, Privacy and Contact under every public page
+                            (developer instructions §2). A direct child of this flex
+                            column, so margin-top: auto (app/legal.css) holds it at the
+                            bottom of a short page. It renders nothing on the operator
+                            tools; see the component. */}
+                        <LegalFooter />
                 </body>
           </html>
         );

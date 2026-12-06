@@ -233,7 +233,12 @@ test("the sitemap lists only the indexable public pages", async () => {
   const { default: sitemap } = await import("../app/sitemap.ts");
   assert.deepEqual(
     sitemap().map((e) => e.url),
-    ["https://www.swapnilumbarkarfitness.in/", "https://www.swapnilumbarkarfitness.in/privacy"],
+    [
+      "https://www.swapnilumbarkarfitness.in/",
+      "https://www.swapnilumbarkarfitness.in/privacy",
+      "https://www.swapnilumbarkarfitness.in/terms-of-service",
+      "https://www.swapnilumbarkarfitness.in/refund-policy",
+    ],
   );
 });
 

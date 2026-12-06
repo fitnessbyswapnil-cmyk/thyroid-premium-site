@@ -1,0 +1,155 @@
+/**
+ * The site-wide legal footer (app/components/legal/LegalFooter.tsx), checked by
+ * RENDERING it, not by reading its source. JSX drops the space at a line break
+ * next to a tag, so "agree to our" + <a> can lose its space in a way no
+ * source-text check sees; the rendered text cannot hide that.
+ *
+ * How: TypeScript (already a dev dependency) turns the .tsx into JavaScript,
+ * its imports are pointed at real files (next/navigation at a stub that
+ * returns the path under test), and react-dom/server renders it to HTML.
+ *
+ * What it holds: the §2 notice word for word, every link's href, new-tab
+ * links carrying rel="noopener" (mailto excepted), Email and year read from
+ * LEGAL_DETAILS rather than typed, and no footer on the operator tools.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import ts from "typescript";
+import { createElement, type FC } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LEGAL_DETAILS } from "./details.ts";
+
+const root = join(import.meta.dirname, "../..");
+const requireFromRoot = createRequire(join(root, "package.json"));
+
+/** The spec's §2 notice, exactly as developer-instructions §2 prints it. */
+const NOTICE =
+  "By using this website, submitting a form, booking or attending a consultation, or making a payment, " +
+  "you agree to our Terms of Service and No-Refund Policy. " +
+  "Heal Thyroid with Swapnil offers lifestyle coaching only and does not provide medical treatment.";
+
+const stub = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
+
+/** Points an import of the transpiled component at a URL node can load from a data: module. */
+function resolveSpecifier(spec: string): string {
+  if (spec === "next/navigation") return stub("export const usePathname = () => globalThis.__legalFooterPath;");
+  if (spec.startsWith("@/")) {
+    const file = join(root, spec.slice(2));
+    return pathToFileURL(/\.tsx?$/.test(file) ? file : `${file}.ts`).href;
+  }
+  if (spec.startsWith(".")) throw new Error(`LegalFooter.tsx: use an @/ import, not ${spec}`);
+  return pathToFileURL(requireFromRoot.resolve(spec)).href;
+}
+
+async function loadFooter(): Promise<FC> {
+  const source = readFileSync(join(root, "app/components/legal/LegalFooter.tsx"), "utf8");
+  const js = ts
+    .transpileModule(source, {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    })
+    .outputText.replace(/(from\s+|import\s+)(["'])([^"']+)\2/g, (_, kw, q, spec) => `${kw}${q}${resolveSpecifier(spec)}${q}`);
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
+  return mod.default;
+}
+
+const Footer = await loadFooter();
+const render = (pathname: string) => {
+  (globalThis as { __legalFooterPath?: string }).__legalFooterPath = pathname;
+  return renderToStaticMarkup(createElement(Footer));
+};
+
+const decode = (s: string) =>
+  s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+/** The visible text of the <p> with this class: tags gone, whitespace collapsed as a browser would. */
+function paragraph(html: string, cls: string): string {
+  const inner = html.match(new RegExp(`<p class="${cls}">([\\s\\S]*?)</p>`))?.[1];
+  assert.ok(inner !== undefined, `no <p class="${cls}"> in the footer`);
+  return decode(inner.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+}
+const links = (html: string) =>
+  [...html.matchAll(/<a ([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attrs, text]) => ({
+    text: decode(text).trim(),
+    href: decode(attrs.match(/href="([^"]*)"/)?.[1] ?? ""),
+    target: attrs.match(/target="([^"]*)"/)?.[1],
+    rel: attrs.match(/rel="([^"]*)"/)?.[1],
+  }));
+
+const PUBLIC = ["/", "/decode", "/decode/quiz", "/privacy", "/terms-of-service", "/refund-policy",
+  "/session-booked", "/booking-confirmed", "/payment-success", "/administrator", "/crm-guide"];
+const INTERNAL = ["/admin", "/admin/today", "/crm", "/crm/x", "/inbox", "/inbox/thread",
+  "/quiz-lab", "/quiz-lab/casefile", "/quiz-lab/consultation", "/quiz-lab/signature"];
+
+test("the notice reads exactly as §2 of the developer instructions", () => {
+  assert.equal(paragraph(render("/decode"), "legal-footer__notice"), NOTICE);
+});
+
+test("the links row is Terms · No-Refund · Privacy · Contact, with the right hrefs", () => {
+  const html = render("/decode");
+  assert.equal(
+    paragraph(html, "legal-footer__links"),
+    "Terms of Service · No-Refund Policy · Privacy Policy · Contact",
+  );
+  const row = html.match(/<p class="legal-footer__links">([\s\S]*?)<\/p>/)![1];
+  assert.deepEqual(
+    links(row).map(({ text, href }) => [text, href]),
+    [
+      ["Terms of Service", "/terms-of-service"],
+      ["No-Refund Policy", "/refund-policy"],
+      ["Privacy Policy", "/privacy"],
+      ["Contact", `mailto:${LEGAL_DETAILS.email}`],
+    ],
+  );
+});
+
+test("the notice links to the two policies", () => {
+  const notice = render("/decode").match(/<p class="legal-footer__notice">([\s\S]*?)<\/p>/)![1];
+  assert.deepEqual(
+    links(notice).map(({ text, href }) => [text, href]),
+    [
+      ["Terms of Service", "/terms-of-service"],
+      ["No-Refund Policy", "/refund-policy"],
+    ],
+  );
+});
+
+test("every page link opens a new tab with rel=noopener; the mailto does not", () => {
+  const all = links(render("/"));
+  assert.equal(all.length, 6);
+  for (const l of all) {
+    if (l.href.startsWith("mailto:")) {
+      assert.equal(l.target, undefined, "Contact (mailto) must not open a new tab");
+      assert.equal(l.rel, undefined);
+    } else {
+      assert.equal(l.target, "_blank", l.text);
+      assert.equal(l.rel, "noopener", l.text);
+    }
+  }
+});
+
+test("the copyright line takes its year from LEGAL_DETAILS", () => {
+  assert.equal(
+    paragraph(render("/privacy"), "legal-footer__copy"),
+    `© ${LEGAL_DETAILS.copyrightYear} Heal Thyroid with Swapnil · Swapnil Umbarkar · Pune, Maharashtra`,
+  );
+});
+
+test("email and year are never typed into the component", () => {
+  const source = readFileSync(join(root, "app/components/legal/LegalFooter.tsx"), "utf8");
+  assert.doesNotMatch(source, /mailto:[a-z0-9._%+-]+@/i, "the Contact address must come from LEGAL_DETAILS.email");
+  assert.doesNotMatch(source, /©\s*20\d\d/, "the year must come from LEGAL_DETAILS.copyrightYear");
+});
+
+test("every public page gets exactly one footer", () => {
+  for (const p of PUBLIC) {
+    const html = render(p);
+    assert.equal(html.match(/class="legal-footer"/g)?.length, 1, p);
+  }
+});
+
+test("the operator tools and the quiz-lab drafts get none", () => {
+  for (const p of INTERNAL) assert.equal(render(p), "", p);
+});

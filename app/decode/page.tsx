@@ -11,6 +11,7 @@ import { HERO_FACES } from "./hero-faces";
 import RevealOnScroll from "./RevealOnScroll";
 import StuckLoop from "./StuckLoop";
 import LeanMethod from "./LeanMethod";
+import ConsentNote from "@/app/components/legal/ConsentNote";
 
 /**
  * /decode — the FREE 1-1 consultation offer. Ad traffic only.
@@ -336,6 +337,13 @@ function Arrow() {
 // The label sits alone inside the pill, on one line at 390px; the cost line
 // sits right under it as small text (6-Dec-2026). The sticky bar keeps its own
 // layout (DecodeStickyCta); the cost test reads the same sentence everywhere.
+//
+// CONSENT LINE (6-Dec-2026, developer instructions §3.2): every Book pill on
+// /decode, the hero, the middle rows, the last band and the sticky bar, has
+// the consultation consent line directly under its cost line. It links the
+// Terms of Service and the No-Refund Policy, the only links in the page's own
+// content that do not go to the quiz (lib/decode-landing.test.ts holds both
+// rules; the site-wide footer below the page is app/layout.tsx's).
 function BookButton() {
   return (
     <div className="book-block">
@@ -346,6 +354,7 @@ function BookButton() {
       <p className="cta-cost">
         <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
       </p>
+      <ConsentNote variant="consultation" />
     </div>
   );
 }
@@ -492,6 +501,7 @@ export default function DecodePage() {
             <p className="cta-cost">
               <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
             </p>
+            <ConsentNote variant="consultation" />
             {/* ONE trust line under the button (6-Dec-2026, premium plan step
                 2). It merges two lines: "Every case is personally reviewed
                 before the call." and "No card, nothing to pay. Come with your
@@ -773,6 +783,7 @@ export default function DecodePage() {
               <p className="cta-cost">
                 <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
               </p>
+              <ConsentNote variant="consultation" />
             </div>
             {SHOW_PROGRAMME_PRICE && (
               <p className="mx-auto mt-4 max-w-[var(--measure-caption)] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
@@ -784,31 +795,27 @@ export default function DecodePage() {
           </div>
         </section>
 
-        {/* THE PAGE'S ONE EXIT. Every other link here goes to the quiz, and the
-            page test enforces it; /privacy is the exception she is owed,
-            because the next screen asks for her WhatsApp number and her
-            answers about her thyroid. The footer stays inside <main> and inside
-            the closing band on purpose: moved out of the band it would lose
-            the band's ground and the ink written for it, the same shape as
-            the 08-Nov proof-card bug. */}
+        {/* THE PAGE'S EXITS. Every link this file writes goes to the quiz,
+            and the page test enforces it. The exceptions she is owed live
+            outside this file: the consent line under each Book pill links
+            the Terms of Service and the No-Refund Policy (ConsentNote), and
+            the site-wide legal footer from app/layout.tsx carries Terms,
+            No-Refund, Privacy and Contact under every page.
+
+            Until 6-Dec-2026 this small footer also carried a /privacy link.
+            It went when the global footer arrived, so the page never shows
+            two Privacy links one above the other. The disclaimer stays here:
+            it belongs to this page's claims, not to the site.
+
+            The footer stays inside <main> and inside the closing band on
+            purpose: moved out of the band it would lose the band's ground
+            and the ink written for it, the same shape as the 08-Nov
+            proof-card bug. */}
         <footer className="decode-footer px-4 pb-14 pt-2 text-center md:px-6">
           <div className="mx-auto w-full max-w-[760px]">
             <p className="mx-auto text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
               Individual results vary. Not a substitute for medical advice.
             </p>
-            {/* Colour and underline come from .decode-footer__link in
-                premium/page.css, not from Tailwind: globals.css resets every
-                link with an unlayered rule (color: inherit, text-decoration:
-                none), and unlayered CSS beats any Tailwind utility. As
-                utilities they rendered navy on the old dark band, at about
-                1.1:1, with no underline. The scoped page.css rule is unlayered
-                too, and more specific than the reset. */}
-            <a
-              href="/privacy"
-              className="decode-footer__link mt-1 inline-block py-2 text-[length:var(--fs-3xs)] leading-[var(--lh-body)]"
-            >
-              Privacy policy
-            </a>
           </div>
         </footer>
       </div>

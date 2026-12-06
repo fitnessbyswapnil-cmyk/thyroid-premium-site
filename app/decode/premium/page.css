@@ -163,6 +163,21 @@
   opacity: 1;
 }
 
+/* The consent line under every Book pill (6-Dec-2026, developer
+   instructions §3.2 and §4). Its own look lives in app/legal.css
+   (.consent-note): 12px, muted ink (7.5:1 on cream, 6.9:1 on sand),
+   underlined links with a 24px tap area, red on hover. Here only its place:
+   8px under the cost line, centred, no wider than the pill, and the spec's
+   1.5 leading, which `.theme-decode p` in globals.css (body leading, 1.62)
+   would otherwise win. The sticky bar sets it tighter (score-sticky.css). */
+.theme-clinic.decode-premium :is(.book-block, .hero-cta) > .consent-note {
+  margin: 8px auto 0;
+  max-width: min(420px, 100%);
+  line-height: 1.5;
+  color: var(--dp-muted);
+  text-align: center;
+}
+
 /* One-tap start: a sand panel with white tiles. A tone step, no outlines. */
 .theme-clinic.decode-premium .one-tap-form {
   margin-top: 44px;
@@ -420,9 +435,8 @@
   color: var(--t2);
 }
 
-/* ── Footer ─────────────────────────────────────────────────────────────── */
-.theme-clinic.decode-premium .decode-footer__link {
-  color: var(--t2);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
+/* ── Footer ─────────────────────────────────────────────────────────────────
+   The footer's Privacy link (.decode-footer__link) went on 6-Dec-2026: the
+   site-wide legal footer (app/layout.tsx) carries Privacy under every page,
+   and two Privacy links one above the other read as a mistake. The footer
+   keeps only its disclaimer line, styled in page.tsx. */

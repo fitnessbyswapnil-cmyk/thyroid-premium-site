@@ -11,6 +11,7 @@ import { persistUserIdentity } from "../components/tracking/UserIdentityTracker"
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig } from "@/lib/cal-metadata";
+import ConsentNote from "@/app/components/legal/ConsentNote";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
 
@@ -301,6 +302,10 @@ function CalcomStep({
           }}
         />
       </div>
+      {/* Consent line (developer instructions §3.1, "booking embed"). Cal.com's
+          own Confirm button sits inside the iframe, so this is as close below
+          it as the page can reach. */}
+      <ConsentNote variant="form" />
     </div>
   );
 }

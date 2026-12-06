@@ -27,6 +27,7 @@ import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
 import { WELCOME_HEADER, WELCOME_DUE, WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
 import { saveBookingHint } from "@/lib/booking-hints";
 import { getLedgerDb } from "@/lib/ledger";
+import { recordAcceptance } from "@/lib/legal/acceptance";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
 
 export const dynamic = "force-dynamic";
@@ -138,6 +139,14 @@ export async function POST(req: NextRequest) {
   } catch {
     /* unreadable cookies: the hint falls back to the page's values only */
   }
+  // Same reason again: her record of acceptance (lib/legal/acceptance.ts),
+  // written in after(). When she submitted, the page the form was on (the
+  // browser's Referer; the record keeps origin and path only) and the IP
+  // Cloudflare saw. cf-connecting-ip only: getClientIp falls back to
+  // x-forwarded-for, which the client can write itself.
+  const submittedAt = Date.now();
+  const submittedFrom = req.headers.get("referer");
+  const acceptanceIp = req.headers.get("cf-connecting-ip");
   let payload: QuizLeadPayload;
   try {
     payload = (await req.json()) as QuizLeadPayload;
@@ -400,6 +409,26 @@ export async function POST(req: NextRequest) {
     console.error("[quiz-lead] sheet write failed:", err instanceof Error ? err.message : String(err));
     return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });
   }
+
+  // Her record of acceptance of the Terms of Service and the No-Refund Policy
+  // (developer instructions §6): terms version, accepted, the time in IST, the
+  // page and her IP, one row per saved submission in the D1 ledger, beside
+  // her Leads row by lead id. Here, after the sheet write, so a lead that was
+  // not saved leaves no record; for every saved lead, verified or not, because
+  // the row exists either way. In after() so it never delays her score, and
+  // recordAcceptance never throws. It reads nothing from Meta or WhatsApp and
+  // sends nothing.
+  after(async () => {
+    const recorded = await recordAcceptance(await getLedgerDb(), {
+      leadId: str(payload.leadId),
+      phone: str(payload.phone),
+      source: str(payload.source),
+      pageUrl: submittedFrom,
+      ip: acceptanceIp,
+      at: submittedAt,
+    });
+    if (!recorded) console.warn(`[quiz-lead] terms acceptance NOT recorded leadId=${str(payload.leadId) || "(none)"}`);
+  });
 
   // Is this the owner testing his own quiz? Decided once, here, from the name,
   // email and phone on the submission (lib/owner-filter metaRoutingFor): his
