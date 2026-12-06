@@ -1,0 +1,279 @@
+/* /decode premium: video stories (6-Dec-2026; split out of proof.css).
+   Styles app/components/VideoTestimonial.tsx, its `premium` branch only.
+   Every selector is scoped to .theme-clinic.decode-premium (see base.css).
+
+   Each story is one card in the page's card style: her line in quotation
+   marks on top, a 16:9 poster with one round play button, her name under
+   it. The frame is the button (role="button" on .vt-p-media); the play
+   circle, the scrim and "Watch her story" are its picture. */
+
+/* ── Grid ─────────────────────────────────────────────────────────────── */
+
+/* Phones and tablets: one column. Desktop: the square story large on the
+   left, the two wide ones stacked beside it. 1.55 : 1 is where the large
+   card's frame comes out about square (her video's own shape) once the two
+   right-hand cards set the height. Stacked, never a carousel. */
+.theme-clinic.decode-premium .vt-p-rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .vt-p-rail {
+    max-width: 1040px;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+  .theme-clinic.decode-premium .vt-p-card--featured {
+    grid-row: span 2;
+  }
+}
+
+/* ── Card: the page's one card style (base.css tokens) ─────────────────── */
+.theme-clinic.decode-premium .vt-p-card {
+  background: var(--dp-white);
+  border: var(--dp-card-border);
+  border-radius: var(--dp-card-radius);
+  box-shadow: var(--dp-card-shadow);
+}
+
+/* Her line. Ink 700 at about 20px, balanced; the opening quotation mark
+   hangs into the padding so the words keep one straight left edge. */
+.theme-clinic.decode-premium .vt-p-head {
+  padding: 20px 20px 16px;
+}
+.theme-clinic.decode-premium .vt-p-headline {
+  margin: 0;
+  max-width: 30ch;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-heading);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--dp-ink);
+  text-wrap: balance;
+}
+.theme-clinic.decode-premium .vt-p-q {
+  margin-left: -0.545em;
+}
+/* Plus Jakarta's period carries a wide right side-bearing; this closes the
+   gap it leaves before the closing mark. */
+.theme-clinic.decode-premium .vt-p-q-close {
+  margin-left: -0.04em;
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .vt-p-head {
+    padding: 24px 24px 18px;
+  }
+  .theme-clinic.decode-premium .vt-p-card--featured .vt-p-headline {
+    font-size: var(--fs-xl);
+  }
+}
+
+/* ── The frame ─────────────────────────────────────────────────────────
+   One 16:9 shape on every card, inset 8px in the card with concentric
+   corners (20 - 8 = 12). The picture is cropped into it with cover; the
+   ink only shows for the moment before the poster paints. `isolation`
+   keeps Safari clipping the scaled video to the rounded corners. */
+.theme-clinic.decode-premium .vt-p-media {
+  aspect-ratio: 16 / 9;
+  width: auto;
+  margin-inline: 8px;
+  border-radius: 12px;
+  background: var(--dp-ink);
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Desktop: the large card's frame fills its column, so both columns end
+   level; it comes out about square, Kshama's video's own shape. */
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .vt-p-card--featured .vt-p-media {
+    aspect-ratio: auto;
+    flex: 1 1 auto;
+    min-height: 360px;
+  }
+}
+
+.theme-clinic.decode-premium .vt-p-media video {
+  object-fit: cover;
+  object-position: 50% 50%;
+  transition: transform 560ms var(--dp-ease-out);
+}
+/* Kshama's square video in a wide frame: keep the top of the picture, where
+   her face and the call are (and the message on her poster), and lose the
+   laptop keyboard. */
+.theme-clinic.decode-premium .vt-p-media[data-shape="square"] video {
+  object-position: 50% 25%;
+}
+/* The two wide ones are VEED exports with the editor's logo burned into the
+   top-right of the poster. Until she plays it, the picture sits 12% larger
+   from its bottom edge, which takes the logo and the "Presenting" bar off
+   the top and keeps both faces. Playing shows the whole frame: nothing is
+   cropped off the evidence while it runs. The files are never edited. */
+.theme-clinic.decode-premium .vt-p-media[data-shape="wide"] video {
+  transform-origin: 50% 100%;
+}
+.theme-clinic.decode-premium .vt-p-media[data-shape="wide"][data-playing="false"] video {
+  transform: scale(1.12);
+}
+
+/* The card clips its corners, so the keyboard ring sits inside the frame:
+   the ads' red, 3px, like the wall's photo pairs. */
+.theme-clinic.decode-premium .vt-p-media:focus-visible {
+  outline: 3px solid var(--dp-red);
+  outline-offset: -3px;
+}
+
+/* ── While it waits: scrim, play button, label ─────────────────────────── */
+
+/* The bottom third only. It holds dark low down, where "Watch her story"
+   sits (white on it stays above 4.5:1 even over a white chart), and fades
+   out by a third of the way up. Ink, not black, so it stays warm. */
+.theme-clinic.decode-premium .vt-p-scrim {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 34%;
+  min-height: 64px;
+  background: linear-gradient(
+    to top,
+    rgba(34, 9, 15, 0.76) 0%,
+    rgba(34, 9, 15, 0.68) 40%,
+    rgba(34, 9, 15, 0.54) 55%,
+    rgba(34, 9, 15, 0.36) 68%,
+    rgba(34, 9, 15, 0.19) 80%,
+    rgba(34, 9, 15, 0.07) 90%,
+    rgba(34, 9, 15, 0) 100%
+  );
+}
+
+/* 64px, white, the ads' red triangle, a soft low shadow and a hairline so
+   it holds its edge on a white chart. Centred with margins, so its
+   transform is only ever the hover and press scale. */
+.theme-clinic.decode-premium .vt-p-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--dp-white);
+  color: var(--dp-red);
+  box-shadow:
+    0 0 0 1px rgba(34, 9, 15, 0.05),
+    0 2px 4px rgba(34, 9, 15, 0.14),
+    0 10px 28px -6px rgba(34, 9, 15, 0.42);
+  transition: transform 200ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .vt-p-play svg {
+  display: block;
+  flex: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium .vt-p-media:hover .vt-p-play {
+    transform: scale(1.06);
+  }
+}
+.theme-clinic.decode-premium .vt-p-media:active .vt-p-play {
+  transform: scale(0.96);
+  transition-duration: 120ms;
+}
+
+.theme-clinic.decode-premium .vt-p-watch {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 12px;
+  text-align: center;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--dp-white);
+  text-shadow: 0 1px 2px rgba(34, 9, 15, 0.45);
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .vt-p-watch {
+    bottom: 14px;
+  }
+}
+
+/* ── While it plays ────────────────────────────────────────────────────── */
+
+/* Sound toggle: 44px, solid ink, no blur, no border. */
+.theme-clinic.decode-premium .vt-p-mute {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: rgba(34, 9, 15, 0.85);
+  transition: transform 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .vt-p-mute:active {
+  transform: scale(0.96);
+}
+/* It sits on the playing video, so its ring is cream, as on the hero
+   video's dark control bar (a red ring did not read there). */
+.theme-clinic.decode-premium .vt-p-mute:focus-visible {
+  outline: 2px solid var(--dp-cream);
+  outline-offset: 2px;
+}
+
+/* Buffering: white on the dark frame, no gold. */
+.theme-clinic.decode-premium .vt-p-spin {
+  border-color: rgba(255, 255, 255, 0.25);
+  border-top-color: var(--dp-white);
+  animation: vt-spin 0.8s linear infinite;
+}
+
+/* ── Caption: her name in ink 700, the rest in muted ink, one line ─────────
+   The longest ("Kshama Handa · 55 · partial thyroidectomy") is about 300px
+   at 15px, so on phones the size follows the width (15px from about 385px
+   wide, 14px at 360) and the line stays whole on the usual Android widths.
+   Below that it wraps, balanced. The bands' 16px body step applies again
+   from 768px, where every card has the room. */
+.theme-clinic.decode-premium .vt-p-foot {
+  margin-top: auto;
+  padding: 14px 20px 18px;
+}
+.theme-clinic.decode-premium .vt-p-caption {
+  margin: 0;
+  font-size: clamp(13px, 3.9vw, 15px);
+  line-height: var(--lh-tight);
+  font-weight: 500;
+  color: var(--dp-muted);
+  text-wrap: balance;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .vt-p-caption {
+    font-size: var(--fs-2xs);
+  }
+}
+.theme-clinic.decode-premium .vt-p-name {
+  font-weight: 700;
+  color: var(--dp-ink);
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .vt-p-foot {
+    padding: 16px 24px 22px;
+  }
+}
+
+/* ── Reduced motion: the final state, no movement ──────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium :is(.vt-p-play, .vt-p-mute, .vt-p-media video) {
+    transition: none;
+  }
+  .theme-clinic.decode-premium .vt-p-media:hover .vt-p-play,
+  .theme-clinic.decode-premium .vt-p-media:active .vt-p-play,
+  .theme-clinic.decode-premium .vt-p-mute:active {
+    transform: none;
+  }
+  .theme-clinic.decode-premium .vt-p-spin {
+    animation-duration: 1.6s;
+  }
+}

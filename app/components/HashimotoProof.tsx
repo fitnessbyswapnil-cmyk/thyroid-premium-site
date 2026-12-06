@@ -72,10 +72,10 @@ const linesFor = (list: readonly Line[], premium: boolean) =>
 
 function Tick({ premium = false }: { premium?: boolean }) {
   if (premium) {
-    // The night band: a gold disc with a wine tick (proof.css).
+    // A 22px green disc with a white tick (proof.css).
     return (
       <span aria-hidden="true" className="hp-p-mark hp-p-mark--good">
-        <svg width="11" height="11" viewBox="0 0 12 12">
+        <svg width="12" height="12" viewBox="0 0 12 12">
           <path d="M2 6.4l2.6 2.6L10 3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </span>
@@ -93,6 +93,7 @@ function Tick({ premium = false }: { premium?: boolean }) {
 
 function Cross({ premium = false }: { premium?: boolean }) {
   if (premium) {
+    // A 22px soft red disc with a red cross (proof.css).
     return (
       <span aria-hidden="true" className="hp-p-mark hp-p-mark--bad">
         <svg width="10" height="10" viewBox="0 0 12 12">
@@ -116,9 +117,10 @@ function Column({ tag, tagColor, tagBg, borderColor, title, lines, good, premium
   title: string; lines: readonly string[]; good: boolean; premium?: boolean;
 }) {
   if (premium) {
-    // /decode premium: a flat card on the night band, no outline and no
-    // gradient wash. The tag keeps its words in sentence case at a readable
-    // size instead of a small letter-spaced capital pill.
+    // /decode premium (6-Dec-2026, phase 2): the page's one card style
+    // (white, hairline border, soft low shadow, 20px corners), the same
+    // padding in both, text left-aligned. The tag keeps its words in
+    // sentence case at a readable size instead of a small capital pill.
     return (
       <article className={`hp-p-col ${good ? "hp-p-col--good" : "hp-p-col--bad"}`}>
         <p className="hp-p-tag">{tag.charAt(0) + tag.slice(1).toLowerCase()}</p>
@@ -157,7 +159,10 @@ function Column({ tag, tagColor, tagBg, borderColor, title, lines, good, premium
 }
 
 /** `premium`: /decode's premium look (6-Dec-2026), styled in
- *  app/decode/premium/proof.css. Flat cards, no outlines or gradient washes.
+ *  app/decode/premium/proof.css. The section system's pill label, title and
+ *  one sub line, then the two lists in the page's one card style. No AIHM
+ *  certificate card here on /decode (owner, 6-Dec-2026): every certificate
+ *  is already listed under his photo in the coach section.
  *  Less reading on /decode (6-Dec-2026, later pass): the two quote cards are
  *  not drawn there, because page.tsx already sets Divya's and Kavitha's words
  *  under its buttons (from HASHIMOTO_STORIES, which therefore stays), and the
@@ -177,17 +182,25 @@ export default function HashimotoProof({ premium = false }: { premium?: boolean 
               Colours are for the light /decode band (the only page that
               renders this); the yellow and pink were written for a dark band
               and read at about 1.5:1 on cream. */}
-          <p className="section-label">Do you coach Hashimoto&rsquo;s?</p>
+          {/* 6-Dec-2026, /decode premium: the section system's two-word pill.
+              It names the topic, never "you have" (Meta's personal-
+              attributes rule), and the "Yes" below answers it. */}
+          <p className="section-label">
+            {premium ? <>Hashimoto&rsquo;s</> : <>Do you coach Hashimoto&rsquo;s?</>}
+          </p>
           <h2 id="hashimoto-heading" className="section-title mx-auto text-balance">
             Yes, and I will tell you <span className="decode-gold">what actually changes</span>
           </h2>
-          <p className="mx-auto mt-3 max-w-[560px] text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-            Hashimoto&rsquo;s is not the same condition as hypothyroidism, and it does not get the same plan.
-          </p>
+          {premium ? (
+            <p className="dp-sub">A different condition from hypothyroidism, so a different plan.</p>
+          ) : (
+            <p className="mx-auto mt-3 max-w-[560px] text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              Hashimoto&rsquo;s is not the same condition as hypothyroidism, and it does not get the same plan.
+            </p>
+          )}
         </header>
-        {/* 5-Dec-2026: the proof behind the "Yes": the coach's AIHM course
-            certificate on exactly this, one tap from full size. */}
-        <CertificateShelf ids={["aihm"]} variant="single" />
+        {/* Without `premium` only: /decode lists every certificate after his photo. */}
+        {!premium && <CertificateShelf ids={["aihm"]} variant="single" />}
 
         {/* /decode premium draws no quote cards: the same two quotes sit
             under the page's buttons, so here they were read twice. */}
@@ -228,7 +241,7 @@ export default function HashimotoProof({ premium = false }: { premium?: boolean 
         <div
           className={
             premium
-              ? "mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5"
+              ? "hp-p-grid"
               : "mt-4 grid grid-cols-1 gap-4 md:mt-5 md:grid-cols-2 md:gap-5"
           }
         >

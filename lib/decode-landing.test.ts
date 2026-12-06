@@ -40,25 +40,33 @@ const WALL = read("app/components/TransformationWall.tsx");
 
 const CTA_LABEL = "Book my 1-1 Thyroid Consultation";
 // The consultation went free on 23-Sep-2026 (owner). This was
-// "₹299 &middot; 60-min Thyroid Root Cause Session" until then. The test below
-// still exists for the same reason it always did: every CTA must say the same
-// thing about cost, so one stale button cannot promise a different offer.
-const CTA_SUB = "Free &middot; 60-min Thyroid Root Cause Session";
+// "₹299 &middot; 60-min Thyroid Root Cause Session" until then, and
+// "Free &middot; 60-min Thyroid Root Cause Session" until 6-Dec-2026 (phase
+// 2: the session name meant nothing to her yet; the count is the reason to
+// trust it). The test below still exists for the same reason it always did:
+// every CTA must say the same thing about cost, so one stale button cannot
+// promise a different offer.
+const CTA_SUB = "Free &middot; 60-min call &middot; 100+ thyroid women coached";
+/** The middot written as an entity or as the character reads the same. */
+const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
 
 test("every /decode CTA carries the ad's own label", () => {
+  // Since 6-Dec-2026 (phase 2) every Book button on the page is BookButton,
+  // so page.tsx writes the pill once; the sticky bar writes its own.
   const labels = [...PAGE.matchAll(/cta-button[\s\S]{0,400}?>\s*\n\s*([^<\n]+)\n/g)]
     .map((m) => m[1].trim());
-  assert.ok(labels.length >= 2, "expected at least a hero and a closing CTA");
+  assert.ok(labels.length >= 1, "expected the page's Book pill");
   for (const label of labels) assert.equal(label, CTA_LABEL);
   assert.ok(STICKY.includes(CTA_LABEL), "the sticky bar must use the same label");
 });
 
-test("a Book button after the hero, inside the proof, after the steps and at the end", () => {
-  const inline = (PAGE.match(/className="cta-button/g) ?? []).length - 1; // minus BookButton's own definition
-  const rows = (PAGE.match(/<ButtonRow \/>/g) ?? []).length;
-  const reused = (PAGE.match(/<BookButton \/>/g) ?? []).length - 1; // minus ButtonRow's own use
-  const total = inline + rows + reused;
-  assert.ok(total >= 5, `expected at least 5 Book buttons, found ${total}`);
+test("a Book button in the hero, after the proof, after the fit list, after the steps and at the end", () => {
+  const code = rendered("app/decode/page.tsx");
+  // One pill, written once: every other Book button reuses it, so the label
+  // and the cost line cannot drift apart inside this file.
+  assert.equal((code.match(/className="cta-button/g) ?? []).length, 1, "the pill is written once, in BookButton");
+  const uses = (code.match(/<BookButton \/>|<ButtonRow \/>/g) ?? []).length - 1; // minus ButtonRow's own <BookButton />
+  assert.ok(uses >= 5, `expected at least 5 Book buttons, found ${uses}`);
   assert.match(PAGE, /<DecodeStickyCta fromTop \/>/, "the sticky bar shows from page load");
 });
 
@@ -118,10 +126,12 @@ test("the one-tap start is the quiz's own first question, posted to the quiz", (
 });
 
 test("every /decode CTA says the same thing about cost", () => {
-  const subs = [...`${PAGE}${STICKY}`.matchAll(/<span className="cta-sub">([^<]+)</g)]
-    .map((m) => m[1].trim());
-  assert.ok(subs.length >= 3, "hero, closing and sticky CTAs all need a sub-line");
-  for (const sub of subs) assert.equal(sub, CTA_SUB);
+  const sub = (src: string) => [...src.matchAll(/<span className="cta-sub">([^<]+)</g)].map((m) => sameDots(m[1].trim()));
+  const page = sub(PAGE);
+  const sticky = sub(STICKY);
+  assert.ok(page.length >= 1, "the page's Book pill needs its cost line");
+  assert.ok(sticky.length >= 1, "so does the sticky bar");
+  for (const s of [...page, ...sticky]) assert.equal(s, sameDots(CTA_SUB));
 });
 
 test("no transformation card carries an occupation nobody confirmed", () => {
@@ -162,10 +172,11 @@ test("the page makes a risk-reversal promise, and never asks for money", () => {
   //
   // 6-Dec-2026 (copy cut): this pinned "leave knowing your blocker", the end
   // of the hero's trust line. That line was cut to its first sentence ("No
-  // card, nothing to pay."), so the promise is pinned where it now lives, the
-  // line under "What you leave with". Read with comments stripped: the old
-  // words are still quoted in a comment, and a pin that a comment can satisfy
-  // pins nothing.
+  // card, nothing to pay."), so the promise is pinned where it now lives: the
+  // line under "Three steps to your call" since phase 2 (it sat under "What
+  // you leave with" until that became three ticks). Read with comments
+  // stripped: the old words are still quoted in a comment, and a pin that a
+  // comment can satisfy pins nothing.
   assert.ok(
     rendered("app/decode/page.tsx").includes("Even if we never work together, you leave with the answers."),
     "the no-empty-handed promise must survive whatever the price is",
@@ -183,14 +194,28 @@ test("the page makes a risk-reversal promise, and never asks for money", () => {
 
 test("the page keeps its order, and the long argument stays off it", () => {
   // docs/decode-redesign-feeldvibes-style.md. The long page lives at /decode-long.
+  //
+  // 6-Dec-2026, PHASE 2 (a shorter page): the fit list moved up to sit right
+  // after the wall; "Sound familiar", the comparison and the diet loop became
+  // one "problem" section; "What you leave with" became three ticks under
+  // the steps; "Why now" was cut. Read with comments stripped, so a comment
+  // that names a section cannot stand in for it.
+  const code = rendered("app/decode/page.tsx");
   const ORDER = [
     ["hero", 'className="decode-hero'],
+    ["the one-tap start", '<form action="/decode/quiz"'],
     ["the owner's video", '<HeroVideo cut="decode" />'],
-    // Was SymptomChips. Replaced 23-Sep by the comparison that answers "I have
-    // tried five things already" — see the note above CompareSection.
-    ["why nothing has worked", "<CompareSection />"],
+    ["the results still", "<ResultsMarquee premium />"],
+    // Was SymptomChips, then (23-Sep) the comparison that answers "I have
+    // tried five things already". One section since phase 2.
+    ["the problem", 'id="problem-heading"'],
+    ["the diet loop", "<StuckLoop />"],
+    ["handed vs instead", "lines={COMPARE_OLD}"],
     // 26-Nov: the clinic skin adds countUp; the marker matches with or without it.
     ["proof: transformations", "<TransformationWall compact"],
+    ["who this is for", 'id="fit-heading"'],
+    ["meet your coach", "<CoachIntro />"],
+    ["the method", 'id="method-heading"'],
     // 6-Dec-2026: the proof components take `premium` on /decode (the
     // premium look, docs/decode-premium-plan-2026-12-06.md); the homepage
     // renders them without it.
@@ -199,34 +224,36 @@ test("the page keeps its order, and the long argument stays off it", () => {
     // guards live in lib/hashimoto-proof.test.ts.
     ["proof: Hashimoto's", "<HashimotoProof premium />"],
     ["proof: screenshots", "<WhatsappProofSection hideCta limit={3} verbatim premium />"],
-    ["meet your coach", "<CoachIntro />"],
-    ["the method", 'id="method-heading"'],
-    ["what you get", 'id="get-heading"'],
     ["how booking works", 'id="steps-heading"'],
-    // Added 26-Nov (owner): urgency from her own life, right before the fit list.
-    ["why now", 'id="now-heading"'],
-    ["who this is for", 'id="fit-heading"'],
+    ["what she leaves with", "lines={GET}"],
     ["FAQ", 'id="faq-heading"'],
+    ["the last button", 'id="close-heading"'],
+    ["the disclaimer", "<footer"],
   ] as const;
+  const body = code.slice(code.indexOf("export default function DecodePage"));
   let previous = -1;
   for (const [name, marker] of ORDER) {
-    const at = PAGE.indexOf(marker);
+    const at = body.indexOf(marker);
     assert.ok(at > -1, `${name} is missing from the page`);
     assert.ok(at > previous, `${name} must come after the section before it`);
     previous = at;
   }
-  const code = rendered("app/decode/page.tsx");
   // NOT_FOR_YOU left this list on 26-Nov-2026: the owner asked for the
   // "not for you" half of the fit section back, as a deliberate push filter.
   for (const gone of ["<DeficitDiagram", "<AbsolveBlock", "<ShareWithFamily", 'id="compare-heading"']) {
     assert.ok(!code.includes(gone), `${gone} was removed on purpose — it lives on /decode-long`);
   }
+  // Cut in phase 2 to shorten the page; not on /decode-long either.
+  for (const gone of ['id="now-heading"', "WHY_NOW", 'id="get-heading"', "FAMILIAR", "decode-topbar"]) {
+    assert.ok(!code.includes(gone), `${gone} was cut on 6-Dec-2026 (phase 2, a shorter page)`);
+  }
 });
 
 test("the push lists stay honest: no fake urgency, no price or decision filter", () => {
   // Added 26-Nov with the "Why now" and "not for you" lists. Urgency on this
-  // page comes from her life, never from a slot count or a deadline.
-  for (const name of ["WHY_NOW", "NOT_FOR_YOU"]) {
+  // page comes from her life, never from a slot count or a deadline. "Why
+  // now" was cut on 6-Dec-2026 (phase 2); the rule holds for what is left.
+  for (const name of ["NOT_FOR_YOU", "FOR_YOU"]) {
     const list = PAGE.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\] as const;`))?.[1] ?? "";
     assert.ok(list.length > 0, `${name} must exist`);
     assert.ok(!/limited|slot|spots|deadline|hurry|last chance|only \\d/i.test(list), `${name} must not invent scarcity`);
@@ -280,14 +307,25 @@ test("the page's own words stay under budget", () => {
   // ceiling is that count plus about 10%. Of the 580, about 45 are never seen
   // (the parked price line and the import paths) and about 85 sit in the
   // collapsed FAQ answers.
+  //
+  // Lowered 640 -> 530 on 6-Dec-2026 (phase 2, a shorter page: 586 -> 489).
+  // Cut: "Why now", the "Sound familiar?" strip, two quotes under buttons, and
+  // the "What you leave with" lines down to three short ticks. Added: one
+  // two-or-three-word label per section. Section labels and card titles are
+  // props now (SectionHead, ListCard), so short ones are counted too: they
+  // are words she reads like any other.
   const code = rendered("app/decode/page.tsx")
     .replace(/^import[\s\S]*?;$/gm, "")
     .replace(/export const metadata[\s\S]*?\};/, "")
     .replace(/className="[^"]*"|style=\{\{[\s\S]*?\}\}|href="[^"]*"|aria-[a-z]+="[^"]*"|id="[^"]*"|key=\{[^}]*\}/g, " ");
-  const text = [...code.matchAll(/>([^<>{}]+)</g), ...code.matchAll(/"([^"\n]{12,})"/g)].map((m) => m[1]).join(" ");
+  const text = [
+    ...code.matchAll(/>([^<>{}]+)</g),
+    ...code.matchAll(/"([^"\n]{12,})"/g),
+    ...code.matchAll(/\b(?:label|sub|title)="([^"\n]{1,11})"/g),
+  ].map((m) => m[1]).join(" ");
   const words = text.match(/[A-Za-z₹0-9']+/g) ?? [];
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
-  assert.ok(words.length <= 640, `the page writes ${words.length} words of its own — keep it minimal`);
+  assert.ok(words.length <= 530, `the page writes ${words.length} words of its own — keep it minimal`);
   // The same number of lines a side, so neither column of the comparison
   // outweighs the other. Three since 6-Dec-2026 (six until then).
   assert.ok(/const COMPARE_OLD = \[(\s*"[^"]+",){3}\s*\] as const;/.test(PAGE), "three lines on the left");
@@ -386,7 +424,9 @@ test("certificates are thumbnails that open on a tap, never a wall of scans", ()
 
 test("the proof claim is never inflated", () => {
   for (const src of [PAGE, WALL]) {
-    const claims = [...src.matchAll(/(\d[\d,]*)\+?\s*(?:Indian\s+)?women/gi)].map((m) => m[1]);
+    // "thyroid women" since 6-Dec-2026: the cost line under every button says
+    // "100+ thyroid women coached".
+    const claims = [...src.matchAll(/(\d[\d,]*)\+?\s*(?:Indian\s+|thyroid\s+)?women/gi)].map((m) => m[1]);
     for (const n of claims) assert.equal(n, "100");
   }
 });

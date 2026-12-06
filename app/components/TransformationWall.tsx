@@ -164,6 +164,22 @@ const midSentence = (s: string) =>
     .join(" ");
 
 /**
+ * /decode premium (6-Dec-2026): where each photo is cut. The photos show in a
+ * 4:5 frame, shorter than the 501x789 crops, so `object-position` picks which
+ * part of the height stays, as a percentage of the cut-off part (0 keeps the
+ * top). Set by eye from the crops so the two faces of one card sit at the
+ * same height and no head is cut. Namrata is the one pair that cannot fully
+ * match: both of her photos are already at the top of their crops. Keyed by
+ * the WALL's own names; a name missing here keeps the top.
+ */
+const PREMIUM_CROP_Y: Record<string, readonly [before: number, after: number]> = {
+  Vaidehi: [2, 6],
+  Surekha: [24, 0],
+  Namrata: [0, 0],
+  Heenal: [2, 35],
+};
+
+/**
  * Premium-only entrance, for the header's parts and for each card. Today's
  * cards are server-rendered at opacity 0 and wait for the script, so a slow
  * in-app browser shows a gap where the proof is. Here nothing is hidden in the
@@ -171,8 +187,9 @@ const midSentence = (s: string) =>
  * and the block is still below the screen, so she never sees one vanish and
  * come back. If the observer never reports (a broken WebView), it is shown
  * anyway after WATCHDOG_MS. The look and timing live in
- * app/decode/premium/wall.css (20px rise, 550ms, 70ms steps, as the rest of
- * /decode). Its own attribute, not [data-reveal], so the page's
+ * app/decode/premium/wall.css (the header's parts rise 20px like the rest of
+ * /decode, each card a quieter 12px; 550ms, 70ms steps). Its own attribute,
+ * not [data-reveal], so the page's
  * RevealOnScroll never picks these up a second time.
  */
 const WATCHDOG_MS = 2500;
@@ -229,6 +246,9 @@ function Card({
   // the top ten taps on the whole page were non-interactive photos. Women expect
   // a before/after composite to open. It now does.
   const [zoom, setZoom] = useState(false);
+  // "12 kg" split into the figure and its unit, so the premium card can set
+  // the unit smaller. Anything else prints as written.
+  const kgParts = /^(\d+)( kg)$/.exec(entry.kg);
 
   useEffect(() => {
     if (!zoom) return;
@@ -266,9 +286,32 @@ function Card({
         /* The label replaces the button's contents for a screen reader, so the
            weights in the bands are spoken only if the label carries them. */
         aria-label={`View the original photo for ${entry.name}: before ${entry.from}, after ${entry.to}`}
-        className="block w-full border-0 p-0"
-        style={{ background: "transparent", cursor: "zoom-in" }}
+        className={premium ? "wall-photos" : "block w-full border-0 p-0"}
+        style={premium ? undefined : { background: "transparent", cursor: "zoom-in" }}
       >
+        {premium ? (
+          /* /decode premium (6-Dec-2026): two equal 4:5 photos, a 2px white
+             seam, and a small chip ON each photo instead of the bands above
+             them. The weights moved down into the result line, which already
+             carries "72 kg → 60 kg", so the card says each number once. */
+          <span className="wall-pair">
+            {([["before", entry.before], ["after", entry.after]] as const).map(([side, img], i) => (
+              <span key={side} className="wall-photo">
+                <Image
+                  src={img}
+                  alt=""
+                  fill
+                  sizes="(max-width: 767px) 50vw, 270px"
+                  className="object-cover"
+                  style={{ objectPosition: `50% ${PREMIUM_CROP_Y[entry.name]?.[i] ?? 0}%` }}
+                />
+                <span className={`wall-chip wall-chip-${side}`} aria-hidden="true">
+                  {side === "before" ? "Before" : "After"}
+                </span>
+              </span>
+            ))}
+          </span>
+        ) : (
         <span className="grid grid-cols-2 gap-px">
           {([["before", entry.before, entry.from], ["after", entry.after, entry.to]] as const).map(
             ([side, img, weight]) => (
@@ -305,8 +348,41 @@ function Card({
             ),
           )}
         </span>
+        )}
       </button>
 
+      {premium ? (
+        <figcaption className="wall-caption">
+          <div className="wall-who">
+            <h3 className="wall-name">
+              {entry.name}
+              {showAge ? `, ${entry.age}` : null}
+            </h3>
+            {entry.occupation ? <span className="proof-tag">{sentenceCase(entry.occupation)}</span> : null}
+          </div>
+          {/* From and to in ink, the loss in green as the card's one big
+              number. The unit is set smaller than the figure it follows. */}
+          <p className="wall-result">
+            <span className="wall-figure">
+              {entry.from} &rarr; {entry.to}
+            </span>
+            <span className="wall-delta">
+              &minus;
+              {kgParts ? (
+                <>
+                  {countUp ? <CountUp value={Number(kgParts[1])} premium /> : kgParts[1]}
+                  <span className="wall-unit">{kgParts[2]}</span>
+                </>
+              ) : (
+                entry.kg
+              )}
+            </span>
+          </p>
+          <p className="wall-line">
+            In 90 days, despite <span className="proof-cond">{midSentence(entry.condition)}</span>
+          </p>
+        </figcaption>
+      ) : (
       <figcaption className="px-5 pb-6 pt-5 sm:px-6">
         <div className="flex items-baseline justify-between gap-3">
           <h3 className="m-0 text-[length:var(--fs-base)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[var(--t1)]">
@@ -314,7 +390,7 @@ function Card({
             {showAge ? <span className="font-normal text-[var(--t2)]">, {entry.age}</span> : null}
           </h3>
           {entry.occupation ? (
-            <span className="proof-tag">{premium ? sentenceCase(entry.occupation) : entry.occupation}</span>
+            <span className="proof-tag">{entry.occupation}</span>
           ) : null}
         </div>
 
@@ -330,7 +406,7 @@ function Card({
           <span className="wall-delta">
             &minus;
             {countUp && /^\d+ kg$/.test(entry.kg) ? (
-              <CountUp value={parseInt(entry.kg, 10)} suffix=" kg" premium={premium} />
+              <CountUp value={parseInt(entry.kg, 10)} suffix=" kg" />
             ) : (
               entry.kg
             )}
@@ -338,7 +414,7 @@ function Card({
         </p>
 
         <p className="mt-3 text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-          In 90 days, despite <span className="proof-cond">{premium ? midSentence(entry.condition) : entry.condition}</span>
+          In 90 days, despite <span className="proof-cond">{entry.condition}</span>
         </p>
 
         {/* /decode premium (6-Dec-2026, less reading): no story line. The
@@ -354,6 +430,7 @@ function Card({
           </p>
         )}
       </figcaption>
+      )}
 
       {zoom && (
         <div
@@ -444,10 +521,12 @@ function ResultsStill() {
 
 /** `compact`: drops the line under the heading (the 100+ claim, already in the
  *  /decode hero). The cards and their words are never touched. Default off.
- *  `premium`: the /decode premium look (6-Dec-2026). Sentence-case captions,
- *  a script-safe entrance and a wider desktop grid; the photos are the same,
- *  and each card drops its story line (6-Dec-2026, less reading). Default
- *  off, so the homepage renders exactly as before. */
+ *  `premium`: the /decode premium look (6-Dec-2026). The page's section
+ *  system for the header, one card style (4:5 photo pair with Before/After
+ *  chips on the photos, the loss as the green hero number), sentence-case
+ *  captions, a script-safe entrance and a two-column desktop grid. The
+ *  photos are the same crops; each card drops its story line (less reading).
+ *  Default off, so the homepage renders exactly as before. */
 export default function TransformationWall({
   compact = false,
   countUp = false,
@@ -468,7 +547,7 @@ export default function TransformationWall({
     >
       <div className="container-default relative z-10">
         <header ref={headerRef} className="section-header">
-          <p className="section-label">{premium ? "The proof" : "The Proof"}</p>
+          <p className="section-label">{premium ? "Real results" : "The Proof"}</p>
           {/* The count is DERIVED. This heading read "Real women. Real
               reports. Real results." — the most templated construction in the
               category, and near-identical to the WhatsApp heading two sections
@@ -482,7 +561,7 @@ export default function TransformationWall({
           >
             {premium ? (
               <>
-                {COUNT_WORD} women. {COUNT_WORD} reports.
+                {COUNT_WORD} women. {COUNT_WORD} <span className="decode-gold">reports</span>.
               </>
             ) : (
               <>
@@ -495,7 +574,13 @@ export default function TransformationWall({
               Wellness standard allows a specific outcome in a set timeframe only
               with a disclaimer or qualifier attached. This is that qualifier, and
               it has to stay wherever these cards render. */}
-          <p className="mx-auto mt-3 max-w-[var(--measure-caption)] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
+          <p
+            className={
+              premium
+                ? "dp-sub"
+                : "mx-auto mt-3 max-w-[var(--measure-caption)] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]"
+            }
+          >
             Each card is one client&apos;s own outcome, not a typical result.
           </p>
           {!compact && (
@@ -514,7 +599,7 @@ export default function TransformationWall({
         <div
           className={
             premium
-              ? "wall-grid mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6"
+              ? "wall-grid"
               : "mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-7"
           }
         >

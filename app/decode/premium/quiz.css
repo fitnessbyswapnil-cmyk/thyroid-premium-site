@@ -2,21 +2,43 @@
 
    The quiz's own look lives in app/decode/DecodeQuiz.module.css, which only
    /decode/quiz renders. This file holds the page-level pieces a CSS module
-   cannot reach: the air above the quiz, and the global .cta-button inside
-   the gate. .decode-quiz-page sits only on the quiz
-   page's <main>, so none of this reaches /decode itself. */
+   cannot reach or the type scale has no step for: the air above the quiz,
+   the question's size, the sideways clip for the slide between questions,
+   and the global .cta-button inside the gate. .decode-quiz-page sits only on
+   the quiz page's <main>, so none of this reaches /decode itself. */
 
 /* The air above the quiz. globals.css gives every top-level section of
-   .theme-decode 56 to 96px on top, which here left the coach bar floating a
+   .theme-decode 56 to 96px on top, which here pushed the first question a
    long way under the session's name. Enough to separate the two, and the
    first question still lands high on a 667px phone. */
 .theme-clinic.decode-premium.decode-quiz-page > section {
   padding-top: clamp(1rem, 4vw, 3rem);
 }
 
-/* The gate's button: the page's red pill, full width, a comfortable 56px. */
+/* Each question slides in from the side (DecodeQuiz.tsx, SLIDE_PX). Clip
+   sideways only, so the moving card never adds a horizontal scrollbar on a
+   phone; clip, unlike hidden, makes no scroll container. */
+.theme-clinic.decode-premium.decode-quiz-page {
+  overflow-x: clip;
+}
+
+/* The question: 26px on a phone up to 32px on a desktop, the size the owner
+   asked for (6-Dec-2026). The globals.css scale jumps from 24px (--fs-xl) to
+   30px (--fs-2xl) on a phone, so like .section-title in base.css the size
+   lives here. Left-aligned and balanced in the module. */
+.theme-clinic.decode-premium.decode-quiz-page [data-ask] {
+  font-size: clamp(26px, 0.9vw + 22.5px, 32px);
+}
+
+/* The form buttons (the gate and the booking card): the page's red pill at
+   a comfortable 56px. */
 .theme-clinic.decode-premium.decode-quiz-page form .cta-button {
   min-height: 56px;
+}
+/* The gate's button only: as wide as the two fields above it. globals.css
+   sets every .cta-button to width auto from 760px, which beats w-full. */
+.theme-clinic.decode-premium.decode-quiz-page form[data-gate] .cta-button {
+  width: 100%;
 }
 .theme-clinic.decode-premium.decode-quiz-page form .cta-button:disabled {
   cursor: progress;

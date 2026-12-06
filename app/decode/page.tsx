@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
 import HeroProofStrip from "@/app/components/HeroProofStrip";
 import HeroVideo from "@/app/components/HeroVideo";
@@ -30,16 +31,20 @@ import LeanMethod from "./LeanMethod";
  * WORDS: short on purpose (same day, earlier). The long page is kept unchanged
  * at /decode-long.
  *
- * Order:
- *   1 hero (white) ...... headline, the why, proof strip, button, refund line, video
- *   2 symptoms .......... six lines, tap the true ones
- *   3 proof ............. before/afters · video stories · WhatsApp screenshots
- *   4 meet your coach ... the owner's own words
- *   5 the method ........ Thyroid L.E.A.N. (4 letters, LeanMethod.tsx)
- *   6 what you get ...... three lines, then how booking works in three steps
- *   7 who this is for ... five checkmarks
- *   8 FAQ ............... three one-line answers
- *   9 last button
+ * Order (6-Dec-2026, phase 2: a shorter page, every section opening the
+ * same way; see the note above DecodePage):
+ *   1 hero (cream) ...... headline, stat tiles, button, trust line,
+ *                         one-tap start, the owner's video, the results still
+ *   2 the problem ....... title, the diet loop, handed-vs-instead cards
+ *   3 real results ...... before/afters + button
+ *   4 who it's for ...... for you / not for you + button
+ *   5 your coach ........ the owner's own words
+ *   6 the method ........ Thyroid L.E.A.N. (4 letters, LeanMethod.tsx)
+ *   7 video stories ..... client videos + Hashimoto's, one band
+ *   8 WhatsApp .......... three screenshots
+ *   9 how it works ...... three steps, what she leaves with + button
+ *  10 FAQ
+ *  11 last button + disclaimer
  *
  * 26-NOV-2026 (owner): the page was checked against a twelve-part
  * lead-quality structure and four things were added, in place, without moving
@@ -111,11 +116,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+
 // Mirrors the video ad (17-Sep): she was promised a Root Cause Map, her
 // report read, and what the next 90 days should look like.
+// 6-Dec-2026 (phase 2): three short ticks under the booking steps, no longer
+// a section of their own. Cut from each: ": your biggest fat-loss blocker, in
+// plain words" and ": TSH, T3, T4, and antibodies if you have them".
 const GET = [
-  "Your Root Cause Map: your biggest fat-loss blocker, in plain words",
-  "Your report read line by line: TSH, T3, T4, and antibodies if you have them",
+  "Your blood report read line by line",
+  "Your Root Cause Map",
   "What your next 90 days should look like",
 ] as const;
 
@@ -153,16 +162,11 @@ const NOT_FOR_YOU = [
   "You cannot give 30 minutes a day",
 ] as const;
 
-// "Why now" (26-Nov, owner). Urgency from her own life, never from the page:
-// no deadline, no slot count, no "limited". These are moments, written about
-// what happens to women in general, so no line tells the reader she has a
-// condition (Meta's personal-attributes rule, see the header). Three since
-// 6-Dec-2026 ("Knees that hurt on the stairs" was cut for length).
-const WHY_NOW = [
-  "A family wedding coming up",
-  "The dose went up again",
-  "A photo she did not want to see",
-] as const;
+// "WHY NOW" WAS CUT on 6-Dec-2026 (phase 2, a shorter page): "What will the
+// next year look like?" over three moments (a family wedding, the dose going
+// up, a photo). Urgency on this page still comes only from her own life,
+// never from a slot count or a deadline; lib/decode-landing.test.ts keeps
+// that rule on the lists that remain.
 
 // 6-Dec-2026 (premium pass, NEEDS OWNER APPROVAL before it ships): "Who is
 // on the call?" became "What happens on the call?", keeping its "not an
@@ -170,8 +174,12 @@ const WHY_NOW = [
 // added. Both answers use only facts the page already states. The medicine
 // answer gives no medical advice: her doctor's prescription stands, and he
 // never touches a dose.
+// 6-Dec-2026 (phase 2): "Is it really free?" now carries the owner's honest
+// line from 26-Nov, "the 3-month coaching after it is paid", which sat under
+// "What you leave with" until that section became three ticks. It replaced
+// "nothing added at the end", which said less.
 const FAQ = [
-  { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call, nothing added at the end." },
+  { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call. The 3-month coaching after it is paid." },
   {
     q: "What happens on the call?",
     a: "You talk to me, not an assistant or a sales team, for 60 minutes. I read your report line by line and you leave with your Root Cause Map.",
@@ -192,31 +200,27 @@ const FAQ = [
 const SHOW_PROGRAMME_PRICE = false;
 
 /**
- * WHY NOTHING HAS WORKED (23-Sep). This slot held SymptomChips: six symptom
- * lines with tick boxes. It was cut for one reason — by the time she is on this
- * page the ad has already read her symptoms back to her, and the quiz asks them
- * again two taps later, where ticking them earns a score. Ticking them here
- * earned nothing, and the objection that actually stops her booking is not
- * "is something wrong with me" but "I have tried five things already".
+ * THE PROBLEM (6-Dec-2026, phase 2). One section where there were three
+ * pieces: the "Sound familiar?" strip, "Normal fat loss and thyroid fat loss
+ * are not the same thing" with the diet loop, and the handed-vs-instead
+ * comparison.
  *
- * So the slot answers that instead, and it carries the one line from the video
- * that was nowhere on the page: thyroid fat loss is not normal fat loss.
+ * Cut in the merge: the three "Sound familiar?" lines. "1,200 calories, and
+ * the scale still climbs" is the loop's own picture (eat less, the scale
+ * stops); "Normal reports, and still exhausted" is the highlighted line under
+ * the title; "The 3pm crash at your desk" was the weakest of the three.
  *
- * The left column is what she has already been handed, in her words from the
- * recorded calls. The right column is only what this programme actually does —
- * every line is a deliverable, not a claim, so nothing here needs a qualifier.
- * SymptomChips itself stays on the homepage, where she arrives cold.
+ * History of the slot (23-Sep): it held SymptomChips, six symptom lines with
+ * tick boxes, cut because the ad had already read her symptoms back to her and
+ * the quiz asks them again two taps later. The objection that stops her
+ * booking is "I have tried five things already", so the slot answers that, and
+ * carries the one line from the video that was nowhere on the page: thyroid
+ * fat loss is not normal fat loss. The left column is what she has already
+ * been handed, in her words from the recorded calls. The right column is only
+ * what this programme actually does: every line is a deliverable, not a
+ * claim, so nothing here needs a qualifier. SymptomChips itself stays on the
+ * homepage, where she arrives cold.
  */
-// "Sound familiar?" (26-Nov, owner). Three situations, not symptoms of a
-// named condition, so the strip recognises her without diagnosing her. It is
-// a strip and not the old SymptomChips section on purpose: no tick boxes, and
-// it hands straight over to the comparison underneath.
-const FAMILIAR = [
-  "1,200 calories, and the scale still climbs",
-  "The 3pm crash at your desk",
-  "Normal reports, and still exhausted",
-] as const;
-
 // Three lines a side since 6-Dec-2026 (was six), set as pairs so each row
 // reads across: report, food, movement. Cut: "The same calorie chart as
 // everyone else", "Blamed when the scale does not move", "A new diet every
@@ -231,7 +235,7 @@ const COMPARE_OLD = [
 const COMPARE_NEW = [
   "Your blood report read line by line, first",
   "Roti, dal, sabzi, curd. Nothing banned",
-  "Joint-friendly training, 30\u2013\u206040 minutes",
+  "Joint-friendly training, 30–⁠40 minutes",
 ] as const;
 
 // Tick and cross: the shape and both colours live in premium/page.css (a
@@ -245,79 +249,49 @@ function Tick() {
   return <span aria-hidden="true" className="dp-mark dp-mark--tick" />;
 }
 
-function CompareColumn({
-  title, lines, good,
-}: {
-  title: string; lines: readonly string[]; good: boolean;
+/**
+ * THE SECTION SYSTEM (6-Dec-2026, phase 1; app/decode/premium/base.css). Every
+ * section this file writes opens the same way, which is most of what makes a
+ * page read as premium: a small pill label of two or three words, the title
+ * with ONE key word in red (.decode-gold, written by the caller), and at most
+ * one short line under it. Centred; text inside cards is left-aligned.
+ */
+function SectionHead({ id, label, sub, children }: {
+  id: string; label: string; sub?: ReactNode; children: ReactNode;
 }) {
-  // Colours live in premium/page.css (.compare-col): one place, and no colour
-  // codes inflating this page's word count. data-good marks the thyroid way.
-  // The small tag above each title ("Every other plan" / "The thyroid way")
-  // went on 6-Dec-2026: the title under it already said the same thing.
   return (
-    <article className="compare-col p-5 md:p-7" data-good={good || undefined}>
-      <h3 className="m-0 text-[length:var(--fs-lg)] leading-[var(--lh-tight)] text-[var(--t1)]">
-        {title}
-      </h3>
-      <ul className="mt-5 flex list-none flex-col gap-3.5 p-0">
-        {lines.map((line) => (
-          <li key={line} className="compare-line flex gap-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)]">
-            {good ? <Tick /> : <Cross />}
-            <span>{line}</span>
-          </li>
-        ))}
-      </ul>
-    </article>
+    <header className="section-header dp-head" data-reveal>
+      <p className="section-label">{label}</p>
+      <h2 id={id} className="section-title mx-auto">
+        {children}
+      </h2>
+      {sub ? <p className="dp-sub">{sub}</p> : null}
+    </header>
   );
 }
 
-function CompareSection() {
+/** A list of ticks or crosses. Colours live in premium/page.css. */
+function MarkList({ lines, good }: { lines: readonly string[]; good: boolean }) {
   return (
-    <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="compare-why-heading">
-      <div className="mx-auto w-full max-w-[960px]">
-        <div className="mb-12 text-center">
-          <p className="section-label">Sound familiar?</p>
-          <ul className="mx-auto mt-4 flex w-fit list-none flex-col items-start gap-2 p-0 text-left md:flex-row md:flex-wrap md:justify-center md:gap-x-6">
-            {FAMILIAR.map((line) => (
-              <li key={line} className="familiar-chip text-[length:var(--fs-sm)] leading-[var(--lh-tight)]">
-                {line}
-              </li>
-            ))}
-          </ul>
-        </div>
-        {/* 6-Dec-2026 (copy cut): the small labels above the headings
-            ("Why nothing has worked", "The method", "Your Root Cause
-            Session", "How booking works", "Why now", "Who this is for",
-            "Before you book") are gone page-wide. Each one repeated the
-            heading under it, and she scans, she does not read twice.
-            "Sound familiar?" above stays: it introduces the three lines, not
-            a heading. */}
-        <header className="text-center" data-reveal>
-          <h2 id="compare-why-heading" className="section-title mx-auto text-balance">
-            Normal fat loss and <span className="decode-gold">thyroid fat loss</span> are not the same thing
-          </h2>
-          {/* Moved here from the hero on 6-Dec-2026 (premium plan, step 2):
-              the hero keeps one line under its button, and this is the
-              section where the line makes its point. Champagne wash, not the
-              old yellow marker. */}
-          <p className="compare-highlight mx-auto mt-5 text-[length:var(--fs-base)] leading-[var(--lh-tight)]">
-            <span>A &ldquo;normal&rdquo; report is not the same as a thyroid that is working.</span>
-          </p>
-        </header>
+    <ul className="dp-marks">
+      {lines.map((line) => (
+        <li key={line}>
+          {good ? <Tick /> : <Cross />}
+          <span>{line}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
-        <StuckLoop />
-
-        <div className="mt-8 grid grid-cols-1 items-stretch gap-4 md:grid-cols-[1fr_auto_1fr] md:gap-5" data-reveal>
-          <CompareColumn title="What you have been handed" lines={COMPARE_OLD} good={false} />
-
-          <div className="flex items-center justify-center md:px-1">
-            <span className="compare-vs">VS</span>
-          </div>
-
-          <CompareColumn title="What we do instead" lines={COMPARE_NEW} good />
-        </div>
-      </div>
-    </section>
+/** One card in the page's one card style (.decode-card), a title over a
+ *  tick or cross list. data-good marks the thyroid way / the yes list. */
+function ListCard({ title, lines, good }: { title: string; lines: readonly string[]; good: boolean }) {
+  return (
+    <article className="decode-card dp-list-card" data-good={good || undefined}>
+      <h3 className="dp-list-card__title">{title}</h3>
+      <MarkList lines={lines} good={good} />
+    </article>
   );
 }
 
@@ -333,9 +307,15 @@ function Arrow() {
   );
 }
 
-// The label sits alone inside the pill, on one line at 390px; the cost line
-// sits right under it as small text (6-Dec-2026). The sticky bar keeps its own
-// layout (DecodeStickyCta); the cost test reads the same sentence everywhere.
+// THE ONE BOOK BUTTON. Since 6-Dec-2026 (phase 2) every Book button on the
+// page is this component, the hero's and the last one included, so the label
+// and the cost line are written exactly once and cannot drift apart. The
+// sticky bar keeps its own layout (DecodeStickyCta) with the same two
+// strings; lib/decode-landing.test.ts holds both to the same words.
+//
+// The cost line (6-Dec-2026, phase 2): "Free · 60-min call · 100+ thyroid
+// women coached". Was "Free · 60-min Thyroid Root Cause Session": the session
+// name meant nothing to her yet, and the count is the reason to trust it.
 //
 // NO CONSENT LINE under the pills (owner, 6-Dec-2026: it cluttered every
 // button). The Terms / No-Refund notice sits once, in the site-wide legal
@@ -348,14 +328,17 @@ function BookButton() {
         <Arrow />
       </a>
       <p className="cta-cost">
-        <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
+        <span className="cta-sub">Free &middot; 60-min call &middot; 100+ thyroid women coached</span>
       </p>
     </div>
   );
 }
 
 /** A client's own words beside a button: social proof at the moment she
- *  decides. Verbatim from HashimotoProof's data, never retyped here. */
+ *  decides. Verbatim from HashimotoProof's data, never retyped here.
+ *  6-Dec-2026 (phase 2): ONE on the page, under the booking steps, where she
+ *  decides whether the call is worth an hour. Divya M.'s, under the wall,
+ *  went: the wall above it already makes that point. */
 function ButtonQuote({ who, sentences = 1 }: { who: string; sentences?: number }) {
   const story = HASHIMOTO_STORIES.find((h) => h.name === who);
   // Braced on purpose: the word-budget test reads text between ">" and "<",
@@ -365,56 +348,68 @@ function ButtonQuote({ who, sentences = 1 }: { who: string; sentences?: number }
   }
   const words = story.quote.split(/(?<=\.)\s/).slice(0, sentences).join(" ");
   return (
-    <figure className="button-quote mx-auto mt-6 max-w-[440px] text-center">
-      <blockquote className="m-0 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t1)]">
-        &ldquo;{words}&rdquo;
-      </blockquote>
-      <figcaption className="mt-1.5 text-[length:var(--fs-3xs)] text-[var(--t2)]">
+    <figure className="button-quote">
+      <blockquote className="m-0">&ldquo;{words}&rdquo;</blockquote>
+      <figcaption>
         {story.name} &middot; {story.where}
       </figcaption>
     </figure>
   );
 }
 
-function ButtonRow({ quote }: { quote?: string } = {}) {
+/** A Book button straight under the section before it, in the same band. */
+function ButtonRow() {
   return (
-    <section className="button-row px-4 pb-12 md:px-6">
-      <div className="mx-auto w-full max-w-[760px] text-center">
+    <section className="button-row px-4 md:px-6">
+      <div className="mx-auto w-full max-w-[760px]">
         <BookButton />
-        {quote ? <ButtonQuote who={quote} /> : null}
       </div>
     </section>
   );
 }
 
+/**
+ * PHASE 2 (6-Dec-2026, owner approved the direction: "highly premium",
+ * "highly convertible", "good quality leads"). Studied against Fittr's
+ * consultation page: what reads as premium there is one repeated section
+ * pattern, one card style and a short page. Our light colours stay.
+ *
+ * What changed here:
+ *   - The top bar ("Swapnil Umbarkar · Thyroid fat-loss coach") went: the
+ *     headline is the first thing she sees. His name and face are in the
+ *     stat tiles and the coach section.
+ *   - The hero copy is left-aligned, and the h1 leads (34px phones).
+ *   - Every section opens with SectionHead (label, title with one red word,
+ *     at most one line under it), and every card is .decode-card.
+ *   - The order is shorter: the fit list moved up to sit right after the
+ *     wall; "Why now" and "What you leave with" as sections are gone; the
+ *     problem is one section; one quote under one button.
+ *   - One rhythm: every section in a band gets the same vertical padding
+ *     (premium/page.css), and the bands take turns, cream then sand, so each
+ *     section reads as one block.
+ */
 export default function DecodePage() {
   return (
     // theme-decode: red buttons, gold accents (globals.css).
     // decode-premium: the 6-Dec-2026 look (app/decode/premium/*.css).
     <main className="theme-decode theme-clinic decode-premium">
       <RevealOnScroll />
-      {/* ── 0. Top bar (6-Dec-2026, premium plan step 1, critique F5). Names
-          the coach in the first second. Cream, not sticky, no links and no
-          button: the page still has one job. */}
-      <header className="decode-topbar">
-        <div className="decode-topbar__inner">
-          <p className="decode-topbar__name">Swapnil Umbarkar</p>
-          <p className="decode-topbar__role">Thyroid fat-loss coach</p>
-        </div>
-      </header>
 
       {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
+      {/* Left-aligned copy since 6-Dec-2026 (phase 2): eyebrow, headline,
+          guarantee, button and trust line read down one left edge. The
+          one-tap start and the video below stay centred panels. */}
       <section className="decode-hero">
-        <div className="decode-hero__inner container-default mx-auto w-full max-w-[760px] px-4 text-center md:px-6">
+        <div className="decode-hero__inner container-default">
           <p className="hero-for m-0 text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
             For working Indian women 28+ who are doing everything right and still feel stuck
           </p>
           {/* The family is NOT pinned here any more. It used to be set inline
               to the body face, which beat every stylesheet rule by
               specificity, so /decode's headline could not be reskinned without
-              editing this file. The serif now comes from `.theme-decode h1` in
-              globals.css, where the rest of the page's type decisions live. */}
-          <h1 className="mx-auto mt-3 max-w-[680px] text-balance text-[length:var(--fs-2xl)] font-bold leading-[var(--lh-display)] text-[var(--t1)] md:text-[length:var(--fs-3xl)]">
+              editing this file. The face comes from premium/base.css and the
+              size from premium/page.css (.hero-h1). */}
+          <h1 className="hero-h1 text-[var(--t1)]">
             {/* Was "You're Not The Problem. Your Thyroid Is." — the 17-Sep video
                 hook, word for word. Replaced 22-Sep: it tells the reader she has
                 a thyroid condition, which is exactly what Meta's personal
@@ -439,7 +434,7 @@ export default function DecodePage() {
             I&rsquo;ll help you lose <span className="decode-gold">10+&nbsp;kg</span>, improve your metabolism &amp; energy levels in 90 days
           </h1>
 
-          <p className="hero-guarantee mx-auto mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
+          <p className="hero-guarantee mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
             Or I&rsquo;ll keep coaching you free until you get there.
           </p>
 
@@ -467,12 +462,8 @@ export default function DecodePage() {
 
               The 32-word method paragraph that also sat here went at the same
               time, and for an ordinary reason: every clause of it was already
-              on the page twice. "Read line by line" is in COMPARE_NEW and
-              GET[1], "home-cooked Indian food" is Pillar 2 and GET[2],
-              "joint-friendly training" is in COMPARE_NEW and Pillar 3, "no
-              starving" is Pillar 2 and GET[2]. It was the third block she read
-              before reaching the button, and it delayed the button to repeat
-              the page. */}
+              on the page twice. It was the third block she read before reaching
+              the button, and it delayed the button to repeat the page. */}
 
           {/* FOLD ORDER, reset 22-Sep from Microsoft Clarity (14 days to 21-Sep).
               45% of mobile visitors were gone by 10% of scroll depth, and the
@@ -488,14 +479,8 @@ export default function DecodePage() {
               button, not above it. */}
           <HeroProofStrip claimsOnly countUp face={COACH_IMAGE} faces={HERO_FACES} premium />
 
-          <div className="hero-cta flex flex-col items-center">
-            <a href="/decode/quiz" className="cta-button cta-pill">
-              Book my 1-1 Thyroid Consultation
-              <Arrow />
-            </a>
-            <p className="cta-cost">
-              <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
-            </p>
+          <div className="hero-cta">
+            <BookButton />
             {/* ONE trust line under the button (6-Dec-2026, premium plan step
                 2). It merges two lines: "Every case is personally reviewed
                 before the call." and "No card, nothing to pay. Come with your
@@ -508,17 +493,11 @@ export default function DecodePage() {
                 stands (lib/decode-landing.test.ts holds the words). Do not
                 reinstate the ₹299 wording while the call is free.
 
-                The highlighted "normal report" line that sat under these moved
-                to CompareSection, where it makes its point.
-
-                6-Dec-2026 (copy cut): one sentence only. "No card, nothing to
-                pay" went, because "Free" sits right above it and the FAQ says
-                it again; the line that stays is the promise a sceptical reader
-                needs: a person reads her case and she leaves with an answer.
-                The same promise also sits under "What you leave with" ("Even
-                if we never work together, you leave with the answers."), and
-                the test pins it there. */}
-            <p className="hero-trust mx-auto max-w-[460px] text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
+                6-Dec-2026 (copy cut): one sentence only. The same promise also
+                sits under "Three steps to your call" ("Even if we never work
+                together, you leave with the answers."), and the test pins it
+                there. */}
+            <p className="hero-trust text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
               I review your case before the call, and you leave knowing your blocker.
             </p>
           </div>
@@ -527,7 +506,7 @@ export default function DecodePage() {
               first act is a tap about herself, not "book a consultation". A
               GET form, not links: each option lands on /decode/quiz?stuck=…,
               which records it exactly like a tap inside the quiz. */}
-          <form action="/decode/quiz" method="get" className="one-tap-form mx-auto w-full max-w-[560px]">
+          <form action="/decode/quiz" method="get" className="one-tap-form mx-auto w-full max-w-[560px] text-center">
             <p className="one-tap-kicker m-0 text-[length:var(--fs-xs)] leading-[var(--lh-tight)]">
               Or start with one tap
             </p>
@@ -553,7 +532,7 @@ export default function DecodePage() {
               session (the homepage keeps the original; see CUTS in
               HeroVideo). Only its poster loads until she taps play, so it
               costs the page almost nothing. */}
-          <div className="hero-video mx-auto w-full max-w-[560px]">
+          <div className="hero-video mx-auto w-full max-w-[560px] text-center">
             <p className="hero-video__label mb-3 text-[length:var(--fs-xs)] text-[var(--t1)]">
               Why thyroid fat loss is different
             </p>
@@ -564,114 +543,133 @@ export default function DecodePage() {
       </section>
 
       {/* BAND RHYTHM (6-Dec-2026, owner: "make it light"): one warm ground
-          from top to bottom, cream and sand taking turns, the way Miracle
-          Veda's /apply runs (measured at 390px: 97% cream and sand). The
-          deep wine bands of #244 split the page in two, so wine and gold are
-          text colours now, never a ground. The section ORDER is the one
-          lib/decode-landing.test.ts pins; only the grounds changed. */}
+          from top to bottom, cream and sand taking turns, one section (and
+          its button) per band, so each section reads as one block. The
+          vertical padding is the same for every section (premium/page.css).
+          The section ORDER is the one lib/decode-landing.test.ts pins. */}
       <div className="band-sand">
-        {/* ── 2. Why nothing has worked (was SymptomChips) ─────────────── */}
-        <CompareSection />
+        {/* ── 2. The problem ───────────────────────────────────────────── */}
+        <section className="px-4 md:px-6" aria-labelledby="problem-heading">
+          <div className="mx-auto w-full max-w-[960px]">
+            {/* The one highlighted phrase is the ads' yellow, ink type. */}
+            <SectionHead
+              id="problem-heading"
+              label="The problem"
+              sub={
+                <>
+                  A <span className="dp-hl">&ldquo;normal&rdquo; report</span> is not the same as a thyroid that is working.
+                </>
+              }
+            >
+              Normal fat loss and <span className="decode-gold">thyroid</span> fat loss are not the same thing
+            </SectionHead>
+
+            <StuckLoop />
+
+            <div className="compare-grid" data-reveal>
+              <ListCard title="What you have been handed" lines={COMPARE_OLD} good={false} />
+              <span className="compare-vs">VS</span>
+              <ListCard title="What we do instead" lines={COMPARE_NEW} good />
+            </div>
+          </div>
+        </section>
       </div>
 
       <div className="band-clinic">
-        {/* ── 3. Proof ─────────────────────────────────────────────────── */}
+        {/* ── 3. Real results ──────────────────────────────────────────── */}
         <TransformationWall compact countUp showAge noPillars premium />
-        <ButtonRow quote="Divya M." />
+        <ButtonRow />
       </div>
 
       <div className="band-sand">
-        <VideoTestimonial compact premium />
-        <HashimotoProof premium />
-        {/* The Hashimoto's reader is at her most convinced right here: she came
-            looking for someone who works with her condition and has just been
-            told, plainly, what will and will not change. Without a button she
-            has to scroll past the screenshots to find one. */}
+        {/* ── 4. Who it's for (moved up, 6-Dec-2026 phase 2): right after the
+            proof, while she is asking "is this me?", and before the coach. */}
+        <section className="px-4 md:px-6" aria-labelledby="fit-heading">
+          <div className="mx-auto w-full max-w-[880px]">
+            <SectionHead id="fit-heading" label="Who it’s for">
+              Is this <span className="decode-gold">right</span> for you?
+            </SectionHead>
+            <div className="fit-grid" data-reveal>
+              <ListCard title="This is for you if" lines={FOR_YOU} good />
+              <ListCard title="This is not for you if" lines={NOT_FOR_YOU} good={false} />
+            </div>
+          </div>
+        </section>
         <ButtonRow />
       </div>
 
       <div className="band-clinic">
-        <WhatsappProofSection hideCta limit={3} verbatim premium />
-        <ButtonRow />
-      </div>
-
-      <div className="band-sand">
-        {/* ── 4. Meet your coach ───────────────────────────────────────── */}
+        {/* ── 5. Your coach ────────────────────────────────────────────── */}
         <CoachIntro />
       </div>
 
-      <div className="band-clinic">
-        {/* ── 5. The method ────────────────────────────────────────────── */}
-        <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="method-heading">
+      <div className="band-sand">
+        {/* ── 6. The method ────────────────────────────────────────────── */}
+        <section className="px-4 md:px-6" aria-labelledby="method-heading">
           <div className="mx-auto w-full max-w-[880px]">
-            <header className="text-center" data-reveal>
-              <h2 id="method-heading" className="section-title mx-auto text-balance">
-                The Thyroid <span className="decode-gold">L.E.A.N.</span> method
-              </h2>
-            </header>
+            <SectionHead id="method-heading" label="The method">
+              The Thyroid <span className="decode-gold">L.E.A.N.</span> method
+            </SectionHead>
             <LeanMethod />
           </div>
         </section>
       </div>
 
       <div className="band-clinic">
-        {/* ── 6. What you get · how booking works ──────────────────────── */}
-        <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="get-heading">
-          <div className="mx-auto w-full max-w-[640px]">
-            <header className="text-center" data-reveal>
-              <h2 id="get-heading" className="section-title mx-auto text-balance">
-                What you leave with
-              </h2>
-            </header>
-            <ul className="mx-auto mt-7 flex list-none flex-col gap-3 p-0">
-              {GET.map((line) => (
-                <li
-                  key={line}
-                  className="decode-card flex gap-3 px-4 py-4 text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]"
-                >
-                  <Tick />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
-            {/* The owner asked for this line (26-Nov): the call is free, the
-                coaching after it is paid. 6-Dec-2026: its last clause, "and
-                I share the fee on the call", was cut for length. Its first
-                sentence is the page's no-empty-handed promise (pinned in
-                lib/decode-landing.test.ts). */}
-            <p className="mx-auto mt-4 text-center text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">
-              Even if we never work together, you leave with the answers.
-              The call is free; the 3-month coaching after it is paid.
-            </p>
+        {/* ── 7. Video stories + Hashimoto's, one band ─────────────────── */}
+        <VideoTestimonial compact premium />
+        <HashimotoProof premium />
+      </div>
 
-            <header className="mt-14 text-center" data-reveal>
-              <h2 id="steps-heading" className="section-title mx-auto text-balance">
-                Three steps to your call
-              </h2>
-            </header>
-            {/* The rail fills and each number lights up in turn as the list
+      <div className="band-sand">
+        {/* ── 8. WhatsApp screenshots ──────────────────────────────────── */}
+        <WhatsappProofSection hideCta limit={3} verbatim premium />
+      </div>
+
+      <div className="band-clinic">
+        {/* ── 9. How it works, and what she leaves with ────────────────── */}
+        {/* The sub line is the page's no-empty-handed promise (pinned in
+            lib/decode-landing.test.ts). "What you leave with" was a section
+            of its own until 6-Dec-2026; it is three ticks in the same card
+            now, under the steps that get her there. */}
+        <section className="px-4 md:px-6" aria-labelledby="steps-heading">
+          <div className="mx-auto w-full max-w-[640px]">
+            <SectionHead
+              id="steps-heading"
+              label="How it works"
+              sub="Even if we never work together, you leave with the answers."
+            >
+              Three steps to your <span className="decode-gold">call</span>
+            </SectionHead>
+            {/* The rail fills and each number lights up in turn as the card
                 comes into view (5-Dec-2026; CSS .steps-rail / .steps-num). */}
-            <ol className="steps-list mx-auto mt-8 flex max-w-[480px] list-none flex-col p-0" data-reveal>
-              {STEPS.map((s, i) => (
-                <li key={s.h} className="relative flex gap-4 pb-8 last:pb-2">
-                  {i < STEPS.length - 1 && (
-                    <span aria-hidden="true" className="steps-rail absolute top-11" style={{ bottom: "4px" }}>
-                      <span className="steps-rail__fill" />
+            <div className="decode-card steps-card" data-reveal>
+              <ol className="steps-list">
+                {STEPS.map((s, i) => (
+                  <li key={s.h} className="relative flex gap-4 pb-7 last:pb-0">
+                    {i < STEPS.length - 1 && (
+                      <span aria-hidden="true" className="steps-rail absolute top-11" style={{ bottom: "4px" }}>
+                        <span className="steps-rail__fill" />
+                      </span>
+                    )}
+                    <span className="steps-num relative flex h-10 w-10 flex-none items-center justify-center rounded-full text-[length:var(--fs-xs)] font-semibold">
+                      {i + 1}
                     </span>
-                  )}
-                  <span className="steps-num relative flex h-10 w-10 flex-none items-center justify-center rounded-full text-[length:var(--fs-xs)] font-semibold">
-                    {i + 1}
-                  </span>
-                  <div className="pt-1.5">
-                    <h3 className="m-0 text-[length:var(--fs-lg)] leading-[var(--lh-tight)] text-[var(--t1)]">
-                      {s.h}
-                    </h3>
-                    <p className="m-0 mt-1 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">{s.p}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <div className="mt-4 text-center">
+                    <div className="pt-1.5">
+                      <h3 className="m-0 text-[length:var(--fs-lg)] leading-[var(--lh-tight)] text-[var(--t1)]">
+                        {s.h}
+                      </h3>
+                      <p className="m-0 mt-1 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">{s.p}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <div className="steps-get">
+                <h3 className="dp-list-card__title">You leave with</h3>
+                <MarkList lines={GET} good />
+              </div>
+            </div>
+            <div className="steps-cta">
               <BookButton />
               <ButtonQuote who="Kavitha N." sentences={2} />
             </div>
@@ -680,72 +678,13 @@ export default function DecodePage() {
       </div>
 
       <div className="band-sand">
-        {/* ── 7a. Why now ──────────────────────────────────────────────── */}
-        <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="now-heading">
+        {/* ── 10. FAQ ──────────────────────────────────────────────────── */}
+        <section className="px-4 md:px-6" aria-labelledby="faq-heading">
           <div className="mx-auto w-full max-w-[640px]">
-            <header className="text-center" data-reveal>
-              <h2 id="now-heading" className="section-title mx-auto text-balance">
-                What will the <span className="decode-gold">next year</span> look like?
-              </h2>
-            </header>
-            {/* One column since 6-Dec-2026: three lines in a two-column grid
-                left one hanging alone. The "It often starts with:" lead-in
-                went the same day. */}
-            <ul className="mx-auto mt-7 grid w-fit list-none grid-cols-1 gap-3 p-0">
-              {WHY_NOW.map((line) => (
-                <li key={line} className="why-now-line text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t1)]">
-                  {line}
-                </li>
-              ))}
-            </ul>
-            <p className="mx-auto mt-5 text-center text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">
-              Same plan, same result.
-            </p>
-          </div>
-        </section>
-      </div>
-
-      <div className="band-clinic">
-        {/* ── 7. Who this is for ───────────────────────────────────────── */}
-        <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="fit-heading">
-          <div className="mx-auto w-full max-w-[640px]">
-            <header className="text-center" data-reveal>
-              <h2 id="fit-heading" className="section-title mx-auto text-balance">
-                Not another diet chart. <span className="decode-gold">Your report, read properly.</span>
-              </h2>
-            </header>
-            <p className="lead-in mt-7 text-[length:var(--fs-xs)] text-[var(--t1)]">This is for you if:</p>
-            <ul className="mt-3 flex list-none flex-col gap-3 p-0">
-              {FOR_YOU.map((line) => (
-                <li key={line} className="flex gap-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t1)]">
-                  <Tick />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="lead-in mt-8 text-[length:var(--fs-xs)] text-[var(--t1)]">This is not for you if:</p>
-            <ul className="mt-3 flex list-none flex-col gap-3 p-0">
-              {NOT_FOR_YOU.map((line) => (
-                <li key={line} className="flex gap-3 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">
-                  <Cross />
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      </div>
-
-      <div className="band-sand">
-        {/* ── 8. FAQ ───────────────────────────────────────────────────── */}
-        <section className="px-4 py-16 md:px-6 md:py-28" aria-labelledby="faq-heading">
-          <div className="mx-auto w-full max-w-[640px]">
-            <header className="text-center" data-reveal>
-              <h2 id="faq-heading" className="section-title mx-auto text-balance">
-                Quick questions
-              </h2>
-            </header>
-            <div className="mt-7 flex flex-col gap-3" data-reveal>
+            <SectionHead id="faq-heading" label="Questions">
+              Before you <span className="decode-gold">book</span>
+            </SectionHead>
+            <div className="flex flex-col gap-3" data-reveal>
               {FAQ.map((f) => (
                 <details key={f.q} className="faq-item decode-card px-5">
                   <summary className="flex items-center justify-between gap-4 py-4 text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]">
@@ -762,24 +701,18 @@ export default function DecodePage() {
         </section>
       </div>
 
-      {/* ── 9. Last button, on cream like the rest of the page (6-Dec-2026;
+      {/* ── 11. Last button, on cream like the rest of the page (6-Dec-2026;
           a wine band from 5-Dec, petrol from 27-Nov). The same red pill as
           every other button on the page. */}
       <div className="band-clinic">
-        <section className="px-4 py-16 text-center md:px-6 md:py-28">
+        <section className="dp-close px-4 md:px-6" aria-labelledby="close-heading">
           <div className="mx-auto w-full max-w-[760px]">
-            <h2 className="m-0 mb-8 text-[length:var(--fs-2xl)] leading-[var(--lh-display)]">Find your blocker.</h2>
-            <div className="book-block">
-              <a href="/decode/quiz" className="cta-button cta-pill">
-                Book my 1-1 Thyroid Consultation
-                <Arrow />
-              </a>
-              <p className="cta-cost">
-                <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
-              </p>
-            </div>
+            <SectionHead id="close-heading" label="Next step">
+              Find your <span className="decode-gold">blocker</span>.
+            </SectionHead>
+            <BookButton />
             {SHOW_PROGRAMME_PRICE && (
-              <p className="mx-auto mt-4 max-w-[var(--measure-caption)] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
+              <p className="mx-auto mt-4 max-w-[var(--measure-caption)] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
                 After the consultation, if the full 3-month programme is the
                 right next step, it is ₹15,000&ndash;₹30,000. Saying so now so
                 nobody&rsquo;s time is wasted.
@@ -803,7 +736,7 @@ export default function DecodePage() {
             purpose: moved out of the band it would lose the band's ground
             and the ink written for it, the same shape as the 08-Nov
             proof-card bug. */}
-        <footer className="decode-footer px-4 pb-14 pt-2 text-center md:px-6">
+        <footer className="decode-footer px-4 text-center md:px-6">
           <div className="mx-auto w-full max-w-[760px]">
             <p className="mx-auto text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
               Individual results vary. Not a substitute for medical advice.

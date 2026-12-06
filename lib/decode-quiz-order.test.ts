@@ -113,27 +113,36 @@ test("the same answers still score the same total", () => {
   assert.equal(scoreBooking(shuffled).score, first);
 });
 
-test("the progress indicator never shows a total", () => {
-  // "Question 1 of 12" tells her at the first tap how much work is left, and
-  // twelve is a number people quit at.
-  assert.ok(!/Question \{i \+ 1\} of/.test(QUIZ));
+test("the progress count is read off the list, never typed in", () => {
+  // 6-Dec-2026: the owner asked for a small "3 of 12" above each question,
+  // reversing the 5-Dec "never show a total" rule (the time line it used,
+  // "About 90 seconds", went with the coach bar). AGENTS.md: never hardcode a
+  // number derived from a list, so both sides come from QUESTIONS.
+  assert.match(QUIZ, /const N = QUESTIONS\.length;/);
+  assert.match(QUIZ, /`\$\{i \+ 1\} of \$\{N\}`/, 'the count is "${i + 1} of ${N}"');
+  const code = QUIZ.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert.doesNotMatch(code, /\bof 12\b/, "no literal total outside the comments");
   // Until 30-Nov the header also said "Step 1 of 2", a second step model in
-  // front of the booking card's "Step 1 of 3". The step model now starts at
+  // front of the booking card's "Step 1 of 3". The step model still starts at
   // the score; lib/free-consult-copy.test.ts holds the counts together.
-  assert.match(QUIZ, /About 90 seconds/);
+  assert.doesNotMatch(QUIZ, /Step \{/);
 });
 
-test("his chapter lines still fit the question order", () => {
-  // 5-Dec-2026: the quiz reads as his consultation, and two short lines from
-  // him are keyed by question id. "Last three" must open the third question
-  // from the end, so a reorder that moves budget has to move this line too.
-  const ids = questions().map((q) => q.id);
-  const at = QUIZ.indexOf("const CHAPTER: Record<string, string> = {");
-  const block = QUIZ.slice(at, QUIZ.indexOf("};", at));
-  const keys = [...block.matchAll(/^\s+([a-z]+): "/gm)].map((m) => m[1]);
-  assert.ok(keys.length > 0, "the chapter lines were not found");
-  for (const k of keys) assert.ok(ids.includes(k), `${k} is not a question id`);
-  const last = block.match(/([a-z]+): "Last three\./)?.[1];
-  assert.ok(last, 'the "Last three" line was not found');
-  assert.equal(ids.length - ids.indexOf(last), 3, '"Last three" must open the third question from the end');
+test("each question is one clean screen: no coach bar, no thread", () => {
+  // 6-Dec-2026, owner: "a clean surface where only the question and the
+  // options are there, nothing else", and the name bar at the top "is a
+  // distraction". The 5-Dec consultation look kept his photo and name in a
+  // bar, earlier questions with her answers as a thread, and his chapter
+  // lines. None of it may come back by accident.
+  for (const gone of [
+    "COACH_NAME",
+    "COACH_IMAGE",
+    "const CHAPTER",
+    "Earlier answers",
+    "exchanges",
+    "remainingLabel",
+    "About 90 seconds",
+  ]) {
+    assert.ok(!QUIZ.includes(gone), `${gone} is back in the quiz`);
+  }
 });

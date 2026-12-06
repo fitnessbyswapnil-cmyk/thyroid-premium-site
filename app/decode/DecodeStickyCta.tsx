@@ -140,7 +140,7 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
           </svg>
         </a>
         <p className="cta-cost">
-          <span className="cta-sub">Free &middot; 60-min Thyroid Root Cause Session</span>
+          <span className="cta-sub">Free &middot; 60-min call &middot; 100+ thyroid women coached</span>
         </p>
       </div>
     </div>

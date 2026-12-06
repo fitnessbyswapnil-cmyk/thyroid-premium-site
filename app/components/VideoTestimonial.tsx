@@ -49,9 +49,14 @@ type Story = {
   headlineSentence: string;
   /** /decode premium only. The video's real shape, read from the files with
    *  ffprobe on 6-Dec-2026 (Kshama 720x720, the other two 1280x720). The
-   *  homepage's strict 9:16 box letterboxes all three, which is why their
-   *  posters looked like black boxes with a strip in the middle (F8). */
+   *  premium frame is 16:9 for every card (the desktop's large card fills its
+   *  column instead), so this now picks how the picture is cropped into it
+   *  (video.css): the square one keeps her face in view, the two wide VEED
+   *  exports hide the editor's logo on the poster. */
   aspect: "1 / 1" | "16 / 9";
+  /** /decode premium only: the caption after her name (`caption` without
+   *  the name), set in muted ink after the name in ink 700. */
+  detail: string;
 };
 
 const STORIES: Story[] = [
@@ -68,6 +73,7 @@ const STORIES: Story[] = [
     caption: "Kshama Handa · 55 · partial thyroidectomy",
     headlineSentence: "Half my thyroid was removed. Nothing worked until this.",
     aspect: "1 / 1",
+    detail: "55 · partial thyroidectomy",
   },
   {
     id: "fathima",
@@ -81,6 +87,7 @@ const STORIES: Story[] = [
     caption: "Fathima P. · thyroid coaching client",
     headlineSentence: "I thought my body was just broken.",
     aspect: "16 / 9",
+    detail: "thyroid coaching client",
   },
   {
     id: "rashmi",
@@ -92,8 +99,9 @@ const STORIES: Story[] = [
     subtext:
       "Then her specific thyroid blockers were finally identified correctly, and everything changed in 3 weeks.",
     caption: "Rashmi D. · hypothyroid client",
-    headlineSentence: "I was trying everything. My weight wouldn't move.",
+    headlineSentence: "I was trying everything. My weight wouldn’t move.",
     aspect: "16 / 9",
+    detail: "hypothyroid client",
   },
 ];
 
@@ -198,8 +206,8 @@ function VideoCard({
           ? `vt-p-card relative flex flex-col overflow-hidden${story.featured ? " vt-p-card--featured" : ""}`
           : "vt-card group relative flex flex-col overflow-hidden rounded-2xl"
       }
-      // /decode premium: the card is a flat tone step on the night band
-      // (proof.css), with no outline, no glow and no resting shadow.
+      // /decode premium: the page's one card style (white, hairline border,
+      // soft low shadow, 20px corners), set in video.css.
       style={
         premium
           ? undefined
@@ -228,7 +236,13 @@ function VideoCard({
           her own line, transcribed from the video. */}
       {premium ? (
         <div className="vt-p-head">
-          <h3 className="vt-p-headline">{story.headlineSentence}</h3>
+          {/* Her words, so they carry quotation marks; the opening one hangs
+              in the margin so the text's left edge stays straight. */}
+          <h3 className="vt-p-headline">
+            <span className="vt-p-q" aria-hidden>&ldquo;</span>
+            {story.headlineSentence}
+            <span className="vt-p-q-close" aria-hidden>&rdquo;</span>
+          </h3>
         </div>
       ) : (
         <div className="px-5 pb-1 pt-6 text-center">
@@ -246,13 +260,16 @@ function VideoCard({
             ? "vt-p-media relative w-full cursor-pointer overflow-hidden"
             : "relative w-full cursor-pointer overflow-hidden"
         }
-        // Premium: the box takes the video's own shape, so the poster fills
-        // it edge to edge instead of floating in black.
+        // Premium: one 16:9 frame on every card (video.css), the picture
+        // cropped into it with object-fit cover. `data-shape` picks the crop,
+        // `data-playing` drops the poster crop and the scrim once she plays it.
         style={
           premium
-            ? { aspectRatio: story.aspect }
+            ? undefined
             : { aspectRatio: "9 / 16", background: "#08070f" }
         }
+        data-shape={premium ? (story.aspect === "1 / 1" ? "square" : "wide") : undefined}
+        data-playing={premium ? (playing ? "true" : "false") : undefined}
         onClick={handleClick}
         role="button"
         aria-label={`Play story: ${story.name}`}
@@ -282,7 +299,8 @@ function VideoCard({
             if (localRef.current) setMuted(localRef.current.muted);
           }}
           className="absolute inset-0 h-full w-full"
-          style={{ objectFit: "contain" }}
+          // Premium: object-fit and the crop live in video.css.
+          style={premium ? undefined : { objectFit: "contain" }}
           aria-label={`Client story video: ${story.name}`}
         />
 
@@ -299,17 +317,23 @@ function VideoCard({
           />
         )}
 
-        {/* /decode premium: a flat, even scrim while the video waits, and one
-            solid pill. The old label was white at 45% over a moving picture,
-            about 2:1 (F38); wine on cream is about 15:1 on any frame. */}
+        {/* /decode premium, while the video waits: a soft scrim on the
+            bottom third only, one round white play button in the centre, and
+            "Watch her story" low on the scrim, where it is darkest. The
+            whole frame is the button (the role="button" above); these are
+            its picture. */}
         {premium && !playing && !buffering && (
-          <div className="vt-p-overlay absolute inset-0 flex items-center justify-center">
+          <div className="vt-p-overlay absolute inset-0" aria-hidden>
+            <span className="vt-p-scrim" />
             <span className="vt-p-play">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
-                <path d="M7 4.5v15l12-7.5L7 4.5z" fill="currentColor" />
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M8.5 5.8v12.4a.9.9 0 0 0 1.37.77l10-6.2a.9.9 0 0 0 0-1.54l-10-6.2a.9.9 0 0 0-1.37.77z"
+                  fill="currentColor"
+                />
               </svg>
-              Watch story
             </span>
+            <span className="vt-p-watch">Watch her story</span>
           </div>
         )}
 
@@ -395,13 +419,18 @@ function VideoCard({
         {/* Buffering spinner */}
         {buffering && (
           <div className="absolute inset-0 flex items-center justify-center" aria-hidden>
+            {/* Premium: white on the dark frame, no gold (video.css). */}
             <div
-              className="h-10 w-10 rounded-full border-2"
-              style={{
-                borderColor: "rgba(255,255,255,0.15)",
-                borderTopColor: "rgba(163, 114, 32,0.85)",
-                animation: "vt-spin 0.8s linear infinite",
-              }}
+              className={premium ? "vt-p-spin h-10 w-10 rounded-full border-2" : "h-10 w-10 rounded-full border-2"}
+              style={
+                premium
+                  ? undefined
+                  : {
+                      borderColor: "rgba(255,255,255,0.15)",
+                      borderTopColor: "rgba(163, 114, 32,0.85)",
+                      animation: "vt-spin 0.8s linear infinite",
+                    }
+              }
             />
           </div>
         )}
@@ -417,7 +446,11 @@ function VideoCard({
           standing in for a photograph we do not have. */}
       {premium ? (
         <div className="vt-p-foot">
-          <p className="vt-p-caption">{story.caption}</p>
+          <p className="vt-p-caption">
+            <span className="vt-p-name">{story.name}</span>
+            <span className="vt-p-sep"> · </span>
+            <span className="vt-p-detail">{story.detail}</span>
+          </p>
         </div>
       ) : (
         <div className="px-5 pb-5 pt-4">
@@ -436,10 +469,10 @@ function VideoCard({
  *  are visibly videos. The stories are never touched. Default off.
  *
  *  `premium`: /decode's premium look (6-Dec-2026, docs/decode-premium-plan-
- *  2026-12-06.md), styled in app/decode/premium/proof.css for the deep wine
- *  band. No glows, sentence-case headings, each video in its own shape with a
- *  real poster, a solid "Watch story" pill. Default off, so the homepage
- *  renders exactly what it did. */
+ *  2026-12-06.md), styled in app/decode/premium/video.css. No glows,
+ *  sentence-case headings, the shared white card, her line in quotation
+ *  marks, a 16:9 poster with a round play button, her name in the caption.
+ *  Default off, so the homepage renders exactly what it did. */
 export default function VideoTestimonial({
   compact = false,
   premium = false,
@@ -474,7 +507,13 @@ export default function VideoTestimonial({
           {/* The eyebrow here read "Don't take my word for it" — the single
               most-used line in this category, and one the benchmarked
               competitor page uses almost verbatim. The heading stands without
-              it. */}
+              it. /decode premium (6-Dec-2026) opens every section with the
+              same small label pill (base.css), so this one gets a plain one. */}
+          {premium && (
+            <Reveal as="p" className="section-label">
+              Client stories
+            </Reveal>
+          )}
           <Reveal
             as="h2"
             id="testimonial-heading"
@@ -509,9 +548,9 @@ export default function VideoTestimonial({
         </div>
 
         {/* ── Video grid ── */}
-        {/* Premium: one column on phones (each video in its own shape), and
-            on desktop the square story large on the left with the two wide
-            ones stacked beside it (proof.css). Stacked, never a carousel. */}
+        {/* Premium: one column of 16:9 cards on phones, and on desktop the
+            square story large on the left with the two wide ones stacked
+            beside it (video.css). Stacked, never a carousel. */}
         <div
           className={
             premium

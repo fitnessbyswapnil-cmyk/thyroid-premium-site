@@ -1,0 +1,258 @@
+/* /decode premium: WhatsApp proof (6-Dec-2026; split out of coach.css,
+   phase 2 the same day). Styles app/components/WhatsappProofSection.tsx, its
+   `premium` branch only (.wa-proof, .wa-card). The home page renders no such
+   class. Every selector is scoped to .theme-clinic.decode-premium (see
+   base.css).
+
+   Anatomy of a card, top to bottom: her line word for word with ONE phrase
+   on the ads' yellow marker, her screenshot inside a phone drawn in CSS, and
+   her name with what she is. The card is the page's one card style (the
+   --dp-card-* tokens). */
+
+/* ── Section ──────────────────────────────────────────────────────────── */
+
+/* The band's own ground (cream) shows through: no ambient glows, no
+   section colour of its own. Section rhythm: 56px phones, 112px desktop. */
+.theme-clinic.decode-premium .wa-proof {
+  position: relative;
+  background: transparent;
+  padding-block: 56px;
+}
+.theme-clinic.decode-premium .wa-proof__head {
+  margin-bottom: 32px;
+  text-align: center;
+}
+.theme-clinic.decode-premium .wa-proof__head .section-label {
+  margin: 0 0 14px;
+}
+.theme-clinic.decode-premium .wa-proof__head .section-title {
+  max-width: 20ch;
+  margin: 0 auto;
+}
+
+/* Stacked: one column on phones, two plus one centred on tablets, one row
+   of three on wide screens. Never a carousel, never a horizontal scroll. */
+.theme-clinic.decode-premium .wa-proof__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 360px);
+  justify-content: center;
+  gap: 20px;
+  padding-inline: 20px;
+}
+
+/* ── Card ─────────────────────────────────────────────────────────────── */
+
+.theme-clinic.decode-premium .wa-card {
+  display: grid;
+  grid-template-rows: auto auto auto;
+  align-content: start;
+  min-width: 0;
+  margin: 0;
+  background: var(--dp-white);
+  border: var(--dp-card-border);
+  border-radius: var(--dp-card-radius);
+  box-shadow: var(--dp-card-shadow);
+  padding: 24px 20px 20px;
+  color: var(--dp-ink);
+  text-align: left;
+}
+
+/* Her own words, verbatim: Plus Jakarta Sans 700 in ink, set as a quote
+   (smaller and calmer than the section title). The opening mark hangs in
+   the margin so the words themselves line up with the phone's left edge. */
+.theme-clinic.decode-premium .wa-card__quote {
+  margin: 0;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: var(--lh-heading);
+  letter-spacing: var(--ls-heading);
+  color: var(--dp-ink);
+  text-indent: -0.55em;
+  text-wrap: balance;
+}
+
+/* The ONE marked phrase: the ads' yellow laid behind the words like a
+   highlighter stroke. Kept on one line so the stroke is one piece; ink on
+   #FFD75E is 15:1. */
+.theme-clinic.decode-premium .wa-card__mark {
+  position: relative;
+  z-index: 0;
+  display: inline-block;
+  text-indent: 0;
+  white-space: nowrap;
+  padding: 0 0.16em;
+  margin: 0 -0.06em;
+  background: none;
+  color: inherit;
+}
+.theme-clinic.decode-premium .wa-card__mark::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0.1em 0 0.04em;
+  border-radius: 0.3em 0.18em 0.34em 0.2em;
+  background: var(--dp-yellow);
+  transform-origin: left center;
+}
+
+/* ── The phone ────────────────────────────────────────────────────────────
+   A thin ink bezel (6px at the sides and foot), 28px outer corners and a
+   small speaker bar in a slightly deeper top bezel, so nothing covers her
+   messages. Every phone is the same width and the screen has one shape
+   (5:8), and it fills the card's width, so in a row of equal cards every
+   phone is the same height. The screenshot fills the screen
+   from its top (object-fit cover, object-position top): the first, most
+   important messages show, and the rest is cropped below, never squeezed. */
+.theme-clinic.decode-premium .wa-card__phone {
+  position: relative;
+  width: 100%;
+  margin: 20px 0 0;
+  padding: 16px 6px 6px;
+  border-radius: 28px;
+  background: var(--dp-ink);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(34, 9, 15, 0.1),
+    0 18px 36px -20px rgba(34, 9, 15, 0.45);
+}
+.theme-clinic.decode-premium .wa-card__phone::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 40px;
+  height: 4px;
+  margin-left: -20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.theme-clinic.decode-premium .wa-card__screen {
+  position: relative;
+  aspect-ratio: 5 / 8;
+  overflow: hidden;
+  border-radius: 14px 14px 22px 22px;
+  /* WhatsApp's own chat ground, so a picture still loading reads as a
+     chat, not a hole. */
+  background: #efe7de;
+}
+.theme-clinic.decode-premium .wa-card__img {
+  object-fit: cover;
+  object-position: top;
+}
+
+/* ── Who sent it ──────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .wa-card__client {
+  margin: 0;
+  padding-top: 16px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .wa-card__name {
+  font-weight: 700;
+  color: var(--dp-ink);
+}
+/* One line wherever it fits (360px phones and up). On a narrower screen the
+   role drops under the name whole; neither ever breaks inside. */
+.theme-clinic.decode-premium :is(.wa-card__name, .wa-card__role) {
+  white-space: nowrap;
+}
+.theme-clinic.decode-premium .wa-card__role::before {
+  content: "\00b7\00a0";
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────────
+   Reveal (app/components/Reveal.tsx) gives each card .reveal, then
+   .reveal-in once it is in view. The card rises 20px; 420ms later its
+   marker draws left to right. Side by side, the cards follow one another
+   90ms apart (--wa-i). Without .reveal-in (server HTML, or JS not yet run)
+   the whole card is hidden by globals.css, so the undrawn marker is never
+   seen; reduced motion skips straight to the finished card. */
+.theme-clinic.decode-premium .wa-card.reveal {
+  transform: translateY(20px);
+  transition:
+    opacity 550ms var(--dp-ease-out),
+    transform 550ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .wa-card.reveal-in {
+  transform: none;
+}
+.theme-clinic.decode-premium .wa-card.reveal .wa-card__mark::before {
+  transform: scaleX(0);
+}
+.theme-clinic.decode-premium .wa-card.reveal-in .wa-card__mark::before {
+  transform: none;
+  transition: transform 650ms var(--dp-ease-out) 420ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .wa-card.reveal,
+  .theme-clinic.decode-premium .wa-card.reveal .wa-card__mark::before {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* ── Wider screens ────────────────────────────────────────────────────── */
+
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .wa-proof {
+    padding-block: 112px;
+  }
+  .theme-clinic.decode-premium .wa-proof__head {
+    margin-bottom: 48px;
+  }
+
+  /* Two plus one, centred: the third card sits alone under the pair, at
+     the same width. */
+  .theme-clinic.decode-premium .wa-proof__grid {
+    grid-template-columns: repeat(2, minmax(0, 340px));
+    gap: 24px;
+    padding-inline: 32px;
+  }
+  .theme-clinic.decode-premium .wa-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: min(100%, 340px);
+  }
+
+  /* Subgrid lines the phones up on one level, however many lines each
+     quote takes, so every card in a row is the same height. Browsers
+     without subgrid simply don't align them. */
+  .theme-clinic.decode-premium .wa-card {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    padding: 28px 24px 22px;
+  }
+
+  .theme-clinic.decode-premium .wa-card.reveal {
+    transition-delay: calc(var(--wa-i, 0) * 90ms);
+  }
+  .theme-clinic.decode-premium .wa-card.reveal-in .wa-card__mark::before {
+    transition-delay: calc(var(--wa-i, 0) * 90ms + 420ms);
+  }
+}
+
+@media (min-width: 1100px) {
+  .theme-clinic.decode-premium .wa-proof__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 1100px;
+    margin-inline: auto;
+  }
+  .theme-clinic.decode-premium .wa-card:last-child:nth-child(odd) {
+    grid-column: auto;
+    width: auto;
+    justify-self: stretch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) and (min-width: 768px) {
+  .theme-clinic.decode-premium .wa-card.reveal,
+  .theme-clinic.decode-premium .wa-card.reveal-in .wa-card__mark::before {
+    transition: none;
+  }
+}

@@ -1,0 +1,101 @@
+/* /decode premium: the stat tiles under the hero (6-Dec-2026, phase 1).
+   Styles the HeroProofStrip premium branch. Scoped to .theme-clinic.decode-premium.
+
+   Three equal white tiles in one full-width row, in the hero's own column
+   (the container and the faces row above are in hero-media.css). Each tile
+   is a .decode-card (base.css: white, hairline border, soft low shadow, 20px
+   corners), so it reads as one set with every other card on the page.
+
+   Phone widths, measured in Plus Jakarta Sans: "Thyroid women" at 13px is
+   95px wide, so a tile's text box needs about 97px for that label to take
+   two lines instead of three. At 390px (358px of content inside the hero's
+   16px gutters) 6px gaps give 115px tiles. The text is left-aligned, so the
+   right padding is only where a line may end: 10px on the left and 4px on
+   the right leave 99px inside, and the longest line still ends about 10px
+   from the card's edge, the same air as the left. 375px phones take one
+   step tighter. "5 years" sets its unit smaller, so the three numbers carry
+   about the same weight. */
+
+.theme-clinic.decode-premium .hero-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.theme-clinic.decode-premium .hero-stat {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 4px 14px 10px;
+}
+
+.theme-clinic.decode-premium .hero-stat__num {
+  display: block;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--dp-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.theme-clinic.decode-premium .hero-stat__unit {
+  margin-left: 4px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.theme-clinic.decode-premium .hero-stat__label {
+  display: block;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0;
+  color: var(--dp-muted);
+  text-wrap: balance;
+}
+
+/* 375px (343px of content): 5px gaps, 111px tiles, 98px inside. Below
+   that the first label may take three lines; the row stays one row. */
+@media (max-width: 389px) {
+  .theme-clinic.decode-premium .hero-stats {
+    gap: 5px;
+  }
+  .theme-clinic.decode-premium .hero-stat {
+    padding-right: 2px;
+    padding-left: 9px;
+  }
+}
+
+/* From 640px the hero's container is far wider than its copy (the h1 stops
+   at 19ch), so the row keeps to the copy's own column, left edge on the
+   copy's left edge, instead of running out to the container's edge. */
+@media (min-width: 640px) {
+  .theme-clinic.decode-premium .hero-stats {
+    max-width: 680px;
+    gap: 12px;
+  }
+  .theme-clinic.decode-premium .hero-stat {
+    gap: 8px;
+    padding: 18px 18px 18px 20px;
+  }
+  .theme-clinic.decode-premium .hero-stat__num {
+    font-size: 32px;
+  }
+  .theme-clinic.decode-premium .hero-stat__unit {
+    font-size: 19px;
+  }
+  .theme-clinic.decode-premium .hero-stat__label {
+    font-size: 14px;
+  }
+}

@@ -94,20 +94,61 @@
   font-weight: inherit;
 }
 
-/* The label above a heading: muted ink, sentence case, 15px 700. No pill,
-   no caps tracking (taste-skill: no tiny letter-spaced eyebrows). */
+/* ── SECTION SYSTEM (6-Dec-2026, phase 1, from the Fittr study) ──────────
+   Every section opens the same way, which is most of what makes a page read
+   as premium:
+     1. .section-label  a small pill: white, hairline border, 13px 700 muted
+                        ink, sentence case, two or three words.
+     2. .section-title  the heading, with ONE key word in .decode-gold (red).
+                        Smaller than the hero h1 so the h1 leads: 26px on a
+                        phone up to 44px on desktop. Balanced wrapping.
+     3. .dp-sub         at most one line under it, muted ink, balanced.
+     4. .decode-card    every card in one style (below).
+   Headings, labels and subs are centred; text inside cards is left-aligned
+   in a centred column. */
 .theme-clinic.decode-premium .section-label {
-  display: inline-block;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--dp-white);
+  border: 1px solid rgba(34, 9, 15, 0.1);
+  border-radius: 999px;
+  padding: 6px 14px;
   text-transform: none;
   letter-spacing: 0;
   font-family: var(--font-pjs), system-ui, sans-serif;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .section-label::before {
+  content: none;
+}
+.theme-clinic.decode-premium .section-title {
+  font-size: clamp(26px, 3.2vw + 14px, 44px);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.theme-clinic.decode-premium h1 {
+  text-wrap: balance;
+}
+.theme-clinic.decode-premium .dp-sub {
+  margin: 12px auto 0;
+  max-width: 36ch;
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--dp-muted);
+  text-wrap: balance;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .dp-sub {
+    font-size: 18px;
+  }
+}
+.theme-clinic.decode-premium p {
+  text-wrap: pretty;
 }
 
 /* ── Button: one style on the whole page, a full red pill ─────────────── */
@@ -137,12 +178,20 @@
   }
 }
 
-/* ── Cards: white on cream or sand, a tone step, no outline, no shadow ── */
+/* ── Cards: ONE style everywhere (6-Dec-2026, phase 1) ─────────────────
+   White on cream or sand, a hairline border and a soft, low shadow, 20px
+   corners. Every card on /decode (proof, coach, steps, FAQ, quiz options)
+   uses these tokens, so they read as one set. */
+.theme-clinic.decode-premium {
+  --dp-card-border: 1px solid rgba(34, 9, 15, 0.07);
+  --dp-card-shadow: 0 1px 2px rgba(34, 9, 15, 0.04), 0 12px 32px -16px rgba(34, 9, 15, 0.14);
+  --dp-card-radius: 20px;
+}
 .theme-clinic.decode-premium .decode-card {
   background: var(--dp-white);
-  border: 0;
-  box-shadow: none;
-  border-radius: var(--dp-radius);
+  border: var(--dp-card-border);
+  box-shadow: var(--dp-card-shadow);
+  border-radius: var(--dp-card-radius);
 }
 
 /* ── Bands ─────────────────────────────────────────────────────────────── */
