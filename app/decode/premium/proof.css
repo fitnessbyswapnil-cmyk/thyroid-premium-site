@@ -1,14 +1,13 @@
-/* ── /decode premium: proof on the night band (6-Dec-2026) ─────────────────
-   VideoTestimonial (premium) and HashimotoProof (premium), the page's first
-   deep wine band. Every selector starts with `.theme-clinic.decode-premium`
-   (see base.css), and every class here exists only when the component gets
-   `premium`, which only /decode passes. The homepage renders neither.
+/* ── /decode premium: video stories and Hashimoto's proof (6-Dec-2026) ─────
+   VideoTestimonial (premium) and HashimotoProof (premium), on the sand band.
+   Every selector starts with `.theme-clinic.decode-premium` (see base.css),
+   and every class here exists only when the component gets `premium`, which
+   only /decode passes. The homepage renders neither.
 
-   Colours come from the band's own tokens (--t1, --t2, --surface-card, which
-   base.css re-maps inside .band-night), so the cards read light-on-dark
-   there and stay sane on a light band. Gold is the one accent: numbers, the
-   accent phrase and the ticks. No outlines, no resting shadows, no glows, no
-   gradients, no blur. */
+   Colours come from the band's own tokens (--t1, --t2, --surface-card), so
+   the cards are white on sand with ink and muted type. Green is "what
+   improves" and its ticks; red marks the "does not" side. No outlines, no
+   resting shadows, no glows, no gradients, no blur. */
 
 /* ── Video stories ─────────────────────────────────────────────────────── */
 
@@ -66,25 +65,27 @@
 /* The frame. Its aspect ratio is the video's own (set inline), so the poster
    fills it; the colour only shows for the moment before the poster paints. */
 .theme-clinic.decode-premium .vt-p-media {
-  background: #1a0409;
+  background: var(--dp-ink);
   -webkit-tap-highlight-color: transparent;
 }
 .theme-clinic.decode-premium .vt-p-media video {
   object-fit: contain;
 }
+/* The card clips its corners, so the keyboard ring sits inside the frame:
+   the ads' red, 3px, like the wall's photo pairs. */
 .theme-clinic.decode-premium .vt-p-media:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--dp-gold));
-  outline-offset: -4px;
+  outline: 3px solid var(--dp-red);
+  outline-offset: -3px;
 }
 
 /* A flat, neutral scrim while the video waits: it lifts the pill off the
    bright screen-recordings without printing anything on the evidence. */
 .theme-clinic.decode-premium .vt-p-overlay {
-  background: rgba(0, 0, 0, 0.16);
+  background: rgba(34, 9, 15, 0.16);
 }
 
-/* "Watch story": one solid pill, wine on cream (about 15:1 on any frame),
-   48px tall. */
+/* "Watch story": one solid pill on the video, ink on cream (17:1 on any
+   frame), 48px tall. */
 .theme-clinic.decode-premium .vt-p-play {
   display: inline-flex;
   align-items: center;
@@ -92,8 +93,8 @@
   min-height: 48px;
   padding: 0 22px 0 18px;
   border-radius: 999px;
-  background: var(--dp-on-night);
-  color: var(--dp-night);
+  background: var(--dp-cream);
+  color: var(--dp-ink);
   font-family: var(--font-pjs), system-ui, sans-serif;
   font-size: var(--fs-sm);
   line-height: 1;
@@ -115,19 +116,21 @@
   }
 }
 
-/* Sound toggle while playing: 44px, solid, no blur, no border. */
+/* Sound toggle while playing: 44px, solid ink, no blur, no border. */
 .theme-clinic.decode-premium .vt-p-mute {
   width: 44px;
   height: 44px;
   border: 0;
-  background: rgba(43, 8, 17, 0.88);
+  background: rgba(34, 9, 15, 0.85);
   transition: transform 160ms var(--dp-ease-out);
 }
 .theme-clinic.decode-premium .vt-p-mute:active {
   transform: scale(0.97);
 }
+/* It sits on the playing video, so its ring is cream, as on the hero
+   video's dark control bar (a red ring did not read there). */
 .theme-clinic.decode-premium .vt-p-mute:focus-visible {
-  outline: 2px solid var(--dp-gold);
+  outline: 2px solid var(--dp-cream);
   outline-offset: 2px;
 }
 
@@ -161,9 +164,8 @@
 /* ── Hashimoto's proof ─────────────────────────────────────────────────── */
 /* Section padding inside the band is page.css's rhythm, not set here. */
 
-/* The AIHM certificate card: a flat night card; the thumbnail stays white
-   paper so it still reads as a document. Scoped to this section only, so
-   the coach section's certificate row is untouched. */
+/* The AIHM certificate card: a flat white card on the sand band. Scoped to
+   this section only, so the coach section's certificate row is untouched. */
 .theme-clinic.decode-premium .hp-premium .cred-card {
   background: var(--surface-card);
   border: 0;
@@ -177,11 +179,11 @@
   box-shadow: none;
 }
 .theme-clinic.decode-premium .hp-premium .cred-card:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--dp-gold));
+  outline: 2px solid var(--dp-red);
   outline-offset: 3px;
 }
 
-.theme-clinic.decode-premium :is(.hp-p-card, .hp-p-col) {
+.theme-clinic.decode-premium .hp-p-col {
   background: var(--surface-card);
   border: 0;
   border-radius: var(--dp-radius);
@@ -189,58 +191,9 @@
   padding: 20px;
 }
 @media (min-width: 768px) {
-  .theme-clinic.decode-premium :is(.hp-p-card, .hp-p-col) {
+  .theme-clinic.decode-premium .hp-p-col {
     padding: 28px;
   }
-}
-
-.theme-clinic.decode-premium .hp-p-detail {
-  margin: 0;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-  font-weight: 600;
-  color: var(--t2);
-}
-/* Her numbers: champagne gold on the night band, gold-ink on light. */
-.theme-clinic.decode-premium .hp-p-num {
-  color: var(--dp-gold-ink);
-  font-weight: 800;
-}
-.theme-clinic.decode-premium .hp-p-quote {
-  margin: 14px 0 0;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-body);
-  font-weight: 500;
-  color: var(--t1);
-}
-.theme-clinic.decode-premium .hp-p-markers {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 18px 0 0;
-  padding: 0;
-}
-.theme-clinic.decode-premium .hp-p-markers > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-}
-.theme-clinic.decode-premium .hp-p-markers dt {
-  color: var(--t2);
-}
-.theme-clinic.decode-premium .hp-p-markers dd {
-  margin: 0;
-  color: var(--t1);
-}
-.theme-clinic.decode-premium .hp-p-name {
-  margin: 18px 0 0;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-  font-weight: 600;
-  color: var(--t2);
 }
 
 .theme-clinic.decode-premium .hp-p-tag {
@@ -305,20 +258,16 @@
   color: var(--t2);
 }
 
-/* ── On the night band ───────────────────────────────────────────────────
-   Gold numbers, a gold "what moves" with gold ticks, and the "does not"
-   side in the band's muted cream. Green and red would read muddy on wine. */
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-num {
-  color: var(--dp-gold);
-}
+/* ── On a night band (dormant: no /decode section renders one since
+   6-Dec-2026). The band's own cream replaces green and red there. */
 .theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-tag {
-  color: var(--dp-gold);
+  color: var(--dp-on-night);
 }
 .theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-col--bad .hp-p-tag {
   color: var(--dp-on-night-muted);
 }
 .theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-mark--good {
-  background: var(--dp-gold);
+  background: var(--dp-on-night);
   color: var(--dp-night);
 }
 .theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-mark--bad {

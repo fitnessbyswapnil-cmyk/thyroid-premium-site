@@ -429,13 +429,11 @@ export default function WhatsappProofSection({
     return (
       <section className="wa-proof" aria-labelledby="whatsapp-proof-heading">
         <div className="wa-proof__head container-default">
-          <Reveal as="p" className="section-label">
-            Unedited screenshots
-          </Reveal>
+          {/* No "Unedited screenshots" label on /decode (6-Dec-2026, less
+              reading): the screenshots show it. The homepage keeps it. */}
           <Reveal
             as="h2"
             id="whatsapp-proof-heading"
-            delay={0.12}
             className="section-title mx-auto text-balance"
             style={{ maxWidth: "20ch" }}
           >

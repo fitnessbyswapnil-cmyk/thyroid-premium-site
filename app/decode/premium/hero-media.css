@@ -182,7 +182,7 @@
 .theme-clinic.decode-premium .hero-video__frame {
   border: 0;
   border-radius: var(--dp-radius);
-  background: #171213;
+  background: var(--dp-ink);
   box-shadow: none;
 }
 
@@ -212,7 +212,7 @@
   height: 100%;
   padding: 0;
   border: 0;
-  background: rgba(14, 10, 11, 0.16);
+  background: rgba(34, 9, 15, 0.16);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -225,7 +225,7 @@
   height: 64px;
   border-radius: 999px;
   background: var(--dp-cream);
-  color: var(--dp-wine);
+  color: var(--dp-ink);
   box-shadow: none;
   transition:
     transform 160ms var(--dp-ease-out),
@@ -269,7 +269,7 @@
   -webkit-backdrop-filter: none;
 }
 .theme-clinic.decode-premium .hero-video__bar button {
-  color: rgba(246, 237, 227, 0.86);
+  color: rgba(251, 247, 240, 0.86);
 }
 .theme-clinic.decode-premium .hero-video__bar button:focus-visible {
   outline: 2px solid var(--dp-cream);
@@ -282,7 +282,7 @@
   font-weight: 500;
   line-height: 1;
   letter-spacing: var(--ls-body);
-  color: rgba(246, 237, 227, 0.78);
+  color: rgba(251, 247, 240, 0.78);
   font-variant-numeric: tabular-nums;
 }
 

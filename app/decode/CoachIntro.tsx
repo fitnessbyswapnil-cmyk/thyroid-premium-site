@@ -23,7 +23,8 @@ export default function CoachIntro() {
     <section className="coach-intro" aria-labelledby="coach-heading">
       <div className="coach-intro__grid">
         <header className="coach-intro__head">
-          <p className="section-label">Meet your coach</p>
+          {/* The "Meet your coach" kicker went on 6-Dec-2026 (less reading):
+              "Hey, I'm Coach Swapnil." already says it. */}
           <h2 id="coach-heading" className="section-title m-0 text-balance">
             Hey, I&rsquo;m <span className="decode-gold">Coach Swapnil</span>.
           </h2>

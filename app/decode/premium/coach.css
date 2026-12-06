@@ -152,7 +152,7 @@
   aspect-ratio: 1 / 1;
   overflow: hidden;
   border-radius: var(--dp-radius);
-  background: var(--dp-night);
+  background: var(--dp-ink);
 }
 
 .theme-clinic.decode-premium .coach-intro__body {
@@ -279,7 +279,7 @@
   transform: scale(0.97);
 }
 .theme-clinic.decode-premium :is(.cred-link, .cred-card):focus-visible {
-  outline: 2px solid var(--dp-wine);
+  outline: 2px solid var(--dp-red);
   outline-offset: 3px;
 }
 
@@ -310,8 +310,9 @@
   color: var(--dp-muted);
 }
 
-/* On a night band the card turns the band's own card colour, the paper
-   stays white, and the words go light, so nothing glares. */
+/* On a night band (dormant: none renders on /decode since 6-Dec-2026) the
+   card turns the band's own card colour, the paper stays white, and the
+   words go light, so nothing glares. */
 .theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card {
   background: var(--dp-night-card);
 }
@@ -326,7 +327,7 @@
   color: var(--dp-on-night-muted);
 }
 .theme-clinic.decode-premium :is(.band-night, .band-wine) :is(.cred-link, .cred-card):focus-visible {
-  outline-color: var(--dp-gold);
+  outline-color: var(--dp-on-night);
 }
 
 /* The full-size view. It is always a white sheet with dark ink, whatever
@@ -369,14 +370,14 @@
 }
 @media (hover: hover) {
   .theme-clinic.decode-premium .cred-dialog__close:hover {
-    background: var(--dp-gold-wash);
+    background: var(--dp-cream);
   }
 }
 .theme-clinic.decode-premium .cred-dialog__close:active {
   transform: scale(0.97);
 }
 .theme-clinic.decode-premium .cred-dialog__close:focus-visible {
-  outline: 2px solid var(--dp-wine);
+  outline: 2px solid var(--dp-red);
   outline-offset: 2px;
 }
 

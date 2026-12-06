@@ -59,8 +59,8 @@
 
 /* Before and after bands: still full width, still above the photo, still
    carrying the number. The loud red and green bars become a tone step:
-   "Before" on sand in ink (15:1), "After" on a pale green in the ads' green
-   ink (6:1). Green still means after. */
+   "Before" on sand in ink (15:1), "After" on a 12% tint of the ads' green
+   in its green ink (6:1). Green still means after. */
 .theme-clinic.decode-premium .wall-premium .wall-band {
   padding: 9px 8px;
   font-family: var(--font-pjs), system-ui, sans-serif;
@@ -73,7 +73,7 @@
   color: var(--dp-ink);
 }
 .theme-clinic.decode-premium .wall-premium .wall-band-after {
-  background: #e3f1e8;
+  background: color-mix(in srgb, var(--dp-green) 12%, var(--dp-white));
   color: var(--dp-green-ink);
 }
 
@@ -96,13 +96,13 @@
   color: var(--dp-muted);
 }
 
-/* Occupation: sentence case (set in the markup), a champagne pill with no
-   edge, gold ink on it at 5.3:1. */
+/* Occupation: a label, so muted ink, on a sand pill with no edge (6.9:1).
+   Sentence case is set in the markup. */
 .theme-clinic.decode-premium .wall-premium .proof-tag {
   flex: none;
-  background: var(--dp-gold-wash);
+  background: var(--dp-sand);
   border: 0;
-  color: var(--dp-gold-ink);
+  color: var(--dp-muted);
   padding: 5px 12px;
   font-size: var(--fs-2xs);
   font-weight: 700;
@@ -121,18 +121,20 @@
 }
 .theme-clinic.decode-premium .wall-premium .wall-delta {
   padding: 4px 12px;
-  background: #e3f1e8;
+  background: color-mix(in srgb, var(--dp-green) 12%, var(--dp-white));
   color: var(--dp-green-ink);
   font-size: var(--fs-base);
   font-weight: 800;
 }
 
-/* "despite hypothyroidism": a solid champagne wash, not the marker gradient. */
+/* "despite hypothyroidism": plain 700 ink, no wash and no marker stroke.
+   The page's one highlighter is the comparison line (page.css). */
 .theme-clinic.decode-premium .wall-premium .proof-cond {
-  background: var(--dp-gold-wash);
+  background: none;
   color: var(--dp-ink);
-  padding: 1px 6px;
-  border-radius: 6px;
+  font-weight: 700;
+  padding: 0;
+  border-radius: 0;
 }
 
 /* ── Entrance (TransformationWall's useQuietReveal) ───────────────────────

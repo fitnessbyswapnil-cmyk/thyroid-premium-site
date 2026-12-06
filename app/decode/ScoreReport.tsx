@@ -64,9 +64,9 @@ function Gauge({ score }: { score: number }) {
   return (
     <svg viewBox="0 0 240 132" className="score-gauge" aria-hidden="true">
       <path d="M20 120 A100 100 0 0 1 220 120" pathLength={100} fill="none" className="score-gauge__track"
-        stroke="rgba(246,237,227,0.14)" strokeWidth="14" strokeLinecap="round" />
+        stroke="rgba(34,9,15,0.12)" strokeWidth="14" strokeLinecap="round" />
       <path d="M20 120 A100 100 0 0 1 220 120" pathLength={100} fill="none"
-        stroke="#c9a25a" strokeWidth="14" strokeLinecap="round"
+        stroke="#b01030" strokeWidth="14" strokeLinecap="round"
         strokeDasharray="100" strokeDashoffset={100 - Math.max(shown, 1)} className="score-arc" />
     </svg>
   );

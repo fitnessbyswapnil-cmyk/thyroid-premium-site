@@ -3,7 +3,8 @@
    12, 13) and the band rhythm. Everything app/decode/page.tsx itself renders:
    the top bar, the hero and its one-tap start, the button with its cost line,
    the comparison, the ticks and crosses, the lead-in lines, the FAQ chevron,
-   the footer link, and the spacing of the new night bands.
+   the footer link, the booking steps, and the spacing of the (dormant)
+   night bands.
 
    Scope rule (base.css): every selector starts with
    `.theme-clinic.decode-premium`, which outranks the older `.theme-clinic X`
@@ -70,7 +71,7 @@
   }
 }
 .theme-clinic.decode-premium .hero-guarantee {
-  color: var(--dp-wine);
+  color: var(--dp-ink);
   font-weight: 700;
 }
 .theme-clinic.decode-premium .hero-cta {
@@ -148,9 +149,8 @@
     transform: none;
   }
 }
-/* The cost line under the pill. globals.css paints .cta-sub for a place
-   INSIDE a red button (pale pink); outside it, it takes the ground's muted
-   ink, which the night bands remap to their own muted cream. */
+/* The cost line under the pill, in the ground's muted ink. (globals.css
+   paints .cta-sub for a place INSIDE a red button.) */
 .theme-clinic.decode-premium .cta-cost {
   margin: 10px 0 0;
   text-align: center;
@@ -178,7 +178,7 @@
 }
 .theme-clinic.decode-premium .one-tap-kicker {
   font-weight: 700;
-  color: var(--dp-gold-ink);
+  color: var(--dp-muted);
 }
 .theme-clinic.decode-premium .one-tap-q {
   font-weight: 700;
@@ -206,9 +206,10 @@
     transform 160ms var(--dp-ease-out),
     background-color 160ms var(--dp-ease-out);
 }
+/* Hover: the tile steps from white to cream on the sand panel. */
 @media (hover: hover) and (pointer: fine) {
   .theme-clinic.decode-premium .one-tap:hover {
-    background: var(--dp-gold-wash);
+    background: var(--dp-cream);
   }
 }
 .theme-clinic.decode-premium .one-tap:active {
@@ -256,7 +257,7 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--dp-gold);
+  background: var(--dp-muted);
   transform: translateY(-2px);
 }
 .theme-clinic.decode-premium .why-now-line {
@@ -264,8 +265,8 @@
   align-items: baseline;
   gap: 10px;
 }
-/* The "normal report" line, moved here from the hero. Champagne, a shade
-   deeper than the wash so it still reads as a highlight on sand. */
+/* The "normal report" line, moved here from the hero: the page's ONE
+   highlighter, the ads' yellow with ink type (13.6:1), as the ads mark it. */
 .theme-clinic.decode-premium .compare-highlight {
   max-width: 38rem;
   font-weight: 700;
@@ -275,7 +276,8 @@
 .theme-clinic.decode-premium .compare-highlight > span {
   padding: 3px 10px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--dp-gold) 30%, var(--dp-gold-wash));
+  background: var(--dp-yellow);
+  color: var(--dp-ink);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
@@ -352,6 +354,27 @@
   --dp-mark-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 2.5l7 7M9.5 2.5l-7 7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
+/* ── How booking works: the rail and the step numbers ───────────────────
+   globals.css draws them in wine; on /decode wine is kept for the L.E.A.N.
+   letters alone, so here they are ink: an ink disc with a white numeral
+   (18:1), the rail filling in ink over an ink-tint track. The fill timing
+   and the reveal stay globals.css's. */
+.theme-clinic.decode-premium .steps-rail {
+  background: rgba(34, 9, 15, 0.12);
+}
+.theme-clinic.decode-premium .steps-rail__fill {
+  background: var(--dp-ink);
+}
+.theme-clinic.decode-premium .steps-num {
+  color: var(--dp-white);
+  background: var(--dp-ink);
+  border-color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .reveal-wait .steps-num {
+  color: var(--dp-ink);
+  background: var(--dp-white);
+}
+
 /* ── Lead-in lines above a list ("This is for you if:") ─────────────────── */
 .theme-clinic.decode-premium .lead-in {
   font-weight: 700;
@@ -374,9 +397,10 @@
   stroke-linejoin: round;
 }
 
-/* ── Night bands: the same rhythm and body size as the light ones ──────── */
-/* globals.css gives .band-clinic and .band-sand 16px body steps and the
-   64px / 112px section rhythm; .band-night is new, so it gets the same here. */
+/* ── Night bands (dormant): the same rhythm and body size as the light ones
+   globals.css gives .band-clinic and .band-sand 16px body steps and the
+   64px / 112px section rhythm; .band-night gets the same here. No /decode
+   section renders .band-night since 6-Dec-2026 (base.css). */
 .theme-clinic.decode-premium .band-night {
   --fs-2xs: var(--fs-sm);
   --fs-xs: var(--fs-sm);
@@ -396,7 +420,7 @@
   color: var(--t2);
 }
 
-/* ── Footer, inside the closing wine band ───────────────────────────────── */
+/* ── Footer ─────────────────────────────────────────────────────────────── */
 .theme-clinic.decode-premium .decode-footer__link {
   color: var(--t2);
   text-decoration: underline;
