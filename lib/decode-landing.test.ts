@@ -142,8 +142,15 @@ test("the page makes a risk-reversal promise, and never asks for money", () => {
   // nothing to refund and that sentence would be a lie. What the test protects
   // is the PROMISE underneath it, which has not changed: she will not leave
   // empty-handed, and she is not asked to pay.
+  //
+  // 6-Dec-2026 (copy cut): this pinned "leave knowing your blocker", the end
+  // of the hero's trust line. That line was cut to its first sentence ("No
+  // card, nothing to pay."), so the promise is pinned where it now lives, the
+  // line under "What you leave with". Read with comments stripped: the old
+  // words are still quoted in a comment, and a pin that a comment can satisfy
+  // pins nothing.
   assert.ok(
-    PAGE.includes("leave knowing your blocker"),
+    rendered("app/decode/page.tsx").includes("Even if we never work together, you leave with the answers."),
     "the no-empty-handed promise must survive whatever the price is",
   );
   // Comments stripped first: the file explains at length why the ₹299 left and
@@ -249,6 +256,13 @@ test("the page's own words stay under budget", () => {
   // comparison that replaced it writes its twelve lines inline. Same amount of
   // reading for her, 123 more words visible to this test. Do not raise it again
   // to make room for new copy — move copy out or cut it.
+  //
+  // Lowered 700 -> 640 on 6-Dec-2026, when the page was cut from 693 to 580
+  // words (section labels, half the comparison, the hero trust line's second
+  // sentence, one line each from "Why now" and "This is for you if"). The new
+  // ceiling is that count plus about 10%. Of the 580, about 45 are never seen
+  // (the parked price line and the import paths) and about 85 sit in the
+  // collapsed FAQ answers.
   const code = rendered("app/decode/page.tsx")
     .replace(/^import[\s\S]*?;$/gm, "")
     .replace(/export const metadata[\s\S]*?\};/, "")
@@ -256,10 +270,11 @@ test("the page's own words stay under budget", () => {
   const text = [...code.matchAll(/>([^<>{}]+)</g), ...code.matchAll(/"([^"\n]{12,})"/g)].map((m) => m[1]).join(" ");
   const words = text.match(/[A-Za-z₹0-9']+/g) ?? [];
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
-  assert.ok(words.length <= 700, `the page writes ${words.length} words of its own — keep it minimal`);
-  // Six lines a side, so neither column of the comparison outweighs the other.
-  assert.ok(/const COMPARE_OLD = \[(\s*"[^"]+",){6}\s*\] as const;/.test(PAGE), "six lines on the left");
-  assert.ok(/const COMPARE_NEW = \[(\s*"[^"]+",){6}\s*\] as const;/.test(PAGE), "six lines on the right");
+  assert.ok(words.length <= 640, `the page writes ${words.length} words of its own — keep it minimal`);
+  // The same number of lines a side, so neither column of the comparison
+  // outweighs the other. Three since 6-Dec-2026 (six until then).
+  assert.ok(/const COMPARE_OLD = \[(\s*"[^"]+",){3}\s*\] as const;/.test(PAGE), "three lines on the left");
+  assert.ok(/const COMPARE_NEW = \[(\s*"[^"]+",){3}\s*\] as const;/.test(PAGE), "three lines on the right");
 });
 
 test("proof is capped, and never cut", () => {

@@ -341,12 +341,18 @@ function Card({
           In 90 days, despite <span className="proof-cond">{premium ? midSentence(entry.condition) : entry.condition}</span>
         </p>
 
-        <p className="mt-2 text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-          {/* /decode shows the L.E.A.N. method, not the numbered pillars, so
-              "Her blocker was in Pillar 1. The root, not her diet." reads
-              "Her blocker was the root, not her diet." there. */}
-          {noPillars ? entry.story.replace(/\bin Pillar \d\. The\b/, "the") : entry.story}
-        </p>
+        {/* /decode premium (6-Dec-2026, less reading): no story line. The
+            numbers and the 90-day line above already make the card's claim.
+            `story` stays in WALL: the homepage prints it, and
+            lib/summary-proof.ts copies it for the consultation summary. */}
+        {!premium && (
+          <p className="mt-2 text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+            {/* /decode shows the L.E.A.N. method, not the numbered pillars, so
+                "Her blocker was in Pillar 1. The root, not her diet." reads
+                "Her blocker was the root, not her diet." there. */}
+            {noPillars ? entry.story.replace(/\bin Pillar \d\. The\b/, "the") : entry.story}
+          </p>
+        )}
       </figcaption>
 
       {zoom && (
@@ -439,8 +445,9 @@ function ResultsStill() {
 /** `compact`: drops the line under the heading (the 100+ claim, already in the
  *  /decode hero). The cards and their words are never touched. Default off.
  *  `premium`: the /decode premium look (6-Dec-2026). Sentence-case captions,
- *  a script-safe entrance and a wider desktop grid; the words and the photos
- *  are the same. Default off, so the homepage renders exactly as before. */
+ *  a script-safe entrance and a wider desktop grid; the photos are the same,
+ *  and each card drops its story line (6-Dec-2026, less reading). Default
+ *  off, so the homepage renders exactly as before. */
 export default function TransformationWall({
   compact = false,
   countUp = false,

@@ -107,15 +107,18 @@
   touch-action: manipulation;
 }
 
-/* Keyboard focus: a 2px ring 2px out, red on light grounds, gold on the
-   night bands. :where keeps this at low weight, so a component's own focus
-   style still wins. */
+/* Keyboard focus: a 2px ring 2px out in the ads' red, on every light
+   ground (all of /decode and /decode/quiz). :where keeps this at low
+   weight, so a component's own focus style still wins; the only ones that
+   differ sit on a video (cream) or are the quiz's answer tiles (ink, so a
+   ring never reads as an answer already chosen). A dormant night band would
+   take its own cream. */
 .theme-clinic.decode-premium :where(:focus-visible) {
   outline: 2px solid var(--dp-red);
   outline-offset: 2px;
 }
 .theme-clinic.decode-premium :where(.band-night, .band-wine) :where(:focus-visible) {
-  outline-color: var(--dp-gold);
+  outline-color: var(--dp-on-night);
 }
 
 /* ── Reduced motion ───────────────────────────────────────────────────────

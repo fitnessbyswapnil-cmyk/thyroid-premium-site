@@ -9,7 +9,7 @@
    and app/decode/DecodeStickyCta.tsx (the bar on /decode). Presentation only:
    no word, cut-off, handler or show/hide rule lives here. */
 
-/* ── Score report: one 18px card, night head over a white sheet ─────────── */
+/* ── Score report: one 18px card, a sand head over a white sheet ────────── */
 .theme-clinic.decode-premium .score-report {
   border-radius: var(--dp-radius);
   overflow: hidden;
@@ -18,33 +18,37 @@
   box-shadow: none;
 }
 
-/* The head: deep wine night, champagne gold for the arc and the count. */
+/* The head: light, in the ads' colours. Sand, ink type, the gauge in the
+   ads' red on an ink-tint track. Contrast on sand: ink 15:1, muted 6.9:1,
+   the red arc 5.6:1 on sand and 4.3:1 on its own track. */
 .theme-clinic.decode-premium .score-report__head {
   padding: 28px 22px 26px;
   text-align: center;
-  color: var(--dp-on-night);
-  background: var(--dp-night);
+  color: var(--dp-ink);
+  background: var(--dp-sand);
 }
 .theme-clinic.decode-premium .score-report__label {
   margin: 0;
   font-size: var(--fs-xs);
   font-weight: 700;
   line-height: var(--lh-tight);
-  color: var(--dp-gold);
+  color: var(--dp-muted);
 }
 .theme-clinic.decode-premium .score-report__for {
   margin: 2px 0 0;
   font-size: var(--fs-xs);
   font-weight: 500;
   line-height: var(--lh-tight);
-  color: var(--dp-on-night-muted);
+  color: var(--dp-muted);
 }
 
+/* CSS beats the SVG's own stroke attributes (ScoreReport.tsx still carries
+   the old night values there), so these two rules decide the gauge. */
 .theme-clinic.decode-premium .score-gauge__track {
-  stroke: rgba(246, 237, 227, 0.14);
+  stroke: rgba(34, 9, 15, 0.12);
 }
 .theme-clinic.decode-premium .score-arc {
-  stroke: var(--dp-gold);
+  stroke: var(--dp-red);
   transition: stroke-dashoffset 1.1s var(--dp-ease-out);
 }
 
@@ -54,16 +58,17 @@
   font-weight: 800;
   line-height: var(--lh-display);
   letter-spacing: var(--ls-display);
-  color: var(--dp-on-night);
+  color: var(--dp-ink);
   font-variant-numeric: tabular-nums;
 }
 .theme-clinic.decode-premium .score-report__of {
   font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--dp-on-night-muted);
+  color: var(--dp-muted);
 }
 
-/* Low / Moderate / High: three soft segments, the lit one in gold. */
+/* Low / Moderate / High: three soft segments on the gauge's track colour,
+   the lit one in the arc's red with its word in 700 ink. */
 .theme-clinic.decode-premium .score-bands {
   gap: 8px;
 }
@@ -73,21 +78,21 @@
 .theme-clinic.decode-premium .score-bands__bar {
   height: 6px;
   border-radius: 999px;
-  background: rgba(246, 237, 227, 0.14);
+  background: rgba(34, 9, 15, 0.12);
 }
 .theme-clinic.decode-premium .score-bands__item.is-on .score-bands__bar {
-  background: var(--dp-gold);
+  background: var(--dp-red);
 }
 .theme-clinic.decode-premium .score-bands__word {
   margin-top: 8px;
   font-size: var(--fs-xs);
   font-weight: 500;
   line-height: var(--lh-tight);
-  color: var(--dp-on-night-muted);
+  color: var(--dp-muted);
 }
 .theme-clinic.decode-premium .score-bands__item.is-on .score-bands__word {
   font-weight: 700;
-  color: var(--dp-on-night);
+  color: var(--dp-ink);
 }
 
 .theme-clinic.decode-premium .score-report__summary {
@@ -97,12 +102,12 @@
   font-size: var(--fs-sm);
   font-weight: 500;
   line-height: var(--lh-body);
-  color: var(--dp-on-night);
+  color: var(--dp-ink);
   text-wrap: pretty;
 }
 .theme-clinic.decode-premium .score-report__summary strong {
   font-weight: 700;
-  color: var(--dp-gold);
+  color: var(--dp-ink);
 }
 
 /* The sheet: white on the cream page, a tone step instead of a rule. */
@@ -121,7 +126,7 @@
   font-size: var(--fs-xs);
   font-weight: 700;
   line-height: var(--lh-tight);
-  color: var(--dp-gold-ink);
+  color: var(--dp-muted);
 }
 .theme-clinic.decode-premium .score-report__kicker--quiet {
   margin-top: 28px;
@@ -150,11 +155,13 @@
 .theme-clinic.decode-premium .score-report__row > svg {
   margin-top: 2px;
 }
+/* A sign found: an ink tick on a sand disc (15:1). Not green, which means
+   progress, and not red, which is the button. */
 .theme-clinic.decode-premium .score-report__tick circle {
-  fill: var(--dp-gold-wash);
+  fill: var(--dp-sand);
 }
 .theme-clinic.decode-premium .score-report__tick path {
-  stroke: var(--dp-gold-ink);
+  stroke: var(--dp-ink);
 }
 .theme-clinic.decode-premium .score-report__sign {
   margin: 0;
@@ -197,13 +204,14 @@
   line-height: var(--lh-tight);
 }
 
-/* What it means for her: the one highlighted line, on the champagne wash. */
+/* What it means for her: a sand panel inside the white sheet, ink type,
+   its key words in 700 ink. */
 .theme-clinic.decode-premium .score-report__meaning {
   margin: 0;
   padding: 16px 18px;
   border: 0;
   border-radius: var(--dp-radius-sm);
-  background: var(--dp-gold-wash);
+  background: var(--dp-sand);
   color: var(--dp-ink);
   font-size: var(--fs-sm);
   font-weight: 500;
@@ -239,14 +247,14 @@
   text-align: center;
 }
 
-/* ── Next steps: a numbered rail in champagne, step 1 in red ──────────── */
+/* ── Next steps: white numbered discs on an ink-tint rail, step 1 in red ─ */
 .theme-clinic.decode-premium .next-steps__label {
   margin: 0;
   text-align: center;
   font-size: var(--fs-xs);
   font-weight: 700;
   line-height: var(--lh-tight);
-  color: var(--dp-gold-ink);
+  color: var(--dp-muted);
 }
 /* globals.css zeroes this list's margin (unlayered, so it beats the mt-7
    utility); the heading above needs the air back. */
@@ -266,7 +274,7 @@
   bottom: 6px;
   width: 2px;
   border-radius: 999px;
-  background: var(--dp-gold-wash);
+  background: rgba(34, 9, 15, 0.12);
 }
 .theme-clinic.decode-premium .next-steps__num {
   width: 36px;
@@ -274,8 +282,8 @@
   border: 0;
   border-radius: 999px;
   box-shadow: none;
-  background: var(--dp-gold-wash);
-  color: var(--dp-gold-ink);
+  background: var(--dp-white);
+  color: var(--dp-ink);
   font-size: var(--fs-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -305,13 +313,13 @@
   padding: 2px 10px;
   border-radius: 999px;
   vertical-align: 1px;
-  background: var(--dp-gold-wash);
-  color: var(--dp-gold-ink);
+  background: var(--dp-sand);
+  color: var(--dp-muted);
   font-size: var(--fs-2xs);
-  font-weight: 600;
+  font-weight: 700;
 }
 
-/* ── Sticky bottom button: a cream bar that floats, one red pill ──────── */
+/* ── Sticky bottom button: a cream bar that floats, the page's red pill ── */
 .theme-clinic.decode-premium .decode-sticky-bar {
   background: var(--dp-cream) !important;
   border-top: 0;

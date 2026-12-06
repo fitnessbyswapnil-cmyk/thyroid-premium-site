@@ -5,10 +5,12 @@
    .decode-premium, so the premium look lives here directly rather than as a
    second layer of overrides. One family (Plus Jakarta Sans), cream ground,
    white tiles with no outline, red only where she acts (the answer she taps,
-   the button), her replies settled into wine pills, and tone steps instead of
-   hairlines. Every font-size, line-height and letter-spacing is a token from
-   globals.css (scripts/check-typography.mjs). Motion moves opacity and
-   transform only and stops under reduced motion.
+   the button), her replies settled into ink pills, and tone steps instead of
+   hairlines. Colours are the Meta ads' set only (6-Dec-2026): no gold, and
+   no wine (kept for the L.E.A.N. letters on /decode). Every font-size,
+   line-height and letter-spacing is a token from globals.css
+   (scripts/check-typography.mjs). Motion moves opacity and transform only
+   and stops under reduced motion.
 
    Selectors sit under .root on purpose: .theme-clinic h2 and .theme-decode p
    are (0,1,1) and would otherwise win over a single class. */
@@ -23,10 +25,6 @@
   --sand: var(--dp-sand, #f3eedd);
   --tile: var(--dp-white, #ffffff);
   --red: var(--dp-red, #b01030);
-  --wine: var(--dp-wine, #4f0716);
-  --gold-ink: var(--dp-gold-ink, #7a561c);
-  --wash: var(--dp-gold-wash, #f2e4c6);
-  --blush: var(--clinic-red-wash, #f5e6e2);
   --tone: rgba(34, 9, 15, 0.08);
   --edge: rgba(34, 9, 15, 0.22);
   --r-tile: var(--dp-radius-sm, 14px);
@@ -92,7 +90,7 @@
   height: 48px;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--wine);
+  background: var(--ink);
 }
 /* The portrait is a wide square; at 48px his face needs the frame. */
 .root .avatarImg {
@@ -135,7 +133,7 @@
   animation: fade 420ms var(--ease) backwards;
 }
 /* A real progress indicator, so a thin bar is right here: a tone-step track
-   and a wine fill with round ends. */
+   and an ink fill with round ends. */
 .root .track {
   position: relative;
   height: 4px;
@@ -147,7 +145,7 @@
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  background: var(--wine);
+  background: var(--ink);
   transform-origin: 0 50%;
   transition: transform 600ms var(--ease);
 }
@@ -187,7 +185,7 @@
   font-size: var(--fs-2xs);
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-body);
-  color: var(--gold-ink);
+  color: var(--muted);
 }
 .root .exLine {
   max-width: 88%;
@@ -200,8 +198,8 @@
   color: var(--ink);
   transform-origin: 0 0;
 }
-/* Her reply: a wine pill, white type, settled right. The tile she tapped
-   was red; it glides here and settles into the darker wine. */
+/* Her reply: an ink pill, white type (18:1), settled right. The tile she
+   tapped was red; it glides here and settles into the darker ink. */
 .root .reply {
   display: block;
   width: fit-content;
@@ -209,7 +207,7 @@
   margin: 10px 0 0 auto;
   padding: 9px 16px;
   border-radius: 22px;
-  background: var(--wine);
+  background: var(--ink);
   color: #ffffff;
   font-family: var(--face);
   font-size: var(--fs-xs);
@@ -242,7 +240,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--wine);
+  background: var(--ink);
   opacity: 0.2;
   animation: dot 600ms ease-in-out infinite;
 }
@@ -252,7 +250,7 @@
 .root .dots i:nth-child(3) {
   animation-delay: 240ms;
 }
-/* His chapter line: the page's label voice, gold ink, sentence case. */
+/* His chapter line: the page's label voice, muted ink, sentence case. */
 .root .chapter {
   margin: 0 0 10px;
   font-family: var(--face);
@@ -260,7 +258,7 @@
   font-size: var(--fs-sm);
   line-height: var(--lh-heading);
   letter-spacing: var(--ls-body);
-  color: var(--gold-ink);
+  color: var(--muted);
   animation: rise 320ms var(--ease) var(--chapter-at) backwards;
 }
 /* Weight 800 and the heading track come from base.css's heading rule. */
@@ -329,10 +327,10 @@
     transform 160ms var(--press);
   animation: rise 300ms var(--ease) calc(var(--opt-at) + var(--i) * 30ms) backwards;
 }
-/* A blush preview of the choice; solid red is kept for the tap itself. */
+/* A sand preview of the choice; solid red is kept for the tap itself. */
 @media (hover: hover) {
   .root .option:hover {
-    background: var(--blush);
+    background: var(--sand);
   }
 }
 .root .option:active {
@@ -344,16 +342,19 @@
   outline-offset: 2px;
   border-radius: var(--r-tile);
 }
-/* Back on a question she already answered: her earlier answer, in the
-   champagne wash. */
+/* Back on a question she already answered: her earlier answer stays a
+   white tile, set in 700 ink inside a 2px ink ring. */
 .root .option[data-prev] {
-  background: var(--wash);
+  background: var(--tile);
+  box-shadow: inset 0 0 0 2px var(--ink);
+  font-weight: 700;
 }
 /* The chosen moment: solid red, white type, held 180ms before it settles
    into the thread as her reply. */
 .root .option[data-chosen] {
   background: var(--red);
   color: #ffffff;
+  box-shadow: none;
 }
 .root [data-busy] .option:not([data-chosen]) {
   opacity: 0.4;
@@ -423,7 +424,7 @@
     background: #ffffff;
   }
   .root .option[data-prev] .key {
-    background: rgba(255, 255, 255, 0.6);
+    background: var(--cream);
     color: var(--ink);
   }
   .root .option[data-chosen] .key {
@@ -528,8 +529,8 @@
   color: rgba(91, 78, 72, 0.8);
 }
 .root .input:focus-visible {
-  border-color: var(--wine);
-  outline: 2px solid var(--wine);
+  border-color: var(--red);
+  outline: 2px solid var(--red);
   outline-offset: 2px;
   border-radius: var(--r-tile);
 }
@@ -545,8 +546,8 @@
   transition: border-color 160ms var(--press);
 }
 .root .phone:focus-within {
-  border-color: var(--wine);
-  outline: 2px solid var(--wine);
+  border-color: var(--red);
+  outline: 2px solid var(--red);
   outline-offset: 2px;
 }
 .root .prefix {

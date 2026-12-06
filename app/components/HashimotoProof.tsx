@@ -48,19 +48,27 @@ export const HASHIMOTO_STORIES: readonly HashimotoStory[] = [
   },
 ] as const;
 
-const HASHIMOTO_MOVES = [
-  "Free T3, the hormone that actually does the work",
-  "Ferritin, so T4 can convert to T3 at all",
-  "Vitamin D, which almost nobody has checked",
-  "Energy through the afternoon, and sleep",
-  "Bloating, and inches before the scale",
-] as const;
+// `short` marks the lines /decode's premium look keeps (6-Dec-2026, less
+// reading: three that move, two that do not). The full lists still render
+// without `premium`. Chosen by the line, never by a position in the list.
+type Line = { readonly text: string; readonly short: boolean };
 
-const HASHIMOTO_DOES_NOT = [
-  "Your TPO antibodies, quickly. They rise and fall on their own.",
-  "A number a lab prints, on any promised schedule.",
-  "Anyone quoting you a fixed antibody drop in four weeks is guessing.",
-] as const;
+const HASHIMOTO_MOVES: readonly Line[] = [
+  { text: "Free T3, the hormone that actually does the work", short: true },
+  { text: "Ferritin, so T4 can convert to T3 at all", short: false },
+  { text: "Vitamin D, which almost nobody has checked", short: false },
+  { text: "Energy through the afternoon, and sleep", short: true },
+  { text: "Bloating, and inches before the scale", short: true },
+];
+
+const HASHIMOTO_DOES_NOT: readonly Line[] = [
+  { text: "Your TPO antibodies, quickly. They rise and fall on their own.", short: true },
+  { text: "A number a lab prints, on any promised schedule.", short: false },
+  { text: "Anyone quoting you a fixed antibody drop in four weeks is guessing.", short: true },
+];
+
+const linesFor = (list: readonly Line[], premium: boolean) =>
+  list.filter((l) => !premium || l.short).map((l) => l.text);
 
 function Tick({ premium = false }: { premium?: boolean }) {
   if (premium) {
@@ -148,25 +156,12 @@ function Column({ tag, tagColor, tagBg, borderColor, title, lines, good, premium
   );
 }
 
-/** /decode premium only: the detail line with its numbers ("10 weeks",
- *  "−6 kg") set in gold. The words are the data's own, split on its dots. */
-function Detail({ text }: { text: string }) {
-  const parts = text.split(" \u00b7 ");
-  return (
-    <>
-      {parts.map((part, i) => (
-        <span key={part}>
-          {i > 0 ? " \u00b7 " : null}
-          {/\d/.test(part) ? <span className="hp-p-num">{part}</span> : part}
-        </span>
-      ))}
-    </>
-  );
-}
-
-/** `premium`: /decode's premium look on the deep wine band (6-Dec-2026),
- *  styled in app/decode/premium/proof.css. Same words, same order; flat night
- *  cards, gold numbers, no outlines or gradient washes. Default off. */
+/** `premium`: /decode's premium look (6-Dec-2026), styled in
+ *  app/decode/premium/proof.css. Flat cards, no outlines or gradient washes.
+ *  Less reading on /decode (6-Dec-2026, later pass): the two quote cards are
+ *  not drawn there, because page.tsx already sets Divya's and Kavitha's words
+ *  under its buttons (from HASHIMOTO_STORIES, which therefore stays), and the
+ *  two lists show only their `short` lines. Default off. */
 export default function HashimotoProof({ premium = false }: { premium?: boolean } = {}) {
   return (
     <section
@@ -194,66 +189,56 @@ export default function HashimotoProof({ premium = false }: { premium?: boolean 
             certificate on exactly this, one tap from full size. */}
         <CertificateShelf ids={["aihm"]} variant="single" />
 
-        <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
-          {HASHIMOTO_STORIES.map((h) => premium ? (
-            <article key={h.name} className="hp-p-card">
-              <p className="hp-p-detail"><Detail text={h.detail} /></p>
-              <p className="hp-p-quote">&ldquo;{h.quote}&rdquo;</p>
-              {h.markers?.length ? (
-                <dl className="hp-p-markers">
-                  {h.markers.map((m) => (
-                    <div key={m.label}>
-                      <dt>{m.label}</dt>
-                      <dd>
-                        {m.before} &rarr; <span className="hp-p-num">{m.after}</span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-              <p className="hp-p-name">
-                {h.name} &middot; {h.where}
-              </p>
-            </article>
-          ) : (
-            <article
-              key={h.name}
-              className="rounded-2xl p-5 md:p-7"
-              style={{ border: "1px solid var(--b-soft)", background: "var(--s1)" }}
-            >
-              <p className="m-0 text-[length:var(--fs-3xs)] font-bold tracking-[var(--ls-caps)] text-[var(--t2)]">
-                {h.detail}
-              </p>
-              <p className="mt-4 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t1)]">
-                &ldquo;{h.quote}&rdquo;
-              </p>
-              {h.markers?.length ? (
-                <dl className="mt-5 flex list-none flex-col gap-2 p-0">
-                  {h.markers.map((m) => (
-                    <div key={m.label} className="flex items-baseline justify-between gap-3">
-                      <dt className="text-[length:var(--fs-3xs)] text-[var(--t2)]">{m.label}</dt>
-                      <dd className="m-0 text-[length:var(--fs-3xs)] text-[var(--t1)]">
-                        {m.before} &rarr; <span className="decode-gold">{m.after}</span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-              <p className="mt-5 text-[length:var(--fs-3xs)] font-bold text-[var(--t2)]">
-                {h.name} &middot; {h.where}
-              </p>
-            </article>
-          ))}
-        </div>
+        {/* /decode premium draws no quote cards: the same two quotes sit
+            under the page's buttons, so here they were read twice. */}
+        {!premium && (
+          <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
+            {HASHIMOTO_STORIES.map((h) => (
+              <article
+                key={h.name}
+                className="rounded-2xl p-5 md:p-7"
+                style={{ border: "1px solid var(--b-soft)", background: "var(--s1)" }}
+              >
+                <p className="m-0 text-[length:var(--fs-3xs)] font-bold tracking-[var(--ls-caps)] text-[var(--t2)]">
+                  {h.detail}
+                </p>
+                <p className="mt-4 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t1)]">
+                  &ldquo;{h.quote}&rdquo;
+                </p>
+                {h.markers?.length ? (
+                  <dl className="mt-5 flex list-none flex-col gap-2 p-0">
+                    {h.markers.map((m) => (
+                      <div key={m.label} className="flex items-baseline justify-between gap-3">
+                        <dt className="text-[length:var(--fs-3xs)] text-[var(--t2)]">{m.label}</dt>
+                        <dd className="m-0 text-[length:var(--fs-3xs)] text-[var(--t1)]">
+                          {m.before} &rarr; <span className="decode-gold">{m.after}</span>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : null}
+                <p className="mt-5 text-[length:var(--fs-3xs)] font-bold text-[var(--t2)]">
+                  {h.name} &middot; {h.where}
+                </p>
+              </article>
+            ))}
+          </div>
+        )}
 
-        <div className="mt-4 grid grid-cols-1 gap-4 md:mt-5 md:grid-cols-2 md:gap-5">
+        <div
+          className={
+            premium
+              ? "mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5"
+              : "mt-4 grid grid-cols-1 gap-4 md:mt-5 md:grid-cols-2 md:gap-5"
+          }
+        >
           <Column
             tag="WHAT USUALLY MOVES"
             tagColor="#156640"
             tagBg="rgba(27,127,82,0.1)"
             borderColor="rgba(27,127,82,0.3)"
             title="In the first eight to twelve weeks"
-            lines={HASHIMOTO_MOVES}
+            lines={linesFor(HASHIMOTO_MOVES, premium)}
             good
             premium={premium}
           />
@@ -263,7 +248,7 @@ export default function HashimotoProof({ premium = false }: { premium?: boolean 
             tagBg="rgba(176,16,48,0.08)"
             borderColor="rgba(176,16,48,0.22)"
             title="And I would rather say it now"
-            lines={HASHIMOTO_DOES_NOT}
+            lines={linesFor(HASHIMOTO_DOES_NOT, premium)}
             good={false}
             premium={premium}
           />

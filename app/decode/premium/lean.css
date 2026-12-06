@@ -4,16 +4,17 @@
    app/decode/StuckLoop.tsx. */
 
 /* ── L.E.A.N. colours ─────────────────────────────────────────────────────
-   Gold letters, cream names on the night band (its home). If the section is
-   ever moved onto a light band, it falls back to gold-ink and ink, which keep
-   4.5:1 there. */
+   Deep wine letters (the ads' red, a shade darker: 14:1 on cream, 13:1 on
+   sand), the only wine on the page; ink names, muted notes. The night-band
+   rule is dormant (no /decode section renders one since 6-Dec-2026) and
+   carries no gold: cream letters and names there. */
 .theme-clinic.decode-premium .lean-method {
-  --lean-letter: var(--dp-gold-ink);
+  --lean-letter: var(--dp-wine);
   --lean-name: var(--dp-ink);
   --lean-note: var(--dp-muted);
 }
 .theme-clinic.decode-premium :is(.band-night, .band-wine) .lean-method {
-  --lean-letter: var(--dp-gold);
+  --lean-letter: var(--dp-on-night);
   --lean-name: var(--dp-on-night);
   --lean-note: var(--dp-on-night-muted);
 }
