@@ -143,8 +143,15 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 // ── Limits per path ─────────────────────────────────────────────────────────
 
-/** The webhook copies files up to this size; bigger ones wait for the retry job (up to MAX_FILE_BYTES). */
+/** The webhook copies files up to this size; bigger ones wait for the retry job (up to RETRY_MAX_FILE_BYTES). */
 export const WEBHOOK_MAX_FILE_BYTES = 8 * 1024 * 1024;
+/**
+ * The retry job's ceiling. A copy holds about 4 to 5 times the file in memory
+ * on a 128 MB worker that has also loaded the Messages tab, so the cron stays
+ * well under the 20 MB the manual button allows. Bigger files become
+ * skip:too_large (final for the cron) and stay in the admin list for a manual save.
+ */
+export const RETRY_MAX_FILE_BYTES = 10 * 1024 * 1024;
 /** Cloudflare stops an after() about 30 s after the response; the webhook's save is over by then. */
 export const WEBHOOK_BUDGET_MS = 27_000;
 /** The longest the webhook waits for the script. */
@@ -159,7 +166,7 @@ type Limits = { maxBytes: number; bridgeMs: number; downloadMs: number; budgetMs
 const LIMITS: Record<ReportSavePath, Limits> = {
   webhook: { maxBytes: WEBHOOK_MAX_FILE_BYTES, bridgeMs: WEBHOOK_BRIDGE_TIMEOUT_MS, downloadMs: 15_000, budgetMs: WEBHOOK_BUDGET_MS },
   // The cron passes a deadline, which cuts these down to what its run has left.
-  retry: { maxBytes: MAX_FILE_BYTES, bridgeMs: SAVE_FILE_TIMEOUT_MS, downloadMs: 30_000, budgetMs: null },
+  retry: { maxBytes: RETRY_MAX_FILE_BYTES, bridgeMs: SAVE_FILE_TIMEOUT_MS, downloadMs: 30_000, budgetMs: null },
   manual: { maxBytes: MAX_FILE_BYTES, bridgeMs: SAVE_FILE_TIMEOUT_MS, downloadMs: 30_000, budgetMs: null },
 };
 
@@ -553,6 +560,29 @@ async function countPending(db: D1Database, from: number, now: number): Promise<
   return Number(r?.n ?? 0);
 }
 
+/** Pending rows older than this whose message is not in the tab are retired. */
+const UNREACHABLE_GRACE_MS = 60 * 60 * 1000;
+
+async function retireUnreachable(db: D1Database, reachable: ReadonlySet<string>, now: number): Promise<number> {
+  const res = await db
+    .prepare(
+      `SELECT media_id FROM drive_files
+       WHERE url = '' AND kind LIKE 'pending:%' AND COALESCE(received_at, saved_at) >= ?1 AND saved_at < ?2`,
+    )
+    .bind(now - BACKFILL_WINDOW_MS, now - UNREACHABLE_GRACE_MS)
+    .all<{ media_id: string }>();
+  let n = 0;
+  for (const r of res.results ?? []) {
+    if (reachable.has(r.media_id)) continue;
+    await db
+      .prepare(`UPDATE drive_files SET kind = 'skip:not_in_messages' WHERE media_id = ?1 AND url = '' AND kind LIKE 'pending:%'`)
+      .bind(r.media_id)
+      .run();
+    n++;
+  }
+  return n;
+}
+
 function logged(what: string) {
   return (err: unknown): null => {
     console.error(`[report-save] ${what} failed:`, errText(err));
@@ -573,7 +603,7 @@ const HINTS: Record<string, string> = {
   media_lookup_failed: "WhatsApp would not look the file up. Press it again.",
   media_download_failed: "The file did not download from WhatsApp. Press it again.",
   media_timeout: "WhatsApp was too slow sending the file. Press it again.",
-  deferred_large: "Over 8 MB, too big to copy while answering WhatsApp. The retry job copies it within 15 minutes.",
+  deferred_large: "Over 8 MB, too big to copy while answering WhatsApp. The retry job copies it within 15 minutes (up to 10 MB; bigger ones need the Save to Drive button).",
   out_of_time: "There was not enough time left to copy it. The retry job tries again within 15 minutes.",
 };
 
@@ -676,8 +706,10 @@ async function saveOne(input: ReportSaveInput, d: ReportSaveDeps): Promise<Repor
     if (!got.ok) {
       if (got.reason === "media_expired") return skip(failed("media_expired"));
       if (got.reason === "too_large") {
-        // Over the webhook's 8 MB: the retry job takes up to 20 MB.
-        return lim.maxBytes < MAX_FILE_BYTES ? pend(failed("deferred_large")) : skip(failed("too_large"));
+        // Over the webhook's 8 MB: the retry job takes up to RETRY_MAX_FILE_BYTES.
+        // Over the retry job's own ceiling: final for the cron (the manual
+        // button, up to 20 MB, can still save it).
+        return lim.maxBytes < RETRY_MAX_FILE_BYTES ? pend(failed("deferred_large")) : skip(failed("too_large"));
       }
       return pend(failed(got.reason, got.status));
     }
@@ -938,12 +970,18 @@ export function planBackfill(input: {
   now: number;
   windowMs?: number;
   cap?: number;
+  /**
+   * The cron: newest first, so one file that keeps failing (it is the oldest
+   * every run) can never hold back the reports that came after it.
+   */
+  newestFirst?: boolean;
 }): { batch: BackfillItem[]; eligible: number } {
   const queue = inboundReports(input.messages, input.now, input.windowMs).filter((r) => {
     if (input.finished.has(r.mediaId)) return false;
     const phone = digits10(r.phone);
     return Boolean(input.pending?.has(r.mediaId) || input.leads.has(phone) || input.booked?.has(phone));
   });
+  if (input.newestFirst) queue.reverse();
   return { batch: queue.slice(0, input.cap ?? BACKFILL_BATCH), eligible: queue.length };
 }
 
@@ -997,7 +1035,11 @@ export async function backfillReports(deps: Partial<BackfillDeps> = {}, opts: Ba
     if (open.some((r) => !pending.has(r.mediaId))) {
       for (const b of (await calBookings()) ?? []) for (const p of b.phones ?? []) booked.add(p);
     }
-    const plan = planBackfill({ messages, leads, finished, pending, booked, now: started, cap: opts.cap });
+    const plan = planBackfill({ messages, leads, finished, pending, booked, now: started, cap: opts.cap, newestFirst: opts.deadline != null });
+    // A pending row whose message is not in the Messages tab can never be
+    // retried from here; left pending it would make every 15-minute run read
+    // the sheets for nothing. An hour's grace covers a tab write that lags.
+    await retireUnreachable(db, new Set(candidates.map((r) => r.mediaId)), started).catch(logged("D1 unreachable sweep"));
 
     // One read of the sheet, Cal.com and the config for the whole batch, not one per save.
     const each: ReportSaveDeps = { ...d, config: async () => cfg, db: async () => db, leads: async () => leads, calBookings };

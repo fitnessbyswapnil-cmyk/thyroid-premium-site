@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   saveReportFromWhatsApp, savedReportsFor, savedReportsForPhones, newestReportFor, reportFileName, leadsFromColumns,
-  planBackfill, backfillReports, BACKFILL_BATCH, BACKFILL_BUDGET_MS,
+  planBackfill, backfillReports, BACKFILL_BATCH, BACKFILL_BUDGET_MS, RETRY_MAX_FILE_BYTES,
   WEBHOOK_MAX_FILE_BYTES, WEBHOOK_BRIDGE_TIMEOUT_MS, WEBHOOK_BUDGET_MS, MIN_DOWNLOAD_START_MS, IN_FLIGHT_MS,
   REPORT_RETRY_BUDGET_MS, DRIVE_FILES_DDL, DRIVE_FILES_ADDED_COLUMNS, UNMATCHED_NAME, bookingFor, isSweepRun, listReports, reportRetryCap,
   runReportRetry, savePath, stepTimeout,
@@ -936,4 +936,40 @@ test("/api/cron/meta-retry runs the report retry job last, never on a dry run, a
   assert.ok(route.indexOf("const startedAt = Date.now();") < route.indexOf("checkAdminKey(req)"), "the clock starts with the request");
   assert.match(route, /return NextResponse\.json\(\{ ok: true, dryRun, \.\.\.run, hintsPurged \}\);/);
   assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": "\/api\/cron\/meta-retry"/, "the 15-minute trigger it rides on");
+});
+
+test("the cron: a file over its 10 MB ceiling becomes a final skip, never a pending row it retries forever", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const f = sized(RETRY_MAX_FILE_BYTES + 1);
+  const r = await saveReportFromWhatsApp(input({ path: "retry" }), deps({ fetchImpl: f.impl, db: async () => o.db }));
+  assert.equal(!r.saved && r.reason, "too_large");
+  assert.equal(rows(o.sqlite)[0]?.kind, "skip:too_large");
+  // The webhook still defers what is over its own 8 MB.
+  const w = await openDb();
+  if (!w) return;
+  const r2 = await saveReportFromWhatsApp(input(), deps({ fetchImpl: sized(WEBHOOK_MAX_FILE_BYTES + 1).impl, db: async () => w.db }));
+  assert.equal(!r2.saved && r2.reason, "deferred_large");
+});
+
+test("the cron takes the newest reports first, so one stuck file never holds back the rest", () => {
+  const messages = [
+    msg({ mediaId: "720000000001", phone: "919876543210", ts: ago(5) }),
+    msg({ mediaId: "720000000002", phone: "919876543210", ts: ago(1) }),
+    msg({ mediaId: "720000000003", phone: "919876543210", ts: ago(0, 1) }),
+  ];
+  const base = { messages, leads: LEADS, finished: new Set<string>(), now: NOW, cap: 2 };
+  assert.deepEqual(planBackfill(base).batch.map((b) => b.mediaId), ["720000000001", "720000000002"], "the button: oldest first");
+  assert.deepEqual(planBackfill({ ...base, newestFirst: true }).batch.map((b) => b.mediaId), ["720000000003", "720000000002"]);
+});
+
+test("a pending row whose message is not in the Messages tab is retired after an hour, so idle runs stay idle", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  insertPending(o.sqlite, { mediaId: "730000000001", kind: "pending:timeout", at: NOW - 2 * 3_600_000 });      // not in the tab, old
+  insertPending(o.sqlite, { mediaId: "730000000002", kind: "pending:timeout", at: NOW - 10 * 60_000 });        // not in the tab, recent
+  await backfillReports({ ...deps({ fetchImpl: fakeFetch().impl, db: async () => o.db }), messages: async () => [] });
+  const byId = Object.fromEntries(rows(o.sqlite).map((x) => [x?.media_id, x?.kind]));
+  assert.equal(byId["730000000001"], "skip:not_in_messages");
+  assert.equal(byId["730000000002"], "pending:timeout", "an hour's grace for a tab write that lags");
 });
