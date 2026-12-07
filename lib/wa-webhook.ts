@@ -28,7 +28,8 @@
  *  - REPORTS: a photo or document fires ReportReceived to Meta (only when the
  *    request is trusted: signature valid, or no secret set yet) and saves the
  *    file to her Drive folder. Both in after(): a bare promise dies when the
- *    invocation freezes.
+ *    invocation freezes. Once the save says saved, deps.afterReportSaved
+ *    (lib/confirm-reply runReportAck) may thank her, in the same after().
  *
  * LOGS: her name and her words never reach Workers Logs. A line names the last
  * four digits and the message type, nothing more.
@@ -47,6 +48,8 @@ export type WaInbound = {
   id?: string;
   timestamp?: string;
   type?: string;
+  /** On a button tap: the id (wamid) of OUR message she tapped it on. */
+  context?: { id?: string; from?: string };
   text?: { body?: string };
   button?: { payload?: string; text?: string };
   interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };
@@ -245,6 +248,18 @@ export type SaveReportInput = {
   ts: string;
 };
 
+/** Her saved report, as afterReportSaved receives it. */
+export type ReportSavedInput = {
+  /** Digits as Meta sent them (91XXXXXXXXXX). */
+  phone: string;
+  /** Her WhatsApp profile name ("" when none). */
+  name: string;
+  messageId: string;
+  kind: "image" | "document";
+  /** Meta's timestamp in seconds, or null. */
+  timestampS: number | null;
+};
+
 export type WebhookDeps = {
   appendMessage: (m: AppendInput) => Promise<void>;
   recordStatuses: (items: StatusInput[]) => Promise<number>;
@@ -255,6 +270,12 @@ export type WebhookDeps = {
   sendText?: (to: string, text: string) => Promise<{ sent: boolean; messageId?: string; skipped?: string; error?: string }>;
   sendReportReceived: (phone: string, kind: string) => Promise<unknown>;
   saveReport: (r: SaveReportInput) => Promise<{ saved: boolean; created?: boolean; reason?: string }>;
+  /**
+   * After saveReport said saved: true for her photo or document, inside the
+   * same after(): the "got it" reply (lib/confirm-reply runReportAck,
+   * WA_TEMPLATES_V3). Omit and nothing happens.
+   */
+  afterReportSaved?: (r: ReportSavedInput) => Promise<unknown>;
   /** next/server after() in the route. */
   after: (work: () => Promise<void>) => void;
   log?: (line: string) => void;
@@ -406,6 +427,18 @@ export async function processWebhook(
             kind: found.kind, ts,
           });
           log(`[wa-webhook] report → Drive ***${phone.slice(-4)}: ${r.saved ? (r.created ? "saved" : "already there") : r.reason}`);
+          // Saved (or already there from an earlier delivery): her "got it"
+          // reply. Its own once-a-day claim keeps a redelivery quiet.
+          if (r.saved && deps.afterReportSaved) {
+            const tsS = Number(m.timestamp);
+            await deps
+              .afterReportSaved({
+                phone, name, messageId: id,
+                kind: found.kind as "image" | "document",
+                timestampS: Number.isFinite(tsS) && tsS > 0 ? tsS : null,
+              })
+              .catch((e: unknown) => error(`[wa-webhook] report reply threw (swallowed): ${errText(e)}`));
+          }
         } catch (e) {
           error(`[wa-webhook] report save threw (swallowed): ${errText(e)}`);
         }

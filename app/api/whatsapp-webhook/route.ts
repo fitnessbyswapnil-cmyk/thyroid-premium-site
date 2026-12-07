@@ -37,9 +37,17 @@
  * RESCHEDULE TAP (WA_TEMPLATES_V3, lib/whatsapp + lib/precall-story): when the
  * switch is "on" (or "owner"), a tap of "I need to reschedule" on
  * booking_confirmed_free_v3 gets one free-form reply with her Cal.com
- * reschedule link, in after(). A tap of "Confirm my call" needs nothing here:
- * it is her message, so the story path above already sees it. Unset: nothing
- * is registered. Both paths share one Cal.com read per request.
+ * reschedule link, in after(). Unset: nothing is registered.
+ *
+ * CONFIRM TAP, REPORT QUESTION, REPORT THANKS (WA_TEMPLATES_V3, lib/confirm-
+ * reply, 7-Dec-2026): for the women the switch covers, every "Confirm my
+ * call" tap gets exactly one reply (the first one asks whether she has a
+ * thyroid report, with three buttons, and the pre-call story follows it), a
+ * tap on one of those buttons gets one line back, and a report photo or PDF
+ * that lib/report-save stored gets "Got it" at most once a day. For them the
+ * story never goes on typed text. Women the switch does not cover keep the
+ * story path above exactly as it was. Every path shares one Cal.com read per
+ * request, and all of it runs in after().
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -51,8 +59,9 @@ import { isOptedOut, recordOptOut } from "@/lib/wa-optout";
 import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-signature";
 import { processWebhook, reportReceivedSend, type WaWebhook } from "@/lib/wa-webhook";
 import { getLedgerDb } from "@/lib/ledger";
-import { sendWhatsAppText, sendWhatsAppVideo, waTemplatesV3Mode } from "@/lib/whatsapp";
+import { sendWhatsAppButtons, sendWhatsAppText, sendWhatsAppVideo, waTemplatesV3Mode } from "@/lib/whatsapp";
 import {
+  PRECALL_STORY_ENV,
   precallInboundsOf,
   precallStoryMode,
   readUpcomingCalBookings,
@@ -61,6 +70,13 @@ import {
   runRescheduleReplies,
   type UpcomingBooking,
 } from "@/lib/precall-story";
+import {
+  confirmTapsOf,
+  reportAnswerTapsOf,
+  runConfirmReplies,
+  runReportAck,
+  runReportAnswers,
+} from "@/lib/confirm-reply";
 
 export const dynamic = "force-dynamic";
 
@@ -100,6 +116,29 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, skipped: "invalid json" });
   }
 
+  // Cal.com's upcoming bookings, read at most once per request and only when
+  // one of the after() jobs below actually asks.
+  let upcoming: Promise<UpcomingBooking[] | null> | null = null;
+  const readUpcoming = () => (upcoming ??= readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }));
+
+  // Her saved report gets "Got it" (lib/confirm-reply), only while the
+  // WA_TEMPLATES_V3 switch is not off: otherwise nothing is even passed. It
+  // runs inside processWebhook's own after() for the Drive save.
+  const reportAckMode = waTemplatesV3Mode();
+  const reportAckCtx = {
+    mode: reportAckMode,
+    storyMode: precallStoryMode(process.env[PRECALL_STORY_ENV]),
+    trusted: gate.trusted,
+  };
+  const reportAckDeps = {
+    readBookings: readUpcoming,
+    isOptedOut: (phone: string) => isOptedOut(phone),
+    db: getLedgerDb,
+    sendText: sendWhatsAppText,
+    sendVideo: sendWhatsAppVideo,
+    appendMessage,
+  };
+
   try {
     const r = await processWebhook(
       body,
@@ -118,6 +157,9 @@ export async function POST(req: NextRequest) {
           });
         },
         saveReport: (input) => saveReportFromWhatsApp({ ...input, requireLead: true }),
+        ...(reportAckMode !== "off"
+          ? { afterReportSaved: (saved) => runReportAck(saved, reportAckCtx, reportAckDeps) }
+          : {}),
         after,
       },
       { trusted: gate.trusted },
@@ -131,10 +173,9 @@ export async function POST(req: NextRequest) {
     console.error("[wa-webhook] processing threw:", err instanceof Error ? err.message : String(err));
   }
 
-  // Cal.com's upcoming bookings, read at most once per request and only when
-  // one of the two after() jobs below actually asks.
-  let upcoming: Promise<UpcomingBooking[] | null> | null = null;
-  const readUpcoming = () => (upcoming ??= readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }));
+  // The WA_TEMPLATES_V3 switch: the women it covers get the confirm-tap flow
+  // below, and the story path leaves them to it.
+  const v3Mode = waTemplatesV3Mode(process.env.WA_TEMPLATES_V3);
 
   // Pre-call client story. OFF unless the switch says "on" or "owner": then,
   // and only then, the work is registered with after() (lib/precall-story).
@@ -145,7 +186,7 @@ export async function POST(req: NextRequest) {
       if (inbounds.length) {
         after(async () => {
           try {
-            await runPrecallStory(inbounds, { mode: storyMode, trusted: gate.trusted }, {
+            await runPrecallStory(inbounds, { mode: storyMode, trusted: gate.trusted, v3Mode }, {
               readBookings: readUpcoming,
               isOptedOut: (phone) => isOptedOut(phone),
               db: getLedgerDb,
@@ -163,9 +204,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // "I need to reschedule" taps (WA_TEMPLATES_V3). OFF unless the switch says
-  // "on" or "owner": then, and only then, registered with after().
-  const v3Mode = waTemplatesV3Mode(process.env.WA_TEMPLATES_V3);
+  // Quick-reply taps (WA_TEMPLATES_V3). OFF unless the switch says "on" or
+  // "owner": then, and only then, registered with after().
   if (v3Mode !== "off") {
     try {
       const taps = rescheduleTapsOf(body);
@@ -186,6 +226,52 @@ export async function POST(req: NextRequest) {
       }
     } catch (err) {
       console.error("[reschedule-reply] not scheduled:", err instanceof Error ? err.message : String(err));
+    }
+
+    // "Confirm my call": one reply per tap, the story after the first.
+    try {
+      const confirms = confirmTapsOf(body);
+      if (confirms.length) {
+        after(async () => {
+          try {
+            await runConfirmReplies(confirms, { mode: v3Mode, storyMode, trusted: gate.trusted }, {
+              readBookings: readUpcoming,
+              isOptedOut: (phone) => isOptedOut(phone),
+              db: getLedgerDb,
+              sendText: sendWhatsAppText,
+              sendButtons: sendWhatsAppButtons,
+              sendVideo: sendWhatsAppVideo,
+              appendMessage,
+            });
+          } catch (err) {
+            console.error("[confirm-reply] threw (swallowed):", err instanceof Error ? err.message : String(err));
+          }
+        });
+      }
+    } catch (err) {
+      console.error("[confirm-reply] not scheduled:", err instanceof Error ? err.message : String(err));
+    }
+
+    // Her answer to the report question (interactive button reply).
+    try {
+      const answers = reportAnswerTapsOf(body);
+      if (answers.length) {
+        after(async () => {
+          try {
+            await runReportAnswers(answers, { mode: v3Mode, trusted: gate.trusted }, {
+              readBookings: readUpcoming,
+              isOptedOut: (phone) => isOptedOut(phone),
+              db: getLedgerDb,
+              sendText: sendWhatsAppText,
+              appendMessage,
+            });
+          } catch (err) {
+            console.error("[report-answer] threw (swallowed):", err instanceof Error ? err.message : String(err));
+          }
+        });
+      }
+    } catch (err) {
+      console.error("[report-answer] not scheduled:", err instanceof Error ? err.message : String(err));
     }
   }
 
