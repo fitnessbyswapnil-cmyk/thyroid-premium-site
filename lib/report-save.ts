@@ -370,7 +370,7 @@ export const DRIVE_FILES_DDL = [
   "CREATE INDEX IF NOT EXISTS idx_drive_files_saved ON drive_files (saved_at)",
 ];
 
-/** The columns migrations/0015 adds, in its order, for a table 0005 made. */
+/** The columns migrations/0015 records (this code adds them; the file must never ALTER), in its order, for a table 0005 made. */
 export const DRIVE_FILES_ADDED_COLUMNS: readonly (readonly [string, string])[] = [
   ["file_name", "TEXT"],
   ["mime", "TEXT"],

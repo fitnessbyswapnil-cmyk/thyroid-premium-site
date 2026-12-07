@@ -84,14 +84,19 @@ const plain = (r: unknown) => (r ? { ...(r as object) } as Record<string, unknow
 
 const migration = (name: string) => readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8");
 
-/** migrate: true = 0005 then 0015 (the live table, migrated); "0005" = the table as it is live before 0015; false = nothing. */
+/** migrate: true = 0005, then 0015 and the columns the code adds (the live table once the worker has run); "0005" = the table as it is live before 0015; false = nothing. */
 async function openDb(opts: { migrate?: boolean | "0005" } = {}): Promise<{ db: D1Database; sqlite: SqliteDb } | null> {
   const specifier = "node:sqlite";
   const mod = (await import(specifier).catch(() => null)) as { DatabaseSync: new (path: string) => SqliteDb } | null;
   if (!mod) return null;
   const sqlite = new mod.DatabaseSync(":memory:");
   if (opts.migrate !== false) sqlite.exec(migration("0005_drive_files.sql"));
-  if (opts.migrate !== false && opts.migrate !== "0005") sqlite.exec(migration("0015_drive_files_index.sql"));
+  if (opts.migrate !== false && opts.migrate !== "0005") {
+    sqlite.exec(migration("0015_drive_files_index.sql"));
+    // 0015 only records the columns (an ALTER there would fail once the worker
+    // has added them); ensureTable adds them on a live database.
+    for (const [name, type] of DRIVE_FILES_ADDED_COLUMNS) sqlite.exec(`ALTER TABLE drive_files ADD COLUMN ${name} ${type}`);
+  }
   const prepare = (sql: string): D1PreparedStatement => {
     let args: unknown[] = [];
     const stmt: D1PreparedStatement = {
@@ -480,6 +485,9 @@ test("the migrations (0005 then 0015) and the code's own DDL build the same tabl
   assert.equal(old?.url, "https://d/1");
   assert.equal(old?.file_name, null);
   assert.match(migration("0015_drive_files_index.sql"), /Apply with: npx wrangler d1 migrations apply thyroid-ledger --remote/);
+  // Never an ALTER in 0015: applied after the worker added the columns it
+  // would fail with "duplicate column name" and block every later migration.
+  assert.doesNotMatch(migration("0015_drive_files_index.sql").replace(/--[^\n]*/g, ""), /ALTER\s+TABLE/i);
   assert.match(DRIVE_FILES_DDL[0], /CREATE TABLE IF NOT EXISTS drive_files/);
 });
 

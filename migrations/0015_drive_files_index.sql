@@ -19,18 +19,20 @@
 --
 -- idx_drive_files_saved: the CRM reads "rows written since", by saved_at.
 --
--- lib/report-save.ts adds these columns itself on first use (ensureTable,
--- one ALTER at a time, "duplicate column" ignored), so the reports work
--- before this file is applied. SQLite has no ADD COLUMN IF NOT EXISTS: if the
--- worker has already added them, applying this file fails with "duplicate
--- column name" and changes nothing. Apply it before the deploy, or not at all.
+-- THE COLUMNS ARE ADDED BY CODE, NOT BY THIS FILE. lib/report-save.ts
+-- ensureTable adds them on first use, one ALTER at a time, "duplicate column"
+-- ignored (DRIVE_FILES_ADDED_COLUMNS). SQLite has no ADD COLUMN IF NOT
+-- EXISTS, so an ALTER here would fail with "duplicate column name" on the live
+-- table once the worker has added them, and a failed migration blocks every
+-- later one. This file therefore only records them and adds the index, which
+-- is safe to apply at any time:
+--
+--   ALTER TABLE drive_files ADD COLUMN file_name TEXT;
+--   ALTER TABLE drive_files ADD COLUMN mime TEXT;
+--   ALTER TABLE drive_files ADD COLUMN received_at INTEGER;
+--   ALTER TABLE drive_files ADD COLUMN message_id TEXT;
+--   ALTER TABLE drive_files ADD COLUMN folder_id TEXT;
 --
 -- Apply with: npx wrangler d1 migrations apply thyroid-ledger --remote
-
-ALTER TABLE drive_files ADD COLUMN file_name TEXT;
-ALTER TABLE drive_files ADD COLUMN mime TEXT;
-ALTER TABLE drive_files ADD COLUMN received_at INTEGER;
-ALTER TABLE drive_files ADD COLUMN message_id TEXT;
-ALTER TABLE drive_files ADD COLUMN folder_id TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_drive_files_saved ON drive_files (saved_at);
