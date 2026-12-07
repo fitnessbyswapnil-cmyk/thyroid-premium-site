@@ -218,15 +218,245 @@ time here:" and the link on its own line). That arrives only inside her 24-hour 
 
 ---
 
-## Checks all four blocks pass (held by `lib/wa-templates-v3.test.ts`)
+## Premium copy versions (7-Dec-2026)
+
+Six new versions, submitted in WhatsApp Manager on 7-Dec-2026 as Utility, with the
+same placeholders and the same buttons as the ones they replace. The bodies are
+copied exactly from Part B of `docs/whatsapp-premium-copy-2026-12-07.md`. The code
+sends these names; the blocks above are kept as history.
+
+---
+
+## FINAL FOR SUBMISSION: `booking_confirmed_free_v4`
+
+Replaces `booking_confirmed_free_v3`. Same two placeholders, same two buttons.
+
+| Field | Value |
+|---|---|
+| Name | `booking_confirmed_free_v4` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, this is Swapnil 🙂
+
+✅ Your thyroid call with me is booked.
+📅 {{2}}
+
+📄 *Before the call*
+Please send a photo or PDF of your latest thyroid report (TSH, T3, T4) here in this chat. No report yet? Come anyway.
+
+👇 Tap *Confirm my call* so I know you will be there.
+```
+
+**Buttons** (type: Quick reply, not links)
+
+1. `Confirm my call`
+2. `I need to reschedule`
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `Friday, 11 December 2026 at 07:00 pm IST`
+
+---
+
+## FINAL FOR SUBMISSION: `booking_rescheduled_v2`
+
+Replaces `booking_rescheduled_v1`. Same three placeholders, same two buttons.
+
+| Field | Value |
+|---|---|
+| Name | `booking_rescheduled_v2` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, our call has moved 🔄
+
+📅 New time: {{2}}
+🔗 Google Meet: {{3}}
+
+I will send you a reminder before the call.
+👇 Tap *Confirm my call* so I know you will be there.
+```
+
+**Buttons** (type: Quick reply, not links)
+
+1. `Confirm my call`
+2. `I need to reschedule`
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `Wednesday, 9 December 2026 at 06:00 pm IST`
+- `{{3}}` = `https://meet.google.com/abc-defg-hij`
+
+---
+
+## FINAL FOR SUBMISSION: `booking_cancelled_v2`
+
+Replaces `booking_cancelled_v1`. Same two placeholders, same one static link button.
+
+| Field | Value |
+|---|---|
+| Name | `booking_cancelled_v2` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, our call on {{2}} is cancelled.
+
+📅 Still want to talk? Pick a new time with the button below.
+
+If you did not cancel this call, just reply here and I will fix it.
+```
+
+**Buttons** (type: Visit website, static URL, no variable)
+
+1. `Pick a new time` → `https://cal.com/swapnilumbarkarfitness/60min`
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `Wednesday, 9 December 2026 at 06:00 pm IST`
+
+---
+
+## FINAL FOR SUBMISSION: `call_reminder_24h_v3`
+
+Replaces `call_reminder_24h_v2`. Same two placeholders ({{2}} is the time without
+IST, as today's `call_reminder_24h`), same two buttons.
+
+| Field | Value |
+|---|---|
+| Name | `call_reminder_24h_v3` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, a quick reminder 🙂
+
+📅 Our thyroid call is tomorrow at {{2}} IST.
+
+📄 If you have a recent thyroid report (TSH, T3, T4), please send it here before the call. No report? Come anyway.
+
+👇 Tap *Confirm my call* so I know you will be there.
+```
+
+**Buttons** (type: Quick reply, not links)
+
+1. `Confirm my call`
+2. `I need to reschedule`
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `7:00 pm`
+
+---
+
+## FINAL FOR SUBMISSION: `call_reminder_1h_v3`
+
+Replaces `call_reminder_1h_v2`. Same three placeholders, no buttons.
+
+| Field | Value |
+|---|---|
+| Name | `call_reminder_1h_v3` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, our call starts in 1 hour ⏰
+
+📅 Today at {{2}}
+🔗 Join here: {{3}}
+
+📄 Please keep your thyroid report and a pen ready. See you soon 🙂
+```
+
+**Buttons**: none.
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `7:00 pm IST`
+- `{{3}}` = `https://meet.google.com/abc-defg-hij`
+
+---
+
+## FINAL FOR SUBMISSION: `assessment_result_v2`
+
+Replaces `assessment_result_v1` (`docs/templates/approved/assessment_result_v2.md`).
+Same four placeholders, same dynamic link button.
+
+| Field | Value |
+|---|---|
+| Name | `assessment_result_v2` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, here is your thyroid assessment result.
+
+📅 Completed on {{2}}
+📊 Score: {{3}}/100
+🔎 Markers found: {{4}} of 7
+
+👇 Tap the button below to open your full result page.
+```
+
+**Buttons** (type: Visit website, dynamic URL, one variable)
+
+1. `View my result` → `https://www.swapnilumbarkarfitness.in/decode/quiz?leadId={{1}}`
+
+**Sample values**
+
+- `{{1}}` = `Meera`
+- `{{2}}` = `7 December 2026`
+- `{{3}}` = `43`
+- `{{4}}` = `3`
+- button `{{1}}` = `dq_1796186964189_abcdef`
+
+---
+
+## Checks every block passes (held by `lib/wa-templates-v3.test.ts`)
 
 - Utility only: no client story, no image, no video, no price, no offer.
 - No em dash, simple English, none of the words unlock, elevate, transform, journey, weigh.
 - Placeholders run {{1}}, {{2}}, ... with no gap, and the code sends exactly that many
   values: v3 sends 2 (first name, slot), 1h v2 sends 3 (first name, time, Meet link),
   rescheduled v1 sends 3 (first name, new slot, Meet link), cancelled v1 sends 2 (first
-  name, the cancelled slot).
-- The button labels are the ones the webhook listens for. The cancelled v1 button is a
+  name, the cancelled slot). The premium versions take the same: v4 2, rescheduled v2 3,
+  cancelled v2 2, 24h v3 2 (first name, time without IST), 1h v3 3, assessment v2 4
+  (first name, date, score, markers) plus her lead id for the button.
+- The premium bodies are word for word Part B of `docs/whatsapp-premium-copy-2026-12-07.md`
+  (emoji allowed).
+- The button labels are the ones the webhook listens for. The cancelled button is a
   static link, so it is never sent as a parameter.
 
 ## Status
@@ -242,6 +472,10 @@ time here:" and the link on its own line). That arrives only inside her 24-hour 
 - `booking_cancelled_v1`: wired 7-Dec-2026 behind the same `WA_TEMPLATES_V3` switch;
   APPROVED as Utility 7-Dec-2026, added to `UTILITY_TEMPLATES`.
 - `call_reminder_24h_v2`: APPROVED as Utility 7-Dec-2026, added to `UTILITY_TEMPLATES`.
+- Premium copy: `booking_confirmed_free_v4`, `booking_rescheduled_v2`,
+  `booking_cancelled_v2`, `call_reminder_24h_v3`, `call_reminder_1h_v3` and
+  `assessment_result_v2` submitted 7-Dec-2026 as Utility (blocks above); the code
+  sends these names.
 
 ## Turning them on (only after Meta approves BOTH as Utility)
 

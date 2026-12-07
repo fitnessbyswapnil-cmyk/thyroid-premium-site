@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  ASSESSMENT_RESULT_TEMPLATE,
   BOOKING_CONFIRMED_TEMPLATE,
   BOOKING_CONFIRMED_V3_TEMPLATE,
   BOOKING_V3_CONFIRM_BUTTON,
@@ -32,6 +33,7 @@ import {
   planBookingConfirmation,
   planCancelledMessage,
   planRescheduledMessage,
+  sendAssessmentResult,
   sendBookingCancelled,
   sendBookingConfirmedSlot,
   sendBookingRescheduled,
@@ -42,9 +44,11 @@ import {
 import {
   CALL_REMINDER_1H_TEMPLATE,
   CALL_REMINDER_1H_V2_TEMPLATE,
+  CALL_REMINDER_24H_V2_TEMPLATE,
   formatSessionTimeIST,
   isGoogleMeetUrl,
   planCallReminder1h,
+  planCallReminder24h,
 } from "./reminder-plan.ts";
 import {
   CAL_RESCHEDULE_BASE,
@@ -292,7 +296,7 @@ test("send, owner: her number gets v2, his test number gets v3", async () => {
 
 // ── The 1-hour reminder ──────────────────────────────────────────────────────
 
-// ── After a reschedule: booking_rescheduled_v1 ─────────────────────────────
+// ── After a reschedule: booking_rescheduled_v2 ─────────────────────────────
 
 test("rescheduled: first name, new slot with IST, Meet link; no link says where it is; no slot sends nothing", () => {
   const p = planRescheduledMessage({ fullName: "Priya Sharma", sessionWhen: WHEN, meetUrl: MEET })!;
@@ -360,7 +364,7 @@ test("rescheduled send, Meta refuses for another reason: no text fallback (it wo
   );
 });
 
-// ── After a cancel: booking_cancelled_v1 ─────────────────────────────────────
+// ── After a cancel: booking_cancelled_v2 ─────────────────────────────────────
 
 const CANCEL_TEXT =
   "Hi Priya, our call on Wednesday, 9 December 2026 at 07:00 pm IST is cancelled.\n\n" +
@@ -370,7 +374,7 @@ const CANCEL_TEXT =
 test("cancelled: first name and the cancelled slot with IST; the text fallback word for word; no slot sends nothing", () => {
   const p = planCancelledMessage({ fullName: "Priya Sharma", sessionWhen: WHEN })!;
   assert.equal(p.template, BOOKING_CANCELLED_TEMPLATE);
-  assert.equal(BOOKING_CANCELLED_TEMPLATE, "booking_cancelled_v1");
+  assert.equal(BOOKING_CANCELLED_TEMPLATE, "booking_cancelled_v2");
   assert.deepEqual(p.params, ["Priya", `${WHEN} IST`]);
   assert.equal(p.text, CANCEL_TEXT);
   assert.deepEqual(planCancelledMessage({ fullName: "Priya", sessionWhen: `${WHEN} IST` })!.params, ["Priya", `${WHEN} IST`], "IST never doubled");
@@ -440,7 +444,7 @@ test("1h, switch unset: today's call_reminder_1h with one param and nothing else
   assert.equal(CALL_REMINDER_1H_TEMPLATE, "call_reminder_1h", "the name today's reminder has always used");
 });
 
-test("1h, covered: call_reminder_1h_v2 with name, IST time and the Meet link, today's template behind it", () => {
+test("1h, covered: call_reminder_1h_v3 with name, IST time and the Meet link, today's template behind it", () => {
   const plan = planCallReminder1h({ name: "Priya Sharma", sessionAt: SLOT, v3: true, meetUrl: MEET });
   assert.equal(plan.reason, "v3");
   assert.deepEqual(plan.attempts, [
@@ -522,8 +526,8 @@ test("cron: the 1h loop sends what planCallReminder1h planned, and reads Cal.com
   assert.ok(CRON.indexOf('applyOptOut(call1Plan.candidates, optedOut, "booking")') < CRON.indexOf("const call1Sends"));
   assert.ok(CRON.indexOf("const call1Sends") < CRON.indexOf("if (dryRun)"));
   assert.match(CRON, /wouldUseTemplate: call1Sends\.get\(c\)\?\.attempts\[0\]\?\.template \?\? CALL_TEMPLATE_1H/);
-  // The 24h reminder sends what planCallReminder24h planned (call_reminder_24h_v2
-  // with the report line, or today's), today's behind v2 on a config error
+  // The 24h reminder sends what planCallReminder24h planned (call_reminder_24h_v3
+  // with the report line, or today's), today's behind it on a config error
   // (lib/report-reminders.test.ts covers the rules).
   const loop24 = CRON.indexOf("for (const c of call24Plan.candidates)");
   const body24 = CRON.slice(loop24, CRON.indexOf("await writeStamps(call24Stamps)"));
@@ -834,8 +838,53 @@ function finalBlock(name: string) {
 
 const BANNED = /\b(unlock\w*|elevat\w*|transform\w*|journey\w*|weigh\w*)\b/i;
 
-test("both final blocks: UTILITY, en, no header, wording rules, no story, no price", () => {
-  for (const name of [BOOKING_CONFIRMED_V3_TEMPLATE, CALL_REMINDER_1H_V2_TEMPLATE, BOOKING_RESCHEDULED_TEMPLATE, BOOKING_CANCELLED_TEMPLATE]) {
+/** Every template the code sends under WA_TEMPLATES_V3, plus her quiz result:
+ *  the premium copy of 7-Dec-2026. */
+const SENT_NOW = [
+  BOOKING_CONFIRMED_V3_TEMPLATE,
+  BOOKING_RESCHEDULED_TEMPLATE,
+  BOOKING_CANCELLED_TEMPLATE,
+  CALL_REMINDER_24H_V2_TEMPLATE,
+  CALL_REMINDER_1H_V2_TEMPLATE,
+  ASSESSMENT_RESULT_TEMPLATE,
+];
+/** The earlier versions' blocks stay in the draft as history; the wording rules still hold for them. */
+const HISTORY = ["booking_confirmed_free_v3", "call_reminder_1h_v2", "booking_rescheduled_v1", "booking_cancelled_v1"];
+
+const PREMIUM = src("docs/whatsapp-premium-copy-2026-12-07.md");
+/** The ```text body of `### \`name\`` in Part B of the premium copy. */
+function partB(name: string) {
+  const start = PREMIUM.indexOf("## Part B.");
+  assert.ok(start > 0, "the premium copy has a Part B");
+  const at = PREMIUM.indexOf(`### \`${name}\``, start);
+  assert.ok(at > 0, `${name} is in Part B`);
+  return PREMIUM.slice(at).match(/```text\n([\s\S]*?)\n```/)?.[1] ?? "";
+}
+
+test("the code sends the six premium versions submitted 7-Dec-2026, and each block is Part B word for word", () => {
+  assert.deepEqual(SENT_NOW, [
+    "booking_confirmed_free_v4",
+    "booking_rescheduled_v2",
+    "booking_cancelled_v2",
+    "call_reminder_24h_v3",
+    "call_reminder_1h_v3",
+    "assessment_result_v2",
+  ]);
+  for (const name of SENT_NOW) {
+    const { block, body } = finalBlock(name);
+    assert.match(block, new RegExp(`\\| Name \\| \`${name}\` \\|`), name);
+    assert.equal(body, partB(name), `${name}: the FINAL block is the submitted wording`);
+  }
+  // Her result's own record carries the same body, params and button.
+  const approved = src("docs/templates/approved/assessment_result_v2.md");
+  assert.equal(approved.match(/```text\n([\s\S]*?)\n```/)?.[1], partB(ASSESSMENT_RESULT_TEMPLATE));
+  assert.match(approved, /\| Category \| UTILITY \|/);
+  assert.match(approved, /\| Body parameters \| 4 \|/);
+  assert.ok(approved.includes("`https://www.swapnilumbarkarfitness.in/decode/quiz?leadId={{1}}`"));
+});
+
+test("every final block: UTILITY, en, no header, wording rules, no story, no price", () => {
+  for (const name of [...SENT_NOW, ...HISTORY]) {
     const { block, body } = finalBlock(name);
     assert.ok(body.length > 20, `${name} has a body`);
     assert.match(block, /\| Category \| UTILITY \|/);
@@ -849,7 +898,7 @@ test("both final blocks: UTILITY, en, no header, wording rules, no story, no pri
   }
 });
 
-test("placeholders match what the code sends: v3 takes 2, 1h v2 takes 3; the buttons are the webhook's labels", () => {
+test("placeholders match what the code sends: v4 takes 2, 1h v3 takes 3, rescheduled v2 takes 3; the buttons are the webhook's labels", () => {
   const count = (body: string) => {
     const nums = [...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
     assert.deepEqual(nums, nums.map((_, i) => i + 1), "{{1}}, {{2}}, ... in order with no gap");
@@ -878,9 +927,40 @@ test("placeholders match what the code sends: v3 takes 2, 1h v2 takes 3; the but
   // The free-form fallback carries the same three values (it reads like the
   // booking_rescheduled_v2 words, docs/whatsapp-premium-copy-2026-12-07.md).
   for (const v of sentRs.params) assert.ok(sentRs.text.includes(v), v);
+
+  // 24h v3: the same two params as today's (the time without IST), the same two quick replies.
+  const h24 = finalBlock(CALL_REMINDER_24H_V2_TEMPLATE);
+  const sent24 = planCallReminder24h({ name: "Priya", phone: HER, sessionAt: SLOT, v3: true, flows: new Map() }).attempts[0];
+  assert.equal(sent24.template, CALL_REMINDER_24H_V2_TEMPLATE);
+  assert.equal(count(h24.body), 2);
+  assert.equal(count(h24.body), sent24.params.length);
+  assert.match(h24.body, /\{\{2\}\} IST/, "the body adds IST, so {{2}} is the time alone");
+  assert.doesNotMatch(sent24.params[1], /IST/);
+  assert.ok(h24.block.includes(`\`${BOOKING_V3_CONFIRM_BUTTON}\``) && h24.block.includes(`\`${BOOKING_V3_RESCHEDULE_BUTTON}\``));
+  assert.match(h24.block, /Quick reply/);
 });
 
-test("booking_cancelled_v1: two placeholders as the code sends, one static URL button to the free call, the fallback mirrors it", () => {
+test("assessment_result_v2: four body values as the code sends them, and one dynamic URL button that takes her lead id", async () => {
+  const ar = finalBlock(ASSESSMENT_RESULT_TEMPLATE);
+  const nums = [...ar.body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+  assert.deepEqual(nums, [1, 2, 3, 4], "{{1}} to {{4}} in order with no gap");
+  assert.match(ar.block, /Visit website, dynamic URL/);
+  assert.doesNotMatch(ar.block, /Quick reply/);
+  assert.ok(ar.block.includes("`View my result` → `https://www.swapnilumbarkarfitness.in/decode/quiz?leadId={{1}}`"));
+  await withMeta(ok, async (graph) => {
+    const r = await sendAssessmentResult(OWNER, "Test Lead", "dq_1_abc", { score: "43", markers: "3", completedOn: "7 December 2026" });
+    assert.equal(r.sent, true);
+    assert.equal(graph.length, 1);
+    assert.equal(tpl(graph[0]).name, ASSESSMENT_RESULT_TEMPLATE);
+    assert.deepEqual(paramsOf(graph[0]), ["Test", "7 December 2026", "43", "3"]);
+    assert.equal(paramsOf(graph[0]).length, nums.length);
+    const button = (tpl(graph[0]).components ?? []).find((c) => c.type === "button") as unknown as { sub_type: string; parameters: { text: string }[] };
+    assert.equal(button.sub_type, "url");
+    assert.deepEqual(button.parameters.map((p) => p.text), ["dq_1_abc"], "her lead id fills the button's {{1}}");
+  });
+});
+
+test("booking_cancelled_v2: two placeholders as the code sends, one static URL button to the free call, the fallback mirrors it", () => {
   const cx = finalBlock(BOOKING_CANCELLED_TEMPLATE);
   const sent = planCancelledMessage({ fullName: "Priya", sessionWhen: WHEN })!;
   const nums = [...cx.body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
@@ -888,9 +968,9 @@ test("booking_cancelled_v1: two placeholders as the code sends, one static URL b
   assert.equal(nums.length, sent.params.length);
   assert.equal(
     cx.body,
-    "Hi {{1}}, your call with Swapnil on {{2}} is cancelled.\n\n" +
-      "If you still want to talk, you can pick a new time with the button below.\n\n" +
-      "If you did not cancel this call, just reply to this message.",
+    "Hi {{1}}, our call on {{2}} is cancelled.\n\n" +
+      "📅 Still want to talk? Pick a new time with the button below.\n\n" +
+      "If you did not cancel this call, just reply here and I will fix it.",
   );
   // One static URL button; no quick replies, so no tap to answer.
   assert.match(cx.block, /Visit website, static URL/);

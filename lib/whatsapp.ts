@@ -349,8 +349,8 @@ export async function sendWelcomeLeadWithLink(
 }
 
 /**
- * Her quiz result, as the UTILITY template assessment_result_v1 (approved
- * 2-Dec-2026). Same facts as welcome_lead_score_v2 (her score and how many of
+ * Her quiz result, as the UTILITY template assessment_result_v2 (premium copy,
+ * submitted 7-Dec-2026; replaces assessment_result_v1, approved 2-Dec-2026). Same facts as welcome_lead_score_v2 (her score and how many of
  * the 7 markers she has), same button to her result page, but no sales line.
  *
  * Why it replaced the marketing welcome: Meta caps how many MARKETING messages
@@ -362,13 +362,13 @@ export async function sendWelcomeLeadWithLink(
  *
  * Body params, in order: first name, the day she took the quiz (formatQuizDate),
  * score out of 100, markers out of 7. The button's {{1}} is her lead id.
- * Wording rules: docs/templates/approved/assessment_result_v1.md.
+ * Wording rules: docs/templates/approved/assessment_result_v2.md (and v1.md).
  *
  * A woman who replied STOP does not get it: she asked for her result once, but
  * STOP means no automated message she did not book a call for, so it is asked
  * as 'marketing' here even though Meta bills it as utility.
  */
-export const ASSESSMENT_RESULT_TEMPLATE = 'assessment_result_v1'
+export const ASSESSMENT_RESULT_TEMPLATE = 'assessment_result_v2'
 
 export async function sendAssessmentResult(
   phone: string,
@@ -394,7 +394,7 @@ export async function sendAssessmentResult(
  * by the five-minute poll (the normal path) and quiz-lead (its instant
  * fallback), so both always choose the same way:
  *
- *   1. assessment_result_v1 (utility) when her lead id, score and markers are
+ *   1. assessment_result_v2 (utility) when her lead id, score and markers are
  *      all known;
  *   2. welcome_lead_score_v2 (marketing) only if (1) fails on a template
  *      CONFIG error (missing template, wrong parameter count), which keeps
@@ -485,6 +485,8 @@ export const BOOKING_CONFIRMED_TEMPLATE = 'booking_confirmed_free_v2'
 // booking_confirmed_free_v3 (replaces v2) and call_reminder_1h_v2 (replaces
 // call_reminder_1h). Both UTILITY, wording in
 // docs/whatsapp-templates-draft-2026-12-07.md ("FINAL FOR SUBMISSION").
+// Since 7-Dec-2026 the premium copy versions go in their place, same params
+// and buttons: booking_confirmed_free_v4 and call_reminder_1h_v3.
 // Sending a template Meta has not approved fails the whole message, so they
 // stay off until the owner says both are approved.
 //
@@ -500,11 +502,11 @@ export const BOOKING_CONFIRMED_TEMPLATE = 'booking_confirmed_free_v2'
 //   Turn off: npx wrangler secret delete WA_TEMPLATES_V3
 //
 // What it changes when it covers her:
-//   - the booking confirmation is booking_confirmed_free_v3: {{1}} first name,
+//   - the booking confirmation is booking_confirmed_free_v4: {{1}} first name,
 //     {{2}} her slot ("Tuesday, 9 December 2026 at 07:00 pm IST"), and two
 //     quick-reply buttons. Without a readable slot, or if Meta refuses v3 as
 //     a config error, she gets v2 exactly as today.
-//   - the 1-hour reminder is call_reminder_1h_v2 with her Meet link
+//   - the 1-hour reminder is call_reminder_1h_v3 with her Meet link
 //     (lib/reminder-plan planCallReminder1h); no Meet link means today's.
 //   - a tap of BOOKING_V3_RESCHEDULE_BUTTON gets one free-form reply with her
 //     Cal.com reschedule link (lib/precall-story runRescheduleReplies). A tap of
@@ -539,21 +541,21 @@ export function waTemplatesV3For(
   )
 }
 
-export const BOOKING_CONFIRMED_V3_TEMPLATE = 'booking_confirmed_free_v3'
+export const BOOKING_CONFIRMED_V3_TEMPLATE = 'booking_confirmed_free_v4'
 /** Its two quick-reply buttons, word for word as submitted. A tap arrives on
  *  the webhook as type "button" with this text (and, since no payload is set
  *  at send time, the same text as its payload). */
 export const BOOKING_V3_CONFIRM_BUTTON = 'Confirm my call'
 export const BOOKING_V3_RESCHEDULE_BUTTON = 'I need to reschedule'
 
-/** {{2}} of booking_confirmed_free_v3: the slot, one line, with its zone. */
+/** {{2}} of booking_confirmed_free_v4: the slot, one line, with its zone. */
 export function v3SessionWhen(sessionWhen: string | null | undefined): string {
   const when = String(sessionWhen ?? '').replace(/\s+/g, ' ').trim()
   if (!when) return ''
   return /\bIST\b/.test(when) ? when : `${when} IST`
 }
 
-// ── After a reschedule: booking_rescheduled_v1 (WA_TEMPLATES_V3) ─────────────
+// ── After a reschedule: booking_rescheduled_v2 (WA_TEMPLATES_V3) ─────────────
 //
 // Cal.com tells /api/cal-webhook BOOKING_RESCHEDULED with the NEW booking (a
 // new uid; the old one stays behind as "rescheduled from"). Until 7-Dec-2026
@@ -571,7 +573,7 @@ export function v3SessionWhen(sessionWhen: string | null | undefined): string {
 // she then gets the same words as a free-form text, which arrives because her
 // 24-hour window is open (she has just tapped the button), and fails visibly
 // in the log when it is not. Never both.
-export const BOOKING_RESCHEDULED_TEMPLATE = 'booking_rescheduled_v1'
+export const BOOKING_RESCHEDULED_TEMPLATE = 'booking_rescheduled_v2'
 /** The free-form fallback, as logged (not a template). */
 export const BOOKING_RESCHEDULED_TEXT = 'booking_rescheduled_text'
 /** {{3}} when Cal.com gave no Google Meet link. */
@@ -626,7 +628,7 @@ export async function sendBookingRescheduled(
   return { ...text, template: BOOKING_RESCHEDULED_TEXT, reason: 'template_unavailable' }
 }
 
-// ── After she cancels: booking_cancelled_v1 (WA_TEMPLATES_V3) ────────────────
+// ── After she cancels: booking_cancelled_v2 (WA_TEMPLATES_V3) ────────────────
 //
 // Cal.com tells /api/cal-webhook BOOKING_CANCELLED. Until then that only marked
 // her row Cancelled: Cal.com emailed her and WhatsApp said nothing, so a woman
@@ -642,7 +644,7 @@ export async function sendBookingRescheduled(
 // Until Meta approves it the send is refused as a config error; she then gets
 // the same words as a free-form text, the link in the body. That arrives only
 // inside her 24-hour window and fails visibly in the log outside it. Never both.
-export const BOOKING_CANCELLED_TEMPLATE = 'booking_cancelled_v1'
+export const BOOKING_CANCELLED_TEMPLATE = 'booking_cancelled_v2'
 /** The free-form fallback, as logged (not a template). */
 export const BOOKING_CANCELLED_TEXT = 'booking_cancelled_text'
 /** The template's static URL button, word for word as submitted. */
@@ -766,7 +768,7 @@ export type BookingConfirmationPlan = {
  * PURE. Decide which confirmation a booking earns: v3, partner or v2.
  *
  * Exactly one template comes back every time, so a caller can never send both.
- * Order (since 7-Dec-2026): booking_confirmed_free_v3 when WA_TEMPLATES_V3
+ * Order (since 7-Dec-2026): booking_confirmed_free_v4 when WA_TEMPLATES_V3
  * covers her AND her slot is readable, because its Confirm my call / I need to
  * reschedule buttons are what open her window and reach the reschedule reply;
  * the partner template (no buttons) only when v3 does not cover her; v2
@@ -843,7 +845,7 @@ export async function sendBookingConfirmedSlot(
   fullName: string,
   opts: { partnerOnCall?: string | null; sessionWhen?: string | null; flag?: string | null; v3Flag?: string | null } = {},
 ): Promise<WhatsAppResult & { template: string; reason: string }> {
-  // booking_confirmed_free_v3 (WA_TEMPLATES_V3) takes the same path as the
+  // booking_confirmed_free_v4 (WA_TEMPLATES_V3) takes the same path as the
   // partner template: tried in every English variant, and on a config error
   // (not approved yet, wrong param count) she gets v2 instead of nothing.
   const plan = planBookingConfirmation({ fullName, phone, ...opts })

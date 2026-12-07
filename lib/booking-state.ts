@@ -17,13 +17,13 @@
  *                        partner template) goes out ONCE per booking uid.
  *   BOOKING_RESCHEDULED  S = Booked, T/U = the new slot, reminder stamps
  *                        cleared so the new slot is reminded. No Schedule. To
- *                        the women WA_TEMPLATES_V3 covers, booking_rescheduled_v1
+ *                        the women WA_TEMPLATES_V3 covers, booking_rescheduled_v2
  *                        (the new slot and her Meet link) ONCE per new booking
  *                        uid (claim kind "rescheduled"); never the confirmation.
  *   BOOKING_CANCELLED    S = Cancelled, and only when the row still holds the
  *                        slot being cancelled (or no slot). T stays as history.
  *                        Then, to the women WA_TEMPLATES_V3 covers,
- *                        booking_cancelled_v1 ONCE per cancelled uid (claim
+ *                        booking_cancelled_v2 ONCE per cancelled uid (claim
  *                        kind "cancelled"), never when the cancel is part of a
  *                        reschedule (cancelIsReschedule), the slot has started,
  *                        her row holds another live slot, or Cal.com shows her

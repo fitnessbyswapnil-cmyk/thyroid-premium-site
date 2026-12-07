@@ -68,7 +68,7 @@
  *   No price, no medical claim, no em dash. The send is mirrored into her
  *   thread in the Messages tab.
  *
- * QUICK-REPLY TAPS (WA_TEMPLATES_V3, lib/whatsapp). booking_confirmed_free_v3
+ * QUICK-REPLY TAPS (WA_TEMPLATES_V3, lib/whatsapp). booking_confirmed_free_v4
  *   carries two buttons. "I need to reschedule" never gets the story (she is
  *   about to move the call); it gets one free-form reply with her Cal.com
  *   reschedule link instead, from runRescheduleReplies at the bottom of this
@@ -299,7 +299,7 @@ export function normaliseUpcoming(b: RawCalBooking | null | undefined): Upcoming
 }
 
 /**
- * The Meet link of HER booking at THIS slot, for call_reminder_1h_v2
+ * The Meet link of HER booking at THIS slot, for call_reminder_1h_v3
  * (WA_TEMPLATES_V3). Matched by her phone and the slot instant (within
  * CAL_SAME_SLOT_TOLERANCE_MS, as the call-reminder gate matches), live
  * bookings of the free call only. "" when Cal.com could not be read (null),
@@ -837,7 +837,7 @@ export async function sendPrecallStoryOnce(
   }
 }
 
-// ── Quick-reply taps on booking_confirmed_free_v3 (WA_TEMPLATES_V3) ──────────
+// ── Quick-reply taps on booking_confirmed_free_v4 (WA_TEMPLATES_V3) ──────────
 //
 // The template's two buttons are quick replies. A tap arrives as an inbound
 // message of type "button" whose text (and payload, since we set none at send

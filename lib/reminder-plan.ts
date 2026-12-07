@@ -1594,6 +1594,7 @@ export function formatSessionTimeIST(sessionAt: number): string {
 // so the Meet link stayed in her email. call_reminder_1h_v2 (UTILITY, drafted
 // 7-Dec-2026, docs/whatsapp-templates-draft-2026-12-07.md) takes THREE:
 // first name, the slot time in IST, and the Google Meet link of THIS booking.
+// Since 7-Dec-2026 call_reminder_1h_v3 (premium copy, same three) is sent.
 //
 // Which one a reminder uses is decided here, purely, from three facts the cron
 // already has: does the switch cover her (lib/whatsapp waTemplatesV3For), the
@@ -1603,7 +1604,7 @@ export function formatSessionTimeIST(sessionAt: number): string {
 // count) still leaves her reminded in the same run.
 
 export const CALL_REMINDER_1H_TEMPLATE = "call_reminder_1h";
-export const CALL_REMINDER_1H_V2_TEMPLATE = "call_reminder_1h_v2";
+export const CALL_REMINDER_1H_V2_TEMPLATE = "call_reminder_1h_v3";
 
 /** A Google Meet join link, and nothing else: https, meet.google.com, no
  *  whitespace (Meta refuses a body param with a newline or a tab). Any other
@@ -1652,7 +1653,8 @@ export function planCallReminder1h(input: {
 // 7-Dec-2026) takes the SAME two params and adds one line
 // asking for a recent thyroid report (TSH, T3, T4) before the call, with two
 // quick-reply buttons ("Confirm my call", "I need to reschedule") that take no
-// send-time parameter.
+// send-time parameter. Since 7-Dec-2026 call_reminder_24h_v3 (premium copy,
+// same params and buttons) is sent.
 //
 // v2 is only for a woman the report line still makes sense for. Her answer to
 // the report question and the report-received stamp live in D1
@@ -1662,7 +1664,7 @@ export function planCallReminder1h(input: {
 // leaves her reminded in the same run.
 
 export const CALL_REMINDER_24H_TEMPLATE = "call_reminder_24h";
-export const CALL_REMINDER_24H_V2_TEMPLATE = "call_reminder_24h_v2";
+export const CALL_REMINDER_24H_V2_TEMPLATE = "call_reminder_24h_v3";
 
 /** What the report reminders read of her stored state (lib/wa-flow-state FlowState). */
 export type ReportFlowState = Pick<
