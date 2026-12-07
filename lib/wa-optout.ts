@@ -161,6 +161,12 @@ export function optOutBlocks(kind: SendKind, keepBooking: boolean = OPTED_OUT_GE
  * an unknown template to an opted-out number is refused, not guessed at.
  */
 export const UTILITY_TEMPLATES: ReadonlySet<string> = new Set([
+  "booking_confirmed_free_v4", // approved as Utility in WhatsApp Manager, 7-Dec-2026 (premium copy)
+  "booking_rescheduled_v2", // approved as Utility in WhatsApp Manager, 7-Dec-2026 (premium copy)
+  "booking_cancelled_v2", // approved as Utility in WhatsApp Manager, 7-Dec-2026 (premium copy)
+  "call_reminder_24h_v3", // approved as Utility in WhatsApp Manager, 7-Dec-2026 (premium copy)
+  "call_reminder_1h_v3", // approved as Utility in WhatsApp Manager, 7-Dec-2026 (premium copy)
+  "assessment_result_v2", // approved as Utility in WhatsApp Manager, 7-Dec-2026 (premium copy)
   "booking_confirmed_free_v3", // approved as Utility in WhatsApp Manager, 7-Dec-2026
   "assessment_result_v1", // approved as Utility in WhatsApp Manager, 2-Dec-2026
   "booking_confirmed_free_v2",

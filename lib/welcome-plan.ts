@@ -9,7 +9,8 @@
  * 8-Sep and 2-Nov. Utility templates are outside that cap. The marketing one
  * is kept only as a fallback for a template config error (sendQuizResult in
  * lib/whatsapp.ts). docs/templates/approved/assessment_result_v1.md has the wording
- * rules; never add a booking line to it, or Meta re-labels it marketing.
+ * rules; never add a booking line to it, or Meta re-labels it marketing. Since
+ * 7-Dec-2026 assessment_result_v2 (premium copy, same params) is sent.
  *
  * Why it moved (1-Dec-2026). The welcome reads "your score is 43/100 … Book
  * your 1-1 thyroid consultation". It used to go out from /api/quiz-lead the
@@ -105,7 +106,7 @@ export type WelcomeCandidate = {
   createdAt: number;
   /**
    * She answered "Not right now" to the budget question (nurture_money). She
-   * still gets her result, because assessment_result_v1 is her result and
+   * still gets her result, because assessment_result_v2 is her result and
    * nothing else: no booking line, and its "View my result" button opens a
    * page that shows her no booking. What she must not get is either marketing
    * fallback, which asks for the call (sendQuizResult's resultOnly).
@@ -301,9 +302,8 @@ export function planDelayedWelcomes(opts: {
 
 /**
  * The day she took the quiz, as she reads it, in India time: "2 December 2026".
- * assessment_result_v1 names it ("the thyroid assessment you completed on
- * {{2}}"): Meta keeps a template utility only when it names what she did and
- * carries a concrete date. India time, not UTC: a quiz at 00:30 IST is "today"
+ * assessment_result_v2 names it ("Completed on {{2}}"): Meta keeps a template
+ * utility only when it names what she did and carries a concrete date. India time, not UTC: a quiz at 00:30 IST is "today"
  * to her, though it is still yesterday in UTC.
  */
 export function formatQuizDate(ms: number): string {

@@ -222,7 +222,7 @@ test("the dry run still lists stage-1 nudge candidates next to the welcome", () 
   assert.match(CRON, /wouldNudgeFreeBookingDay3: freeNudge2Plan\.candidates\.map/);
 });
 
-// ── The result message: assessment_result_v1 (UTILITY) ──────────────────────
+// ── The result message: assessment_result_v2 (UTILITY) ──────────────────────
 
 test("the date in her result is the day in India, not in UTC", () => {
   assert.equal(formatQuizDate(Date.parse("2026-12-02T05:00:00Z")), "2 December 2026");
@@ -238,9 +238,9 @@ const fnBody = (src: string, fn: string) => {
   return src.slice(at, src.indexOf("\n}\n", at));
 };
 
-test("assessment_result_v1 gets its four body values in the approved order, and her lead id for the button", () => {
+test("assessment_result_v2 gets its four body values in the approved order, and her lead id for the button", () => {
   const b = fnBody(WA, "sendAssessmentResult");
-  assert.match(WA, /export const ASSESSMENT_RESULT_TEMPLATE = 'assessment_result_v1'/);
+  assert.match(WA, /export const ASSESSMENT_RESULT_TEMPLATE = 'assessment_result_v2'/);
   assert.match(b, /\[firstName, result\.completedOn, result\.score, result\.markers\],\s*languageOverride,\s*leadId,/);
 });
 
@@ -264,7 +264,7 @@ test("the poll and quiz-lead both send through the shared chain", () => {
 
 // ── "Not right now" to the budget (nurture_money): her result, nothing else ──
 //
-// assessment_result_v1 is her result and nothing else: no booking line, and its
+// assessment_result_v2 is her result and nothing else: no booking line, and its
 // "View my result" button opens her result page, which shows a money-gated
 // woman no booking. So she keeps it. Both marketing fallbacks ask her to book
 // the call, so for her they are never sent.
@@ -340,7 +340,7 @@ test("sent result-only, a missing utility template is settled, never replaced by
     assert.equal(result.sent, false);
     assert.match(result.skipped ?? "", /^result only/);
     assert.ok(templates.length > 0, "the utility result was tried");
-    assert.deepEqual([...new Set(templates)], ["assessment_result_v1"], "nothing but her result was tried");
+    assert.deepEqual([...new Set(templates)], ["assessment_result_v2"], "nothing but her result was tried");
   });
 });
 

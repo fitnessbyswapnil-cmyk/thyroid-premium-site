@@ -210,3 +210,5 @@ Button (visit website, dynamic, same as v1): `View my result` →
   as Marketing, keep the old one.
 - Same day: `booking_cancelled_v1` and `call_reminder_24h_v2` came back
   approved as Utility and are on `UTILITY_TEMPLATES`.
+- Same day, ~14:10 UTC: all six Part B templates APPROVED as Utility; the code
+  sends them from PR #263.

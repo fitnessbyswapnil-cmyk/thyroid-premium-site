@@ -1,6 +1,6 @@
 /**
  * The report reminders (lib/reminder-plan): which 24-hour reminder template
- * she gets (call_reminder_24h_v2 with the report line, or today's
+ * she gets (call_reminder_24h_v3 with the report line, or today's
  * call_reminder_24h), the config-error fallback between them, and the one free
  * 6-hour report reminder. Pure planners plus the claim-then-send step with fake
  * senders; the claim itself runs on the real SQL against node:sqlite.
@@ -85,10 +85,10 @@ test("24h: her state is found by her last 10 digits, however the sheet wrote the
   }
 });
 
-test("24h: v2 takes the same two params as today's, the slot exactly as call_reminder_24h's {{2}}", () => {
+test("24h: v3 takes the same two params as today's, the slot exactly as call_reminder_24h's {{2}}", () => {
   const p = planCallReminder24h({ name: "Asha Testcase", phone: HER, sessionAt: SLOT, v3: true, flows: new Map() });
   assert.equal(CALL_REMINDER_24H_TEMPLATE, "call_reminder_24h");
-  assert.equal(CALL_REMINDER_24H_V2_TEMPLATE, "call_reminder_24h_v2");
+  assert.equal(CALL_REMINDER_24H_V2_TEMPLATE, "call_reminder_24h_v3");
   assert.deepEqual(p.attempts[0].params, p.attempts[1].params);
   assert.match(p.attempts[0].params[1], /^7:00\s?pm$/i, "no zone suffix, as today's template");
   assert.equal(p.attempts.at(-1)?.template, CALL_REMINDER_24H_TEMPLATE, "the last attempt is always today's");
