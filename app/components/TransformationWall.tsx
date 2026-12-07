@@ -73,7 +73,7 @@ import { useInView } from "../lib/useInView";
 // Yellow, not the competitor's red: red is this page's button colour, and the
 // moment red appears as display type every red button stops reading as a
 // button.
-const WALL = [
+export const WALL = [
   {
     src: "/transformations/Vaidehi 1.png",
     before: "/transformations/cards/vaidehi-before.jpg",

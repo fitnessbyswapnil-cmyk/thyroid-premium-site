@@ -7,7 +7,7 @@ import SectionCta from './SectionCta'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type ProofCard = {
+export type ProofCard = {
   id: string
   image: string
   headline: string
@@ -63,7 +63,7 @@ const FEATURED = [
 //   DESKTOP → split in half into 2 marquee rows (see ROW1/ROW2 below)
 //   MOBILE  → single snap-scroll over every card
 
-const ALL_CARDS: ProofCard[] = [
+export const ALL_CARDS: ProofCard[] = [
   {
     id: 'c1',
     image: '/whatsapp-proof/Shariya-Sultana.jpeg',
@@ -391,7 +391,7 @@ function ProofCard({
 // app/decode/premium/whatsapp.css.
 
 /** Her quote with its one marked phrase; the quote alone if `mark` is not in it. */
-function MarkedQuote({ quote, mark }: { quote: string; mark?: string }) {
+export function MarkedQuote({ quote, mark }: { quote: string; mark?: string }) {
   const at = mark ? quote.indexOf(mark) : -1
   if (!mark || at < 0) return <>{quote}</>
   return (

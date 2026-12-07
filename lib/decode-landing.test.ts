@@ -212,18 +212,21 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["the diet loop", "<StuckLoop />"],
     ["handed vs instead", "lines={COMPARE_OLD}"],
     // 26-Nov: the clinic skin adds countUp; the marker matches with or without it.
-    ["proof: transformations", "<TransformationWall compact"],
+    // 7-Dec-2026: the owner picked a new look for each proof block; they are
+    // /decode-only components now (app/decode/proof/), the homepage keeps
+    // TransformationWall, VideoTestimonial and WhatsappProofSection.
+    ["proof: transformations", "<CaseWall />"],
     ["who this is for", 'id="fit-heading"'],
     ["meet your coach", "<CoachIntro />"],
     ["the method", 'id="method-heading"'],
     // 6-Dec-2026: the proof components take `premium` on /decode (the
     // premium look, docs/decode-premium-plan-2026-12-06.md); the homepage
     // renders them without it.
-    ["proof: videos", "<VideoTestimonial compact premium />"],
+    ["proof: videos", "<ClientStories />"],
     // Added 25-Sep: prospects ask for Hashimoto's proof by name. Its own
     // guards live in lib/hashimoto-proof.test.ts.
     ["proof: Hashimoto's", "<HashimotoProof premium />"],
-    ["proof: screenshots", "<WhatsappProofSection hideCta limit={3} verbatim premium />"],
+    ["proof: screenshots", "<ClientMessages />"],
     ["how booking works", 'id="steps-heading"'],
     ["what she leaves with", "lines={GET}"],
     ["FAQ", 'id="faq-heading"'],
@@ -333,10 +336,15 @@ test("the page's own words stay under budget", () => {
 });
 
 test("proof is capped, and never cut", () => {
-  assert.match(PAGE, /<WhatsappProofSection hideCta limit=\{3\} verbatim premium \/>/);
-  // Faces and voices: owner's explicit call — never cut.
-  assert.match(PAGE, /<TransformationWall compact[^>]*\/>/);
-  assert.ok(PAGE.includes("<VideoTestimonial compact premium />"));
+  // Three screenshots, never all of them.
+  assert.ok(PAGE.includes("<ClientMessages />"));
+  assert.match(read("app/decode/proof/ClientMessages.tsx"), /ALL_CARDS\.slice\(0, 3\)/);
+  // Faces and voices: owner's explicit call — never cut. Every card and every
+  // story in the shared data renders.
+  assert.ok(PAGE.includes("<CaseWall />"));
+  assert.match(read("app/decode/proof/CaseWall.tsx"), /WALL\.map\(/);
+  assert.ok(PAGE.includes("<ClientStories />"));
+  assert.match(read("app/decode/proof/ClientStories.tsx"), /STORIES/);
   assert.equal((WALL.match(/src: "\/transformations\//g) ?? []).length, 4);
 });
 
@@ -370,6 +378,11 @@ test("nothing is printed on top of the evidence", () => {
   assert.ok(!/stats:/.test(video), "the chips are a caption line now");
   for (const label of ["Real Client Story", "Featured Story", "take my word"]) {
     assert.ok(!video.includes(label), `"${label}" is gone on purpose`);
+    assert.ok(!rendered("app/decode/proof/ClientStories.tsx").includes(label), `"${label}" is gone on purpose`);
+  }
+  // /decode's own proof blocks (7-Dec-2026): no badge or chip data either.
+  for (const f of ["app/decode/proof/ClientMessages.tsx", "app/decode/proof/ClientStories.tsx", "app/decode/proof/CaseWall.tsx"]) {
+    assert.ok(!/\b(tags|stats):/.test(rendered(f)), `${f} must not carry badge data`);
   }
 });
 
@@ -386,6 +399,9 @@ test("no emoji in anything this page renders", () => {
     "app/components/VideoTestimonial.tsx",
     "app/components/WhatsappProofSection.tsx",
     "app/components/TransformationWall.tsx",
+    "app/decode/proof/CaseWall.tsx",
+    "app/decode/proof/ClientStories.tsx",
+    "app/decode/proof/ClientMessages.tsx",
   ]) {
     // HTML entities hide them from a plain scan: the one this removed was
     // written &#127916;, not as a literal character.
@@ -406,6 +422,12 @@ test("neither templated \"Real X. Real Y.\" heading is back", () => {
   // array or it becomes a lie the first time a card is added or dropped.
   assert.match(wall, /COUNT_WORD/);
   assert.ok(!/\b(Three|Four|Five) women\./.test(wall), "the count must not be typed by hand");
+  // /decode's own before/after block follows the same rule.
+  const caseWall = rendered("app/decode/proof/CaseWall.tsx");
+  assert.ok(!caseWall.includes("Real women"));
+  assert.match(caseWall, /COUNT_WORD/);
+  assert.ok(!/\b(Three|Four|Five) women\./.test(caseWall), "the count must not be typed by hand");
+  assert.ok(!rendered("app/decode/proof/ClientMessages.tsx").includes("Real feedback"));
 });
 
 // Was "no certificate scans" (14-Sep trim, when the page was cut for length).

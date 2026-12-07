@@ -1,0 +1,388 @@
+/* /decode WhatsApp proof, "Zoom on her message" (ClientMessages.tsx; owner picked it, 7-Dec-2026).
+   Every selector starts with `.theme-clinic.decode-premium .wa-b` and every
+   class made here starts with `wa-b-`, so nothing leaks into the other
+   other sections or the old proof styles.
+
+   One template for all three cards, top to bottom:
+     her line, word for word, with its ONE phrase on the ads' yellow marker
+     the lens: a 4:3 window, the same size on every card, holding a close-up
+       of the bubbles around her message (the real screenshot, scaled and
+       moved by WaB.tsx; the window clips it, nothing is drawn on it)
+     her name and what she is, and a "See full chat" button
+   The button opens the whole screenshot, uncropped, in a full-screen dialog. */
+
+/* ── Section ──────────────────────────────────────────────────────────── */
+
+/* Sand, the ground this block sits on in /decode (band-sand). */
+.theme-clinic.decode-premium .wa-b {
+  background: var(--dp-sand);
+  padding-block: 56px;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-head {
+  margin-bottom: 32px;
+  text-align: center;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-head .section-label {
+  margin: 0 0 14px;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-head .section-title {
+  max-width: 20ch;
+  margin: 0 auto;
+}
+
+/* Stacked: one column on phones, two plus one on tablets, one row of three
+   on wide screens. Never a carousel. */
+.theme-clinic.decode-premium .wa-b .wa-b-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 420px);
+  justify-content: center;
+  gap: 20px;
+}
+
+/* ── Card ─────────────────────────────────────────────────────────────── */
+
+/* The page's one card style. 8px of white all round frames the lens; the
+   words inside sit 20px from the edge (8 + 12). */
+.theme-clinic.decode-premium .wa-b .wa-b-card {
+  display: grid;
+  grid-template-rows: auto auto auto;
+  align-content: start;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  background: var(--dp-white);
+  border: var(--dp-card-border);
+  border-radius: var(--dp-card-radius);
+  box-shadow: var(--dp-card-shadow);
+  color: var(--dp-ink);
+  text-align: left;
+}
+
+/* Her words. Two lines are always reserved, so a one-line quote leaves the
+   lens exactly where a two-line one does and every card is the same height;
+   a one-line quote sits in the middle of that space. The opening mark hangs
+   in the margin, so the words line up with the name below. */
+.theme-clinic.decode-premium .wa-b .wa-b-quote {
+  display: flex;
+  align-items: center;
+  min-height: calc(2 * 1.3 * clamp(18px, 2.8vw + 9px, 20px) + 34px);
+  margin: 0;
+  padding: 16px 12px 18px;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-quote p {
+  margin: 0;
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: clamp(18px, 2.8vw + 9px, 20px);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--dp-ink);
+  text-indent: -0.42em;
+  text-wrap: balance;
+}
+
+/* The ONE marked phrase (MarkedQuote renders <mark class="wa-card__mark">).
+   Styled here as well, so this block keeps its marker whatever happens to
+   whatsapp.css: the ads' yellow laid behind the words like a highlighter
+   stroke, on one line; ink on #FFD75E is 15:1. */
+.theme-clinic.decode-premium .wa-b .wa-card__mark {
+  position: relative;
+  z-index: 0;
+  display: inline-block;
+  text-indent: 0;
+  white-space: nowrap;
+  padding: 0 0.16em;
+  margin: 0 -0.06em;
+  background: none;
+  color: inherit;
+}
+.theme-clinic.decode-premium .wa-b .wa-card__mark::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0.1em 0 0.04em;
+  border-radius: 0.3em 0.18em 0.34em 0.2em;
+  background: var(--dp-yellow);
+  transform: none;
+}
+
+/* ── The lens ─────────────────────────────────────────────────────────────
+   One shape on every card (4:3) and the card's full inner width, so in a
+   row of cards every lens is the same size. Inside, the screenshot is
+   placed by WaB.tsx: its width, left and top are percentages worked out
+   from the measured box, so the close-up scales with the lens and stays
+   on the same bubbles at every screen size. Corners are concentric with
+   the card's (20px outer, 8px gap, 12px inner). */
+.theme-clinic.decode-premium .wa-b .wa-b-lens {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  /* The chat's own ground, so a picture still loading reads as a chat. */
+  background: var(--wa-b-ground, #efe7de);
+  cursor: zoom-in;
+  isolation: isolate;
+}
+/* A hairline on the window's edge, above the picture: the frame, not a
+   mark on the screenshot. */
+.theme-clinic.decode-premium .wa-b .wa-b-lens::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(34, 9, 15, 0.08);
+  pointer-events: none;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-lens-img {
+  position: absolute;
+  max-width: none;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-lens-img-top {
+  object-fit: cover;
+  object-position: top;
+}
+
+/* ── Who sent it, and the way to the whole chat ───────────────────────── */
+.theme-clinic.decode-premium .wa-b .wa-b-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 4px 4px 12px;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-who {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-name {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--dp-ink);
+  white-space: nowrap;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-role {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--dp-muted);
+  white-space: nowrap;
+}
+
+/* A clear secondary button: white, an ink hairline, ink label. The red
+   stays on the page's one call to action. 44px tall. */
+.theme-clinic.decode-premium .wa-b .wa-b-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 14px;
+  border: 1px solid rgba(34, 9, 15, 0.18);
+  border-radius: 999px;
+  background: var(--dp-white);
+  color: var(--dp-ink);
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--dp-ease-out),
+    background-color 160ms var(--dp-ease-out),
+    border-color 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .wa-b .wa-b-open svg {
+  flex: none;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-open:active {
+  transform: scale(0.97);
+}
+.theme-clinic.decode-premium .wa-b .wa-b-open:focus-visible {
+  outline: 2px solid var(--dp-red);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium .wa-b .wa-b-open:hover {
+    background: var(--dp-cream);
+    border-color: rgba(34, 9, 15, 0.32);
+  }
+}
+
+/* Under 360px the button takes its own full-width row, on every card at
+   once, so the cards stay the same height. */
+@media (max-width: 359px) {
+  .theme-clinic.decode-premium .wa-b .wa-b-foot {
+    grid-template-columns: minmax(0, 1fr);
+    padding-right: 12px;
+  }
+  .theme-clinic.decode-premium .wa-b .wa-b-open {
+    width: 100%;
+  }
+}
+
+/* ── The full chat ────────────────────────────────────────────────────────
+   A modal <dialog> covering the screen: her name and a 44px Close button
+   on top, the whole screenshot under them, fitted (object-fit contain),
+   never cropped. Escape, the Close button or a tap anywhere closes it. */
+.theme-clinic.decode-premium .wa-b .wa-b-sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dp-white);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet::backdrop {
+  background: #22090f; /* literal: ::backdrop does not inherit custom properties in every browser */
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: max(12px, env(safe-area-inset-top)) 16px 12px 20px;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-who {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-name {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--dp-white);
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-role {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  /* #E5DCD9-ish on the dark ground: well over 4.5:1. */
+  color: rgba(255, 255, 255, 0.82);
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dp-white);
+  color: var(--dp-ink);
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-close:active {
+  transform: scale(0.97);
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-close:focus-visible {
+  outline: 2px solid var(--dp-white);
+  outline-offset: 3px;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-body {
+  position: relative;
+  min-height: 0;
+  margin: 4px 16px max(20px, env(safe-area-inset-bottom));
+  cursor: zoom-out;
+}
+.theme-clinic.decode-premium .wa-b .wa-b-sheet-img {
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Opening: the ground fades in and the picture settles from 96%. Transform
+   and opacity only; reduced motion opens it at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .theme-clinic.decode-premium .wa-b .wa-b-sheet[open]::backdrop {
+    animation: wa-b-fade 200ms var(--dp-ease-out);
+  }
+  .theme-clinic.decode-premium .wa-b .wa-b-sheet[open] .wa-b-sheet-bar {
+    animation: wa-b-fade 240ms var(--dp-ease-out);
+  }
+  .theme-clinic.decode-premium .wa-b .wa-b-sheet[open] .wa-b-sheet-img {
+    animation: wa-b-settle 320ms var(--dp-ease-out);
+  }
+}
+@keyframes wa-b-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes wa-b-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .wa-b .wa-b-open,
+  .theme-clinic.decode-premium .wa-b .wa-b-sheet-close {
+    transition: none;
+  }
+  .theme-clinic.decode-premium .wa-b .wa-b-open:active,
+  .theme-clinic.decode-premium .wa-b .wa-b-sheet-close:active {
+    transform: none;
+  }
+}
+
+/* ── Wider screens ────────────────────────────────────────────────────── */
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .wa-b {
+    padding-block: 112px;
+  }
+  .theme-clinic.decode-premium .wa-b .wa-b-head {
+    margin-bottom: 48px;
+  }
+  /* Two plus one: the third card sits alone under the pair, same width. */
+  .theme-clinic.decode-premium .wa-b .wa-b-grid {
+    grid-template-columns: repeat(2, minmax(0, 360px));
+    gap: 24px;
+  }
+  .theme-clinic.decode-premium .wa-b .wa-b-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: min(100%, 360px);
+  }
+  .theme-clinic.decode-premium .wa-b .wa-b-sheet-body {
+    margin: 4px 32px 32px;
+  }
+}
+@media (min-width: 1100px) {
+  .theme-clinic.decode-premium .wa-b .wa-b-grid {
+    grid-template-columns: repeat(3, minmax(0, 360px));
+  }
+  .theme-clinic.decode-premium .wa-b .wa-b-card:last-child:nth-child(odd) {
+    grid-column: auto;
+    width: auto;
+    justify-self: stretch;
+  }
+}

@@ -30,7 +30,7 @@ const POSTERS = {
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 
-type Story = {
+export type Story = {
   id: string;
   src: string;
   poster: string;
@@ -59,7 +59,7 @@ type Story = {
   detail: string;
 };
 
-const STORIES: Story[] = [
+export const STORIES: Story[] = [
   {
     id: "kshama",
     src: SRCS.kshama,

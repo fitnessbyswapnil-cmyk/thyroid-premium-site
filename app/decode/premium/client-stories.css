@@ -1,0 +1,434 @@
+/* /decode client videos, "One featured story + two" (ClientStories.tsx; owner picked it, 7-Dec-2026).
+   Every selector starts with .theme-clinic.decode-premium .video-c and every
+   class is video-c-*, so nothing leaks into the other sections or the live
+   page. Tokens (--dp-*) come from app/decode/premium/base.css.
+
+   Every frame takes its video's own shape (Kshama 1 / 1, the other two
+   16 / 9, set inline from story.aspect) and shows the whole picture: object-
+   fit contain, no zoom, no crop. */
+
+/* ── Section ──────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .video-c {
+  background: var(--dp-cream);
+  padding-block: clamp(4rem, 9vw, 7rem);
+}
+
+.theme-clinic.decode-premium .video-c .video-c-head {
+  text-align: center;
+  margin: 0 0 36px;
+}
+.theme-clinic.decode-premium .video-c .video-c-title {
+  margin: 16px auto 0;
+  max-width: 22ch;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .video-c .video-c-head {
+    margin-bottom: 56px;
+  }
+}
+
+/* ── Layout: one story large, two beside each other under it ────────────
+   Phones: one column, 560px at most. From 768px the featured card splits
+   (video left, words right) and the pair sits side by side. Stacked, never
+   a carousel. */
+.theme-clinic.decode-premium .video-c .video-c-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  max-width: 560px;
+  margin-inline: auto;
+}
+.theme-clinic.decode-premium .video-c .video-c-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .video-c .video-c-stack {
+    max-width: 1080px;
+    gap: 24px;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    align-items: stretch;
+  }
+}
+
+/* ── Card: the page's one card style; the frame sits 8px inside it ───── */
+.theme-clinic.decode-premium .video-c .video-c-card {
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  background: var(--dp-white);
+  border: var(--dp-card-border);
+  border-radius: var(--dp-card-radius);
+  box-shadow: var(--dp-card-shadow);
+}
+
+/* ── The frame ──────────────────────────────────────────────────────── */
+/* Concentric corners: 20px card, 8px inset, 12px frame. The ink only shows
+   for the moment before the poster paints. */
+.theme-clinic.decode-premium .video-c .video-c-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--dp-ink);
+  cursor: pointer;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+.theme-clinic.decode-premium .video-c .video-c-frame:focus-visible {
+  outline: 3px solid var(--dp-red);
+  outline-offset: 2px;
+}
+.theme-clinic.decode-premium .video-c .video-c-video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 50%;
+}
+
+.theme-clinic.decode-premium .video-c .video-c-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* One round white button, an ink triangle, a hairline and a soft low
+   shadow so it holds its edge on a white chart. Centred with margins, so
+   its transform is only ever the hover and press scale. */
+.theme-clinic.decode-premium .video-c .video-c-play {
+  --size: 56px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--dp-white);
+  color: var(--dp-ink);
+  box-shadow:
+    0 0 0 1px rgba(34, 9, 15, 0.06),
+    0 2px 4px rgba(34, 9, 15, 0.14),
+    0 10px 28px -6px rgba(34, 9, 15, 0.42);
+  transition: transform 200ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .video-c .video-c-frame[data-size="lg"] .video-c-play {
+  --size: 68px;
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .video-c .video-c-frame[data-size="lg"] .video-c-play {
+    --size: 80px;
+  }
+}
+.theme-clinic.decode-premium .video-c .video-c-play svg {
+  display: block;
+  flex: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium .video-c .video-c-frame:hover .video-c-play {
+    transform: scale(1.06);
+  }
+}
+.theme-clinic.decode-premium .video-c .video-c-frame:active .video-c-play {
+  transform: scale(0.96);
+  transition-duration: 120ms;
+}
+
+/* Sound toggle while playing: 44px, solid ink, no blur, no border. */
+.theme-clinic.decode-premium .video-c .video-c-mute {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(34, 9, 15, 0.85);
+  color: var(--dp-white);
+  cursor: pointer;
+  transition: transform 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .video-c .video-c-mute:active {
+  transform: scale(0.96);
+}
+.theme-clinic.decode-premium .video-c .video-c-mute:focus-visible {
+  outline: 2px solid var(--dp-cream);
+  outline-offset: 2px;
+}
+
+/* Buffering: white on the dark frame. */
+.theme-clinic.decode-premium .video-c .video-c-buffer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.theme-clinic.decode-premium .video-c .video-c-spin {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: var(--dp-white);
+  animation: video-c-spin 0.8s linear infinite;
+}
+@keyframes video-c-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Her words ──────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .video-c .video-c-quote {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.theme-clinic.decode-premium .video-c .video-c-quote p {
+  margin: 0;
+  max-width: 28ch;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-heading);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--dp-ink);
+  text-wrap: balance;
+}
+/* The opening mark hangs into the padding; the closing one tucks in past
+   Plus Jakarta's wide period. */
+.theme-clinic.decode-premium .video-c .video-c-q-open {
+  margin-left: -0.545em;
+}
+.theme-clinic.decode-premium .video-c .video-c-q-close {
+  margin-left: -0.04em;
+}
+
+.theme-clinic.decode-premium .video-c .video-c-name {
+  font-weight: 700;
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .video-c .video-c-detail {
+  color: var(--dp-muted);
+}
+
+/* ── Featured card ──────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .video-c .video-c-feature {
+  display: flex;
+  flex-direction: column;
+}
+.theme-clinic.decode-premium .video-c .video-c-feature-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 22px 14px 14px 22px;
+}
+.theme-clinic.decode-premium .video-c .video-c-feature .video-c-quote p {
+  max-width: 20ch;
+  font-size: var(--fs-xl);
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+}
+/* Name on one line, the rest under it: a hairline rule above them. */
+.theme-clinic.decode-premium .video-c .video-c-feature-by {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-self: stretch;
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid rgba(34, 9, 15, 0.08);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  font-weight: 500;
+}
+
+/* The play prompt: a quiet white pill with an ink disc; the red stays on
+   the page's one button. */
+.theme-clinic.decode-premium .video-c .video-c-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  margin-top: 20px;
+  padding: 6px 20px 6px 6px;
+  border: 1px solid rgba(34, 9, 15, 0.14);
+  border-radius: 999px;
+  background: var(--dp-white);
+  color: var(--dp-ink);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.2;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--dp-ease-out),
+    background-color 160ms var(--dp-ease-out),
+    border-color 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .video-c .video-c-prompt-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--dp-ink);
+  color: var(--dp-white);
+  flex: none;
+}
+.theme-clinic.decode-premium .video-c .video-c-prompt-icon svg {
+  display: block;
+}
+.theme-clinic.decode-premium .video-c .video-c-prompt-time {
+  padding-left: 12px;
+  border-left: 1px solid rgba(34, 9, 15, 0.14);
+  color: var(--dp-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium .video-c .video-c-prompt:hover {
+    background: var(--dp-cream);
+    border-color: rgba(34, 9, 15, 0.24);
+  }
+}
+.theme-clinic.decode-premium .video-c .video-c-prompt:active {
+  transform: scale(0.97);
+}
+.theme-clinic.decode-premium .video-c .video-c-prompt:focus-visible {
+  outline: 3px solid var(--dp-red);
+  outline-offset: 2px;
+}
+
+/* From 768px: her square video on the left, her words on the right,
+   vertically centred against it. */
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .video-c .video-c-feature {
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-feature-body {
+    padding: 24px 28px 24px 36px;
+  }
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .video-c .video-c-feature {
+    grid-template-columns: minmax(0, 0.94fr) minmax(0, 1fr);
+  }
+  .theme-clinic.decode-premium .video-c .video-c-feature-body {
+    padding: 40px 48px 40px 56px;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-feature .video-c-quote p {
+    font-size: var(--fs-2xl);
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-feature-by {
+    margin-top: 32px;
+    padding-top: 20px;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-prompt {
+    margin-top: 28px;
+  }
+}
+
+/* ── The pair: same template, same height, names on one line ─────────── */
+.theme-clinic.decode-premium .video-c .video-c-side {
+  display: flex;
+  flex-direction: column;
+}
+.theme-clinic.decode-premium .video-c .video-c-side-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: 18px 14px 12px 22px;
+}
+/* The rule, her name and the running time sit on the card's floor, so both
+   cards end level whatever the length of her line. */
+.theme-clinic.decode-premium .video-c .video-c-by {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: auto 0 0;
+  padding-top: 14px;
+  border-top: 1px solid rgba(34, 9, 15, 0.08);
+  font-size: clamp(13px, 3.6vw, 15px);
+  line-height: var(--lh-tight);
+  font-weight: 500;
+}
+.theme-clinic.decode-premium .video-c .video-c-by-text {
+  margin: 0;
+  min-width: 0;
+  text-wrap: balance;
+}
+.theme-clinic.decode-premium .video-c .video-c-len {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  color: var(--dp-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.theme-clinic.decode-premium .video-c .video-c-len svg {
+  display: block;
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .video-c .video-c-side .video-c-quote {
+  margin-bottom: 18px;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .video-c .video-c-by {
+    font-size: var(--fs-2xs);
+  }
+}
+/* Desktop: her line one step up, so both lines run to two and the pair
+   reads as a matched set; still a clear step under the featured line. */
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .video-c .video-c-side-body {
+    padding: 22px 22px 16px 28px;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-side .video-c-quote p {
+    max-width: 22ch;
+    font-size: var(--fs-xl);
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-side .video-c-quote {
+    margin-bottom: 24px;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-by {
+    padding-top: 16px;
+  }
+}
+
+/* ── Reduced motion: the final state, no movement ─────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .video-c :is(.video-c-play, .video-c-mute, .video-c-prompt) {
+    transition: none;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-frame:hover .video-c-play,
+  .theme-clinic.decode-premium .video-c .video-c-frame:active .video-c-play,
+  .theme-clinic.decode-premium .video-c .video-c-mute:active,
+  .theme-clinic.decode-premium .video-c .video-c-prompt:active {
+    transform: none;
+  }
+  .theme-clinic.decode-premium .video-c .video-c-spin {
+    animation-duration: 1.6s;
+  }
+}
