@@ -424,17 +424,20 @@ export function inboundSkip(
  * booked with, as the call reminders match her. Past ones included: callers
  * decide how far back counts.
  */
+/** A live (not cancelled) free-call booking with a readable start, whoever booked it. */
+export function isLiveFreeCall(b: UpcomingBooking): boolean {
+  return (
+    !CANCELLED_STATUSES.has(b.status) &&
+    LIVE_STATUSES.has(b.status) &&
+    (b.eventSlug === "" || b.eventSlug === CAL_FREE_CALL_EVENT_SLUG) &&
+    Number.isFinite(b.startMs)
+  );
+}
+
 export function liveFreeCallsOf(bookings: readonly UpcomingBooking[], phone: string): UpcomingBooking[] {
   const key = phoneKey(phone);
   if (!key) return [];
-  return bookings.filter(
-    (b) =>
-      b.phones.includes(key) &&
-      !CANCELLED_STATUSES.has(b.status) &&
-      LIVE_STATUSES.has(b.status) &&
-      (b.eventSlug === "" || b.eventSlug === CAL_FREE_CALL_EVENT_SLUG) &&
-      Number.isFinite(b.startMs),
-  );
+  return bookings.filter((b) => b.phones.includes(key) && isLiveFreeCall(b));
 }
 
 /** Her soonest live free-call booking far enough ahead, or why there is none. */

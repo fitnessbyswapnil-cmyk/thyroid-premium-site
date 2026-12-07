@@ -839,3 +839,30 @@ test("no name and no Meet link never read oddly", () => {
   assert.equal(soonText("6:00 pm IST", "https://meet.google.com/abc-defg-hij"), "Your call starts at 6:00 pm IST. Join here when it is time:\nhttps://meet.google.com/abc-defg-hij");
   assert.equal(reportAckText("Priya"), "Got it, thank you Priya. Swapnil will go through it before your call.");
 });
+
+test("a tap from her Leads row number resolves the booking that holds her other number", () => {
+  // The confirmation also goes to her row's number; she taps it there.
+  const theirs = booking({ uid: "bk_row", startMs: SLOT_NEW, phones: ["9990000002"] });
+  const mapped = { messageId: "m_row", uid: "bk_row", kind: "confirm" as const, startMs: SLOT_NEW, at: NOW };
+  const r = currentBookingOf([theirs], HER, mapped, NOW);
+  assert.equal(r.booking?.uid, "bk_row", "our own message's booking, whichever number it holds");
+  assert.equal(r.moved, false);
+  // Without the mapping a stranger's booking is never hers.
+  assert.equal(currentBookingOf([theirs], HER, null, NOW).booking, null);
+  // A cancelled or past mapped booking is not used.
+  assert.equal(currentBookingOf([booking({ uid: "bk_row", phones: ["9990000002"], status: "cancelled" })], HER, mapped, NOW).booking, null);
+});
+
+test("answers: a reply that did not go gives back the tap and the answer, so her next tap is answered", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const down = harness(opened.db, { text: { sent: false, rejected: true, error: "131000: boom" } });
+  const run = (h: ReturnType<typeof harness>, m: WaInbound) => runReportAnswers(answersFrom(m), { mode: "on", trusted: true }, h.deps);
+  assert.deepEqual(results(await run(down, answerMsg("f1", "report_yes"))), ["send_failed"]);
+  assert.equal((await readFlowState(opened.db, HER))?.reportAnswer ?? null, null, "the answer is not kept");
+  assert.deepEqual(opened.claims(REPORT_ANSWER_CLAIM_KIND), [], "the tap's marker is given back");
+  const up = harness(opened.db);
+  assert.deepEqual(results(await run(up, answerMsg("f2", "report_yes"))), ["sent_yes"], "the same answer, tapped again, is answered");
+  assert.deepEqual(results(await run(up, answerMsg("f1", "report_yes"))), ["same_answer"], "and a late redelivery of the first tap sends nothing");
+  assert.equal(up.sent.length, 1);
+});

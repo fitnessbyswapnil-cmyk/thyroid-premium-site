@@ -306,6 +306,27 @@ async function release(db: D1Database | null, phone: string, at: number, column:
   }
 }
 
+/** The reply to her answer did not go: forget the answer this call stored, so her next tap is recorded and answered. */
+export async function releaseReportAnswer(db: D1Database | null, phone: string, at: number): Promise<boolean> {
+  if (!db) return false;
+  const key = await phoneKeyOf(phone);
+  if (!key) return false;
+  try {
+    await ready(db);
+    const r = await within(
+      TIMEOUT_MS,
+      db
+        .prepare(`UPDATE wa_flow_state SET report_answer = NULL, report_answered_at = NULL WHERE phone_key = ?1 AND report_answered_at = ?2`)
+        .bind(key, at)
+        .run(),
+    );
+    return r?.meta?.changes === 1;
+  } catch (err) {
+    console.error("[wa-flow-state] report answer release failed:", errText(err));
+    return false;
+  }
+}
+
 /** The report question did not go: ask again on her next Confirm tap. */
 export function releaseReportAsked(db: D1Database | null, phone: string, at: number): Promise<boolean> {
   return release(db, phone, at, "report_asked_at", "report asked");

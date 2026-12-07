@@ -77,6 +77,7 @@ import {
   MAX_MESSAGE_AGE_HOURS,
   MAX_PER_REQUEST,
   claimKind,
+  isLiveFreeCall,
   liveFreeCallsOf,
   quickReplyOf,
   releaseKind,
@@ -93,6 +94,7 @@ import {
   claimReportAck,
   lookupMessage,
   markReportAsked,
+  releaseReportAnswer,
   releaseReportAsked,
   markReportReceived,
   recordReportAnswer,
@@ -217,10 +219,15 @@ export function currentBookingOf(
   mapped: MappedMessage | null,
   now: number,
 ): { booking: UpcomingBooking | null; moved: boolean } {
+  const notPast = (b: UpcomingBooking) => b.startMs > now - STARTED_GRACE_MINUTES * MINUTE;
   const live = liveFreeCallsOf(bookings, phone)
-    .filter((b) => b.startMs > now - STARTED_GRACE_MINUTES * MINUTE)
+    .filter(notPast)
     .sort((a, b) => a.startMs - b.startMs);
-  const booking = (mapped ? live.find((b) => b.uid === mapped.uid) : undefined) ?? live[0] ?? null;
+  // The tapped message is ours, sent to this number about that booking, so its
+  // uid counts even when the booking holds her OTHER number (the confirmation
+  // also goes to her Leads row number).
+  const byUid = mapped ? bookings.find((b) => b.uid === mapped.uid && isLiveFreeCall(b) && notPast(b)) : undefined;
+  const booking = byUid ?? live[0] ?? null;
   return { booking, moved: !!(mapped && booking && isOtherSlot(mapped, booking)) };
 }
 
@@ -665,6 +672,10 @@ export async function runReportAnswers(
       const r = await safeSend(() => deps.sendText(tap.phone, text));
       if (!r.sent) {
         error(`[report-answer] ***${phone4} not sent: ${r.skipped ?? r.error ?? "unknown"}`);
+        // Give back the tap's marker and the answer this call stored, so her
+        // next tap of a button is recorded and answered.
+        await releaseKind(ledger, tap.messageId, REPORT_ANSWER_CLAIM_KIND);
+        if (recorded === "won") await releaseReportAnswer(ledger, tap.phone, now);
         note({ phone4, answer, result: "send_failed" });
         continue;
       }
