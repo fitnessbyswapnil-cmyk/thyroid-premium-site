@@ -109,7 +109,7 @@ import {
   type WaTemplatesV3Mode,
 } from "./whatsapp.ts";
 // This file's own claimStory is the per-BOOKING marker; this one is per LEAD.
-import { claimStory as claimLeadStory } from "./wa-flow-state.ts";
+import { claimStory as claimLeadStory, releaseStoryStamp } from "./wa-flow-state.ts";
 import type { D1Database } from "./ledger.ts";
 import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
 
@@ -699,10 +699,12 @@ async function deliverStory(
   }
 
   if (!sentAs) {
-    // Refused or never attempted: free the booking marker for her next
-    // message. Unknown: keep it, so she can never get it twice. (The per-lead
-    // stamp has no release in lib/wa-flow-state, so it stays either way.)
-    if (!unknown) await releaseStory(ledger, booking.uid);
+    // Refused or never attempted: free the booking marker (and the per-lead
+    // stamp) for her next turn. Unknown: keep both, so she can never get it twice.
+    if (!unknown) {
+      await releaseStory(ledger, booking.uid);
+      if (perLead) await releaseStoryStamp(ledger, inbound.phone, now);
+    }
     return unknown ? "send_unknown" : "send_failed";
   }
 

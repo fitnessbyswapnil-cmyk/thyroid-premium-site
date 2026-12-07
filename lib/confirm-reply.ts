@@ -93,6 +93,7 @@ import {
   claimReportAck,
   lookupMessage,
   markReportAsked,
+  releaseReportAsked,
   markReportReceived,
   recordReportAnswer,
   type MappedMessage,
@@ -126,10 +127,17 @@ export const REPORT_BUTTONS: readonly (ReplyButton & { answer: ReportAnswer })[]
 
 // ── The words (no em or en dash, no price, simple English) ──────────────────
 
+/** Her first name, or "" when there is none (firstNameOf's "there" reads wrong after "Thank you,"). */
+function realName(first: string): string {
+  const f = String(first ?? "").trim();
+  return f && f.toLowerCase() !== "there" ? f : "";
+}
+
 /** B: her first Confirm tap. Sent with REPORT_BUTTONS. */
 export function firstTapText(first: string, when: string, meet: string): string {
+  const name = realName(first);
   return (
-    `Thank you, ${first}. Your call is confirmed for ${when}.\n\n` +
+    `Thank you${name ? `, ${name}` : ""}. Your call is confirmed for ${when}.\n\n` +
     `Google Meet link: ${meet}\n\n` +
     "One quick question: do you have a recent thyroid blood report (TSH, T3, T4)?"
   );
@@ -137,23 +145,26 @@ export function firstTapText(first: string, when: string, meet: string): string 
 
 /** C: any later tap. `moved` when the tapped message spoke about another slot. */
 export function laterTapText(first: string, when: string, meet: string, moved: boolean): string {
-  const opening = moved
-    ? `You are all set, ${first}. Your call was moved. The new time is ${when}.`
-    : `You are all set, ${first}. Your call is on ${when}.`;
+  const name = realName(first);
+  const hi = `You are all set${name ? `, ${name}` : ""}.`;
+  const opening = moved ? `${hi} Your call was moved. The new time is ${when}.` : `${hi} Your call is on ${when}.`;
   return `${opening}\n\nGoogle Meet link: ${meet}\n\nSee you then.`;
 }
 
 /** D: no live upcoming booking on this number. */
 export const NO_BOOKING_TEXT = `I cannot see a booked call for this number right now. You can pick a new time here:\n${CAL_BOOKING_PAGE}`;
 
-/** E: the call is about to start, or has just started. */
+/** E: the call is about to start, or has just started. `meet` "" when Cal.com has no Meet link. */
 export function soonText(time: string, meet: string): string {
-  return `Your call starts at ${time}. Join here when it is time:\n${meet}`;
+  const link = String(meet ?? "").trim();
+  if (!link || link === RESCHEDULED_NO_MEET_LINK) return `Your call starts at ${time}. Your Google Meet link is in your Cal.com email.`;
+  return `Your call starts at ${time}. Join here when it is time:\n${link}`;
 }
 
 /** F: Cal.com could not be read. No report question. */
 export function calDownText(first: string): string {
-  return `Thank you, ${first}. Your call is confirmed. Your Google Meet link is in your Cal.com email.`;
+  const name = realName(first);
+  return `Thank you${name ? `, ${name}` : ""}. Your call is confirmed. Your Google Meet link is in your Cal.com email.`;
 }
 
 /** Her answer to the report question. */
@@ -165,7 +176,8 @@ export const REPORT_ANSWER_TEXT: Readonly<Record<ReportAnswer, string>> = {
 
 /** Her report arrived. */
 export function reportAckText(first: string): string {
-  return `Got it, thank you ${first}. Swapnil will go through it before your call.`;
+  const name = realName(first);
+  return `Got it, thank you${name ? ` ${name}` : ""}. Swapnil will go through it before your call.`;
 }
 
 /** "6:00 pm IST": the clock time of an instant in India. */
@@ -518,6 +530,11 @@ export async function runConfirmReplies(
             text = confirmReplyText(plan, false);
             r = await safeSend(() => deps.sendText(tap.phone, text));
             result = "sent_first_as_text";
+          }
+          if (result === "sent_first_as_text" || (!r.sent && (r.rejected || r.skipped))) {
+            // The question never reached her: ask it on her next tap. The
+            // story still follows a reply that went (it is once per lead).
+            await releaseReportAsked(ledger, tap.phone, now);
           }
         } else {
           r = await safeSend(() => deps.sendText(tap.phone, text));

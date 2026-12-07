@@ -284,6 +284,39 @@ export function claimReportNudge(db: D1Database | null, phone: string, at: numbe
 }
 
 /**
+ * Gives a stamp back when the message it guarded definitely did not go (Meta
+ * refused it or it was never sent), so her next tap or message can try again.
+ * Only the stamp this call wrote (same `at`) is cleared. Never on an unknown
+ * outcome (a timeout): then it stays, so she can never get it twice.
+ */
+async function release(db: D1Database | null, phone: string, at: number, column: "report_asked_at" | "story_at", label: string): Promise<boolean> {
+  if (!db) return false;
+  const key = await phoneKeyOf(phone);
+  if (!key) return false;
+  try {
+    await ready(db);
+    const r = await within(
+      TIMEOUT_MS,
+      db.prepare(`UPDATE wa_flow_state SET ${column} = NULL WHERE phone_key = ?1 AND ${column} = ?2`).bind(key, at).run(),
+    );
+    return r?.meta?.changes === 1;
+  } catch (err) {
+    console.error(`[wa-flow-state] ${label} release failed:`, errText(err));
+    return false;
+  }
+}
+
+/** The report question did not go: ask again on her next Confirm tap. */
+export function releaseReportAsked(db: D1Database | null, phone: string, at: number): Promise<boolean> {
+  return release(db, phone, at, "report_asked_at", "report asked");
+}
+
+/** The story did not go: it may go on her next first-tap or first report. */
+export function releaseStoryStamp(db: D1Database | null, phone: string, at: number): Promise<boolean> {
+  return release(db, phone, at, "story_at", "story");
+}
+
+/**
  * The pre-call story: once per lead per STORY_WINDOW_MS, so a booking that is
  * rescheduled twice (three Cal.com uids) still gets it once.
  */

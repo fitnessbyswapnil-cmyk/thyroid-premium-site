@@ -247,6 +247,39 @@ Fix is a GTM field, not code.
   never the confirmation and never Schedule. Until Meta approves it, the same
   words go as a free-form text, which arrives because she has just tapped
   "I need to reschedule" (her window is open).
+  **Since 7-Dec-2026 (the booked-call flow, same switch):**
+  - Every "Confirm my call" tap gets exactly one reply, tied to the right
+    booking. The tap's `context.id` is the wamid of the message she tapped;
+    `lib/wa-flow-state` `wa_message_map` holds wamid → booking uid + slot for
+    the confirmation and the rescheduled message. First tap: the slot, the
+    Meet link and the report question with three buttons (Yes, I will send
+    it / No report yet / Only an old one), then the pre-call story. Later
+    taps: "You are all set", and "Your call was moved" when she tapped a
+    message about an older slot. No live booking: the booking link. Call
+    within 30 min: the join line. Cal.com down: a safe line, no question.
+  - The pre-call story for covered women goes only on the first Confirm tap
+    or her first report, never on typed text, and once per lead in 30 days
+    (`wa_flow_state.story_at`), so a reschedule chain gets it once.
+  - Her answer is stored in `wa_flow_state` (hashed phone, the same key as
+    `drive_files.phone_key`). A report file saved to Drive stamps
+    `report_received_at` and gets "Got it, thank you" at most once a day.
+  - Report reminders, at most two per booking: one free-form nudge 6 h after
+    "yes"/"old" while her window is open and no report came, and the 24 h
+    reminder `call_reminder_24h_v2` (report line, same two quick replies)
+    unless her report is in or she said no. Until Meta approves v2 the cron
+    falls back to `call_reminder_24h` in the same run.
+  - A cancelled call (Cal.com BOOKING_CANCELLED that is not part of a
+    reschedule) sends `booking_cancelled_v1` once per uid (static "Pick a
+    new time" button), text fallback until approved. Never Schedule, never
+    any Meta event.
+  - The partner template no longer beats v3: when v3 covers her and her slot
+    is readable, v3 goes.
+  Templates submitted 7-Dec-2026 and In review: `booking_cancelled_v1`,
+  `call_reminder_24h_v2` (both Utility). Add each to `UTILITY_TEMPLATES` only
+  after Meta approves it as Utility. `booking_rescheduled_v1` was approved as
+  Utility on 7-Dec-2026 and is on the list.
+- **STOP** (since 7-Dec-2026): a newly recorded opt-out gets one reply,
+  "Done. We will not send you any more messages.", once per number.
 
 ---
 

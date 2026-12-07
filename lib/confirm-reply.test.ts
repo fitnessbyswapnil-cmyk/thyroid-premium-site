@@ -422,7 +422,7 @@ test("her call starts within 30 minutes or started under 60 minutes ago: E with 
   const notYet = harness(opened.db, { bookings: [booking({ startMs: NOW + 31 * MIN })] });
   assert.deepEqual(results(await runConfirmReplies(tapsFrom(tapMsg({ id: "wamid.e31" })), ON, notYet.deps)), ["sent_first"]);
   assert.deepEqual(notYet.sent.map((s) => s.kind), ["buttons", "video"], "31 minutes ahead: B, and the story (its own floor is 15 minutes)");
-  assert.equal(soonText(istClockTime(NOW + 20 * MIN), RESCHEDULED_NO_MEET_LINK), "Your call starts at 3:50 pm IST. Join here when it is time:\nin your Cal.com email");
+  assert.equal(soonText(istClockTime(NOW + 20 * MIN), RESCHEDULED_NO_MEET_LINK), "Your call starts at 3:50 pm IST. Your Google Meet link is in your Cal.com email.");
 });
 
 test("Cal.com unreadable: F with her WhatsApp first name; no question, no story", async (t) => {
@@ -484,6 +484,8 @@ test("a send that fails frees the tap's marker; Meta refusing the buttons still 
   assert.deepEqual(results(out), ["sent_first_as_text"]);
   assert.deepEqual(refused.sent.slice(0, 2).map((s) => s.kind), ["buttons", "text"]);
   assert.equal(refused.sent[1].body, laterTapText("Priya", WHEN_OLD, MEET, false));
+  // The question never reached her, so it is not counted as asked.
+  assert.equal((await readFlowState(fresh.db, HER))?.reportAskedAt ?? null, null, "asked again on her next tap");
 });
 
 test("who: off, untrusted, stale, typed text, a reschedule tap and an opted-out number get nothing", async () => {
@@ -824,4 +826,16 @@ test("route: the Confirm reply and the report answers run only in after(), only 
   assert.equal(ROUTE.split("readUpcomingCalBookings({").length - 1, 1);
   assert.equal(ROUTE.split("readBookings: readUpcoming").length - 1, 5);
   assert.match(ROUTE, /return NextResponse\.json\(\{ ok: true \}\);\n\}\s*$/);
+});
+
+test("no name and no Meet link never read oddly", () => {
+  assert.equal(calDownText("there"), "Thank you. Your call is confirmed. Your Google Meet link is in your Cal.com email.");
+  assert.equal(calDownText(""), "Thank you. Your call is confirmed. Your Google Meet link is in your Cal.com email.");
+  assert.equal(reportAckText("there"), "Got it, thank you. Swapnil will go through it before your call.");
+  assert.match(firstTapText("there", "Wednesday, 9 December 2026 at 06:00 pm IST", "https://meet.google.com/abc-defg-hij"), /^Thank you\. Your call is confirmed for /);
+  assert.match(laterTapText("", "Thursday, 10 December 2026 at 11:00 am IST", "x", true), /^You are all set\. Your call was moved\./);
+  assert.equal(soonText("6:00 pm IST", ""), "Your call starts at 6:00 pm IST. Your Google Meet link is in your Cal.com email.");
+  assert.equal(soonText("6:00 pm IST", "in your Cal.com email"), "Your call starts at 6:00 pm IST. Your Google Meet link is in your Cal.com email.");
+  assert.equal(soonText("6:00 pm IST", "https://meet.google.com/abc-defg-hij"), "Your call starts at 6:00 pm IST. Join here when it is time:\nhttps://meet.google.com/abc-defg-hij");
+  assert.equal(reportAckText("Priya"), "Got it, thank you Priya. Swapnil will go through it before your call.");
 });

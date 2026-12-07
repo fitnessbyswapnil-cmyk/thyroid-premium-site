@@ -190,3 +190,18 @@ test("the message map: a tapped message id resolves to its booking and slot", as
   assert.equal(await lookupMessage(o.db, "wamid.none"), null);
   assert.equal(await recordMessage(o.db, { messageId: "", uid: "uid_1", kind: "confirm", startMs: slot, at: NOW }), false);
 });
+
+test("a stamp is given back only by the call that wrote it", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const { releaseReportAsked, releaseStoryStamp } = await import("./wa-flow-state.ts");
+  assert.equal(await markReportAsked(o.db, PHONE, NOW), "won");
+  assert.equal(await releaseReportAsked(o.db, PHONE, NOW + 1), false, "another call's stamp stays");
+  assert.equal(await releaseReportAsked(o.db, PHONE, NOW), true);
+  assert.equal(await markReportAsked(o.db, PHONE, NOW + HOUR), "won", "asked again on her next tap");
+
+  assert.equal(await claimStory(o.db, PHONE, NOW), "won");
+  assert.equal(await releaseStoryStamp(o.db, PHONE, NOW), true);
+  assert.equal(await claimStory(o.db, PHONE, NOW + HOUR), "won");
+  assert.equal(await releaseStoryStamp(null, PHONE, NOW), false);
+});
