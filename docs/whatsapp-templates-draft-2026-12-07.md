@@ -142,6 +142,13 @@ Please keep your thyroid report and a pen ready.
   values: v3 sends 2 (first name, slot), 1h v2 sends 3 (first name, time, Meet link).
 - The button labels are the ones the webhook listens for.
 
+## Status
+
+- 7-Dec-2026: both submitted in WhatsApp Manager (WABA 976081968452524) as Utility.
+- `booking_confirmed_free_v3`: APPROVED as Utility the same day, added to
+  `UTILITY_TEMPLATES`.
+- `call_reminder_1h_v2`: in review. Add it to `UTILITY_TEMPLATES` once it is approved.
+
 ## Turning them on (only after Meta approves BOTH as Utility)
 
 0. Turn on the pre-call story first (`PRECALL_STORY_AUTOSEND`, `owner` then `on`), and
