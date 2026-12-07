@@ -690,12 +690,16 @@ export type BookingConfirmationPlan = {
 }
 
 /**
- * PURE. Decide which of the two confirmations a booking earns.
+ * PURE. Decide which confirmation a booking earns: v3, partner or v2.
  *
  * Exactly one template comes back every time, so a caller can never send both.
- * Every route out of the partner path lands on the existing confirmation
- * rather than on silence: an unknown answer, a missing column, a legacy row
- * and a booking whose time could not be formatted all still get confirmed.
+ * Order (since 7-Dec-2026): booking_confirmed_free_v3 when WA_TEMPLATES_V3
+ * covers her AND her slot is readable, because its Confirm my call / I need to
+ * reschedule buttons are what open her window and reach the reschedule reply;
+ * the partner template (no buttons) only when v3 does not cover her; v2
+ * otherwise. Every route out of the partner path lands on v2 rather than on
+ * silence: an unknown answer, a missing column, a legacy row and a booking
+ * whose time could not be formatted all still get confirmed.
  */
 export function planBookingConfirmation(input: {
   fullName?: string | null
@@ -714,19 +718,21 @@ export function planBookingConfirmation(input: {
   ownerEmails?: string[]
 }): BookingConfirmationPlan {
   const firstName = firstNameOf(input.fullName)
-  // WA_TEMPLATES_V3 replaces v2, and only v2: the partner template below is a
-  // separate owner decision and keeps precedence. v3's {{2}} is the slot, so
-  // no slot means v2, never "booked for .".
+  // WA_TEMPLATES_V3 first: when it covers her and her slot is readable, v3
+  // wins over the partner template too (the partner template has no buttons,
+  // so it would lose her the Confirm / reschedule taps). v3's {{2}} is the
+  // slot, so no slot means no v3, never "booked for .".
   const v3 = waTemplatesV3For(
     waTemplatesV3Mode('v3Flag' in input ? input.v3Flag : undefined),
     { name: input.fullName, phone: input.phone },
     input.ownerEmails,
   )
   const v3When = v3SessionWhen(input.sessionWhen)
+  if (v3 && v3When) return { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: [firstName, v3When], reason: 'v3' }
+
+  // v3 does not cover her: the partner template, when it applies, else v2.
   const keepExisting = (reason: BookingConfirmationPlan['reason']): BookingConfirmationPlan =>
-    v3 && v3When
-      ? { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: [firstName, v3When], reason: 'v3' }
-      : { template: BOOKING_CONFIRMED_TEMPLATE, params: [firstName], reason }
+    ({ template: BOOKING_CONFIRMED_TEMPLATE, params: [firstName], reason })
 
   if (!partnerTemplateEnabled('flag' in input ? input.flag : undefined)) return keepExisting('flag_off')
 

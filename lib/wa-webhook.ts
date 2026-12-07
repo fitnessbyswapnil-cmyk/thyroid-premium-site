@@ -19,7 +19,10 @@
  *  - STOP: a message that is only a stop phrase (lib/wa-optout) puts her
  *    number on the opt-out list, only when the request is trusted: an
  *    unverified POST in report mode could otherwise silence any number's
- *    booking confirmation and call reminders. No reply is sent (the
+ *    booking confirmation and call reminders. The STOP that FIRST puts her
+ *    on the list gets one reply, STOP_REPLY_TEXT, in after() and mirrored
+ *    into her thread; a repeat STOP, a failed store and an untrusted request
+ *    get none. It is not a general auto-reply (that
  *    auto-reply is OFF). The message is still stored, so the thread shows
  *    what she said.
  *  - REPORTS: a photo or document fires ReportReceived to Meta (only when the
@@ -32,7 +35,8 @@
  */
 import { createHash } from "node:crypto";
 import { buildUserData, type ActionSource, type EventData, type UserData } from "./server-tracking.ts";
-import { isStopInbound } from "./wa-optout.ts";
+import { isStopInbound, STOP_REPLY_TEXT, type OptOutRecord } from "./wa-optout.ts";
+import { sendWhatsAppText } from "./whatsapp.ts";
 import { istDayKey } from "./ist-day.ts";
 import type { StatusInput } from "./wa-status.ts";
 
@@ -110,6 +114,49 @@ export function failureLine(s: WaStatusItem): string {
   return `[delivery failed] ${reason || "no reason given"}`;
 }
 
+// ── STOP reply ───────────────────────────────────────────────────────────────
+
+/**
+ * The one reply to a STOP that just put her on the list: STOP_REPLY_TEXT,
+ * free-form (her own message opened the 24-hour window), sent in after() so
+ * it outlives the response, then mirrored into her thread like every other
+ * automated send. No retry: at most one reply per number, ever. Never throws.
+ */
+function queueStopReply(
+  phone: string,
+  deps: WebhookDeps,
+  log: (line: string) => void,
+  error: (line: string) => void,
+): void {
+  const send = deps.sendText ?? sendWhatsAppText;
+  const phone4 = phone.slice(-4);
+  deps.after(async () => {
+    try {
+      const r = await send(phone, STOP_REPLY_TEXT);
+      if (!r.sent) {
+        error(`[wa-webhook] STOP reply to ***${phone4} not sent: ${r.skipped ?? r.error ?? "unknown"}`);
+        return;
+      }
+      log(`[wa-webhook] STOP reply sent to ***${phone4} id=${r.messageId ?? "(none)"}`);
+      try {
+        await deps.appendMessage({
+          ts: new Date().toISOString(),
+          phone,
+          direction: "out",
+          text: `[stop reply] ${STOP_REPLY_TEXT}`,
+          messageId: r.messageId ?? "",
+          name: "",
+          read: true,
+        });
+      } catch (err) {
+        error(`[wa-webhook] STOP reply to ***${phone4} sent, but the Messages tab mirror failed: ${errText(err)}`);
+      }
+    } catch (err) {
+      error(`[wa-webhook] STOP reply threw (swallowed): ${errText(err)}`);
+    }
+  });
+}
+
 // ── ReportReceived ───────────────────────────────────────────────────────────
 
 /**
@@ -184,6 +231,7 @@ export type AppendInput = {
   mediaType?: string;
   mediaMime?: string;
   mediaName?: string;
+  read?: boolean;
 };
 
 export type SaveReportInput = {
@@ -200,7 +248,11 @@ export type SaveReportInput = {
 export type WebhookDeps = {
   appendMessage: (m: AppendInput) => Promise<void>;
   recordStatuses: (items: StatusInput[]) => Promise<number>;
-  recordOptOut: (phone: string) => Promise<boolean>;
+  /** lib/wa-optout recordOptOut. Only "added" earns the STOP reply; a plain
+   *  true (on the list, newness unknown) never does. */
+  recordOptOut: (phone: string) => Promise<OptOutRecord | boolean>;
+  /** Free-form text inside her window. Defaults to lib/whatsapp sendWhatsAppText. */
+  sendText?: (to: string, text: string) => Promise<{ sent: boolean; messageId?: string; skipped?: string; error?: string }>;
   sendReportReceived: (phone: string, kind: string) => Promise<unknown>;
   saveReport: (r: SaveReportInput) => Promise<{ saved: boolean; created?: boolean; reason?: string }>;
   /** next/server after() in the route. */
@@ -289,6 +341,8 @@ export async function processWebhook(
 
       // Trusted only, like ReportReceived: a forged STOP must never put a
       // number on the list. While no secret is set, every request is trusted.
+      // Only the STOP that put her on the list just now ("added", once per
+      // number) is answered; a repeat, a Meta resend or a failed store is not.
       if (isStopInbound(m)) {
         if (!ctx.trusted) {
           log(`[wa-webhook] opt-out not recorded for ***${phone.slice(-4)} id=${id || "(none)"}: signature not verified`);
@@ -297,6 +351,7 @@ export async function processWebhook(
             const kept = await deps.recordOptOut(phone);
             result.optOuts++;
             log(`[wa-webhook] opt-out from ***${phone.slice(-4)} id=${id || "(none)"} recorded=${kept}`);
+            if (kept === "added") queueStopReply(phone, deps, log, error);
           } catch (err) {
             error(`[wa-webhook] opt-out store threw id=${id || "(none)"}: ${errText(err)}`);
           }
