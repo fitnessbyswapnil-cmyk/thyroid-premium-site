@@ -22,6 +22,7 @@ import {
   claimBooking,
   confirmationWhen,
   istSlotCells,
+  payloadMeetUrl,
   planBookingState,
   runBookingState,
   type BookingStateDeps,
@@ -205,9 +206,15 @@ function calPayload(o: { uid?: string; start?: string; leadId?: string | null; p
 }
 
 type Sent = { phone: string; name: string; partnerOnCall?: string | null; sessionWhen?: string | null };
+type Resched = { phone: string; name: string; sessionWhen: string; meetUrl: string };
 
-function deps(sheet: ReturnType<typeof fakeLeads>, o: { db?: D1Database | null; partner?: boolean; sheetsThrow?: boolean } = {}) {
+function deps(
+  sheet: ReturnType<typeof fakeLeads>,
+  o: { db?: D1Database | null; partner?: boolean; sheetsThrow?: boolean; covered?: boolean; apiMeet?: string } = {},
+) {
   const sent: Sent[] = [];
+  const resched: Resched[] = [];
+  const meetReads: { phone: string; startMs: number }[] = [];
   const d: BookingStateDeps = {
     sheets: async () => {
       if (o.sheetsThrow) throw new Error("Missing Google Sheets env vars");
@@ -220,8 +227,17 @@ function deps(sheet: ReturnType<typeof fakeLeads>, o: { db?: D1Database | null; 
     },
     now: () => NOW,
     partnerEnabled: () => !!o.partner,
+    sendRescheduled: async (phone, name, opts) => {
+      resched.push({ phone, name, ...opts });
+      return { sent: true, template: "booking_rescheduled_v1", reason: "template" };
+    },
+    readMeetUrl: async (phone, startMs) => {
+      meetReads.push({ phone, startMs });
+      return o.apiMeet ?? "";
+    },
+    rescheduleFor: () => o.covered ?? true,
   };
-  return { d, sent };
+  return { d, sent, resched, meetReads };
 }
 
 const rowsOf = (sheet: ReturnType<typeof fakeLeads>) => sheet.grid.slice(1);
@@ -550,10 +566,10 @@ test("the same booking delivered twice (two isolates) confirms once, with the D1
   assert.ok(!JSON.stringify(stored).includes(PHONE));
 });
 
-test("RESCHEDULED with no lead id finds her by phone, moves the slot, resets stamps, and sends nothing", async () => {
+test("RESCHEDULED with no lead id finds her by phone, moves the slot, resets stamps, and never re-sends the confirmation", async () => {
   const old = istSlotCells(SLOT)!;
   const sheet = fakeLeads([leadRow({ s: BOOKED, t: old.date, u: old.time, stamps: "Y" })]);
-  const { d, sent } = deps(sheet);
+  const { d, sent, resched } = deps(sheet);
   const out = await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_test_2", start: SLOT2, leadId: null }), d);
   assert.equal(out.sheet, "updated_stamps_cleared");
   const her = rowsOf(sheet)[0];
@@ -562,6 +578,115 @@ test("RESCHEDULED with no lead id finds her by phone, moves the slot, resets sta
   assert.deepEqual(STAMPS.map((i) => her[i]), ["", "", "", ""]);
   assert.deepEqual(sent, []);
   assert.equal(out.confirmation, undefined);
+  // The message after a reschedule is its own, with the NEW slot.
+  assert.equal(resched.length, 1);
+  assert.equal(resched[0].sessionWhen, "Wednesday, 16 September 2026 at 06:00 pm IST");
+});
+
+const MEET_LINK = "https://meet.google.com/abc-defg-hij";
+
+test("RESCHEDULED, covered: one message with her name, the new slot and the Meet link from the webhook", async () => {
+  const sheet = fakeLeads([leadRow({ s: BOOKED })]);
+  const { d, sent, resched, meetReads } = deps(sheet);
+  const payload = { ...calPayload({ uid: "uid_new_1", start: SLOT2 }), metadata: { leadId: LEAD, videoCallUrl: MEET_LINK } };
+  const out = await runBookingState("BOOKING_RESCHEDULED", payload, d);
+  assert.deepEqual(resched, [{ phone: PHONE, name: "Test Priya", sessionWhen: "Wednesday, 16 September 2026 at 06:00 pm IST", meetUrl: MEET_LINK }]);
+  assert.deepEqual(meetReads, [], "no Cal.com read when the webhook carried the link");
+  assert.deepEqual(sent, [], "never the booking confirmation");
+  assert.equal(out.rescheduled?.claim, "unclaimed");
+  assert.deepEqual(out.rescheduled?.sent, [{ phone4: PHONE.slice(-4), template: "booking_rescheduled_v1", sent: true }]);
+});
+
+test("RESCHEDULED: the Meet link is read from location too, and only a Meet link counts", () => {
+  assert.equal(payloadMeetUrl({ location: MEET_LINK }), MEET_LINK);
+  assert.equal(payloadMeetUrl({ videoCallData: { url: MEET_LINK } }), MEET_LINK);
+  assert.equal(payloadMeetUrl({ location: "integrations:google:meet" }), "");
+  assert.equal(payloadMeetUrl({ metadata: { videoCallUrl: "https://evil.example/meet.google.com/x" } }), "");
+  assert.equal(payloadMeetUrl(undefined), "");
+});
+
+test("RESCHEDULED with no Meet link in the webhook asks Cal.com for this slot; none there sends without one", async () => {
+  const sheet = fakeLeads([leadRow({ s: BOOKED })]);
+  const found = deps(sheet, { apiMeet: MEET_LINK });
+  await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_new_2", start: SLOT2 }), found.d);
+  assert.deepEqual(found.meetReads, [{ phone: PHONE, startMs: Date.parse(SLOT2) }]);
+  assert.equal(found.resched[0].meetUrl, MEET_LINK);
+
+  const none = deps(fakeLeads([leadRow({ s: BOOKED })]));
+  await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_new_3", start: SLOT2 }), none.d);
+  assert.equal(none.resched.length, 1);
+  assert.equal(none.resched[0].meetUrl, "");
+});
+
+test("RESCHEDULED, not covered by WA_TEMPLATES_V3: the row still moves, no message, no claim written", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const old = istSlotCells(SLOT)!;
+  const sheet = fakeLeads([leadRow({ s: BOOKED, t: old.date, u: old.time, stamps: "Y" })]);
+  const { d, resched, meetReads } = deps(sheet, { db: o.db, covered: false });
+  const out = await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_new_4", start: SLOT2 }), d);
+  assert.equal(out.sheet, "updated_stamps_cleared");
+  assert.equal(rowsOf(sheet)[0][T], "16 Sep 2026 6:00 PM");
+  assert.deepEqual(resched, []);
+  assert.deepEqual(meetReads, []);
+  assert.equal(out.rescheduled?.claim, "switch_off");
+  assert.deepEqual(o.sqlite.prepare("SELECT * FROM booking_claims").all(), []);
+});
+
+test("RESCHEDULED delivered twice (two isolates) sends once; the claim is its own kind and stores the uid only", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const sheet = fakeLeads([leadRow({ s: BOOKED })]);
+  const a = deps(sheet, { db: o.db });
+  // Her original booking was confirmed under the OLD uid.
+  await runBookingState("BOOKING_CREATED", calPayload({ uid: "uid_old" }), a.d);
+  const first = await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_moved", start: SLOT2 }), a.d);
+  const second = await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_moved", start: SLOT2 }), a.d);
+  assert.equal(first.rescheduled?.claim, "claimed");
+  assert.equal(second.rescheduled?.claim, "duplicate");
+  assert.equal(a.sent.length, 1, "the confirmation went once, for the original booking");
+  assert.equal(a.resched.length, 1);
+  const stored = o.sqlite.prepare("SELECT uid, kind FROM booking_claims ORDER BY uid").all().map(plain);
+  assert.deepEqual(stored, [
+    { uid: "uid_moved", kind: "rescheduled" },
+    { uid: "uid_old", kind: "confirm" },
+  ]);
+  assert.ok(!JSON.stringify(stored).includes(PHONE));
+});
+
+test("RESCHEDULED on a different number than her row: both numbers, as the confirmation", async () => {
+  const sheet = fakeLeads([leadRow({ s: BOOKED, phone: OTHER_PHONE })]);
+  const { d, resched } = deps(sheet);
+  await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_new_5", start: SLOT2 }), d);
+  assert.deepEqual(resched.map((r) => r.phone), [PHONE, OTHER_PHONE]);
+});
+
+test("a Sheets failure never costs her the message after a reschedule", async () => {
+  const sheet = fakeLeads([leadRow()]);
+  const { d, resched } = deps(sheet, { sheetsThrow: true });
+  const out = await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_new_6", start: SLOT2 }), d);
+  assert.equal(out.sheet, "error");
+  assert.equal(resched.length, 1);
+});
+
+test("CREATED and CANCELLED never send the reschedule message; no start time sends nothing", async () => {
+  const created = deps(fakeLeads([leadRow()]));
+  await runBookingState("BOOKING_CREATED", calPayload({ uid: "uid_c" }), created.d);
+  assert.deepEqual(created.resched, []);
+  const old = istSlotCells(SLOT)!;
+  const cancelled = deps(fakeLeads([leadRow({ s: BOOKED, t: old.date, u: old.time })]));
+  await runBookingState("BOOKING_CANCELLED", calPayload({ uid: "uid_x" }), cancelled.d);
+  assert.deepEqual(cancelled.resched, []);
+  const blank = deps(fakeLeads([leadRow()]));
+  const out = await runBookingState("BOOKING_RESCHEDULED", { ...calPayload({ uid: "uid_y" }), startTime: "" }, blank.d);
+  assert.deepEqual(blank.resched, []);
+  assert.equal(out.rescheduled?.claim, "no_start_time");
+});
+
+test("the production binding wires the reschedule sender and the Cal.com Meet-link read", () => {
+  const binding = src("lib/booking-state-sheet.ts");
+  assert.match(binding, /sendRescheduled: sendBookingRescheduled/);
+  assert.match(binding, /readMeetUrl: async \(phone, startMs\) =>\s*meetUrlFor\(await readUpcomingCalBookings\(/);
 });
 
 test("a stale CANCELLED for the old uid after a reschedule leaves her live call and its reminders alone", async () => {

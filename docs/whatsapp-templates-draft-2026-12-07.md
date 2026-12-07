@@ -134,12 +134,56 @@ Please keep your thyroid report and a pen ready.
 
 ---
 
-## Checks both blocks pass (held by `lib/wa-templates-v3.test.ts`)
+## FINAL FOR SUBMISSION: `booking_rescheduled_v1`
+
+Added 7-Dec-2026 after the owner's test: he rescheduled through Cal.com and WhatsApp
+said nothing. Sent once per new booking by `/api/cal-webhook` BOOKING_RESCHEDULED
+(lib/booking-state), to the women `WA_TEMPLATES_V3` covers. Same two buttons as v3,
+so the webhook already answers them: Confirm my call reaches the pre-call story (once
+per booking), I need to reschedule gets the link of her NEW booking.
+
+| Field | Value |
+|---|---|
+| Name | `booking_rescheduled_v1` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, your call with Swapnil is now moved to {{2}}.
+
+Google Meet link: {{3}}
+
+I will send you a reminder before the call. Please tap Confirm my call so I know you will be there.
+```
+
+**Buttons** (type: Quick reply, not links)
+
+1. `Confirm my call`
+2. `I need to reschedule`
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `Wednesday, 9 December 2026 at 06:00 pm IST`
+- `{{3}}` = `https://meet.google.com/abc-defg-hij`
+
+When Cal.com gives no Meet link, `{{3}}` is `in your Cal.com email`. Until Meta approves
+the template, the same words go as a free-form text (her 24-hour window is open: she has
+just tapped I need to reschedule), ending "If this new time does not suit you, reply here."
+
+---
+
+## Checks all three blocks pass (held by `lib/wa-templates-v3.test.ts`)
 
 - Utility only: no client story, no image, no video, no price, no offer.
 - No em dash, simple English, none of the words unlock, elevate, transform, journey, weigh.
 - Placeholders run {{1}}, {{2}}, ... with no gap, and the code sends exactly that many
-  values: v3 sends 2 (first name, slot), 1h v2 sends 3 (first name, time, Meet link).
+  values: v3 sends 2 (first name, slot), 1h v2 sends 3 (first name, time, Meet link),
+  rescheduled v1 sends 3 (first name, new slot, Meet link).
 - The button labels are the ones the webhook listens for.
 
 ## Status
@@ -150,6 +194,8 @@ Please keep your thyroid report and a pen ready.
 - `call_reminder_1h_v2`: APPROVED as Utility the same day, added to `UTILITY_TEMPLATES`.
 - Owner set `PRECALL_STORY_AUTOSEND=owner` and `WA_TEMPLATES_V3=owner` on 7-Dec-2026
   (test identities only). Set both to `on` after his test booking works.
+- `booking_rescheduled_v1`: wired 7-Dec-2026 behind the same `WA_TEMPLATES_V3` switch;
+  submitted the same day. Add it to `UTILITY_TEMPLATES` once Meta approves it as Utility.
 
 ## Turning them on (only after Meta approves BOTH as Utility)
 

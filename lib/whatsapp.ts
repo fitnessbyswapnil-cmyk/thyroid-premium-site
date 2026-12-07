@@ -553,6 +553,75 @@ export function v3SessionWhen(sessionWhen: string | null | undefined): string {
   return /\bIST\b/.test(when) ? when : `${when} IST`
 }
 
+// ── After a reschedule: booking_rescheduled_v1 (WA_TEMPLATES_V3) ─────────────
+//
+// Cal.com tells /api/cal-webhook BOOKING_RESCHEDULED with the NEW booking (a
+// new uid; the old one stays behind as "rescheduled from"). Until 7-Dec-2026
+// that only moved her row: Cal.com emailed her, and WhatsApp, where she had
+// just tapped "I need to reschedule", said nothing. Now lib/booking-state
+// sends this once per new booking uid, to the women WA_TEMPLATES_V3 covers.
+//
+// It carries the SAME two quick replies as booking_confirmed_free_v3, so the
+// webhook's existing handlers answer them with no new code: Confirm my call
+// opens her window and reaches the pre-call story (once per booking, the
+// rescheduled-from uid included, lib/precall-story), and I need to reschedule
+// gets the reschedule link of her NEW booking (pickBooking reads Cal.com).
+//
+// Until Meta approves the template the send is refused as a config error;
+// she then gets the same words as a free-form text, which arrives because her
+// 24-hour window is open (she has just tapped the button), and fails visibly
+// in the log when it is not. Never both.
+export const BOOKING_RESCHEDULED_TEMPLATE = 'booking_rescheduled_v1'
+/** The free-form fallback, as logged (not a template). */
+export const BOOKING_RESCHEDULED_TEXT = 'booking_rescheduled_text'
+/** {{3}} when Cal.com gave no Google Meet link. */
+export const RESCHEDULED_NO_MEET_LINK = 'in your Cal.com email'
+
+export type RescheduledMessagePlan = { template: string; params: string[]; text: string }
+
+/**
+ * PURE. What she is sent after a reschedule: the template's three params
+ * (first name, the new slot with IST, the Meet link) and the same words as a
+ * free-form text. Null when the slot is unreadable: never "moved to .".
+ * `meetUrl` must already be a Google Meet link (lib/precall-story meetUrlOf).
+ */
+export function planRescheduledMessage(input: {
+  fullName?: string | null
+  sessionWhen?: string | null
+  meetUrl?: string | null
+}): RescheduledMessagePlan | null {
+  const when = v3SessionWhen(input.sessionWhen)
+  if (!when) return null
+  const first = firstNameOf(input.fullName)
+  const link = String(input.meetUrl ?? '').trim() || RESCHEDULED_NO_MEET_LINK
+  return {
+    template: BOOKING_RESCHEDULED_TEMPLATE,
+    params: [first, when, link],
+    text:
+      `Hi ${first}, your call with Swapnil is now moved to ${when}.\n\n` +
+      `Google Meet link: ${link}\n\n` +
+      'I will send you a reminder before the call. If this new time does not suit you, reply here.',
+  }
+}
+
+/** One message per call, template first, then the free-form text on a config error. */
+export async function sendBookingRescheduled(
+  phone: string,
+  fullName: string,
+  opts: { sessionWhen?: string | null; meetUrl?: string | null } = {},
+): Promise<WhatsAppResult & { template: string; reason: string }> {
+  const plan = planRescheduledMessage({ fullName, ...opts })
+  if (!plan) return { sent: false, skipped: 'no_session_time', template: BOOKING_RESCHEDULED_TEMPLATE, reason: 'no_session_time' }
+  // A booking message (lib/wa-optout), like the confirmation it follows.
+  const skip = await optOutSkip(phone, 'booking')
+  if (skip) return { sent: false, skipped: skip, template: plan.template, reason: skip }
+
+  const r = await sendTryingLanguages((language) => sendWhatsAppTemplate(phone, plan.template, plan.params, language))
+  if (r.sent || !isTemplateConfigError(r.error)) return { ...r, template: plan.template, reason: 'template' }
+  const text = await sendWhatsAppText(phone, plan.text)
+  return { ...text, template: BOOKING_RESCHEDULED_TEXT, reason: 'template_unavailable' }
+}
+
 /**
  * The forwardable confirmation, for a woman who does not decide alone.
  *

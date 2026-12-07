@@ -240,6 +240,13 @@ Fix is a GTM field, not code.
   then `on`); off with `npx wrangler secret delete WA_TEMPLATES_V3`. When
   approved, also add both names to `UTILITY_TEMPLATES` in `lib/wa-optout.ts`
   (until then the admin send-template tool treats them as marketing).
+  Since 7-Dec-2026 the same switch also covers the message after a
+  reschedule: Cal.com BOOKING_RESCHEDULED (a NEW booking uid) sends
+  `booking_rescheduled_v1` (first name + new slot + Meet link, the same two
+  quick replies) once per new uid (`booking_claims` kind `rescheduled`),
+  never the confirmation and never Schedule. Until Meta approves it, the same
+  words go as a free-form text, which arrives because she has just tapped
+  "I need to reschedule" (her window is open).
 
 ---
 
