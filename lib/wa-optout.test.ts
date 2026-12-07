@@ -113,10 +113,10 @@ test("marketing is always withheld; booking messages are withheld while the owne
 });
 
 test("only approved Utility templates are not marketing; drafts and unknown names count as marketing", () => {
-  for (const n of ["booking_confirmed_free_v3", "booking_confirmed_free_v2", "booking_confirmed_partner_v1", "call_reminder_24h", "call_reminder_1h"]) {
+  for (const n of ["booking_confirmed_free_v3", "call_reminder_1h_v2", "booking_confirmed_free_v2", "booking_confirmed_partner_v1", "call_reminder_24h", "call_reminder_1h"]) {
     assert.equal(isMarketingTemplate(n), false, n);
   }
-  for (const n of ["free_booking_nudge_v1", "free_booking_nudge_day3_v1", "welcome_lead_score_v2", "welcome_lead_v2", "followup_day1_v1", "call_thank_you_v1", "call_reminder_1h_v2", "something_new"]) {
+  for (const n of ["free_booking_nudge_v1", "free_booking_nudge_day3_v1", "welcome_lead_score_v2", "welcome_lead_v2", "followup_day1_v1", "call_thank_you_v1", "something_new"]) {
     assert.equal(isMarketingTemplate(n), true, n);
   }
 });
