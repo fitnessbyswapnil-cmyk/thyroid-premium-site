@@ -198,7 +198,7 @@
 
 .name {
   display: block;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-display), system-ui, sans-serif;
   font-size: var(--fs-lg);
   font-weight: 700;
   line-height: var(--lh-heading);
@@ -220,7 +220,7 @@
 .close {
   max-width: 30em;
   margin: clamp(2.5rem, 8vw, 4rem) auto 0;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: var(--fs-base);
   font-weight: 500;
   line-height: var(--lh-body);

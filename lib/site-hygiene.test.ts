@@ -127,7 +127,7 @@ function woff2CodePoints(file: string): Set<number> {
 }
 
 test("the rupee sign (U+20B9) is in the site's Inter and Newsreader files, with basic latin", () => {
-  for (const f of ["app/fonts/inter-var.woff2", "app/fonts/newsreader-600.woff2"]) {
+  for (const f of ["app/fonts/inter-var.woff2", "app/fonts/newsreader-600.woff2", "app/fonts/poppins-700.woff2"]) {
     const cps = woff2CodePoints(f);
     assert.ok(cps.has(0x20b9), `${f} has no U+20B9: the rupee sign would fall out of the face`);
     assert.ok(cps.has(0x41) && cps.has(0x30) && cps.has(0x0101), `${f} must hold latin AND latin-ext`);
@@ -142,7 +142,7 @@ test("the desk fonts hold basic latin", () => {
 });
 
 test("each font family ships its OFL licence", () => {
-  for (const fam of ["Inter", "Newsreader", "Caveat", "IBMPlexSans", "IBMPlexMono"]) {
+  for (const fam of ["Inter", "Newsreader", "Caveat", "IBMPlexSans", "IBMPlexMono", "Poppins", "Montserrat"]) {
     assert.match(read(`app/fonts/OFL-${fam}.txt`), /SIL Open Font License/);
   }
 });

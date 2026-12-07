@@ -31,7 +31,7 @@
  *   CAP       A bounded number per run. If a rule is ever wrong, the blast
  *             radius is one batch, not the whole list.
  */
-import { isNurtureGated } from "./decode-gate.ts";
+import { isMoneyGated, isNurtureGated } from "./decode-gate.ts";
 
 export type ReminderCandidate = {
   /** 1-based sheet row, ready for an A1 range. */
@@ -734,7 +734,8 @@ export type FreeBookingNudgeColumns = {
   nudgeSent: number;
   /** "Gate Outcome", written by the /decode quiz. -1 or absent means no row
    *  is treated as "not now", which is also how a row from before the column
-   *  existed reads. See includeNurture on planFreeBookingNudges. */
+   *  existed reads. See includeNurture on planFreeBookingNudges, and the
+   *  money gate there, which no stage can turn off. */
   gateOutcome?: number;
 };
 
@@ -745,6 +746,9 @@ export type FreeBookingNudgeSkips = {
   paid: number;
   /** Stamped nurture_timing ("not now") and this stage is not for her. */
   nurtureTiming: number;
+  /** Stamped nurture_money ("Not right now" to the budget question), on this
+   *  row or on her latest quiz. Never nudged, by any stage. */
+  nurtureMoney: number;
   tooNew: number;
   tooOld: number;
   noPhone: number;
@@ -782,6 +786,11 @@ export const FREE_NUDGE_LIMIT = 25;
 // would ask her to book the day after she told us she is not starting yet,
 // which reads as not having listened. By day 3 a single, unhurried reminder
 // is fair.
+//
+// A woman who answered "Not right now" to the budget question (nurture_money,
+// lib/decode-gate.ts) gets neither stage. That is not a stage rule: the
+// planner skips her before the stage rules are read, so no stage, present or
+// future, can reach her by setting a flag.
 //
 // The cron spreads these into planFreeBookingNudges, and the tests run the
 // same objects, so the windows and the audience cannot drift apart.
@@ -986,6 +995,7 @@ export function planFreeBookingNudges(opts: {
     alreadyNudged: 0,
     paid: 0,
     nurtureTiming: 0,
+    nurtureMoney: 0,
     tooNew: 0,
     tooOld: 0,
     noPhone: 0,
@@ -1022,6 +1032,29 @@ export function planFreeBookingNudges(opts: {
     }
   }
 
+  // The money gate (lib/decode-gate.ts, "Not right now" to the budget
+  // question) follows her LATEST quiz, not just the row being scanned. She can
+  // retake the quiz: a woman who answered ₹30,000 on Monday and "Not right
+  // now" on Tuesday has told us the second thing last, and her Monday row
+  // must not earn "your free slot is still open". The reverse also holds: a
+  // later paying answer releases the earlier "Not right now" row's phone, and
+  // her new row is nudged as any eligible row is. Rows with no parseable time
+  // cannot be ordered and say nothing here; their own stamp still counts below.
+  const moneyPhones = new Set<string>();
+  {
+    const latest = new Map<string, { at: number; money: boolean }>();
+    for (const r of rows) {
+      const row = r ?? [];
+      const p = phoneKey(cell(row, cols.phone));
+      if (!p) continue;
+      const at = parseSheetTime(cell(row, cols.createdAt));
+      if (at === null) continue;
+      const prev = latest.get(p);
+      if (!prev || at >= prev.at) latest.set(p, { at, money: isMoneyGated(cell(row, cols.gateOutcome ?? -1)) });
+    }
+    for (const [p, v] of latest) if (v.money) moneyPhones.add(p);
+  }
+
   const claimedPhones = new Set<string>();
   const eligible: ReminderCandidate[] = [];
 
@@ -1041,6 +1074,16 @@ export function planFreeBookingNudges(opts: {
     }
     if (cell(row, cols.paid).toUpperCase() === "Y") {
       skipped.paid++;
+      continue;
+    }
+    // "Not right now" to the budget question: no booking nudge, ever. Not a
+    // stage rule on purpose: includeNurture opens the day-3 nudge to the
+    // timing "not now", and nothing may open any nudge to her.
+    if (
+      isMoneyGated(cell(row, cols.gateOutcome ?? -1)) ||
+      moneyPhones.has(phoneKey(cell(row, cols.phone)))
+    ) {
+      skipped.nurtureMoney++;
       continue;
     }
     // Skipped here rather than by blanking her phone before planning: a

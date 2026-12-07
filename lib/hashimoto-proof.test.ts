@@ -73,19 +73,55 @@ test("marker rows stay empty until real, dated, permissioned numbers exist", () 
   assert.doesNotMatch(PROOF, /markers:\s*\[/, "a marker row was populated — the numbers must come from the owner");
 });
 
+test("on /decode it is the two quotes, verbatim, and one line", () => {
+  // 7-Dec-2026 (owner approved: a shorter page, proof first). The premium
+  // look draws both women's words and one line on what moves, in place of
+  // the two list cards, which stay on the homepage path only.
+  const start = PROOF.indexOf("function PremiumBody");
+  const end = PROOF.indexOf("export default function HashimotoProof");
+  assert.ok(start > -1 && end > start, "PremiumBody is defined before the section");
+  const body = PROOF.slice(start, end);
+
+  // Verbatim means read from HASHIMOTO_STORIES, never retyped in the markup.
+  assert.match(body, /HASHIMOTO_STORIES\.map\(/, "the quotes come from the shared data");
+  assert.match(body, /\{h\.quote\}/, "each quote is rendered whole");
+  assert.match(body, /\{h\.name\}/, "each quote keeps her name");
+  assert.doesNotMatch(body, /I cried on our first call|I walked in expecting/, "a quote was typed in by hand");
+  assert.match(PROOF, /\{premium && <PremiumBody \/>\}/, "the premium look renders it");
+
+  // The list cards are the homepage's only.
+  assert.match(
+    PROOF,
+    /\{!premium && \(\s*<div className="mt-4 grid[^"]*">\s*<Column/,
+    "the two list cards render without `premium` only",
+  );
+
+  // The one line repeats the lists' claims and adds none: no number (the
+  // hormone names T3 and T4 aside), no em dash, and the honest antibody line
+  // stays.
+  const note = body.match(/<p className="hp-p-note">([\s\S]*?)<\/p>/)?.[1].replace(/\s+/g, " ").trim() ?? "";
+  assert.ok(note.length > 0, "the one line is there");
+  assert.doesNotMatch(note, /(?<![A-Za-z])\d/, "no number in the line");
+  assert.doesNotMatch(note, /—/, "no em dash in visible copy");
+  assert.match(note, /eight to twelve weeks/);
+  assert.match(note, /rise and fall on their own/);
+});
+
 test("the section carries the same qualifier the rest of the page carries", () => {
   assert.match(PROOF, /Individual results vary/i);
   assert.match(PROOF, /replaces your doctor/i);
 });
 
-test("the page renders it inside the proof block", () => {
+test("the page renders it once, after the proof blocks", () => {
   const at = PAGE.indexOf("<HashimotoProof premium />");
   assert.ok(at > -1, "the section is on the page");
-  // /decode's own proof blocks since 7-Dec-2026: ClientStories (videos) and
-  // ClientMessages (WhatsApp) in app/decode/proof/.
+  assert.equal(PAGE.indexOf("<HashimotoProof premium />", at + 1), -1, "and only once");
+  // /decode's own proof blocks since 7-Dec-2026 (the Aakash order, proof
+  // first): CaseWall (before/after, with the WhatsApp messages folded in)
+  // and ClientStories (videos), in app/decode/proof/. Hashimoto's has its
+  // own band further down the page.
+  const wall = PAGE.indexOf("<CaseWall />");
   const videos = PAGE.indexOf("<ClientStories />");
-  const screenshots = PAGE.indexOf("<ClientMessages />");
-  assert.ok(videos > -1 && screenshots > -1, "both neighbours are on the page");
-  assert.ok(at > videos, "it follows the video proof");
-  assert.ok(at < screenshots, "and comes before the screenshots");
+  assert.ok(wall > -1 && videos > -1, "both proof blocks are on the page");
+  assert.ok(at > wall && at > videos, "it follows them");
 });

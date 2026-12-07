@@ -10,7 +10,7 @@
    390px (the figure is 358px there) and 18.7px at its 420px desktop width.
    Nothing is under 15 units, so nothing is under 14px on a 390px phone. */
 .theme-clinic.decode-premium .stuck-loop .loop-label {
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -24,7 +24,7 @@
   letter-spacing: 0;
 }
 .theme-clinic.decode-premium .stuck-loop .loop-centre {
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-display), system-ui, sans-serif;
   font-size: 19px;
   font-style: normal;
   font-weight: 800;

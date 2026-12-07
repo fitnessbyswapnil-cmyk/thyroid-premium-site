@@ -13,9 +13,14 @@
  * and chose to show all four as they are. When one is renewed, replace its
  * file here with the new certificate under a new file name.
  *
- * `issuer` and `award` are copied from the certificate itself and appear only
- * inside the full-size view, so the page keeps one short label per
- * certificate.
+ * `issuer` and `award` are copied from the certificate itself. In the
+ * full-size view (CertificateShelf) both show; the page keeps one short label
+ * per certificate.
+ *
+ * 7-Dec-2026: "Your coach" on /decode stopped showing the thumbnails and
+ * names the four in one text line instead ("Qualifications: ACE · INFS · AIHM ·
+ * AHA BLS", app/decode/CoachIntro.tsx), with each issuer on hover. Each name
+ * links to its scan, so the printed dates stay one tap away.
  */
 export type DecodeCert = {
   id: "ace" | "infs" | "aihm" | "aha-bls";
@@ -66,5 +71,11 @@ export const DECODE_CERTS: readonly DecodeCert[] = [
   },
 ];
 
-/** Which certificates "Meet your coach" shows, in this order. */
+/** Which certificates "Your coach" names, in this order. */
 export const COACH_CERT_IDS: readonly DecodeCert["id"][] = ["ace", "infs", "aihm", "aha-bls"];
+
+/** The same four as records, in that order: the coach's one certificate line
+ *  is built from these, so it can only name a certificate listed above. */
+export const COACH_CERTS: readonly DecodeCert[] = COACH_CERT_IDS.map((id) =>
+  DECODE_CERTS.find((c) => c.id === id),
+).filter((c): c is DecodeCert => Boolean(c));

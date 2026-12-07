@@ -203,7 +203,7 @@
 }
 
 .theme-clinic.decode-premium .hero-video__time {
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: var(--fs-3xs);
   font-weight: 500;
   line-height: 1;

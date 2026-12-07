@@ -56,12 +56,11 @@
   text-wrap: balance;
 }
 .theme-clinic.decode-premium .vt-p-q {
-  margin-left: -0.545em;
+  margin-left: -0.525em;
 }
-/* Plus Jakarta's period carries a wide right side-bearing; this closes the
-   gap it leaves before the closing mark. */
+/* Retuned for Inter 700 on 7-Dec-2026: its period needs no tuck. */
 .theme-clinic.decode-premium .vt-p-q-close {
-  margin-left: -0.04em;
+  margin-left: 0;
 }
 @media (min-width: 1024px) {
   .theme-clinic.decode-premium .vt-p-head {
@@ -189,7 +188,7 @@
   inset-inline: 0;
   bottom: 12px;
   text-align: center;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.2;
   font-weight: 600;

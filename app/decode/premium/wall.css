@@ -106,7 +106,7 @@
   z-index: 1;
   padding: 4px 10px;
   border-radius: 999px;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: 12px;
   font-weight: 700;
   line-height: 1.25;
@@ -184,7 +184,7 @@
   margin: 14px 0 0;
 }
 .theme-clinic.decode-premium .wall-premium .wall-figure {
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-display), system-ui, sans-serif;
   font-size: 21px;
   font-weight: 800;
   line-height: 1.1;
@@ -198,7 +198,7 @@
   padding: 0;
   border-radius: 0;
   background: none;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-display), system-ui, sans-serif;
   font-size: 34px;
   font-weight: 800;
   line-height: 1;

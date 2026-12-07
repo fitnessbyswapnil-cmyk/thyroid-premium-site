@@ -39,7 +39,7 @@ type RowOpts = {
   name?: string; phone?: string; age?: number;
   paid?: string; bookingStatus?: string; sessionDate?: string; nudged?: string;
   createdAt?: string; email?: string;
-  /** "Gate Outcome": "eligible", "nurture_timing", or "" for a legacy row. */
+  /** "Gate Outcome": "eligible", "nurture_timing", "nurture_money", or "" for a legacy row. */
   gate?: string;
 };
 function row(o: RowOpts = {}): string[] {
@@ -456,4 +456,81 @@ test("a not-now lead who booked is never nudged by either stage", () => {
   assert.equal(stage1([row({ ...booked, age: 24 })]).candidates.length, 0);
   assert.equal(stage2([row({ ...booked, age: 96 })]).candidates.length, 0);
   assert.equal(stage2([row({ ...booked, age: 96 })]).skipped.alreadyBooked, 1);
+});
+
+// ── "Not right now" to the budget question: no nudge, ever (nurture_money) ──
+//
+// She told the quiz she cannot invest in the coaching now. Her page showed no
+// booking, so a WhatsApp asking her to book would contradict it. No stage may
+// reach her, and no stage flag can change that.
+
+const MONEY = "nurture_money";
+
+test("a money-gated lead gets neither nudge, at any age in either window", () => {
+  for (const age of [FREE_NUDGE_STAGE1_MIN_HOURS, 30, FREE_NUDGE_STAGE1_MAX_DAYS * 24 - 1]) {
+    const p = stage1([row({ name: "Test Meera", phone: "9999900003", age, gate: MONEY })]);
+    assert.equal(p.candidates.length, 0, `stage 1, age ${age}h`);
+    assert.equal(p.skipped.nurtureMoney, 1, `stage 1, age ${age}h is counted as money, not lost`);
+    assert.equal(p.skipped.nurtureTiming, 0);
+  }
+  for (const age of [FREE_NUDGE_STAGE2_MIN_HOURS + 1, 96, FREE_NUDGE_MAX_AGE_DAYS * 24 - 1]) {
+    const p = stage2([row({ name: "Test Meera", phone: "9999900003", age, gate: MONEY })]);
+    assert.equal(p.candidates.length, 0, `stage 2, age ${age}h`);
+    assert.equal(p.skipped.nurtureMoney, 1, `stage 2, age ${age}h`);
+  }
+});
+
+test("no stage flag can open a nudge to a money-gated lead", () => {
+  const r = row({ name: "Test Meera", phone: "9999900003", age: 96, gate: MONEY });
+  for (const includeNurture of [true, false, undefined]) {
+    const p = plan([r], { minAgeHours: 1, maxAgeDays: FREE_NUDGE_MAX_AGE_DAYS, includeNurture });
+    assert.equal(p.candidates.length, 0, `includeNurture ${includeNurture}`);
+    assert.equal(p.skipped.nurtureMoney, 1);
+  }
+});
+
+test("one batch with all three: money is skipped by both stages, the others behave as before", () => {
+  const day1 = [
+    row({ name: "Test Asha", phone: "9999900002", age: 30, gate: "eligible" }),
+    row({ name: "Test Priya", phone: "9999900001", age: 30, gate: NOT_NOW }),
+    row({ name: "Test Meera", phone: "9999900003", age: 30, gate: MONEY }),
+  ];
+  assert.deepEqual(stage1(day1).candidates.map((c) => c.phone), ["9999900002"]);
+  const day4 = [
+    row({ name: "Test Asha", phone: "9999900002", age: 96, gate: "eligible" }),
+    row({ name: "Test Priya", phone: "9999900001", age: 96, gate: NOT_NOW }),
+    row({ name: "Test Meera", phone: "9999900003", age: 96, gate: MONEY }),
+  ];
+  assert.deepEqual(stage2(day4).candidates.map((c) => c.phone).sort(), ["9999900001", "9999900002"]);
+});
+
+test("her latest quiz decides: a later \"Not right now\" silences her earlier eligible row", () => {
+  // She answered a paying budget first (30 h ago), then retook the quiz and
+  // said "Not right now" (24 h ago). The older row must not be nudged.
+  const p = stage1([
+    row({ name: "Test Meera", phone: "9999900003", age: 30, gate: "eligible" }),
+    row({ name: "Test Meera", phone: "9999900003", age: 24, gate: MONEY }),
+  ]);
+  assert.equal(p.candidates.length, 0);
+  assert.equal(p.skipped.nurtureMoney, 2);
+});
+
+test("her latest quiz decides: a later paying answer is nudged as any eligible lead", () => {
+  // "Not right now" first (30 h ago), then a paying answer (24 h ago): she has
+  // told us she can invest now. Her new row is nudged; the old one is not.
+  const p = stage1([
+    row({ name: "Test Meera", phone: "9999900003", age: 30, gate: MONEY }),
+    row({ name: "Test Meera", phone: "9999900003", age: 24, gate: "eligible" }),
+  ]);
+  assert.deepEqual(p.candidates.map((c) => c.rowNumber), [3]);
+  assert.equal(p.skipped.nurtureMoney, 1);
+});
+
+test("without a Gate Outcome column nobody is treated as money-gated", () => {
+  const r = row({ name: "Test Meera", phone: "9999900003", age: 24, gate: MONEY });
+  for (const gateOutcome of [-1, undefined]) {
+    const p = stage1([r], { cols: { ...COLS, gateOutcome } });
+    assert.equal(p.candidates.length, 1, String(gateOutcome));
+    assert.equal(p.skipped.nurtureMoney, 0);
+  }
 });

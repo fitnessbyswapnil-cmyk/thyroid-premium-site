@@ -41,6 +41,9 @@ export const SCORING = {
     "I can invest ₹30,000": 30,
     "I can invest ₹15,000": 15,
     "I'll decide on the call": 15,
+    // She cannot invest now (lib/decode-gate.ts, nurture_money). Written out
+    // so the zero reads as a decision, not a label nobody mapped.
+    "Not right now": 0,
   } as Record<string, number>,
 
   // 2. Urgency / timeline — 20 pts

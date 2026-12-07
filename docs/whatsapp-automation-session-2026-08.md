@@ -212,6 +212,14 @@ Fix is a GTM field, not code.
 - **Vercel env vars** are write-only once marked Sensitive. `WHATSAPP_TOKEN` and
   `CAL_WEBHOOK_SECRET` cannot be read back — mint a new value rather than trying to
   recover the old one. A WhatsApp token is issued by Meta and cannot be invented.
+- **`PRECALL_STORY_AUTOSEND`** (Worker secret, added 7-Dec-2026, OFF by default).
+  When a woman with an upcoming free call messages us, the webhook sends Kshama's
+  story video once per booking, free-form inside her 24-hour window, never as a
+  template (`lib/precall-story.ts`; once-only marker in D1 `booking_claims`, kind
+  `precall_story`). Values: unset = off; `owner` = only his test identities;
+  `on` = everyone with an upcoming call. Turn on with
+  `npx wrangler secret put PRECALL_STORY_AUTOSEND`, off with
+  `npx wrangler secret delete PRECALL_STORY_AUTOSEND`. Try `owner` first.
 
 ---
 

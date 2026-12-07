@@ -30,7 +30,10 @@
  * no fee at all. So the fee is off the cold path. The quiz's timing gate does
  * not filter either: since D7 (28-Nov-2026) a "not now" answer changes how the
  * booking is framed and which WhatsApp nudge follows, never whether she may
- * book. See lib/decode-gate.ts.
+ * book. The one answer that does filter is "Not right now" to the budget
+ * question (7-Dec-2026, the money step of the PUMA filter): she still becomes a
+ * lead and sees her score, then gets a thank-you and free help instead of the
+ * booking. See lib/decode-gate.ts.
  *
  * What that means in code: ScheduleClient still captures the lead, still fires
  * Lead, still writes the sheet row and NATIVE_BOOKING_KEY, and then goes
@@ -85,11 +88,13 @@ import {
 } from "@/lib/decode-commitment";
 import {
   NURTURE_INSTAGRAM_URL,
+  NURTURE_MONEY_RETURN_PATH,
   gateOutcome,
-  isNurtureGated,
   normalizeGateOutcome,
+  strictestGateOutcome,
   type GateOutcome,
 } from "@/lib/decode-gate";
+import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import s from "./DecodeQuiz.module.css";
@@ -177,7 +182,10 @@ const QUESTIONS: Q[] = [
   {
     id: "budget",
     q: "This is a paid programme. How much can you invest to fix this properly?",
-    options: ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"],
+    // "Not right now" is the one answer that gates (lib/decode-gate.ts,
+    // NURTURE_MONEY_ANSWER): her score, then no booking. A test holds the two
+    // strings identical.
+    options: ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call", "Not right now"],
   },
   {
     id: "decision",
@@ -238,10 +246,15 @@ function toLeadAnswers(a: A) {
   };
 }
 
+/** Free help for a woman who cannot invest now: Kshama's story, looked up by
+ *  id (never by position in the list), so a reorder of STORIES cannot swap it. */
+const KSHAMA_STORY = STORIES.find((st) => st.id === "kshama");
+
 /**
  * Remembering the gate outcome is what keeps browser Back, a reload and the
- * WhatsApp resume link showing a "not now" woman the same no-rush screen she
- * was given, rather than the version written for a woman starting this week.
+ * WhatsApp resume link showing a gated woman the same screen she was given
+ * (the no-rush booking, or the thank-you with no booking), rather than the
+ * version written for a woman starting this week.
  * The live answers decide on the way through; this only has to survive the
  * page going away and coming back.
  *
@@ -372,7 +385,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // whether she has booked this call.
   const [already, setAlready] = useState<{ sessionDate: string } | null>(null);
   // Set only when a resume link reopens the page for a lead this device has
-  // already seen gated out. The fresh run derives the same thing from a.timing.
+  // already seen gated, or the sheet says she was. The fresh run derives the
+  // same thing from her answers (a.budget, a.timing).
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
 
   // Resume link from WhatsApp: /decode/quiz?leadId=<id>&s=<score> reopens the
@@ -397,11 +411,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         .then((d: { booked?: boolean; sessionDate?: string; gate?: string } | null) => {
           if (d?.booked) setAlready({ sessionDate: d.sessionDate ?? "" });
           // The sheet outranks this device: a resume link opened on another
-          // phone must show her the no-rush screen she was given. Nothing here
-          // can turn "not now" back into eligible, only the other way.
-          if (d && isNurtureGated(d.gate)) {
-            setRemembered("nurture_timing");
-            rememberGateOutcome(id, "nurture_timing");
+          // phone must show her the screen she was given. Nothing here can
+          // turn a gated woman back into eligible, only the other way, and
+          // "Not right now" outranks "not now" (strictestGateOutcome).
+          const fromSheet = normalizeGateOutcome(d?.gate);
+          if (fromSheet === "nurture_timing" || fromSheet === "nurture_money") {
+            setRemembered((prev) => strictestGateOutcome(prev, fromSheet));
+            rememberGateOutcome(id, strictestGateOutcome(recallGateOutcome(id), fromSheet));
           }
         })
         .catch(() => {});
@@ -529,18 +545,30 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   const atGate = i === QUESTIONS.length; // answered everything, number not yet given
   const done = i > QUESTIONS.length;      // gate passed, or resumed
-  // The timing gate. The two "not now" answers to the timing question reach
-  // the SAME free booking as everyone else, framed as no rush (D7); every other
-  // answer, including an unanswered timing question, is eligible.
-  // Budget and the decision-maker are deliberately NOT inputs here.
-  const gatedOut =
-    done && (remembered === "nurture_timing" || gateOutcome(a.timing) === "nurture_timing");
+  // The gate (lib/decode-gate.ts), from her live answers and from what this
+  // device or the sheet remembers, the strictest winning.
+  //  - "Not right now" to the budget question: her score, then a thank-you
+  //    and free help, and NO booking anywhere on the screen (moneyGated).
+  //  - The two "not now" answers to the timing question: the SAME free
+  //    booking as everyone else, framed as no rush (D7, gatedOut).
+  // Every other answer, including an unanswered question, is eligible. The
+  // other budget answers and the decision-maker are deliberately NOT inputs.
+  const shownGate: GateOutcome = done
+    ? strictestGateOutcome(remembered, gateOutcome({ timing: a.timing, budget: a.budget }))
+    : "eligible";
+  const moneyGated = shownGate === "nurture_money";
+  const gatedOut = shownGate === "nurture_timing";
   useEffect(() => {
     if (done) window.dispatchEvent(new Event("decode-quiz-done"));
   }, [done]);
   useEffect(() => {
     if (gatedOut && !already) pushDL({ event: "decode_gate_nurture_timing" });
   }, [gatedOut, already]);
+  // dataLayer only, like the timing one above: no GTM tag reads it, and no
+  // Meta event is sent from it.
+  useEffect(() => {
+    if (moneyGated && !already) pushDL({ event: "decode_gate_nurture_money" });
+  }, [moneyGated, already]);
 
   const hasReport = a.report?.startsWith("Yes");
   const ms = done ? markers(a) : [];
@@ -554,7 +582,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // count is read back off the score (seven equal markers) rather than shown
   // as "0 of 7" under a number that says otherwise.
   const shownHits = resumeScore != null ? Math.round((resumeScore / 100) * 7) : hits;
-  const booking = done && !already && !gatedOut;
+  const booking = done && !already && !gatedOut && !moneyGated;
   // "Not now": the same booking, offered without the push (D7).
   const notNow = done && !already && gatedOut;
   const meaning = notNow ? (
@@ -587,10 +615,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const scoreNow = Math.round((hitsNow / 7) * 100);
     const leadNow = scoreLead(toLeadAnswers(a));
     // Decided here, once, from the answers she actually gave, and remembered on
-    // the device before anything else can fail. A gated-out lead still posts,
+    // the device before anything else can fail. A gated lead still posts,
     // still fires QuizComplete and still gets her WhatsApp score message: the
     // gate decides what SHE is shown next, not whether she is a lead.
-    const outcome = gateOutcome(a.timing);
+    const outcome = gateOutcome({ timing: a.timing, budget: a.budget });
     rememberGateOutcome(id, outcome);
     persistUserIdentity({ first_name: firstName, phone: phone10 });
     // Bot check off: Lead fires here, exactly as it always has. Bot check on:
@@ -968,6 +996,61 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             </p>
             <p className="mt-3 text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]">
               Need to change or cancel it? Use the link in your Cal.com confirmation email.
+            </p>
+          </div>
+        ) : moneyGated ? (
+          // "Not right now" to the budget question (lib/decode-gate.ts). The
+          // coaching is paid and she has said she cannot invest now, so there
+          // is no booking here at all: no scheduler, no "Book my free session",
+          // and ScoreReport gets no `next` button. She gets a thank-you, free
+          // help, and the way back to /decode for when she is ready. No price.
+          // Links carry colour and underline in style (globals.css link reset);
+          // the free help opens in a new tab so her score stays where it is.
+          <div
+            className="mx-auto mt-8 max-w-[560px] p-6 text-left"
+            style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}
+          >
+            <p className="text-[length:var(--fs-lg)] font-bold text-[var(--t1)]">
+              Thank you for being honest.
+            </p>
+            <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              The coaching is a paid programme, so I won&rsquo;t take up your time with a call
+              right now. Here is some free help in the meantime.
+            </p>
+            <ul className="mt-3 list-none p-0">
+              {KSHAMA_STORY && (
+                <li>
+                  <a
+                    href={KSHAMA_STORY.src}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center text-[length:var(--fs-2xs)] font-bold"
+                    style={{ minHeight: 44, color: "var(--p500)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+                  >
+                    Watch Kshama&rsquo;s story
+                  </a>
+                </li>
+              )}
+              <li>
+                <a
+                  href={NURTURE_INSTAGRAM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center text-[length:var(--fs-2xs)] font-bold"
+                  style={{ minHeight: 44, color: "var(--p500)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+                >
+                  Follow @heal_thyroid_with_swapnil on Instagram
+                </a>
+              </li>
+            </ul>
+            <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              <a
+                href={NURTURE_MONEY_RETURN_PATH}
+                className="inline-flex items-center"
+                style={{ minHeight: 44, color: "var(--p500)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+              >
+                When you are ready, you can come back and book here.
+              </a>
             </p>
           </div>
         ) : gatedOut ? (

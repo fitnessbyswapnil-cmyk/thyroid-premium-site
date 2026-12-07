@@ -48,39 +48,24 @@ export const HASHIMOTO_STORIES: readonly HashimotoStory[] = [
   },
 ] as const;
 
-// `short` marks the lines /decode's premium look keeps (6-Dec-2026, less
-// reading: three that move, two that do not). The full lists still render
-// without `premium`. Chosen by the line, never by a position in the list.
-type Line = { readonly text: string; readonly short: boolean };
+// The two lists render without `premium` only. /decode's premium look
+// (7-Dec-2026) says what moves and what does not in one line instead
+// (PremiumBody below), in these lists' own words.
+const HASHIMOTO_MOVES = [
+  "Free T3, the hormone that actually does the work",
+  "Ferritin, so T4 can convert to T3 at all",
+  "Vitamin D, which almost nobody has checked",
+  "Energy through the afternoon, and sleep",
+  "Bloating, and inches before the scale",
+] as const;
 
-const HASHIMOTO_MOVES: readonly Line[] = [
-  { text: "Free T3, the hormone that actually does the work", short: true },
-  { text: "Ferritin, so T4 can convert to T3 at all", short: false },
-  { text: "Vitamin D, which almost nobody has checked", short: false },
-  { text: "Energy through the afternoon, and sleep", short: true },
-  { text: "Bloating, and inches before the scale", short: true },
-];
+const HASHIMOTO_DOES_NOT = [
+  "Your TPO antibodies, quickly. They rise and fall on their own.",
+  "A number a lab prints, on any promised schedule.",
+  "Anyone quoting you a fixed antibody drop in four weeks is guessing.",
+] as const;
 
-const HASHIMOTO_DOES_NOT: readonly Line[] = [
-  { text: "Your TPO antibodies, quickly. They rise and fall on their own.", short: true },
-  { text: "A number a lab prints, on any promised schedule.", short: false },
-  { text: "Anyone quoting you a fixed antibody drop in four weeks is guessing.", short: true },
-];
-
-const linesFor = (list: readonly Line[], premium: boolean) =>
-  list.filter((l) => !premium || l.short).map((l) => l.text);
-
-function Tick({ premium = false }: { premium?: boolean }) {
-  if (premium) {
-    // A 22px green disc with a white tick (proof.css).
-    return (
-      <span aria-hidden="true" className="hp-p-mark hp-p-mark--good">
-        <svg width="12" height="12" viewBox="0 0 12 12">
-          <path d="M2 6.4l2.6 2.6L10 3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
-    );
-  }
+function Tick() {
   return (
     <span aria-hidden="true" className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
       style={{ background: "rgba(27,127,82,0.12)" }}>
@@ -91,17 +76,7 @@ function Tick({ premium = false }: { premium?: boolean }) {
   );
 }
 
-function Cross({ premium = false }: { premium?: boolean }) {
-  if (premium) {
-    // A 22px soft red disc with a red cross (proof.css).
-    return (
-      <span aria-hidden="true" className="hp-p-mark hp-p-mark--bad">
-        <svg width="10" height="10" viewBox="0 0 12 12">
-          <path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-        </svg>
-      </span>
-    );
-  }
+function Cross() {
   return (
     <span aria-hidden="true" className="mt-[2px] flex h-5 w-5 flex-none items-center justify-center rounded-full"
       style={{ background: "rgba(176,16,48,0.08)" }}>
@@ -112,29 +87,10 @@ function Cross({ premium = false }: { premium?: boolean }) {
   );
 }
 
-function Column({ tag, tagColor, tagBg, borderColor, title, lines, good, premium = false }: {
+function Column({ tag, tagColor, tagBg, borderColor, title, lines, good }: {
   tag: string; tagColor: string; tagBg: string; borderColor: string;
-  title: string; lines: readonly string[]; good: boolean; premium?: boolean;
+  title: string; lines: readonly string[]; good: boolean;
 }) {
-  if (premium) {
-    // /decode premium (6-Dec-2026, phase 2): the page's one card style
-    // (white, hairline border, soft low shadow, 20px corners), the same
-    // padding in both, text left-aligned. The tag keeps its words in
-    // sentence case at a readable size instead of a small capital pill.
-    return (
-      <article className={`hp-p-col ${good ? "hp-p-col--good" : "hp-p-col--bad"}`}>
-        <p className="hp-p-tag">{tag.charAt(0) + tag.slice(1).toLowerCase()}</p>
-        <h3 className="hp-p-col-title">{title}</h3>
-        <ul className="hp-p-list">
-          {lines.map((line) => (
-            <li key={line}>
-              {good ? <Tick premium /> : <Cross premium />}<span>{line}</span>
-            </li>
-          ))}
-        </ul>
-      </article>
-    );
-  }
   return (
     <article className="rounded-2xl p-5 md:p-7"
       style={{
@@ -158,15 +114,52 @@ function Column({ tag, tagColor, tagBg, borderColor, title, lines, good, premium
   );
 }
 
-/** `premium`: /decode's premium look (6-Dec-2026), styled in
+/** /decode premium (7-Dec-2026, owner approved: a shorter page, proof
+ *  first). The two women's words, verbatim, in the page's one card style,
+ *  then ONE line on what changes and what does not, built from the two
+ *  lists' own words above (no new claim), in place of the two list cards.
+ *  Styled in app/decode/premium/proof.css (`hp-p-` rules). */
+function PremiumBody() {
+  return (
+    <>
+      <div className="hp-p-quotes">
+        {HASHIMOTO_STORIES.map((h) => (
+          <figure key={h.name} className="hp-p-quote">
+            <p className="hp-p-detail">{h.detail}</p>
+            <blockquote className="hp-p-words">&ldquo;{h.quote}&rdquo;</blockquote>
+            {h.markers?.length ? (
+              <dl className="hp-p-markers">
+                {h.markers.map((m) => (
+                  <div key={m.label}>
+                    <dt>{m.label}</dt>
+                    <dd>
+                      {m.before} &rarr; <span className="decode-gold">{m.after}</span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            <figcaption className="hp-p-who">
+              {h.name} &middot; {h.where}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      <p className="hp-p-note">
+        Free T3, energy and sleep usually move in the first eight to twelve weeks.
+        Your TPO antibodies usually do not. They rise and fall on their own.
+      </p>
+    </>
+  );
+}
+
+/** `premium`: /decode's premium look, styled in
  *  app/decode/premium/proof.css. The section system's pill label, title and
- *  one sub line, then the two lists in the page's one card style. No AIHM
- *  certificate card here on /decode (owner, 6-Dec-2026): every certificate
- *  is already listed under his photo in the coach section.
- *  Less reading on /decode (6-Dec-2026, later pass): the two quote cards are
- *  not drawn there, because page.tsx already sets Divya's and Kavitha's words
- *  under its buttons (from HASHIMOTO_STORIES, which therefore stays), and the
- *  two lists show only their `short` lines. Default off. */
+ *  one sub line, then PremiumBody: the two quotes and one line (7-Dec-2026;
+ *  the two list cards are gone from /decode). No AIHM certificate card here
+ *  on /decode (owner, 6-Dec-2026): every certificate is already listed under
+ *  his photo in the coach section. Default off: without `premium` the
+ *  section renders exactly as before. */
 export default function HashimotoProof({ premium = false }: { premium?: boolean } = {}) {
   return (
     <section
@@ -202,8 +195,8 @@ export default function HashimotoProof({ premium = false }: { premium?: boolean 
         {/* Without `premium` only: /decode lists every certificate after his photo. */}
         {!premium && <CertificateShelf ids={["aihm"]} variant="single" />}
 
-        {/* /decode premium draws no quote cards: the same two quotes sit
-            under the page's buttons, so here they were read twice. */}
+        {premium && <PremiumBody />}
+
         {!premium && (
           <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
             {HASHIMOTO_STORIES.map((h) => (
@@ -238,34 +231,28 @@ export default function HashimotoProof({ premium = false }: { premium?: boolean 
           </div>
         )}
 
-        <div
-          className={
-            premium
-              ? "hp-p-grid"
-              : "mt-4 grid grid-cols-1 gap-4 md:mt-5 md:grid-cols-2 md:gap-5"
-          }
-        >
-          <Column
-            tag="WHAT USUALLY MOVES"
-            tagColor="#156640"
-            tagBg="rgba(27,127,82,0.1)"
-            borderColor="rgba(27,127,82,0.3)"
-            title="In the first eight to twelve weeks"
-            lines={linesFor(HASHIMOTO_MOVES, premium)}
-            good
-            premium={premium}
-          />
-          <Column
-            tag="WHAT USUALLY DOES NOT"
-            tagColor="#b01030"
-            tagBg="rgba(176,16,48,0.08)"
-            borderColor="rgba(176,16,48,0.22)"
-            title="And I would rather say it now"
-            lines={linesFor(HASHIMOTO_DOES_NOT, premium)}
-            good={false}
-            premium={premium}
-          />
-        </div>
+        {!premium && (
+          <div className="mt-4 grid grid-cols-1 gap-4 md:mt-5 md:grid-cols-2 md:gap-5">
+            <Column
+              tag="WHAT USUALLY MOVES"
+              tagColor="#156640"
+              tagBg="rgba(27,127,82,0.1)"
+              borderColor="rgba(27,127,82,0.3)"
+              title="In the first eight to twelve weeks"
+              lines={HASHIMOTO_MOVES}
+              good
+            />
+            <Column
+              tag="WHAT USUALLY DOES NOT"
+              tagColor="#b01030"
+              tagBg="rgba(176,16,48,0.08)"
+              borderColor="rgba(176,16,48,0.22)"
+              title="And I would rather say it now"
+              lines={HASHIMOTO_DOES_NOT}
+              good={false}
+            />
+          </div>
+        )}
 
         <p className={premium ? "hp-p-fine" : "mx-auto mt-6 max-w-[620px] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t2)]"}>
           Individual results vary. Nothing here replaces your doctor&rsquo;s advice or your medication.

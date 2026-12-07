@@ -208,16 +208,18 @@
   color: var(--dp-ink);
   text-wrap: balance;
 }
-/* The opening mark hangs into the padding; the closing one tucks in past
-   Plus Jakarta's wide period. */
+/* The opening mark hangs into the padding (offset retuned for Inter 700 on
+   7-Dec-2026; Inter's period needs no tuck before the closing mark). */
 .theme-clinic.decode-premium .video-c .video-c-q-open {
-  margin-left: -0.545em;
+  margin-left: -0.525em;
 }
 .theme-clinic.decode-premium .video-c .video-c-q-close {
-  margin-left: -0.04em;
+  margin-left: 0;
 }
 
 .theme-clinic.decode-premium .video-c .video-c-name {
+  /* Montserrat 700, as on the reference page's story names (7-Dec-2026). */
+  font-family: var(--font-name), var(--font-body), sans-serif;
   font-weight: 700;
   color: var(--dp-ink);
 }

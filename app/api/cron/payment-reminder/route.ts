@@ -111,10 +111,12 @@ const FREE_NUDGE2_AT_TITLE = "Free Booking Nudge 2 At";
  * quiz-lead already withholds her welcome message and her Meta events; a bot
  * must not cost a nudge either.
  *
- * The timing gate is NOT handled here any more. A "not now" lead
+ * The gate is NOT handled here any more. A timing "not now" lead
  * (nurture_timing) gets the day-3 nudge and only that one (D7), so which stage
  * may reach her is decided per stage by the planner, from the Gate Outcome
- * column passed in freeNudgeColsBase. See FREE_NUDGE_STAGE1 / _STAGE2.
+ * column passed in freeNudgeColsBase. See FREE_NUDGE_STAGE1 / _STAGE2. A lead
+ * who answered "Not right now" to the budget question (nurture_money) gets no
+ * nudge from either stage; the planner skips her before any stage rule.
  */
 function nudgeableRowsOnly(
   rows: string[][],
@@ -237,7 +239,8 @@ export async function GET(req: NextRequest) {
       sessionDate: byNameOr("Session Date", SESSION_DATE_FALLBACK),
       email: findCol(header, "Email"),
       // "Not now" leads (nurture_timing) are left out of stage 1 and kept in
-      // stage 2. -1 until the quiz has written the column once.
+      // stage 2; "Not right now" to the budget (nurture_money) is left out of
+      // both. -1 until the quiz has written the column once.
       gateOutcome: findCol(header, GATE_OUTCOME_HEADER),
     };
     const nudgeableRows = nudgeableRowsOnly(rows, 3, findCol(header, "Bot Check"));
@@ -291,6 +294,9 @@ export async function GET(req: NextRequest) {
         welcome: welcomeCol,
         score: findCol(header, THYROID_SCORE_HEADER),
         markers: findCol(header, BLOCKERS_HEADER),
+        // "Not right now" to the budget: her result only, never a fallback
+        // that asks her to book (WelcomeCandidate.resultOnly).
+        gateOutcome: freeNudgeColsBase.gateOutcome,
       },
       now: Date.now(),
       bookedEmails,
@@ -498,7 +504,10 @@ export async function GET(req: NextRequest) {
         wouldWelcome: welcomePlan.candidates.map((c) => ({
           row: c.rowNumber, firstName: firstNameOf(c.name), phone: `***${c.phone.slice(-4)}`,
           ageMinutes: c.ageMinutes,
-          wouldUseTemplate: c.leadId && c.score && c.markers ? ASSESSMENT_RESULT_TEMPLATE : "welcome_lead_v2",
+          wouldUseTemplate: c.leadId && c.score && c.markers
+            ? ASSESSMENT_RESULT_TEMPLATE
+            : c.resultOnly ? "none (result only)" : "welcome_lead_v2",
+          resultOnly: c.resultOnly,
         })),
         wouldSettleWelcome: [
           ...welcomePlan.settle,
@@ -721,8 +730,11 @@ export async function GET(req: NextRequest) {
       // marketing welcomes only as config-error fallbacks (sendQuizResult in
       // lib/whatsapp.ts, the same chain quiz-lead uses). A transient failure
       // is not fallen through: the row stays due and the next poll retries.
+      // A "Not right now" lead (resultOnly) gets the utility result or
+      // nothing: both fallbacks ask her to book.
       const { result: r, template } = await sendQuizResult(
         c.phone, c.name, c.leadId, { score: c.score, markers: c.markers }, c.createdAt,
+        { resultOnly: c.resultOnly },
       );
       results.push({
         job: "welcome", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,

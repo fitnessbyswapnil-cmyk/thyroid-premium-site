@@ -1,22 +1,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as gate from "./decode-gate.ts";
 import {
   GATE_OUTCOME_HEADER,
   NURTURE_INSTAGRAM_URL,
+  NURTURE_MONEY_ANSWER,
+  NURTURE_MONEY_RETURN_PATH,
+  NURTURE_TIMING_ANSWERS,
   gateOutcome,
+  isMoneyGated,
   isNurtureGated,
   normalizeGateOutcome,
+  strictestGateOutcome,
 } from "./decode-gate.ts";
 
+const timing = (t: string | null | undefined) => gateOutcome({ timing: t });
+
 test("starting soon is eligible", () => {
-  assert.equal(gateOutcome("This week"), "eligible");
-  assert.equal(gateOutcome("This month"), "eligible");
+  assert.equal(timing("This week"), "eligible");
+  assert.equal(timing("This month"), "eligible");
 });
 
 test("not starting yet is stamped nurture_timing", () => {
-  assert.equal(gateOutcome("In a month or two"), "nurture_timing");
-  assert.equal(gateOutcome("Just exploring for now"), "nurture_timing");
+  assert.equal(timing("In a month or two"), "nurture_timing");
+  assert.equal(timing("Just exploring for now"), "nurture_timing");
 });
 
 test("the gate points nowhere near the retired webinar (D7)", () => {
@@ -35,29 +43,84 @@ test("the Instagram follow link is the owner's handle, over https", () => {
 test("an unanswered or unrecognised timing never gates", () => {
   // A gate that fires on missing data takes the next-morning nudge away
   // silently, for a renamed option or a dropped field, and nobody sees it.
-  assert.equal(gateOutcome(""), "eligible");
-  assert.equal(gateOutcome("   "), "eligible");
+  assert.equal(timing(""), "eligible");
+  assert.equal(timing("   "), "eligible");
+  assert.equal(timing(undefined), "eligible");
+  assert.equal(timing(null), "eligible");
+  assert.equal(timing("Some option nobody has written yet"), "eligible");
+  assert.equal(gateOutcome({}), "eligible");
   assert.equal(gateOutcome(undefined), "eligible");
   assert.equal(gateOutcome(null), "eligible");
-  assert.equal(gateOutcome("Some option nobody has written yet"), "eligible");
 });
 
 test("the answer is matched whatever the sheet did to its casing or spacing", () => {
-  assert.equal(gateOutcome("  just exploring for now  "), "nurture_timing");
-  assert.equal(gateOutcome("THIS WEEK"), "eligible");
+  assert.equal(timing("  just exploring for now  "), "nurture_timing");
+  assert.equal(timing("THIS WEEK"), "eligible");
+  assert.equal(gateOutcome({ budget: "  NOT RIGHT NOW " }), "nurture_money");
 });
 
-test("budget and the decision maker are not part of this decision at all", () => {
-  // Both are answered before Q10 and neither is an input here. Stated plainly
-  // so a future edit that adds one has to delete a test to do it.
-  assert.equal(gateOutcome.length, 1);
-  assert.equal(gateOutcome("This week"), "eligible");
+// ── The money gate: "Not right now" to the budget question (7-Dec-2026) ─────
+
+test('"Not right now" to the budget question is stamped nurture_money', () => {
+  assert.equal(NURTURE_MONEY_ANSWER, "Not right now");
+  assert.equal(gateOutcome({ budget: "Not right now" }), "nurture_money");
+  assert.equal(gateOutcome({ budget: "Not right now", timing: "This week" }), "nurture_money");
 });
+
+test("money beats timing when both apply", () => {
+  for (const t of NURTURE_TIMING_ANSWERS) {
+    assert.equal(gateOutcome({ budget: NURTURE_MONEY_ANSWER, timing: t }), "nurture_money", t);
+  }
+});
+
+test("every paying budget answer leaves the decision to timing, exactly as before", () => {
+  for (const budget of ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"]) {
+    assert.equal(gateOutcome({ budget, timing: "This week" }), "eligible", budget);
+    assert.equal(gateOutcome({ budget, timing: "This month" }), "eligible", budget);
+    assert.equal(gateOutcome({ budget, timing: "In a month or two" }), "nurture_timing", budget);
+    assert.equal(gateOutcome({ budget, timing: "Just exploring for now" }), "nurture_timing", budget);
+  }
+});
+
+test("an unknown or empty budget never gates: behaviour is unchanged", () => {
+  // Legacy leads, other entry points and a renamed option must not lose the
+  // booking because a budget field is missing or reads differently.
+  for (const budget of [undefined, null, "", "   ", "Not now", "Not right now, maybe later", "Rs 0"]) {
+    assert.equal(gateOutcome({ budget, timing: "This week" }), "eligible", String(budget));
+    assert.equal(gateOutcome({ budget, timing: "Just exploring for now" }), "nurture_timing", String(budget));
+  }
+});
+
+test("the decision maker is still not part of this decision at all", () => {
+  // The gate reads timing and budget only. A woman who needs to ask her
+  // husband is describing a delay, not a refusal. Stated plainly so a future
+  // edit that adds the decision maker has to delete a test to do it.
+  const withDecision = { timing: "This week", budget: "I can invest ₹30,000", decision: "No, I need to discuss it with my spouse or family" };
+  assert.equal(gateOutcome(withDecision), "eligible");
+  const src = readFileSync(new URL("./decode-gate.ts", import.meta.url), "utf8");
+  const type = src.slice(src.indexOf("export type GateAnswers = {"), src.indexOf("};", src.indexOf("export type GateAnswers = {")));
+  assert.deepEqual([...type.matchAll(/^\s+(\w+)\?:/gm)].map((m) => m[1]).sort(), ["budget", "timing"]);
+});
+
+test("the money answer is verbatim the quiz's budget option", () => {
+  const quiz = readFileSync(new URL("../app/decode/DecodeQuiz.tsx", import.meta.url), "utf8");
+  const at = quiz.indexOf('id: "budget"');
+  const options = quiz.slice(quiz.indexOf("options: [", at), quiz.indexOf("]", quiz.indexOf("options: [", at)));
+  assert.ok(options.includes(`"${NURTURE_MONEY_ANSWER}"`), "the quiz must offer the exact answer the gate reads");
+});
+
+test("a money-gated woman is sent back to /decode, never to a booking or a price", () => {
+  assert.equal(NURTURE_MONEY_RETURN_PATH, "/decode");
+});
+
+// ── The sheet cell ──────────────────────────────────────────────────────────
 
 test("a Gate Outcome cell reads back as what was written", () => {
   assert.equal(normalizeGateOutcome("eligible"), "eligible");
   assert.equal(normalizeGateOutcome("nurture_timing"), "nurture_timing");
   assert.equal(normalizeGateOutcome(" NURTURE_TIMING "), "nurture_timing");
+  assert.equal(normalizeGateOutcome("nurture_money"), "nurture_money");
+  assert.equal(normalizeGateOutcome(" Nurture_Money "), "nurture_money");
 });
 
 test("a legacy row with no Gate Outcome column is not a gated row", () => {
@@ -67,10 +130,34 @@ test("a legacy row with no Gate Outcome column is not a gated row", () => {
   assert.equal(isNurtureGated(undefined), false);
   assert.equal(isNurtureGated(null), false);
   assert.equal(isNurtureGated("something else"), false);
+  assert.equal(isMoneyGated(""), false);
+  assert.equal(isMoneyGated(undefined), false);
+  assert.equal(isMoneyGated(null), false);
+  assert.equal(isMoneyGated("something else"), false);
 });
 
 test("only a row positively stamped nurture_timing is treated as not now by the cron", () => {
   assert.equal(isNurtureGated("nurture_timing"), true);
   assert.equal(isNurtureGated("eligible"), false);
   assert.equal(GATE_OUTCOME_HEADER, "Gate Outcome");
+});
+
+test("money and timing are separate checks, so the day-3 opening for not-now never reaches money", () => {
+  // isNurtureGated is what includeNurture opens up for the day-3 nudge. If it
+  // read nurture_money as well, stage 2 would message a woman who said she
+  // cannot pay.
+  assert.equal(isNurtureGated("nurture_money"), false);
+  assert.equal(isMoneyGated("nurture_money"), true);
+  assert.equal(isMoneyGated("nurture_timing"), false);
+  assert.equal(isMoneyGated("eligible"), false);
+});
+
+test("the strictest outcome wins: money, then timing, then eligible", () => {
+  assert.equal(strictestGateOutcome(), "eligible");
+  assert.equal(strictestGateOutcome("", undefined, null, "junk"), "eligible");
+  assert.equal(strictestGateOutcome("eligible", "nurture_timing"), "nurture_timing");
+  assert.equal(strictestGateOutcome("nurture_timing", "nurture_money"), "nurture_money");
+  assert.equal(strictestGateOutcome("nurture_money", "eligible"), "nurture_money");
+  // Nothing turns a gated woman back into an eligible one.
+  assert.equal(strictestGateOutcome("nurture_timing", "eligible", ""), "nurture_timing");
 });

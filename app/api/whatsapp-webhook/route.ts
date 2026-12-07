@@ -25,6 +25,14 @@
  * no matter what, because Meta retries failures and can disable a webhook that
  * keeps erroring — losing every future conversation to protect one bad row is
  * a terrible trade. What happens to each item is lib/wa-webhook.
+ *
+ * PRE-CALL STORY (lib/precall-story, 7-Dec-2026): when PRECALL_STORY_AUTOSEND
+ * is exactly "on" (or "owner": his own test identities only), a woman with an
+ * upcoming free call who writes to us gets Kshama's story video once per
+ * booking, free-form inside the window her message opened. Unset or any other
+ * value: nothing is registered, looked up or sent. It runs in after(), after
+ * processWebhook has stored her message and any STOP, so it never delays or
+ * fails the 200.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -32,9 +40,12 @@ import { sendCAPIEvent } from "@/lib/server-tracking";
 import { appendMessage } from "@/lib/wa-messages";
 import { saveReportFromWhatsApp } from "@/lib/report-save";
 import { recordStatuses } from "@/lib/wa-status";
-import { recordOptOut } from "@/lib/wa-optout";
+import { isOptedOut, recordOptOut } from "@/lib/wa-optout";
 import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-signature";
 import { processWebhook, reportReceivedSend, type WaWebhook } from "@/lib/wa-webhook";
+import { getLedgerDb } from "@/lib/ledger";
+import { sendWhatsAppText, sendWhatsAppVideo } from "@/lib/whatsapp";
+import { precallInboundsOf, precallStoryMode, readUpcomingCalBookings, runPrecallStory } from "@/lib/precall-story";
 
 export const dynamic = "force-dynamic";
 
@@ -103,6 +114,33 @@ export async function POST(req: NextRequest) {
     // processWebhook catches per item; this is the last net. Logged loudly but
     // still acknowledged, so Meta does not retry-storm or disable the webhook.
     console.error("[wa-webhook] processing threw:", err instanceof Error ? err.message : String(err));
+  }
+
+  // Pre-call client story. OFF unless the switch says "on" or "owner": then,
+  // and only then, the work is registered with after() (lib/precall-story).
+  const storyMode = precallStoryMode(process.env.PRECALL_STORY_AUTOSEND);
+  if (storyMode !== "off") {
+    try {
+      const inbounds = precallInboundsOf(body);
+      if (inbounds.length) {
+        after(async () => {
+          try {
+            await runPrecallStory(inbounds, { mode: storyMode, trusted: gate.trusted }, {
+              readBookings: () => readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }),
+              isOptedOut: (phone) => isOptedOut(phone),
+              db: getLedgerDb,
+              sendVideo: sendWhatsAppVideo,
+              sendText: sendWhatsAppText,
+              appendMessage,
+            });
+          } catch (err) {
+            console.error("[precall-story] threw (swallowed):", err instanceof Error ? err.message : String(err));
+          }
+        });
+      }
+    } catch (err) {
+      console.error("[precall-story] not scheduled:", err instanceof Error ? err.message : String(err));
+    }
   }
 
   return NextResponse.json({ ok: true });

@@ -31,6 +31,7 @@
  * Pure: no I/O, so the tests run it on plain arrays.
  */
 import { phoneKey, parseSheetTime, FREE_NUDGE_RECENT_BOOKING_DAYS, type FreeNudgeCalGate } from "./reminder-plan.ts";
+import { isMoneyGated } from "./decode-gate.ts";
 
 export const WELCOME_HEADER = "Welcome";
 export const WELCOME_AT_HEADER = "Welcome At";
@@ -88,6 +89,8 @@ export type WelcomeColumns = {
   score: number;
   /** "Blockers": how many of the seven her answers flagged. -1 when absent. */
   markers: number;
+  /** "Gate Outcome" (lib/decode-gate.ts). -1 or absent: nobody is result-only. */
+  gateOutcome?: number;
 };
 
 export type WelcomeCandidate = {
@@ -100,6 +103,14 @@ export type WelcomeCandidate = {
   ageMinutes: number;
   /** When she took the quiz (epoch ms): the date her result message names. */
   createdAt: number;
+  /**
+   * She answered "Not right now" to the budget question (nurture_money). She
+   * still gets her result, because assessment_result_v1 is her result and
+   * nothing else: no booking line, and its "View my result" button opens a
+   * page that shows her no booking. What she must not get is either marketing
+   * fallback, which asks for the call (sendQuizResult's resultOnly).
+   */
+  resultOnly: boolean;
 };
 
 export type WelcomeSettle = {
@@ -255,6 +266,7 @@ export function planDelayedWelcomes(opts: {
       markers: cell(row, cols.markers),
       ageMinutes: Math.round(ageMinutes),
       createdAt,
+      resultOnly: isMoneyGated(cell(row, cols.gateOutcome ?? -1)),
     });
   }
 

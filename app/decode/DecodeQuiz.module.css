@@ -19,7 +19,11 @@
 
 .root {
   --ease: var(--dp-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-  --face: var(--font-pjs, var(--font-body)), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* The faces of Aakash Varma's page (7-Dec-2026, app/decode/layout.tsx):
+     Inter for the options, fields and Back; Poppins for the question. Both
+     variables are set by premium/base.css on the quiz page's <main>. */
+  --face: var(--font-body), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --face-head: var(--font-display), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --ink: var(--dp-ink, #22090f);
   --muted: var(--dp-muted, #5b4e48);
   --cream: var(--dp-cream, #fbf7f0);
@@ -150,10 +154,11 @@
   --at: 70ms;
 }
 
-/* Weight 800 and the heading track come from base.css's heading rule. */
+/* Poppins; the weight (700) and the heading track come from base.css's
+   heading rule. */
 .root .ask {
   margin: 0;
-  font-family: var(--face);
+  font-family: var(--face-head);
   font-size: var(--fs-xl);
   line-height: var(--lh-heading);
   color: var(--ink);

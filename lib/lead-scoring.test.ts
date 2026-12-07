@@ -179,3 +179,17 @@ test("Kolkata and Ahmedabad already count as metro if the quiz ever offers them"
     assert.equal(scoreIcp({ profession: "Homemaker", city: c }), 7, c);
   }
 });
+
+test('"Not right now" to the budget earns no investment points', () => {
+  // lib/decode-gate.ts: she cannot invest now. Zero is written out in SCORING
+  // so it reads as a decision; the other three dimensions still score her.
+  assert.equal(SCORING.investment["Not right now"], 0);
+  const base: Answers = { timing: "This week", profession: "Homemaker", city: "Pune" };
+  assert.equal(
+    scoreLead({ ...base, investment: "Not right now" }).score,
+    scoreLead({ ...base, investment: "" }).score,
+  );
+  assert.ok(
+    scoreLead({ ...base, investment: "Not right now" }).score < scoreLead({ ...base, investment: "I can invest ₹15,000" }).score,
+  );
+});

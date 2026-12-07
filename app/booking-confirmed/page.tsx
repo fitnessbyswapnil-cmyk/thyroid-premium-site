@@ -4,19 +4,32 @@ import { useEffect, useState, useRef, Suspense } from "react";
 import { motion } from "framer-motion";
 import { claimScheduleOnce, trackSchedule } from "../lib/analytics";
 import { clarityTag } from "../lib/clarity";
-import { reportsWhatsAppHref } from "@/lib/business-whatsapp";
+import { reportsWhatsAppHref, confirmCallWhatsAppHref } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
+import { STORIES } from "../components/VideoTestimonial";
 
 // ── Show-up commitment page ──────────────────────────────────────────────────
 // Reached after a confirmed Cal.com booking. /session-booked and /book redirect
 // here with ?uid=<cal_booking_uid>&date=…&time=…&name=…
 //
-// This page's job is converting the booking into a COMMITMENT. She has booked
-// a free call, so no extra hoops (the old send-YES step and Prep Kit PDF are
-// gone per owner instruction). Just: calendar button, a short before-your-call
-// list (quiet place, pen & paper, stable internet, reports on WhatsApp), where
-// to move the slot if she has to, social proof. PRICE-NEUTRAL: zero pricing
-// language.
+// This page's job is converting the booking into a COMMITMENT: she confirms,
+// shows up, and arrives ready. Since 7-Dec-2026 (owner-approved, Aakash
+// Varma's "call booked" page), in this order: her slot and the calendar link;
+// the main action, confirming on WhatsApp (her message also opens WhatsApp's
+// reply window, so the prep can reach her); the hour is hers, and where to
+// move it; bring whoever decides with her; the four before-your-call steps
+// with the reports button; Kshama's story to watch. PRICE-NEUTRAL: zero
+// pricing language.
+//
+// WHO SEES IT: every booking. Every CTA on the site, the homepage's included,
+// goes to /decode/quiz (app/context/ScarcityProvider), whose booking card
+// (app/schedule/ScheduleClient) is the only way into /session-booked, which
+// redirects here with uid, date, time and name only (it clears
+// NATIVE_BOOKING_KEY first). So nothing on this page can tell a homepage
+// visitor from a /decode one, and nothing here is /decode-specific.
+//
+// The two quotes that used to close the page (Priya M., Pune; Rekha S.,
+// Mumbai) were removed on 7-Dec-2026: neither can be traced to a real client.
 //
 // The slot CAN be moved: Cal.com puts a reschedule and a cancel link in her
 // confirmation email, and /api/cal-webhook handles both. This page used to
@@ -76,6 +89,11 @@ function reportsHref(name: string, date: string): string {
   return reportsWhatsAppHref(name, date, process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 }
 
+// "Confirm on WhatsApp", the page's main action. Same number rule as above.
+function confirmHref(name: string, date: string, time: string): string {
+  return confirmCallWhatsAppHref(name, date, time, process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
+}
+
 const MONTHS: Record<string, number> = {
   january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
   july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
@@ -120,25 +138,14 @@ function gcalHref(dateStr: string, timeStr: string): string {
 const BEFORE_CALL = [
   { n: "1", title: "Be in a quiet place, 5 minutes early", body: "Your Google Meet link is in your email." },
   { n: "2", title: "Keep a pen and paper ready", body: "You'll want to note down what we find." },
-  { n: "3", title: "Stable internet connection", body: "WiFi or strong 4G/5G — video works best." },
+  { n: "3", title: "Stable internet connection", body: "WiFi or strong 4G/5G. Video works best." },
   { n: "4", title: "Send your thyroid reports on WhatsApp", body: "TSH, T3, T4 if you have them. No reports? Come anyway." },
 ] as const;
 
-// Re-homed from the merged consultation section (PR #31) — verbatim.
-const QUOTES = [
-  {
-    quote: "More clarity about my thyroid in 60 minutes than 3 years of trying to figure it out alone. I finally understand why nothing was working.",
-    name: "Priya M.",
-    city: "Pune",
-    condition: "Hashimoto's",
-  },
-  {
-    quote: "He had already studied my intake before we even spoke. Within 10 minutes he pinpointed exactly where my energy was leaking. I left with a real plan.",
-    name: "Rekha S.",
-    city: "Mumbai",
-    condition: "Hypothyroidism",
-  },
-] as const;
+// "Watch this before the call": Kshama's story, the same file, poster and
+// words as on /decode (app/components/VideoTestimonial). A plain <video> with
+// preload="none": nothing streams until she taps play, and it never autoplays.
+const KSHAMA = STORIES.find((s) => s.id === "kshama");
 
 function BookingConfirmedInner() {
   const [show, setShow] = useState(false);
@@ -213,14 +220,14 @@ function BookingConfirmedInner() {
           transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
           className="space-y-5"
         >
-          {/* ── 1. Confirmation header ── */}
+          {/* ── 1. Confirmation: her name, the slot, the calendar ── */}
           <div className="flex justify-center">
             <div className="inline-flex items-center gap-2 rounded-full border border-[#a07c33]/25 bg-[#a07c33]/10 px-4 py-2 shadow-[0_0_24px_rgba(4,120,87,0.1)]">
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                 <path d="M2 6.5l2.5 2.5 5.5-5.5" stroke="#96661a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               <span className="text-[0.66rem] font-bold uppercase tracking-[0.2em] text-[#96661a]">
-                Session Confirmed
+                Call booked
               </span>
             </div>
           </div>
@@ -255,35 +262,61 @@ function BookingConfirmedInner() {
                 Your session details and Google Meet link are in your confirmation email.
               </p>
             )}
-          </div>
 
-          {/* ── 2. Calendar + reports — the two actions that matter ── */}
-          <div className="rounded-[24px] border border-[#96661a]/25 bg-[#96661a]/[0.08] p-6 text-center">
             <a
               href={gcalHref(dispDate, dispTime)}
               target="_blank"
               rel="noopener noreferrer"
-              className="cta-button w-full"
+              className="btn-ghost mx-auto mt-4 flex w-full items-center justify-center"
             >
               <span className="cta-label">Add to Google Calendar</span>
             </a>
+          </div>
+
+          {/* ── 2. The main action: confirm on WhatsApp ── */}
+          <div className="rounded-[24px] border border-[#96661a]/25 bg-[#96661a]/[0.08] p-6 text-center">
+            <h2 className="mb-4 text-[1.25rem] font-black leading-tight tracking-[-0.03em] text-[#241f1a]">
+              One last step: confirm on WhatsApp
+            </h2>
 
             <a
-              href={reportsHref(dispName, dispDate)}
+              href={confirmHref(dispName, dispDate, dispTime)}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-ghost mx-auto mt-3 flex w-full items-center justify-center"
+              className="cta-button w-full"
             >
-              <span className="cta-label">Send My Reports on WhatsApp</span>
+              <span className="cta-label">Confirm on WhatsApp</span>
             </a>
 
-            <p className="mx-auto mt-4 max-w-[40ch] text-[0.74rem] leading-relaxed text-[#6b6157]">
-              Swapnil personally reviews your reports and answers before the
-              call, so the 60 minutes start on YOUR case — not the basics.
+            <p className="mx-auto mt-3 max-w-[40ch] text-[0.78rem] leading-relaxed text-[#6b6157]">
+              This also lets me send you your prep before the call.
             </p>
           </div>
 
-          {/* ── 3. Before your call — short and practical ── */}
+          {/* ── 3. The hour is hers, and where to move it ── */}
+          <div className="rounded-[24px] border border-[#8a6d2f]/20 bg-[#8a6d2f]/[0.06] px-5 py-4 text-center">
+            <p className="text-[0.92rem] font-bold leading-snug text-[#241f1a]">
+              This hour is kept only for you.
+            </p>
+            <p className="mx-auto mt-1 max-w-[42ch] text-[0.76rem] leading-relaxed text-[#6b6157]">
+              If something comes up, reschedule from your confirmation email so
+              someone else can take the slot.
+            </p>
+          </div>
+
+          {/* ── 4. Whoever decides with her ── */}
+          <div className="rounded-[24px] border border-[#96661a]/10 bg-white px-5 py-4">
+            <p className="text-[0.92rem] font-bold leading-snug text-[#241f1a]">
+              Bring your husband or family if they decide with you
+            </p>
+            <p className="mt-1 text-[0.76rem] leading-relaxed text-[#6b6157]">
+              They are welcome to join. If my coaching is right for you, you
+              can start straight after the call, so it helps when whoever
+              decides with you hears it too.
+            </p>
+          </div>
+
+          {/* ── 5. Before your call: short and practical ── */}
           <div className="rounded-[24px] border border-[#96661a]/10 bg-white p-5">
             <p className="mb-3 text-[0.62rem] font-bold uppercase tracking-[0.2em] text-[#6b6157]">
               Before your call
@@ -301,35 +334,48 @@ function BookingConfirmedInner() {
                 </div>
               ))}
             </div>
-            <p className="mt-4 rounded-xl border border-[#8a6d2f]/20 bg-[#8a6d2f]/[0.06] px-4 py-3 text-center text-[0.74rem] leading-relaxed text-[#8a6d2f]">
-              Need to move it? Use the reschedule link in your Cal.com
-              confirmation email.
+
+            <a
+              href={reportsHref(dispName, dispDate)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-ghost mx-auto mt-4 flex w-full items-center justify-center"
+            >
+              <span className="cta-label">Send My Reports on WhatsApp</span>
+            </a>
+
+            <p className="mx-auto mt-3 max-w-[40ch] text-center text-[0.74rem] leading-relaxed text-[#6b6157]">
+              I go through your reports and answers before the call, so our
+              hour starts on your case.
             </p>
           </div>
 
-          {/* ── 5. Social proof at the moment of anticipation ── */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {QUOTES.map((q) => (
-              <div
-                key={q.name}
-                className="rounded-[16px] border border-[#96661a]/15 bg-[#96661a]/[0.05] px-5 py-[18px] text-left"
-              >
-                <div className="mb-2.5 flex gap-1" aria-hidden>
-                  {[0, 1, 2, 3, 4].map((j) => (
-                    <svg key={j} viewBox="0 0 12 12" fill="#96661a" width="11" height="11">
-                      <path d="M6 1l1.27 2.572L10 4.07l-2 1.947.472 2.752L6 7.5 3.528 8.769 4 6.017 2 4.07l2.73-.498z" />
-                    </svg>
-                  ))}
-                </div>
-                <p className="mb-2.5 text-[0.8rem] italic leading-[1.65] text-[#423b33]">
-                  &ldquo;{q.quote}&rdquo;
-                </p>
-                <span className="text-[0.7rem] font-semibold tracking-[0.03em] text-[#8a5d12]">
-                  — {q.name}, {q.city}&nbsp;&nbsp;·&nbsp;&nbsp;{q.condition}
-                </span>
-              </div>
-            ))}
-          </div>
+          {/* ── 6. Watch this before the call ── */}
+          {KSHAMA && (
+            <div className="rounded-[24px] border border-[#96661a]/10 bg-white p-5">
+              <p className="mb-1.5 text-[0.62rem] font-bold uppercase tracking-[0.2em] text-[#6b6157]">
+                Watch this before the call
+              </p>
+              <p className="mb-3 text-[0.95rem] font-bold leading-snug text-[#241f1a]">
+                {KSHAMA.headlineSentence}
+              </p>
+              <video
+                src={KSHAMA.src}
+                poster={KSHAMA.poster}
+                preload="none"
+                controls
+                playsInline
+                aria-label={`${KSHAMA.name} tells her story`}
+                className="block w-full rounded-[16px] bg-[#241f1a] object-cover"
+                style={{ aspectRatio: KSHAMA.aspect }}
+              />
+              <p className="mt-2.5 text-[0.72rem] leading-relaxed text-[#6b6157]">
+                <span className="font-semibold text-[#241f1a]">{KSHAMA.name}</span>
+                {" · "}
+                {KSHAMA.detail}
+              </p>
+            </div>
+          )}
 
           {/* Trust footer */}
           <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-2">

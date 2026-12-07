@@ -123,6 +123,19 @@ test("lead-status answers only what its callers read: no name, no phone, no emai
   for (const secret of ["Priya", "9876543210", "p@example.com"]) assert.ok(!flat.includes(secret), secret);
 });
 
+test("lead-status: the money gate reads back, so the resume link hides the booking", () => {
+  // "Not right now" to the budget (lib/decode-gate.ts). Her WhatsApp result's
+  // "View my result" button reopens the quiz by lead id, and the quiz reads
+  // this to show her the thank-you screen again instead of the scheduler.
+  const all = [WIDE, rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Gate Outcome": "nurture_money", "Lead Score": "31" })];
+  assert.deepEqual(leadStatusFrom(all, "dq_1764512345678_ab12cd"), { found: true, booked: false, sessionDate: "", gate: "nurture_money", score: 31 });
+  // Eligible and unknown values stay "", exactly as before.
+  for (const v of ["eligible", "junk", ""]) {
+    const rows = [WIDE, rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Gate Outcome": v })];
+    assert.equal(leadStatusFrom(rows, "dq_1764512345678_ab12cd").gate, "", v);
+  }
+});
+
 test("lead-status: a cancelled slot is not booked, and an unknown lead is not found", () => {
   const all = [WIDE, rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Booking Status": "Cancelled", "Session Date": "2 Dec" })];
   assert.deepEqual(leadStatusFrom(all, "dq_1764512345678_ab12cd"), { found: true, booked: false, sessionDate: "", gate: "", score: null });
