@@ -60,6 +60,7 @@ import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { PLACEHOLDER_EMAIL } from "./server-tracking.ts";
 import { formatBookingWhen, partnerTemplateEnabled, v3SessionWhen, waTemplatesV3For, waTemplatesV3Mode } from "./whatsapp.ts";
 import { meetUrlOf, type RawCalBooking } from "./precall-story.ts";
+import { recordMessage, type MappedMessage } from "./wa-flow-state.ts";
 import type { D1Database } from "./ledger.ts";
 
 // ── Names and formats ───────────────────────────────────────────────────────
@@ -413,7 +414,7 @@ export async function claimBooking(db: D1Database | null, uid: string, kind: Cla
 
 // ── IO ──────────────────────────────────────────────────────────────────────
 
-type SendResult = { sent: boolean; template: string; reason: string; skipped?: string; error?: string };
+type SendResult = { sent: boolean; template: string; reason: string; skipped?: string; error?: string; messageId?: string };
 
 export type BookingStateDeps = {
   sheets: () => Promise<{ sheets: SheetsClient; sheetId: string }>;
@@ -428,6 +429,8 @@ export type BookingStateDeps = {
   readMeetUrl?: (phone: string, startMs: number) => Promise<string>;
   /** Omit to read WA_TEMPLATES_V3: does the switch cover her? */
   rescheduleFor?: (who: { name: string; email: string; phone: string }) => boolean;
+  /** Omit to write lib/wa-flow-state's message map through deps.db(). */
+  recordMessage?: (m: MappedMessage) => Promise<boolean>;
 };
 
 type MessageOutcome = { claim: ClaimResult | "no_phone"; sent: { phone4: string; template: string; sent: boolean }[] };
@@ -549,6 +552,7 @@ export async function runBookingState(
     for (const phone of targets) {
       const r = await deps.send(phone, booker.name, { partnerOnCall, sessionWhen });
       outcome.confirmation.sent.push({ phone4: phone.slice(-4), template: r.template, sent: r.sent });
+      if (r.sent && r.messageId) await mapMessage(deps, { messageId: r.messageId, uid: booker.uid, kind: "confirm", startMs: booker.startMs, at: now });
       console.log(
         `[booking-state] ${r.template} → ***${phone.slice(-4)} sent=${r.sent} why=${r.reason}` +
           (r.skipped ? ` skipped=${r.skipped}` : "") +
@@ -560,6 +564,17 @@ export async function runBookingState(
     console.error("[booking-state] confirmation threw (swallowed):", err instanceof Error ? err.message : String(err));
   }
   return outcome;
+}
+
+/**
+ * Remember which booking a sent message was about (lib/wa-flow-state), so a
+ * "Confirm my call" tap on it resolves to this booking. Best effort: the
+ * message already went, and a tap on an unmapped message still gets a reply.
+ */
+async function mapMessage(deps: BookingStateDeps, m: MappedMessage): Promise<void> {
+  if (!m.uid) return;
+  const record = deps.recordMessage ?? (async (msg: MappedMessage) => recordMessage(await deps.db().catch(() => null), msg));
+  await record(m).catch(() => false);
 }
 
 /**
@@ -617,6 +632,7 @@ async function sendRescheduledOnce(
     for (const phone of targets) {
       const r = await deps.sendRescheduled(phone, booker.name, { sessionWhen, meetUrl });
       result.sent.push({ phone4: phone.slice(-4), template: r.template, sent: r.sent });
+      if (r.sent && r.messageId) await mapMessage(deps, { messageId: r.messageId, uid: booker.uid, kind: "rescheduled", startMs: booker.startMs, at: now });
       console.log(
         `[booking-state] ${r.template} → ***${phone.slice(-4)} sent=${r.sent} why=${r.reason} meet=${meetUrl ? "yes" : "no"}` +
           (r.skipped ? ` skipped=${r.skipped}` : "") +

@@ -10,6 +10,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import type { MappedMessage } from "./wa-flow-state.ts";
 import { join } from "node:path";
 import {
   BOOKED,
@@ -215,6 +216,7 @@ function deps(
   const sent: Sent[] = [];
   const resched: Resched[] = [];
   const meetReads: { phone: string; startMs: number }[] = [];
+  const mapped: MappedMessage[] = [];
   const d: BookingStateDeps = {
     sheets: async () => {
       if (o.sheetsThrow) throw new Error("Missing Google Sheets env vars");
@@ -223,21 +225,25 @@ function deps(
     db: async () => o.db ?? null,
     send: async (phone, name, opts) => {
       sent.push({ phone, name, ...opts });
-      return { sent: true, template: "booking_confirmed_free_v2", reason: "flag_off" };
+      return { sent: true, template: "booking_confirmed_free_v2", reason: "flag_off", messageId: `wamid.confirm.${phone.slice(-4)}` };
     },
     now: () => NOW,
     partnerEnabled: () => !!o.partner,
     sendRescheduled: async (phone, name, opts) => {
       resched.push({ phone, name, ...opts });
-      return { sent: true, template: "booking_rescheduled_v1", reason: "template" };
+      return { sent: true, template: "booking_rescheduled_v1", reason: "template", messageId: `wamid.resched.${phone.slice(-4)}` };
     },
     readMeetUrl: async (phone, startMs) => {
       meetReads.push({ phone, startMs });
       return o.apiMeet ?? "";
     },
     rescheduleFor: () => o.covered ?? true,
+    recordMessage: async (m) => {
+      mapped.push(m);
+      return true;
+    },
   };
-  return { d, sent, resched, meetReads };
+  return { d, sent, resched, meetReads, mapped };
 }
 
 const rowsOf = (sheet: ReturnType<typeof fakeLeads>) => sheet.grid.slice(1);
@@ -840,4 +846,28 @@ test("every positional fallback for Booking Status / Session Date points at S / 
   assert.match(lookup, /cell\(col\("Session Date"\)\)/);
   assert.match(lookup, /cell\(col\("Booking Status"\)\)/);
   assert.doesNotMatch(lookup, /\b1[78]\b/, "no positional fallback in the status lookup");
+});
+
+// ── Message map: a tap on a booking message resolves to its booking ─────────
+
+test("the confirmation and the rescheduled message record their message id against the booking uid", async () => {
+  const created = deps(fakeLeads([leadRow()]));
+  await runBookingState("BOOKING_CREATED", calPayload({}), created.d);
+  assert.equal(created.mapped.length, 1);
+  assert.equal(created.mapped[0].kind, "confirm");
+  assert.equal(created.mapped[0].messageId, `wamid.confirm.${PHONE.slice(-4)}`);
+  assert.equal(created.mapped[0].uid, "uid_test_1");
+  assert.equal(created.mapped[0].startMs, Date.parse(SLOT));
+  assert.equal(created.mapped[0].at, NOW);
+
+  const moved = deps(fakeLeads([leadRow({ s: BOOKED })]));
+  await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_test_2", start: SLOT2 }), moved.d);
+  assert.deepEqual(moved.mapped.map((m) => [m.kind, m.messageId, m.startMs]), [["rescheduled", `wamid.resched.${PHONE.slice(-4)}`, Date.parse(SLOT2)]]);
+});
+
+test("a send with no message id, or one that did not go, records nothing", async () => {
+  const x = deps(fakeLeads([leadRow()]));
+  x.d.send = async () => ({ sent: false, template: "booking_confirmed_free_v2", reason: "flag_off", error: "boom" });
+  await runBookingState("BOOKING_CREATED", calPayload({}), x.d);
+  assert.equal(x.mapped.length, 0);
 });
