@@ -413,18 +413,29 @@ export async function readNotesDoc(
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 /**
+ * How long saveFile waits for the script unless the caller says less. A file
+ * of several MB takes the script a while to decode and write. A caller with a
+ * deadline passes its own, shorter timeoutMs: the WhatsApp webhook's after()
+ * is stopped by Cloudflare about 30 s after the response (lib/report-save).
+ */
+export const SAVE_FILE_TIMEOUT_MS = 60_000;
+
+/**
  * Put one file into her folder. Idempotent on `dedupeKey` (the script keeps it
  * in the file's description): the same WhatsApp media, or the same day's
  * summary, never lands twice. `replace` trashes the earlier file with that key
  * and writes the new one — how a regenerated summary supersedes the old.
+ *
+ * `folderId` is her folder's id when the script says it. The deployed script
+ * (v3) does not yet, so it is usually absent; nothing depends on it.
  */
 export async function saveClientFile(
   input: { name: string; phone: string; fileName: string; mimeType: string; base64: string; dedupeKey: string; replace?: boolean },
   cfg: BridgeConfig,
   opts: BridgeCallOptions = {},
-): Promise<{ id: string; url: string; created: boolean }> {
+): Promise<{ id: string; url: string; created: boolean; folderId?: string }> {
   if (Math.floor((input.base64.length * 3) / 4) > MAX_FILE_BYTES) throw new BridgeError("too_large", String(input.base64.length));
-  const j = await callBridge<{ id?: string; url?: string; created?: boolean }>(
+  const j = await callBridge<{ id?: string; url?: string; created?: boolean; folderId?: unknown }>(
     "saveFile",
     {
       phone: digits10(input.phone),
@@ -436,10 +447,11 @@ export async function saveClientFile(
       replace: Boolean(input.replace),
     },
     cfg,
-    { timeoutMs: 60_000, ...opts },
+    { timeoutMs: SAVE_FILE_TIMEOUT_MS, ...opts },
   );
   if (!j.id) throw new BridgeError("no_id");
-  return { id: j.id, url: j.url || fileUrl(j.id), created: Boolean(j.created) };
+  const folderId = typeof j.folderId === "string" ? j.folderId.trim() : "";
+  return { id: j.id, url: j.url || fileUrl(j.id), created: Boolean(j.created), ...(folderId ? { folderId } : {}) };
 }
 
 /** Her folder, made if she has none yet. */
