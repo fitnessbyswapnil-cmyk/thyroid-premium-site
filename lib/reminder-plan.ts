@@ -32,6 +32,7 @@
  *             radius is one batch, not the whole list.
  */
 import { isMoneyGated, isNurtureGated } from "./decode-gate.ts";
+import type { FlowClaim, FlowState } from "./wa-flow-state.ts";
 
 export type ReminderCandidate = {
   /** 1-based sheet row, ready for an A1 range. */
@@ -1642,4 +1643,256 @@ export function planCallReminder1h(input: {
     ],
     reason: "v3",
   };
+}
+
+// ── The 24-hour reminder's template (WA_TEMPLATES_V3) ───────────────────────
+//
+// call_reminder_24h takes TWO body params (first name, slot time in IST) and
+// says nothing about her blood report. call_reminder_24h_v2 (UTILITY, submitted
+// 7-Dec-2026, not approved yet) takes the SAME two params and adds one line
+// asking for a recent thyroid report (TSH, T3, T4) before the call, with two
+// quick-reply buttons ("Confirm my call", "I need to reschedule") that take no
+// send-time parameter.
+//
+// v2 is only for a woman the report line still makes sense for. Her answer to
+// the report question and the report-received stamp live in D1
+// (lib/wa-flow-state), read ONCE per cron run for every candidate
+// (readFlowStates). The attempts come back in order and the LAST one is always
+// today's call_reminder_24h, so a v2 Meta refuses (not approved yet) still
+// leaves her reminded in the same run.
+
+export const CALL_REMINDER_24H_TEMPLATE = "call_reminder_24h";
+export const CALL_REMINDER_24H_V2_TEMPLATE = "call_reminder_24h_v2";
+
+/** What the report reminders read of her stored state (lib/wa-flow-state FlowState). */
+export type ReportFlowState = Pick<
+  FlowState,
+  "reportAnswer" | "reportAnsweredAt" | "reportReceivedAt" | "reportNudgedAt"
+>;
+
+/** readFlowStates' answer for the run: her state by her 10 digits, or null
+ *  when the ledger could not answer. */
+export type ReportFlowStates = ReadonlyMap<string, ReportFlowState> | null;
+
+export type CallReminder24hPlan = {
+  /** In order; the last is always today's call_reminder_24h. */
+  attempts: TemplateAttempt[];
+  /** Why the first attempt is what it is (logged and shown in the dry run). */
+  reason: "v3_off" | "ledger_down" | "report_in" | "answered_no" | "v2";
+};
+
+/**
+ * PURE. Which template(s) her 24-hour reminder tries. v2 only when ALL hold:
+ * the switch covers her, the ledger answered this run, no report has arrived,
+ * and she did not answer "no". Answered "yes", "old", or not at all (including
+ * no stored row): v2. Both templates take the same two params.
+ */
+export function planCallReminder24h(input: {
+  name: string;
+  phone: string;
+  sessionAt: number;
+  /** waTemplatesV3For(mode, her): false whenever WA_TEMPLATES_V3 is unset. */
+  v3: boolean;
+  /** The run's one readFlowStates() answer; null = ledger down. */
+  flows: ReportFlowStates;
+}): CallReminder24hPlan {
+  const params = [firstNameOf(input.name), formatSessionTimeIST(input.sessionAt)];
+  const today: TemplateAttempt = { template: CALL_REMINDER_24H_TEMPLATE, params };
+  if (!input.v3) return { attempts: [today], reason: "v3_off" };
+  if (!input.flows) return { attempts: [today], reason: "ledger_down" };
+  const state = input.flows.get(phoneKey(input.phone));
+  if (state?.reportReceivedAt != null) return { attempts: [today], reason: "report_in" };
+  if (state?.reportAnswer === "no") return { attempts: [today], reason: "answered_no" };
+  return {
+    attempts: [{ template: CALL_REMINDER_24H_V2_TEMPLATE, params: [...params] }, today],
+    reason: "v2",
+  };
+}
+
+/** The fields of a send result the attempt loop reads (lib/whatsapp WhatsAppResult). */
+export type SendOutcome = { sent: boolean; error?: string; skipped?: string; messageId?: string };
+
+/**
+ * Sends the planned attempts in order. The next attempt is tried only when the
+ * NEW template (`newTemplate`) was refused as a configuration error (not
+ * approved yet, wrong param count); any other failure of any attempt ends the
+ * loop, so a transient error never costs a second message. Each attempt after
+ * the first asks the run's send budget first (`takeSend`).
+ *
+ * `newRefused` tells the caller to stop planning the new template for the rest
+ * of the run. IO-free itself: the caller passes the sender.
+ */
+export async function sendTemplateAttempts<R extends SendOutcome>(opts: {
+  attempts: TemplateAttempt[];
+  newTemplate: string;
+  send: (attempt: TemplateAttempt) => Promise<R>;
+  isConfigError: (error: string | undefined) => boolean;
+  takeSend: () => boolean;
+}): Promise<{ result: R | SendOutcome; template: string; newRefused: boolean }> {
+  let result: R | SendOutcome = { sent: false, skipped: "no template planned" };
+  let template = opts.attempts[0]?.template ?? "";
+  let newRefused = false;
+  for (const [n, attempt] of opts.attempts.entries()) {
+    if (n > 0 && !opts.takeSend()) break; // a fallback is a second send
+    template = attempt.template;
+    result = await opts.send(attempt);
+    if (result.sent || attempt.template !== opts.newTemplate || !opts.isConfigError(result.error)) break;
+    newRefused = true;
+  }
+  return { result, template, newRefused };
+}
+
+// ── The one free report reminder, 6 h after her answer ──────────────────────
+//
+// After her first "Confirm my call" tap the webhook asks whether she has a
+// recent thyroid blood report. If she answered "yes" or "only an old one" and
+// nothing has arrived 6 hours later, she gets ONE free-form text. Free-form
+// means no template and no charge, and it only works inside the 24-hour window
+// her answer tap opened, so the nudge stops at 23 h. With the 24-hour reminder
+// (v2 above) that is at most two report reminders per booking.
+//
+// Her call is read exactly as the call reminders read it (the booked row, its
+// slot, Cal.com's live booking at that slot), so a cancelled or moved call
+// gets nothing, and the call must still be more than an hour away. The send
+// itself is gated by claimReportNudge (lib/wa-flow-state): one atomic UPDATE
+// whose WHERE repeats "not nudged, no report, answered yes/old", so a report
+// that lands between this run's read and its send still stops it.
+
+export const REPORT_NUDGE_TEXT =
+  "Just a reminder to send your report here when you get a minute. No report? That is fine, come anyway.";
+/** Not before 6 h after her answer. */
+export const REPORT_NUDGE_AFTER_MS = 6 * 60 * 60 * 1000;
+/** Not after 23 h: her 24-hour window, opened by the answer tap, is closing. */
+export const REPORT_NUDGE_UNTIL_MS = 23 * 60 * 60 * 1000;
+/** Her call must be MORE than this far away. */
+export const REPORT_NUDGE_CALL_MIN_HOURS = 1;
+
+/**
+ * Her upcoming call, for the nudge: planCallReminders with no stamp column,
+ * every slot from more than an hour away to any distance ahead, and the same
+ * Cal.com gate (null gate = nothing). One row per phone, soonest call.
+ */
+export function planReportNudgeBase(opts: {
+  rows: string[][];
+  cols: Omit<CallReminderColumns, "reminderSent">;
+  now: number;
+  cal: CallReminderCalGate | null;
+}): CallReminderPlan {
+  return planCallReminders({
+    rows: opts.rows,
+    cols: { ...opts.cols, reminderSent: -1 },
+    now: opts.now,
+    withinHours: Number.POSITIVE_INFINITY,
+    notWithinHours: REPORT_NUDGE_CALL_MIN_HOURS,
+    limit: opts.rows.length,
+    cal: opts.cal,
+  });
+}
+
+export type ReportNudgeSkips = {
+  /** WA_TEMPLATES_V3 does not cover her. */
+  v3Off: number;
+  /** The ledger could not be read this run: held. */
+  ledgerDown: number;
+  /** Nothing stored, or no answer to the report question yet. */
+  noAnswer: number;
+  answeredNo: number;
+  reportIn: number;
+  alreadyNudged: number;
+  /** Answered less than 6 h ago. */
+  tooSoon: number;
+  /** Answered more than 23 h ago: her window is closing or closed. */
+  windowClosed: number;
+  /** Her call is an hour away or nearer. */
+  callTooClose: number;
+  optedOut: number;
+  /** The opt-out list could not be read: held, like the marketing nudges. */
+  optOutUnknown: number;
+  /** Outside 09:00-21:00 IST: held for the next civil-hour poll. */
+  outsideHours: number;
+};
+
+export type ReportNudgeCandidate = CallReminderCandidate & {
+  answer: "yes" | "old";
+  answeredAt: number;
+};
+
+export type ReportNudgePlan = { candidates: ReportNudgeCandidate[]; skipped: ReportNudgeSkips };
+
+/** PURE. Who gets the 6-hour report reminder this run. */
+export function planReportNudges(opts: {
+  /** planReportNudgeBase(...).candidates */
+  base: CallReminderCandidate[];
+  now: number;
+  /** waTemplatesV3For(mode, her). */
+  v3For: (c: CallReminderCandidate) => boolean;
+  flows: ReportFlowStates;
+  /** optedOutSet() for the run (10-digit keys); null = could not be read. */
+  optedOut: ReadonlySet<string> | null;
+  /** isWithinSendingHoursIST(now) */
+  civilHour: boolean;
+}): ReportNudgePlan {
+  const skipped: ReportNudgeSkips = {
+    v3Off: 0, ledgerDown: 0, noAnswer: 0, answeredNo: 0, reportIn: 0, alreadyNudged: 0,
+    tooSoon: 0, windowClosed: 0, callTooClose: 0, optedOut: 0, optOutUnknown: 0, outsideHours: 0,
+  };
+  const candidates: ReportNudgeCandidate[] = [];
+  for (const c of opts.base) {
+    if (!opts.v3For(c)) { skipped.v3Off++; continue; }
+    if (!opts.flows) { skipped.ledgerDown++; continue; }
+    const key = phoneKey(c.phone);
+    const s = opts.flows.get(key);
+    if (!s || !s.reportAnswer || s.reportAnsweredAt == null) { skipped.noAnswer++; continue; }
+    if (s.reportAnswer === "no") { skipped.answeredNo++; continue; }
+    if (s.reportReceivedAt != null) { skipped.reportIn++; continue; }
+    if (s.reportNudgedAt != null) { skipped.alreadyNudged++; continue; }
+    const age = opts.now - s.reportAnsweredAt;
+    if (age < REPORT_NUDGE_AFTER_MS) { skipped.tooSoon++; continue; }
+    if (age > REPORT_NUDGE_UNTIL_MS) { skipped.windowClosed++; continue; }
+    if ((c.sessionAt - opts.now) / 3600000 <= REPORT_NUDGE_CALL_MIN_HOURS) { skipped.callTooClose++; continue; }
+    if (opts.optedOut === null) { skipped.optOutUnknown++; continue; }
+    if (opts.optedOut.has(key)) { skipped.optedOut++; continue; }
+    if (!opts.civilHour) { skipped.outsideHours++; continue; }
+    candidates.push({ ...c, answer: s.reportAnswer, answeredAt: s.reportAnsweredAt });
+  }
+  return { candidates, skipped };
+}
+
+/**
+ * Sends one report reminder: the atomic claim FIRST, then the text, then the
+ * inbox mirror. Only a "won" claim sends ("taken": another run or a report got
+ * there first; "unclaimed": no ledger answer, so stay quiet). A failed send
+ * keeps the claim: a missing reminder costs less than two. Never throws.
+ */
+export async function sendReportNudge(
+  phone: string,
+  deps: {
+    now: number;
+    claim: (phone: string, at: number) => Promise<FlowClaim>;
+    send: (phone: string, text: string) => Promise<SendOutcome>;
+    /** Mirror into her inbox thread. A failure is reported, never thrown. */
+    mirror: (phone: string, text: string, messageId: string) => Promise<void>;
+  },
+): Promise<{ claim: FlowClaim; sent: boolean; mirrored: boolean; detail?: string }> {
+  let claim: FlowClaim;
+  try {
+    claim = await deps.claim(phone, deps.now);
+  } catch {
+    claim = "unclaimed";
+  }
+  if (claim !== "won") return { claim, sent: false, mirrored: false, detail: `claim ${claim}` };
+  let r: SendOutcome;
+  try {
+    r = await deps.send(phone, REPORT_NUDGE_TEXT);
+  } catch (err) {
+    r = { sent: false, error: err instanceof Error ? err.message : String(err) };
+  }
+  if (!r.sent) return { claim, sent: false, mirrored: false, detail: r.error || r.skipped };
+  let mirrored = true;
+  try {
+    await deps.mirror(phone, REPORT_NUDGE_TEXT, r.messageId ?? "");
+  } catch {
+    mirrored = false;
+  }
+  return { claim, sent: true, mirrored };
 }
