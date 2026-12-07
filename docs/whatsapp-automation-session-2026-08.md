@@ -220,6 +220,26 @@ Fix is a GTM field, not code.
   `on` = everyone with an upcoming call. Turn on with
   `npx wrangler secret put PRECALL_STORY_AUTOSEND`, off with
   `npx wrangler secret delete PRECALL_STORY_AUTOSEND`. Try `owner` first.
+  The story itself (id, video link, size, words) is the one `PRECALL_STORY`
+  block in `lib/precall-story.ts`.
+- **`WA_TEMPLATES_V3`** (Worker secret, added 7-Dec-2026, OFF by default).
+  Switches to the two Utility templates in
+  `docs/whatsapp-templates-draft-2026-12-07.md` ("FINAL FOR SUBMISSION"):
+  `booking_confirmed_free_v3` (first name + slot, quick replies "Confirm my
+  call" / "I need to reschedule") instead of `booking_confirmed_free_v2`, and
+  `call_reminder_1h_v2` (first name + time + her Google Meet link from Cal.com)
+  instead of `call_reminder_1h`. Values: unset = today's templates, unchanged;
+  `owner` = only his test identities (`lib/owner-filter`); `on` = everyone.
+  No slot / no Meet link / Meta refusing the new name = today's template for
+  that message. A "Confirm my call" tap is her reply, so it reaches the
+  pre-call story (still gated by `PRECALL_STORY_AUTOSEND`); "I need to
+  reschedule" gets one free-form reply with her Cal.com reschedule link
+  (`cal.com/reschedule/<uid>`), or a line asking for a better time when
+  Cal.com does not show her booking. Turn on **only after Meta approves both
+  as Utility**: `npx wrangler secret put WA_TEMPLATES_V3` (type `owner`, test,
+  then `on`); off with `npx wrangler secret delete WA_TEMPLATES_V3`. When
+  approved, also add both names to `UTILITY_TEMPLATES` in `lib/wa-optout.ts`
+  (until then the admin send-template tool treats them as marketing).
 
 ---
 

@@ -30,6 +30,7 @@
 import { appendMessage } from './wa-messages.ts'
 import { optOutSkip } from './wa-optout.ts'
 import { formatQuizDate } from './welcome-plan.ts'
+import { isOwnerTestIdentity } from './owner-filter.ts'
 
 const GRAPH_VERSION = 'v21.0'
 
@@ -479,6 +480,79 @@ function firstNameOf(fullName: string | null | undefined): string {
 
 export const BOOKING_CONFIRMED_TEMPLATE = 'booking_confirmed_free_v2'
 
+// ── WA_TEMPLATES_V3: the two templates submitted 7-Dec-2026 ─────────────────
+//
+// booking_confirmed_free_v3 (replaces v2) and call_reminder_1h_v2 (replaces
+// call_reminder_1h). Both UTILITY, wording in
+// docs/whatsapp-templates-draft-2026-12-07.md ("FINAL FOR SUBMISSION").
+// Sending a template Meta has not approved fails the whole message, so they
+// stay off until the owner says both are approved.
+//
+// THE SWITCH: WA_TEMPLATES_V3 (a Worker secret, read on every send), the same
+// shape as PRECALL_STORY_AUTOSEND (lib/precall-story):
+//   unset / anything else  OFF, the default: today's templates, today's params,
+//                          byte for byte. Nothing new is read or sent.
+//   "owner"                only his own test identities (lib/owner-filter
+//                          isOwnerTestIdentity: his test phone, his emails, a
+//                          name whose first word is his) get the new ones.
+//   "on"                   everyone.
+//   Turn on:  npx wrangler secret put WA_TEMPLATES_V3   (then type: owner, later on)
+//   Turn off: npx wrangler secret delete WA_TEMPLATES_V3
+//
+// What it changes when it covers her:
+//   - the booking confirmation is booking_confirmed_free_v3: {{1}} first name,
+//     {{2}} her slot ("Tuesday, 9 December 2026 at 07:00 pm IST"), and two
+//     quick-reply buttons. Without a readable slot, or if Meta refuses v3 as
+//     a config error, she gets v2 exactly as today.
+//   - the 1-hour reminder is call_reminder_1h_v2 with her Meet link
+//     (lib/reminder-plan planCallReminder1h); no Meet link means today's.
+//   - a tap of BOOKING_V3_RESCHEDULE_BUTTON gets one free-form reply with her
+//     Cal.com reschedule link (lib/precall-story runRescheduleReplies). A tap of
+//     BOOKING_V3_CONFIRM_BUTTON is simply her message: it opens her 24-hour
+//     window and reaches the pre-call story (PRECALL_STORY_AUTOSEND) like any
+//     other reply.
+
+export const WA_TEMPLATES_V3_ENV = 'WA_TEMPLATES_V3'
+export type WaTemplatesV3Mode = 'off' | 'on' | 'owner'
+
+/** Exactly "on" or "owner"; everything else, including unset, is off. Omit
+ *  `raw` (undefined) to read the environment. */
+export function waTemplatesV3Mode(raw?: string | null): WaTemplatesV3Mode {
+  const value = raw === undefined ? process.env[WA_TEMPLATES_V3_ENV] : raw
+  if (value === 'on') return 'on'
+  if (value === 'owner') return 'owner'
+  return 'off'
+}
+
+/** Does the switch cover this woman? "on" everyone, "owner" his test identities only. */
+export function waTemplatesV3For(
+  mode: WaTemplatesV3Mode,
+  who: { name?: string | null; email?: string | null; phone?: string | null },
+  /** For the tests; the live check reads OWNER_TEST_EMAILS. */
+  ownerEmails?: string[],
+): boolean {
+  if (mode === 'on') return true
+  if (mode !== 'owner') return false
+  return isOwnerTestIdentity(
+    { name: who.name ?? '', email: who.email ?? '', phone: who.phone ?? '' },
+    ownerEmails,
+  )
+}
+
+export const BOOKING_CONFIRMED_V3_TEMPLATE = 'booking_confirmed_free_v3'
+/** Its two quick-reply buttons, word for word as submitted. A tap arrives on
+ *  the webhook as type "button" with this text (and, since no payload is set
+ *  at send time, the same text as its payload). */
+export const BOOKING_V3_CONFIRM_BUTTON = 'Confirm my call'
+export const BOOKING_V3_RESCHEDULE_BUTTON = 'I need to reschedule'
+
+/** {{2}} of booking_confirmed_free_v3: the slot, one line, with its zone. */
+export function v3SessionWhen(sessionWhen: string | null | undefined): string {
+  const when = String(sessionWhen ?? '').replace(/\s+/g, ' ').trim()
+  if (!when) return ''
+  return /\bIST\b/.test(when) ? when : `${when} IST`
+}
+
 /**
  * The forwardable confirmation, for a woman who does not decide alone.
  *
@@ -543,7 +617,7 @@ export type BookingConfirmationPlan = {
   template: string
   params: string[]
   /** Why this template and not the other — logged, so a surprise is diagnosable. */
-  reason: 'flag_off' | 'sole_decider' | 'no_session_time' | 'partner'
+  reason: 'flag_off' | 'sole_decider' | 'no_session_time' | 'partner' | 'v3'
 }
 
 /**
@@ -563,13 +637,27 @@ export function planBookingConfirmation(input: {
   sessionWhen?: string | null
   /** Raw WHATSAPP_PARTNER_TEMPLATE; omit to read the environment. */
   flag?: string | null
+  /** Raw WA_TEMPLATES_V3; omit to read the environment. */
+  v3Flag?: string | null
+  /** Her number, for WA_TEMPLATES_V3=owner (his test phone). */
+  phone?: string | null
+  /** For the tests; the live check reads OWNER_TEST_EMAILS. */
+  ownerEmails?: string[]
 }): BookingConfirmationPlan {
   const firstName = firstNameOf(input.fullName)
-  const keepExisting = (reason: BookingConfirmationPlan['reason']): BookingConfirmationPlan => ({
-    template: BOOKING_CONFIRMED_TEMPLATE,
-    params: [firstName],
-    reason,
-  })
+  // WA_TEMPLATES_V3 replaces v2, and only v2: the partner template below is a
+  // separate owner decision and keeps precedence. v3's {{2}} is the slot, so
+  // no slot means v2, never "booked for .".
+  const v3 = waTemplatesV3For(
+    waTemplatesV3Mode('v3Flag' in input ? input.v3Flag : undefined),
+    { name: input.fullName, phone: input.phone },
+    input.ownerEmails,
+  )
+  const v3When = v3SessionWhen(input.sessionWhen)
+  const keepExisting = (reason: BookingConfirmationPlan['reason']): BookingConfirmationPlan =>
+    v3 && v3When
+      ? { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: [firstName, v3When], reason: 'v3' }
+      : { template: BOOKING_CONFIRMED_TEMPLATE, params: [firstName], reason }
 
   if (!partnerTemplateEnabled('flag' in input ? input.flag : undefined)) return keepExisting('flag_off')
 
@@ -605,9 +693,12 @@ export async function sendBookingConfirmedFree(phone: string, fullName: string):
 export async function sendBookingConfirmedSlot(
   phone: string,
   fullName: string,
-  opts: { partnerOnCall?: string | null; sessionWhen?: string | null; flag?: string | null } = {},
+  opts: { partnerOnCall?: string | null; sessionWhen?: string | null; flag?: string | null; v3Flag?: string | null } = {},
 ): Promise<WhatsAppResult & { template: string; reason: string }> {
-  const plan = planBookingConfirmation({ fullName, ...opts })
+  // booking_confirmed_free_v3 (WA_TEMPLATES_V3) takes the same path as the
+  // partner template: tried in every English variant, and on a config error
+  // (not approved yet, wrong param count) she gets v2 instead of nothing.
+  const plan = planBookingConfirmation({ fullName, phone, ...opts })
   const skip = await optOutSkip(phone, 'booking')
   if (skip) return { sent: false, skipped: skip, template: plan.template, reason: skip }
 
@@ -623,7 +714,11 @@ export async function sendBookingConfirmedSlot(
     return { ...r, template: plan.template, reason: plan.reason }
   }
   const fallback = await sendBookingConfirmedFree(phone, fullName)
-  return { ...fallback, template: BOOKING_CONFIRMED_TEMPLATE, reason: 'partner_unavailable' }
+  return {
+    ...fallback,
+    template: BOOKING_CONFIRMED_TEMPLATE,
+    reason: plan.template === BOOKING_CONFIRMED_V3_TEMPLATE ? 'v3_unavailable' : 'partner_unavailable',
+  }
 }
 
 /**

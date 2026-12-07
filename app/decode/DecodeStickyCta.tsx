@@ -19,9 +19,11 @@
 
 import { useEffect, useRef, useState } from "react";
 
-/** `fromTop`: visible from page load, as on the reference page the redesign
- *  follows (docs/decode-redesign-feeldvibes-style.md). Default off keeps the
- *  20% scroll trigger for any other caller. */
+/** `fromTop`: up from page load, as on the reference page the redesign
+ *  follows (docs/decode-redesign-feeldvibes-style.md), EXCEPT while an inline
+ *  Book button is on screen (see below), so on a phone the hero's own button
+ *  shows alone on the first screen. Default off keeps the 20% scroll trigger
+ *  for any other caller. */
 export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean } = {}) {
   const barRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -58,27 +60,45 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
   // So the bar yields to the inline buttons and comes back when they leave.
   // Nothing about the labels changes: lib/decode-landing.test.ts still holds
   // every CTA to the ad's exact wording, and all of them are still on the page.
+  //
+  // 7-Dec-2026: an inline button is any link to the quiz outside the bar
+  // (the hero's included), and ANY part of one on screen counts. Until then
+  // the observer ignored the bottom 140px and wanted a third of a button,
+  // so on a 390x844 phone the hero's own button (then y 765-822) sat in the
+  // ignored strip: the bar showed on the first screen and covered it. With
+  // the whole screen as the root there is one edge per button, so the bar
+  // changes once per crossing and cannot flicker on a slow scroll: it slides
+  // away as a button's first pixel arrives (from under the bar) and comes
+  // back once its last pixel has left. Between buttons (the results wall,
+  // the stories) it is up.
   const [inlineOnScreen, setInlineOnScreen] = useState(false);
+  // Until the observer's first report the bar stays down: showing it on the
+  // first frame and pulling it back one frame later is exactly the flash on
+  // load this exists to prevent.
+  const [inlineKnown, setInlineKnown] = useState(false);
   useEffect(() => {
-    const inline = [...document.querySelectorAll<HTMLElement>(".cta-button")].filter(
-      (el) => !el.classList.contains("cta-sticky"),
+    const bar = barRef.current;
+    const inline = [...document.querySelectorAll<HTMLElement>('a[href^="/decode/quiz"]')].filter(
+      (el) => !bar?.contains(el),
     );
-    if (!inline.length) return;
+    if (!inline.length || !("IntersectionObserver" in window)) {
+      setInlineKnown(true);
+      return;
+    }
     const seen = new Set<Element>();
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) e.isIntersecting ? seen.add(e.target) : seen.delete(e.target);
         setInlineOnScreen(seen.size > 0);
+        setInlineKnown(true);
       },
-      // A sliver is not an arrival: require a third of the button, and ignore
-      // the strip the bar itself occupies so the two never fight at the seam.
-      { threshold: 0.34, rootMargin: "0px 0px -140px 0px" },
+      { threshold: 0 },
     );
     inline.forEach((el) => io.observe(el));
     return () => io.disconnect();
   }, []);
 
-  const show = visible && !retired && !inlineOnScreen;
+  const show = visible && !retired && inlineKnown && !inlineOnScreen;
 
   // Reserve exactly the bar's own height at the bottom of the page.
   //

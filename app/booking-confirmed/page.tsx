@@ -7,6 +7,7 @@ import { clarityTag } from "../lib/clarity";
 import { reportsWhatsAppHref, confirmCallWhatsAppHref } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import { STORIES } from "../components/VideoTestimonial";
+import { recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
 
 // ── Show-up commitment page ──────────────────────────────────────────────────
 // Reached after a confirmed Cal.com booking. /session-booked and /book redirect
@@ -158,6 +159,14 @@ function BookingConfirmedInner() {
   const dispTime = show ? time : "";
   const scheduleFiredRef = useRef(false);
 
+  // "Bring your family" only when someone decides the money with her: her
+  // /decode quiz answer, kept on this device (lib/booked-page-family). Unknown
+  // shows it. Display only; read after mount, before the 80 ms reveal.
+  const [familyBlock, setFamilyBlock] = useState(true);
+  useEffect(() => {
+    setFamilyBlock(showFamilyBlock(recallMoneyDecision()));
+  }, []);
+
   useEffect(() => {
     const t = setTimeout(() => setShow(true), 80);
 
@@ -304,17 +313,19 @@ function BookingConfirmedInner() {
             </p>
           </div>
 
-          {/* ── 4. Whoever decides with her ── */}
-          <div className="rounded-[24px] border border-[#96661a]/10 bg-white px-5 py-4">
-            <p className="text-[0.92rem] font-bold leading-snug text-[#241f1a]">
-              Bring your husband or family if they decide with you
-            </p>
-            <p className="mt-1 text-[0.76rem] leading-relaxed text-[#6b6157]">
-              They are welcome to join. If my coaching is right for you, you
-              can start straight after the call, so it helps when whoever
-              decides with you hears it too.
-            </p>
-          </div>
+          {/* ── 4. Whoever decides with her (hidden when she decides alone) ── */}
+          {familyBlock && (
+            <div className="rounded-[24px] border border-[#96661a]/10 bg-white px-5 py-4">
+              <p className="text-[0.92rem] font-bold leading-snug text-[#241f1a]">
+                Bring your husband or family if they decide with you
+              </p>
+              <p className="mt-1 text-[0.76rem] leading-relaxed text-[#6b6157]">
+                They are welcome to join. If my coaching is right for you, you
+                can start straight after the call, so it helps when whoever
+                decides with you hears it too.
+              </p>
+            </div>
+          )}
 
           {/* ── 5. Before your call: short and practical ── */}
           <div className="rounded-[24px] border border-[#96661a]/10 bg-white p-5">
@@ -379,7 +390,7 @@ function BookingConfirmedInner() {
 
           {/* Trust footer */}
           <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-2">
-            {["Private & confidential", "100+ thyroid women coached", "ACE & INFS certified"].map((item) => (
+            {["Private & confidential", "100+ thyroid women coached", "ACE & INFS qualified"].map((item) => (
               <span key={item} className="text-[0.65rem] text-[#6b6157]">{item}</span>
             ))}
           </div>

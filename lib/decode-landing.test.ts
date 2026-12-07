@@ -16,7 +16,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
@@ -177,8 +177,16 @@ test("the page makes a risk-reversal promise, and never asks for money", () => {
   // you leave with" until that became three ticks). Read with comments
   // stripped: the old words are still quoted in a comment, and a pin that a
   // comment can satisfy pins nothing.
-  assert.ok(
-    rendered("app/decode/page.tsx").includes("Even if we never work together, you leave with the answers."),
+  //
+  // 7-Dec-2026 (owner): "Even if we never work together, you leave with the
+  // answers." went, because it gave away the value of buying (its own test is
+  // below). The promise is pinned where it still lives: the hero trust line,
+  // which ends "you leave knowing your blocker".
+  const code = rendered("app/decode/page.tsx");
+  const hero = code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
+  assert.match(
+    hero,
+    /className="hero-trust[^"]*">\s*I review your case before the call, and you leave knowing your blocker\.\s*<\/p>/,
     "the no-empty-handed promise must survive whatever the price is",
   );
   // Comments stripped first: the file explains at length why the ₹299 left and
@@ -290,8 +298,13 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
     "the headline names the method; 10+ kg stays the one red phrase",
   );
   assert.equal((hero.match(/className="decode-gold"/g) ?? []).length, 1, "one red key phrase in the hero");
-  // The guarantee continues the headline's promise, word for word.
-  assert.ok(hero.includes("Or I&rsquo;ll keep coaching you free until you get there."));
+  // The week-4 promise under the headline, word for word (7-Dec-2026; its
+  // own test below says why the old guarantee went).
+  assert.ok(
+    hero.includes(
+      "Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.",
+    ),
+  );
   assert.ok(
     hero.includes(
       "L.E.A.N. works on 4 things: Labs Decoded, Eat for Hormones, Activate Metabolism and Nourish Recovery.",
@@ -308,6 +321,66 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
   assert.doesNotMatch(code, /your thyroid (condition|disease|problem)/i);
 });
 
+test("the old keep-coaching-free promise is gone from /decode, and the week-4 line sits where it was", () => {
+  // 7-Dec-2026 (owner approved). "Or I'll keep coaching you free until you
+  // get there." promised an outcome, and Terms 15.2 says the Company
+  // guarantees none. The week-4 line promises a rebuilt plan at no extra
+  // cost, which is his to give. Comments stripped: they quote the old line
+  // to explain why it went.
+  assert.match(
+    read("lib/legal/terms-v1-0.ts"),
+    /15\.2 The Company does not guarantee any specific outcome/,
+    "the clause this line answers to; if it changes, revisit the hero",
+  );
+  const files = ["app/decode", "app/decode/proof", "app/decode/quiz"].flatMap((dir) =>
+    readdirSync(join(root, dir)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`),
+  );
+  assert.ok(files.includes("app/decode/page.tsx") && files.includes("app/decode/DecodeQuiz.tsx"));
+  for (const f of files) {
+    assert.ok(!/keep coaching you free|until you get there/i.test(rendered(f)), `${f} still makes the old promise`);
+  }
+  const code = rendered("app/decode/page.tsx");
+  assert.match(
+    code,
+    /<p className="hero-guarantee[^"]*">\s*Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost\.\s*<\/p>/,
+    "same element and class as the old line",
+  );
+  assert.equal((code.match(/no extra cost/g) ?? []).length, 1, "said once, in the hero");
+});
+
+test("the hero says he takes only 5 calls a week, once, quietly", () => {
+  // 7-Dec-2026 (owner's line). A marketing line only: Cal.com stays uncapped
+  // and every booking is taken (owner, 7-Dec). Under the hero button's cost line and
+  // before the trust line. Hero only, styled as a plain fact: no red, no
+  // motion.
+  const code = rendered("app/decode/page.tsx");
+  const hero = code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
+  const cta = hero.slice(hero.indexOf('className="hero-cta"'));
+  const button = cta.indexOf("<BookButton />");
+  const calls = cta.search(/<p className="hero-calls[^"]*">\s*I take only 5 calls a week\.\s*<\/p>/);
+  const trust = cta.indexOf('className="hero-trust');
+  assert.ok(button > -1 && calls > button && trust > calls, "the button, then the 5-calls line, then the trust line");
+  assert.equal((code.match(/calls a week/g) ?? []).length, 1, "in the hero only");
+  assert.ok(!STICKY.includes("calls a week"), "not on the sticky bar");
+  const tag = cta.slice(calls, cta.indexOf(">", calls));
+  assert.ok(!/decode-gold|dp-red|animate|pulse/.test(tag), "not red, not animated");
+  const rules = [...read("app/decode/premium/page.css").matchAll(/\.hero-calls\s*\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(rules.length >= 1, "styled in premium/page.css");
+  for (const r of rules) assert.ok(!/animation|transition|--dp-red|#b01030|\bred\b/i.test(r), "quiet: no red, no motion");
+});
+
+test("how it works says what the call is, and no longer gives the call away", () => {
+  // 7-Dec-2026 (owner): "Even if we never work together, you leave with the
+  // answers." told her the free call was all she needed, which gave away the
+  // value of buying. The sub line now says what the call is. Calls stay 60
+  // minutes.
+  const code = rendered("app/decode/page.tsx");
+  const at = code.indexOf('id="steps-heading"');
+  const steps = code.slice(at, code.indexOf("</section>", at));
+  assert.match(steps, /sub="60 minutes on Google Meet, at a time that suits your work day\."/);
+  assert.ok(!/never work together|leave with the answers/i.test(code), "the old line is gone");
+});
+
 test("the page's visible copy keeps the copy rules", () => {
   // No em dash, no banned words. Comments stripped: the history may quote
   // old lines that broke these rules.
@@ -318,8 +391,11 @@ test("the page's visible copy keeps the copy rules", () => {
 
 test("the push lists stay honest: no fake urgency, no price or decision filter", () => {
   // Added 26-Nov with the "Why now" and "not for you" lists. Urgency on this
-  // page comes from her life, never from a slot count or a deadline. "Why
-  // now" was cut on 6-Dec-2026 (phase 2); the rule holds for what is left.
+  // page comes from her life, never from a slots-left count or a deadline.
+  // "Why now" was cut on 6-Dec-2026 (phase 2); the rule holds for what is
+  // left. The one stated limit, "I take only 5 calls a week." (owner,
+  // 7-Dec-2026), is a marketing line (Cal.com uncapped), in the hero only, and has its own
+  // test below.
   for (const name of ["NOT_FOR_YOU", "FOR_YOU"]) {
     const list = PAGE.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\] as const;`))?.[1] ?? "";
     assert.ok(list.length > 0, `${name} must exist`);
@@ -387,8 +463,10 @@ test("the coach section says only what the owner said, and the hype stays off", 
   // "50,000+ women trained" and the S.H.A.P.E. framework belong to the page this
   // one is benchmarked against. They are not his and never go on this page.
   // The keep-coaching-free guarantee USED to be banned by this same line; the
-  // owner adopted it deliberately on 23-Sep as his own offer, so it is allowed
-  // and the false-scale claims are not.
+  // owner adopted it deliberately on 23-Sep as his own offer. On 7-Dec-2026 it
+  // became the week-4 rebuild promise, to match Terms 15.2 (see "the old
+  // keep-coaching-free promise is gone" below). The false-scale claims stay
+  // banned.
   assert.ok(!/50,000|S\.H\.A\.P\.E/i.test(COACH + PAGE), "never the reference page's claims");
 });
 
@@ -426,6 +504,12 @@ test("the page's own words stay under budget", () => {
   // results still under the video, the WhatsApp band and the quote under
   // the steps' button went, and the problem and method bands became one.
   // The rule above stands: do not raise it again to make room for new copy.
+  //
+  // Later on 7-Dec-2026 (604 -> 620, ceiling NOT raised): the week-4 promise
+  // replaced the keep-coaching-free line (+11), "I take only 5 calls a week."
+  // went under the hero button (+7) and the steps' sub line became the call's
+  // length and format (+2). Paid for by cutting ", read line by line," from
+  // the "Tried diets" FAQ answer (-4); the page says it three more times.
   const code = rendered("app/decode/page.tsx")
     .replace(/^import[\s\S]*?;$/gm, "")
     .replace(/export const metadata[\s\S]*?\};/, "")

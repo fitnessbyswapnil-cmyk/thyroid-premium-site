@@ -33,6 +33,13 @@
  * value: nothing is registered, looked up or sent. It runs in after(), after
  * processWebhook has stored her message and any STOP, so it never delays or
  * fails the 200.
+ *
+ * RESCHEDULE TAP (WA_TEMPLATES_V3, lib/whatsapp + lib/precall-story): when the
+ * switch is "on" (or "owner"), a tap of "I need to reschedule" on
+ * booking_confirmed_free_v3 gets one free-form reply with her Cal.com
+ * reschedule link, in after(). A tap of "Confirm my call" needs nothing here:
+ * it is her message, so the story path above already sees it. Unset: nothing
+ * is registered. Both paths share one Cal.com read per request.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -44,8 +51,16 @@ import { isOptedOut, recordOptOut } from "@/lib/wa-optout";
 import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-signature";
 import { processWebhook, reportReceivedSend, type WaWebhook } from "@/lib/wa-webhook";
 import { getLedgerDb } from "@/lib/ledger";
-import { sendWhatsAppText, sendWhatsAppVideo } from "@/lib/whatsapp";
-import { precallInboundsOf, precallStoryMode, readUpcomingCalBookings, runPrecallStory } from "@/lib/precall-story";
+import { sendWhatsAppText, sendWhatsAppVideo, waTemplatesV3Mode } from "@/lib/whatsapp";
+import {
+  precallInboundsOf,
+  precallStoryMode,
+  readUpcomingCalBookings,
+  rescheduleTapsOf,
+  runPrecallStory,
+  runRescheduleReplies,
+  type UpcomingBooking,
+} from "@/lib/precall-story";
 
 export const dynamic = "force-dynamic";
 
@@ -116,6 +131,11 @@ export async function POST(req: NextRequest) {
     console.error("[wa-webhook] processing threw:", err instanceof Error ? err.message : String(err));
   }
 
+  // Cal.com's upcoming bookings, read at most once per request and only when
+  // one of the two after() jobs below actually asks.
+  let upcoming: Promise<UpcomingBooking[] | null> | null = null;
+  const readUpcoming = () => (upcoming ??= readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }));
+
   // Pre-call client story. OFF unless the switch says "on" or "owner": then,
   // and only then, the work is registered with after() (lib/precall-story).
   const storyMode = precallStoryMode(process.env.PRECALL_STORY_AUTOSEND);
@@ -126,7 +146,7 @@ export async function POST(req: NextRequest) {
         after(async () => {
           try {
             await runPrecallStory(inbounds, { mode: storyMode, trusted: gate.trusted }, {
-              readBookings: () => readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }),
+              readBookings: readUpcoming,
               isOptedOut: (phone) => isOptedOut(phone),
               db: getLedgerDb,
               sendVideo: sendWhatsAppVideo,
@@ -140,6 +160,32 @@ export async function POST(req: NextRequest) {
       }
     } catch (err) {
       console.error("[precall-story] not scheduled:", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // "I need to reschedule" taps (WA_TEMPLATES_V3). OFF unless the switch says
+  // "on" or "owner": then, and only then, registered with after().
+  const v3Mode = waTemplatesV3Mode(process.env.WA_TEMPLATES_V3);
+  if (v3Mode !== "off") {
+    try {
+      const taps = rescheduleTapsOf(body);
+      if (taps.length) {
+        after(async () => {
+          try {
+            await runRescheduleReplies(taps, { mode: v3Mode, trusted: gate.trusted }, {
+              readBookings: readUpcoming,
+              isOptedOut: (phone) => isOptedOut(phone),
+              db: getLedgerDb,
+              sendText: sendWhatsAppText,
+              appendMessage,
+            });
+          } catch (err) {
+            console.error("[reschedule-reply] threw (swallowed):", err instanceof Error ? err.message : String(err));
+          }
+        });
+      }
+    } catch (err) {
+      console.error("[reschedule-reply] not scheduled:", err instanceof Error ? err.message : String(err));
     }
   }
 

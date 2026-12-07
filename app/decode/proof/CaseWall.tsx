@@ -68,6 +68,24 @@ const MEN = new Set([
  *  shared data is untouched, so the homepage is unchanged. */
 const NOT_HER_WORDS = new Set(["Sima"]);
 
+/** /decode-only replacements for a shared WALL crop, keyed by the shared
+ *  crop's own path (never by a list position). The homepage keeps the shared
+ *  file; this page swaps in its own.
+ *
+ *  Namrata's after (7-Dec-2026): her composite's after box holds TWO photos,
+ *  hers and, past a white gap at x 923-938, a strip of another (a door and
+ *  flowers), and the shared crop takes the whole box, strip included. The
+ *  /decode file is cut from "Namrata 5.png" at x 575-921, y 368-1148 (her
+ *  photo only, clear of the white gap and of the box's rounded frame line),
+ *  scaled by the shared crops' own 789/784, at their vertical place, and set
+ *  in the shared crops' 501 x 789 shape. The sides are her photo's own edges
+ *  mirrored and blurred, as the composite already fills the sides of her
+ *  "before". Nothing of her is cut: head to shoes stay where they were. */
+const CROP_OVERRIDE: Record<string, string> = {
+  "/transformations/cards/namrata-after.jpg": "/transformations/cards/namrata-after-decode.jpg",
+};
+const cropFor = (src: string) => CROP_OVERRIDE[src] ?? src;
+
 type PhotoCard = { kind: "photo"; key: string; name: string; segment: string | null; entry: Entry };
 type ChatCard = { kind: "chat"; key: string; name: string; segment: string | null; card: ProofCard };
 type Card = PhotoCard | ChatCard;
@@ -337,7 +355,7 @@ function PhotoBody({ card, open, openerRef }: BodyProps<PhotoCard>) {
         onClick={open}
         aria-label={`View the original photo for ${entry.name}: before ${entry.from}, after ${entry.to}`}
       >
-        {([["before", entry.before], ["after", entry.after]] as const).map(([side, img]) => (
+        {([["before", cropFor(entry.before)], ["after", cropFor(entry.after)]] as const).map(([side, img]) => (
           <span key={side} className={`wall-c-photo wall-c-photo-${side}`}>
             <Image src={img} alt="" fill sizes={PHOTO_SIZES} className="wall-c-img" />
           </span>

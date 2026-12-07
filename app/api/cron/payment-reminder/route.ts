@@ -42,6 +42,9 @@ import {
   isWhatsAppConfigured,
   sendQuizResult,
   ASSESSMENT_RESULT_TEMPLATE,
+  waTemplatesV3Mode,
+  waTemplatesV3For,
+  type WhatsAppResult,
 } from "@/lib/whatsapp";
 import {
   planFreeBookingNudges,
@@ -57,7 +60,11 @@ import {
   isWithinSendingHoursIST,
   FREE_NUDGE_STAGE1,
   FREE_NUDGE_STAGE2,
+  planCallReminder1h,
+  CALL_REMINDER_1H_TEMPLATE,
+  CALL_REMINDER_1H_V2_TEMPLATE,
 } from "@/lib/reminder-plan";
+import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
 import {
   planDelayedWelcomes,
@@ -134,10 +141,13 @@ function nudgeableRowsOnly(
 // ── Call reminders ──────────────────────────────────────────────────────────
 // Anchored to her session time rather than elapsed time. call_reminder_24h
 // takes TWO body params (name, session time); call_reminder_1h takes one.
+// With WA_TEMPLATES_V3 covering her and a Meet link in Cal.com, the 1h stage
+// sends call_reminder_1h_v2 instead (THREE params: name, time, Meet link),
+// planned by lib/reminder-plan planCallReminder1h.
 const CALL_TEMPLATE_24H = "call_reminder_24h";
 const CALL24_SENT_TITLE = "Call Reminder 24h Sent";
 const CALL24_AT_TITLE = "Call Reminder 24h At";
-const CALL_TEMPLATE_1H = "call_reminder_1h";
+const CALL_TEMPLATE_1H = CALL_REMINDER_1H_TEMPLATE;
 const CALL1_SENT_TITLE = "Call Reminder 1h Sent";
 const CALL1_AT_TITLE = "Call Reminder 1h At";
 // Columns S (18) / T (19) — Booking Status and Session Date, written by
@@ -385,6 +395,33 @@ export async function GET(req: NextRequest) {
       console.warn(`[payment-reminder] opt-out list unreadable: free nudges held this run (stage1=${nudge1Opt.held} stage2=${nudge2Opt.held}), call reminders sent`);
     }
 
+    // WA_TEMPLATES_V3 (lib/whatsapp): which template each 1h reminder tries.
+    // Unset: today's call_reminder_1h for everyone and NO extra read. Set and
+    // covering at least one candidate: ONE more Cal.com read (the upcoming
+    // page, about 1 outside call) for the Meet link of her slot. No link
+    // found, or Cal.com unreadable: today's template for that woman.
+    const v3Mode = waTemplatesV3Mode(process.env.WA_TEMPLATES_V3);
+    const call1Covered = call1Plan.candidates.filter((c) => waTemplatesV3For(v3Mode, { name: c.name, phone: c.phone }));
+    const meetBookings = call1Covered.length
+      ? await readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY })
+      : null;
+    const call1Sends = new Map(
+      call1Plan.candidates.map((c) => [
+        c,
+        planCallReminder1h({
+          name: c.name,
+          sessionAt: c.sessionAt,
+          v3: call1Covered.includes(c),
+          meetUrl: meetUrlFor(meetBookings, c.phone, c.sessionAt),
+        }),
+      ] as const),
+    );
+    const templatesV3 = {
+      mode: v3Mode,
+      call1Covered: call1Covered.length,
+      meetLookup: !call1Covered.length ? "not_needed" : meetBookings ? "ok" : "cal_unavailable",
+    };
+
     if (!freeGate && welcomePlan.skipped.calUnavailable) {
       console.warn(
         `[payment-reminder] welcomes held: Cal.com recent bookings unavailable ` +
@@ -433,6 +470,8 @@ export async function GET(req: NextRequest) {
       // because the list could not be read. Counts only.
       optOut,
       call24SameDaySkipped: sameDay24,
+      // WA_TEMPLATES_V3: "off" means today's templates. Counts only.
+      templatesV3,
       // The delayed welcome (lib/welcome-plan.ts), counts only. `due` is how
       // many rows still wait for it; `settled` is how many get a final stamp
       // this run without a message (booked first, a duplicate, or too old).
@@ -543,6 +582,8 @@ export async function GET(req: NextRequest) {
           row: c.rowNumber, name: c.name, phone: `***${c.phone.slice(-4)}`,
           sessionTimeIST: formatSessionTimeIST(c.sessionAt),
           hoursUntil: Math.round(c.hoursUntil * 10) / 10,
+          wouldUseTemplate: call1Sends.get(c)?.attempts[0]?.template ?? CALL_TEMPLATE_1H,
+          templateReason: call1Sends.get(c)?.reason ?? "v3_off",
         })),
         callReminderSkipped: { h24: call24Plan.skipped, h1: call1Plan.skipped },
       });
@@ -669,16 +710,34 @@ export async function GET(req: NextRequest) {
     // a batch arriving all at once is also a worse experience than a trickle.
     //
     // Call reminder, 1h out, FIRST: "starts in one hour" is worthless late, so
-    // it gets the budget before anything else. One body param.
+    // it gets the budget before anything else. One body param, or three with
+    // call_reminder_1h_v2 (WA_TEMPLATES_V3, planned above). If Meta refuses v2
+    // as a config error (not approved, wrong param count), the same woman gets
+    // today's template at once, which asks the budget as a second send, and no
+    // one else in this run tries v2 again.
     const call1Stamps: Stamp[] = [];
+    let call1V2Refused = false;
     for (const c of call1Plan.candidates) {
       if (!takeSend()) continue;
-      const r = await sendTryingLanguages((language) =>
-        sendWhatsAppTemplate(c.phone, CALL_TEMPLATE_1H, [firstNameOf(c.name)], language),
-      );
+      const plan = call1Sends.get(c) ?? planCallReminder1h({ name: c.name, sessionAt: c.sessionAt, v3: false });
+      const attempts = call1V2Refused
+        ? plan.attempts.filter((a) => a.template !== CALL_REMINDER_1H_V2_TEMPLATE)
+        : plan.attempts;
+      let r: WhatsAppResult = { sent: false, skipped: "no template planned" };
+      let usedTemplate = CALL_TEMPLATE_1H;
+      for (const [n, attempt] of attempts.entries()) {
+        if (n > 0 && !takeSend()) break; // a fallback is a second send
+        usedTemplate = attempt.template;
+        r = await sendTryingLanguages((language) =>
+          sendWhatsAppTemplate(c.phone, attempt.template, attempt.params, language),
+        );
+        if (r.sent || attempt.template !== CALL_REMINDER_1H_V2_TEMPLATE || !isTemplateConfigError(r.error)) break;
+        call1V2Refused = true;
+        console.warn(`[payment-reminder] ${CALL_REMINDER_1H_V2_TEMPLATE} not sendable (${r.error}): falling back to ${CALL_TEMPLATE_1H} for this run`);
+      }
       results.push({
         job: "call_reminder_1h", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
-        sent: r.sent, template: CALL_TEMPLATE_1H, detail: r.error || r.skipped,
+        sent: r.sent, template: usedTemplate, detail: r.error || r.skipped,
       });
       if (r.sent) {
         call1Stamps.push({ range: `${LEADS_SHEET}!${colLetter(call1SentCol)}${c.rowNumber}`, values: [["Y"]] });

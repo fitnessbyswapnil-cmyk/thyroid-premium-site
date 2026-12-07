@@ -61,11 +61,19 @@
  *   sender in it. fetchCalBookingState (app/api/admin/_lib) is not reused: it
  *   also reads the cancelled page and drops the booking uid this needs.
  *
- * THE MESSAGE. STORY_VIDEO_URL as a WhatsApp video with STORY_CAPTION. The
- *   file is STORY_VIDEO_BYTES (5.6 MB, curl -sI on 7-Dec-2026), under
- *   WhatsApp's 16 MB video limit. If Meta refuses the video outright, the
- *   same words go as text with the link. No price, no medical claim, no em
- *   dash. The send is mirrored into her thread in the Messages tab.
+ * THE MESSAGE. PRECALL_STORY (one block: id, video link, size, words) sent as
+ *   a WhatsApp video with STORY_CAPTION. The file is STORY_VIDEO_BYTES
+ *   (5.6 MB, curl -sI on 7-Dec-2026), under WhatsApp's 16 MB video limit. If
+ *   Meta refuses the video outright, the same words go as text with the link.
+ *   No price, no medical claim, no em dash. The send is mirrored into her
+ *   thread in the Messages tab.
+ *
+ * QUICK-REPLY TAPS (WA_TEMPLATES_V3, lib/whatsapp). booking_confirmed_free_v3
+ *   carries two buttons. "Confirm my call" is her message like any other: it
+ *   opens her window and gets the story by the steps above. "I need to
+ *   reschedule" never gets the story (she is about to move the call); it gets
+ *   one free-form reply with her Cal.com reschedule link instead, from
+ *   runRescheduleReplies at the bottom of this file.
  *
  * COST per request while ON: one Cal.com read; per sender, two D1 reads
  *   (opt-out, marker), one D1 write, one Graph send and one Messages-tab
@@ -75,8 +83,20 @@
  *   never her words.
  */
 import { isOwnerTestIdentity } from "./owner-filter.ts";
-import { CAL_FREE_CALL_EVENT_SLUG, calBookingPhoneKeys, phoneKey } from "./reminder-plan.ts";
-import { isStopInbound } from "./wa-optout.ts";
+import {
+  CAL_FREE_CALL_EVENT_SLUG,
+  CAL_SAME_SLOT_TOLERANCE_MS,
+  calBookingPhoneKeys,
+  isGoogleMeetUrl,
+  phoneKey,
+} from "./reminder-plan.ts";
+import { isStopInbound, optOutBlocks } from "./wa-optout.ts";
+import {
+  BOOKING_V3_CONFIRM_BUTTON,
+  BOOKING_V3_RESCHEDULE_BUTTON,
+  waTemplatesV3For,
+  type WaTemplatesV3Mode,
+} from "./whatsapp.ts";
 import type { D1Database } from "./ledger.ts";
 import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
 
@@ -94,17 +114,44 @@ export function precallStoryMode(raw: string | null | undefined): PrecallStoryMo
 }
 
 // ── The message ──────────────────────────────────────────────────────────────
+//
+// TO SEND A DIFFERENT STORY, change PRECALL_STORY and nothing else: every
+// constant below is derived from it. Rules for the words: the coach's voice,
+// no em or en dash, no price, no medical claim, caption at most 1024
+// characters, ending "- Swapnil" (lib/precall-story.test.ts holds them, and
+// pins the current file name, so update that one line with a new story).
+// A new video must be MP4 (H.264 + AAC) under WHATSAPP_VIDEO_MAX_BYTES; read
+// its size with `curl -sI <url>` and put it in videoBytes. The once-per-booking
+// marker (STORY_CLAIM_KIND) does not change with the story: a woman who had
+// one story for this booking does not get a second.
 
-/** Kshama's story, as /decode plays it (app/components/VideoTestimonial.tsx). */
-export const STORY_VIDEO_URL = "https://media.swapnilumbarkarfitness.in/videos/kshama-handa-2-weeks.mp4";
-/** content-length on 7-Dec-2026. A new cut is a new file name (immutable cache). */
-export const STORY_VIDEO_BYTES = 5_586_518;
+export const PRECALL_STORY = {
+  /** Which story this is (never sent to her). Change it with the video. */
+  id: "kshama-handa-2-weeks",
+  /** Kshama's story, as /decode plays it (app/components/VideoTestimonial.tsx). */
+  videoUrl: "https://media.swapnilumbarkarfitness.in/videos/kshama-handa-2-weeks.mp4",
+  /** content-length on 7-Dec-2026. A new cut is a new file name (immutable cache). */
+  videoBytes: 5_586_518,
+  /** First paragraph of the caption. The text fallback puts the link on its own line right after it. */
+  opening: "Before our call, watch Kshama's story. It is 90 seconds.",
+  /** The rest of the caption, sign-off included. Owner's words, 7-Dec-2026. */
+  rest:
+    "She is 55, and half her thyroid was removed. Nothing she tried had worked.\n\n" +
+    'In her first 15 days with me: 1.5 kg down and 3 inches off her waist. In her words: "Already people are noticing the change."\n\n' +
+    "Watch it, and bring your own questions to our call.\n\n" +
+    "- Swapnil",
+} as const;
+
 /** WhatsApp Cloud API limit for a video message. */
 export const WHATSAPP_VIDEO_MAX_BYTES = 16 * 1024 * 1024;
+/** WhatsApp Cloud API limit for a media caption. */
+export const WHATSAPP_CAPTION_MAX_CHARS = 1024;
 
-export const STORY_CAPTION = "Before our call, watch Kshama's story. She was where you are.\n\n- Swapnil";
-/** Only when Meta refuses the video itself. */
-export const STORY_TEXT_FALLBACK = `Before our call, watch Kshama's story. She was where you are.\n${STORY_VIDEO_URL}\n\n- Swapnil`;
+export const STORY_VIDEO_URL: string = PRECALL_STORY.videoUrl;
+export const STORY_VIDEO_BYTES: number = PRECALL_STORY.videoBytes;
+export const STORY_CAPTION = `${PRECALL_STORY.opening}\n\n${PRECALL_STORY.rest}`;
+/** Only when Meta refuses the video itself: the same words, the link after the first paragraph. */
+export const STORY_TEXT_FALLBACK = `${PRECALL_STORY.opening}\n${PRECALL_STORY.videoUrl}\n\n${PRECALL_STORY.rest}`;
 
 // ── Rules ────────────────────────────────────────────────────────────────────
 
@@ -180,6 +227,8 @@ export type UpcomingBooking = {
   email: string;
   /** The booking this one replaced, when Cal.com says so. */
   rescheduledFromUid: string;
+  /** Its Google Meet link, only when Cal.com gave one (isGoogleMeetUrl). */
+  meetUrl?: string;
 };
 
 export type RawCalBooking = {
@@ -193,7 +242,23 @@ export type RawCalBooking = {
   bookingFieldsResponses?: Record<string, unknown>;
   rescheduledFromUid?: string;
   fromReschedule?: string;
+  // Where Cal.com puts the video link, read the way app/api/admin/_lib.ts
+  // extractMeetingUrl reads it (v2 meetingUrl/location, v1 references and
+  // metadata.videoCallUrl).
+  location?: string;
+  meetingUrl?: string;
+  metadata?: { videoCallUrl?: string } | null;
+  references?: { meetingUrl?: string }[];
 };
+
+/** The booking's Google Meet link, or "". Only a meet.google.com link counts. */
+export function meetUrlOf(b: RawCalBooking | null | undefined): string {
+  if (!b) return "";
+  const refs = Array.isArray(b.references) ? b.references : [];
+  const candidates = [b.location, b.meetingUrl, b.metadata?.videoCallUrl, ...refs.map((r) => r?.meetingUrl)];
+  for (const c of candidates) if (isGoogleMeetUrl(c)) return String(c).trim();
+  return "";
+}
 
 export function normaliseUpcoming(b: RawCalBooking | null | undefined): UpcomingBooking | null {
   const uid = String(b?.uid ?? "").trim();
@@ -206,6 +271,7 @@ export function normaliseUpcoming(b: RawCalBooking | null | undefined): Upcoming
       : v && typeof v === "object" && typeof (v as { value?: unknown }).value === "string"
         ? String((v as { value: string }).value).trim()
         : "";
+  const meetUrl = meetUrlOf(b);
   return {
     uid,
     startMs: new Date(b.start ?? b.startTime ?? "").getTime(),
@@ -215,7 +281,32 @@ export function normaliseUpcoming(b: RawCalBooking | null | undefined): Upcoming
     name: String(a.name ?? "") || text(fields.name),
     email: (String(a.email ?? "") || text(fields.email)).toLowerCase(),
     rescheduledFromUid: String(b.rescheduledFromUid ?? b.fromReschedule ?? "").trim(),
+    ...(meetUrl ? { meetUrl } : {}),
   };
+}
+
+/**
+ * The Meet link of HER booking at THIS slot, for call_reminder_1h_v2
+ * (WA_TEMPLATES_V3). Matched by her phone and the slot instant (within
+ * CAL_SAME_SLOT_TOLERANCE_MS, as the call-reminder gate matches), live
+ * bookings of the free call only. "" when Cal.com could not be read (null),
+ * when no booking matches, or when the match has no Meet link: the caller then
+ * sends today's call_reminder_1h. Never another woman's link.
+ */
+export function meetUrlFor(bookings: readonly UpcomingBooking[] | null, phone: string, sessionAt: number): string {
+  const key = phoneKey(phone);
+  if (!bookings || !key || !Number.isFinite(sessionAt)) return "";
+  const match = bookings.find(
+    (b) =>
+      b.phones.includes(key) &&
+      !CANCELLED_STATUSES.has(b.status) &&
+      LIVE_STATUSES.has(b.status) &&
+      (b.eventSlug === "" || b.eventSlug === CAL_FREE_CALL_EVENT_SLUG) &&
+      Number.isFinite(b.startMs) &&
+      Math.abs(b.startMs - sessionAt) <= CAL_SAME_SLOT_TOLERANCE_MS &&
+      !!b.meetUrl,
+  );
+  return match?.meetUrl ?? "";
 }
 
 type FetchLike = (
@@ -288,7 +379,8 @@ export type PrecallSkip =
   | "test_identity"
   | "not_owner_test"
   | "marker_unknown"
-  | "already_sent";
+  | "already_sent"
+  | "reschedule_tap";
 
 export type PrecallDecision = { send: true; booking: UpcomingBooking } | { send: false; reason: PrecallSkip };
 
@@ -304,6 +396,8 @@ export function inboundSkip(
   if (!phoneKey(inbound.phone)) return "no_phone";
   if (NOT_HER_MESSAGE.has(inbound.type.toLowerCase())) return "not_her_message";
   if (isStopInbound(inbound.message ?? {})) return "stop_message";
+  // She is moving the call (WA_TEMPLATES_V3): runRescheduleReplies answers her.
+  if (quickReplyOf(inbound.message) === "reschedule") return "reschedule_tap";
   if (inbound.timestampS !== null && now - inbound.timestampS * 1000 > MAX_MESSAGE_AGE_HOURS * 3600_000) return "window_closed";
   return null;
 }
@@ -313,6 +407,7 @@ export function pickBooking(
   bookings: readonly UpcomingBooking[],
   phone: string,
   now: number,
+  minLeadMinutes: number = MIN_LEAD_MINUTES,
 ): { booking: UpcomingBooking } | { skip: "no_booking" | "call_too_close" } {
   const key = phoneKey(phone);
   const hers = bookings.filter(
@@ -324,7 +419,7 @@ export function pickBooking(
       (b.eventSlug === "" || b.eventSlug === CAL_FREE_CALL_EVENT_SLUG) &&
       Number.isFinite(b.startMs),
   );
-  const ahead = hers.filter((b) => b.startMs - now > MIN_LEAD_MINUTES * 60000).sort((a, b) => a.startMs - b.startMs);
+  const ahead = hers.filter((b) => b.startMs - now > minLeadMinutes * 60000).sort((a, b) => a.startMs - b.startMs);
   if (ahead.length) return { booking: ahead[0] };
   return { skip: hers.length ? "call_too_close" : "no_booking" };
 }
@@ -426,12 +521,17 @@ export async function readSentUids(db: D1Database | null, uids: string[]): Promi
 
 /** claimed = send; duplicate = it already went; unclaimed = no ledger or no answer: do not send. Never throws. */
 export async function claimStory(db: D1Database | null, uid: string, at: number): Promise<"claimed" | "duplicate" | "unclaimed"> {
+  return claimKind(db, uid, STORY_CLAIM_KIND, at);
+}
+
+/** One row (uid, kind) in booking_claims, atomically. Never throws. */
+async function claimKind(db: D1Database | null, uid: string, kind: string, at: number): Promise<"claimed" | "duplicate" | "unclaimed"> {
   if (!db || !uid) return "unclaimed";
   try {
     await ensureTable(db);
     const r = await within(
       D1_TIMEOUT_MS,
-      db.prepare("INSERT OR IGNORE INTO booking_claims (uid, kind, at) VALUES (?1, ?2, ?3)").bind(uid, STORY_CLAIM_KIND, at).run(),
+      db.prepare("INSERT OR IGNORE INTO booking_claims (uid, kind, at) VALUES (?1, ?2, ?3)").bind(uid, kind, at).run(),
     );
     const changes = r?.meta?.changes;
     if (changes === 1) return "claimed";
@@ -445,11 +545,15 @@ export async function claimStory(db: D1Database | null, uid: string, at: number)
 
 /** Meta refused the send: free the marker so her next message tries again. Never throws. */
 export async function releaseStory(db: D1Database | null, uid: string): Promise<boolean> {
+  return releaseKind(db, uid, STORY_CLAIM_KIND);
+}
+
+async function releaseKind(db: D1Database | null, uid: string, kind: string): Promise<boolean> {
   if (!db || !uid) return false;
   try {
     await within(
       D1_TIMEOUT_MS,
-      db.prepare("DELETE FROM booking_claims WHERE uid = ?1 AND kind = ?2").bind(uid, STORY_CLAIM_KIND).run(),
+      db.prepare("DELETE FROM booking_claims WHERE uid = ?1 AND kind = ?2").bind(uid, kind).run(),
     );
     return true;
   } catch (err) {
@@ -615,6 +719,259 @@ export async function runPrecallStory(
       }
     } catch (err) {
       error(`[precall-story] ***${phone4} threw (swallowed): ${errText(err)}`);
+    }
+  }
+  return out;
+}
+
+// ── Quick-reply taps on booking_confirmed_free_v3 (WA_TEMPLATES_V3) ──────────
+//
+// The template's two buttons are quick replies. A tap arrives as an inbound
+// message of type "button" whose text (and payload, since we set none at send
+// time) is the button's label. "interactive" button replies are read too.
+//
+//   Confirm my call       Nothing extra: it is her reply. It is stored like
+//                         any message (lib/wa-webhook), opens her 24-hour
+//                         window, and reaches runPrecallStory above, gated by
+//                         PRECALL_STORY_AUTOSEND as before.
+//   I need to reschedule  One free-form reply (her tap opened the window), in
+//                         after(), only while WA_TEMPLATES_V3 covers her:
+//                         her Cal.com reschedule link when Cal.com shows her
+//                         booking, else a short line asking for a better time.
+//                         Never the story. Once per tapped message (D1
+//                         booking_claims, uid = the message id, kind
+//                         RESCHEDULE_CLAIM_KIND), so a repeated webhook
+//                         delivery does not answer twice.
+
+export type QuickReply = "confirm" | "reschedule";
+
+const labelKey = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** Which v3 button this message is a tap of, or null. Typed text never counts. */
+export function quickReplyOf(m: WaInbound | null | undefined): QuickReply | null {
+  if (!m) return null;
+  const labels = [m.button?.text, m.button?.payload, m.interactive?.button_reply?.title, m.interactive?.button_reply?.id].map(labelKey);
+  if (labels.includes(labelKey(BOOKING_V3_RESCHEDULE_BUTTON))) return "reschedule";
+  if (labels.includes(labelKey(BOOKING_V3_CONFIRM_BUTTON))) return "confirm";
+  return null;
+}
+
+/** Every "I need to reschedule" tap in one delivery, the latest per sender. Never throws. */
+export function rescheduleTapsOf(body: WaWebhook | null | undefined): PrecallInbound[] {
+  const byKey = new Map<string, PrecallInbound>();
+  const entries = Array.isArray(body?.entry) ? body!.entry : [];
+  for (const e of entries) {
+    for (const c of Array.isArray(e?.changes) ? e.changes : []) {
+      const messages = c?.value?.messages;
+      for (const m of Array.isArray(messages) ? messages : []) {
+        if (quickReplyOf(m) !== "reschedule") continue;
+        const phone = digitsOf(m?.from);
+        const key = phoneKey(phone);
+        if (!key) continue;
+        const ts = Number(m?.timestamp);
+        const item: PrecallInbound = {
+          phone,
+          type: String(m?.type ?? ""),
+          timestampS: Number.isFinite(ts) && ts > 0 ? ts : null,
+          message: m,
+        };
+        const prev = byKey.get(key);
+        if (!prev || (item.timestampS ?? 0) >= (prev.timestampS ?? 0)) byKey.set(key, item);
+      }
+    }
+  }
+  return [...byKey.values()];
+}
+
+/** The booking_claims kind for the reschedule reply (uid = the tapped message id). */
+export const RESCHEDULE_CLAIM_KIND = "reschedule_reply";
+
+/**
+ * Cal.com's own reschedule page for a booking, the link in her Cal.com
+ * confirmation email ("Need to make a change? Reschedule"). Built from the
+ * booking uid; "" for a uid that is not a plain token.
+ */
+export const CAL_RESCHEDULE_BASE = "https://cal.com/reschedule/";
+export function calRescheduleLink(uid: string | null | undefined): string {
+  const u = String(uid ?? "").trim();
+  return /^[A-Za-z0-9_-]{6,100}$/.test(u) ? `${CAL_RESCHEDULE_BASE}${u}` : "";
+}
+
+/** The two replies. No em dash, no price, simple English. */
+export function rescheduleReplyText(link: string): string {
+  return link
+    ? `No problem. You can pick a new time for your call here:\n${link}\n\n- Swapnil`
+    : "No problem. Please reply here with a day and time that suits you better, and I will move your call.\n\n- Swapnil";
+}
+
+export type RescheduleSkip =
+  | "switch_off"
+  | "untrusted"
+  | "no_phone"
+  | "not_reschedule_tap"
+  | "stop_message"
+  | "window_closed"
+  | "opted_out"
+  | "not_owner_test"
+  | "already_replied";
+
+export type RescheduleDecision =
+  | { send: true; text: string; booking: UpcomingBooking | null }
+  | { send: false; reason: RescheduleSkip };
+
+export type RescheduleDecisionInput = {
+  mode: WaTemplatesV3Mode;
+  trusted: boolean;
+  inbound: PrecallInbound;
+  /** null = the opt-out list could not be read: a booking message still goes. */
+  optedOut: boolean | null;
+  /** null = Cal.com could not be read: the reply asks for a better time instead. */
+  bookings: readonly UpcomingBooking[] | null;
+  now: number;
+  /** For the tests; the live check reads OWNER_TEST_EMAILS. */
+  ownerEmails?: string[];
+};
+
+/** The checks that need no lookup. Null = carry on. */
+export function rescheduleEarlySkip(
+  mode: WaTemplatesV3Mode,
+  trusted: boolean,
+  inbound: PrecallInbound,
+  now: number,
+): RescheduleSkip | null {
+  if (mode === "off") return "switch_off";
+  if (!trusted) return "untrusted";
+  if (!phoneKey(inbound.phone)) return "no_phone";
+  if (quickReplyOf(inbound.message) !== "reschedule") return "not_reschedule_tap";
+  if (isStopInbound(inbound.message ?? {})) return "stop_message";
+  if (inbound.timestampS !== null && now - inbound.timestampS * 1000 > MAX_MESSAGE_AGE_HOURS * 3600_000) return "window_closed";
+  return null;
+}
+
+/** PURE. Should this tap get a reply, and which words? */
+export function decideRescheduleReply(input: RescheduleDecisionInput): RescheduleDecision {
+  const early = rescheduleEarlySkip(input.mode, input.trusted, input.inbound, input.now);
+  if (early) return { send: false, reason: early };
+  // A booking message (lib/wa-optout): withheld from a woman who replied STOP
+  // while OPTED_OUT_GETS_BOOKING_MESSAGES is false; an unreadable list sends.
+  if (input.optedOut === true && optOutBlocks("booking")) return { send: false, reason: "opted_out" };
+
+  // Her soonest live free call still ahead (any distance: she may move a call
+  // that starts soon). None, or Cal.com unreadable: no link, ask for a time.
+  const picked = input.bookings ? pickBooking(input.bookings, input.inbound.phone, input.now, 0) : null;
+  const booking = picked && "booking" in picked ? picked.booking : null;
+
+  const who = { name: booking?.name ?? "", email: booking?.email ?? "", phone: input.inbound.phone };
+  if (!waTemplatesV3For(input.mode, who, input.ownerEmails)) return { send: false, reason: "not_owner_test" };
+
+  return { send: true, booking, text: rescheduleReplyText(calRescheduleLink(booking?.uid)) };
+}
+
+export type RescheduleDeps = {
+  readBookings: () => Promise<UpcomingBooking[] | null>;
+  isOptedOut: (phone: string) => Promise<boolean | null>;
+  db: () => Promise<D1Database | null>;
+  sendText: (to: string, text: string) => Promise<StorySendResult>;
+  appendMessage: PrecallStoryDeps["appendMessage"];
+  now?: () => number;
+  log?: (line: string) => void;
+  error?: (line: string) => void;
+};
+
+export type RescheduleOutcome = {
+  phone4: string;
+  uid?: string;
+  result: "sent_link" | "sent_ask_time" | "send_failed" | RescheduleSkip | "over_cap";
+};
+
+/**
+ * For each "I need to reschedule" tap in one webhook delivery: decide, claim,
+ * reply, mirror into her thread. Cal.com is read at most once, and only for a
+ * tap that passed the free checks. Never throws.
+ */
+export async function runRescheduleReplies(
+  taps: PrecallInbound[],
+  ctx: { mode: WaTemplatesV3Mode; trusted: boolean },
+  deps: RescheduleDeps,
+): Promise<RescheduleOutcome[]> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const error = deps.error ?? ((l: string) => console.error(l));
+  const now = (deps.now ?? Date.now)();
+  const out: RescheduleOutcome[] = [];
+  if (ctx.mode === "off") return taps.map((t) => ({ phone4: t.phone.slice(-4), result: "switch_off" as const }));
+
+  let bookingsRead: Promise<UpcomingBooking[] | null> | null = null;
+  const bookings = () => (bookingsRead ??= deps.readBookings().catch(() => null));
+  let dbRead: Promise<D1Database | null> | null = null;
+  const db = () => (dbRead ??= deps.db().catch(() => null));
+
+  for (const [i, tap] of taps.entries()) {
+    const phone4 = tap.phone.slice(-4);
+    const note = (o: RescheduleOutcome) => {
+      out.push(o);
+      log(`[reschedule-reply] ***${phone4} ${o.result}${o.uid ? ` uid=${o.uid}` : ""}`);
+    };
+    try {
+      if (i >= MAX_PER_REQUEST) {
+        note({ phone4, result: "over_cap" });
+        continue;
+      }
+      const early = rescheduleEarlySkip(ctx.mode, ctx.trusted, tap, now);
+      if (early) {
+        note({ phone4, result: early });
+        continue;
+      }
+      const optedOut = await deps.isOptedOut(tap.phone).catch(() => null);
+      const decision = decideRescheduleReply({
+        mode: ctx.mode,
+        trusted: ctx.trusted,
+        inbound: tap,
+        optedOut,
+        bookings: optedOut === true ? [] : await bookings(),
+        now,
+      });
+      if (!decision.send) {
+        note({ phone4, result: decision.reason });
+        continue;
+      }
+      const uid = decision.booking?.uid;
+
+      // Once per tapped message. No ledger or no message id: reply anyway, a
+      // rare second reply beats leaving her request unanswered.
+      const messageId = String(tap.message?.id ?? "").trim();
+      const ledger = await db();
+      const claim = await claimKind(ledger, messageId, RESCHEDULE_CLAIM_KIND, now);
+      if (claim === "duplicate") {
+        note({ phone4, uid, result: "already_replied" });
+        continue;
+      }
+
+      const r = await deps.sendText(tap.phone, decision.text).catch(
+        (e): StorySendResult => ({ sent: false, error: errText(e) }),
+      );
+      if (!r.sent) {
+        error(`[reschedule-reply] ***${phone4} not sent: ${r.skipped ?? r.error ?? "unknown"}`);
+        if (claim === "claimed") await releaseKind(ledger, messageId, RESCHEDULE_CLAIM_KIND);
+        note({ phone4, uid, result: "send_failed" });
+        continue;
+      }
+      const withLink = decision.text.includes(CAL_RESCHEDULE_BASE);
+      note({ phone4, uid, result: withLink ? "sent_link" : "sent_ask_time" });
+      try {
+        await deps.appendMessage({
+          ts: new Date(now).toISOString(),
+          phone: tap.phone,
+          direction: "out",
+          text: `[reschedule reply] ${decision.text}`,
+          messageId: r.messageId ?? "",
+          name: "",
+          read: true,
+        });
+      } catch (err) {
+        error(`[reschedule-reply] ***${phone4} sent, but the Messages tab mirror failed: ${errText(err)}`);
+      }
+    } catch (err) {
+      error(`[reschedule-reply] ***${phone4} threw (swallowed): ${errText(err)}`);
     }
   }
   return out;

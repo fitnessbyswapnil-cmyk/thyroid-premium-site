@@ -1586,3 +1586,60 @@ export function formatSessionTimeIST(sessionAt: number): string {
     timeZone: "Asia/Kolkata",
   });
 }
+
+// ── The 1-hour reminder's template (WA_TEMPLATES_V3) ────────────────────────
+//
+// call_reminder_1h takes ONE body param (her first name) and carries no link,
+// so the Meet link stayed in her email. call_reminder_1h_v2 (UTILITY, drafted
+// 7-Dec-2026, docs/whatsapp-templates-draft-2026-12-07.md) takes THREE:
+// first name, the slot time in IST, and the Google Meet link of THIS booking.
+//
+// Which one a reminder uses is decided here, purely, from three facts the cron
+// already has: does the switch cover her (lib/whatsapp waTemplatesV3For), the
+// slot instant, and the Meet link Cal.com gave for that slot (lib/precall-story
+// meetUrlFor). The attempts come back in order; the LAST one is always today's
+// call_reminder_1h, so a v2 that Meta refuses (not approved yet, wrong param
+// count) still leaves her reminded in the same run.
+
+export const CALL_REMINDER_1H_TEMPLATE = "call_reminder_1h";
+export const CALL_REMINDER_1H_V2_TEMPLATE = "call_reminder_1h_v2";
+
+/** A Google Meet join link, and nothing else: https, meet.google.com, no
+ *  whitespace (Meta refuses a body param with a newline or a tab). Any other
+ *  host means today's template, never a guess. */
+export function isGoogleMeetUrl(raw: unknown): boolean {
+  const v = typeof raw === "string" ? raw.trim() : "";
+  return v.length <= 200 && /^https:\/\/meet\.google\.com\/[A-Za-z0-9-]+(\?[^\s]*)?$/.test(v);
+}
+
+export type TemplateAttempt = { template: string; params: string[] };
+
+export type CallReminder1hPlan = {
+  /** In order; the last is always today's call_reminder_1h. */
+  attempts: TemplateAttempt[];
+  /** Why the first attempt is what it is (logged and shown in the dry run). */
+  reason: "v3_off" | "no_meet_link" | "v3";
+};
+
+/** PURE. Which template(s) her 1-hour reminder tries, and with what params. */
+export function planCallReminder1h(input: {
+  name: string;
+  sessionAt: number;
+  /** waTemplatesV3For(mode, her) — false whenever WA_TEMPLATES_V3 is unset. */
+  v3: boolean;
+  /** Cal.com's Meet link for this slot, or "" / null when none was found. */
+  meetUrl?: string | null;
+}): CallReminder1hPlan {
+  const first = firstNameOf(input.name);
+  const today: TemplateAttempt = { template: CALL_REMINDER_1H_TEMPLATE, params: [first] };
+  if (!input.v3) return { attempts: [today], reason: "v3_off" };
+  const link = String(input.meetUrl ?? "").trim();
+  if (!isGoogleMeetUrl(link) || !Number.isFinite(input.sessionAt)) return { attempts: [today], reason: "no_meet_link" };
+  return {
+    attempts: [
+      { template: CALL_REMINDER_1H_V2_TEMPLATE, params: [first, `${formatSessionTimeIST(input.sessionAt)} IST`, link] },
+      today,
+    ],
+    reason: "v3",
+  };
+}
