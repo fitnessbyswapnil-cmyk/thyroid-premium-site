@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { STORIES, type Story } from "@/app/components/VideoTestimonial";
 
-// /decode client videos, "One featured story + two": the owner picked it from three on 7-Dec-2026.
-// Kshama's story leads as one large card: her square video beside her line,
-// her name and a play prompt (stacked on phones). Fathima's and Rashmi's
-// follow as a matched pair. Every frame takes its video's own shape from
-// `story.aspect` and shows the whole picture (object-fit contain, no zoom),
-// so nothing in the video is cut off.
+// /decode client videos: three stories, ONE card template (owner, 7-Dec-2026:
+// Kshama's large card did not match Fathima's and Rashmi's). Every card is
+// the video, her line in quotation marks, then her name, her detail and the
+// running time on one floor line. Kshama's comes first. Stacked on phones,
+// three in a row from 1024px. On a phone each frame takes its video's own
+// shape from `story.aspect`; in the row of three every frame is 16 / 9 so the
+// cards line up. The whole picture always shows (object-fit contain, no
+// zoom), so nothing in the video is cut off.
 
 /** The new poster for Kshama: a 720x720 frame of her on the call. The other
  *  two keep `story.poster`. Keyed by id, never by position in the list. */
@@ -114,25 +116,8 @@ function PlayIcon({ size }: { size: number }) {
   );
 }
 
-function PauseIcon({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
-      <rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" />
-      <rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" />
-    </svg>
-  );
-}
-
 // ── The frame: the video in its own shape, the whole picture ────────────────
-function Frame({
-  story,
-  player,
-  size,
-}: {
-  story: Story;
-  player: Player;
-  size: "lg" | "md";
-}) {
+function Frame({ story, player }: { story: Story; player: Player }) {
   const { videoRef, frameRef, setVideo, near, playing, buffering, muted } = player;
   const length = LENGTH[story.id];
 
@@ -140,8 +125,7 @@ function Frame({
     <div
       ref={frameRef}
       className="video-c-frame"
-      style={{ aspectRatio: story.aspect }}
-      data-size={size}
+      style={{ "--video-c-shape": story.aspect } as CSSProperties}
       data-playing={playing ? "true" : "false"}
       onClick={player.toggle}
       role="button"
@@ -184,7 +168,7 @@ function Frame({
       {!playing && !buffering && (
         <span className="video-c-overlay" aria-hidden>
           <span className="video-c-play">
-            <PlayIcon size={size === "lg" ? 30 : 24} />
+            <PlayIcon size={24} />
           </span>
         </span>
       )}
@@ -247,57 +231,14 @@ function Quote({ story }: { story: Story }) {
   );
 }
 
-// ── The featured story ───────────────────────────────────────────────────────
-function FeaturedCard({ story, register, onPlay }: { story: Story; register: Register; onPlay: OnPlay }) {
-  const player = usePlayer(story, register, onPlay);
-  const length = LENGTH[story.id];
-
-  return (
-    <article className="video-c-card video-c-feature" aria-label={`${story.name}'s story`}>
-      <div className="video-c-feature-media">
-        <Frame story={story} player={player} size="lg" />
-      </div>
-      <div className="video-c-feature-body">
-        <Quote story={story} />
-        <p className="video-c-feature-by">
-          <span className="video-c-name">{story.name}</span>
-          <span className="video-c-detail">{story.detail}</span>
-        </p>
-        <button
-          type="button"
-          className="video-c-prompt"
-          onClick={player.toggle}
-          aria-label={
-            player.playing
-              ? `Pause ${story.name}'s story`
-              : `Watch ${story.name}'s story${length ? `, ${length.spoken}` : ""}`
-          }
-        >
-          <span className="video-c-prompt-icon" aria-hidden>
-            {player.playing ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
-          </span>
-          <span className="video-c-prompt-text" aria-hidden>
-            {player.playing ? "Pause her story" : "Watch her story"}
-          </span>
-          {length && (
-            <span className="video-c-prompt-time" aria-hidden>
-              {length.label}
-            </span>
-          )}
-        </button>
-      </div>
-    </article>
-  );
-}
-
-// ── The two supporting stories ───────────────────────────────────────────────
-function PairCard({ story, register, onPlay }: { story: Story; register: Register; onPlay: OnPlay }) {
+// ── One story: the same card for all three ──────────────────────────────────
+function StoryCard({ story, register, onPlay }: { story: Story; register: Register; onPlay: OnPlay }) {
   const player = usePlayer(story, register, onPlay);
   const length = LENGTH[story.id];
 
   return (
     <article className="video-c-card video-c-side" aria-label={`${story.name}'s story`}>
-      <Frame story={story} player={player} size="md" />
+      <Frame story={story} player={player} />
       <div className="video-c-side-body">
         <Quote story={story} />
         {/* Her name on the card's floor, her running time at its right end
@@ -335,8 +276,9 @@ export default function ClientStories() {
     }
   }, []);
 
-  const featured = STORIES.find((s) => s.featured) ?? STORIES[0];
-  const rest = STORIES.filter((s) => s.id !== featured.id);
+  // Kshama's story first (the shared data marks it `featured`), then the
+  // rest in their own order. Same card for every one.
+  const ordered = [...STORIES.filter((s) => s.featured), ...STORIES.filter((s) => !s.featured)];
 
   return (
     <section className="video-c" aria-labelledby="video-c-heading">
@@ -348,13 +290,10 @@ export default function ClientStories() {
           </h2>
         </header>
 
-        <div className="video-c-stack">
-          <FeaturedCard story={featured} register={register} onPlay={handlePlay} />
-          <div className="video-c-pair">
-            {rest.map((story) => (
-              <PairCard key={story.id} story={story} register={register} onPlay={handlePlay} />
-            ))}
-          </div>
+        <div className="video-c-grid">
+          {ordered.map((story) => (
+            <StoryCard key={story.id} story={story} register={register} onPlay={handlePlay} />
+          ))}
         </div>
       </div>
     </section>

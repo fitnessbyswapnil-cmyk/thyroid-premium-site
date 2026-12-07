@@ -24,6 +24,16 @@
   margin-inline: auto;
 }
 
+/* The chats' grid follows the photos' grid with the same gap. */
+.theme-clinic.decode-premium .wall-c .wall-c-grid-chat {
+  margin-top: 20px;
+}
+@media (min-width: 720px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-grid-chat {
+    margin-top: 24px;
+  }
+}
+
 /* Stacked, never a carousel. One column on phones (held to 480px so a tablet
    does not blow the photos up), two from 720px, three from 1024px. The two
    and three column grids are drawn on four and six tracks with every card
@@ -57,6 +67,10 @@
   }
   .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(2n + 1):last-child {
     grid-column: span 2;
+  }
+  /* A lone last card in a row of three sits in the middle. */
+  .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(3n + 1):last-child {
+    grid-column: 3 / span 2;
   }
   /* A last row of two, or of one, sits in the middle. */
   .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(3n + 1):nth-last-child(2) {
@@ -208,38 +222,42 @@
   transform: scale(1.026, 1.02);
 }
 
-/* The chat window. CaseWall.tsx hands each screenshot its zoom (--wall-c-z,
-   how many frames wide the picture is) and the centre of the part to show
-   (--wall-c-cx, --wall-c-cy, as fractions of the picture). The picture's
-   own percentages (translate) put that centre on the frame's centre. The
-   screenshot is never edited; the window only clips it. */
-.theme-clinic.decode-premium .wall-c .wall-c-sizer {
-  grid-area: 1 / 1;
-  aspect-ratio: 501 / 789;
-  visibility: hidden;
-}
-.theme-clinic.decode-premium .wall-c .wall-c-lens {
-  grid-area: 1 / 1 / 2 / 3;
+/* A whole WhatsApp screenshot (7-Dec-2026, owner: a zoomed-in window on the
+   bubbles read as text typed on a blank page). Drawn at the card's width in
+   its own shape: never cropped, never edited. A thin line marks the phone
+   screen's edge against the white card. */
+.theme-clinic.decode-premium .wall-c .wall-c-shot {
   position: relative;
   display: block;
+  width: 100%;
+  margin: 18px 0 0;
+  padding: 0;
   overflow: hidden;
+  border: 1px solid rgba(34, 9, 15, 0.1);
   border-radius: 12px;
   background: var(--dp-sand);
+  cursor: zoom-in;
+  font: inherit;
+  color: inherit;
 }
-.theme-clinic.decode-premium .wall-c .wall-c-lens-img:not(.wall-c-lens-top) {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(var(--wall-c-z) * 100%);
-  max-width: none;
+.theme-clinic.decode-premium .wall-c .wall-c-shot:focus-visible {
+  outline: 3px solid var(--dp-red);
+  outline-offset: 3px;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-shot-img {
+  display: block;
+  width: 100%;
   height: auto;
-  transform: translate(calc(var(--wall-c-cx) * -100%), calc(var(--wall-c-cy) * -100%));
   user-select: none;
 }
-/* A screenshot with no measured box: its top, filling the window. */
-.theme-clinic.decode-premium .wall-c .wall-c-lens-top {
-  object-fit: cover;
-  object-position: top;
+/* A screenshot of unknown size: whole, inside a phone-shaped box. */
+.theme-clinic.decode-premium .wall-c .wall-c-shot-box {
+  position: relative;
+  display: block;
+  aspect-ratio: 9 / 19;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-shot-fit {
+  object-fit: contain;
 }
 
 /* A small open-photo mark in the frame's corner, so it reads as tappable.
