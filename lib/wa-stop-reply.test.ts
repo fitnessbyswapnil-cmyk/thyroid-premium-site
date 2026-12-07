@@ -73,7 +73,7 @@ test("a STOP that puts her on the list now gets exactly the reply, in after(), m
   assert.equal(f.calls.sent.length, 0, "nothing is sent before the response: the send lives in after()");
   assert.equal(f.calls.after.length, 1, "one deferred job, the reply");
   await f.runAfter();
-  assert.deepEqual(f.calls.sent, [{ to: HER, text: "Done. We will not send you any more messages." }]);
+  assert.deepEqual(f.calls.sent, [{ to: HER, text: "Done ✅ You will not get any more messages from us." }]);
   const out = f.calls.appended.filter((m) => m.direction === "out");
   assert.equal(out.length, 1);
   assert.equal(out[0].phone, HER);
@@ -238,7 +238,7 @@ test("without an injected sender it goes out through sendWhatsAppText as one fre
 // ── The words ────────────────────────────────────────────────────────────────
 
 test("the reply is the agreed sentence: plain, no dashes, none of the banned words", () => {
-  assert.equal(STOP_REPLY_TEXT, "Done. We will not send you any more messages.");
+  assert.equal(STOP_REPLY_TEXT, "Done ✅ You will not get any more messages from us.");
   assert.doesNotMatch(STOP_REPLY_TEXT, /[–—]/);
   assert.doesNotMatch(STOP_REPLY_TEXT, /\b(unlock|elevate|transform|journey|weigh)/i);
 });

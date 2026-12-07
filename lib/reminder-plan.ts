@@ -1648,8 +1648,8 @@ export function planCallReminder1h(input: {
 // ── The 24-hour reminder's template (WA_TEMPLATES_V3) ───────────────────────
 //
 // call_reminder_24h takes TWO body params (first name, slot time in IST) and
-// says nothing about her blood report. call_reminder_24h_v2 (UTILITY, submitted
-// 7-Dec-2026, not approved yet) takes the SAME two params and adds one line
+// says nothing about her blood report. call_reminder_24h_v2 (UTILITY, approved
+// 7-Dec-2026) takes the SAME two params and adds one line
 // asking for a recent thyroid report (TSH, T3, T4) before the call, with two
 // quick-reply buttons ("Confirm my call", "I need to reschedule") that take no
 // send-time parameter.
@@ -1759,7 +1759,7 @@ export async function sendTemplateAttempts<R extends SendOutcome>(opts: {
 // that lands between this run's read and its send still stops it.
 
 export const REPORT_NUDGE_TEXT =
-  "Just a reminder to send your report here when you get a minute. No report? That is fine, come anyway.";
+  "Hi 🙂 Just a gentle reminder to send your thyroid report here when you get a minute.\n\n📄 No report? That is fine, come to the call anyway.";
 /** Not before 6 h after her answer. */
 export const REPORT_NUDGE_AFTER_MS = 6 * 60 * 60 * 1000;
 /** Not after 23 h: her 24-hour window, opened by the answer tap, is closing. */

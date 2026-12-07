@@ -915,8 +915,8 @@ export function calRescheduleLink(uid: string | null | undefined): string {
 /** The two replies. No em dash, no price, simple English. */
 export function rescheduleReplyText(link: string): string {
   return link
-    ? `No problem. You can pick a new time for your call here:\n${link}\n\n- Swapnil`
-    : "No problem. Please reply here with a day and time that suits you better, and I will move your call.\n\n- Swapnil";
+    ? `No problem 🙂\n\n📅 You can pick a new time for our call here:\n${link}\n\nSwapnil`
+    : "No problem 🙂\n\nPlease reply here with a day and time that suits you better, and I will move our call.\n\nSwapnil";
 }
 
 export type RescheduleSkip =

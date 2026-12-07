@@ -594,13 +594,17 @@ export function planRescheduledMessage(input: {
   if (!when) return null
   const first = firstNameOf(input.fullName)
   const link = String(input.meetUrl ?? '').trim() || RESCHEDULED_NO_MEET_LINK
+  const meetLine =
+    link === RESCHEDULED_NO_MEET_LINK ? '🔗 Your Google Meet link is in your Cal.com email.' : `🔗 Google Meet: ${link}`
   return {
     template: BOOKING_RESCHEDULED_TEMPLATE,
     params: [first, when, link],
     text:
-      `Hi ${first}, your call with Swapnil is now moved to ${when}.\n\n` +
-      `Google Meet link: ${link}\n\n` +
-      'I will send you a reminder before the call. If this new time does not suit you, reply here.',
+      `Hi ${first}, our call has moved 🔄\n\n` +
+      `📅 New time: ${when}\n` +
+      `${meetLine}\n\n` +
+      'I will send you a reminder before the call.\n' +
+      'If this new time does not suit you, just reply here.',
   }
 }
 
@@ -665,9 +669,9 @@ export function planCancelledMessage(input: {
     template: BOOKING_CANCELLED_TEMPLATE,
     params: [first, when],
     text:
-      `Hi ${first}, your call with Swapnil on ${when} is cancelled.\n\n` +
-      `If you still want to talk, you can pick a new time here:\n${FREE_CALL_BOOKING_URL}\n\n` +
-      'If you did not cancel this call, just reply to this message.',
+      `Hi ${first}, our call on ${when} is cancelled.\n\n` +
+      `📅 Still want to talk? Pick a new time here:\n${FREE_CALL_BOOKING_URL}\n\n` +
+      'If you did not cancel this call, just reply here and I will fix it.',
   }
 }
 

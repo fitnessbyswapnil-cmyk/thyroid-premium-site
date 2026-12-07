@@ -168,8 +168,10 @@ export const UTILITY_TEMPLATES: ReadonlySet<string> = new Set([
   "booking_confirmed_partner_v1",
   "call_reminder_24h",
   "call_reminder_1h",
+  "call_reminder_24h_v2", // approved as Utility in WhatsApp Manager, 7-Dec-2026
   "call_reminder_1h_v2", // approved as Utility in WhatsApp Manager, 7-Dec-2026
   "booking_rescheduled_v1", // approved as Utility in WhatsApp Manager, 7-Dec-2026
+  "booking_cancelled_v1", // approved as Utility in WhatsApp Manager, 7-Dec-2026
   "payment_receipt_v2",
   "payment_confirmed_v2",
 ]);
@@ -264,7 +266,7 @@ export type OptOutRecord = "added" | "already" | false;
  * The one reply to a STOP that put her on the list (lib/wa-webhook sends it
  * free-form, inside the window her message opened). Never sent for a repeat.
  */
-export const STOP_REPLY_TEXT = "Done. We will not send you any more messages.";
+export const STOP_REPLY_TEXT = "Done ✅ You will not get any more messages from us.";
 
 /**
  * She asked us to stop. Keeps the FIRST time she said it. Never throws.
