@@ -9,7 +9,9 @@
  *                       Booking Status = Booked, Session Date/time on HER row,
  *                       and the WhatsApp confirmation once per booking uid.
  *  BOOKING_RESCHEDULED  after(): the new slot on her row, call-reminder stamps
- *                       reset. No Schedule: a reschedule is not a new booking.
+ *                       reset, and (WA_TEMPLATES_V3) booking_rescheduled_v1
+ *                       once per new booking uid. No Schedule: a reschedule
+ *                       is not a new booking.
  *  BOOKING_CANCELLED    after(): Booking Status = Cancelled. No Meta event.
  * The sheet write and the confirmation (lib/booking-state.ts) run ONLY on a
  * valid signature, so an unsigned post can never write the sheet or send

@@ -16,8 +16,10 @@
  *                        on the same row); booking_confirmed_free_v2 (or the
  *                        partner template) goes out ONCE per booking uid.
  *   BOOKING_RESCHEDULED  S = Booked, T/U = the new slot, reminder stamps
- *                        cleared so the new slot is reminded. No confirmation,
- *                        no Schedule (Cal.com's own email covers it).
+ *                        cleared so the new slot is reminded. No Schedule. To
+ *                        the women WA_TEMPLATES_V3 covers, booking_rescheduled_v1
+ *                        (the new slot and her Meet link) ONCE per new booking
+ *                        uid (claim kind "rescheduled"); never the confirmation.
  *   BOOKING_CANCELLED    S = Cancelled, and only when the row still holds the
  *                        slot being cancelled (or no slot). T stays as history.
  *
@@ -56,7 +58,8 @@ import { columnPlacer, readHeaderRow } from "./leads-header.ts";
 import { CAL_SAME_SLOT_TOLERANCE_MS, sessionInstant } from "./reminder-plan.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { PLACEHOLDER_EMAIL } from "./server-tracking.ts";
-import { formatBookingWhen, partnerTemplateEnabled } from "./whatsapp.ts";
+import { formatBookingWhen, partnerTemplateEnabled, v3SessionWhen, waTemplatesV3For, waTemplatesV3Mode } from "./whatsapp.ts";
+import { meetUrlOf, type RawCalBooking } from "./precall-story.ts";
 import type { D1Database } from "./ledger.ts";
 
 // ── Names and formats ───────────────────────────────────────────────────────
@@ -154,7 +157,21 @@ export type CalBookingPayload = {
   attendees?: Array<{ name?: string; email?: string; phoneNumber?: string }>;
   responses?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
+  /** Where Cal.com puts the Google Meet link (read by precall-story meetUrlOf). */
+  location?: string;
+  videoCallData?: { url?: string } | null;
 };
+
+/** Her Google Meet link from the webhook itself, or "". Meet links only. */
+export function payloadMeetUrl(payload: CalBookingPayload | undefined): string {
+  if (!payload) return "";
+  const meta = payload.metadata ?? {};
+  const fromMeta = typeof meta.videoCallUrl === "string" ? meta.videoCallUrl : undefined;
+  return (
+    meetUrlOf({ location: payload.location, metadata: { videoCallUrl: fromMeta } } as RawCalBooking) ||
+    meetUrlOf({ location: payload.videoCallData?.url } as RawCalBooking)
+  );
+}
 
 /** A booking-field value, which Cal.com sends either bare or as {value}. */
 function fieldText(v: unknown): string {
@@ -370,7 +387,10 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
 }
 
 /** Never throws. */
-export async function claimBooking(db: D1Database | null, uid: string, kind: "confirm", at: number): Promise<ClaimResult> {
+/** "confirm" for BOOKING_CREATED, "rescheduled" for the message after a reschedule. */
+export type ClaimKind = "confirm" | "rescheduled";
+
+export async function claimBooking(db: D1Database | null, uid: string, kind: ClaimKind, at: number): Promise<ClaimResult> {
   if (!db || !uid) return "unclaimed";
   try {
     if (!readyDbs.has(db)) {
@@ -402,12 +422,22 @@ export type BookingStateDeps = {
   now?: () => number;
   /** Omit to read WHATSAPP_PARTNER_TEMPLATE. */
   partnerEnabled?: () => boolean;
+  /** The message after a reschedule (lib/whatsapp sendBookingRescheduled). Omitted: none is sent. */
+  sendRescheduled?: (phone: string, fullName: string, opts: { sessionWhen: string; meetUrl: string }) => Promise<SendResult>;
+  /** Her Meet link from Cal.com's API, when the webhook carried none. "" when unknown. */
+  readMeetUrl?: (phone: string, startMs: number) => Promise<string>;
+  /** Omit to read WA_TEMPLATES_V3: does the switch cover her? */
+  rescheduleFor?: (who: { name: string; email: string; phone: string }) => boolean;
 };
+
+type MessageOutcome = { claim: ClaimResult | "no_phone"; sent: { phone4: string; template: string; sent: boolean }[] };
 
 export type BookingStateOutcome = {
   sheet: string;
   rowNumber?: number;
-  confirmation?: { claim: ClaimResult | "no_phone"; sent: { phone4: string; template: string; sent: boolean }[] };
+  confirmation?: MessageOutcome;
+  /** RESCHEDULED only. */
+  rescheduled?: MessageOutcome | { claim: "switch_off" | "no_start_time" | "not_wired"; sent: [] };
 };
 
 /** Sheet write, then (CREATED only) the confirmation. Never throws. */
@@ -493,6 +523,10 @@ export async function runBookingState(
     console.error(`[booking-state] ${trigger} uid=${booker.uid || "none"} sheet write failed:`, err instanceof Error ? err.message : String(err));
   }
 
+  if (trigger === "BOOKING_RESCHEDULED") {
+    await sendRescheduledOnce(payload, booker, rowPhone10, deps, now, outcome);
+    return outcome;
+  }
   if (trigger !== "BOOKING_CREATED") return outcome;
 
   // ── The confirmation: once per booking uid ──
@@ -526,4 +560,70 @@ export async function runBookingState(
     console.error("[booking-state] confirmation threw (swallowed):", err instanceof Error ? err.message : String(err));
   }
   return outcome;
+}
+
+/**
+ * The message after a reschedule: once per NEW booking uid, to the women
+ * WA_TEMPLATES_V3 covers, on her booking number and her row's number when
+ * they differ (as the confirmation). Runs after the sheet write, so a
+ * WhatsApp problem never costs her the new slot or its reminders. Never throws.
+ */
+async function sendRescheduledOnce(
+  payload: CalBookingPayload | undefined,
+  booker: Booker,
+  rowPhone10: string,
+  deps: BookingStateDeps,
+  now: number,
+  outcome: BookingStateOutcome,
+): Promise<void> {
+  const uid = booker.uid || "none";
+  try {
+    if (!deps.sendRescheduled) {
+      outcome.rescheduled = { claim: "not_wired", sent: [] };
+      return;
+    }
+    const covered = (deps.rescheduleFor ?? ((who) => waTemplatesV3For(waTemplatesV3Mode(), who)))({
+      name: booker.name,
+      email: booker.email,
+      phone: booker.phone,
+    });
+    if (!covered) {
+      outcome.rescheduled = { claim: "switch_off", sent: [] };
+      console.log(`[booking-state] rescheduled message uid=${uid}: not covered by WA_TEMPLATES_V3`);
+      return;
+    }
+    const sessionWhen = v3SessionWhen(confirmationWhen(booker.startTime));
+    if (!sessionWhen || booker.startMs === null) {
+      outcome.rescheduled = { claim: "no_start_time", sent: [] };
+      console.warn(`[booking-state] rescheduled message uid=${uid}: no readable start time`);
+      return;
+    }
+    const targets = [booker.phone10, rowPhone10].filter((p, i, all) => p && all.indexOf(p) === i);
+    if (!targets.length) {
+      outcome.rescheduled = { claim: "no_phone", sent: [] };
+      console.warn(`[booking-state] rescheduled message uid=${uid}: no 10-digit phone`);
+      return;
+    }
+    const claim = await claimBooking(await deps.db().catch(() => null), booker.uid, "rescheduled", now);
+    const result: MessageOutcome = { claim, sent: [] };
+    outcome.rescheduled = result;
+    if (claim === "duplicate") {
+      console.log(`[booking-state] rescheduled message already sent for uid=${uid} — not resent`);
+      return;
+    }
+
+    let meetUrl = payloadMeetUrl(payload);
+    if (!meetUrl && deps.readMeetUrl) meetUrl = await deps.readMeetUrl(targets[0], booker.startMs).catch(() => "");
+    for (const phone of targets) {
+      const r = await deps.sendRescheduled(phone, booker.name, { sessionWhen, meetUrl });
+      result.sent.push({ phone4: phone.slice(-4), template: r.template, sent: r.sent });
+      console.log(
+        `[booking-state] ${r.template} → ***${phone.slice(-4)} sent=${r.sent} why=${r.reason} meet=${meetUrl ? "yes" : "no"}` +
+          (r.skipped ? ` skipped=${r.skipped}` : "") +
+          (r.error ? ` error=${r.error}` : ""),
+      );
+    }
+  } catch (err) {
+    console.error(`[booking-state] rescheduled message uid=${uid} threw (swallowed):`, err instanceof Error ? err.message : String(err));
+  }
 }

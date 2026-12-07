@@ -9,7 +9,8 @@
  */
 import { getSheetsClient } from "@/app/api/admin/_lib";
 import { getLedgerDb } from "@/lib/ledger";
-import { sendBookingConfirmedSlot } from "@/lib/whatsapp";
+import { sendBookingConfirmedSlot, sendBookingRescheduled } from "@/lib/whatsapp";
+import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { runBookingState, type BookingTrigger, type CalBookingPayload } from "./booking-state.ts";
 
 /** Never throws: it runs in after(), where a throw is logged by nobody. */
@@ -19,6 +20,11 @@ export async function applyBookingState(trigger: BookingTrigger, payload: CalBoo
       sheets: getSheetsClient,
       db: getLedgerDb,
       send: sendBookingConfirmedSlot,
+      sendRescheduled: sendBookingRescheduled,
+      // Only when the webhook carried no Meet link: the same Cal.com read and
+      // match (her phone, this slot) the 1-hour reminder uses.
+      readMeetUrl: async (phone, startMs) =>
+        meetUrlFor(await readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }), phone, startMs),
     });
   } catch (err) {
     console.error(`[booking-state] ${trigger} threw (swallowed):`, err instanceof Error ? err.message : String(err));

@@ -22,8 +22,13 @@ import {
   BOOKING_V3_CONFIRM_BUTTON,
   BOOKING_V3_RESCHEDULE_BUTTON,
   BOOKING_CONFIRMED_PARTNER_TEMPLATE,
+  BOOKING_RESCHEDULED_TEMPLATE,
+  BOOKING_RESCHEDULED_TEXT,
+  RESCHEDULED_NO_MEET_LINK,
   planBookingConfirmation,
+  planRescheduledMessage,
   sendBookingConfirmedSlot,
+  sendBookingRescheduled,
   v3SessionWhen,
   waTemplatesV3For,
   waTemplatesV3Mode,
@@ -271,6 +276,62 @@ test("send, owner: her number gets v2, his test number gets v3", async () => {
 });
 
 // ── The 1-hour reminder ──────────────────────────────────────────────────────
+
+// ── After a reschedule: booking_rescheduled_v1 ─────────────────────────────
+
+test("rescheduled: first name, new slot with IST, Meet link; no link says where it is; no slot sends nothing", () => {
+  const p = planRescheduledMessage({ fullName: "Priya Sharma", sessionWhen: WHEN, meetUrl: MEET })!;
+  assert.equal(p.template, BOOKING_RESCHEDULED_TEMPLATE);
+  assert.deepEqual(p.params, ["Priya", `${WHEN} IST`, MEET]);
+  assert.match(p.text, new RegExp(`^Hi Priya, your call with Swapnil is now moved to ${WHEN} IST\\.`));
+  assert.ok(p.text.includes(`Google Meet link: ${MEET}`));
+  assert.deepEqual(planRescheduledMessage({ fullName: "Priya", sessionWhen: WHEN, meetUrl: "" })!.params[2], RESCHEDULED_NO_MEET_LINK);
+  assert.equal(planRescheduledMessage({ fullName: "Priya", sessionWhen: "", meetUrl: MEET }), null);
+  assert.equal(planRescheduledMessage({ fullName: "", sessionWhen: WHEN })!.params[0], "there");
+});
+
+test("rescheduled send: one Graph call, the template with three params and no button component", async () => {
+  await withMeta(ok, async (graph) => {
+    const r = await sendBookingRescheduled(OWNER, "Test Lead", { sessionWhen: WHEN, meetUrl: MEET });
+    assert.equal(r.sent, true);
+    assert.equal(r.template, BOOKING_RESCHEDULED_TEMPLATE);
+    assert.equal(graph.length, 1);
+    assert.equal(tpl(graph[0]).name, BOOKING_RESCHEDULED_TEMPLATE);
+    assert.deepEqual(paramsOf(graph[0]), ["Test", `${WHEN} IST`, MEET]);
+    assert.deepEqual((tpl(graph[0]).components ?? []).map((c) => c.type), ["body"]);
+  });
+});
+
+test("rescheduled send, template not approved yet: the same words once as a free-form text, never both", async () => {
+  await withMeta(
+    (body) =>
+      (body as { type?: string }).type === "template"
+        ? json({ error: { code: 132001, message: "Template name does not exist in the translation" } }, 404)
+        : ok(),
+    async (graph) => {
+      const r = await sendBookingRescheduled(OWNER, "Test Lead", { sessionWhen: WHEN, meetUrl: MEET });
+      assert.equal(r.sent, true);
+      assert.equal(r.template, BOOKING_RESCHEDULED_TEXT);
+      assert.equal(r.reason, "template_unavailable");
+      const texts = graph.filter((c) => (c.body as { type?: string }).type === "text");
+      assert.equal(texts.length, 1);
+      const text = (texts[0].body as { text: { body: string } }).text.body;
+      assert.equal(text, planRescheduledMessage({ fullName: "Test Lead", sessionWhen: WHEN, meetUrl: MEET })!.text);
+    },
+  );
+});
+
+test("rescheduled send, Meta refuses for another reason: no text fallback (it would not arrive either)", async () => {
+  await withMeta(
+    () => json({ error: { code: 131026, message: "Message undeliverable" } }, 400),
+    async (graph) => {
+      const r = await sendBookingRescheduled(OWNER, "Test Lead", { sessionWhen: WHEN, meetUrl: MEET });
+      assert.equal(r.sent, false);
+      assert.equal(r.template, BOOKING_RESCHEDULED_TEMPLATE);
+      assert.equal(graph.filter((c) => (c.body as { type?: string }).type === "text").length, 0);
+    },
+  );
+});
 
 test("1h, switch unset: today's call_reminder_1h with one param and nothing else", () => {
   for (const meetUrl of [MEET, "", null, undefined]) {
@@ -664,7 +725,7 @@ function finalBlock(name: string) {
 const BANNED = /\b(unlock\w*|elevat\w*|transform\w*|journey\w*|weigh\w*)\b/i;
 
 test("both final blocks: UTILITY, en, no header, wording rules, no story, no price", () => {
-  for (const name of [BOOKING_CONFIRMED_V3_TEMPLATE, CALL_REMINDER_1H_V2_TEMPLATE]) {
+  for (const name of [BOOKING_CONFIRMED_V3_TEMPLATE, CALL_REMINDER_1H_V2_TEMPLATE, BOOKING_RESCHEDULED_TEMPLATE]) {
     const { block, body } = finalBlock(name);
     assert.ok(body.length > 20, `${name} has a body`);
     assert.match(block, /\| Category \| UTILITY \|/);
@@ -697,6 +758,25 @@ test("placeholders match what the code sends: v3 takes 2, 1h v2 takes 3; the but
   assert.equal(count(h1.body), sentH1.params.length);
   assert.match(h1.block, /`\{\{3\}\}` = `https:\/\/meet\.google\.com\//, "the sample for {{3}} is a Meet link");
   assert.match(h1.block, /\*\*Buttons\*\*: none/);
+
+  const rs = finalBlock(BOOKING_RESCHEDULED_TEMPLATE);
+  const sentRs = planRescheduledMessage({ fullName: "Priya", sessionWhen: WHEN, meetUrl: MEET })!;
+  assert.equal(count(rs.body), sentRs.params.length);
+  assert.ok(rs.block.includes(`\`${BOOKING_V3_CONFIRM_BUTTON}\``) && rs.block.includes(`\`${BOOKING_V3_RESCHEDULE_BUTTON}\``));
+  assert.match(rs.block, /Quick reply/);
+  assert.match(rs.block, /`\{\{3\}\}` = `https:\/\/meet\.google\.com\//);
+  // The free-form fallback is the template's words, bar the button line.
+  const filled = rs.body.replace(/\{\{(\d)\}\}/g, (_, n) => sentRs.params[Number(n) - 1]);
+  assert.equal(filled.split("\n\n").slice(0, 2).join("\n\n"), sentRs.text.split("\n\n").slice(0, 2).join("\n\n"));
+});
+
+test("the free-form text after a reschedule follows the same wording rules", () => {
+  for (const meetUrl of [MEET, ""]) {
+    const s = planRescheduledMessage({ fullName: "Priya", sessionWhen: WHEN, meetUrl })!.text;
+    assert.doesNotMatch(s, /[—–]/);
+    assert.doesNotMatch(s, BANNED);
+    assert.doesNotMatch(s, /₹|price|fee/i);
+  }
 });
 
 test("the reschedule replies follow the same wording rules", () => {
