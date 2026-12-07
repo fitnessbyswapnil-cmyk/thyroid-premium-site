@@ -177,14 +177,57 @@ just tapped I need to reschedule), ending "If this new time does not suit you, r
 
 ---
 
-## Checks all three blocks pass (held by `lib/wa-templates-v3.test.ts`)
+## FINAL FOR SUBMISSION: `booking_cancelled_v1`
+
+Added 7-Dec-2026: when she cancels her free call on Cal.com, WhatsApp said nothing.
+Sent once per cancelled booking by `/api/cal-webhook` BOOKING_CANCELLED
+(lib/booking-state), to the women `WA_TEMPLATES_V3` covers. Not sent when the cancel
+is part of a reschedule (Cal.com's "Request reschedule"), when the slot has already
+started, or when she still has another live booking.
+
+| Field | Value |
+|---|---|
+| Name | `booking_cancelled_v1` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, your call with Swapnil on {{2}} is cancelled.
+
+If you still want to talk, you can pick a new time with the button below.
+
+If you did not cancel this call, just reply to this message.
+```
+
+**Buttons** (type: Visit website, static URL, no variable)
+
+1. `Pick a new time` → `https://cal.com/swapnilumbarkarfitness/60min`
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `Wednesday, 9 December 2026 at 06:00 pm IST`
+
+The button URL is static, so nothing is sent for it. Until Meta approves the template,
+the same words go as a free-form text with the link in the body ("you can pick a new
+time here:" and the link on its own line). That arrives only inside her 24-hour window.
+
+---
+
+## Checks all four blocks pass (held by `lib/wa-templates-v3.test.ts`)
 
 - Utility only: no client story, no image, no video, no price, no offer.
 - No em dash, simple English, none of the words unlock, elevate, transform, journey, weigh.
 - Placeholders run {{1}}, {{2}}, ... with no gap, and the code sends exactly that many
   values: v3 sends 2 (first name, slot), 1h v2 sends 3 (first name, time, Meet link),
-  rescheduled v1 sends 3 (first name, new slot, Meet link).
-- The button labels are the ones the webhook listens for.
+  rescheduled v1 sends 3 (first name, new slot, Meet link), cancelled v1 sends 2 (first
+  name, the cancelled slot).
+- The button labels are the ones the webhook listens for. The cancelled v1 button is a
+  static link, so it is never sent as a parameter.
 
 ## Status
 
@@ -196,6 +239,8 @@ just tapped I need to reschedule), ending "If this new time does not suit you, r
   (test identities only). Set both to `on` after his test booking works.
 - `booking_rescheduled_v1`: wired 7-Dec-2026 behind the same `WA_TEMPLATES_V3` switch;
   submitted the same day. Add it to `UTILITY_TEMPLATES` once Meta approves it as Utility.
+- `booking_cancelled_v1`: wired 7-Dec-2026 behind the same `WA_TEMPLATES_V3` switch;
+  being submitted. Add it to `UTILITY_TEMPLATES` once Meta approves it as Utility.
 
 ## Turning them on (only after Meta approves BOTH as Utility)
 

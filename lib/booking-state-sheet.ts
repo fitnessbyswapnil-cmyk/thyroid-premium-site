@@ -9,9 +9,9 @@
  */
 import { getSheetsClient } from "@/app/api/admin/_lib";
 import { getLedgerDb } from "@/lib/ledger";
-import { sendBookingConfirmedSlot, sendBookingRescheduled } from "@/lib/whatsapp";
+import { sendBookingCancelled, sendBookingConfirmedSlot, sendBookingRescheduled } from "@/lib/whatsapp";
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
-import { runBookingState, type BookingTrigger, type CalBookingPayload } from "./booking-state.ts";
+import { hasOtherLiveBooking, runBookingState, type BookingTrigger, type CalBookingPayload } from "./booking-state.ts";
 
 /** Never throws: it runs in after(), where a throw is logged by nobody. */
 export async function applyBookingState(trigger: BookingTrigger, payload: CalBookingPayload | undefined): Promise<void> {
@@ -25,6 +25,13 @@ export async function applyBookingState(trigger: BookingTrigger, payload: CalBoo
       // match (her phone, this slot) the 1-hour reminder uses.
       readMeetUrl: async (phone, startMs) =>
         meetUrlFor(await readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }), phone, startMs),
+      sendCancelled: sendBookingCancelled,
+      // After a cancel: does she still have another live booking on Cal.com?
+      // null when Cal.com cannot be read, and the message then goes.
+      hasLiveBooking: async (phones, cancelledUid) => {
+        const bookings = await readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY });
+        return bookings ? hasOtherLiveBooking(bookings, phones, cancelledUid, Date.now()) : null;
+      },
     });
   } catch (err) {
     console.error(`[booking-state] ${trigger} threw (swallowed):`, err instanceof Error ? err.message : String(err));

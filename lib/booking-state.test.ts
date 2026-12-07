@@ -20,8 +20,10 @@ import {
   CANCELLED,
   bookerFrom,
   bookingStateColumns,
+  cancelIsReschedule,
   claimBooking,
   confirmationWhen,
+  hasOtherLiveBooking,
   istSlotCells,
   payloadMeetUrl,
   planBookingState,
@@ -41,6 +43,7 @@ import {
 } from "./reminder-plan.ts";
 import { parseIstSession } from "./unmarked-outcomes.ts";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
+import type { UpcomingBooking } from "./precall-story.ts";
 
 const root = join(import.meta.dirname, "..");
 const src = (rel: string) => readFileSync(join(root, rel), "utf8");
@@ -208,13 +211,26 @@ function calPayload(o: { uid?: string; start?: string; leadId?: string | null; p
 
 type Sent = { phone: string; name: string; partnerOnCall?: string | null; sessionWhen?: string | null };
 type Resched = { phone: string; name: string; sessionWhen: string; meetUrl: string };
+type Cancelled = { phone: string; name: string; sessionWhen: string };
 
 function deps(
   sheet: ReturnType<typeof fakeLeads>,
-  o: { db?: D1Database | null; partner?: boolean; sheetsThrow?: boolean; covered?: boolean; apiMeet?: string } = {},
+  o: {
+    db?: D1Database | null;
+    partner?: boolean;
+    sheetsThrow?: boolean;
+    covered?: boolean;
+    apiMeet?: string;
+    /** WA_TEMPLATES_V3 for the cancel message (default covered). */
+    cancelCovered?: boolean;
+    /** What Cal.com says about another live booking; "throw" = the read blew up. */
+    liveBooking?: boolean | null | "throw";
+  } = {},
 ) {
   const sent: Sent[] = [];
   const resched: Resched[] = [];
+  const cancelled: Cancelled[] = [];
+  const liveReads: { phones: string[]; cancelledUid: string }[] = [];
   const meetReads: { phone: string; startMs: number }[] = [];
   const mapped: MappedMessage[] = [];
   const d: BookingStateDeps = {
@@ -242,8 +258,18 @@ function deps(
       mapped.push(m);
       return true;
     },
+    sendCancelled: async (phone, name, opts) => {
+      cancelled.push({ phone, name, ...opts });
+      return { sent: true, template: "booking_cancelled_v1", reason: "template", messageId: `wamid.cancel.${phone.slice(-4)}` };
+    },
+    cancelFor: () => o.cancelCovered ?? true,
+    hasLiveBooking: async (phones, cancelledUid) => {
+      liveReads.push({ phones, cancelledUid });
+      if (o.liveBooking === "throw") throw new Error("Cal.com down");
+      return o.liveBooking === undefined ? false : o.liveBooking;
+    },
   };
-  return { d, sent, resched, meetReads, mapped };
+  return { d, sent, resched, cancelled, liveReads, meetReads, mapped };
 }
 
 const rowsOf = (sheet: ReturnType<typeof fakeLeads>) => sheet.grid.slice(1);
@@ -870,4 +896,229 @@ test("a send with no message id, or one that did not go, records nothing", async
   x.d.send = async () => ({ sent: false, template: "booking_confirmed_free_v2", reason: "flag_off", error: "boom" });
   await runBookingState("BOOKING_CREATED", calPayload({}), x.d);
   assert.equal(x.mapped.length, 0);
+});
+
+// ── After a cancel: booking_cancelled_v1 ────────────────────────────────────
+
+const SLOT_WHEN_IST = "Tuesday, 15 September 2026 at 10:00 am IST";
+
+test("CANCELLED, covered: one message with her name and the cancelled slot, after the row is marked Cancelled", async () => {
+  const cells = istSlotCells(SLOT)!;
+  const sheet = fakeLeads([leadRow({ s: BOOKED, t: cells.date, u: cells.time })]);
+  const { d, sent, resched, cancelled, liveReads, mapped } = deps(sheet);
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+  assert.equal(out.sheet, "updated");
+  assert.equal(rowsOf(sheet)[0][S], CANCELLED);
+  assert.deepEqual(cancelled, [{ phone: PHONE, name: "Test Priya", sessionWhen: SLOT_WHEN_IST }]);
+  assert.deepEqual(liveReads, [{ phones: [PHONE], cancelledUid: "uid_test_1" }], "Cal.com asked once, the cancelled uid excluded");
+  assert.deepEqual(sent, [], "never the booking confirmation");
+  assert.deepEqual(resched, [], "never the reschedule message");
+  assert.equal(out.cancelled?.claim, "unclaimed");
+  assert.deepEqual(out.cancelled?.sent, [{ phone4: PHONE.slice(-4), template: "booking_cancelled_v1", sent: true }]);
+  assert.deepEqual(mapped, [], "MessageKind has no 'cancelled': the cancel message is not mapped");
+});
+
+test("CANCELLED, not covered by WA_TEMPLATES_V3: the row is still Cancelled, no message, no Cal.com read, no claim", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const cells = istSlotCells(SLOT)!;
+  const sheet = fakeLeads([leadRow({ s: BOOKED, t: cells.date, u: cells.time })]);
+  const { d, cancelled, liveReads } = deps(sheet, { db: o.db, cancelCovered: false });
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+  assert.equal(rowsOf(sheet)[0][S], CANCELLED);
+  assert.deepEqual(cancelled, []);
+  assert.deepEqual(liveReads, []);
+  assert.equal(out.cancelled?.claim, "switch_off");
+  assert.deepEqual(o.sqlite.prepare("SELECT * FROM booking_claims").all(), []);
+});
+
+test("cancelIsReschedule: Cal.com's Request reschedule markers; a plain cancel, or a booking that was itself moved, is not one", () => {
+  assert.equal(cancelIsReschedule(calPayload()), null);
+  assert.equal(cancelIsReschedule(undefined), null);
+  // handleCancelBooking: a plain cancel says requestReschedule: false.
+  assert.equal(cancelIsReschedule({ ...calPayload(), requestReschedule: false, cancellationReason: "Not well today" }), null);
+  // requestReschedule.handler: true, and the reason starts "Please reschedule".
+  assert.equal(cancelIsReschedule({ ...calPayload(), requestReschedule: true }), "requestReschedule");
+  assert.equal(cancelIsReschedule({ ...calPayload(), cancellationReason: "Please reschedule. Clash with a class" }), "cancellationReason");
+  assert.equal(cancelIsReschedule({ ...calPayload(), cancellationReason: "  please Reschedule" }), "cancellationReason");
+  assert.equal(cancelIsReschedule({ ...calPayload(), rescheduled: true }), "rescheduled");
+  assert.equal(cancelIsReschedule({ ...calPayload(), rescheduleUid: "uid_old" }), "rescheduleUid");
+  assert.equal(cancelIsReschedule({ ...calPayload(), rescheduledToUid: "uid_new" }), "rescheduledToUid");
+  assert.equal(cancelIsReschedule({ ...calPayload(), rescheduleUid: "  " }), null);
+  // Her own words are hers: only Cal.com's fixed prefix counts.
+  assert.equal(cancelIsReschedule({ ...calPayload(), cancellationReason: "I will reschedule next week" }), null);
+  // fromReschedule = this booking was moved here earlier; cancelling it is real.
+  assert.equal(cancelIsReschedule({ ...calPayload(), fromReschedule: "uid_older" } as CalBookingPayload), null);
+});
+
+test("CANCELLED that is part of a reschedule: no message, no Cal.com read, no claim", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const cells = istSlotCells(SLOT)!;
+  for (const extra of [{ requestReschedule: true }, { cancellationReason: "Please reschedule. Clash" }, { rescheduleUid: "uid_x" }]) {
+    const sheet = fakeLeads([leadRow({ s: BOOKED, t: cells.date, u: cells.time })]);
+    const { d, cancelled, liveReads } = deps(sheet, { db: o.db });
+    const out = await runBookingState("BOOKING_CANCELLED", { ...calPayload(), ...extra }, d);
+    assert.deepEqual(cancelled, [], JSON.stringify(extra));
+    assert.deepEqual(liveReads, []);
+    assert.equal(out.cancelled?.claim, "reschedule");
+  }
+  assert.deepEqual(o.sqlite.prepare("SELECT * FROM booking_claims").all(), []);
+});
+
+test("CANCELLED for a slot that has started or passed: no message", async () => {
+  for (const start of ["2026-09-13T04:30:00.000Z", new Date(NOW).toISOString()]) {
+    const { d, cancelled, liveReads } = deps(fakeLeads([leadRow()]));
+    const out = await runBookingState("BOOKING_CANCELLED", calPayload({ start }), d);
+    assert.deepEqual(cancelled, [], start);
+    assert.deepEqual(liveReads, []);
+    assert.equal(out.cancelled?.claim, "slot_passed");
+  }
+  const blank = deps(fakeLeads([leadRow()]));
+  const out = await runBookingState("BOOKING_CANCELLED", { ...calPayload(), startTime: "" }, blank.d);
+  assert.deepEqual(blank.cancelled, []);
+  assert.equal(out.cancelled?.claim, "no_start_time");
+});
+
+test("CANCELLED while Cal.com shows her another live booking: no message, no claim", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const { d, cancelled, liveReads } = deps(fakeLeads([leadRow()]), { db: o.db, liveBooking: true });
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+  assert.equal(liveReads.length, 1);
+  assert.deepEqual(cancelled, []);
+  assert.equal(out.cancelled?.claim, "live_booking");
+  assert.deepEqual(o.sqlite.prepare("SELECT * FROM booking_claims").all(), []);
+});
+
+test("CANCELLED with Cal.com unreadable (null or a throw): the message still goes", async () => {
+  for (const liveBooking of [null, "throw"] as const) {
+    const { d, cancelled } = deps(fakeLeads([leadRow()]), { liveBooking });
+    const out = await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+    assert.equal(cancelled.length, 1, String(liveBooking));
+    assert.equal(out.cancelled?.claim, "unclaimed");
+  }
+  // Not wired at all: same.
+  const x = deps(fakeLeads([leadRow()]));
+  delete x.d.hasLiveBooking;
+  await runBookingState("BOOKING_CANCELLED", calPayload(), x.d);
+  assert.equal(x.cancelled.length, 1);
+});
+
+test("CANCELLED delivered twice (two isolates) sends once; its own claim kind, the uid only; another cancel is its own", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const sheet = fakeLeads([leadRow()]);
+  const a = deps(sheet, { db: o.db });
+  await runBookingState("BOOKING_CREATED", calPayload(), a.d);
+  const first = await runBookingState("BOOKING_CANCELLED", calPayload(), a.d);
+  const second = await runBookingState("BOOKING_CANCELLED", calPayload(), a.d);
+  assert.equal(first.cancelled?.claim, "claimed");
+  assert.equal(second.cancelled?.claim, "duplicate");
+  assert.equal(a.cancelled.length, 1);
+  // She books again and cancels that one too: a new uid, a new message.
+  await runBookingState("BOOKING_CREATED", calPayload({ uid: "uid_test_9", start: SLOT2 }), a.d);
+  const third = await runBookingState("BOOKING_CANCELLED", calPayload({ uid: "uid_test_9", start: SLOT2 }), a.d);
+  assert.equal(third.cancelled?.claim, "claimed");
+  assert.equal(a.cancelled.length, 2);
+  const stored = o.sqlite.prepare("SELECT uid, kind FROM booking_claims ORDER BY uid, kind").all().map(plain);
+  assert.deepEqual(stored, [
+    { uid: "uid_test_1", kind: "cancelled" },
+    { uid: "uid_test_1", kind: "confirm" },
+    { uid: "uid_test_9", kind: "cancelled" },
+    { uid: "uid_test_9", kind: "confirm" },
+  ]);
+  assert.ok(!JSON.stringify(stored).includes(PHONE));
+});
+
+test("CANCELLED on a different number than her row: both numbers, as the confirmation", async () => {
+  const { d, cancelled, liveReads } = deps(fakeLeads([leadRow({ phone: OTHER_PHONE })]));
+  await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+  assert.deepEqual(cancelled.map((c) => c.phone), [PHONE, OTHER_PHONE]);
+  assert.deepEqual(liveReads, [{ phones: [PHONE, OTHER_PHONE], cancelledUid: "uid_test_1" }], "one Cal.com read for both");
+});
+
+test("a stale CANCELLED for the old uid, with her row on a newer live slot: no message, even with Cal.com unreadable", async () => {
+  const moved = istSlotCells(SLOT2)!;
+  const sheet = fakeLeads([leadRow({ s: BOOKED, t: moved.date, u: moved.time })]);
+  const { d, cancelled } = deps(sheet, { liveBooking: null });
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload({ uid: "uid_old", start: SLOT }), d);
+  assert.equal(out.sheet, "row_holds_another_slot");
+  assert.equal(out.cancelled?.claim, "row_holds_live_slot");
+  assert.deepEqual(cancelled, []);
+  // The newer slot was itself cancelled already: nothing live on the row, so it goes.
+  const gone = deps(fakeLeads([leadRow({ s: CANCELLED, t: moved.date, u: moved.time })]));
+  await runBookingState("BOOKING_CANCELLED", calPayload({ uid: "uid_old", start: SLOT }), gone.d);
+  assert.equal(gone.cancelled.length, 1);
+});
+
+test("a Sheets failure never costs her the message after a cancel", async () => {
+  const { d, cancelled } = deps(fakeLeads([leadRow()]), { sheetsThrow: true });
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+  assert.equal(out.sheet, "error");
+  assert.equal(cancelled.length, 1);
+});
+
+test("CREATED and RESCHEDULED never send the cancel message or ask Cal.com about it", async () => {
+  const created = deps(fakeLeads([leadRow()]));
+  const c = await runBookingState("BOOKING_CREATED", calPayload({ uid: "uid_c2" }), created.d);
+  assert.deepEqual(created.cancelled, []);
+  assert.deepEqual(created.liveReads, []);
+  assert.equal(c.cancelled, undefined);
+  const moved = deps(fakeLeads([leadRow({ s: BOOKED })]));
+  const r = await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_r2", start: SLOT2 }), moved.d);
+  assert.deepEqual(moved.cancelled, []);
+  assert.deepEqual(moved.liveReads, []);
+  assert.equal(r.cancelled, undefined);
+});
+
+test("CANCELLED with the sender not wired sends nothing", async () => {
+  const x = deps(fakeLeads([leadRow()]));
+  delete x.d.sendCancelled;
+  const out = await runBookingState("BOOKING_CANCELLED", calPayload(), x.d);
+  assert.equal(out.cancelled?.claim, "not_wired");
+  assert.deepEqual(x.cancelled, []);
+});
+
+function upcoming(over: Partial<UpcomingBooking> = {}): UpcomingBooking {
+  return {
+    uid: "uid_live",
+    startMs: Date.parse(SLOT2),
+    status: "accepted",
+    eventSlug: "60min",
+    phones: [PHONE],
+    name: "Test Priya",
+    email: EMAIL,
+    rescheduledFromUid: "",
+    ...over,
+  };
+}
+
+test("hasOtherLiveBooking: her phone, a live free call still ahead, never the one being cancelled", () => {
+  const has = (list: UpcomingBooking[], phones = [PHONE]) => hasOtherLiveBooking(list, phones, "uid_test_1", NOW);
+  assert.equal(has([upcoming()]), true);
+  assert.equal(has([upcoming({ status: "" })]), true);
+  assert.equal(has([upcoming({ uid: "uid_test_1" })]), false, "the cancelled booking itself does not count");
+  assert.equal(has([upcoming({ status: "cancelled" })]), false);
+  assert.equal(has([upcoming({ startMs: NOW - 60_000 })]), false, "a past booking is not live");
+  assert.equal(has([upcoming({ phones: [OTHER_PHONE] })]), false, "another woman's booking");
+  assert.equal(has([upcoming({ phones: [OTHER_PHONE] })], [PHONE, OTHER_PHONE]), true, "her row's number counts too");
+  assert.equal(has([upcoming({ eventSlug: "paid-call" })]), false, "only the free call");
+  assert.equal(has([]), false);
+});
+
+test("the production binding wires the cancel sender and the Cal.com live-booking read; nothing on the cancel path reaches Meta", () => {
+  const binding = src("lib/booking-state-sheet.ts");
+  assert.match(binding, /sendCancelled: sendBookingCancelled/);
+  assert.match(binding, /hasLiveBooking: async \(phones, cancelledUid\) => \{\s*const bookings = await readUpcomingCalBookings\(/);
+  assert.match(binding, /bookings \? hasOtherLiveBooking\(bookings, phones, cancelledUid, Date\.now\(\)\) : null/, "unreadable Cal.com is null: fail open");
+  for (const rel of ["lib/booking-state.ts", "lib/booking-state-sheet.ts"]) {
+    assert.doesNotMatch(src(rel), /sendCAPIEvent|buildUserData|metaRoutingFor/, `${rel} touches Meta`);
+  }
+  // The route's cancel/reschedule branch returns before anything Meta.
+  const route = src("app/api/cal-webhook/route.ts");
+  const start = route.indexOf("trigger === 'BOOKING_CANCELLED' || trigger === 'BOOKING_RESCHEDULED'");
+  const end = route.indexOf("return NextResponse.json({ ok: true, queued: trigger })", start);
+  assert.ok(start > 0 && end > start);
+  assert.doesNotMatch(route.slice(start, end), /sendCAPIEvent|buildUserData/);
 });

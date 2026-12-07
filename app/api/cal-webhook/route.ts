@@ -12,7 +12,12 @@
  *                       reset, and (WA_TEMPLATES_V3) booking_rescheduled_v1
  *                       once per new booking uid. No Schedule: a reschedule
  *                       is not a new booking.
- *  BOOKING_CANCELLED    after(): Booking Status = Cancelled. No Meta event.
+ *  BOOKING_CANCELLED    after(): Booking Status = Cancelled, and
+ *                       (WA_TEMPLATES_V3) booking_cancelled_v1 once per
+ *                       cancelled uid, skipped when the cancel is part of a
+ *                       reschedule (requestReschedule), the slot has started,
+ *                       or she still has another live booking. No Meta event:
+ *                       a cancel never sends Schedule or anything else to CAPI.
  * The sheet write and the confirmation (lib/booking-state.ts) run ONLY on a
  * valid signature, so an unsigned post can never write the sheet or send
  * WhatsApp, even while CAL_WEBHOOK_SECRET is unset.

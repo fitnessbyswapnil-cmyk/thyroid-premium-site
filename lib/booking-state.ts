@@ -22,6 +22,12 @@
  *                        uid (claim kind "rescheduled"); never the confirmation.
  *   BOOKING_CANCELLED    S = Cancelled, and only when the row still holds the
  *                        slot being cancelled (or no slot). T stays as history.
+ *                        Then, to the women WA_TEMPLATES_V3 covers,
+ *                        booking_cancelled_v1 ONCE per cancelled uid (claim
+ *                        kind "cancelled"), never when the cancel is part of a
+ *                        reschedule (cancelIsReschedule), the slot has started,
+ *                        her row holds another live slot, or Cal.com shows her
+ *                        another live booking. No Meta event, ever.
  *
  * COLUMNS. S "Booking Status" and T "Session Date" are found by header name
  * through the #207 placer (lib/leads-header columnPlacer). U, the slot as 24h
@@ -59,7 +65,7 @@ import { CAL_SAME_SLOT_TOLERANCE_MS, sessionInstant } from "./reminder-plan.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { PLACEHOLDER_EMAIL } from "./server-tracking.ts";
 import { formatBookingWhen, partnerTemplateEnabled, v3SessionWhen, waTemplatesV3For, waTemplatesV3Mode } from "./whatsapp.ts";
-import { meetUrlOf, type RawCalBooking } from "./precall-story.ts";
+import { meetUrlOf, pickBooking, type RawCalBooking, type UpcomingBooking } from "./precall-story.ts";
 import { recordMessage, type MappedMessage } from "./wa-flow-state.ts";
 import type { D1Database } from "./ledger.ts";
 
@@ -161,7 +167,52 @@ export type CalBookingPayload = {
   /** Where Cal.com puts the Google Meet link (read by precall-story meetUrlOf). */
   location?: string;
   videoCallData?: { url?: string } | null;
+  // BOOKING_CANCELLED only (read by cancelIsReschedule). Cal.com's own
+  // handleCancelBooking sends requestReschedule: false; its "Request
+  // reschedule" handler sends requestReschedule: true and a reason starting
+  // "Please reschedule". The other three are never on a plain cancel.
+  requestReschedule?: boolean;
+  cancellationReason?: string | null;
+  rescheduled?: boolean;
+  rescheduleUid?: string;
+  rescheduledToUid?: string;
 };
+
+/**
+ * PURE. Why a BOOKING_CANCELLED is really part of a reschedule, or null when
+ * it is a plain cancel. A plain attendee reschedule sends BOOKING_RESCHEDULED
+ * only (Cal.com RegularBookingService picks one trigger); the cancel that does
+ * belong to a reschedule is the organizer's "Request reschedule", which cancels
+ * the booking with requestReschedule: true and asks her to pick a new time.
+ *
+ * fromReschedule / rescheduledFromUid are deliberately NOT markers: they say
+ * this booking was itself moved here earlier, so cancelling it is a real
+ * cancel. Her own reason text is not read beyond Cal.com's fixed prefix.
+ */
+export function cancelIsReschedule(payload: CalBookingPayload | undefined): string | null {
+  const p = payload ?? {};
+  if (p.requestReschedule === true) return "requestReschedule";
+  if (p.rescheduled === true) return "rescheduled";
+  if (typeof p.rescheduleUid === "string" && p.rescheduleUid.trim()) return "rescheduleUid";
+  if (typeof p.rescheduledToUid === "string" && p.rescheduledToUid.trim()) return "rescheduledToUid";
+  if (typeof p.cancellationReason === "string" && /^\s*please reschedule\b/i.test(p.cancellationReason)) return "cancellationReason";
+  return null;
+}
+
+/**
+ * PURE. Does Cal.com show her another live, upcoming free call, other than the
+ * one being cancelled? The same filter the pre-call story uses (pickBooking:
+ * her phone, a live status, the free-call event), any start still ahead.
+ */
+export function hasOtherLiveBooking(
+  bookings: readonly UpcomingBooking[],
+  phones: readonly string[],
+  cancelledUid: string,
+  now: number,
+): boolean {
+  const others = bookings.filter((b) => b.uid !== cancelledUid);
+  return phones.some((phone) => "booking" in pickBooking(others, phone, now, 0));
+}
 
 /** Her Google Meet link from the webhook itself, or "". Meet links only. */
 export function payloadMeetUrl(payload: CalBookingPayload | undefined): string {
@@ -388,8 +439,9 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
 }
 
 /** Never throws. */
-/** "confirm" for BOOKING_CREATED, "rescheduled" for the message after a reschedule. */
-export type ClaimKind = "confirm" | "rescheduled";
+/** "confirm" for BOOKING_CREATED, "rescheduled" for the message after a
+ *  reschedule, "cancelled" for the message after a cancel. */
+export type ClaimKind = "confirm" | "rescheduled" | "cancelled";
 
 export async function claimBooking(db: D1Database | null, uid: string, kind: ClaimKind, at: number): Promise<ClaimResult> {
   if (!db || !uid) return "unclaimed";
@@ -431,9 +483,31 @@ export type BookingStateDeps = {
   rescheduleFor?: (who: { name: string; email: string; phone: string }) => boolean;
   /** Omit to write lib/wa-flow-state's message map through deps.db(). */
   recordMessage?: (m: MappedMessage) => Promise<boolean>;
+  /** The message after a cancel (lib/whatsapp sendBookingCancelled). Omitted: none is sent. */
+  sendCancelled?: (phone: string, fullName: string, opts: { sessionWhen: string }) => Promise<SendResult>;
+  /** Omit to read WA_TEMPLATES_V3: does the switch cover her for the cancel message? */
+  cancelFor?: (who: { name: string; email: string; phone: string }) => boolean;
+  /**
+   * Does Cal.com show any of these numbers another live upcoming booking than
+   * `cancelledUid`? true skips the cancel message; false sends; null (or a
+   * throw) means Cal.com could not be read, and the message goes (fail open).
+   * Omitted: not asked.
+   */
+  hasLiveBooking?: (phones: string[], cancelledUid: string) => Promise<boolean | null>;
 };
 
 type MessageOutcome = { claim: ClaimResult | "no_phone"; sent: { phone4: string; template: string; sent: boolean }[] };
+
+/** Why no cancel message was attempted. */
+export type CancelSkip =
+  | "not_wired"
+  | "reschedule"
+  | "switch_off"
+  | "no_start_time"
+  | "slot_passed"
+  | "row_holds_live_slot"
+  | "no_phone"
+  | "live_booking";
 
 export type BookingStateOutcome = {
   sheet: string;
@@ -441,9 +515,12 @@ export type BookingStateOutcome = {
   confirmation?: MessageOutcome;
   /** RESCHEDULED only. */
   rescheduled?: MessageOutcome | { claim: "switch_off" | "no_start_time" | "not_wired"; sent: [] };
+  /** CANCELLED only. `marker` names the reschedule marker when claim is "reschedule". */
+  cancelled?: MessageOutcome | { claim: CancelSkip; sent: []; marker?: string };
 };
 
-/** Sheet write, then (CREATED only) the confirmation. Never throws. */
+/** Sheet write, then the trigger's one message: the confirmation (CREATED),
+ *  the reschedule message (RESCHEDULED) or the cancel message (CANCELLED). Never throws. */
 export async function runBookingState(
   trigger: BookingTrigger,
   payload: CalBookingPayload | undefined,
@@ -457,6 +534,9 @@ export async function runBookingState(
   // What the confirmation needs from her row, when one is found.
   let rowPhone10 = "";
   let partnerOnCall = "";
+  // CANCELLED: her row already holds a DIFFERENT slot that is Booked and still
+  // ahead (she moved or rebooked; this cancel is an older booking's).
+  let rowHoldsLiveSlot = false;
 
   try {
     const { sheets, sheetId } = await deps.sheets();
@@ -491,6 +571,15 @@ export async function runBookingState(
       rowPhone10 = last10(row[MATCH_COLUMNS.phone] ?? "");
       if (rowPhone10.length !== 10) rowPhone10 = "";
       partnerOnCall = cols.partner >= 0 ? String(row[cols.partner] ?? "").trim() : "";
+      if (trigger === "BOOKING_CANCELLED") {
+        const cell = (i: number) => (i >= 0 ? String(row[i] ?? "").trim() : "");
+        const held = sessionInstant(cell(cols.sessionDate), cell(cols.sessionTime));
+        rowHoldsLiveSlot =
+          cell(cols.bookingStatus).toLowerCase() === BOOKED.toLowerCase() &&
+          held !== null &&
+          held > now &&
+          !sameSlot(held, booker.startMs);
+      }
     }
 
     const plan = planBookingState({ trigger, booker, cols, rowNumber, row, nowIso: new Date(now).toISOString() });
@@ -528,6 +617,10 @@ export async function runBookingState(
 
   if (trigger === "BOOKING_RESCHEDULED") {
     await sendRescheduledOnce(payload, booker, rowPhone10, deps, now, outcome);
+    return outcome;
+  }
+  if (trigger === "BOOKING_CANCELLED") {
+    await sendCancelledOnce(payload, booker, rowPhone10, rowHoldsLiveSlot, deps, now, outcome);
     return outcome;
   }
   if (trigger !== "BOOKING_CREATED") return outcome;
@@ -641,5 +734,83 @@ async function sendRescheduledOnce(
     }
   } catch (err) {
     console.error(`[booking-state] rescheduled message uid=${uid} threw (swallowed):`, err instanceof Error ? err.message : String(err));
+  }
+}
+
+/**
+ * The message after a cancel: once per CANCELLED booking uid, to the women
+ * WA_TEMPLATES_V3 covers, on her booking number and her row's number when
+ * they differ (as the confirmation). Runs after the sheet write, so a WhatsApp
+ * problem never costs her the Cancelled status. Never throws, and never sends
+ * anything to Meta's Conversions API: a cancel is not a funnel event.
+ *
+ * Skipped, in this order: not wired; the cancel is part of a reschedule; the
+ * switch does not cover her; no readable slot; the slot has started; her row
+ * holds another slot that is Booked and ahead; no 10-digit phone; Cal.com
+ * shows her another live booking (unreadable Cal.com sends); already sent.
+ *
+ * Its message id is NOT mapped (lib/wa-flow-state MessageKind has no
+ * "cancelled"): the template has no quick reply, so a tap never needs it.
+ */
+async function sendCancelledOnce(
+  payload: CalBookingPayload | undefined,
+  booker: Booker,
+  rowPhone10: string,
+  rowHoldsLiveSlot: boolean,
+  deps: BookingStateDeps,
+  now: number,
+  outcome: BookingStateOutcome,
+): Promise<void> {
+  const uid = booker.uid || "none";
+  const skip = (claim: CancelSkip, note: string, marker?: string) => {
+    outcome.cancelled = marker ? { claim, sent: [], marker } : { claim, sent: [] };
+    console.log(`[booking-state] cancelled message uid=${uid}: ${note}`);
+  };
+  try {
+    if (!deps.sendCancelled) {
+      outcome.cancelled = { claim: "not_wired", sent: [] };
+      return;
+    }
+    const marker = cancelIsReschedule(payload);
+    if (marker) return skip("reschedule", `part of a reschedule (${marker}), not sent`, marker);
+    const covered = (deps.cancelFor ?? ((who) => waTemplatesV3For(waTemplatesV3Mode(), who)))({
+      name: booker.name,
+      email: booker.email,
+      phone: booker.phone,
+    });
+    if (!covered) return skip("switch_off", "not covered by WA_TEMPLATES_V3");
+    const sessionWhen = v3SessionWhen(confirmationWhen(booker.startTime));
+    if (!sessionWhen || booker.startMs === null) return skip("no_start_time", "no readable start time");
+    if (booker.startMs <= now) return skip("slot_passed", "the slot has already started, not sent");
+    if (rowHoldsLiveSlot) return skip("row_holds_live_slot", "her row holds another live slot, not sent");
+    const targets = [booker.phone10, rowPhone10].filter((p, i, all) => p && all.indexOf(p) === i);
+    if (!targets.length) return skip("no_phone", "no 10-digit phone");
+
+    if (deps.hasLiveBooking) {
+      const live = await deps.hasLiveBooking(targets, booker.uid).catch(() => null);
+      if (live === true) return skip("live_booking", "Cal.com shows her another live booking, not sent");
+      if (live === null) console.warn(`[booking-state] cancelled message uid=${uid}: Cal.com unreadable, sending anyway`);
+    }
+
+    const claim = await claimBooking(await deps.db().catch(() => null), booker.uid, "cancelled", now);
+    const result: MessageOutcome = { claim, sent: [] };
+    outcome.cancelled = result;
+    if (claim === "duplicate") {
+      console.log(`[booking-state] cancelled message already sent for uid=${uid} — not resent`);
+      return;
+    }
+    if (claim === "unclaimed") console.warn(`[booking-state] cancelled message unclaimed uid=${uid} (no ledger)`);
+
+    for (const phone of targets) {
+      const r = await deps.sendCancelled(phone, booker.name, { sessionWhen });
+      result.sent.push({ phone4: phone.slice(-4), template: r.template, sent: r.sent });
+      console.log(
+        `[booking-state] ${r.template} → ***${phone.slice(-4)} sent=${r.sent} why=${r.reason}` +
+          (r.skipped ? ` skipped=${r.skipped}` : "") +
+          (r.error ? ` error=${r.error}` : ""),
+      );
+    }
+  } catch (err) {
+    console.error(`[booking-state] cancelled message uid=${uid} threw (swallowed):`, err instanceof Error ? err.message : String(err));
   }
 }
