@@ -425,8 +425,21 @@ test("cron: the 1h loop sends what planCallReminder1h planned, and reads Cal.com
   assert.ok(CRON.indexOf('applyOptOut(call1Plan.candidates, optedOut, "booking")') < CRON.indexOf("const call1Sends"));
   assert.ok(CRON.indexOf("const call1Sends") < CRON.indexOf("if (dryRun)"));
   assert.match(CRON, /wouldUseTemplate: call1Sends\.get\(c\)\?\.attempts\[0\]\?\.template \?\? CALL_TEMPLATE_1H/);
-  // The 24h reminder is not touched by the switch.
-  assert.match(CRON, /sendWhatsAppTemplate\(c\.phone, CALL_TEMPLATE_24H, \[firstNameOf\(c\.name\), formatSessionTimeIST\(c\.sessionAt\)\], language\)/);
+  // The 24h reminder sends what planCallReminder24h planned (call_reminder_24h_v2
+  // with the report line, or today's), today's behind v2 on a config error
+  // (lib/report-reminders.test.ts covers the rules).
+  const loop24 = CRON.indexOf("for (const c of call24Plan.candidates)");
+  const body24 = CRON.slice(loop24, CRON.indexOf("await writeStamps(call24Stamps)"));
+  assert.match(body24, /call24Sends\.get\(c\)/);
+  assert.match(body24, /await sendTemplateAttempts\(/);
+  assert.match(body24, /sendWhatsAppTemplate\(c\.phone, attempt\.template, attempt\.params, language\)/);
+  assert.match(body24, /template: usedTemplate/);
+  assert.doesNotMatch(body24, /\[firstNameOf\(c\.name\)/, "params come from the plan only");
+  assert.ok(CRON.indexOf('applyOptOut(call24Plan.candidates, optedOut, "booking")') < CRON.indexOf("const call24Sends"));
+  assert.ok(CRON.indexOf("const call24Sends") < CRON.indexOf("if (dryRun)"));
+  // ONE flow-state read for the run, none when the switch covers nobody.
+  assert.equal([...CRON.matchAll(/readFlowStates\(/g)].length, 1);
+  assert.match(CRON, /flowPhones\.length \? await readFlowStates\(ledgerDb, flowPhones\) : new Map\(\)/);
 });
 
 // ── Quick-reply taps on the webhook ──────────────────────────────────────────
