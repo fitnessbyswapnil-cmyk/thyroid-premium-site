@@ -1023,3 +1023,98 @@ export async function sendWhatsAppDocument(
     return { sent: false, error: message }
   }
 }
+
+// ── Free-form reply buttons (lib/confirm-reply, WA_TEMPLATES_V3) ─────────────
+//
+// An interactive "button" message: body text and up to three reply buttons.
+// Free-form like sendWhatsAppText, so only inside the 24-hour window she opens
+// by writing to us (a "Confirm my call" tap opens it). A tap on one of these
+// buttons comes back on the webhook as type "interactive" with
+// interactive.button_reply.id (the id below) and .title, NOT as type "button"
+// like a template quick reply.
+
+/** Cloud API limits for an interactive button message. */
+export const WHATSAPP_MAX_REPLY_BUTTONS = 3
+export const WHATSAPP_BUTTON_TITLE_MAX = 20
+export const WHATSAPP_BUTTON_ID_MAX = 256
+export const WHATSAPP_INTERACTIVE_BODY_MAX = 1024
+
+export type ReplyButton = { id: string; title: string }
+
+/**
+ * Send body text with up to three reply buttons. Same auth, timeout and error
+ * handling as sendWhatsAppText; `rejected` is true only when Meta itself
+ * answered with an error (nothing was delivered), and `windowClosed` when that
+ * error was (#131047). A booking message for the opt-out list
+ * (lib/wa-optout): withheld from a woman who replied STOP while
+ * OPTED_OUT_GETS_BOOKING_MESSAGES is false. Never throws.
+ */
+export async function sendWhatsAppButtons(
+  to: string,
+  body: string,
+  buttons: ReplyButton[],
+): Promise<WhatsAppResult & { windowClosed?: boolean; rejected?: boolean }> {
+  const token = readToken()
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID
+  if (!token || !phoneNumberId) return { sent: false, skipped: 'whatsapp_not_configured' }
+
+  const recipient = toWhatsAppNumber(to)
+  if (recipient.length < 12) return { sent: false, skipped: 'invalid_phone' }
+  const text = (body || '').trim()
+  if (!text) return { sent: false, skipped: 'empty_message' }
+  if (text.length > WHATSAPP_INTERACTIVE_BODY_MAX) return { sent: false, skipped: 'body_too_long' }
+
+  const list = Array.isArray(buttons) ? buttons : []
+  const ids = list.map((b) => String(b?.id ?? '').trim())
+  const titles = list.map((b) => String(b?.title ?? '').trim())
+  const valid =
+    list.length >= 1 &&
+    list.length <= WHATSAPP_MAX_REPLY_BUTTONS &&
+    ids.every((id) => id.length > 0 && id.length <= WHATSAPP_BUTTON_ID_MAX) &&
+    titles.every((t) => t.length > 0 && t.length <= WHATSAPP_BUTTON_TITLE_MAX) &&
+    new Set(ids).size === ids.length &&
+    new Set(titles).size === titles.length
+  if (!valid) return { sent: false, skipped: 'invalid_buttons' }
+
+  const skip = await optOutSkip(to, 'booking')
+  if (skip) return { sent: false, skipped: skip }
+
+  try {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: recipient,
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text },
+          action: { buttons: ids.map((id, i) => ({ type: 'reply', reply: { id, title: titles[i] } })) },
+        },
+      }),
+      signal: AbortSignal.timeout(8000),
+    })
+    const json = (await res.json().catch(() => ({}))) as { messages?: { id?: string }[]; error?: { message?: string; code?: number } }
+    if (!res.ok || json.error) {
+      const code = json.error?.code
+      const windowClosed = code === 131047
+      const err = windowClosed
+        ? 'Her 24-hour reply window has closed, so only an approved template can reach her.'
+        : `${code ?? res.status}: ${json.error?.message ?? 'unknown'}`
+      console.error(`[whatsapp] buttons send failed to=***${recipient.slice(-4)} ${err}`)
+      return { sent: false, error: err, rejected: true, ...(windowClosed ? { windowClosed } : {}) }
+    }
+    const messageId = json.messages?.[0]?.id
+    console.log(`[whatsapp] sent buttons to=***${recipient.slice(-4)} id=${messageId ?? '(none)'}`)
+    return { sent: true, messageId }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error('[whatsapp] buttons send threw', message)
+    return { sent: false, error: message }
+  }
+}
+
+/** The first-name rule every confirmation uses, for the free-form replies in lib/confirm-reply. */
+export { firstNameOf }

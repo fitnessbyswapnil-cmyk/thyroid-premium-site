@@ -27,6 +27,7 @@ import {
   readSentUids,
   readUpcomingCalBookings,
   runPrecallStory,
+  sendPrecallStoryOnce,
   type PrecallDecisionInput,
   type PrecallInbound,
   type PrecallStoryDeps,
@@ -35,6 +36,7 @@ import {
 } from "./precall-story.ts";
 import { BOOKING_CLAIMS_DDL } from "./booking-state.ts";
 import { sendWhatsAppVideo } from "./whatsapp.ts";
+import { readFlowState } from "./wa-flow-state.ts";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 
 const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
@@ -450,6 +452,86 @@ test("the once-only marker uses booking_claims exactly as migrations/0008 and li
   assert.notEqual(STORY_CLAIM_KIND, "confirm");
 });
 
+// ── Women WA_TEMPLATES_V3 covers (lib/confirm-reply decides when) ────────────
+
+const confirmTap = (from = HER): PrecallInbound =>
+  inbound({
+    phone: from,
+    type: "button",
+    message: { from, id: "wamid.tap", type: "button", button: { text: "Confirm my call", payload: "Confirm my call" } },
+  });
+
+test("covered women: the story never goes from runPrecallStory, not on typed text, not on a tap, with no lookup when the phone decides", async () => {
+  const boom = async (): Promise<never> => {
+    throw new Error("must not be called");
+  };
+  const h = harness(null, { readBookings: boom, isOptedOut: boom, db: boom });
+  for (const m of [inbound(), confirmTap(), inbound({ type: "image", message: { from: HER, type: "image", image: { id: "M1" } } })]) {
+    const out = await runPrecallStory([m], { mode: "on", trusted: true, v3Mode: "on" }, h.deps);
+    assert.deepEqual(out.map((o) => o.result), ["v3_flow"], m.type);
+  }
+  // "owner": his test phone is covered by the phone alone.
+  const his = await runPrecallStory([inbound({ phone: OWNER, message: { from: OWNER, type: "text", text: { body: "hi" } } })], { mode: "owner", trusted: true, v3Mode: "owner" }, h.deps);
+  assert.deepEqual(his.map((o) => o.result), ["v3_flow"]);
+  assert.equal(h.sent.length, 0);
+});
+
+test("covered by her booking's name ('owner' mode): left to lib/confirm-reply, after the booking is known", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = harness(opened.db, { readBookings: async () => [booking({ name: "Swapnil Testbooking" })] });
+  // Both switches on "owner": his test booking passes the story's own owner
+  // check, and WA_TEMPLATES_V3 covers it by the name.
+  const out = await runPrecallStory([inbound()], { mode: "owner", trusted: true, v3Mode: "owner" }, h.deps);
+  assert.deepEqual(out.map((o) => o.result), ["v3_flow"]);
+  // The same booking with the v3 switch off still gets today's story.
+  const today = await runPrecallStory([inbound()], { mode: "owner", trusted: true, v3Mode: "off" }, h.deps);
+  assert.deepEqual(today.map((o) => o.result), ["sent_video"]);
+  assert.equal(h.sent.length, 1, "only the v3-off run sent");
+  assert.equal(claimCount(opened.sqlite), 1);
+});
+
+test("women the switch does not cover: the story is exactly as before (any message, once per booking)", async (t) => {
+  for (const v3Mode of [undefined, "off", "owner"] as const) {
+    const opened = await openDb();
+    if (!opened) return t.skip("node:sqlite unavailable");
+    const h = harness(opened.db);
+    const first = await runPrecallStory([inbound()], { mode: "on", trusted: true, v3Mode }, h.deps);
+    assert.deepEqual(first.map((o) => o.result), ["sent_video"], String(v3Mode));
+    const tap = await runPrecallStory([confirmTap()], { mode: "on", trusted: true, v3Mode }, h.deps);
+    assert.deepEqual(tap.map((o) => o.result), ["already_sent"], String(v3Mode));
+    // A new booking (not a reschedule) is its own booking for them, as before.
+    const later = harness(opened.db, { readBookings: async () => [booking({ uid: "bk_9" })] });
+    assert.deepEqual((await runPrecallStory([inbound()], { mode: "on", trusted: true, v3Mode }, later.deps)).map((o) => o.result), ["sent_video"]);
+  }
+});
+
+test("sendPrecallStoryOnce: once per LEAD across bookings; the booking marker is given back when the lead already had it", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = harness(opened.db);
+  const first = await sendPrecallStoryOnce(confirmTap(), { mode: "on", trusted: true }, h.deps);
+  assert.deepEqual(first, { phone4: "3210", uid: "bk_1", result: "sent_video" });
+  assert.equal(h.sent.length, 1);
+  assert.equal((await readFlowState(opened.db, HER))?.storyAt, NOW);
+
+  // Rescheduled into bk_r: the booking marker already says no.
+  const moved = harness(opened.db, { readBookings: async () => [booking({ uid: "bk_r", rescheduledFromUid: "bk_1" })] });
+  assert.equal((await sendPrecallStoryOnce(confirmTap(), { mode: "on", trusted: true }, moved.deps)).result, "already_sent");
+  // A brand-new booking uid with no link to bk_1: the per-lead claim says no.
+  const fresh = harness(opened.db, { readBookings: async () => [booking({ uid: "bk_9" })] });
+  assert.equal((await sendPrecallStoryOnce(confirmTap(), { mode: "on", trusted: true }, fresh.deps)).result, "lead_already_sent");
+  assert.equal(moved.sent.length + fresh.sent.length, 0);
+  const rows = opened.sqlite.prepare("SELECT uid FROM booking_claims WHERE kind = ?").all(STORY_CLAIM_KIND).map(plain);
+  assert.deepEqual(rows, [{ uid: "bk_1" }], "bk_9's marker was released");
+
+  // Same rules as before otherwise: the story switch, the 15-minute floor, no ledger.
+  assert.equal((await sendPrecallStoryOnce(confirmTap(), { mode: "off", trusted: true }, h.deps)).result, "switch_off");
+  const close = harness(opened.db, { readBookings: async () => [booking({ startMs: NOW + 10 * 60_000 })] });
+  assert.equal((await sendPrecallStoryOnce(confirmTap(), { mode: "on", trusted: true }, close.deps)).result, "call_too_close");
+  assert.equal((await sendPrecallStoryOnce(confirmTap(), { mode: "on", trusted: true }, harness(null).deps)).result, "marker_unknown");
+});
+
 // ── The message ──────────────────────────────────────────────────────────────
 
 test("the words: coach's voice, no em or en dash, no price, no medical claim; the video fits WhatsApp", () => {
@@ -611,6 +693,11 @@ test("the route reads the switch, and registers the story only through after() a
   // Every result is awaited inside after(), never a bare promise.
   assert.doesNotMatch(ROUTE, /\n\s*runPrecallStory\(/);
   assert.match(ROUTE, /trusted: gate\.trusted \}, \{/);
+  // It is told the WA_TEMPLATES_V3 switch, read before it, so it leaves the
+  // women the switch covers to lib/confirm-reply.
+  const v3 = ROUTE.indexOf("const v3Mode = waTemplatesV3Mode(process.env.WA_TEMPLATES_V3);");
+  assert.ok(v3 > ROUTE.indexOf("await processWebhook(") && v3 < mode);
+  assert.match(ROUTE, /await runPrecallStory\(inbounds, \{ mode: storyMode, trusted: gate\.trusted, v3Mode \}, \{/);
   // The 200 contract is unchanged.
   assert.match(ROUTE, /return NextResponse\.json\(\{ ok: true \}\);\n\}\s*$/);
 });
