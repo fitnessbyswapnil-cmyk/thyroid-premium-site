@@ -13,8 +13,9 @@
  *    talking, not an opt-out.
  *  - recordOptOut: the webhook stores her number's hash in D1, table
  *    wa_optout (migrations/0010_wa_optout.sql), only from a trusted request
- *    (signature valid, or no secret set yet). No reply is sent: the
- *    auto-reply is OFF and stays off.
+ *    (signature valid, or no secret set yet). The STOP that first puts her
+ *    on the list gets one reply, STOP_REPLY_TEXT; a repeat gets nothing. The
+ *    general auto-reply is OFF and stays off.
  *  - optedOutSet / isOptedOut / optOutSkip: what every automated sender asks
  *    before it sends. A bulk job (the reminder cron, a broadcast) asks once per
  *    run for its whole list, which keeps it inside the free plan's 50 D1
@@ -161,12 +162,14 @@ export function optOutBlocks(kind: SendKind, keepBooking: boolean = OPTED_OUT_GE
  */
 export const UTILITY_TEMPLATES: ReadonlySet<string> = new Set([
   "booking_confirmed_free_v3", // approved as Utility in WhatsApp Manager, 7-Dec-2026
+  "assessment_result_v1", // approved as Utility in WhatsApp Manager, 2-Dec-2026
   "booking_confirmed_free_v2",
   "booking_confirmed_free",
   "booking_confirmed_partner_v1",
   "call_reminder_24h",
   "call_reminder_1h",
   "call_reminder_1h_v2", // approved as Utility in WhatsApp Manager, 7-Dec-2026
+  "booking_rescheduled_v1", // approved as Utility in WhatsApp Manager, 7-Dec-2026
   "payment_receipt_v2",
   "payment_confirmed_v2",
 ]);
@@ -249,24 +252,39 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
 }
 
 /**
- * She asked us to stop. Keeps the FIRST time she said it. Returns true when
- * it is on record. Never throws.
+ * What recordOptOut did. "added": this call put her on the list (the INSERT
+ * changed a row), which happens once per number, ever, since nothing removes
+ * a row. "already": she was on it before, or D1 did not say whether a row
+ * changed. false: nothing could be stored (not a number, no database, D1
+ * down). Both truthy answers mean she is on the list.
  */
-export async function recordOptOut(phone: string, deps: OptOutDeps = {}): Promise<boolean> {
+export type OptOutRecord = "added" | "already" | false;
+
+/**
+ * The one reply to a STOP that put her on the list (lib/wa-webhook sends it
+ * free-form, inside the window her message opened). Never sent for a repeat.
+ */
+export const STOP_REPLY_TEXT = "Done. We will not send you any more messages.";
+
+/**
+ * She asked us to stop. Keeps the FIRST time she said it. Never throws.
+ */
+export async function recordOptOut(phone: string, deps: OptOutDeps = {}): Promise<OptOutRecord> {
   try {
     const p = digits10(phone);
     if (p.length !== 10) return false;
     const db = await (deps.db ?? getLedgerDb)();
     if (!db) return false;
     await within(TIMEOUT_MS, ensureTable(db));
-    await within(
+    const r = await within(
       TIMEOUT_MS,
       db
         .prepare("INSERT INTO wa_optout (phone_key, at) VALUES (?1, ?2) ON CONFLICT(phone_key) DO NOTHING")
         .bind(await hashKey(`p:${p}`), (deps.now ?? Date.now)())
         .run(),
     );
-    return true;
+    // Unknown counts as "already": a missing count must never send a reply twice.
+    return Number(r?.meta?.changes ?? 0) > 0 ? "added" : "already";
   } catch (err) {
     console.error("[wa-optout] record failed (swallowed):", errText(err));
     return false;

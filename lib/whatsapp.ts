@@ -622,6 +622,75 @@ export async function sendBookingRescheduled(
   return { ...text, template: BOOKING_RESCHEDULED_TEXT, reason: 'template_unavailable' }
 }
 
+// ── After she cancels: booking_cancelled_v1 (WA_TEMPLATES_V3) ────────────────
+//
+// Cal.com tells /api/cal-webhook BOOKING_CANCELLED. Until then that only marked
+// her row Cancelled: Cal.com emailed her and WhatsApp said nothing, so a woman
+// who cancelled had no easy way back to a new slot. Now lib/booking-state sends
+// this once per cancelled booking uid, to the women WA_TEMPLATES_V3 covers, and
+// never for a cancel that is part of a reschedule, a slot already started, or
+// a woman who still has another live booking.
+//
+// UTILITY, two body params (first name, the cancelled slot with IST) and one
+// STATIC URL button, "Pick a new time" → the free call's Cal.com page. A static
+// button takes no parameter at send time, so the send carries the body only.
+//
+// Until Meta approves it the send is refused as a config error; she then gets
+// the same words as a free-form text, the link in the body. That arrives only
+// inside her 24-hour window and fails visibly in the log outside it. Never both.
+export const BOOKING_CANCELLED_TEMPLATE = 'booking_cancelled_v1'
+/** The free-form fallback, as logged (not a template). */
+export const BOOKING_CANCELLED_TEXT = 'booking_cancelled_text'
+/** The template's static URL button, word for word as submitted. */
+export const BOOKING_CANCELLED_BUTTON = 'Pick a new time'
+/** Where that button (and the text fallback) sends her: the free call's booking page. */
+export const FREE_CALL_BOOKING_URL = 'https://cal.com/swapnilumbarkarfitness/60min'
+
+export type CancelledMessagePlan = { template: string; params: string[]; text: string }
+
+/**
+ * PURE. What she is sent after a cancel: the template's two params (first
+ * name, the cancelled slot with IST) and the same words as a free-form text
+ * with the booking link in place of the button. Null when the slot is
+ * unreadable: never "your call on  is cancelled".
+ */
+export function planCancelledMessage(input: {
+  fullName?: string | null
+  sessionWhen?: string | null
+}): CancelledMessagePlan | null {
+  const when = v3SessionWhen(input.sessionWhen)
+  if (!when) return null
+  const first = firstNameOf(input.fullName)
+  return {
+    template: BOOKING_CANCELLED_TEMPLATE,
+    params: [first, when],
+    text:
+      `Hi ${first}, your call with Swapnil on ${when} is cancelled.\n\n` +
+      `If you still want to talk, you can pick a new time here:\n${FREE_CALL_BOOKING_URL}\n\n` +
+      'If you did not cancel this call, just reply to this message.',
+  }
+}
+
+/** One message per call, template first, then the free-form text on a config error. */
+export async function sendBookingCancelled(
+  phone: string,
+  fullName: string,
+  opts: { sessionWhen?: string | null } = {},
+): Promise<WhatsAppResult & { template: string; reason: string }> {
+  const plan = planCancelledMessage({ fullName, ...opts })
+  if (!plan) return { sent: false, skipped: 'no_session_time', template: BOOKING_CANCELLED_TEMPLATE, reason: 'no_session_time' }
+  // A booking message (lib/wa-optout), like the confirmation it follows.
+  const skip = await optOutSkip(phone, 'booking')
+  if (skip) return { sent: false, skipped: skip, template: plan.template, reason: skip }
+
+  // Static URL button: no button component (sendWhatsAppTemplate adds one only
+  // for a buttonUrlParam, which a static button must not get).
+  const r = await sendTryingLanguages((language) => sendWhatsAppTemplate(phone, plan.template, plan.params, language))
+  if (r.sent || !isTemplateConfigError(r.error)) return { ...r, template: plan.template, reason: 'template' }
+  const text = await sendWhatsAppText(phone, plan.text)
+  return { ...text, template: BOOKING_CANCELLED_TEXT, reason: 'template_unavailable' }
+}
+
 /**
  * The forwardable confirmation, for a woman who does not decide alone.
  *
@@ -690,12 +759,16 @@ export type BookingConfirmationPlan = {
 }
 
 /**
- * PURE. Decide which of the two confirmations a booking earns.
+ * PURE. Decide which confirmation a booking earns: v3, partner or v2.
  *
  * Exactly one template comes back every time, so a caller can never send both.
- * Every route out of the partner path lands on the existing confirmation
- * rather than on silence: an unknown answer, a missing column, a legacy row
- * and a booking whose time could not be formatted all still get confirmed.
+ * Order (since 7-Dec-2026): booking_confirmed_free_v3 when WA_TEMPLATES_V3
+ * covers her AND her slot is readable, because its Confirm my call / I need to
+ * reschedule buttons are what open her window and reach the reschedule reply;
+ * the partner template (no buttons) only when v3 does not cover her; v2
+ * otherwise. Every route out of the partner path lands on v2 rather than on
+ * silence: an unknown answer, a missing column, a legacy row and a booking
+ * whose time could not be formatted all still get confirmed.
  */
 export function planBookingConfirmation(input: {
   fullName?: string | null
@@ -714,19 +787,21 @@ export function planBookingConfirmation(input: {
   ownerEmails?: string[]
 }): BookingConfirmationPlan {
   const firstName = firstNameOf(input.fullName)
-  // WA_TEMPLATES_V3 replaces v2, and only v2: the partner template below is a
-  // separate owner decision and keeps precedence. v3's {{2}} is the slot, so
-  // no slot means v2, never "booked for .".
+  // WA_TEMPLATES_V3 first: when it covers her and her slot is readable, v3
+  // wins over the partner template too (the partner template has no buttons,
+  // so it would lose her the Confirm / reschedule taps). v3's {{2}} is the
+  // slot, so no slot means no v3, never "booked for .".
   const v3 = waTemplatesV3For(
     waTemplatesV3Mode('v3Flag' in input ? input.v3Flag : undefined),
     { name: input.fullName, phone: input.phone },
     input.ownerEmails,
   )
   const v3When = v3SessionWhen(input.sessionWhen)
+  if (v3 && v3When) return { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: [firstName, v3When], reason: 'v3' }
+
+  // v3 does not cover her: the partner template, when it applies, else v2.
   const keepExisting = (reason: BookingConfirmationPlan['reason']): BookingConfirmationPlan =>
-    v3 && v3When
-      ? { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: [firstName, v3When], reason: 'v3' }
-      : { template: BOOKING_CONFIRMED_TEMPLATE, params: [firstName], reason }
+    ({ template: BOOKING_CONFIRMED_TEMPLATE, params: [firstName], reason })
 
   if (!partnerTemplateEnabled('flag' in input ? input.flag : undefined)) return keepExisting('flag_off')
 
@@ -1023,3 +1098,98 @@ export async function sendWhatsAppDocument(
     return { sent: false, error: message }
   }
 }
+
+// ── Free-form reply buttons (lib/confirm-reply, WA_TEMPLATES_V3) ─────────────
+//
+// An interactive "button" message: body text and up to three reply buttons.
+// Free-form like sendWhatsAppText, so only inside the 24-hour window she opens
+// by writing to us (a "Confirm my call" tap opens it). A tap on one of these
+// buttons comes back on the webhook as type "interactive" with
+// interactive.button_reply.id (the id below) and .title, NOT as type "button"
+// like a template quick reply.
+
+/** Cloud API limits for an interactive button message. */
+export const WHATSAPP_MAX_REPLY_BUTTONS = 3
+export const WHATSAPP_BUTTON_TITLE_MAX = 20
+export const WHATSAPP_BUTTON_ID_MAX = 256
+export const WHATSAPP_INTERACTIVE_BODY_MAX = 1024
+
+export type ReplyButton = { id: string; title: string }
+
+/**
+ * Send body text with up to three reply buttons. Same auth, timeout and error
+ * handling as sendWhatsAppText; `rejected` is true only when Meta itself
+ * answered with an error (nothing was delivered), and `windowClosed` when that
+ * error was (#131047). A booking message for the opt-out list
+ * (lib/wa-optout): withheld from a woman who replied STOP while
+ * OPTED_OUT_GETS_BOOKING_MESSAGES is false. Never throws.
+ */
+export async function sendWhatsAppButtons(
+  to: string,
+  body: string,
+  buttons: ReplyButton[],
+): Promise<WhatsAppResult & { windowClosed?: boolean; rejected?: boolean }> {
+  const token = readToken()
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID
+  if (!token || !phoneNumberId) return { sent: false, skipped: 'whatsapp_not_configured' }
+
+  const recipient = toWhatsAppNumber(to)
+  if (recipient.length < 12) return { sent: false, skipped: 'invalid_phone' }
+  const text = (body || '').trim()
+  if (!text) return { sent: false, skipped: 'empty_message' }
+  if (text.length > WHATSAPP_INTERACTIVE_BODY_MAX) return { sent: false, skipped: 'body_too_long' }
+
+  const list = Array.isArray(buttons) ? buttons : []
+  const ids = list.map((b) => String(b?.id ?? '').trim())
+  const titles = list.map((b) => String(b?.title ?? '').trim())
+  const valid =
+    list.length >= 1 &&
+    list.length <= WHATSAPP_MAX_REPLY_BUTTONS &&
+    ids.every((id) => id.length > 0 && id.length <= WHATSAPP_BUTTON_ID_MAX) &&
+    titles.every((t) => t.length > 0 && t.length <= WHATSAPP_BUTTON_TITLE_MAX) &&
+    new Set(ids).size === ids.length &&
+    new Set(titles).size === titles.length
+  if (!valid) return { sent: false, skipped: 'invalid_buttons' }
+
+  const skip = await optOutSkip(to, 'booking')
+  if (skip) return { sent: false, skipped: skip }
+
+  try {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: recipient,
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text },
+          action: { buttons: ids.map((id, i) => ({ type: 'reply', reply: { id, title: titles[i] } })) },
+        },
+      }),
+      signal: AbortSignal.timeout(8000),
+    })
+    const json = (await res.json().catch(() => ({}))) as { messages?: { id?: string }[]; error?: { message?: string; code?: number } }
+    if (!res.ok || json.error) {
+      const code = json.error?.code
+      const windowClosed = code === 131047
+      const err = windowClosed
+        ? 'Her 24-hour reply window has closed, so only an approved template can reach her.'
+        : `${code ?? res.status}: ${json.error?.message ?? 'unknown'}`
+      console.error(`[whatsapp] buttons send failed to=***${recipient.slice(-4)} ${err}`)
+      return { sent: false, error: err, rejected: true, ...(windowClosed ? { windowClosed } : {}) }
+    }
+    const messageId = json.messages?.[0]?.id
+    console.log(`[whatsapp] sent buttons to=***${recipient.slice(-4)} id=${messageId ?? '(none)'}`)
+    return { sent: true, messageId }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error('[whatsapp] buttons send threw', message)
+    return { sent: false, error: message }
+  }
+}
+
+/** The first-name rule every confirmation uses, for the free-form replies in lib/confirm-reply. */
+export { firstNameOf }

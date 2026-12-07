@@ -69,11 +69,22 @@
  *   thread in the Messages tab.
  *
  * QUICK-REPLY TAPS (WA_TEMPLATES_V3, lib/whatsapp). booking_confirmed_free_v3
- *   carries two buttons. "Confirm my call" is her message like any other: it
- *   opens her window and gets the story by the steps above. "I need to
- *   reschedule" never gets the story (she is about to move the call); it gets
- *   one free-form reply with her Cal.com reschedule link instead, from
- *   runRescheduleReplies at the bottom of this file.
+ *   carries two buttons. "I need to reschedule" never gets the story (she is
+ *   about to move the call); it gets one free-form reply with her Cal.com
+ *   reschedule link instead, from runRescheduleReplies at the bottom of this
+ *   file. "Confirm my call" depends on whether the switch covers her:
+ *
+ * WOMEN WA_TEMPLATES_V3 COVERS (waTemplatesV3For: "on" everyone, "owner" his
+ *   test identities). runPrecallStory never sends them the story, whatever
+ *   they write ("v3_flow"): typed text never triggers it. It goes only from
+ *   lib/confirm-reply, through sendPrecallStoryOnce: after the reply to her
+ *   FIRST "Confirm my call" tap (the one that asks the report question), or
+ *   after the thank-you for her FIRST report file. The six steps above still
+ *   apply (PRECALL_STORY_AUTOSEND included), the booking marker too, and on
+ *   top of them lib/wa-flow-state claimStory, ONCE PER LEAD (her phone) for
+ *   30 days, so a booking rescheduled twice still gets one story.
+ *   Women the switch does not cover keep everything above exactly as it was:
+ *   any message from her, a Confirm tap included, can get it.
  *
  * COST per request while ON: one Cal.com read; per sender, two D1 reads
  *   (opt-out, marker), one D1 write, one Graph send and one Messages-tab
@@ -97,6 +108,8 @@ import {
   waTemplatesV3For,
   type WaTemplatesV3Mode,
 } from "./whatsapp.ts";
+// This file's own claimStory is the per-BOOKING marker; this one is per LEAD.
+import { claimStory as claimLeadStory, releaseStoryStamp } from "./wa-flow-state.ts";
 import type { D1Database } from "./ledger.ts";
 import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
 
@@ -380,7 +393,11 @@ export type PrecallSkip =
   | "not_owner_test"
   | "marker_unknown"
   | "already_sent"
-  | "reschedule_tap";
+  | "reschedule_tap"
+  /** WA_TEMPLATES_V3 covers her: lib/confirm-reply decides when her story goes. */
+  | "v3_flow"
+  /** Once per lead (lib/wa-flow-state claimStory): she already had it in this reschedule chain. */
+  | "lead_already_sent";
 
 export type PrecallDecision = { send: true; booking: UpcomingBooking } | { send: false; reason: PrecallSkip };
 
@@ -402,6 +419,27 @@ export function inboundSkip(
   return null;
 }
 
+/**
+ * Her live bookings of the free call (any start), matched by the phone she
+ * booked with, as the call reminders match her. Past ones included: callers
+ * decide how far back counts.
+ */
+/** A live (not cancelled) free-call booking with a readable start, whoever booked it. */
+export function isLiveFreeCall(b: UpcomingBooking): boolean {
+  return (
+    !CANCELLED_STATUSES.has(b.status) &&
+    LIVE_STATUSES.has(b.status) &&
+    (b.eventSlug === "" || b.eventSlug === CAL_FREE_CALL_EVENT_SLUG) &&
+    Number.isFinite(b.startMs)
+  );
+}
+
+export function liveFreeCallsOf(bookings: readonly UpcomingBooking[], phone: string): UpcomingBooking[] {
+  const key = phoneKey(phone);
+  if (!key) return [];
+  return bookings.filter((b) => b.phones.includes(key) && isLiveFreeCall(b));
+}
+
 /** Her soonest live free-call booking far enough ahead, or why there is none. */
 export function pickBooking(
   bookings: readonly UpcomingBooking[],
@@ -409,16 +447,7 @@ export function pickBooking(
   now: number,
   minLeadMinutes: number = MIN_LEAD_MINUTES,
 ): { booking: UpcomingBooking } | { skip: "no_booking" | "call_too_close" } {
-  const key = phoneKey(phone);
-  const hers = bookings.filter(
-    (b) =>
-      !!key &&
-      b.phones.includes(key) &&
-      !CANCELLED_STATUSES.has(b.status) &&
-      LIVE_STATUSES.has(b.status) &&
-      (b.eventSlug === "" || b.eventSlug === CAL_FREE_CALL_EVENT_SLUG) &&
-      Number.isFinite(b.startMs),
-  );
+  const hers = liveFreeCallsOf(bookings, phone);
   const ahead = hers.filter((b) => b.startMs - now > minLeadMinutes * 60000).sort((a, b) => a.startMs - b.startMs);
   if (ahead.length) return { booking: ahead[0] };
   return { skip: hers.length ? "call_too_close" : "no_booking" };
@@ -524,8 +553,12 @@ export async function claimStory(db: D1Database | null, uid: string, at: number)
   return claimKind(db, uid, STORY_CLAIM_KIND, at);
 }
 
-/** One row (uid, kind) in booking_claims, atomically. Never throws. */
-async function claimKind(db: D1Database | null, uid: string, kind: string, at: number): Promise<"claimed" | "duplicate" | "unclaimed"> {
+/**
+ * One row (uid, kind) in booking_claims, atomically: the once-only marker the
+ * webhook replies share (the uid is a booking uid, or the id of the inbound
+ * message being answered). Never throws.
+ */
+export async function claimKind(db: D1Database | null, uid: string, kind: string, at: number): Promise<"claimed" | "duplicate" | "unclaimed"> {
   if (!db || !uid) return "unclaimed";
   try {
     await ensureTable(db);
@@ -548,7 +581,8 @@ export async function releaseStory(db: D1Database | null, uid: string): Promise<
   return releaseKind(db, uid, STORY_CLAIM_KIND);
 }
 
-async function releaseKind(db: D1Database | null, uid: string, kind: string): Promise<boolean> {
+/** Free a claimKind row (the send it guarded did not go). Never throws. */
+export async function releaseKind(db: D1Database | null, uid: string, kind: string): Promise<boolean> {
   if (!db || !uid) return false;
   try {
     await within(
@@ -600,14 +634,108 @@ export type PrecallOutcome = {
   result: "sent_video" | "sent_text" | "send_failed" | "send_unknown" | PrecallSkip | "over_cap";
 };
 
+/** Does WA_TEMPLATES_V3 cover her? Her booking's name and email when known, her phone always. */
+export function v3CoversHer(mode: WaTemplatesV3Mode | undefined, phone: string, booking: UpcomingBooking | null): boolean {
+  if (!mode || mode === "off") return false;
+  return waTemplatesV3For(mode, { name: booking?.name ?? "", email: booking?.email ?? "", phone });
+}
+
+/**
+ * The part after "she should get it": the booking marker (this booking or the
+ * one it was rescheduled from), with perLead the once-per-lead claim of
+ * lib/wa-flow-state too, then the send, its fallback and the mirror. Never throws.
+ */
+async function deliverStory(
+  base: Omit<PrecallDecisionInput, "bookings" | "sentUids">,
+  booking: UpcomingBooking,
+  ledger: D1Database | null,
+  perLead: boolean,
+  deps: PrecallStoryDeps,
+): Promise<PrecallOutcome["result"]> {
+  const error = deps.error ?? ((l: string) => console.error(l));
+  const { inbound, now } = base;
+  const phone4 = inbound.phone.slice(-4);
+  const decision = decidePrecallStory({
+    ...base,
+    bookings: [booking],
+    sentUids: await readSentUids(ledger, [booking.uid, booking.rescheduledFromUid]),
+  });
+  if (!decision.send) return decision.reason;
+
+  const claim = await claimStory(ledger, booking.uid, now);
+  if (claim !== "claimed") return claim === "duplicate" ? "already_sent" : "marker_unknown";
+  if (perLead) {
+    // Once per lead across a reschedule chain. Taken or unknown: give the
+    // booking marker back, nothing went.
+    const lead = await claimLeadStory(ledger, inbound.phone, now);
+    if (lead !== "won") {
+      await releaseStory(ledger, booking.uid);
+      return lead === "taken" ? "lead_already_sent" : "marker_unknown";
+    }
+  }
+
+  let sentAs: "video" | "text" | null = null;
+  let messageId = "";
+  let unknown = false;
+  const video = await deps.sendVideo(inbound.phone, STORY_VIDEO_URL, STORY_CAPTION).catch(
+    (e): StorySendResult => ({ sent: false, error: errText(e) }),
+  );
+  if (!video.sent) error(`[precall-story] ***${phone4} video not sent: ${video.skipped ?? video.error ?? "unknown"}`);
+  if (video.sent) {
+    sentAs = "video";
+    messageId = video.messageId ?? "";
+  } else if (video.rejected && !video.windowClosed) {
+    // Meta refused the video itself: the same words, as text with the link.
+    const text = await deps.sendText(inbound.phone, STORY_TEXT_FALLBACK).catch(
+      (e): StorySendResult => ({ sent: false, error: errText(e) }),
+    );
+    if (text.sent) {
+      sentAs = "text";
+      messageId = text.messageId ?? "";
+    } else if (!text.rejected && !text.skipped) {
+      unknown = true;
+    }
+    if (!text.sent) error(`[precall-story] ***${phone4} text fallback not sent: ${text.skipped ?? text.error ?? "unknown"}`);
+  } else if (!video.skipped && !video.rejected) {
+    // A timeout or a network error: Meta may have delivered it.
+    unknown = true;
+  }
+
+  if (!sentAs) {
+    // Refused or never attempted: free the booking marker (and the per-lead
+    // stamp) for her next turn. Unknown: keep both, so she can never get it twice.
+    if (!unknown) {
+      await releaseStory(ledger, booking.uid);
+      if (perLead) await releaseStoryStamp(ledger, inbound.phone, now);
+    }
+    return unknown ? "send_unknown" : "send_failed";
+  }
+
+  try {
+    await deps.appendMessage({
+      ts: new Date(now).toISOString(),
+      phone: inbound.phone,
+      direction: "out",
+      text: sentAs === "video" ? `[precall story video] ${STORY_CAPTION}` : `[precall story link] ${STORY_TEXT_FALLBACK}`,
+      messageId,
+      name: "",
+      read: true,
+    });
+  } catch (err) {
+    error(`[precall-story] ***${phone4} sent, but the Messages tab mirror failed: ${errText(err)}`);
+  }
+  return sentAs === "video" ? "sent_video" : "sent_text";
+}
+
 /**
  * For each sender in one webhook delivery: decide, claim, send, mirror.
  * Lookups happen only for a message that passed the free checks, and Cal.com
- * is read at most once. Never throws.
+ * is read at most once. A woman WA_TEMPLATES_V3 covers (ctx.v3Mode) is left
+ * to lib/confirm-reply ("v3_flow"). Never throws.
  */
 export async function runPrecallStory(
   inbounds: PrecallInbound[],
-  ctx: { mode: PrecallStoryMode; trusted: boolean },
+  ctx: { mode: PrecallStoryMode; trusted: boolean; v3Mode?: WaTemplatesV3Mode },
   deps: PrecallStoryDeps,
 ): Promise<PrecallOutcome[]> {
   const log = deps.log ?? ((l: string) => console.log(l));
@@ -637,6 +765,11 @@ export async function runPrecallStory(
         note({ phone4, result: early });
         continue;
       }
+      // Covered by her phone alone ("on" covers everyone): no lookup at all.
+      if (v3CoversHer(ctx.v3Mode, inbound.phone, null)) {
+        note({ phone4, result: "v3_flow" });
+        continue;
+      }
       const optedOut = await deps.isOptedOut(inbound.phone).catch(() => null);
       const base = { mode: ctx.mode, trusted: ctx.trusted, inbound, optedOut, now };
       // Everything except the marker first: the marker is read only for a
@@ -650,78 +783,58 @@ export async function runPrecallStory(
         note({ phone4, result: pre.reason });
         continue;
       }
-      const ledger = await db();
-      const booking = pre.booking;
-      const decision = decidePrecallStory({
-        ...base,
-        bookings: [booking],
-        sentUids: await readSentUids(ledger, [booking.uid, booking.rescheduledFromUid]),
-      });
-      if (!decision.send) {
-        note({ phone4, uid: booking.uid, result: decision.reason });
+      // Covered by her booking's name or email ("owner" mode).
+      if (v3CoversHer(ctx.v3Mode, inbound.phone, pre.booking)) {
+        note({ phone4, uid: pre.booking.uid, result: "v3_flow" });
         continue;
       }
-
-      const claim = await claimStory(ledger, booking.uid, now);
-      if (claim !== "claimed") {
-        note({ phone4, uid: booking.uid, result: claim === "duplicate" ? "already_sent" : "marker_unknown" });
-        continue;
-      }
-
-      let sentAs: "video" | "text" | null = null;
-      let messageId = "";
-      let unknown = false;
-      const video = await deps.sendVideo(inbound.phone, STORY_VIDEO_URL, STORY_CAPTION).catch(
-        (e): StorySendResult => ({ sent: false, error: errText(e) }),
-      );
-      if (!video.sent) error(`[precall-story] ***${phone4} video not sent: ${video.skipped ?? video.error ?? "unknown"}`);
-      if (video.sent) {
-        sentAs = "video";
-        messageId = video.messageId ?? "";
-      } else if (video.rejected && !video.windowClosed) {
-        // Meta refused the video itself: the same words, as text with the link.
-        const text = await deps.sendText(inbound.phone, STORY_TEXT_FALLBACK).catch(
-          (e): StorySendResult => ({ sent: false, error: errText(e) }),
-        );
-        if (text.sent) {
-          sentAs = "text";
-          messageId = text.messageId ?? "";
-        } else if (!text.rejected && !text.skipped) {
-          unknown = true;
-        }
-        if (!text.sent) error(`[precall-story] ***${phone4} text fallback not sent: ${text.skipped ?? text.error ?? "unknown"}`);
-      } else if (!video.skipped && !video.rejected) {
-        // A timeout or a network error: Meta may have delivered it.
-        unknown = true;
-      }
-
-      if (!sentAs) {
-        // Refused or never attempted: free the marker for her next message.
-        // Unknown: keep it, so she can never get it twice.
-        if (!unknown) await releaseStory(ledger, booking.uid);
-        note({ phone4, uid: booking.uid, result: unknown ? "send_unknown" : "send_failed" });
-        continue;
-      }
-
-      note({ phone4, uid: booking.uid, result: sentAs === "video" ? "sent_video" : "sent_text" });
-      try {
-        await deps.appendMessage({
-          ts: new Date(now).toISOString(),
-          phone: inbound.phone,
-          direction: "out",
-          text: sentAs === "video" ? `[precall story video] ${STORY_CAPTION}` : `[precall story link] ${STORY_TEXT_FALLBACK}`,
-          messageId,
-          name: "",
-          read: true,
-        });
-      } catch (err) {
-        error(`[precall-story] ***${phone4} sent, but the Messages tab mirror failed: ${errText(err)}`);
-      }
+      const result = await deliverStory(base, pre.booking, await db(), false, deps);
+      note({ phone4, uid: pre.booking.uid, result });
     } catch (err) {
       error(`[precall-story] ***${phone4} threw (swallowed): ${errText(err)}`);
     }
   }
   return out;
+}
+
+/**
+ * The story for a woman WA_TEMPLATES_V3 covers, called by lib/confirm-reply
+ * right after the reply to her first "Confirm my call" tap, or after the
+ * thank-you for her first report file. The same six steps and booking marker
+ * as runPrecallStory, plus once per LEAD (lib/wa-flow-state claimStory).
+ * The caller passes its own cached Cal.com read, ledger and opt-out answer in
+ * deps. Never throws.
+ */
+export async function sendPrecallStoryOnce(
+  inbound: PrecallInbound,
+  ctx: { mode: PrecallStoryMode; trusted: boolean },
+  deps: PrecallStoryDeps,
+): Promise<PrecallOutcome> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const error = deps.error ?? ((l: string) => console.error(l));
+  const now = (deps.now ?? Date.now)();
+  const phone4 = inbound.phone.slice(-4);
+  const done = (o: PrecallOutcome): PrecallOutcome => {
+    log(`[precall-story] ***${phone4} ${o.result}${o.uid ? ` uid=${o.uid}` : ""} (v3)`);
+    return o;
+  };
+  try {
+    const early = inboundSkip(ctx.mode, ctx.trusted, inbound, now);
+    if (early) return done({ phone4, result: early });
+    const optedOut = await deps.isOptedOut(inbound.phone).catch(() => null);
+    const base = { mode: ctx.mode, trusted: ctx.trusted, inbound, optedOut, now };
+    const pre = decidePrecallStory({
+      ...base,
+      bookings: optedOut === false ? await deps.readBookings().catch(() => null) : [],
+      sentUids: new Set(),
+    });
+    if (!pre.send) return done({ phone4, result: pre.reason });
+    const ledger = await deps.db().catch(() => null);
+    return done({ phone4, uid: pre.booking.uid, result: await deliverStory(base, pre.booking, ledger, true, deps) });
+  } catch (err) {
+    error(`[precall-story] ***${phone4} threw (swallowed): ${errText(err)}`);
+    return { phone4, result: "send_failed" };
+  }
 }
 
 // ── Quick-reply taps on booking_confirmed_free_v3 (WA_TEMPLATES_V3) ──────────
@@ -730,9 +843,11 @@ export async function runPrecallStory(
 // message of type "button" whose text (and payload, since we set none at send
 // time) is the button's label. "interactive" button replies are read too.
 //
-//   Confirm my call       Nothing extra: it is her reply. It is stored like
-//                         any message (lib/wa-webhook), opens her 24-hour
-//                         window, and reaches runPrecallStory above, gated by
+//   Confirm my call       Stored like any message (lib/wa-webhook) and opens
+//                         her 24-hour window. While WA_TEMPLATES_V3 covers
+//                         her, lib/confirm-reply answers every tap once (and
+//                         sends the story after the first); otherwise it
+//                         reaches runPrecallStory above, gated by
 //                         PRECALL_STORY_AUTOSEND as before.
 //   I need to reschedule  One free-form reply (her tap opened the window), in
 //                         after(), only while WA_TEMPLATES_V3 covers her:

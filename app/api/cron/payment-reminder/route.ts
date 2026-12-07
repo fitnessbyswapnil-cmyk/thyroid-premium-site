@@ -3,8 +3,9 @@
  *
  * WhatsApp jobs on the Leads sheet, polled every five minutes: the delayed
  * welcome (quiz done ~10 minutes ago and not booked yet, lib/welcome-plan.ts),
- * the two free booking nudges (quiz done, slot never picked) and the two call
- * reminders (24h and 1h before her call). The route keeps its old name because
+ * the two free booking nudges (quiz done, slot never picked), the two call
+ * reminders (24h and 1h before her call) and the one free-form report reminder
+ * (6 h after she said she has a thyroid report). The route keeps its old name because
  * the crons call it by this path.
  *
  * The four Rs 299 jobs that used to run here (checkout_pending_v2,
@@ -44,6 +45,8 @@ import {
   ASSESSMENT_RESULT_TEMPLATE,
   waTemplatesV3Mode,
   waTemplatesV3For,
+  sendWhatsAppText,
+  toWhatsAppNumber,
   type WhatsAppResult,
 } from "@/lib/whatsapp";
 import {
@@ -63,9 +66,21 @@ import {
   planCallReminder1h,
   CALL_REMINDER_1H_TEMPLATE,
   CALL_REMINDER_1H_V2_TEMPLATE,
+  planCallReminder24h,
+  sendTemplateAttempts,
+  CALL_REMINDER_24H_TEMPLATE,
+  CALL_REMINDER_24H_V2_TEMPLATE,
+  planReportNudgeBase,
+  planReportNudges,
+  sendReportNudge,
+  type CallReminderCandidate,
+  type ReportFlowStates,
 } from "@/lib/reminder-plan";
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
+import { getLedgerDb, type D1Database } from "@/lib/ledger";
+import { readFlowStates, claimReportNudge } from "@/lib/wa-flow-state";
+import { appendMessage } from "@/lib/wa-messages";
 import {
   planDelayedWelcomes,
   WELCOME_HEADER,
@@ -143,8 +158,12 @@ function nudgeableRowsOnly(
 // takes TWO body params (name, session time); call_reminder_1h takes one.
 // With WA_TEMPLATES_V3 covering her and a Meet link in Cal.com, the 1h stage
 // sends call_reminder_1h_v2 instead (THREE params: name, time, Meet link),
-// planned by lib/reminder-plan planCallReminder1h.
-const CALL_TEMPLATE_24H = "call_reminder_24h";
+// planned by lib/reminder-plan planCallReminder1h. Likewise the 24h stage sends
+// call_reminder_24h_v2 (same two params, plus a line asking for her thyroid
+// report) when the switch covers her, no report has arrived and she did not
+// answer "no" (planCallReminder24h). The 6-hour report reminder, a free-form
+// text, is planned beside them (planReportNudges).
+const CALL_TEMPLATE_24H = CALL_REMINDER_24H_TEMPLATE;
 const CALL24_SENT_TITLE = "Call Reminder 24h Sent";
 const CALL24_AT_TITLE = "Call Reminder 24h At";
 const CALL_TEMPLATE_1H = CALL_REMINDER_1H_TEMPLATE;
@@ -363,12 +382,32 @@ export async function GET(req: NextRequest) {
     const sameDay24 = call24Plan.candidates.filter((c) => sameIstDay(c.sessionAt, runAt)).length;
     call24Plan.candidates = call24Plan.candidates.filter((c) => !sameIstDay(c.sessionAt, runAt));
 
+    // WA_TEMPLATES_V3 (lib/whatsapp): who the new templates and the report
+    // reminder may reach. Unset: nobody, and nothing below reads D1 for them.
+    const v3Mode = waTemplatesV3Mode(process.env.WA_TEMPLATES_V3);
+    const callEmailCol = callColsBase.email;
+    const v3Covers = (c: CallReminderCandidate): boolean =>
+      waTemplatesV3For(v3Mode, {
+        name: c.name,
+        email: callEmailCol >= 0 ? String(rows[c.rowNumber - 2]?.[callEmailCol] ?? "").trim() : "",
+        phone: c.phone,
+      });
+
+    // The 6-hour report reminder starts from her call, read exactly as the
+    // call reminders read it: a booked row whose slot Cal.com confirms, still
+    // more than an hour away (planReportNudgeBase; no Cal.com, nobody). Only
+    // the women the switch covers go on to the opt-out and flow-state reads.
+    // Switch unset: not even planned (CPU is 10 ms a request on the free plan).
+    const nudgeBase: CallReminderCandidate[] =
+      v3Mode === "off" ? [] : planReportNudgeBase({ rows, cols: callColsBase, now: runAt, cal: callGate }).candidates;
+    const nudgeBaseCovered = nudgeBase.filter(v3Covers);
+
     // "Reply STOP any time" (lib/wa-optout): ONE D1 read for every candidate
     // of this run, then each list drops the women who opted out. Unreadable:
     // the nudges wait for the next run; the call reminders go.
     const everyone = [
       ...welcomePlan.candidates, ...freeNudgePlan.candidates, ...freeNudge2Plan.candidates,
-      ...call24Plan.candidates, ...call1Plan.candidates,
+      ...call24Plan.candidates, ...call1Plan.candidates, ...nudgeBaseCovered,
     ].map((c) => c.phone);
     const optedOut = everyone.length ? await optedOutSet(everyone) : new Set<string>();
     // The welcome is marketing. A woman who replied STOP is settled as
@@ -400,7 +439,6 @@ export async function GET(req: NextRequest) {
     // covering at least one candidate: ONE more Cal.com read (the upcoming
     // page, about 1 outside call) for the Meet link of her slot. No link
     // found, or Cal.com unreadable: today's template for that woman.
-    const v3Mode = waTemplatesV3Mode(process.env.WA_TEMPLATES_V3);
     const call1Covered = call1Plan.candidates.filter((c) => waTemplatesV3For(v3Mode, { name: c.name, phone: c.phone }));
     const meetBookings = call1Covered.length
       ? await readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY })
@@ -416,10 +454,57 @@ export async function GET(req: NextRequest) {
         }),
       ] as const),
     );
+    // Her report answer and report-received stamp (lib/wa-flow-state), for the
+    // 24h template choice and the report reminder: ONE D1 read for the whole
+    // run, and none when the switch covers nobody here. null means the ledger
+    // did not answer: every 24h reminder is today's call_reminder_24h and no
+    // report reminder goes this run.
+    const call24Covered = call24Plan.candidates.filter(v3Covers);
+    const flowPhones = [...new Set([...call24Covered, ...nudgeBaseCovered].map((c) => c.phone))];
+    const ledgerDb: D1Database | null = flowPhones.length ? await getLedgerDb() : null;
+    const flows: ReportFlowStates = flowPhones.length ? await readFlowStates(ledgerDb, flowPhones) : new Map();
+    if (!flows) {
+      console.warn(
+        `[payment-reminder] flow state unreadable: ${call24Covered.length} 24h reminder(s) use ${CALL_TEMPLATE_24H}, report reminders held this run`,
+      );
+    }
+    const call24Sends = new Map(
+      call24Plan.candidates.map((c) => [
+        c,
+        planCallReminder24h({
+          name: c.name, phone: c.phone, sessionAt: c.sessionAt, v3: call24Covered.includes(c), flows,
+        }),
+      ] as const),
+    );
+    // The one free report reminder, 6 to 23 h after she said she has a report
+    // (yes or an old one). Opted out: never; list unreadable: held, like the
+    // marketing nudges. Civil hours only: it is a text from the coach, and the
+    // 23 h window always leaves a 09:00-21:00 slot after the 6 h mark.
+    const reportNudgePlan = planReportNudges({
+      base: nudgeBase,
+      now: runAt,
+      v3For: v3Covers,
+      flows,
+      optedOut,
+      civilHour: isWithinSendingHoursIST(runAt),
+    });
+    // At most one report request per run: a woman whose 24 h reminder this run
+    // is v2 (it carries the report line) gets no nudge now. If the nudge is
+    // still due it goes on a later run.
+    const v2ThisRun = new Set(
+      [...call24Sends.entries()].filter(([, p]) => p.reason === "v2").map(([c]) => String(c.phone).replace(/\D/g, "").slice(-10)),
+    );
+    reportNudgePlan.candidates = reportNudgePlan.candidates.filter(
+      (c) => !v2ThisRun.has(String(c.phone).replace(/\D/g, "").slice(-10)),
+    );
+
     const templatesV3 = {
       mode: v3Mode,
       call1Covered: call1Covered.length,
       meetLookup: !call1Covered.length ? "not_needed" : meetBookings ? "ok" : "cal_unavailable",
+      call24Covered: call24Covered.length,
+      call24V2Planned: [...call24Sends.values()].filter((p) => p.reason === "v2").length,
+      flowRead: !flowPhones.length ? "not_needed" : flows ? "ok" : "ledger_down",
     };
 
     if (!freeGate && welcomePlan.skipped.calUnavailable) {
@@ -472,6 +557,14 @@ export async function GET(req: NextRequest) {
       call24SameDaySkipped: sameDay24,
       // WA_TEMPLATES_V3: "off" means today's templates. Counts only.
       templatesV3,
+      // The 6-hour report reminder (free-form text), counts only. `base` is
+      // every booked call more than an hour away that Cal.com confirms (0
+      // while WA_TEMPLATES_V3 is unset: not planned at all).
+      reportNudge: {
+        base: nudgeBase.length,
+        toSend: reportNudgePlan.candidates.length,
+        skipped: reportNudgePlan.skipped,
+      },
       // The delayed welcome (lib/welcome-plan.ts), counts only. `due` is how
       // many rows still wait for it; `settled` is how many get a final stamp
       // this run without a message (booked first, a duplicate, or too old).
@@ -577,6 +670,14 @@ export async function GET(req: NextRequest) {
           sessionAt: new Date(c.sessionAt).toISOString(),
           sessionTimeIST: formatSessionTimeIST(c.sessionAt),
           hoursUntil: Math.round(c.hoursUntil * 10) / 10,
+          wouldUseTemplate: call24Sends.get(c)?.attempts[0]?.template ?? CALL_TEMPLATE_24H,
+          templateReason: call24Sends.get(c)?.reason ?? "v3_off",
+        })),
+        wouldNudgeReport: reportNudgePlan.candidates.map((c) => ({
+          row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
+          answer: c.answer,
+          hoursSinceAnswer: Math.round(((runAt - c.answeredAt) / 3600000) * 10) / 10,
+          hoursUntilCall: Math.round(c.hoursUntil * 10) / 10,
         })),
         wouldRemindCall1h: call1Plan.candidates.map((c) => ({
           row: c.rowNumber, name: c.name, phone: `***${c.phone.slice(-4)}`,
@@ -596,14 +697,16 @@ export async function GET(req: NextRequest) {
       !call24Plan.candidates.length &&
       !call1Plan.candidates.length &&
       !freeNudgePlan.candidates.length &&
-      !freeNudge2Plan.candidates.length;
+      !freeNudge2Plan.candidates.length &&
+      !reportNudgePlan.candidates.length;
     if (nothingToDo) {
       console.log(
         `[payment-reminder] nothing to send — ` +
           `welcome=${JSON.stringify({ due: welcomePlan.due, ...welcomePlan.skipped })} ` +
           `freeNudges=${JSON.stringify(freeNudgePlan.skipped)} ` +
           `freeNudges2=${JSON.stringify(freeNudge2Plan.skipped)} ` +
-          `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)}`,
+          `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)} ` +
+          `reportNudge=${JSON.stringify(reportNudgePlan.skipped)}`,
       );
       return NextResponse.json({ ...summary, sent: 0, failed: 0, results: [] });
     }
@@ -747,16 +850,38 @@ export async function GET(req: NextRequest) {
     await writeStamps(call1Stamps);
 
     // Call reminder, 24h out. TWO body params: her name and her session time,
-    // rendered in IST because that is how she will read it.
+    // rendered in IST because that is how she will read it. Both templates take
+    // the same two; call_reminder_24h_v2 (planned above) adds the report line.
+    // If Meta refuses v2 as a config error (not approved yet, wrong params),
+    // the same woman gets today's template at once, which asks the budget as a
+    // second send, and no one else in this run tries v2 again.
     const call24Stamps: Stamp[] = [];
+    let call24V2Refused = false;
     for (const c of call24Plan.candidates) {
       if (!takeSend()) continue;
-      const r = await sendTryingLanguages((language) =>
-        sendWhatsAppTemplate(c.phone, CALL_TEMPLATE_24H, [firstNameOf(c.name), formatSessionTimeIST(c.sessionAt)], language),
-      );
+      const plan = call24Sends.get(c) ?? planCallReminder24h({
+        name: c.name, phone: c.phone, sessionAt: c.sessionAt, v3: false, flows: null,
+      });
+      const { result: r, template: usedTemplate, newRefused } = await sendTemplateAttempts({
+        attempts: call24V2Refused
+          ? plan.attempts.filter((a) => a.template !== CALL_REMINDER_24H_V2_TEMPLATE)
+          : plan.attempts,
+        newTemplate: CALL_REMINDER_24H_V2_TEMPLATE,
+        send: (attempt) =>
+          sendTryingLanguages((language) => sendWhatsAppTemplate(c.phone, attempt.template, attempt.params, language)),
+        isConfigError: isTemplateConfigError,
+        takeSend,
+      });
+      if (newRefused && !call24V2Refused) {
+        call24V2Refused = true;
+        console.warn(`[payment-reminder] ${CALL_REMINDER_24H_V2_TEMPLATE} not sendable: falling back to ${CALL_TEMPLATE_24H} for this run`);
+      }
+      if (plan.reason !== "v3_off") {
+        console.log(`[payment-reminder] 24h reminder ***${c.phone.slice(-4)}: ${usedTemplate} (${plan.reason}) sent=${r.sent}`);
+      }
       results.push({
         job: "call_reminder_24h", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
-        sent: r.sent, template: CALL_TEMPLATE_24H, detail: r.error || r.skipped,
+        sent: r.sent, template: usedTemplate, detail: r.error || r.skipped,
       });
       if (r.sent) {
         call24Stamps.push({ range: `${LEADS_SHEET}!${colLetter(call24SentCol)}${c.rowNumber}`, values: [["Y"]] });
@@ -808,6 +933,45 @@ export async function GET(req: NextRequest) {
       await sheets.spreadsheets.values.batchUpdate({
         spreadsheetId,
         requestBody: { valueInputOption: "USER_ENTERED", data: welcomeUpdates },
+      });
+    }
+
+    // The 6-hour report reminder, a free-form text inside the 24-hour window
+    // her answer tap opened (planned above). Nothing is stamped in the sheet:
+    // D1 remembers. claimReportNudge is the only per-woman D1 call, made right
+    // before the send, and only "won" sends, so a report that arrived since
+    // this run's read, or a second isolate, stops it. Mirrored into her inbox
+    // thread like the template sends (sendWhatsAppTemplate does that for them).
+    let reportNudgeNotClaimed = 0;
+    for (const c of reportNudgePlan.candidates) {
+      // Out of budget: not claimed, so the next poll picks her up.
+      if (!takeSend()) continue;
+      const out = await sendReportNudge(c.phone, {
+        now: Date.now(),
+        claim: (phone, at) => claimReportNudge(ledgerDb, phone, at),
+        send: (phone, text) => sendWhatsAppText(phone, text),
+        mirror: (phone, text, messageId) =>
+          appendMessage({
+            ts: new Date().toISOString(),
+            phone: toWhatsAppNumber(phone),
+            direction: "out",
+            text: `[report reminder] ${text}`,
+            messageId,
+            name: "",
+            read: true,
+          }),
+      });
+      if (out.claim !== "won") {
+        reportNudgeNotClaimed++;
+        console.log(`[payment-reminder] report reminder ***${c.phone.slice(-4)} not sent: claim ${out.claim}`);
+        continue;
+      }
+      if (out.sent && !out.mirrored) {
+        console.warn(`[payment-reminder] report reminder ***${c.phone.slice(-4)} sent, but the Messages tab mirror failed`);
+      }
+      results.push({
+        job: "report_nudge_6h", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
+        sent: out.sent, template: "free-form text", detail: out.detail,
       });
     }
 
@@ -864,7 +1028,7 @@ export async function GET(req: NextRequest) {
         (deferredForBudget ? ` deferredForBudget=${deferredForBudget} (next poll sends them)` : ""),
     );
 
-    return NextResponse.json({ ...summary, sent, failed: results.length - sent, deferredForBudget, results });
+    return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, deferredForBudget, results });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[payment-reminder] failed:", message);

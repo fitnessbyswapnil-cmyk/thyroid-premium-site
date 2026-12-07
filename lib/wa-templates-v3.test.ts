@@ -24,9 +24,15 @@ import {
   BOOKING_CONFIRMED_PARTNER_TEMPLATE,
   BOOKING_RESCHEDULED_TEMPLATE,
   BOOKING_RESCHEDULED_TEXT,
+  BOOKING_CANCELLED_BUTTON,
+  BOOKING_CANCELLED_TEMPLATE,
+  BOOKING_CANCELLED_TEXT,
+  FREE_CALL_BOOKING_URL,
   RESCHEDULED_NO_MEET_LINK,
   planBookingConfirmation,
+  planCancelledMessage,
   planRescheduledMessage,
+  sendBookingCancelled,
   sendBookingConfirmedSlot,
   sendBookingRescheduled,
   v3SessionWhen,
@@ -153,15 +159,24 @@ test("owner: only his test identities get v3; she keeps v2", () => {
   assert.equal(plan("Swapnil Umbarkar", HER).template, BOOKING_CONFIRMED_V3_TEMPLATE);
 });
 
-test("on: v3 with first name and slot; no slot keeps v2; the partner template keeps precedence", () => {
+test("on: v3 with first name and slot; no slot keeps v2; v3 wins over the partner template", () => {
   const p = (over: Partial<Parameters<typeof planBookingConfirmation>[0]>) =>
     planBookingConfirmation({ fullName: "Priya Sharma", sessionWhen: WHEN, phone: HER, flag: null, v3Flag: "on", ...over });
   assert.deepEqual(p({}), { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: ["Priya", `${WHEN} IST`], reason: "v3" });
   assert.deepEqual(p({ sessionWhen: "" }), { template: BOOKING_CONFIRMED_TEMPLATE, params: ["Priya"], reason: "flag_off" });
   assert.deepEqual(p({ fullName: "" }).params, ["there", `${WHEN} IST`]);
-  assert.equal(p({ flag: "on", partnerOnCall: "unsure" }).template, BOOKING_CONFIRMED_PARTNER_TEMPLATE);
+  // Partner switch on and she is not the sole decider: v3 still wins, so she
+  // keeps the Confirm my call / I need to reschedule buttons.
+  for (const partnerOnCall of ["yes", "unsure", "no"]) {
+    assert.deepEqual(p({ flag: "on", partnerOnCall }), { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: ["Priya", `${WHEN} IST`], reason: "v3" }, partnerOnCall);
+  }
   assert.equal(p({ flag: "on", partnerOnCall: "" }).template, BOOKING_CONFIRMED_V3_TEMPLATE, "a sole decider gets v3");
   assert.equal(p({ flag: "on", partnerOnCall: "yes", sessionWhen: "" }).template, BOOKING_CONFIRMED_TEMPLATE);
+  // The partner template only where v3 does not cover her: owner mode, not his identity.
+  const notCovered = planBookingConfirmation({ fullName: "Priya Sharma", sessionWhen: WHEN, phone: HER, flag: "on", v3Flag: "owner", partnerOnCall: "unsure" });
+  assert.deepEqual(notCovered, { template: BOOKING_CONFIRMED_PARTNER_TEMPLATE, params: [WHEN], reason: "partner" });
+  const him = planBookingConfirmation({ fullName: "Test Lead", sessionWhen: WHEN, phone: OWNER, flag: "on", v3Flag: "owner", partnerOnCall: "unsure" });
+  assert.equal(him.template, BOOKING_CONFIRMED_V3_TEMPLATE, "owner mode: his test identity gets v3 over the partner template");
   // {{2}} is one line with its zone, never doubled.
   assert.equal(v3SessionWhen("Wed,\n9 Dec\tat 7 pm"), "Wed, 9 Dec at 7 pm IST");
   assert.equal(v3SessionWhen("7:00 pm IST"), "7:00 pm IST");
@@ -333,6 +348,76 @@ test("rescheduled send, Meta refuses for another reason: no text fallback (it wo
   );
 });
 
+// ── After a cancel: booking_cancelled_v1 ─────────────────────────────────────
+
+const CANCEL_TEXT =
+  "Hi Priya, your call with Swapnil on Wednesday, 9 December 2026 at 07:00 pm IST is cancelled.\n\n" +
+  "If you still want to talk, you can pick a new time here:\nhttps://cal.com/swapnilumbarkarfitness/60min\n\n" +
+  "If you did not cancel this call, just reply to this message.";
+
+test("cancelled: first name and the cancelled slot with IST; the text fallback word for word; no slot sends nothing", () => {
+  const p = planCancelledMessage({ fullName: "Priya Sharma", sessionWhen: WHEN })!;
+  assert.equal(p.template, BOOKING_CANCELLED_TEMPLATE);
+  assert.equal(BOOKING_CANCELLED_TEMPLATE, "booking_cancelled_v1");
+  assert.deepEqual(p.params, ["Priya", `${WHEN} IST`]);
+  assert.equal(p.text, CANCEL_TEXT);
+  assert.deepEqual(planCancelledMessage({ fullName: "Priya", sessionWhen: `${WHEN} IST` })!.params, ["Priya", `${WHEN} IST`], "IST never doubled");
+  assert.equal(planCancelledMessage({ fullName: "Priya", sessionWhen: "" }), null);
+  assert.equal(planCancelledMessage({ fullName: "", sessionWhen: WHEN })!.params[0], "there");
+  assert.equal(FREE_CALL_BOOKING_URL, "https://cal.com/swapnilumbarkarfitness/60min");
+});
+
+test("cancelled send: one Graph call, the template with two params and no button component (the URL is static)", async () => {
+  await withMeta(ok, async (graph) => {
+    const r = await sendBookingCancelled(OWNER, "Test Lead", { sessionWhen: WHEN });
+    assert.equal(r.sent, true);
+    assert.equal(r.template, BOOKING_CANCELLED_TEMPLATE);
+    assert.equal(r.reason, "template");
+    assert.equal(graph.length, 1);
+    assert.equal(tpl(graph[0]).name, BOOKING_CANCELLED_TEMPLATE);
+    assert.deepEqual(paramsOf(graph[0]), ["Test", `${WHEN} IST`]);
+    assert.deepEqual((tpl(graph[0]).components ?? []).map((c) => c.type), ["body"]);
+  });
+});
+
+test("cancelled send, template not approved yet: the same words once as a free-form text, never both", async () => {
+  for (const error of [
+    { code: 132001, message: "Template name does not exist in the translation" },
+    { code: 132000, message: "Number of parameters does not match the expected number of params" },
+  ]) {
+    await withMeta(
+      (body) => ((body as { type?: string }).type === "template" ? json({ error }, 400) : ok()),
+      async (graph) => {
+        const r = await sendBookingCancelled(HER, "Priya Sharma", { sessionWhen: WHEN });
+        assert.equal(r.sent, true, String(error.code));
+        assert.equal(r.template, BOOKING_CANCELLED_TEXT);
+        assert.equal(r.reason, "template_unavailable");
+        const texts = graph.filter((c) => (c.body as { type?: string }).type === "text");
+        assert.equal(texts.length, 1);
+        assert.equal((texts[0].body as { text: { body: string } }).text.body, CANCEL_TEXT);
+      },
+    );
+  }
+});
+
+test("cancelled send, Meta refuses for another reason: no text fallback; no slot: no call at all", async () => {
+  await withMeta(
+    () => json({ error: { code: 131026, message: "Message undeliverable" } }, 400),
+    async (graph) => {
+      const r = await sendBookingCancelled(HER, "Priya Sharma", { sessionWhen: WHEN });
+      assert.equal(r.sent, false);
+      assert.equal(r.template, BOOKING_CANCELLED_TEMPLATE);
+      assert.equal(graph.filter((c) => (c.body as { type?: string }).type === "text").length, 0);
+    },
+  );
+  await withMeta(ok, async (graph) => {
+    const r = await sendBookingCancelled(HER, "Priya Sharma", { sessionWhen: "" });
+    assert.equal(r.sent, false);
+    assert.equal(r.skipped, "no_session_time");
+    assert.equal(graph.length, 0);
+  });
+});
+
 test("1h, switch unset: today's call_reminder_1h with one param and nothing else", () => {
   for (const meetUrl of [MEET, "", null, undefined]) {
     assert.deepEqual(planCallReminder1h({ name: "Priya Sharma", sessionAt: SLOT, v3: false, meetUrl }), {
@@ -425,8 +510,21 @@ test("cron: the 1h loop sends what planCallReminder1h planned, and reads Cal.com
   assert.ok(CRON.indexOf('applyOptOut(call1Plan.candidates, optedOut, "booking")') < CRON.indexOf("const call1Sends"));
   assert.ok(CRON.indexOf("const call1Sends") < CRON.indexOf("if (dryRun)"));
   assert.match(CRON, /wouldUseTemplate: call1Sends\.get\(c\)\?\.attempts\[0\]\?\.template \?\? CALL_TEMPLATE_1H/);
-  // The 24h reminder is not touched by the switch.
-  assert.match(CRON, /sendWhatsAppTemplate\(c\.phone, CALL_TEMPLATE_24H, \[firstNameOf\(c\.name\), formatSessionTimeIST\(c\.sessionAt\)\], language\)/);
+  // The 24h reminder sends what planCallReminder24h planned (call_reminder_24h_v2
+  // with the report line, or today's), today's behind v2 on a config error
+  // (lib/report-reminders.test.ts covers the rules).
+  const loop24 = CRON.indexOf("for (const c of call24Plan.candidates)");
+  const body24 = CRON.slice(loop24, CRON.indexOf("await writeStamps(call24Stamps)"));
+  assert.match(body24, /call24Sends\.get\(c\)/);
+  assert.match(body24, /await sendTemplateAttempts\(/);
+  assert.match(body24, /sendWhatsAppTemplate\(c\.phone, attempt\.template, attempt\.params, language\)/);
+  assert.match(body24, /template: usedTemplate/);
+  assert.doesNotMatch(body24, /\[firstNameOf\(c\.name\)/, "params come from the plan only");
+  assert.ok(CRON.indexOf('applyOptOut(call24Plan.candidates, optedOut, "booking")') < CRON.indexOf("const call24Sends"));
+  assert.ok(CRON.indexOf("const call24Sends") < CRON.indexOf("if (dryRun)"));
+  // ONE flow-state read for the run, none when the switch covers nobody.
+  assert.equal([...CRON.matchAll(/readFlowStates\(/g)].length, 1);
+  assert.match(CRON, /flowPhones\.length \? await readFlowStates\(ledgerDb, flowPhones\) : new Map\(\)/);
 });
 
 // ── Quick-reply taps on the webhook ──────────────────────────────────────────
@@ -725,7 +823,7 @@ function finalBlock(name: string) {
 const BANNED = /\b(unlock\w*|elevat\w*|transform\w*|journey\w*|weigh\w*)\b/i;
 
 test("both final blocks: UTILITY, en, no header, wording rules, no story, no price", () => {
-  for (const name of [BOOKING_CONFIRMED_V3_TEMPLATE, CALL_REMINDER_1H_V2_TEMPLATE, BOOKING_RESCHEDULED_TEMPLATE]) {
+  for (const name of [BOOKING_CONFIRMED_V3_TEMPLATE, CALL_REMINDER_1H_V2_TEMPLATE, BOOKING_RESCHEDULED_TEMPLATE, BOOKING_CANCELLED_TEMPLATE]) {
     const { block, body } = finalBlock(name);
     assert.ok(body.length > 20, `${name} has a body`);
     assert.match(block, /\| Category \| UTILITY \|/);
@@ -770,6 +868,34 @@ test("placeholders match what the code sends: v3 takes 2, 1h v2 takes 3; the but
   assert.equal(filled.split("\n\n").slice(0, 2).join("\n\n"), sentRs.text.split("\n\n").slice(0, 2).join("\n\n"));
 });
 
+test("booking_cancelled_v1: two placeholders as the code sends, one static URL button to the free call, the fallback mirrors it", () => {
+  const cx = finalBlock(BOOKING_CANCELLED_TEMPLATE);
+  const sent = planCancelledMessage({ fullName: "Priya", sessionWhen: WHEN })!;
+  const nums = [...cx.body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+  assert.deepEqual(nums, [1, 2], "{{1}}, {{2}} in order with no gap");
+  assert.equal(nums.length, sent.params.length);
+  assert.equal(
+    cx.body,
+    "Hi {{1}}, your call with Swapnil on {{2}} is cancelled.\n\n" +
+      "If you still want to talk, you can pick a new time with the button below.\n\n" +
+      "If you did not cancel this call, just reply to this message.",
+  );
+  // One static URL button; no quick replies, so no tap to answer.
+  assert.match(cx.block, /Visit website, static URL/);
+  assert.doesNotMatch(cx.block, /Quick reply/);
+  assert.ok(cx.block.includes(`\`${BOOKING_CANCELLED_BUTTON}\` → \`${FREE_CALL_BOOKING_URL}\``));
+  assert.ok(BOOKING_CANCELLED_BUTTON.length <= 25, "Meta's button text limit");
+  assert.doesNotMatch(FREE_CALL_BOOKING_URL, /\{\{/, "static: nothing is sent for the button");
+  assert.match(cx.block, /`\{\{1\}\}` = `Priya`/);
+  assert.match(cx.block, /`\{\{2\}\}` = `Wednesday, 9 December 2026 at 06:00 pm IST`/);
+  // The free-form fallback: the same first and last paragraphs, the link in place of the button.
+  const filled = cx.body.replace(/\{\{(\d)\}\}/g, (_, n) => sent.params[Number(n) - 1]).split("\n\n");
+  const text = sent.text.split("\n\n");
+  assert.equal(text[0], filled[0]);
+  assert.equal(text[2], filled[2]);
+  assert.equal(text[1], `If you still want to talk, you can pick a new time here:\n${FREE_CALL_BOOKING_URL}`);
+});
+
 test("the free-form text after a reschedule follows the same wording rules", () => {
   for (const meetUrl of [MEET, ""]) {
     const s = planRescheduledMessage({ fullName: "Priya", sessionWhen: WHEN, meetUrl })!.text;
@@ -777,6 +903,13 @@ test("the free-form text after a reschedule follows the same wording rules", () 
     assert.doesNotMatch(s, BANNED);
     assert.doesNotMatch(s, /₹|price|fee/i);
   }
+});
+
+test("the free-form text after a cancel follows the same wording rules", () => {
+  const s = planCancelledMessage({ fullName: "Priya", sessionWhen: WHEN })!.text;
+  assert.doesNotMatch(s, /[—–]/);
+  assert.doesNotMatch(s, BANNED);
+  assert.doesNotMatch(s, /₹|price|fee/i);
 });
 
 test("the reschedule replies follow the same wording rules", () => {
