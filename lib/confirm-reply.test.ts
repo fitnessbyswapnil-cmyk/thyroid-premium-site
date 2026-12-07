@@ -29,6 +29,7 @@ import {
   runReportAck,
   runReportAnswers,
   soonText,
+  whenLines,
   type ConfirmReplyCtx,
   type ConfirmReplyDeps,
   type ReportAckDeps,
@@ -207,24 +208,41 @@ async function mapConfirmation(db: D1Database, uid = "bk_1", startMs: number | n
 
 test("the replies, word for word", () => {
   assert.equal(
-    firstTapText("Priya", WHEN_OLD, MEET),
-    `Thank you, Priya. Your call is confirmed for ${WHEN_OLD}.\n\nGoogle Meet link: ${MEET}\n\nOne quick question: do you have a recent thyroid blood report (TSH, T3, T4)?`,
+    firstTapText("Priya", "Friday, 11 December 2026 at 07:00 pm IST", MEET),
+    "Thank you, Priya 😊\n\n" +
+      "✅ *Your call is confirmed*\n" +
+      "📅 Friday, 11 December 2026\n" +
+      "⏰ 7:00 pm IST\n" +
+      `🔗 Google Meet: ${MEET}\n\n` +
+      "One quick question before we talk:\n" +
+      "📄 Do you have a recent thyroid blood report (TSH, T3, T4)?",
   );
-  assert.equal(laterTapText("Priya", WHEN_OLD, MEET, false), `You are all set, Priya. Your call is on ${WHEN_OLD}.\n\nGoogle Meet link: ${MEET}\n\nSee you then.`);
+  assert.equal(
+    laterTapText("Priya", WHEN_OLD, MEET, false),
+    `You are all set, Priya ✅\n\n📅 Wednesday, 9 December 2026\n⏰ 7:00 pm IST\n🔗 Google Meet: ${MEET}\n\nSee you on the call 🙂`,
+  );
   assert.equal(
     laterTapText("Priya", WHEN_NEW, MEET, true),
-    `You are all set, Priya. Your call was moved. The new time is ${WHEN_NEW}.\n\nGoogle Meet link: ${MEET}\n\nSee you then.`,
+    "You are all set, Priya ✅\n\n" +
+      "Your call was moved. Here is the new time:\n" +
+      `📅 Thursday, 10 December 2026\n⏰ 6:00 pm IST\n🔗 Google Meet: ${MEET}\n\nSee you on the call 🙂`,
   );
-  assert.equal(NO_BOOKING_TEXT, "I cannot see a booked call for this number right now. You can pick a new time here:\nhttps://cal.com/swapnilumbarkarfitness/60min");
+  assert.equal(
+    NO_BOOKING_TEXT,
+    "I cannot see a booked call on this number right now.\n\n📅 You can pick a time that suits you here:\nhttps://cal.com/swapnilumbarkarfitness/60min",
+  );
   assert.equal(CAL_BOOKING_PAGE, "https://cal.com/swapnilumbarkarfitness/60min");
-  assert.equal(soonText("6:00 pm IST", MEET), `Your call starts at 6:00 pm IST. Join here when it is time:\n${MEET}`);
-  assert.equal(calDownText("Priya"), "Thank you, Priya. Your call is confirmed. Your Google Meet link is in your Cal.com email.");
+  assert.equal(soonText("7:00 pm IST", MEET), `⏰ Our call starts at 7:00 pm IST.\n\n🔗 Join here when it is time:\n${MEET}`);
+  assert.equal(calDownText("Priya"), "Thank you, Priya 😊\n\n✅ Your call is confirmed.\n🔗 Your Google Meet link is in your Cal.com email.");
   assert.deepEqual(REPORT_ANSWER_TEXT, {
-    yes: "Great. Send a clear photo or the PDF here, any time before the call.",
-    no: "No problem, come to the call anyway. If you get tested before then (TSH, T3, T4), send the report here.",
-    old: "Send the old one anyway. It still shows me where you started.",
+    yes: "Perfect 👍\n\n📄 Send a clear photo or the PDF right here, any time before our call.",
+    no: "No problem at all 🙂\n\nCome to the call anyway. If you get tested before then (TSH, T3, T4), just send the report here.",
+    old: "Send the old one anyway 📄\n\nIt still shows me where you started.",
   });
-  assert.equal(reportAckText("Priya"), "Got it, thank you Priya. Swapnil will go through it before your call.");
+  assert.equal(
+    reportAckText("Priya"),
+    "Got it, thank you Priya 😊\n\n📄 I have your report now. I will go through it properly before our call, so we can spend our time on what matters for you.",
+  );
   assert.deepEqual(
     REPORT_BUTTONS.map((b) => b.title),
     ["Yes, I will send it", "No report yet", "Only an old one"],
@@ -232,6 +250,35 @@ test("the replies, word for word", () => {
   assert.equal(istClockTime(Date.parse("2026-12-10T12:30:00Z")), "6:00 pm IST");
   assert.equal(istClockTime(Date.parse("2026-12-10T06:35:00Z")), "12:05 pm IST");
   assert.equal(istClockTime(Date.parse("2026-12-09T18:40:00Z")), "12:10 am IST");
+});
+
+test("whenLines: split on the LAST ' at ' into a date and a time line, the hour's leading zero dropped", () => {
+  assert.equal(whenLines("Friday, 11 December 2026 at 07:00 pm IST"), "📅 Friday, 11 December 2026\n⏰ 7:00 pm IST");
+  assert.equal(whenLines("Thursday, 10 December 2026 at 11:30 am IST"), "📅 Thursday, 10 December 2026\n⏰ 11:30 am IST", "two-digit hour kept");
+  assert.equal(whenLines("Meet at the gym at 09:05 am IST"), "📅 Meet at the gym\n⏰ 9:05 am IST", "the last ' at ' wins");
+  assert.equal(whenLines("Friday, 11 December 2026"), "📅 Friday, 11 December 2026", "no ' at ': one date line");
+  assert.equal(whenLines("  tomorrow evening  "), "📅 tomorrow evening");
+});
+
+test("report received reads first person: he will go through it, never 'Swapnil will'", () => {
+  for (const name of ["Priya", "", "there"]) {
+    const t = reportAckText(name);
+    assert.match(t, /I will go through it/);
+    assert.doesNotMatch(t, /Swapnil will/i);
+  }
+});
+
+test("at most one smiley face in any reply", () => {
+  const all = [
+    firstTapText("Priya", WHEN_OLD, MEET),
+    laterTapText("Priya", WHEN_NEW, MEET, true),
+    NO_BOOKING_TEXT,
+    soonText("6:00 pm IST", MEET),
+    calDownText("Priya"),
+    ...Object.values(REPORT_ANSWER_TEXT),
+    reportAckText("Priya"),
+  ];
+  for (const t of all) assert.ok((t.match(/🙂|😊/gu) ?? []).length <= 1, t);
 });
 
 test("every reply follows the wording rules: no dashes, no banned words, no price; button titles fit", () => {
@@ -318,7 +365,7 @@ test("first tap: B with the report question and three buttons, then the story; t
   });
   assert.deepEqual(h.sent[1], { kind: "video", to: HER, body: STORY_VIDEO_URL });
   assert.equal(h.calls.cal, 1, "one Cal.com read for the reply and the story");
-  assert.match(h.mirrored[0], /^out\|919990000001\|\[confirm reply\] Thank you, Priya\. Your call is confirmed for Wednesday/);
+  assert.match(h.mirrored[0], /^out\|919990000001\|\[confirm reply\] Thank you, Priya 😊\n\n✅ \*Your call is confirmed\*\n📅 Wednesday/);
   assert.match(h.mirrored[0], /\[buttons\] Yes, I will send it \| No report yet \| Only an old one$/);
   assert.equal(h.mirrored[1], `out|${HER}|[precall story video] ${STORY_CAPTION}`);
   const state = await readFlowState(opened.db, HER);
@@ -357,7 +404,7 @@ test("the bug: rescheduled, then a tap on the OLD confirmation still gets a repl
   assert.deepEqual(results(again), ["sent_moved"]);
   assert.equal(again[0].uid, "bk_2");
   assert.deepEqual(later.sent, [{ kind: "text", to: HER, body: laterTapText("Priya", WHEN_NEW, MEET2, true) }]);
-  assert.match(later.sent[0].body, /^You are all set, Priya\. Your call was moved\. The new time is Thursday, 10 December 2026 at 06:00 pm IST\./);
+  assert.match(later.sent[0].body, /^You are all set, Priya ✅\n\nYour call was moved\. Here is the new time:\n📅 Thursday, 10 December 2026\n⏰ 6:00 pm IST\n/);
 });
 
 test("mapped uid still live: that booking, not a sooner one; a tap on the rescheduled message is not 'moved'", async (t) => {
@@ -417,12 +464,12 @@ test("her call starts within 30 minutes or started under 60 minutes ago: E with 
     const h = harness(opened.db, { bookings: [booking({ startMs })] });
     const out = await runConfirmReplies(tapsFrom(tapMsg({ id: `wamid.e${startMs}` })), ON, h.deps);
     assert.deepEqual(results(out), ["sent_soon"]);
-    assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: `Your call starts at ${time}. Join here when it is time:\n${MEET}` }]);
+    assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: `⏰ Our call starts at ${time}.\n\n🔗 Join here when it is time:\n${MEET}` }]);
   }
   const notYet = harness(opened.db, { bookings: [booking({ startMs: NOW + 31 * MIN })] });
   assert.deepEqual(results(await runConfirmReplies(tapsFrom(tapMsg({ id: "wamid.e31" })), ON, notYet.deps)), ["sent_first"]);
   assert.deepEqual(notYet.sent.map((s) => s.kind), ["buttons", "video"], "31 minutes ahead: B, and the story (its own floor is 15 minutes)");
-  assert.equal(soonText(istClockTime(NOW + 20 * MIN), RESCHEDULED_NO_MEET_LINK), "Your call starts at 3:50 pm IST. Your Google Meet link is in your Cal.com email.");
+  assert.equal(soonText(istClockTime(NOW + 20 * MIN), RESCHEDULED_NO_MEET_LINK), "⏰ Our call starts at 3:50 pm IST.\n\n🔗 Your Google Meet link is in your Cal.com email.");
 });
 
 test("Cal.com unreadable: F with her WhatsApp first name; no question, no story", async (t) => {
@@ -431,7 +478,7 @@ test("Cal.com unreadable: F with her WhatsApp first name; no question, no story"
   const h = harness(opened.db, { bookings: null });
   const out = await runConfirmReplies(tapsFrom(tapMsg()), ON, h.deps);
   assert.deepEqual(results(out), ["sent_cal_down"]);
-  assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: "Thank you, Meera. Your call is confirmed. Your Google Meet link is in your Cal.com email." }]);
+  assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: "Thank you, Meera 😊\n\n✅ Your call is confirmed.\n🔗 Your Google Meet link is in your Cal.com email." }]);
   assert.equal((await readFlowState(opened.db, HER))?.reportAskedAt ?? null, null);
 });
 
@@ -523,7 +570,7 @@ test("owner mode: a client is not covered (no reply, no claim); his test phone i
   const mine = await runConfirmReplies(tapsFrom(tapMsg({ from: OWNER })), { ...ON, mode: "owner" }, him.deps);
   assert.deepEqual(results(mine), ["sent_first"]);
   assert.equal(him.sent[0].to, OWNER);
-  assert.match(him.sent[0].body, /^Thank you, Test\./);
+  assert.match(him.sent[0].body, /^Thank you, Test 😊\n/);
 });
 
 test("story switch off: B still goes, the story does not", async (t) => {
@@ -583,7 +630,7 @@ test("answers: each gets its line once; a double tap or a redelivery sends nothi
   );
   assert.equal((await readFlowState(opened.db, HER))?.reportAnswer, "old");
   assert.deepEqual(opened.claims(REPORT_ANSWER_CLAIM_KIND).length, 4);
-  assert.match(h.mirrored[0], /^out\|919990000001\|\[report answer reply\] Great\./);
+  assert.match(h.mirrored[0], /^out\|919990000001\|\[report answer reply\] Perfect 👍\n/);
 });
 
 test("answers: no ledger still replies once; off, untrusted, stale and a client in owner mode get nothing", async () => {
@@ -626,8 +673,9 @@ test("report: 'Got it' once a day however many pages; the first report may bring
   assert.equal(first.received, "won");
   assert.equal(first.story, "sent_video");
   assert.deepEqual(h.sent.map((s) => s.kind), ["text", "video"], "the thank-you, then the story");
-  assert.equal(h.sent[0].body, "Got it, thank you Priya. Swapnil will go through it before your call.");
-  assert.match(h.mirrored[0], /^out\|919990000001\|\[report ack\] Got it, thank you Priya\./);
+  assert.equal(h.sent[0].body, reportAckText("Priya"));
+  assert.match(h.sent[0].body, /^Got it, thank you Priya 😊\n\n📄 I have your report now\. I will go through it properly/);
+  assert.match(h.mirrored[0], /^out\|919990000001\|\[report ack\] Got it, thank you Priya 😊\n/);
 
   const page2 = await runReportAck(saved({ messageId: "wamid.img2", kind: "document" }), ACK, h.deps);
   assert.equal(page2.result, "ack_taken");
@@ -829,15 +877,26 @@ test("route: the Confirm reply and the report answers run only in after(), only 
 });
 
 test("no name and no Meet link never read oddly", () => {
-  assert.equal(calDownText("there"), "Thank you. Your call is confirmed. Your Google Meet link is in your Cal.com email.");
-  assert.equal(calDownText(""), "Thank you. Your call is confirmed. Your Google Meet link is in your Cal.com email.");
-  assert.equal(reportAckText("there"), "Got it, thank you. Swapnil will go through it before your call.");
-  assert.match(firstTapText("there", "Wednesday, 9 December 2026 at 06:00 pm IST", "https://meet.google.com/abc-defg-hij"), /^Thank you\. Your call is confirmed for /);
-  assert.match(laterTapText("", "Thursday, 10 December 2026 at 11:00 am IST", "x", true), /^You are all set\. Your call was moved\./);
-  assert.equal(soonText("6:00 pm IST", ""), "Your call starts at 6:00 pm IST. Your Google Meet link is in your Cal.com email.");
-  assert.equal(soonText("6:00 pm IST", "in your Cal.com email"), "Your call starts at 6:00 pm IST. Your Google Meet link is in your Cal.com email.");
-  assert.equal(soonText("6:00 pm IST", "https://meet.google.com/abc-defg-hij"), "Your call starts at 6:00 pm IST. Join here when it is time:\nhttps://meet.google.com/abc-defg-hij");
-  assert.equal(reportAckText("Priya"), "Got it, thank you Priya. Swapnil will go through it before your call.");
+  const CALDOWN = "Thank you 😊\n\n✅ Your call is confirmed.\n🔗 Your Google Meet link is in your Cal.com email.";
+  assert.equal(calDownText("there"), CALDOWN);
+  assert.equal(calDownText(""), CALDOWN);
+  assert.equal(
+    reportAckText("there"),
+    "Got it, thank you 😊\n\n📄 I have your report now. I will go through it properly before our call, so we can spend our time on what matters for you.",
+  );
+  assert.match(firstTapText("there", "Wednesday, 9 December 2026 at 06:00 pm IST", "https://meet.google.com/abc-defg-hij"), /^Thank you 😊\n\n✅ \*Your call is confirmed\*\n/);
+  assert.match(laterTapText("", "Thursday, 10 December 2026 at 11:00 am IST", "x", true), /^You are all set ✅\n\nYour call was moved\./);
+  const NO_LINK = "🔗 Your Google Meet link is in your Cal.com email.";
+  for (const meet of ["", "  ", RESCHEDULED_NO_MEET_LINK]) {
+    assert.ok(firstTapText("Priya", "Wednesday, 9 December 2026 at 06:00 pm IST", meet).includes(`⏰ 6:00 pm IST\n${NO_LINK}\n\n`), JSON.stringify(meet));
+    assert.ok(laterTapText("Priya", "Wednesday, 9 December 2026 at 06:00 pm IST", meet, false).includes(`\n${NO_LINK}\n\n`), JSON.stringify(meet));
+  }
+  assert.equal(soonText("6:00 pm IST", ""), `⏰ Our call starts at 6:00 pm IST.\n\n${NO_LINK}`);
+  assert.equal(soonText("6:00 pm IST", "in your Cal.com email"), `⏰ Our call starts at 6:00 pm IST.\n\n${NO_LINK}`);
+  assert.equal(
+    soonText("6:00 pm IST", "https://meet.google.com/abc-defg-hij"),
+    "⏰ Our call starts at 6:00 pm IST.\n\n🔗 Join here when it is time:\nhttps://meet.google.com/abc-defg-hij",
+  );
 });
 
 test("a tap from her Leads row number resolves the booking that holds her other number", () => {

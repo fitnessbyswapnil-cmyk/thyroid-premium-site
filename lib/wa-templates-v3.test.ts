@@ -298,8 +298,20 @@ test("rescheduled: first name, new slot with IST, Meet link; no link says where 
   const p = planRescheduledMessage({ fullName: "Priya Sharma", sessionWhen: WHEN, meetUrl: MEET })!;
   assert.equal(p.template, BOOKING_RESCHEDULED_TEMPLATE);
   assert.deepEqual(p.params, ["Priya", `${WHEN} IST`, MEET]);
-  assert.match(p.text, new RegExp(`^Hi Priya, your call with Swapnil is now moved to ${WHEN} IST\\.`));
-  assert.ok(p.text.includes(`Google Meet link: ${MEET}`));
+  assert.equal(
+    p.text,
+    "Hi Priya, our call has moved 🔄\n\n" +
+      `📅 New time: ${WHEN} IST\n` +
+      `🔗 Google Meet: ${MEET}\n\n` +
+      "I will send you a reminder before the call.\n" +
+      "If this new time does not suit you, just reply here.",
+  );
+  assert.ok(
+    planRescheduledMessage({ fullName: "Priya", sessionWhen: WHEN, meetUrl: "" })!.text.includes(
+      `📅 New time: ${WHEN} IST\n🔗 Your Google Meet link is in your Cal.com email.\n\n`,
+    ),
+    "no link: where to find it",
+  );
   assert.deepEqual(planRescheduledMessage({ fullName: "Priya", sessionWhen: WHEN, meetUrl: "" })!.params[2], RESCHEDULED_NO_MEET_LINK);
   assert.equal(planRescheduledMessage({ fullName: "Priya", sessionWhen: "", meetUrl: MEET }), null);
   assert.equal(planRescheduledMessage({ fullName: "", sessionWhen: WHEN })!.params[0], "there");
@@ -351,9 +363,9 @@ test("rescheduled send, Meta refuses for another reason: no text fallback (it wo
 // ── After a cancel: booking_cancelled_v1 ─────────────────────────────────────
 
 const CANCEL_TEXT =
-  "Hi Priya, your call with Swapnil on Wednesday, 9 December 2026 at 07:00 pm IST is cancelled.\n\n" +
-  "If you still want to talk, you can pick a new time here:\nhttps://cal.com/swapnilumbarkarfitness/60min\n\n" +
-  "If you did not cancel this call, just reply to this message.";
+  "Hi Priya, our call on Wednesday, 9 December 2026 at 07:00 pm IST is cancelled.\n\n" +
+  "📅 Still want to talk? Pick a new time here:\nhttps://cal.com/swapnilumbarkarfitness/60min\n\n" +
+  "If you did not cancel this call, just reply here and I will fix it.";
 
 test("cancelled: first name and the cancelled slot with IST; the text fallback word for word; no slot sends nothing", () => {
   const p = planCancelledMessage({ fullName: "Priya Sharma", sessionWhen: WHEN })!;
@@ -622,7 +634,7 @@ test("reschedule reply: her Cal.com reschedule link when Cal.com shows her booki
   assert.ok(d.send);
   if (!d.send) return;
   assert.equal(d.booking?.uid, "bk_123456");
-  assert.equal(d.text, `No problem. You can pick a new time for your call here:\n${CAL_RESCHEDULE_BASE}bk_123456\n\n- Swapnil`);
+  assert.equal(d.text, `No problem 🙂\n\n📅 You can pick a new time for our call here:\n${CAL_RESCHEDULE_BASE}bk_123456\n\nSwapnil`);
   assert.equal(calRescheduleLink("bk_123456"), "https://cal.com/reschedule/bk_123456");
   assert.equal(calRescheduleLink("a b/../x"), "", "only a plain token becomes a link");
   // A call starting in ten minutes can still be moved.
@@ -754,7 +766,7 @@ test("runner: one reply per tapped message, mirrored into her thread; a repeat d
   const first = await runRescheduleReplies(taps, { mode: "on", trusted: true }, h.deps);
   assert.deepEqual(first.map((o) => o.result), ["sent_link"]);
   assert.equal(h.sent.length, 1);
-  assert.match(h.sent[0], /^919876543210\|No problem\. You can pick a new time for your call here:\nhttps:\/\/cal\.com\/reschedule\/bk_123456/);
+  assert.match(h.sent[0], /^919876543210\|No problem 🙂\n\n📅 You can pick a new time for our call here:\nhttps:\/\/cal\.com\/reschedule\/bk_123456/);
   assert.match(h.mirrored[0], /^out\|919876543210\|\[reschedule reply\] No problem/);
   const again = await runRescheduleReplies(taps, { mode: "on", trusted: true }, h.deps);
   assert.deepEqual(again.map((o) => o.result), ["already_replied"]);
@@ -863,9 +875,9 @@ test("placeholders match what the code sends: v3 takes 2, 1h v2 takes 3; the but
   assert.ok(rs.block.includes(`\`${BOOKING_V3_CONFIRM_BUTTON}\``) && rs.block.includes(`\`${BOOKING_V3_RESCHEDULE_BUTTON}\``));
   assert.match(rs.block, /Quick reply/);
   assert.match(rs.block, /`\{\{3\}\}` = `https:\/\/meet\.google\.com\//);
-  // The free-form fallback is the template's words, bar the button line.
-  const filled = rs.body.replace(/\{\{(\d)\}\}/g, (_, n) => sentRs.params[Number(n) - 1]);
-  assert.equal(filled.split("\n\n").slice(0, 2).join("\n\n"), sentRs.text.split("\n\n").slice(0, 2).join("\n\n"));
+  // The free-form fallback carries the same three values (it reads like the
+  // booking_rescheduled_v2 words, docs/whatsapp-premium-copy-2026-12-07.md).
+  for (const v of sentRs.params) assert.ok(sentRs.text.includes(v), v);
 });
 
 test("booking_cancelled_v1: two placeholders as the code sends, one static URL button to the free call, the fallback mirrors it", () => {
@@ -888,12 +900,13 @@ test("booking_cancelled_v1: two placeholders as the code sends, one static URL b
   assert.doesNotMatch(FREE_CALL_BOOKING_URL, /\{\{/, "static: nothing is sent for the button");
   assert.match(cx.block, /`\{\{1\}\}` = `Priya`/);
   assert.match(cx.block, /`\{\{2\}\}` = `Wednesday, 9 December 2026 at 06:00 pm IST`/);
-  // The free-form fallback: the same first and last paragraphs, the link in place of the button.
-  const filled = cx.body.replace(/\{\{(\d)\}\}/g, (_, n) => sent.params[Number(n) - 1]).split("\n\n");
+  // The free-form fallback reads like the booking_cancelled_v2 words
+  // (docs/whatsapp-premium-copy-2026-12-07.md): the same values, the link in
+  // the body in place of the button.
   const text = sent.text.split("\n\n");
-  assert.equal(text[0], filled[0]);
-  assert.equal(text[2], filled[2]);
-  assert.equal(text[1], `If you still want to talk, you can pick a new time here:\n${FREE_CALL_BOOKING_URL}`);
+  assert.equal(text[0], `Hi Priya, our call on ${sent.params[1]} is cancelled.`);
+  assert.equal(text[1], `📅 Still want to talk? Pick a new time here:\n${FREE_CALL_BOOKING_URL}`);
+  assert.equal(text[2], "If you did not cancel this call, just reply here and I will fix it.");
 });
 
 test("the free-form text after a reschedule follows the same wording rules", () => {
@@ -917,7 +930,8 @@ test("the reschedule replies follow the same wording rules", () => {
     assert.doesNotMatch(s, /[—–]/);
     assert.doesNotMatch(s, BANNED);
     assert.doesNotMatch(s, /₹|price|fee/i);
-    assert.match(s, /- Swapnil$/);
+    assert.match(s, /\n\nSwapnil$/);
+    assert.doesNotMatch(s, /- Swapnil/);
   }
 });
 

@@ -26,7 +26,7 @@
  *                                        pre-call story (lib/precall-story
  *                                        sendPrecallStoryOnce)
  *      any later tap, or no ledger    C  all set + Meet link; "Your call was
- *                                        moved. The new time is" when the
+ *                                        moved. Here is the new time:" when the
  *                                        tapped message spoke about another slot
  *    B is the only reply that asks; with no ledger (markReportAsked
  *    "unclaimed") she gets C, so she is never asked twice. If Meta refuses the
@@ -135,51 +135,81 @@ function realName(first: string): string {
   return f && f.toLowerCase() !== "there" ? f : "";
 }
 
+/**
+ * PURE. Her slot as two lines, a 📅 date line and a ⏰ time line, split on the
+ * LAST " at ": "Friday, 11 December 2026 at 07:00 pm IST" →
+ * "📅 Friday, 11 December 2026\n⏰ 7:00 pm IST" (a leading zero on the hour
+ * dropped). With no " at " it is one 📅 line with the whole string.
+ */
+export function whenLines(when: string): string {
+  const w = String(when ?? "").trim();
+  const at = w.lastIndexOf(" at ");
+  if (at < 0) return `📅 ${w}`;
+  const date = w.slice(0, at).trim();
+  const time = w.slice(at + 4).trim().replace(/^0(\d)/, "$1");
+  return `📅 ${date}\n⏰ ${time}`;
+}
+
+/** The 🔗 line: her Meet link, or where to find it when Cal.com gave none. */
+function meetLine(meet: string): string {
+  const link = String(meet ?? "").trim();
+  if (!link || link === RESCHEDULED_NO_MEET_LINK) return "🔗 Your Google Meet link is in your Cal.com email.";
+  return `🔗 Google Meet: ${link}`;
+}
+
 /** B: her first Confirm tap. Sent with REPORT_BUTTONS. */
 export function firstTapText(first: string, when: string, meet: string): string {
   const name = realName(first);
   return (
-    `Thank you${name ? `, ${name}` : ""}. Your call is confirmed for ${when}.\n\n` +
-    `Google Meet link: ${meet}\n\n` +
-    "One quick question: do you have a recent thyroid blood report (TSH, T3, T4)?"
+    `Thank you${name ? `, ${name}` : ""} 😊\n\n` +
+    "✅ *Your call is confirmed*\n" +
+    `${whenLines(when)}\n` +
+    `${meetLine(meet)}\n\n` +
+    "One quick question before we talk:\n" +
+    "📄 Do you have a recent thyroid blood report (TSH, T3, T4)?"
   );
 }
 
 /** C: any later tap. `moved` when the tapped message spoke about another slot. */
 export function laterTapText(first: string, when: string, meet: string, moved: boolean): string {
   const name = realName(first);
-  const hi = `You are all set${name ? `, ${name}` : ""}.`;
-  const opening = moved ? `${hi} Your call was moved. The new time is ${when}.` : `${hi} Your call is on ${when}.`;
-  return `${opening}\n\nGoogle Meet link: ${meet}\n\nSee you then.`;
+  const hi = `You are all set${name ? `, ${name}` : ""} ✅`;
+  const movedLine = moved ? "Your call was moved. Here is the new time:\n" : "";
+  return `${hi}\n\n${movedLine}${whenLines(when)}\n${meetLine(meet)}\n\nSee you on the call 🙂`;
 }
 
 /** D: no live upcoming booking on this number. */
-export const NO_BOOKING_TEXT = `I cannot see a booked call for this number right now. You can pick a new time here:\n${CAL_BOOKING_PAGE}`;
+export const NO_BOOKING_TEXT =
+  `I cannot see a booked call on this number right now.\n\n📅 You can pick a time that suits you here:\n${CAL_BOOKING_PAGE}`;
 
 /** E: the call is about to start, or has just started. `meet` "" when Cal.com has no Meet link. */
 export function soonText(time: string, meet: string): string {
   const link = String(meet ?? "").trim();
-  if (!link || link === RESCHEDULED_NO_MEET_LINK) return `Your call starts at ${time}. Your Google Meet link is in your Cal.com email.`;
-  return `Your call starts at ${time}. Join here when it is time:\n${link}`;
+  const opening = `⏰ Our call starts at ${time}.\n\n`;
+  if (!link || link === RESCHEDULED_NO_MEET_LINK) return `${opening}${meetLine("")}`;
+  return `${opening}🔗 Join here when it is time:\n${link}`;
 }
 
 /** F: Cal.com could not be read. No report question. */
 export function calDownText(first: string): string {
   const name = realName(first);
-  return `Thank you${name ? `, ${name}` : ""}. Your call is confirmed. Your Google Meet link is in your Cal.com email.`;
+  return `Thank you${name ? `, ${name}` : ""} 😊\n\n✅ Your call is confirmed.\n${meetLine("")}`;
 }
 
 /** Her answer to the report question. */
 export const REPORT_ANSWER_TEXT: Readonly<Record<ReportAnswer, string>> = {
-  yes: "Great. Send a clear photo or the PDF here, any time before the call.",
-  no: "No problem, come to the call anyway. If you get tested before then (TSH, T3, T4), send the report here.",
-  old: "Send the old one anyway. It still shows me where you started.",
+  yes: "Perfect 👍\n\n📄 Send a clear photo or the PDF right here, any time before our call.",
+  no: "No problem at all 🙂\n\nCome to the call anyway. If you get tested before then (TSH, T3, T4), just send the report here.",
+  old: "Send the old one anyway 📄\n\nIt still shows me where you started.",
 };
 
-/** Her report arrived. */
+/** Her report arrived. First person: he is the one typing. */
 export function reportAckText(first: string): string {
   const name = realName(first);
-  return `Got it, thank you${name ? ` ${name}` : ""}. Swapnil will go through it before your call.`;
+  return (
+    `Got it, thank you${name ? ` ${name}` : ""} 😊\n\n` +
+    "📄 I have your report now. I will go through it properly before our call, so we can spend our time on what matters for you."
+  );
 }
 
 /** "6:00 pm IST": the clock time of an instant in India. */

@@ -238,9 +238,10 @@ time here:" and the link on its own line). That arrives only inside her 24-hour 
 - Owner set `PRECALL_STORY_AUTOSEND=owner` and `WA_TEMPLATES_V3=owner` on 7-Dec-2026
   (test identities only). Set both to `on` after his test booking works.
 - `booking_rescheduled_v1`: wired 7-Dec-2026 behind the same `WA_TEMPLATES_V3` switch;
-  submitted the same day. Add it to `UTILITY_TEMPLATES` once Meta approves it as Utility.
+  APPROVED as Utility 7-Dec-2026, added to `UTILITY_TEMPLATES`.
 - `booking_cancelled_v1`: wired 7-Dec-2026 behind the same `WA_TEMPLATES_V3` switch;
-  being submitted. Add it to `UTILITY_TEMPLATES` once Meta approves it as Utility.
+  APPROVED as Utility 7-Dec-2026, added to `UTILITY_TEMPLATES`.
+- `call_reminder_24h_v2`: APPROVED as Utility 7-Dec-2026, added to `UTILITY_TEMPLATES`.
 
 ## Turning them on (only after Meta approves BOTH as Utility)
 

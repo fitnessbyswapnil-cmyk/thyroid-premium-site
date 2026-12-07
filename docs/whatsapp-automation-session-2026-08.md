@@ -274,12 +274,11 @@ Fix is a GTM field, not code.
     any Meta event.
   - The partner template no longer beats v3: when v3 covers her and her slot
     is readable, v3 goes.
-  Templates submitted 7-Dec-2026 and In review: `booking_cancelled_v1`,
-  `call_reminder_24h_v2` (both Utility). Add each to `UTILITY_TEMPLATES` only
-  after Meta approves it as Utility. `booking_rescheduled_v1` was approved as
-  Utility on 7-Dec-2026 and is on the list.
+  `booking_cancelled_v1` and `call_reminder_24h_v2` were approved as
+  Utility on 7-Dec-2026 and are on `UTILITY_TEMPLATES`, as is
+  `booking_rescheduled_v1` (approved as Utility the same day).
 - **STOP** (since 7-Dec-2026): a newly recorded opt-out gets one reply,
-  "Done. We will not send you any more messages.", once per number.
+  "Done ✅ You will not get any more messages from us.", once per number.
 
 ---
 

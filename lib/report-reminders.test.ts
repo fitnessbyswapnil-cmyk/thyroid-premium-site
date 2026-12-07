@@ -208,7 +208,7 @@ function nudges(o: {
 test("nudge text: exactly as written, no dash, no banned word, no price", () => {
   assert.equal(
     REPORT_NUDGE_TEXT,
-    "Just a reminder to send your report here when you get a minute. No report? That is fine, come anyway.",
+    "Hi 🙂 Just a gentle reminder to send your thyroid report here when you get a minute.\n\n📄 No report? That is fine, come to the call anyway.",
   );
   assert.doesNotMatch(REPORT_NUDGE_TEXT, /[–—]|unlock|elevate|transform|journey|weigh|₹|rs\.?\s?\d/i);
 });
