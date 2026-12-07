@@ -468,6 +468,20 @@ test("proof is capped, and never cut", () => {
   assert.match(caseWall, /const NOT_HER_WORDS = new Set\(\["Sima"\]\)/);
   assert.match(caseWall, /!NOT_HER_WORDS\.has\(/);
   assert.ok(!caseWall.includes('"chat:Sima"'), "Sima is not in the wall's order");
+  // Whole screenshots, never a zoomed-in window (owner, 7-Dec-2026: bubbles
+  // cut out of the phone screen read as text typed on a blank page).
+  assert.ok(!/wall-c-lens|FOCUS\b|--wall-c-z/.test(caseWall), "no cropped window on a WhatsApp screenshot");
+  assert.match(caseWall, /className="wall-c-shot-img"/);
+  assert.ok(!/wall-c-shot[^"]*"[^}]*object-fit:\s*cover/.test(read("app/decode/premium/case-wall.css")), "a screenshot is never cover-cropped");
+  // Every before/after photo before every chat (owner, 7-Dec-2026).
+  const order = caseWall.slice(caseWall.indexOf("const ORDER = ["), caseWall.indexOf("];", caseWall.indexOf("const ORDER = [")));
+  assert.ok(order.lastIndexOf('"photo:') < order.indexOf('"chat:'), "every photo card comes before the first chat card");
+  assert.match(caseWall, /PHOTOS\.map\(/);
+  assert.match(caseWall, /CHATS\.map\(/);
+  // The three video stories share ONE card template (owner, 7-Dec-2026).
+  const stories = rendered("app/decode/proof/ClientStories.tsx");
+  assert.ok(!/FeaturedCard|video-c-feature/.test(stories), "no separate large card for one story");
+  assert.match(stories, /ordered\.map\(\(story\) => \(\s*<StoryCard /);
   // The heading counts women, not cards (Namrata has two), and is derived.
   assert.match(caseWall, /new Set\(CARDS\.map\(\(c\) => c\.name\)\)\.size/);
   // No ages on the labels: the hero speaks to working women 35+.

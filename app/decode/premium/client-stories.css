@@ -1,11 +1,13 @@
-/* /decode client videos, "One featured story + two" (ClientStories.tsx; owner picked it, 7-Dec-2026).
+/* /decode client videos: three stories, one card template (ClientStories.tsx;
+   owner, 7-Dec-2026: Kshama's card now matches Fathima's and Rashmi's).
    Every selector starts with .theme-clinic.decode-premium .video-c and every
    class is video-c-*, so nothing leaks into the other sections or the live
    page. Tokens (--dp-*) come from app/decode/premium/base.css.
 
-   Every frame takes its video's own shape (Kshama 1 / 1, the other two
-   16 / 9, set inline from story.aspect) and shows the whole picture: object-
-   fit contain, no zoom, no crop. */
+   On a phone every frame takes its video's own shape (Kshama 1 / 1, the
+   other two 16 / 9, handed in as --video-c-shape from story.aspect); in the
+   row of three every frame is 16 / 9 so the cards line up. The whole
+   picture always shows: object-fit contain, no zoom, no crop. */
 
 /* ── Section ──────────────────────────────────────────────────────────── */
 .theme-clinic.decode-premium .video-c {
@@ -27,30 +29,20 @@
   }
 }
 
-/* ── Layout: one story large, two beside each other under it ────────────
-   Phones: one column, 560px at most. From 768px the featured card splits
-   (video left, words right) and the pair sits side by side. Stacked, never
-   a carousel. */
-.theme-clinic.decode-premium .video-c .video-c-stack {
+/* ── Layout: one column on phones (560px at most), three in a row from
+   1024px. Stacked, never a carousel. */
+.theme-clinic.decode-premium .video-c .video-c-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   max-width: 560px;
   margin-inline: auto;
 }
-.theme-clinic.decode-premium .video-c .video-c-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-}
-@media (min-width: 768px) {
-  .theme-clinic.decode-premium .video-c .video-c-stack {
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .video-c .video-c-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
     max-width: 1080px;
-    gap: 24px;
-  }
-  .theme-clinic.decode-premium .video-c .video-c-pair {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
     align-items: stretch;
   }
 }
@@ -73,6 +65,7 @@
   position: relative;
   display: block;
   width: 100%;
+  aspect-ratio: var(--video-c-shape, 16 / 9);
   overflow: hidden;
   border-radius: 12px;
   background: var(--dp-ink);
@@ -122,12 +115,9 @@
     0 10px 28px -6px rgba(34, 9, 15, 0.42);
   transition: transform 200ms var(--dp-ease-out);
 }
-.theme-clinic.decode-premium .video-c .video-c-frame[data-size="lg"] .video-c-play {
-  --size: 68px;
-}
 @media (min-width: 1024px) {
-  .theme-clinic.decode-premium .video-c .video-c-frame[data-size="lg"] .video-c-play {
-    --size: 80px;
+  .theme-clinic.decode-premium .video-c .video-c-frame {
+    aspect-ratio: 16 / 9;
   }
 }
 .theme-clinic.decode-premium .video-c .video-c-play svg {
@@ -227,128 +217,7 @@
   color: var(--dp-muted);
 }
 
-/* ── Featured card ──────────────────────────────────────────────────── */
-.theme-clinic.decode-premium .video-c .video-c-feature {
-  display: flex;
-  flex-direction: column;
-}
-.theme-clinic.decode-premium .video-c .video-c-feature-body {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 22px 14px 14px 22px;
-}
-.theme-clinic.decode-premium .video-c .video-c-feature .video-c-quote p {
-  max-width: 20ch;
-  font-size: var(--fs-xl);
-  line-height: 1.18;
-  letter-spacing: -0.02em;
-}
-/* Name on one line, the rest under it: a hairline rule above them. */
-.theme-clinic.decode-premium .video-c .video-c-feature-by {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  align-self: stretch;
-  margin: 20px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid rgba(34, 9, 15, 0.08);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-tight);
-  font-weight: 500;
-}
-
-/* The play prompt: a quiet white pill with an ink disc; the red stays on
-   the page's one button. */
-.theme-clinic.decode-premium .video-c .video-c-prompt {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  margin-top: 20px;
-  padding: 6px 20px 6px 6px;
-  border: 1px solid rgba(34, 9, 15, 0.14);
-  border-radius: 999px;
-  background: var(--dp-white);
-  color: var(--dp-ink);
-  font-family: inherit;
-  font-size: var(--fs-sm);
-  line-height: 1.2;
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    transform 160ms var(--dp-ease-out),
-    background-color 160ms var(--dp-ease-out),
-    border-color 160ms var(--dp-ease-out);
-}
-.theme-clinic.decode-premium .video-c .video-c-prompt-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  background: var(--dp-ink);
-  color: var(--dp-white);
-  flex: none;
-}
-.theme-clinic.decode-premium .video-c .video-c-prompt-icon svg {
-  display: block;
-}
-.theme-clinic.decode-premium .video-c .video-c-prompt-time {
-  padding-left: 12px;
-  border-left: 1px solid rgba(34, 9, 15, 0.14);
-  color: var(--dp-muted);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-@media (hover: hover) and (pointer: fine) {
-  .theme-clinic.decode-premium .video-c .video-c-prompt:hover {
-    background: var(--dp-cream);
-    border-color: rgba(34, 9, 15, 0.24);
-  }
-}
-.theme-clinic.decode-premium .video-c .video-c-prompt:active {
-  transform: scale(0.97);
-}
-.theme-clinic.decode-premium .video-c .video-c-prompt:focus-visible {
-  outline: 3px solid var(--dp-red);
-  outline-offset: 2px;
-}
-
-/* From 768px: her square video on the left, her words on the right,
-   vertically centred against it. */
-@media (min-width: 768px) {
-  .theme-clinic.decode-premium .video-c .video-c-feature {
-    display: grid;
-    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
-    align-items: center;
-  }
-  .theme-clinic.decode-premium .video-c .video-c-feature-body {
-    padding: 24px 28px 24px 36px;
-  }
-}
-@media (min-width: 1024px) {
-  .theme-clinic.decode-premium .video-c .video-c-feature {
-    grid-template-columns: minmax(0, 0.94fr) minmax(0, 1fr);
-  }
-  .theme-clinic.decode-premium .video-c .video-c-feature-body {
-    padding: 40px 48px 40px 56px;
-  }
-  .theme-clinic.decode-premium .video-c .video-c-feature .video-c-quote p {
-    font-size: var(--fs-2xl);
-    line-height: 1.12;
-    letter-spacing: -0.025em;
-  }
-  .theme-clinic.decode-premium .video-c .video-c-feature-by {
-    margin-top: 32px;
-    padding-top: 20px;
-  }
-  .theme-clinic.decode-premium .video-c .video-c-prompt {
-    margin-top: 28px;
-  }
-}
-
-/* ── The pair: same template, same height, names on one line ─────────── */
+/* ── The card: same template for all three, names on one line ───────── */
 .theme-clinic.decode-premium .video-c .video-c-side {
   display: flex;
   flex-direction: column;
@@ -399,8 +268,8 @@
     font-size: var(--fs-2xs);
   }
 }
-/* Desktop: her line one step up, so both lines run to two and the pair
-   reads as a matched set; still a clear step under the featured line. */
+/* Desktop: her line one step up, so the three lines run to two and the
+   row reads as a matched set. */
 @media (min-width: 1024px) {
   .theme-clinic.decode-premium .video-c .video-c-side-body {
     padding: 22px 22px 16px 28px;
@@ -421,13 +290,12 @@
 
 /* ── Reduced motion: the final state, no movement ─────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  .theme-clinic.decode-premium .video-c :is(.video-c-play, .video-c-mute, .video-c-prompt) {
+  .theme-clinic.decode-premium .video-c :is(.video-c-play, .video-c-mute) {
     transition: none;
   }
   .theme-clinic.decode-premium .video-c .video-c-frame:hover .video-c-play,
   .theme-clinic.decode-premium .video-c .video-c-frame:active .video-c-play,
-  .theme-clinic.decode-premium .video-c .video-c-mute:active,
-  .theme-clinic.decode-premium .video-c .video-c-prompt:active {
+  .theme-clinic.decode-premium .video-c .video-c-mute:active {
     transform: none;
   }
   .theme-clinic.decode-premium .video-c .video-c-spin {

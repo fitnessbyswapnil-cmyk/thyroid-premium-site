@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WALL } from "@/app/components/TransformationWall";
 import { ALL_CARDS, type ProofCard } from "@/app/components/WhatsappProofSection";
 
@@ -19,9 +19,8 @@ import { ALL_CARDS, type ProofCard } from "@/app/components/WhatsappProofSection
 //          one mark per kilo lost, the condition as the footnote. Tapping the
 //          pair opens the untouched original composite.
 //   chat   ALL_CARDS (WhatsappProofSection): her own line, word for word, as
-//          the headline; a close-up of her WhatsApp screenshot where she said
-//          it, in a window exactly as tall as the photo pair. Tapping it opens
-//          the whole screenshot.
+//          the headline; under it her WHOLE WhatsApp screenshot, uncropped, in
+//          its own shape. Tapping it opens it full screen.
 //
 // Every card: her name, a segment label, her result, the picture. The
 // segment label is her occupation where the data has it ("Bank manager"),
@@ -35,30 +34,22 @@ import { ALL_CARDS, type ProofCard } from "@/app/components/WhatsappProofSection
 
 type Entry = (typeof WALL)[number];
 
-/** Where to look in a screenshot, in the file's own pixels (measured on the
- *  image files, 7-Dec-2026). The box holds the bubble she wrote her line in;
- *  its top and bottom sit in the gap between two bubbles, so no bubble is
- *  sliced through. Pooja's and Priya's are ClientMessages' boxes (the
- *  owner-approved "Zoom on her message" look); Shariya's moved down so the
- *  open-photo mark does not cover her line. Keyed by the image path, never
- *  by a list position. A screenshot with no box still renders: its window
- *  shows the top of the screenshot. */
-type Focus = { srcW: number; srcH: number; x: number; y: number; w: number; h: number };
-const FOCUS: Record<string, Focus> = {
-  // "Aaj morning weight check kiya..." down to "Cravings bhi kaafi control
-  // ho gaye ab.": her line sits mid-window, clear of the open-photo mark.
-  "/whatsapp-proof/Shariya-Sultana.jpeg": { srcW: 610, srcH: 1288, x: 24, y: 238, w: 436, h: 338 },
-  // "Pehle lunch ke baad..." down to the voice note; the TSH line in the middle.
-  "/whatsapp-proof/Pooja-Sharma.jpeg": { srcW: 665, srcH: 1182, x: 29, y: 262, w: 460, h: 345 },
-  // The "Today" chip and her whole first message.
-  "/whatsapp-proof/Priya-Shree.jpeg": { srcW: 724, srcH: 1086, x: 0, y: 103, w: 536, h: 402 },
-  // "Medication change kiya kya?" down to "Didn't think thyroid fat loss...".
-  "/whatsapp-proof/Ritika-Deshmukh.jpeg": { srcW: 651, srcH: 1208, x: 6, y: 272, w: 510, h: 395 },
-  // The photo of her scale (78.8), "itna achha feel ho raha hai coach",
-  // "really grateful to you".
-  "/whatsapp-proof/Sruthi-Reddy.jpeg": { srcW: 609, srcH: 1290, x: 8, y: 556, w: 560, h: 434 },
-  // "Way better! No more constant tiredness..." and the reply under it.
-  "/whatsapp-proof/Namarata R9.png": { srcW: 1080, srcH: 1920, x: 180, y: 1296, w: 720, h: 558 },
+/** Each WhatsApp screenshot's own size in pixels (read from the files,
+ *  7-Dec-2026), so it is drawn whole, in its own shape, with no layout jump.
+ *  Keyed by the image path, never by a list position.
+ *
+ *  7-Dec-2026 (owner): the wall used to show a zoomed-in window on the
+ *  bubble she wrote her line in. Cut out of the phone screen, the bubbles
+ *  read as text typed on a blank page, which looks fake. The whole
+ *  screenshot shows now, never cropped. A screenshot missing from this list
+ *  still renders whole (contained in a phone-shaped box). */
+const SHOT: Record<string, { w: number; h: number }> = {
+  "/whatsapp-proof/Shariya-Sultana.jpeg": { w: 610, h: 1288 },
+  "/whatsapp-proof/Pooja-Sharma.jpeg": { w: 665, h: 1182 },
+  "/whatsapp-proof/Priya-Shree.jpeg": { w: 724, h: 1086 },
+  "/whatsapp-proof/Ritika-Deshmukh.jpeg": { w: 651, h: 1208 },
+  "/whatsapp-proof/Sruthi-Reddy.jpeg": { w: 609, h: 1290 },
+  "/whatsapp-proof/Namarata R9.png": { w: 1080, h: 1920 },
 };
 
 /** Women only. The shared lists are women-only today; this keeps a male
@@ -112,22 +103,24 @@ const CHAT_CARDS: Card[] = ALL_CARDS.map((card): ChatCard => {
   };
 });
 
-// The order, by card key (never by list position). Working women nearest 35
-// first (the ages are in the data, not on the labels): Surekha (36, bank
-// manager), Vaidehi (34, IT), Namrata (34, homemaker). Then the chats that
-// name a kilo figure, largest first (Priya 5.8, Ritika 5.3), then
-// Heenal (26: a measured 15 kg, but the furthest from the 35+ reader). Then
-// the results without a kilo figure: Pooja's TSH, Shariya, Sruthi, and
-// Namrata's own message last, as far as the list allows from her photo card,
-// so her two cards never sit together and read as padding. A card that is
-// not listed here still renders, at the end: proof is never cut by omission.
+// The order, by card key (never by list position). Every before/after photo
+// first, then every WhatsApp chat (owner, 7-Dec-2026: a photo card after the
+// chats read as out of place). Photos: working women nearest 35 first (the
+// ages are in the data, not on the labels): Surekha (36, bank manager),
+// Vaidehi (34, IT), Namrata (34, homemaker), then Heenal (26, IT: a measured
+// 15 kg, but the furthest from the 35+ reader). Chats: the ones that name a
+// kilo figure, largest first (Priya 5.8, Ritika 5.3), then the results
+// without one: Pooja's TSH, Shariya, Sruthi, and Namrata's own message last,
+// as far as the list allows from her photo card, so her two cards never sit
+// together and read as padding. A card that is not listed here still
+// renders, at the end of its kind: proof is never cut by omission.
 const ORDER = [
   "photo:Surekha",
   "photo:Vaidehi",
   "photo:Namrata",
+  "photo:Heenal",
   "chat:Priya Shree",
   "chat:Ritika Deshmukh",
-  "photo:Heenal",
   "chat:Pooja Sharma",
   "chat:Shariya Sultana",
   "chat:Sruthi Reddy",
@@ -141,6 +134,10 @@ const rank = (key: string) => {
 const CARDS: Card[] = [...PHOTO_CARDS, ...CHAT_CARDS]
   .filter((c) => !MEN.has(c.name.split(" ")[0]) && !NOT_HER_WORDS.has(c.name.split(" ")[0]))
   .sort((a, b) => rank(a.key) - rank(b.key));
+// Two grids, photos then chats, so a row never mixes a short photo card with
+// a tall whole screenshot.
+const PHOTOS = CARDS.filter((c) => c.kind === "photo");
+const CHATS = CARDS.filter((c) => c.kind === "chat");
 
 // The heading counts WOMEN, not cards, and the count is derived, never typed.
 // Namrata has two cards (her before/after and her own message; the homepage
@@ -169,22 +166,8 @@ const nb = (s: string) => s.replace(/ /g, " ");
 const PHOTO_SIZES =
   "(max-width: 511px) calc(50vw - 39px), (max-width: 719px) 217px, (max-width: 1023px) calc(25vw - 44px), 151px";
 const ZOOM_SIZES = "(max-width: 560px) 100vw, 520px";
-/** The chat window is the frame's width times the zoom. */
-const lensSizes = (z: number) => {
-  const k = z.toFixed(2);
-  return `(max-width: 511px) calc((100vw - 72px) * ${k}), (max-width: 719px) ${Math.ceil(440 * z)}px, (max-width: 1023px) calc((50vw - 82px) * ${k}), ${Math.ceil(308 * z)}px`;
-};
-
-/** The box's centre and zoom, handed to CSS (case-wall.css, .wall-c-lens-img):
- *  the picture is `z` frames wide and its box centre sits on the frame's
- *  centre, so the frame shows the box whatever the card's width. */
-function lensStyle(f: Focus): CSSProperties {
-  return {
-    "--wall-c-z": (f.srcW / f.w).toFixed(4),
-    "--wall-c-cx": ((f.x + f.w / 2) / f.srcW).toFixed(4),
-    "--wall-c-cy": ((f.y + f.h / 2) / f.srcH).toFixed(4),
-  } as CSSProperties;
-}
+/** A whole screenshot is the card's inner width (see the column widths above). */
+const SHOT_SIZES = "(max-width: 511px) calc(100vw - 72px), (max-width: 719px) 440px, (max-width: 1023px) calc(50vw - 82px), 308px";
 
 /**
  * Quiet entrance, the same contract as TransformationWall's: nothing is
@@ -398,7 +381,7 @@ function PhotoBody({ card, open, openerRef }: BodyProps<PhotoCard>) {
 
 function ChatBody({ card, open, openerRef }: BodyProps<ChatCard>) {
   const { card: proof, name } = card;
-  const focus = FOCUS[proof.image];
+  const shot = SHOT[proof.image];
   return (
     <>
       {/* Her own words. A card without a verbatim line shows the site's
@@ -417,40 +400,37 @@ function ChatBody({ card, open, openerRef }: BodyProps<ChatCard>) {
         )}
       </h3>
 
-      {/* Same frame as the photo pair: an unseen sizer has the shape of one
-          photo, so the window is exactly as tall as the pair on every card.
-          The screenshot is never edited and nothing is drawn on it. */}
+      {/* Her whole screenshot, as she sent it: never cropped, never edited,
+          nothing drawn on it. */}
       <button
         ref={openerRef}
         type="button"
-        className="wall-c-photos wall-c-photos-chat"
+        className="wall-c-shot"
         onClick={open}
-        aria-label={`See ${name}'s full WhatsApp chat`}
+        aria-label={`See ${name}'s WhatsApp chat full screen`}
       >
-        <span className="wall-c-sizer" aria-hidden="true" />
-        <span className="wall-c-lens">
-          {focus ? (
+        {shot ? (
+          <Image
+            src={proof.image}
+            width={shot.w}
+            height={shot.h}
+            sizes={SHOT_SIZES}
+            alt={`${name}'s WhatsApp chat`}
+            className="wall-c-shot-img"
+            draggable={false}
+          />
+        ) : (
+          <span className="wall-c-shot-box">
             <Image
               src={proof.image}
-              width={focus.srcW}
-              height={focus.srcH}
-              sizes={lensSizes(focus.srcW / focus.w)}
-              alt=""
-              className="wall-c-lens-img"
-              style={lensStyle(focus)}
-              draggable={false}
-            />
-          ) : (
-            <Image
-              src={proof.image}
-              alt=""
+              alt={`${name}'s WhatsApp chat`}
               fill
-              sizes="(max-width: 511px) calc(100vw - 72px), 440px"
-              className="wall-c-lens-img wall-c-lens-top"
+              sizes={SHOT_SIZES}
+              className="wall-c-shot-fit"
               draggable={false}
             />
-          )}
-        </span>
+          </span>
+        )}
         <span className="wall-c-expand" aria-hidden="true">
           <ExpandIcon />
         </span>
@@ -481,9 +461,14 @@ export default function CaseWall() {
         </header>
 
         {/* Stacked, never a carousel: one column on a phone, two from 720px,
-            three from 1024px (case-wall.css). */}
-        <div className="wall-c-grid">
-          {CARDS.map((card) => (
+            three from 1024px (case-wall.css). Photos, then chats. */}
+        <div className="wall-c-grid" data-kind="photo">
+          {PHOTOS.map((card) => (
+            <CaseCard key={card.key} card={card} />
+          ))}
+        </div>
+        <div className="wall-c-grid wall-c-grid-chat" data-kind="chat">
+          {CHATS.map((card) => (
             <CaseCard key={card.key} card={card} />
           ))}
         </div>
