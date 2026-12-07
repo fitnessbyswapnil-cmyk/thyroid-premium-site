@@ -113,7 +113,7 @@ test("marketing is always withheld; booking messages are withheld while the owne
 });
 
 test("only approved Utility templates are not marketing; drafts and unknown names count as marketing", () => {
-  for (const n of ["booking_confirmed_free_v3", "call_reminder_1h_v2", "booking_confirmed_free_v2", "booking_confirmed_partner_v1", "call_reminder_24h", "call_reminder_1h"]) {
+  for (const n of ["booking_confirmed_free_v3", "call_reminder_1h_v2", "assessment_result_v1", "booking_confirmed_free_v2", "booking_confirmed_partner_v1", "call_reminder_24h", "call_reminder_1h"]) {
     assert.equal(isMarketingTemplate(n), false, n);
   }
   for (const n of ["free_booking_nudge_v1", "free_booking_nudge_day3_v1", "welcome_lead_score_v2", "welcome_lead_v2", "followup_day1_v1", "call_thank_you_v1", "something_new"]) {
@@ -145,8 +145,8 @@ test("a bulk list loses its opted-out women and keeps its order; unknown holds m
 test("a STOP is stored under the hash of her digits, once, and found again by any format of her number", async (t) => {
   const o = await openDb();
   if (!o) return t.skip("node:sqlite unavailable");
-  assert.equal(await recordOptOut("919876543210", deps(o.db)), true);
-  assert.equal(await recordOptOut("+91 98765 43210", deps(o.db, NOW + 60_000)), true);
+  assert.equal(await recordOptOut("919876543210", deps(o.db)), "added", "the first STOP puts her on the list");
+  assert.equal(await recordOptOut("+91 98765 43210", deps(o.db, NOW + 60_000)), "already", "a repeat, in any format, adds nothing");
   const rows = o.sqlite.prepare("SELECT * FROM wa_optout").all().map(plain);
   assert.deepEqual(rows, [{ phone_key: await hashKey("p:9876543210"), at: NOW }], "first time kept, never the number");
   assert.equal(await isOptedOut("09876543210", deps(o.db)), true);

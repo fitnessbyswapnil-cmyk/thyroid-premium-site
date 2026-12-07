@@ -153,15 +153,24 @@ test("owner: only his test identities get v3; she keeps v2", () => {
   assert.equal(plan("Swapnil Umbarkar", HER).template, BOOKING_CONFIRMED_V3_TEMPLATE);
 });
 
-test("on: v3 with first name and slot; no slot keeps v2; the partner template keeps precedence", () => {
+test("on: v3 with first name and slot; no slot keeps v2; v3 wins over the partner template", () => {
   const p = (over: Partial<Parameters<typeof planBookingConfirmation>[0]>) =>
     planBookingConfirmation({ fullName: "Priya Sharma", sessionWhen: WHEN, phone: HER, flag: null, v3Flag: "on", ...over });
   assert.deepEqual(p({}), { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: ["Priya", `${WHEN} IST`], reason: "v3" });
   assert.deepEqual(p({ sessionWhen: "" }), { template: BOOKING_CONFIRMED_TEMPLATE, params: ["Priya"], reason: "flag_off" });
   assert.deepEqual(p({ fullName: "" }).params, ["there", `${WHEN} IST`]);
-  assert.equal(p({ flag: "on", partnerOnCall: "unsure" }).template, BOOKING_CONFIRMED_PARTNER_TEMPLATE);
+  // Partner switch on and she is not the sole decider: v3 still wins, so she
+  // keeps the Confirm my call / I need to reschedule buttons.
+  for (const partnerOnCall of ["yes", "unsure", "no"]) {
+    assert.deepEqual(p({ flag: "on", partnerOnCall }), { template: BOOKING_CONFIRMED_V3_TEMPLATE, params: ["Priya", `${WHEN} IST`], reason: "v3" }, partnerOnCall);
+  }
   assert.equal(p({ flag: "on", partnerOnCall: "" }).template, BOOKING_CONFIRMED_V3_TEMPLATE, "a sole decider gets v3");
   assert.equal(p({ flag: "on", partnerOnCall: "yes", sessionWhen: "" }).template, BOOKING_CONFIRMED_TEMPLATE);
+  // The partner template only where v3 does not cover her: owner mode, not his identity.
+  const notCovered = planBookingConfirmation({ fullName: "Priya Sharma", sessionWhen: WHEN, phone: HER, flag: "on", v3Flag: "owner", partnerOnCall: "unsure" });
+  assert.deepEqual(notCovered, { template: BOOKING_CONFIRMED_PARTNER_TEMPLATE, params: [WHEN], reason: "partner" });
+  const him = planBookingConfirmation({ fullName: "Test Lead", sessionWhen: WHEN, phone: OWNER, flag: "on", v3Flag: "owner", partnerOnCall: "unsure" });
+  assert.equal(him.template, BOOKING_CONFIRMED_V3_TEMPLATE, "owner mode: his test identity gets v3 over the partner template");
   // {{2}} is one line with its zone, never doubled.
   assert.equal(v3SessionWhen("Wed,\n9 Dec\tat 7 pm"), "Wed, 9 Dec at 7 pm IST");
   assert.equal(v3SessionWhen("7:00 pm IST"), "7:00 pm IST");
