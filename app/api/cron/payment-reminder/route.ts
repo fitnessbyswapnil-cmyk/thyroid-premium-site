@@ -488,6 +488,15 @@ export async function GET(req: NextRequest) {
       optedOut,
       civilHour: isWithinSendingHoursIST(runAt),
     });
+    // At most one report request per run: a woman whose 24 h reminder this run
+    // is v2 (it carries the report line) gets no nudge now. If the nudge is
+    // still due it goes on a later run.
+    const v2ThisRun = new Set(
+      [...call24Sends.entries()].filter(([, p]) => p.reason === "v2").map(([c]) => String(c.phone).replace(/\D/g, "").slice(-10)),
+    );
+    reportNudgePlan.candidates = reportNudgePlan.candidates.filter(
+      (c) => !v2ThisRun.has(String(c.phone).replace(/\D/g, "").slice(-10)),
+    );
 
     const templatesV3 = {
       mode: v3Mode,

@@ -824,6 +824,10 @@ test("the retry job: misses from anyone, leads and booked numbers, each in the r
   const byId = Object.fromEntries(rows(o.sqlite).map((x) => [x?.media_id, x?.kind]));
   assert.equal(byId["710000000002"], "pending:started", "a save still running is not raced");
   assert.equal(byId["710000000004"], undefined, "a stranger's report from before the webhook kept everything is left alone");
+  // A report the retry saved stops the report reminders for her (lib/wa-flow-state).
+  const { readFlowState } = await import("./wa-flow-state.ts");
+  assert.notEqual((await readFlowState(o.db, "919876543210"))?.reportReceivedAt ?? null, null, "her 9 MB scan counts as arrived");
+  assert.equal(await readFlowState(o.db, "917000000002"), null, "nothing stamped for a file that was not saved");
 });
 
 test("runReportRetry: idle without misses (no sheet read), runs for a miss or on the sweep, and keeps inside the cron's subrequests and time", async (t) => {

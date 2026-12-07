@@ -64,6 +64,7 @@
  */
 import { getLedgerDb, type D1Database } from "./ledger.ts";
 import { hashKey } from "./journey-store.ts";
+import { markReportReceived } from "./wa-flow-state.ts";
 import { liveBridgeConfig } from "./bridge-settings.ts";
 import {
   BridgeError, MAX_FILE_BYTES, SAVE_FILE_TIMEOUT_MS, bridgeHint, digits10, istDate, saveClientFile,
@@ -1012,6 +1013,10 @@ export async function backfillReports(deps: Partial<BackfillDeps> = {}, opts: Ba
       if (r.saved) {
         saved++;
         settled++;
+        // Her report is in (lib/wa-flow-state): the 6 h nudge and the 24 h
+        // reminder's report line stop asking for it. The webhook stamps the
+        // saves that finish there; this covers the ones that finished here.
+        await markReportReceived(await d.db().catch(() => null), item.phone, d.now()).catch(() => "unclaimed");
         continue;
       }
       skipped++;
