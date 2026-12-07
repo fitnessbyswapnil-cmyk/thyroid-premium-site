@@ -36,8 +36,9 @@ import LeanMethod from "./LeanMethod";
  * that names the method, the video right under it, the button, then a lot of
  * proof before any argument:
  *   1 hero (cream) ...... who-it's-for pill, headline with the method's name,
- *                         guarantee, the four things I fix, the owner's
- *                         video, button, one-tap start, stat tiles
+ *                         the week-4 promise, the four things I fix, the
+ *                         owner's video, button, the 5-calls line, one-tap
+ *                         start, stat tiles
  *   2 results (sand) .... every woman's before/after and messages + button
  *   3 video stories ..... three client videos (cream)
  *   4 who it's for ...... for you / not for you + button (sand)
@@ -184,8 +185,11 @@ const NOT_FOR_YOU = [
 // "WHY NOW" WAS CUT on 6-Dec-2026 (phase 2, a shorter page): "What will the
 // next year look like?" over three moments (a family wedding, the dose going
 // up, a photo). Urgency on this page still comes only from her own life,
-// never from a slot count or a deadline; lib/decode-landing.test.ts keeps
-// that rule on the lists that remain.
+// never from a slots-left count or a deadline; lib/decode-landing.test.ts
+// keeps that rule on the lists that remain. ONE stated limit is allowed
+// (owner, 7-Dec-2026): the hero's "I take only 5 calls a week.", a marketing
+// line by his decision. Cal.com stays uncapped and every booking is taken
+// (owner, 7-Dec). Never a countdown, and in the hero only.
 
 // 6-Dec-2026 (premium pass, NEEDS OWNER APPROVAL before it ships): "Who is
 // on the call?" became "What happens on the call?", keeping its "not an
@@ -200,6 +204,9 @@ const NOT_FOR_YOU = [
 // 7-Dec-2026 (Aakash order, owner approved): "Will you try to sell me
 // something?" answers the fear a free call raises, straight after "Is it
 // really free?". No price, on purpose.
+// 7-Dec-2026 (later): ", read line by line," left the "Tried diets" answer to
+// make room in the word budget for the week-4 promise and the 5-calls line.
+// The page still says "line by line" three times.
 const FAQ = [
   { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call. The 3-month coaching after it is paid." },
   {
@@ -208,7 +215,7 @@ const FAQ = [
   },
   {
     q: "Tried diets and dietitians before. What is different?",
-    a: "Most plans start with your plate. I start with your blood report, read line by line, before we change anything.",
+    a: "Most plans start with your plate. I start with your blood report before we change anything.",
   },
   {
     q: "What happens on the call?",
@@ -416,8 +423,8 @@ export default function DecodePage() {
 
       {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
       {/* Left-aligned copy since 6-Dec-2026 (phase 2): pill, headline,
-          guarantee, the four things I fix, button and trust line read down
-          one left edge. The one-tap start and the video stay panels.
+          the week-4 promise, the four things I fix, button, the 5-calls
+          line and trust line read down one left edge. The one-tap start and the video stay panels.
 
           7-Dec-2026 (Aakash order, owner approved): who it is for in a red
           pill, a headline that names the method, the video straight under
@@ -462,8 +469,16 @@ export default function DecodePage() {
             I&rsquo;ll help you lose <span className="decode-gold">10+&nbsp;kg</span> and get your energy back in 90&nbsp;days with my Thyroid L.E.A.N.&nbsp;Method
           </h1>
 
+          {/* THE WEEK-4 PROMISE (owner approved, 7-Dec-2026). Until then this
+              line read "Or I'll keep coaching you free until you get there."
+              That promised an outcome (that she gets there), which clashes
+              with Terms 15.2 (lib/legal/terms-v1-0.ts: no guarantee of any
+              specific outcome). This one promises only what he controls, a
+              rebuilt plan at no extra cost, on a condition she controls. Same
+              element and style as the old line; the class keeps its old name
+              so the order test and premium/page.css still find it. */}
           <p className="hero-guarantee mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
-            Or I&rsquo;ll keep coaching you free until you get there.
+            Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.
           </p>
 
           {/* 7-Dec-2026 (Aakash order): the "doing everything right" half of
@@ -534,10 +549,21 @@ export default function DecodePage() {
 
           <div className="hero-cta">
             <BookButton />
-            {/* ONE trust line under the button (6-Dec-2026, premium plan step
-                2). It merges two lines: "Every case is personally reviewed
-                before the call." and "No card, nothing to pay. Come with your
-                report and leave knowing your blocker."
+            {/* FIVE CALLS A WEEK (owner's line, 7-Dec-2026). A marketing line
+                only: Cal.com stays uncapped, every booking is taken. It
+                sits under the cost line because that line ends on the call,
+                and it reads straight into "I review your case" below, which is
+                why there are only 5. Quiet on purpose (premium/page.css,
+                .hero-calls): muted ink, no red, no motion. Hero only, not in
+                BookButton, so the other buttons do not repeat it. */}
+            <p className="hero-calls text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
+              I take only 5 calls a week.
+            </p>
+            {/* ONE trust line under the button and the 5-calls line
+                (6-Dec-2026, premium plan step 2). It merges two lines: "Every
+                case is personally reviewed before the call." and "No card,
+                nothing to pay. Come with your report and leave knowing your
+                blocker."
 
                 That second line replaced the refund line, this page's
                 strongest risk-reversal sentence. With nothing to refund it was
@@ -546,10 +572,12 @@ export default function DecodePage() {
                 stands (lib/decode-landing.test.ts holds the words). Do not
                 reinstate the ₹299 wording while the call is free.
 
-                6-Dec-2026 (copy cut): one sentence only. The same promise also
-                sits under "Three steps to your call" ("Even if we never work
-                together, you leave with the answers."), and the test pins it
-                there. */}
+                6-Dec-2026 (copy cut): one sentence only. Since 7-Dec-2026 this
+                is the page's only no-empty-handed line, and the test pins it
+                here. The line that repeated it under "Three steps to your
+                call" ("Even if we never work together, you leave with the
+                answers.") went that day (owner): it told her the free call was
+                all she needed, which gave away the reason to buy. */}
             <p className="hero-trust text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
               I review your case before the call, and you leave knowing your blocker.
             </p>
@@ -675,16 +703,20 @@ export default function DecodePage() {
 
       <div className="band-sand">
         {/* ── 8. How it works, and what she leaves with ────────────────── */}
-        {/* The sub line is the page's no-empty-handed promise (pinned in
-            lib/decode-landing.test.ts). "What you leave with" was a section
-            of its own until 6-Dec-2026; it is three ticks in the same card
-            now, under the steps that get her there. */}
+        {/* The sub line says what the call is: 60 minutes on Google Meet, at
+            a time that suits her work day (owner, 7-Dec-2026; pinned in
+            lib/decode-landing.test.ts). Until then it was the no-empty-handed
+            promise, "Even if we never work together, you leave with the
+            answers.", cut because it gave away the value of buying; that
+            promise lives in the hero trust line now. "What you leave with"
+            was a section of its own until 6-Dec-2026; it is three ticks in
+            the same card now, under the steps that get her there. */}
         <section className="px-4 md:px-6" aria-labelledby="steps-heading">
           <div className="mx-auto w-full max-w-[640px]">
             <SectionHead
               id="steps-heading"
               label="How it works"
-              sub="Even if we never work together, you leave with the answers."
+              sub="60 minutes on Google Meet, at a time that suits your work day."
             >
               Three steps to your <span className="decode-gold">call</span>
             </SectionHead>

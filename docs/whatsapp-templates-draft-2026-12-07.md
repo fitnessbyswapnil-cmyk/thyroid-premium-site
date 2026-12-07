@@ -7,6 +7,9 @@ she replies (the switch `PRECALL_STORY_AUTOSEND`, off until you turn it on).
 
 Submit in WhatsApp Manager → Message templates → Create → Utility. Language: English.
 
+**Submit the two "FINAL FOR SUBMISSION" blocks near the end of this file, not the
+drafts just below them.** The drafts are kept for the reasoning.
+
 ---
 
 ## 1. `booking_confirmed_free_v3` (replaces v2 once approved)
@@ -61,5 +64,95 @@ No buttons.
 
 ---
 
-After both are approved, tell me and I wire them in (the code change is small: the
-names, the new parameters, and the Confirm / Reschedule replies).
+Both are already wired in behind the switch `WA_TEMPLATES_V3` (OFF until you turn
+it on, see the end of this file). Submit exactly the two blocks below.
+
+---
+
+## FINAL FOR SUBMISSION: `booking_confirmed_free_v3`
+
+| Field | Value |
+|---|---|
+| Name | `booking_confirmed_free_v3` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, your thyroid call with Swapnil is booked for {{2}}.
+
+📄 Before the call, please send a photo of your latest thyroid report (TSH, T3, T4) in this chat. No report yet? Come anyway.
+
+Please tap Confirm my call so I know you will be there.
+```
+
+**Buttons** (type: Quick reply, not links)
+
+1. `Confirm my call`
+2. `I need to reschedule`
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `Tuesday, 9 December 2026 at 07:00 pm IST`
+
+Changes from the draft above: "free" is gone from the first line (a plain appointment
+message is what Meta files as Utility), and the last line names the button exactly.
+
+---
+
+## FINAL FOR SUBMISSION: `call_reminder_1h_v2`
+
+| Field | Value |
+|---|---|
+| Name | `call_reminder_1h_v2` |
+| Category | UTILITY |
+| Language | en (English) |
+| Header | none |
+| Footer | none |
+
+**Body (exact, copy as is)**
+
+```text
+Hi {{1}}, your call with Swapnil starts in one hour, at {{2}}.
+
+Join from your phone or laptop here: {{3}}
+
+Please keep your thyroid report and a pen ready.
+```
+
+**Buttons**: none.
+
+**Sample values**
+
+- `{{1}}` = `Priya`
+- `{{2}}` = `7:00 pm IST`
+- `{{3}}` = `https://meet.google.com/abc-defg-hij`
+
+---
+
+## Checks both blocks pass (held by `lib/wa-templates-v3.test.ts`)
+
+- Utility only: no client story, no image, no video, no price, no offer.
+- No em dash, simple English, none of the words unlock, elevate, transform, journey, weigh.
+- Placeholders run {{1}}, {{2}}, ... with no gap, and the code sends exactly that many
+  values: v3 sends 2 (first name, slot), 1h v2 sends 3 (first name, time, Meet link).
+- The button labels are the ones the webhook listens for.
+
+## Turning them on (only after Meta approves BOTH as Utility)
+
+0. Turn on the pre-call story first (`PRECALL_STORY_AUTOSEND`, `owner` then `on`), and
+   keep it at least as wide as this switch: the "Confirm my call" tap is answered by the
+   story, so with the story off her tap gets no reply. Also add both template names to
+   `UTILITY_TEMPLATES` in lib/wa-optout.ts once Meta approves them as Utility.
+1. `npx wrangler secret put WA_TEMPLATES_V3` and type `owner`. Only your own test
+   numbers get the new templates. Book a test call and check: the confirmation with two
+   buttons, a tap of each button, and the 1-hour reminder with the Meet link.
+2. Then the same command with `on`: everyone.
+3. Off at any time: `npx wrangler secret delete WA_TEMPLATES_V3`. Today's templates
+   come back from the next message, no deploy.
+
+If Meta files either one as Marketing, do not turn the switch on; tell me first.

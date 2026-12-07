@@ -47,8 +47,9 @@ const CUTS = {
     label: "Video: Why your thyroid blocks fat loss",
   },
   decode: {
-    // 7-Dec-2026: same 26-Nov cut re-encoded 1080p → 720p (98.5 MB → 21.9 MB, faststart); vsl-2026-11-26.mp4 stays as the rollback.
-    src: `${MEDIA_BASE}/videos/vsl-2026-12-07-720p.mp4`,
+    // 7-Dec-2026: same 26-Nov cut re-encoded from the 1080p master to a lighter 720p (98.5 MB → 14.9 MB: two-pass x264 ~256 kbps + AAC 64 kbps, faststart).
+    // Rollbacks stay on the media domain: vsl-2026-12-07-720p.mp4 (21.9 MB) and vsl-2026-11-26.mp4 (the master).
+    src: `${MEDIA_BASE}/videos/vsl-2026-12-07-lite.mp4`,
     poster: "/videos/posters/vsl-2026-11-10.jpg",
     label: "Video: Swapnil Umbarkar, thyroid fat-loss specialist",
   },

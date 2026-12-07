@@ -328,8 +328,16 @@
   padding-right: 16px;
   padding-top: 12px !important;
   padding-bottom: calc(12px + env(safe-area-inset-bottom)) !important;
-  transition: transform 360ms var(--dp-ease-out);
-  will-change: transform;
+  transition:
+    transform 360ms var(--dp-ease-out),
+    opacity 240ms var(--dp-ease-out);
+  will-change: transform, opacity;
+}
+/* Down (an inline Book button is on screen, or she has finished the quiz):
+   it slides away and fades as it goes, one plain move each way. No pulse,
+   no bounce. */
+.theme-clinic.decode-premium .decode-sticky-bar[aria-hidden="true"] {
+  opacity: 0;
 }
 /* The float shadow sits on its own layer so it can fade with the bar: at
    rest off screen (translateY 110%) a shadow on the bar itself would still

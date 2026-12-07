@@ -96,6 +96,7 @@ import {
 } from "@/lib/decode-gate";
 import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
+import { rememberMoneyDecision } from "@/lib/booked-page-family";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import s from "./DecodeQuiz.module.css";
 
@@ -659,6 +660,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       if (bot.enabled) counted = await leadCounted(res);
     } catch { /* score is shown regardless; the row write is best-effort */ }
     if (bot.enabled && counted && !resubmit) trackLead(leadUser, leadEventId);
+    // Her money-decision answer, kept on this device for /booking-confirmed,
+    // which shows "bring your family" only when someone decides with her
+    // (lib/booked-page-family). Display only; never sent anywhere.
+    rememberMoneyDecision(a.decision);
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
     // Clarity session tags (app/lib/clarity): the stage and the quality tier
     // only, never her answers, so recordings can be filtered to ideal clients.
