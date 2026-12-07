@@ -404,6 +404,13 @@ export async function sendAssessmentResult(
  * A transient failure, or a send skipped for an opt-out, is returned as it is:
  * falling through would send a second template for a problem that may be gone
  * by the next attempt.
+ *
+ * `resultOnly` (7-Dec-2026): she answered "Not right now" to the budget
+ * question (nurture_money, lib/decode-gate.ts), so nothing may ask her to book.
+ * Only (1) may go: its body is her result and its button opens her result page,
+ * which shows her no booking. (2) and (3) are marketing and ask for the call,
+ * so where they would have been the fallback she gets nothing, returned as
+ * `skipped` so the poll settles her row instead of retrying it.
  */
 export async function sendQuizResult(
   phone: string,
@@ -411,8 +418,11 @@ export async function sendQuizResult(
   leadId: string,
   personal: { score: string; markers: string },
   completedAtMs: number,
+  opts: { resultOnly?: boolean } = {},
 ): Promise<{ result: WhatsAppResult; template: string }> {
+  const resultOnly = opts.resultOnly === true
   if (!(leadId && personal.score && personal.markers)) {
+    if (resultOnly) return { result: { sent: false, skipped: 'result only: no score to send' }, template: 'none (result only)' }
     return { result: await sendWelcomeLead(phone, fullName), template: 'welcome_lead_v2' }
   }
   const completedOn = formatQuizDate(completedAtMs)
@@ -420,6 +430,12 @@ export async function sendQuizResult(
     sendAssessmentResult(phone, fullName, leadId, { ...personal, completedOn }, language),
   )
   if (r.sent || !isTemplateConfigError(r.error)) return { result: r, template: ASSESSMENT_RESULT_TEMPLATE }
+  if (resultOnly) {
+    return {
+      result: { sent: false, skipped: `result only: ${r.error ?? 'utility template not sendable'}`.slice(0, 120) },
+      template: `${ASSESSMENT_RESULT_TEMPLATE} (result only, no fallback)`,
+    }
+  }
 
   r = await sendTryingLanguages((language) => sendWelcomeLeadWithLink(phone, fullName, leadId, personal, language))
   if (r.sent || !isTemplateConfigError(r.error)) return { result: r, template: 'welcome_lead_score_v2 (fallback)' }
@@ -692,6 +708,69 @@ export async function sendWhatsAppText(to: string, text: string): Promise<WhatsA
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     console.error('[whatsapp] text send threw', message)
+    return { sent: false, error: message }
+  }
+}
+
+/**
+ * A video, sent free-form by its public https link (added 7-Dec-2026 for the
+ * pre-call client story, lib/precall-story.ts).
+ *
+ * Meta fetches the link itself, so nothing is uploaded from here and the call
+ * costs one request. The file must be MP4 (H.264 video, AAC audio) and at most
+ * 16 MB. Meta answers with a message id as soon as it ACCEPTS the send; a link
+ * it later cannot fetch or play arrives as a failed status on the webhook
+ * (lib/wa-webhook mirrors it into her thread), never here.
+ *
+ * Free-form like sendWhatsAppText: only inside her 24-hour window, else
+ * (#131047), reported as windowClosed. `rejected` is true only when Meta
+ * itself answered with an error, so the caller knows nothing was delivered;
+ * a timeout or a network error may or may not have reached her. Never throws.
+ */
+export async function sendWhatsAppVideo(
+  to: string,
+  link: string,
+  caption = '',
+): Promise<WhatsAppResult & { windowClosed?: boolean; rejected?: boolean }> {
+  const token = readToken()
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID
+  if (!token || !phoneNumberId) return { sent: false, skipped: 'whatsapp_not_configured' }
+
+  const recipient = toWhatsAppNumber(to)
+  if (recipient.length < 12) return { sent: false, skipped: 'invalid_phone' }
+  const url = String(link ?? '').trim()
+  if (!/^https:\/\/\S+$/.test(url)) return { sent: false, skipped: 'invalid_link' }
+  const text = (caption || '').trim().slice(0, 1024)
+
+  try {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: recipient,
+        type: 'video',
+        video: { link: url, ...(text ? { caption: text } : {}) },
+      }),
+      signal: AbortSignal.timeout(8000),
+    })
+    const json = (await res.json().catch(() => ({}))) as { messages?: { id?: string }[]; error?: { message?: string; code?: number } }
+    if (!res.ok || json.error) {
+      const code = json.error?.code
+      const windowClosed = code === 131047
+      const err = windowClosed
+        ? 'Her 24-hour reply window has closed, so only an approved template can reach her.'
+        : `${code ?? res.status}: ${json.error?.message ?? 'unknown'}`
+      console.error(`[whatsapp] video send failed to=***${recipient.slice(-4)} ${err}`)
+      return { sent: false, error: err, rejected: true, ...(windowClosed ? { windowClosed } : {}) }
+    }
+    const messageId = json.messages?.[0]?.id
+    console.log(`[whatsapp] sent video to=***${recipient.slice(-4)} id=${messageId ?? '(none)'}`)
+    return { sent: true, messageId }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error('[whatsapp] video send threw', message)
     return { sent: false, error: message }
   }
 }

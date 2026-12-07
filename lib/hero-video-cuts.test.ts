@@ -41,3 +41,10 @@ test("the decode cut is a file of its own on the media domain", () => {
   assert.match(src, /^`\$\{MEDIA_BASE\}\/videos\/[a-z0-9-]+\.mp4`$/);
   assert.doesNotMatch(src, /\/videos\/vsl\.mp4/, "never reuse the original's file name");
 });
+
+test("the decode cut plays the light 720p file; the homepage cut is untouched", () => {
+  // 7-Dec-2026: the 26-Nov cut re-encoded to 720p (98.5 MB → 21.9 MB) for Indian mobile data.
+  assert.match(cut("decode").src, /\/videos\/vsl-2026-12-07-720p\.mp4`$/);
+  assert.equal(cut("original").src, "VSL_URL", "the homepage keeps its own source");
+  assert.match(PLAYER, /`\$\{MEDIA_BASE\}\/videos\/vsl\.mp4`/, "the homepage file stays vsl.mp4");
+});

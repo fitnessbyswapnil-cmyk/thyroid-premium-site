@@ -57,32 +57,50 @@
   --cta-shadow-hover: none;
   --focus-ring: var(--dp-red);
 
-  /* One family. Every rule elsewhere that reads var(--font-display) or
-     var(--font-body) gets Plus Jakarta Sans inside this scope. */
-  --font-display: var(--font-pjs);
-  --font-body: var(--font-pjs);
-  font-family: var(--font-pjs), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-weight: 500;
+  /* Aakash Varma's faces (7-Dec-2026; measured on his page, see
+     app/decode/layout.tsx): Poppins 700 for headings, Inter for everything
+     else, Montserrat 700 for a video story's name. Every rule elsewhere that
+     reads var(--font-display) gets Poppins inside this scope and every rule
+     that reads var(--font-body) gets Inter.
+     --font-name is for the name line of a video story card, as on his page.
+     --font-pjs is a STOPGAP alias: rules in the other files of this folder,
+     in LeanMethod.module.css and in /decode/variants still name the old
+     Plus Jakarta variable, which no longer exists. Pointing it at the body
+     face keeps those lines in Inter until each one reads --font-body or
+     --font-display; then delete it. */
+  --font-display: var(--font-dp-head);
+  --font-body: var(--font-dp-body);
+  --font-name: var(--font-dp-name);
+  --font-pjs: var(--font-dp-body);
+  font-family: var(--font-dp-body), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* His body copy is Inter 400 with 700 runs (was 500 under Plus Jakarta). */
+  font-weight: 400;
   color: var(--dp-ink);
   -webkit-tap-highlight-color: transparent;
 }
 
 /* ── Type ─────────────────────────────────────────────────────────────── */
+/* Headings: Poppins 700, the only weight loaded, so an 800 asked for
+   anywhere lands on the same 700 face (never a synthesised bold). Normal
+   tracking, as on his page: every section title still fits one 390px line
+   (measured, widest 261 of 350px). Poppins' letters reach 0.8em up and
+   0.28em down, so lines under ~1.1 would let a g or y touch the next line's
+   l or k; hence 1.12 and 1.15 (Plus Jakarta sat at 1.08 and 1.12). */
 .theme-clinic.decode-premium :is(h1, h2, h3, h4, .section-title) {
-  font-family: var(--font-pjs), system-ui, sans-serif;
-  font-weight: 800;
-  letter-spacing: -0.025em;
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0;
   color: var(--t1);
 }
 .theme-clinic.decode-premium h1 {
-  line-height: 1.08;
+  line-height: 1.12;
 }
 .theme-clinic.decode-premium .section-title {
-  line-height: 1.12;
+  line-height: 1.15;
 }
 .theme-clinic.decode-premium :is(h3, h4) {
   font-weight: 700;
-  letter-spacing: -0.015em;
+  letter-spacing: 0;
 }
 
 /* The accent phrase: the ads' red, upright (no synthesised italic), like the
@@ -116,7 +134,8 @@
   padding: 6px 14px;
   text-transform: none;
   letter-spacing: 0;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  /* His pill: Inter 700. */
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.2;
@@ -127,7 +146,7 @@
 }
 .theme-clinic.decode-premium .section-title {
   font-size: clamp(26px, 3.2vw + 14px, 44px);
-  line-height: 1.12;
+  line-height: 1.15;
   text-wrap: balance;
 }
 .theme-clinic.decode-premium h1 {
@@ -138,7 +157,7 @@
   max-width: 36ch;
   font-size: 16px;
   line-height: 1.5;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--dp-muted);
   text-wrap: balance;
 }
@@ -155,11 +174,12 @@
 /* Colours come from the --cta-* tokens above (globals.css paints
    .cta-button with them): red, white label, hover #9a0d29, press #860b23.
    The press also scales to 0.97. */
+/* The label is his button face: Inter 600, normal tracking. */
 .theme-clinic.decode-premium .cta-button {
   border-radius: 999px;
-  font-family: var(--font-pjs), system-ui, sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.005em;
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: 0;
   box-shadow: none;
   transition:
     transform 160ms var(--dp-ease-out),

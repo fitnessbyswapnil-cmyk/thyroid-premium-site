@@ -11,6 +11,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { sendQuizResult } from "./whatsapp.ts";
 import {
   planDelayedWelcomes,
   formatQuizDate,
@@ -259,4 +260,103 @@ test("the poll and quiz-lead both send through the shared chain", () => {
   assert.match(QUIZ, /await sendQuizResult\(\s*phone, name, leadId, \{ score, markers \}, Date\.now\(\),/);
   assert.doesNotMatch(CRON, /sendWelcomeLeadWithLink\(/, "the poll never picks the marketing welcome itself");
   assert.doesNotMatch(QUIZ, /sendWelcomeLeadWithLink\(/, "nor does quiz-lead");
+});
+
+// ── "Not right now" to the budget (nurture_money): her result, nothing else ──
+//
+// assessment_result_v1 is her result and nothing else: no booking line, and its
+// "View my result" button opens her result page, which shows a money-gated
+// woman no booking. So she keeps it. Both marketing fallbacks ask her to book
+// the call, so for her they are never sent.
+
+const GATED_COLS: WelcomeColumns = { ...COLS, gateOutcome: 10 };
+const gatedRow = (gate: string, o: RowOpts = {}) => [...row(o), gate];
+
+test("a money-gated row is still welcomed, flagged result-only; every other row is not", () => {
+  const p = planDelayedWelcomes({
+    rows: [
+      gatedRow("nurture_money", { phone: "919800000001", leadId: "dq_money" }),
+      gatedRow("nurture_timing", { phone: "919800000002", leadId: "dq_timing" }),
+      gatedRow("eligible", { phone: "919800000003", leadId: "dq_eligible" }),
+      gatedRow("", { phone: "919800000004", leadId: "dq_legacy" }),
+    ],
+    cols: GATED_COLS, now: NOW, cal: OPEN_CAL, limit: 10,
+  });
+  const byId = Object.fromEntries(p.candidates.map((c) => [c.leadId, c.resultOnly]));
+  assert.deepEqual(byId, { dq_money: true, dq_timing: false, dq_eligible: false, dq_legacy: false });
+});
+
+test("without a Gate Outcome column nobody is result-only", () => {
+  const p = plan([row()]);
+  assert.equal(p.candidates[0].resultOnly, false);
+});
+
+test("result-only never falls back to a template that asks her to book", () => {
+  const b = fnBody(WA, "sendQuizResult");
+  assert.match(b, /opts: \{ resultOnly\?: boolean \} = \{\}/);
+  // No score to send: the plain marketing welcome is the only other choice, so
+  // she gets nothing, returned as skipped (the poll settles her row).
+  const noScore = b.indexOf("if (!(leadId && personal.score && personal.markers)) {");
+  const noScoreGuard = b.indexOf("if (resultOnly) return", noScore);
+  assert.ok(noScore > 0 && noScoreGuard > noScore && noScoreGuard < b.indexOf("sendWelcomeLead(phone, fullName)", noScore));
+  // The utility send failed on a config error: stop before the marketing chain.
+  const utility = b.indexOf("sendAssessmentResult(");
+  const guard = b.indexOf("if (resultOnly) {", utility);
+  assert.ok(utility > 0 && guard > utility && guard < b.indexOf("sendWelcomeLeadWithLink("), "the guard sits between utility and marketing");
+  assert.match(b.slice(guard, b.indexOf("sendWelcomeLeadWithLink(")), /skipped:/);
+});
+
+test("the poll and quiz-lead both pass the result-only flag from the Gate Outcome", () => {
+  assert.match(CRON, /c\.createdAt,\s*\{ resultOnly: c\.resultOnly \},/);
+  assert.match(CRON, /planDelayedWelcomes\(\{[\s\S]*?gateOutcome: freeNudgeColsBase\.gateOutcome,[\s\S]*?\}\);/);
+  assert.match(QUIZ, /Date\.now\(\),\s*\{ resultOnly: isMoneyGated\(payload\.gateOutcome\) \},/);
+});
+
+/** Meta stubbed: every template send fails as "template does not exist", the
+ *  config error that makes the normal chain fall back to marketing. */
+async function withMissingTemplates(run: (templates: string[]) => Promise<void>) {
+  const saved = { fetch: globalThis.fetch, env: { ...process.env } };
+  const templates: string[] = [];
+  process.env.WHATSAPP_TOKEN = "tok";
+  process.env.WHATSAPP_PHONE_NUMBER_ID = "PNID";
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}")) as { template?: { name?: string } };
+    templates.push(body.template?.name ?? "");
+    return new Response(JSON.stringify({ error: { code: 132001, message: "Template name does not exist in the translation" } }), {
+      status: 404, headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    await run(templates);
+  } finally {
+    globalThis.fetch = saved.fetch;
+    process.env = saved.env;
+  }
+}
+
+test("sent result-only, a missing utility template is settled, never replaced by a booking pitch", async () => {
+  await withMissingTemplates(async (templates) => {
+    const { result } = await sendQuizResult("9876543210", "Meera K", "dq_1_abc", { score: "43", markers: "3" }, NOW, { resultOnly: true });
+    assert.equal(result.sent, false);
+    assert.match(result.skipped ?? "", /^result only/);
+    assert.ok(templates.length > 0, "the utility result was tried");
+    assert.deepEqual([...new Set(templates)], ["assessment_result_v1"], "nothing but her result was tried");
+  });
+});
+
+test("sent result-only with no score, nothing is sent at all", async () => {
+  await withMissingTemplates(async (templates) => {
+    const { result } = await sendQuizResult("9876543210", "Meera K", "dq_1_abc", { score: "", markers: "" }, NOW, { resultOnly: true });
+    assert.equal(result.sent, false);
+    assert.match(result.skipped ?? "", /^result only/);
+    assert.deepEqual(templates, []);
+  });
+});
+
+test("without result-only the chain still falls back exactly as before", async () => {
+  await withMissingTemplates(async (templates) => {
+    await sendQuizResult("9876543210", "Meera K", "dq_1_abc", { score: "43", markers: "3" }, NOW);
+    assert.ok(templates.includes("welcome_lead_score_v2"));
+    assert.ok(templates.includes("welcome_lead_v2"));
+  });
 });

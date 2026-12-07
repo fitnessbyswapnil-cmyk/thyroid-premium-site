@@ -62,7 +62,7 @@
    the margin so the words themselves line up with the phone's left edge. */
 .theme-clinic.decode-premium .wa-card__quote {
   margin: 0;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: var(--fs-lg);
   font-weight: 700;
   line-height: var(--lh-heading);

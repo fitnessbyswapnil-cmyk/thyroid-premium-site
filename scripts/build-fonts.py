@@ -14,7 +14,9 @@ https://github.com/google/fonts/tree/main/ofl :
     caveat/Caveat[wght].ttf                     Version 2.000
     ibmplexsans/IBMPlexSans[wdth,wght].ttf      Version 3.201
     ibmplexmono/IBMPlexMono-{Regular,Medium}.ttf  Version 2.3
-    plusjakartasans/PlusJakartaSans[wght].ttf   Version 2.071 (/decode only, 6-Dec-2026)
+    plusjakartasans/PlusJakartaSans[wght].ttf   Version 2.071 (/decode only, 6-Dec-2026; unused since 7-Dec)
+    poppins/Poppins-Bold.ttf                    Version 4.004 (/decode headings, 7-Dec-2026)
+    montserrat/Montserrat[wght].ttf             Version 9.000 (/decode story names, 7-Dec-2026)
 
 These are the same versions fonts.googleapis.com served the site before the
 switch, and every output is cut the way Google cut it: the same pinned optical
@@ -70,6 +72,11 @@ OUTPUTS = [
     # family of the premium look, the face Miracle Veda's /apply page uses.
     ("plus-jakarta-sans-var.woff2", "plusjakartasans/PlusJakartaSans[wght].ttf",
      {"wght": (400, 800)}, LATIN + "," + LATIN_EXT, True),
+    # /decode since 7-Dec-2026: the faces the reference page (Aakash Varma's)
+    # renders. Poppins 700 for headings (with the rupee sign), Montserrat 700
+    # for the video-story names; body stays the site's Inter.
+    ("poppins-700.woff2", "poppins/Poppins-Bold.ttf", None, LATIN + "," + LATIN_EXT, True),
+    ("montserrat-700.woff2", "montserrat/Montserrat[wght].ttf", {"wght": 700}, LATIN, False),
     # Operator desk: /admin, /crm, /inbox (app/fonts/desk.ts). Latin only, as before.
     ("newsreader-desk-var.woff2", "newsreader/Newsreader[opsz,wght].ttf",
      {"opsz": 16, "wght": (400, 600)}, LATIN, False),

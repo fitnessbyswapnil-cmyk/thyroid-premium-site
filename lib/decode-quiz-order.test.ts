@@ -75,11 +75,15 @@ test("no option label changed when the order did", () => {
     goal: ["Under 5 kg", "5 to 10 kg", "10 to 15 kg", "15 to 20 kg", "More than 20 kg"],
     report: ["Yes, from the last 6 months", "Yes, but it is older", "No, I have not done one"],
     tried: ["No, never", "Yes, under ₹10,000", "Yes, ₹10,000 to ₹25,000", "Yes, more than ₹25,000"],
+    // "Not right now" added 7-Dec-2026 (owner approved, the money step of the
+    // PUMA filter): the one budget answer that gates (lib/decode-gate.ts).
+    // Added at the END, so every existing label kept its text.
     budget: [
       "I can invest ₹50,000",
       "I can invest ₹30,000",
       "I can invest ₹15,000",
       "I'll decide on the call",
+      "Not right now",
     ],
     decision: ["Yes, I decide on my own", "No, I need to discuss it with my spouse or family"],
     timing: ["This week", "This month", "In a month or two", "Just exploring for now"],
@@ -111,6 +115,19 @@ test("the same answers still score the same total", () => {
   // Same answers, different key order — a stand-in for the reorder itself.
   const shuffled = Object.fromEntries(Object.entries(answers).reverse());
   assert.equal(scoreBooking(shuffled).score, first);
+});
+
+test("the money gate reads the budget answer by question id, never by position", () => {
+  // AGENTS.md: a hardcoded question index once silently discarded the last
+  // quiz answer. The gate takes a.budget and a.timing, so adding an option or
+  // moving a question cannot point it at the wrong answer.
+  assert.match(QUIZ, /gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\)/);
+  // QUESTIONS[0] is the one-tap start, by design the first; nothing else is
+  // looked up by a literal position.
+  assert.doesNotMatch(QUIZ, /QUESTIONS\[[1-9]\d*\]/, "no question is looked up by a literal index");
+  const budget = questions().find((q) => q.id === "budget");
+  assert.ok(budget, "the budget question is found by id");
+  assert.equal(budget.options.at(-1), "Not right now");
 });
 
 test("the progress count is read off the list, never typed in", () => {

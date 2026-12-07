@@ -19,6 +19,7 @@ import {
 } from "./ideal-client.ts";
 import { DECIDES_ALONE, PARTNER_ON_CALL_OPTIONS } from "./decode-commitment.ts";
 import { SCORING } from "./lead-scoring.ts";
+import { NURTURE_MONEY_ANSWER } from "./decode-gate.ts";
 
 const IDEAL: IdealAnswers = {
   budget: "I can invest ₹30,000",
@@ -117,6 +118,20 @@ test("not metro: other cities, states and the catch-alls", () => {
     "Nagpur", "Indore", "Surat", "Jaipur", "Other", "Somewhere else", "Kerala", "Lucknow", "Nashik",
     "Punekar town", "Delhite", "", "   ", null, undefined,
   ]) assert.equal(isMetroCity(c as string), false, String(c));
+});
+
+test('"Not right now" to the budget is never ideal, whatever else she answered', () => {
+  // The money gate's answer (lib/decode-gate.ts). She is shown no booking, but
+  // if she ever books by another path this rule must still read her as not
+  // ideal, so no QualifiedSchedule can come from her.
+  assert.equal(NURTURE_MONEY_ANSWER, "Not right now");
+  for (const timing of [TIMING_THIS_WEEK, TIMING_THIS_MONTH]) {
+    const v = verdict({ budget: NURTURE_MONEY_ANSWER, timing });
+    assert.equal(v.ideal, false, timing);
+    assert.deepEqual(v.reasons, ["budget"], timing);
+  }
+  assert.ok(!BUDGET_HIGH.includes(NURTURE_MONEY_ANSWER));
+  assert.notEqual(BUDGET_MID, NURTURE_MONEY_ANSWER);
 });
 
 // ── The labels here are the quiz's own, and the headers are quiz-lead's ──────

@@ -5,7 +5,7 @@ import HeroProofStrip from "@/app/components/HeroProofStrip";
 import HeroVideo from "@/app/components/HeroVideo";
 import DecodeStickyCta from "./DecodeStickyCta";
 import CoachIntro from "./CoachIntro";
-import HashimotoProof, { HASHIMOTO_STORIES } from "@/app/components/HashimotoProof";
+import HashimotoProof from "@/app/components/HashimotoProof";
 import { COACH_IMAGE } from "@/app/lib/authority";
 import { FIRST_QUESTION } from "./first-question";
 import { HERO_FACES } from "./hero-faces";
@@ -31,20 +31,30 @@ import LeanMethod from "./LeanMethod";
  * WORDS: short on purpose (same day, earlier). The long page is kept unchanged
  * at /decode-long.
  *
- * Order (6-Dec-2026, phase 2: a shorter page, every section opening the
- * same way; see the note above DecodePage):
- *   1 hero (cream) ...... headline, stat tiles, button, trust line,
- *                         one-tap start, the owner's video, the results still
- *   2 the problem ....... title, the diet loop, handed-vs-instead cards
- *   3 real results ...... before/afters + button
- *   4 who it's for ...... for you / not for you + button
- *   5 your coach ........ the owner's own words
- *   6 the method ........ Thyroid L.E.A.N. (4 letters, LeanMethod.tsx)
- *   7 video stories ..... client videos + Hashimoto's, one band
- *   8 WhatsApp .......... three screenshots
- *   9 how it works ...... three steps, what she leaves with + button
- *  10 FAQ
- *  11 last button + disclaimer
+ * Order (7-Dec-2026, owner approved: Aakash Varma's coaching-funnel order,
+ * docs/aakash-varma-framework-plan-2026-12-07.md). Who it is for, a headline
+ * that names the method, the video right under it, the button, then a lot of
+ * proof before any argument:
+ *   1 hero (cream) ...... who-it's-for pill, headline with the method's name,
+ *                         guarantee, the four things I fix, the owner's
+ *                         video, button, one-tap start, stat tiles
+ *   2 results (sand) .... every woman's before/after and messages + button
+ *   3 video stories ..... three client videos (cream)
+ *   4 who it's for ...... for you / not for you + button (sand)
+ *   5 why my method works  the diet loop, handed-vs-instead, then the way
+ *                         out: Thyroid L.E.A.N. (cream, one band)
+ *   6 your coach ........ short (sand)
+ *   7 Hashimoto's ....... named stories (cream)
+ *   8 how it works ...... three steps, what she leaves with + button (sand)
+ *   9 FAQ (cream)
+ *  10 last button + disclaimer (sand)
+ *
+ * The 6-Dec-2026 order it replaced (phase 2): hero, the problem, results,
+ * who it's for, coach, the method, video stories + Hashimoto's, WhatsApp
+ * screenshots, how it works, FAQ, last button. The results still under the
+ * hero video (ResultsMarquee) and the WhatsApp band (ClientMessages) went on
+ * 7-Dec: the results wall now comes straight after the hero, and the
+ * WhatsApp cards sit inside it (CaseWall).
  *
  * 26-NOV-2026 (owner): the page was checked against a twelve-part
  * lead-quality structure and four things were added, in place, without moving
@@ -103,13 +113,12 @@ import LeanMethod from "./LeanMethod";
  * sentence here tells the reader she has a thyroid condition.
  */
 
-// The three proof blocks (7-Dec-2026, owner picked each look from three):
-// CaseWall (before/after), ClientStories (videos), ClientMessages (WhatsApp).
-// They read their data from the shared components, which the homepage keeps.
+// The proof blocks (7-Dec-2026, owner picked each look from three):
+// CaseWall (every woman's before/after, with the WhatsApp messages folded in
+// since the Aakash order) and ClientStories (videos). They read their data
+// from the shared components, which the homepage keeps.
 const CaseWall = dynamic(() => import("./proof/CaseWall"));
 const ClientStories = dynamic(() => import("./proof/ClientStories"));
-const ClientMessages = dynamic(() => import("./proof/ClientMessages"));
-const ResultsMarquee = dynamic(() => import("@/app/components/TransformationWall").then((m) => m.ResultsMarquee));
 
 export const metadata: Metadata = {
   title: "Book your 1-1 Thyroid Consultation | Swapnil Umbarkar",
@@ -150,8 +159,15 @@ const STEPS = [
 // 6-Dec-2026 (copy cut to three lines): "Your report says normal and your
 // body says otherwise" left, because the strip, the highlight and the
 // heading above already say "normal report" three times.
+// 7-Dec-2026 (Aakash order, owner approved): six lines. The three above stay
+// word for word; three more in the voice of a busy working woman 35+, the
+// audience the hero pill now names. Each describes her day, never a
+// diagnosis.
 const FOR_YOU = [
+  "You are 35+, working long days, and the weight keeps creeping up",
   "Two years or more on the tablet, and the scale has not moved",
+  "You eat less than everyone at home and still gain",
+  "By evening you are too tired to train, and there is no time left anyway",
   "You have already paid someone else to fix this at least once",
   "You are ready to start within the next 30 days",
 ] as const;
@@ -181,8 +197,19 @@ const NOT_FOR_YOU = [
 // line from 26-Nov, "the 3-month coaching after it is paid", which sat under
 // "What you leave with" until that section became three ticks. It replaced
 // "nothing added at the end", which said less.
+// 7-Dec-2026 (Aakash order, owner approved): "Will you try to sell me
+// something?" answers the fear a free call raises, straight after "Is it
+// really free?". No price, on purpose.
 const FAQ = [
   { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call. The 3-month coaching after it is paid." },
+  {
+    q: "Will you try to sell me something?",
+    a: "If you are a good fit, at the end of the call I show you how my 3-month coaching works. If you are not, I tell you that honestly.",
+  },
+  {
+    q: "Tried diets and dietitians before. What is different?",
+    a: "Most plans start with your plate. I start with your blood report, read line by line, before we change anything.",
+  },
   {
     q: "What happens on the call?",
     a: "You talk to me, not an assistant or a sales team, for 60 minutes. I read your report line by line and you leave with your Root Cause Map.",
@@ -203,6 +230,13 @@ const FAQ = [
 const SHOW_PROGRAMME_PRICE = false;
 
 /**
+ * WHY MY METHOD WORKS (7-Dec-2026, Aakash order, owner approved). The old
+ * "The problem" band and "The method" band are one band now: the diet loop,
+ * the handed-vs-instead cards, then the way out, Thyroid L.E.A.N. The
+ * problem's title was "Normal fat loss and thyroid fat loss are not the same
+ * thing"; the method's was "The Thyroid L.E.A.N. method", which is now the
+ * band's small h3 over LeanMethod. One h2 for the band (method-heading).
+ *
  * THE PROBLEM (6-Dec-2026, phase 2). One section where there were three
  * pieces: the "Sound familiar?" strip, "Normal fat loss and thyroid fat loss
  * are not the same thing" with the diet loop, and the handed-vs-instead
@@ -337,28 +371,10 @@ function BookButton() {
   );
 }
 
-/** A client's own words beside a button: social proof at the moment she
- *  decides. Verbatim from HashimotoProof's data, never retyped here.
- *  6-Dec-2026 (phase 2): ONE on the page, under the booking steps, where she
- *  decides whether the call is worth an hour. Divya M.'s, under the wall,
- *  went: the wall above it already makes that point. */
-function ButtonQuote({ who, sentences = 1 }: { who: string; sentences?: number }) {
-  const story = HASHIMOTO_STORIES.find((h) => h.name === who);
-  // Braced on purpose: the word-budget test reads text between ">" and "<",
-  // and without the brace it counted this line of code as twelve words.
-  if (!story) {
-    return null;
-  }
-  const words = story.quote.split(/(?<=\.)\s/).slice(0, sentences).join(" ");
-  return (
-    <figure className="button-quote">
-      <blockquote className="m-0">&ldquo;{words}&rdquo;</blockquote>
-      <figcaption>
-        {story.name} &middot; {story.where}
-      </figcaption>
-    </figure>
-  );
-}
+// THE BUTTON QUOTE WENT on 7-Dec-2026. ButtonQuote set Kavitha N.'s first two
+// sentences (from HashimotoProof's data) under the steps' Book button. The
+// Hashimoto band now prints her words and Divya M.'s in full, a little
+// higher up the page, so the quote under the button only repeated them.
 
 /** A Book button straight under the section before it, in the same band. */
 function ButtonRow() {
@@ -399,14 +415,19 @@ export default function DecodePage() {
       <RevealOnScroll />
 
       {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
-      {/* Left-aligned copy since 6-Dec-2026 (phase 2): eyebrow, headline,
-          guarantee, button and trust line read down one left edge. The
-          one-tap start and the video below stay centred panels. */}
+      {/* Left-aligned copy since 6-Dec-2026 (phase 2): pill, headline,
+          guarantee, the four things I fix, button and trust line read down
+          one left edge. The one-tap start and the video stay panels.
+
+          7-Dec-2026 (Aakash order, owner approved): who it is for in a red
+          pill, a headline that names the method, the video straight under
+          the copy, then the button. The grey qualifier this pill replaced
+          read "For working Indian women 28+ who are doing everything right
+          and still feel stuck"; its second half now opens the line under
+          the guarantee. The pill names her situation, never a condition. */}
       <section className="decode-hero">
         <div className="decode-hero__inner container-default">
-          <p className="hero-for m-0 text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
-            For working Indian women 28+ who are doing everything right and still feel stuck
-          </p>
+          <p className="hero-for">For busy working women 35+</p>
           {/* The family is NOT pinned here any more. It used to be set inline
               to the body face, which beat every stylesheet rule by
               specificity, so /decode's headline could not be reskinned without
@@ -433,12 +454,23 @@ export default function DecodePage() {
                 therefore stated as what coaching can honestly move — metabolism,
                 energy, strength — and the guarantee carries the weight the
                 kilogram figure used to. */}
-            {/* The key number is red, like the ad's (6-Dec-2026). */}
-            I&rsquo;ll help you lose <span className="decode-gold">10+&nbsp;kg</span>, improve your metabolism &amp; energy levels in 90 days
+            {/* The key number is red, like the ad's (6-Dec-2026). It stays
+                the ONE red phrase in the headline: the method's name is
+                set in ink (7-Dec-2026), so the section system's one-key-word
+                rule holds here too. Until 7-Dec the promise read "lose 10+ kg,
+                improve your metabolism & energy levels in 90 days". */}
+            I&rsquo;ll help you lose <span className="decode-gold">10+&nbsp;kg</span> and get your energy back in 90&nbsp;days with my Thyroid L.E.A.N.&nbsp;Method
           </h1>
 
           <p className="hero-guarantee mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
             Or I&rsquo;ll keep coaching you free until you get there.
+          </p>
+
+          {/* 7-Dec-2026 (Aakash order): the "doing everything right" half of
+              the old qualifier, then the four things the method works on,
+              by their L.E.A.N. names. */}
+          <p className="hero-sub mb-0 mt-3 text-[length:var(--fs-base)] leading-[var(--lh-body)] text-[var(--t2)]">
+            L.E.A.N. works on 4 things: Labs Decoded, Eat for Hormones, Activate Metabolism and Nourish Recovery.
           </p>
 
           {/* THE META QUALIFIER WAS REMOVED HERE ON 08-NOV-2026, on the owner's
@@ -475,12 +507,30 @@ export default function DecodePage() {
               anything to look at, on traffic that is 82% mobile and 70% Instagram
               or Facebook in-app browser.
 
-              So: proof comes before the ask, the refund line moves under the
-              button where it answers an objection instead of adding to the wall of
-              text, and the video stays below the button so it cannot push the CTA
-              down the page. Anything added to this hero in future goes BELOW the
-              button, not above it. */}
-          <HeroProofStrip claimsOnly countUp face={COACH_IMAGE} faces={HERO_FACES} premium />
+              The 22-Sep answer was: proof before the ask, and the video BELOW
+              the button so it could not push the CTA down the page.
+
+              7-DEC-2026, REVERSED ON PURPOSE (owner approved Aakash Varma's
+              order): the video sits straight under the copy, the button under
+              the video, then the one-tap start and the stat tiles. The video
+              is now the thing to look at on the first screen, which answers
+              the same Clarity finding a different way. The risk is the one
+              above: the button falls below the first screen on a phone. If
+              Clarity shows mobile drop-off rising again after this ships,
+              this is the first thing to check. */}
+
+          {/* The owner's own video: the 26-Nov-2026 cut that ends on the free
+              session (the homepage keeps the original; see CUTS in
+              HeroVideo). It runs 6:02, hence the label. Only its poster loads
+              until she taps play (never autoplay), so it costs the page
+              almost nothing. Was labelled "Why thyroid fat loss is different"
+              until 7-Dec-2026. */}
+          <div className="hero-video mx-auto w-full max-w-[560px] text-center">
+            <p className="hero-video__label mb-3 text-[length:var(--fs-xs)] text-[var(--t1)]">
+              Watch this before you book &middot; 6 min
+            </p>
+            <HeroVideo cut="decode" />
+          </div>
 
           <div className="hero-cta">
             <BookButton />
@@ -531,17 +581,11 @@ export default function DecodePage() {
             </div>
           </form>
 
-          {/* The owner's own video: the 10-Nov-2026 cut that ends on the free
-              session (the homepage keeps the original; see CUTS in
-              HeroVideo). Only its poster loads until she taps play, so it
-              costs the page almost nothing. */}
-          <div className="hero-video mx-auto w-full max-w-[560px] text-center">
-            <p className="hero-video__label mb-3 text-[length:var(--fs-xs)] text-[var(--t1)]">
-              Why thyroid fat loss is different
-            </p>
-            <HeroVideo cut="decode" />
-          </div>
-          <ResultsMarquee premium />
+          {/* The stat tiles close the hero since 7-Dec-2026 (they sat above
+              the button until then). The results still that followed the
+              video (ResultsMarquee) went the same day: the results wall now
+              comes straight after the hero. */}
+          <HeroProofStrip claimsOnly countUp face={COACH_IMAGE} faces={HERO_FACES} premium />
         </div>
       </section>
 
@@ -549,44 +593,26 @@ export default function DecodePage() {
           from top to bottom, cream and sand taking turns, one section (and
           its button) per band, so each section reads as one block. The
           vertical padding is the same for every section (premium/page.css).
-          The section ORDER is the one lib/decode-landing.test.ts pins. */}
+          The section ORDER is the one lib/decode-landing.test.ts pins.
+          7-Dec-2026 (Aakash order): the hero is cream, so the bands now run
+          sand, cream, sand... from the results wall down to the last
+          button. ClientStories paints its own cream, so it sits on cream. */}
       <div className="band-sand">
-        {/* ── 2. The problem ───────────────────────────────────────────── */}
-        <section className="px-4 md:px-6" aria-labelledby="problem-heading">
-          <div className="mx-auto w-full max-w-[960px]">
-            {/* The one highlighted phrase is the ads' yellow, ink type. */}
-            <SectionHead
-              id="problem-heading"
-              label="The problem"
-              sub={
-                <>
-                  A <span className="dp-hl">&ldquo;normal&rdquo; report</span> is not the same as a thyroid that is working.
-                </>
-              }
-            >
-              Normal fat loss and <span className="decode-gold">thyroid</span> fat loss are not the same thing
-            </SectionHead>
-
-            <StuckLoop />
-
-            <div className="compare-grid" data-reveal>
-              <ListCard title="What you have been handed" lines={COMPARE_OLD} good={false} />
-              <span className="compare-vs">VS</span>
-              <ListCard title="What we do instead" lines={COMPARE_NEW} good />
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <div className="band-clinic">
-        {/* ── 3. Real results ──────────────────────────────────────────── */}
+        {/* ── 2. Results: every woman's before/after and her messages ──── */}
         <CaseWall />
         <ButtonRow />
       </div>
 
+      <div className="band-clinic">
+        {/* ── 3. Video stories ─────────────────────────────────────────── */}
+        <ClientStories />
+        {/* Aakash repeats the button after every proof block (7-Dec check). */}
+        <ButtonRow />
+      </div>
+
       <div className="band-sand">
-        {/* ── 4. Who it's for (moved up, 6-Dec-2026 phase 2): right after the
-            proof, while she is asking "is this me?", and before the coach. */}
+        {/* ── 4. Who it's for: right after the proof, while she is asking
+            "is this me?" (6-Dec-2026 phase 2; six lines since 7-Dec). */}
         <section className="px-4 md:px-6" aria-labelledby="fit-heading">
           <div className="mx-auto w-full max-w-[880px]">
             <SectionHead id="fit-heading" label="Who it’s for">
@@ -602,35 +628,53 @@ export default function DecodePage() {
       </div>
 
       <div className="band-clinic">
-        {/* ── 5. Your coach ────────────────────────────────────────────── */}
-        <CoachIntro />
-      </div>
-
-      <div className="band-sand">
-        {/* ── 6. The method ────────────────────────────────────────────── */}
+        {/* ── 5. Why my method works: the diet loop, what she has been
+            handed against what we do, then the way out (L.E.A.N.). One band
+            since 7-Dec-2026; see WHY MY METHOD WORKS above COMPARE_OLD. */}
         <section className="px-4 md:px-6" aria-labelledby="method-heading">
-          <div className="mx-auto w-full max-w-[880px]">
-            <SectionHead id="method-heading" label="The method">
-              The Thyroid <span className="decode-gold">L.E.A.N.</span> method
+          <div className="mx-auto w-full max-w-[960px]">
+            {/* The one highlighted phrase is the ads' yellow, ink type. */}
+            <SectionHead
+              id="method-heading"
+              label="Why my method works"
+              sub={
+                <>
+                  A <span className="dp-hl">&ldquo;normal&rdquo; report</span> is not the same as a thyroid that is working.
+                </>
+              }
+            >
+              Why diets stop working with <span className="decode-gold">thyroid</span>, and what works instead
             </SectionHead>
+
+            <StuckLoop />
+
+            <div className="compare-grid" data-reveal>
+              <ListCard title="What you have been handed" lines={COMPARE_OLD} good={false} />
+              <span className="compare-vs">VS</span>
+              <ListCard title="What we do instead" lines={COMPARE_NEW} good />
+            </div>
+
+            <h3 className="dp-subhead" data-reveal>
+              The way out: the Thyroid L.E.A.N. method
+            </h3>
             <LeanMethod />
           </div>
         </section>
       </div>
 
+      <div className="band-sand">
+        {/* ── 6. Your coach ────────────────────────────────────────────── */}
+        <CoachIntro />
+      </div>
+
       <div className="band-clinic">
-        {/* ── 7. Video stories + Hashimoto's, one band ─────────────────── */}
-        <ClientStories />
+        {/* ── 7. Hashimoto's: named stories, its own band since 7-Dec-2026
+            (it shared the video band until then). */}
         <HashimotoProof premium />
       </div>
 
       <div className="band-sand">
-        {/* ── 8. WhatsApp screenshots ──────────────────────────────────── */}
-        <ClientMessages />
-      </div>
-
-      <div className="band-clinic">
-        {/* ── 9. How it works, and what she leaves with ────────────────── */}
+        {/* ── 8. How it works, and what she leaves with ────────────────── */}
         {/* The sub line is the page's no-empty-handed promise (pinned in
             lib/decode-landing.test.ts). "What you leave with" was a section
             of its own until 6-Dec-2026; it is three ticks in the same card
@@ -674,14 +718,13 @@ export default function DecodePage() {
             </div>
             <div className="steps-cta">
               <BookButton />
-              <ButtonQuote who="Kavitha N." sentences={2} />
             </div>
           </div>
         </section>
       </div>
 
-      <div className="band-sand">
-        {/* ── 10. FAQ ──────────────────────────────────────────────────── */}
+      <div className="band-clinic">
+        {/* ── 9. FAQ ───────────────────────────────────────────────────── */}
         <section className="px-4 md:px-6" aria-labelledby="faq-heading">
           <div className="mx-auto w-full max-w-[640px]">
             <SectionHead id="faq-heading" label="Questions">
@@ -704,10 +747,12 @@ export default function DecodePage() {
         </section>
       </div>
 
-      {/* ── 11. Last button, on cream like the rest of the page (6-Dec-2026;
-          a wine band from 5-Dec, petrol from 27-Nov). The same red pill as
-          every other button on the page. */}
-      <div className="band-clinic">
+      {/* ── 10. Last button, on sand since 7-Dec-2026 so the bands keep
+          taking turns after the new order (cream from 6-Dec, a wine band
+          from 5-Dec, petrol from 27-Nov). The site's legal footer under it
+          is cream, so the page's own end still reads as an edge. The same
+          red pill as every other button on the page. */}
+      <div className="band-sand">
         <section className="dp-close px-4 md:px-6" aria-labelledby="close-heading">
           <div className="mx-auto w-full max-w-[760px]">
             <SectionHead id="close-heading" label="Next step">

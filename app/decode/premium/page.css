@@ -4,8 +4,8 @@
    app/decode/page.tsx itself renders: the section rhythm, the hero and its
    one-tap start, the button with its cost line, the section heads, the
    problem section, the list cards with their ticks and crosses, the fit
-   cards, the booking steps, the one button quote, the FAQ chevron and the
-   closing band with its footer.
+   cards, the booking steps, the FAQ chevron and the closing band with its
+   footer.
 
    Scope rule (base.css): every selector starts with
    `.theme-clinic.decode-premium`, which outranks the older `.theme-clinic X`
@@ -54,8 +54,10 @@
   padding-top: 0;
   padding-bottom: var(--dp-section-y);
 }
-/* Two sections in one band (the video stories, then Hashimoto's) read as one
-   block: the gap between them is a head gap, not two section paddings. */
+/* Two sections in one band read as one block: the gap between them is a
+   head gap, not two section paddings. (The video stories and Hashimoto's
+   shared a band until 7-Dec-2026; no band holds two sections now, and the
+   rule stays for the next one that does.) */
 .theme-clinic.decode-premium :is(.band-clinic, .band-sand, .band-night) > section:not(.button-row):has(+ section:not(.button-row)) {
   padding-bottom: 0;
 }
@@ -105,29 +107,48 @@
     padding-top: 72px;
   }
 }
+/* Who it is for, as a red pill (7-Dec-2026, Aakash order): the ads' red
+   with white type, 7.1:1. With the button and the one key word, the only
+   red on the page. Was a grey 15px qualifier line until then. */
 .theme-clinic.decode-premium .hero-for {
-  max-width: 34ch;
-  font-weight: 500;
+  display: inline-block;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--dp-red);
+  color: var(--dp-white);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  letter-spacing: 0;
 }
 @media (min-width: 768px) {
   .theme-clinic.decode-premium .hero-for {
-    max-width: none;
+    font-size: 14px;
   }
 }
 /* The h1 leads: 34px on a 390 phone, 52px on desktop, every section title
    (26 to 44px) a clear step under it. */
 .theme-clinic.decode-premium .hero-h1 {
-  margin: 12px 0 0;
+  margin: 16px 0 0;
   max-width: 19ch;
   font-size: clamp(34px, 1.8vw + 27px, 52px);
-  line-height: 1.06;
-  letter-spacing: -0.03em;
+  /* Poppins since 7-Dec-2026: its descenders need 1.12, and it is set with
+     normal tracking on the reference page. */
+  line-height: 1.12;
+  letter-spacing: 0;
   text-wrap: balance;
 }
 .theme-clinic.decode-premium .hero-guarantee {
   margin-bottom: 0;
   color: var(--dp-ink);
   font-weight: 700;
+}
+/* The four things I fix (7-Dec-2026): a muted line under the guarantee,
+   the hero's one sub line. */
+.theme-clinic.decode-premium .hero-sub {
+  max-width: 44ch;
+  font-weight: 500;
 }
 .theme-clinic.decode-premium .hero-cta {
   display: flex;
@@ -150,13 +171,25 @@
   margin: 10px 0 0;
   font-weight: 500;
 }
-/* One column, one left edge: from 768 the one-tap panel, the video and the
-   results still fill the hero's column (720px) instead of sitting in a
-   narrower centred 560px, so their edges line up with the copy above. */
+/* One column, one left edge: from 768 the one-tap panel and the video fill
+   the hero's column (720px) instead of sitting in a narrower centred 560px,
+   so their edges line up with the copy above. (The results still that sat
+   under the video went on 7-Dec-2026.) */
 @media (min-width: 768px) {
-  .theme-clinic.decode-premium .decode-hero__inner > :is(.one-tap-form, .hero-video, .results-still) {
+  .theme-clinic.decode-premium .decode-hero__inner > :is(.one-tap-form, .hero-video) {
     max-width: none;
     margin-inline: 0;
+  }
+}
+/* The stat tiles close the hero since 7-Dec-2026, under the one-tap panel:
+   a little more air than hero-media.css gives them, so the sand panel and
+   the faces row above the tiles do not touch. */
+.theme-clinic.decode-premium .one-tap-form + .hero-proof {
+  margin-top: 32px;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .one-tap-form + .hero-proof {
+    margin-top: 40px;
   }
 }
 
@@ -378,8 +411,15 @@
   }
 }
 
+/* Since 7-Dec-2026 the video follows the copy directly (the button comes
+   after it), so the gap is the copy's own rhythm, not a panel break. */
 .theme-clinic.decode-premium .hero-video {
-  margin-top: 56px;
+  margin-top: 28px;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .hero-video {
+    margin-top: 36px;
+  }
 }
 /* HeroVideo's own root also carries .hero-video on /decode; only the page's
    wrapper takes the gap, or the label floats 56px above the video. */
@@ -390,10 +430,10 @@
   font-weight: 700;
 }
 
-/* ── 2. The problem (sand band) ─────────────────────────────────────────
+/* ── 5. Why my method works (cream band since 7-Dec-2026) ───────────────
    The diet loop, then the two cards: what she has been handed, what we do
    instead. Stacked on phones with the VS disc sitting on the seam; side by
-   side from 768. */
+   side from 768. Then the way out: a small h3 over the L.E.A.N. path. */
 /* The loop sits right under the head: the head's own gap is the space. */
 .theme-clinic.decode-premium .dp-head + .stuck-loop {
   margin-top: 0;
@@ -434,6 +474,29 @@
     height: 44px;
     margin-block: 0;
   }
+}
+/* "The way out: the Thyroid L.E.A.N. method" (7-Dec-2026): the band's one
+   h3, a clear step under its h2, all ink (the band's one red word is in the
+   h2). It opens the second half of the band, so it takes a section-sized gap
+   above and the path sits a head gap under it. */
+.theme-clinic.decode-premium .dp-subhead {
+  max-width: 24ch;
+  margin: 56px auto 0;
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  line-height: var(--lh-heading);
+  letter-spacing: var(--ls-heading);
+  text-align: center;
+  text-wrap: balance;
+  color: var(--dp-ink);
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .dp-subhead {
+    margin-top: 80px;
+  }
+}
+.theme-clinic.decode-premium .dp-subhead + .lean-method {
+  margin-top: var(--dp-head-gap);
 }
 
 /* ── List cards: a title over ticks or crosses, one card style ─────────── */
@@ -504,6 +567,9 @@
 }
 
 /* ── 4. Who it's for: two cards, side by side from 768 ──────────────────── */
+/* Six lines for her, three not for her (7-Dec-2026): side by side the two
+   cards stretch to one height, so the shorter card keeps white space at its
+   foot rather than the row looking ragged. */
 .theme-clinic.decode-premium .fit-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -516,7 +582,7 @@
   }
 }
 
-/* ── 9. How it works: the steps and what she leaves with, one card ──────
+/* ── 8. How it works: the steps and what she leaves with, one card ──────
    globals.css draws the rail and numbers in wine; on /decode wine is kept
    for the L.E.A.N. letters alone, so here they are ink: an ink disc with a
    white numeral (18:1), the rail filling in ink over an ink-tint track. The
@@ -569,28 +635,10 @@
   background: var(--dp-white);
 }
 
-/* The one client quote on the page, under the booking button. */
-.theme-clinic.decode-premium .button-quote {
-  max-width: 420px;
-  margin: 24px auto 0;
-  text-align: center;
-}
-.theme-clinic.decode-premium .button-quote blockquote {
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  line-height: var(--lh-body);
-  color: var(--dp-ink);
-  text-wrap: pretty;
-}
-.theme-clinic.decode-premium .button-quote figcaption {
-  margin-top: 6px;
-  font-size: var(--fs-3xs);
-  font-weight: 600;
-  line-height: var(--lh-tight);
-  color: var(--dp-muted);
-}
+/* The client quote under the booking button (.button-quote) went on
+   7-Dec-2026: the Hashimoto band prints the same words in full. */
 
-/* ── 10. FAQ ─────────────────────────────────────────────────────────────── */
+/* ── 9. FAQ ──────────────────────────────────────────────────────────────── */
 /* The whole question row is the tap target (56px), not just its text. */
 .theme-clinic.decode-premium .faq-item > summary {
   min-height: 56px;
@@ -607,7 +655,7 @@
   stroke-linejoin: round;
 }
 
-/* ── 11. The last button and the disclaimer: one block ──────────────────
+/* ── 10. The last button and the disclaimer: one block ──────────────────
    The band's bottom padding moves under the disclaimer line. */
 .theme-clinic.decode-premium :is(.band-clinic, .band-sand) > section.dp-close:not(.button-row) {
   padding-bottom: 32px;
@@ -626,7 +674,4 @@
 .theme-clinic.decode-premium .band-night {
   --fs-2xs: var(--fs-sm);
   --fs-xs: var(--fs-sm);
-}
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .button-quote figcaption {
-  color: var(--t2);
 }

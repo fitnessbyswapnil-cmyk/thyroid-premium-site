@@ -22,7 +22,7 @@ import { sendQuizResult } from "@/lib/whatsapp";
 import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, BOT_CHECK_HEADER, UNVERIFIED } from "@/lib/turnstile";
 import { readHeaderRow, columnPlacer, THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall } from "@/lib/decode-commitment";
-import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "@/lib/decode-gate";
+import { GATE_OUTCOME_HEADER, normalizeGateOutcome, isMoneyGated } from "@/lib/decode-gate";
 import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
 import { WELCOME_HEADER, WELCOME_DUE, WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
 import { saveBookingHint } from "@/lib/booking-hints";
@@ -64,15 +64,18 @@ type QuizLeadPayload = {
    */
   partnerOnCall?: string;
   /**
-   * Which side of the /decode timing gate she landed on: "eligible" (starting
-   * this week or month) or "nurture_timing" ("not now": a month or two out, or
-   * just exploring). Both see the same free booking; "not now" sees it framed
-   * as no rush (D7). Absent for every other entry point.
+   * Which side of the /decode gate she landed on (lib/decode-gate.ts):
+   * "eligible" (starting this week or month), "nurture_timing" ("not now": a
+   * month or two out, or just exploring) or "nurture_money" ("Not right now"
+   * to the budget question). Eligible and "not now" see the same free booking,
+   * "not now" framed as no rush (D7); "Not right now" sees her score and no
+   * booking. Absent for every other entry point.
    *
-   * A "not now" lead is still a lead. She gets her row, her QuizComplete and
-   * her WhatsApp score message exactly as before. The stamp exists so the
-   * free-nudge cron sends her only the day-3 nudge, never the next-morning one
-   * (lib/reminder-plan.ts, FREE_NUDGE_STAGE1 / FREE_NUDGE_STAGE2).
+   * A gated lead is still a lead. She gets her row, her QuizComplete and her
+   * WhatsApp score message exactly as before (for "Not right now", only the
+   * utility result, never a marketing fallback that asks her to book). The
+   * stamp exists so the free-nudge cron sends a "not now" lead only the day-3
+   * nudge and a "Not right now" lead none (lib/reminder-plan.ts).
    */
   gateOutcome?: string;
   leadScore?: number;
@@ -303,7 +306,7 @@ export async function POST(req: NextRequest) {
       else console.error("[quiz-lead] could not place the Partner On Call column; answer dropped, lead saved");
     }
 
-    // The timing gate's verdict. Written for BOTH outcomes, so the sheet records
+    // The gate's verdict. Written for EVERY outcome, so the sheet records
     // what the funnel actually decided rather than leaving it to be re-derived
     // from the Timing answer months later, after the option labels have moved.
     // Her quality tier, in a column of its own. set("Lead Tier", …) above still
@@ -612,8 +615,11 @@ export async function POST(req: NextRequest) {
         // (sendQuizResult in lib/whatsapp.ts). A transient failure does NOT
         // fall through: that would send a second template for a problem that
         // may be gone by the next attempt.
+        // "Not right now" to the budget: her result, or nothing. Both
+        // marketing fallbacks ask her to book (lib/decode-gate.ts).
         const { result: r, template: usedTemplate } = await sendQuizResult(
           phone, name, leadId, { score, markers }, Date.now(),
+          { resultOnly: isMoneyGated(payload.gateOutcome) },
         );
 
         console.log(

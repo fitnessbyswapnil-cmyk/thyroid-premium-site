@@ -200,33 +200,47 @@ test("the page keeps its order, and the long argument stays off it", () => {
   // one "problem" section; "What you leave with" became three ticks under
   // the steps; "Why now" was cut. Read with comments stripped, so a comment
   // that names a section cannot stand in for it.
+  //
+  // 7-Dec-2026, THE AAKASH ORDER (owner approved; docs/aakash-varma-
+  // framework-plan-2026-12-07.md): who it is for, a headline that names the
+  // method, the video right under it, the button, then a lot of proof before
+  // any argument: every woman's results, the video stories, the fit list,
+  // why the method works (the old problem and method bands, one band), the
+  // coach, Hashimoto's, how it works, FAQ, the last button.
   const code = rendered("app/decode/page.tsx");
   const ORDER = [
     ["hero", 'className="decode-hero'],
-    ["the one-tap start", '<form action="/decode/quiz"'],
+    ["who it's for, as a pill", 'className="hero-for"'],
+    ["the headline", 'className="hero-h1'],
+    ["the guarantee", 'className="hero-guarantee'],
+    ["the four things I fix", 'className="hero-sub'],
+    // The video sat below the button from 22-Sep (a Clarity finding, see the
+    // FOLD ORDER note in page.tsx) until the owner chose this order.
     ["the owner's video", '<HeroVideo cut="decode" />'],
-    ["the results still", "<ResultsMarquee premium />"],
+    // The first <BookButton /> after DecodePage opens is the hero's.
+    ["the hero button", "<BookButton />"],
+    ["the one-tap start", '<form action="/decode/quiz"'],
+    ["the stat tiles", "<HeroProofStrip "],
+    // 7-Dec-2026: the owner picked a new look for each proof block; they are
+    // /decode-only components (app/decode/proof/), the homepage keeps
+    // TransformationWall, VideoTestimonial and WhatsappProofSection. The
+    // results wall comes straight after the hero and carries the WhatsApp
+    // messages too.
+    ["proof: every woman's results", "<CaseWall />"],
+    ["proof: videos", "<ClientStories />"],
+    ["who this is for", 'id="fit-heading"'],
     // Was SymptomChips, then (23-Sep) the comparison that answers "I have
-    // tried five things already". One section since phase 2.
-    ["the problem", 'id="problem-heading"'],
+    // tried five things already", then (6-Dec) "the problem" band. Since
+    // 7-Dec the problem and the method are one band with one h2.
+    ["why my method works", 'id="method-heading"'],
     ["the diet loop", "<StuckLoop />"],
     ["handed vs instead", "lines={COMPARE_OLD}"],
-    // 26-Nov: the clinic skin adds countUp; the marker matches with or without it.
-    // 7-Dec-2026: the owner picked a new look for each proof block; they are
-    // /decode-only components now (app/decode/proof/), the homepage keeps
-    // TransformationWall, VideoTestimonial and WhatsappProofSection.
-    ["proof: transformations", "<CaseWall />"],
-    ["who this is for", 'id="fit-heading"'],
+    ["the way out", "<LeanMethod />"],
     ["meet your coach", "<CoachIntro />"],
-    ["the method", 'id="method-heading"'],
-    // 6-Dec-2026: the proof components take `premium` on /decode (the
-    // premium look, docs/decode-premium-plan-2026-12-06.md); the homepage
-    // renders them without it.
-    ["proof: videos", "<ClientStories />"],
     // Added 25-Sep: prospects ask for Hashimoto's proof by name. Its own
-    // guards live in lib/hashimoto-proof.test.ts.
+    // guards live in lib/hashimoto-proof.test.ts. On /decode the proof
+    // components take `premium`; the homepage renders them without it.
     ["proof: Hashimoto's", "<HashimotoProof premium />"],
-    ["proof: screenshots", "<ClientMessages />"],
     ["how booking works", 'id="steps-heading"'],
     ["what she leaves with", "lines={GET}"],
     ["FAQ", 'id="faq-heading"'],
@@ -250,6 +264,56 @@ test("the page keeps its order, and the long argument stays off it", () => {
   for (const gone of ['id="now-heading"', "WHY_NOW", 'id="get-heading"', "FAMILIAR", "decode-topbar"]) {
     assert.ok(!code.includes(gone), `${gone} was cut on 6-Dec-2026 (phase 2, a shorter page)`);
   }
+  // Gone with the Aakash order (7-Dec-2026): the results still under the
+  // video (the wall comes straight after the hero), the separate WhatsApp
+  // band (its cards are inside CaseWall) and the separate problem band (one
+  // "Why my method works" band, one h2).
+  for (const gone of ["ResultsMarquee", "ClientMessages", 'id="problem-heading"']) {
+    assert.ok(!code.includes(gone), `${gone} left /decode on 7-Dec-2026 (the Aakash order)`);
+  }
+  // One band, one h2: the way out is a sub-heading inside it, not a section.
+  const method = code.slice(code.indexOf('id="method-heading"'), code.indexOf("</section>", code.indexOf('id="method-heading"')));
+  assert.ok(!/<SectionHead\b|<h2\b/.test(method), "the method band has one h2");
+  assert.match(method, /<h3 className="dp-subhead"[^>]*>\s*The way out: the Thyroid L\.E\.A\.N\. method\s*<\/h3>\s*<LeanMethod \/>/);
+});
+
+test("the hero reads like the ad: who it is for, the promise, the method's name, the video, the button", () => {
+  // 7-Dec-2026 (owner approved). Read with comments stripped: the old words
+  // are quoted in comments, and a pin a comment can satisfy pins nothing.
+  const code = rendered("app/decode/page.tsx");
+  const hero = code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
+  assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
+  assert.ok(
+    hero.includes(
+      'I&rsquo;ll help you lose <span className="decode-gold">10+&nbsp;kg</span> and get your energy back in 90&nbsp;days with my Thyroid L.E.A.N.&nbsp;Method',
+    ),
+    "the headline names the method; 10+ kg stays the one red phrase",
+  );
+  assert.equal((hero.match(/className="decode-gold"/g) ?? []).length, 1, "one red key phrase in the hero");
+  // The guarantee continues the headline's promise, word for word.
+  assert.ok(hero.includes("Or I&rsquo;ll keep coaching you free until you get there."));
+  assert.ok(
+    hero.includes(
+      "L.E.A.N. works on 4 things: Labs Decoded, Eat for Hormones, Activate Metabolism and Nourish Recovery.",
+    ),
+  );
+  // The video is 6:02 and plays only on a tap: never autoplay.
+  assert.ok(hero.includes("Watch this before you book &middot; 6 min"));
+  assert.doesNotMatch(code, /autoPlay|autoplay/, "the video never starts by itself");
+  // The grey qualifier the pill replaced.
+  assert.ok(!code.includes("For working Indian women 28+"), "the old qualifier is gone");
+  // Meta's personal-attributes rule (see the COMPLIANCE FLOOR in page.tsx):
+  // no sentence tells her she has a thyroid condition.
+  assert.doesNotMatch(code, /you have (a |an )?(thyroid|hypothyroid|hashimoto)/i);
+  assert.doesNotMatch(code, /your thyroid (condition|disease|problem)/i);
+});
+
+test("the page's visible copy keeps the copy rules", () => {
+  // No em dash, no banned words. Comments stripped: the history may quote
+  // old lines that broke these rules.
+  const code = rendered("app/decode/page.tsx");
+  assert.ok(!code.includes("—") && !code.includes("&mdash;"), "no em dashes in what she reads");
+  assert.doesNotMatch(code, /\b(unlock|elevate|transform|journey|dive into|weigh)\b/i, "banned words");
 });
 
 test("the push lists stay honest: no fake urgency, no price or decision filter", () => {
@@ -269,6 +333,32 @@ test("the qualification list keeps the two excluded filters out", () => {
   assert.ok(list.length > 0, "the qualification list must exist");
   assert.ok(!/invest|₹15,000|cost|afford/i.test(list), "price must not be a stated filter");
   assert.ok(!/decision|husband|family decide/i.test(list), "the decision-maker question is the quiz's job, softly");
+  // 7-Dec-2026 (Aakash order, owner approved): six lines. The three that
+  // stood alone since 6-Dec stay word for word; the other three describe a
+  // busy working woman's day, never a diagnosis.
+  const lines = [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(lines.length, 6, "six lines in the yes list");
+  for (const kept of [
+    "Two years or more on the tablet, and the scale has not moved",
+    "You have already paid someone else to fix this at least once",
+    "You are ready to start within the next 30 days",
+  ]) assert.ok(lines.includes(kept), `"${kept}" stays word for word`);
+  assert.ok(!/you have (a |an )?(thyroid|hypothyroid|hashimoto)/i.test(list), "describe her day, never diagnose her");
+});
+
+test("the FAQ answers the sales fear right after the free question, with no price", () => {
+  // 7-Dec-2026 (owner approved). A free call raises "is this a sales call?";
+  // the answer is honest about the 3-month coaching and names no figure.
+  const faq = PAGE.match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+  const qs = [...faq.matchAll(/q: "([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(qs[0], "Is it really free?");
+  assert.equal(qs[1], "Will you try to sell me something?");
+  assert.ok(
+    faq.includes(
+      "If you are a good fit, at the end of the call I show you how my 3-month coaching works. If you are not, I tell you that honestly.",
+    ),
+  );
+  assert.doesNotMatch(faq, /₹|\brs\.?\s*\d|\d{1,3},\d{3}|price/i, "no price in any answer");
 });
 
 test("the coach section says only what the owner said, and the hype stays off", () => {
@@ -277,14 +367,23 @@ test("the coach section says only what the owner said, and the hype stays off", 
   // borrowed hype — "no obligation", "spots left" — which reads as a funnel
   // template rather than as him.
   assert.ok(!/no obligation|spots left|limited spots/i.test(rendered("app/decode/page.tsx")));
-  assert.ok(COACH.includes("Scientific Thyroid Lean Method for fat loss"));
+  // 7-Dec-2026 (Aakash Varma's funnel, owner approved): the coach part stays
+  // small. His VSL line and the count stay; "Scientific Thyroid Lean Method
+  // for fat loss" went, because the L.E.A.N. method block right under this
+  // section says it in full.
+  const coach = rendered("app/decode/CoachIntro.tsx");
+  assert.ok(coach.includes("5 years, one kind of client: Indian women with hypothyroidism."));
+  assert.ok(coach.includes('<span className="coach-intro__num">100+</span> thyroid women coached'));
+  assert.ok(!coach.includes("Scientific Thyroid Lean Method"), "said once, by the method block");
   // 27-Nov: badges. Exactly the four he names in the /decode VSL, no more.
   // 5-Dec: the badges became his real certificates (app/decode/certificates.ts),
   // so the same rule now holds for the certificate list: nothing beyond those four.
+  // 7-Dec: the coach section names them in one line, built from that list.
   const certs = read("app/decode/certificates.ts");
   const shorts = [...certs.matchAll(/short: "([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(shorts, ["ACE", "INFS", "AIHM", "AHA BLS"]);
-  assert.match(COACH, /<CertificateShelf ids=\{COACH_CERT_IDS\}/);
+  assert.match(coach, /Qualifications:\{" "\}\s*\{COACH_CERTS\.map\(/, "the names come from certificates.ts, never typed here");
+  for (const s of shorts) assert.ok(!coach.includes(`>${s}<`), `"${s}" must not be typed by hand`);
   // "50,000+ women trained" and the S.H.A.P.E. framework belong to the page this
   // one is benchmarked against. They are not his and never go on this page.
   // The keep-coaching-free guarantee USED to be banned by this same line; the
@@ -317,6 +416,16 @@ test("the page's own words stay under budget", () => {
   // two-or-three-word label per section. Section labels and card titles are
   // props now (SectionHead, ListCard), so short ones are counted too: they
   // are words she reads like any other.
+  //
+  // Raised 530 -> 620 on 7-Dec-2026 (the Aakash order, 486 -> 590), and only
+  // for copy the owner approved word for word: three more "This is for you
+  // if" lines in a busy working woman's voice (+37), the FAQ "Will you try to
+  // sell me something?" (+45, collapsed until tapped), the line under the
+  // guarantee naming the four things I fix (+24) and a headline that names
+  // the method (+5). Shorter elsewhere the same day, outside this count: the
+  // results still under the video, the WhatsApp band and the quote under
+  // the steps' button went, and the problem and method bands became one.
+  // The rule above stands: do not raise it again to make room for new copy.
   const code = rendered("app/decode/page.tsx")
     .replace(/^import[\s\S]*?;$/gm, "")
     .replace(/export const metadata[\s\S]*?\};/, "")
@@ -328,7 +437,7 @@ test("the page's own words stay under budget", () => {
   ].map((m) => m[1]).join(" ");
   const words = text.match(/[A-Za-z₹0-9']+/g) ?? [];
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
-  assert.ok(words.length <= 530, `the page writes ${words.length} words of its own — keep it minimal`);
+  assert.ok(words.length <= 620, `the page writes ${words.length} words of its own — keep it minimal`);
   // The same number of lines a side, so neither column of the comparison
   // outweighs the other. Three since 6-Dec-2026 (six until then).
   assert.ok(/const COMPARE_OLD = \[(\s*"[^"]+",){3}\s*\] as const;/.test(PAGE), "three lines on the left");
@@ -336,13 +445,35 @@ test("the page's own words stay under budget", () => {
 });
 
 test("proof is capped, and never cut", () => {
-  // Three screenshots, never all of them.
-  assert.ok(PAGE.includes("<ClientMessages />"));
-  assert.match(read("app/decode/proof/ClientMessages.tsx"), /ALL_CARDS\.slice\(0, 3\)/);
+  // The WhatsApp screenshots had a band of their own (ClientMessages, three
+  // cards, never all of them) until 7-Dec-2026. In the Aakash order they sit
+  // inside the results wall, so the page renders no separate block for them;
+  // the wall's own file carries whatever cap applies to them now.
+  assert.ok(!PAGE.includes("<ClientMessages"), "the WhatsApp cards are inside CaseWall, not a band of their own");
   // Faces and voices: owner's explicit call — never cut. Every card and every
   // story in the shared data renders.
   assert.ok(PAGE.includes("<CaseWall />"));
   assert.match(read("app/decode/proof/CaseWall.tsx"), /WALL\.map\(/);
+  // 7-Dec-2026 (the Aakash wall): one wall, one card template, every
+  // published woman. Every WhatsApp card renders too: no slice, no cap.
+  const caseWall = rendered("app/decode/proof/CaseWall.tsx");
+  assert.match(caseWall, /ALL_CARDS\.map\(/);
+  assert.ok(!/ALL_CARDS\.slice\(/.test(caseWall), "every WhatsApp woman renders on the wall");
+  // Women only, even if a male client is ever added to the shared lists.
+  assert.match(caseWall, /const MEN = new Set\(\[[\s\S]*"Rozal"[\s\S]*"Nehamia"[\s\S]*\]\)/);
+  assert.match(caseWall, /\.filter\(\(c\) => !MEN\.has\(/);
+  // A headline in quotation marks must be her own words. Sima's shared line
+  // is a caption (the "4kg down" is the coach's reply), so her card stays off
+  // /decode; the shared data, and so the homepage, keep it (7-Dec-2026).
+  assert.match(caseWall, /const NOT_HER_WORDS = new Set\(\["Sima"\]\)/);
+  assert.match(caseWall, /!NOT_HER_WORDS\.has\(/);
+  assert.ok(!caseWall.includes('"chat:Sima"'), "Sima is not in the wall's order");
+  // The heading counts women, not cards (Namrata has two), and is derived.
+  assert.match(caseWall, /new Set\(CARDS\.map\(\(c\) => c\.name\)\)\.size/);
+  // No ages on the labels: the hero speaks to working women 35+.
+  assert.ok(!/entry\.age\b/.test(caseWall), "the segment label carries no age");
+  // Stacked, never a carousel (owner rule).
+  assert.ok(!/scroll-snap|overflow-x:\s*(auto|scroll)/.test(read("app/decode/premium/case-wall.css")), "the wall never scrolls sideways");
   assert.ok(PAGE.includes("<ClientStories />"));
   assert.match(read("app/decode/proof/ClientStories.tsx"), /STORIES/);
   assert.equal((WALL.match(/src: "\/transformations\//g) ?? []).length, 4);
@@ -363,6 +494,9 @@ test("neither line that cost him closes is anywhere in the funnel", () => {
     .replace(/^\s*\/\/.*$/gm, "");
   assert.ok(!/ever work with me/i.test(RENDERED));
   assert.ok(!/not be asked to decide/i.test(RENDERED));
+  // 7-Dec-2026: "Either way, you keep your plan" was drafted for the new
+  // "Will you try to sell me something?" answer and cut for the same reason.
+  assert.ok(!/keep your plan/i.test(RENDERED));
 });
 
 test("nothing is printed on top of the evidence", () => {
@@ -432,12 +566,24 @@ test("neither templated \"Real X. Real Y.\" heading is back", () => {
 
 // Was "no certificate scans" (14-Sep trim, when the page was cut for length).
 // On 5-Dec-2026 the owner sent his certificates and asked for them on the
-// page with minimal text, so they come back as small thumbnails that open full
+// page with minimal text, so they came back as small thumbnails that open full
 // size on a tap: never a full-size wall of scans in the page itself.
-test("certificates are thumbnails that open on a tap, never a wall of scans", () => {
+// 7-Dec-2026: the coach section shrank (Aakash Varma's funnel, owner
+// approved) and the four thumbnails became one plain line of names. The
+// shelf stays for HashimotoProof's single card, so its own guards stay too.
+test("the coach names his certificates in one line, never a wall of scans", async () => {
   assert.ok(!PAGE.includes("<Image"), "no certificate scans in page.tsx itself");
   assert.ok(!COACH.includes("CertificationsSection"), "not the home page's full certificate grid");
-  assert.match(COACH, /<CertificateShelf/);
+  const coach = rendered("app/decode/CoachIntro.tsx");
+  assert.ok(!coach.includes("<CertificateShelf"), "no thumbnails in the coach section");
+  assert.equal((coach.match(/<Image\b/g) ?? []).length, 1, "one picture: his photo");
+  // The only links are the four names, each to its own scan, so the printed
+  // dates stay one tap away (owner, 5-Dec: never hide the dates).
+  assert.equal((coach.match(/href=/g) ?? []).length, 1, "one link, inside the names map");
+  assert.match(coach, /href=\{cert\.src\}/, "each name opens its own certificate");
+  // The line names exactly the four, in the VSL's order, from certificates.ts.
+  const { COACH_CERTS } = await import("../app/decode/certificates.ts");
+  assert.deepEqual(COACH_CERTS.map((c) => c.short), ["ACE", "INFS", "AIHM", "AHA BLS"]);
   const shelf = read("app/decode/CertificateShelf.tsx");
   assert.match(shelf, /showModal/, "full size only inside the tap-to-open view");
   assert.match(shelf, /\{open \? \(/, "the full-size image is not even in the page until she taps");

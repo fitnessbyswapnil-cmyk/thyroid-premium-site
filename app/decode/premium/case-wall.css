@@ -1,7 +1,18 @@
-/* /decode before/after cards, "Case file" (CaseWall.tsx; owner picked it from three, 7-Dec-2026).
-   Every selector starts with .theme-clinic.decode-premium .wall-c and every
-   invented class with wall-c-, so nothing leaks into the other sections or the
-   live page. Tokens come from app/decode/premium/base.css. */
+/* /decode results wall (CaseWall.tsx): ONE wall, ONE card template, every
+   published woman's result (owner, 7-Dec-2026, after Aakash Varma's ad page).
+   It grew out of the "Case file" before/after card the owner picked on
+   7-Dec-2026 (#253). Every selector starts with .theme-clinic.decode-premium
+   .wall-c and every invented class with wall-c-, so nothing leaks into the
+   other sections or the live page. Tokens come from app/decode/premium/base.css.
+
+   One card, top to bottom, for both kinds of evidence:
+     who       her name in ink, her segment on a small sand label
+     headline  her result: "12 kg lighter / in 90 days" (photo) or her own
+               line in quotation marks (chat); a measured figure in green
+     picture   the frame: the before/after pair at its native 501 x 789, or a
+               window on her WhatsApp screenshot exactly as tall as the pair
+     tail      the Before/After scale (photo only), then a footnote under a
+               hairline, held to the card's floor so rows line up */
 
 /* ── Section and grid ─────────────────────────────────────────────────── */
 .theme-clinic.decode-premium .wall-c {
@@ -9,13 +20,14 @@
   padding-block: clamp(48px, 6vw, 76px);
 }
 .theme-clinic.decode-premium .wall-c .wall-c-title {
-  max-width: 22ch;
+  max-width: 24ch;
   margin-inline: auto;
 }
 
 /* Stacked, never a carousel. One column on phones (held to 480px so a tablet
-   does not blow the photos up), two from 720px. Every card is the same
-   template, so a row's two cards are the same height. */
+   does not blow the photos up), two from 720px, three from 1024px. The two
+   and three column grids are drawn on four and six tracks with every card
+   two tracks wide, so a short last row can sit in the middle (below). */
 .theme-clinic.decode-premium .wall-c .wall-c-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -25,10 +37,33 @@
 }
 @media (min-width: 720px) {
   .theme-clinic.decode-premium .wall-c .wall-c-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 24px;
     max-width: 1040px;
     margin-top: 40px;
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card {
+    grid-column: span 2;
+  }
+  /* A lone last card sits in the middle. */
+  .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(2n + 1):last-child {
+    grid-column: 2 / span 2;
+  }
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    max-width: 1104px;
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(2n + 1):last-child {
+    grid-column: span 2;
+  }
+  /* A last row of two, or of one, sits in the middle. */
+  .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(3n + 1):nth-last-child(2) {
+    grid-column: 2 / span 2;
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(3n + 1):last-child {
+    grid-column: 3 / span 2;
   }
 }
 
@@ -36,6 +71,7 @@
 .theme-clinic.decode-premium .wall-c .wall-c-card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   padding: 20px;
   background: var(--dp-white);
   border: var(--dp-card-border);
@@ -46,42 +82,62 @@
 }
 @media (min-width: 1024px) {
   .theme-clinic.decode-premium .wall-c .wall-c-card {
-    padding: 28px;
+    padding: 22px;
   }
 }
 
-/* Name and age in ink, a small dot, the occupation in muted ink. */
+/* Side by side, the cards of a row share their row lines (subgrid): the
+   headlines end on one line, the pictures start on one line, and a two-line
+   result sits on the picture like a three-line one. Browsers without
+   subgrid keep the stacked card; only the lining up is lost. */
+@media (min-width: 720px) {
+  @supports (grid-template-rows: subgrid) {
+    .theme-clinic.decode-premium .wall-c .wall-c-card {
+      display: grid;
+      grid-row: span 4;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+    .theme-clinic.decode-premium .wall-c .wall-c-headline {
+      align-self: end;
+    }
+  }
+}
+
+/* Her name in ink, then her segment ("Bank manager", "Hypothyroid client")
+   on a small sand label: the line a reader checks herself against. */
 .theme-clinic.decode-premium .wall-c .wall-c-who {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 10px;
+  gap: 6px 10px;
   margin: 0;
   max-width: none;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--dp-muted);
+  line-height: 1.3;
 }
 .theme-clinic.decode-premium .wall-c .wall-c-name {
+  font-family: var(--font-name), var(--font-body), sans-serif;
+  font-size: 15px;
   font-weight: 700;
   color: var(--dp-ink);
 }
-@media (min-width: 1024px) {
-  .theme-clinic.decode-premium .wall-c .wall-c-who {
-    font-size: 15px;
-  }
-}
-.theme-clinic.decode-premium .wall-c .wall-c-sep {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: rgba(34, 9, 15, 0.28);
+.theme-clinic.decode-premium .wall-c .wall-c-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--dp-sand);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--dp-muted);
+  white-space: nowrap;
 }
 
-/* The result, set as a two-line headline on every card and at every width,
-   so the four cards line up. The loss is the one green phrase. Smaller than
-   the section title so the title still leads. */
+/* The result, the same size on every card. On a photo card it is two lines
+   ("12 kg lighter / in 90 days"); on a chat card it is her line, as long as
+   she wrote it. The figure is the one green phrase. Smaller than the section
+   title so the title still leads. */
 .theme-clinic.decode-premium .wall-c .wall-c-headline {
   margin: 10px 0 0;
   font-size: 25px;
@@ -97,15 +153,25 @@
 .theme-clinic.decode-premium .wall-c .wall-c-loss {
   color: var(--dp-green-ink);
 }
+/* Her line: the opening mark hangs in the margin, so the words keep the
+   name's left edge; balanced, so no line is left with one word. */
+.theme-clinic.decode-premium .wall-c .wall-c-headline-quote {
+  line-height: 1.12;
+  text-indent: -0.42em;
+  text-wrap: balance;
+}
 @media (min-width: 1024px) {
   .theme-clinic.decode-premium .wall-c .wall-c-headline {
     margin-top: 12px;
-    font-size: 32px;
+    font-size: 23px;
   }
 }
 
-/* ── Photo pair ───────────────────────────────────────────────────────── */
-/* Two equal photos at their own 501 x 789 shape: the whole photo shows. */
+/* ── The picture frame ────────────────────────────────────────────────── */
+/* Two equal cells at the photos' own 501 x 789 shape. A photo card fills
+   them with the pair (the whole photo shows); a chat card keeps one unseen
+   cell as a sizer and lays its window across both, so the window is exactly
+   as tall as the pair on every card at every width. */
 .theme-clinic.decode-premium .wall-c .wall-c-photos {
   position: relative;
   display: grid;
@@ -142,8 +208,42 @@
   transform: scale(1.026, 1.02);
 }
 
-/* A small open-photo mark on the after photo, so the pair reads as
-   tappable. The whole pair is the button; the mark is decoration. */
+/* The chat window. CaseWall.tsx hands each screenshot its zoom (--wall-c-z,
+   how many frames wide the picture is) and the centre of the part to show
+   (--wall-c-cx, --wall-c-cy, as fractions of the picture). The picture's
+   own percentages (translate) put that centre on the frame's centre. The
+   screenshot is never edited; the window only clips it. */
+.theme-clinic.decode-premium .wall-c .wall-c-sizer {
+  grid-area: 1 / 1;
+  aspect-ratio: 501 / 789;
+  visibility: hidden;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-lens {
+  grid-area: 1 / 1 / 2 / 3;
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--dp-sand);
+}
+.theme-clinic.decode-premium .wall-c .wall-c-lens-img:not(.wall-c-lens-top) {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--wall-c-z) * 100%);
+  max-width: none;
+  height: auto;
+  transform: translate(calc(var(--wall-c-cx) * -100%), calc(var(--wall-c-cy) * -100%));
+  user-select: none;
+}
+/* A screenshot with no measured box: its top, filling the window. */
+.theme-clinic.decode-premium .wall-c .wall-c-lens-top {
+  object-fit: cover;
+  object-position: top;
+}
+
+/* A small open-photo mark in the frame's corner, so it reads as tappable.
+   The whole frame is the button; the mark is decoration. */
 .theme-clinic.decode-premium .wall-c .wall-c-expand {
   position: absolute;
   right: 10px;
@@ -166,7 +266,18 @@
   }
 }
 
-/* ── The scale ────────────────────────────────────────────────────────── */
+/* ── The tail: scale (photo cards) and footnote ───────────────────────── */
+/* It takes whatever height the card has left, and the footnote sits on its
+   floor, so side by side the hairlines line up whether or not a card has a
+   scale above its note. */
+.theme-clinic.decode-premium .wall-c .wall-c-tail {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+}
+
 /* Before (muted) on the left under the before photo, after (green) on the
    right under the after photo, a slim rule between them. */
 .theme-clinic.decode-premium .wall-c .wall-c-scale {
@@ -174,7 +285,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
   column-gap: 14px;
-  margin: 16px 0 0;
+  margin: 0;
   max-width: none;
 }
 .theme-clinic.decode-premium .wall-c .wall-c-end {
@@ -205,11 +316,6 @@
 .theme-clinic.decode-premium .wall-c .wall-c-end-to .wall-c-end-kg {
   color: var(--dp-green-ink);
 }
-@media (min-width: 1024px) {
-  .theme-clinic.decode-premium .wall-c .wall-c-end-kg {
-    font-size: 20px;
-  }
-}
 
 /* The rule: a 2px green line from a hollow start dot to a filled end dot,
    with one fine mark per kilo lost. Height matches the weight's line so the
@@ -218,11 +324,6 @@
   position: relative;
   display: block;
   height: 20px;
-}
-@media (min-width: 1024px) {
-  .theme-clinic.decode-premium .wall-c .wall-c-rule {
-    height: 22px;
-  }
 }
 .theme-clinic.decode-premium .wall-c .wall-c-line {
   position: absolute;
@@ -270,9 +371,10 @@
   background: var(--dp-green);
 }
 
-/* The condition, a quiet footnote under a hairline. */
+/* The footnote under a hairline: the condition on a photo card, where the
+   picture came from on a chat card. */
 .theme-clinic.decode-premium .wall-c .wall-c-note {
-  margin: 16px 0 0;
+  margin: auto 0 0;
   padding-top: 12px;
   max-width: none;
   border-top: 1px solid rgba(34, 9, 15, 0.08);
@@ -286,7 +388,7 @@
   color: var(--dp-ink);
 }
 
-/* ── Full photo ───────────────────────────────────────────────────────── */
+/* ── Full picture ─────────────────────────────────────────────────────── */
 .theme-clinic.decode-premium .wall-c .wall-c-zoom {
   position: fixed;
   inset: 0;
@@ -321,7 +423,7 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
   color: var(--dp-white);
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: 14px;
   font-weight: 700;
   line-height: 1.2;
@@ -333,11 +435,12 @@
 }
 
 /* ── Motion ───────────────────────────────────────────────────────────────
-   One moment: as a card comes into view it rises 12px and fades in, then its
-   scale draws from the start weight to the end weight and the end dot lands.
-   Only cards that were below the screen when the script ran ever get
-   data-wall-c, so nothing in the HTML is hidden. Reduced motion: the script
-   never sets it, and the final state shows. Only transform and opacity. */
+   One moment: as a card comes into view it rises 12px and fades in; on a
+   photo card the scale then draws from the start weight to the end weight
+   and the end dot lands. Only cards that were below the screen when the
+   script ran ever get data-wall-c, so nothing in the HTML is hidden. Reduced
+   motion: the script never sets it, and the final state shows. Only
+   transform and opacity. */
 @media screen and (prefers-reduced-motion: no-preference) {
   .theme-clinic.decode-premium .wall-c .wall-c-card[data-wall-c="waiting"] {
     opacity: 0;
@@ -370,8 +473,17 @@
     transform: scale(0.985);
   }
 }
-@media screen and (min-width: 720px) and (prefers-reduced-motion: no-preference) {
+/* Side by side, a row's cards arrive a beat apart, left to right. */
+@media screen and (min-width: 720px) and (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
   .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(even)[data-wall-c="shown"] {
     transition-delay: 70ms;
+  }
+}
+@media screen and (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(3n + 2)[data-wall-c="shown"] {
+    transition-delay: 70ms;
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(3n)[data-wall-c="shown"] {
+    transition-delay: 140ms;
   }
 }

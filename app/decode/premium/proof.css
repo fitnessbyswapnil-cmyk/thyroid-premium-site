@@ -1,117 +1,116 @@
-/* ── /decode premium: Hashimoto's proof (6-Dec-2026) ──────────────────────
-   HashimotoProof (premium), on the sand band. The video stories that used
-   to share this file live in video.css. Every selector starts with
-   `.theme-clinic.decode-premium` (see base.css), and every class here exists
-   only when the component gets `premium`, which only /decode passes. The
-   homepage does not render this section.
+/* ── /decode premium: Hashimoto's proof ─────────────────────────────────
+   HashimotoProof (premium), in the clinic band after the video stories.
+   Every selector starts with `.theme-clinic.decode-premium` (see base.css),
+   and every class here exists only when the component gets `premium`, which
+   only /decode passes. The homepage does not render these classes.
 
-   Phase 2 (6-Dec-2026): the header is base.css's section system (pill
-   label, title, one .dp-sub line), so nothing here styles it. The two lists
-   are the page's one card style (--dp-card-* tokens): white, hairline
-   border, soft low shadow, 20px corners, the same padding in both, text
-   left-aligned. Green round ticks for what moves, soft red crosses for what
-   does not, both 22px discs. The AIHM certificate card is gone from this
-   section (owner: every certificate is already listed after his photo), and
-   so are its rules. Section padding inside the band is page.css's rhythm. */
+   7-Dec-2026 (a shorter page, proof first): the header is base.css's section
+   system (pill label, title, one .dp-sub line), so nothing here styles it.
+   Under it, the two women's quotes in the page's one card style
+   (--dp-card-* tokens: white, hairline border, soft low shadow, 20px
+   corners), then one centred line on what moves and what does not, then the
+   qualifier. The two list cards (ticks and crosses) that stood here on
+   6-Dec-2026 are gone, and so are their rules. Section padding inside the
+   band is page.css's rhythm. */
 
-/* Phones: stacked. Desktop: side by side; a grid row stretches both cards
-   to the taller one, so they end level. */
-.theme-clinic.decode-premium .hp-p-grid {
+/* Phones: stacked, close together. Desktop: side by side; a grid row
+   stretches both cards to the taller one, so they end level. */
+.theme-clinic.decode-premium .hp-p-quotes {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  margin-top: 32px;
+  gap: 12px;
+  margin-top: 24px;
 }
 @media (min-width: 768px) {
-  .theme-clinic.decode-premium .hp-p-grid {
+  .theme-clinic.decode-premium .hp-p-quotes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px;
-    margin-top: 40px;
+    margin-top: 32px;
   }
 }
 
-.theme-clinic.decode-premium .hp-p-col {
+.theme-clinic.decode-premium .hp-p-quote {
   display: flex;
   flex-direction: column;
+  margin: 0;
   background: var(--dp-white);
   border: var(--dp-card-border);
   border-radius: var(--dp-card-radius);
   box-shadow: var(--dp-card-shadow);
-  padding: 24px;
+  padding: 20px;
   text-align: left;
 }
 @media (min-width: 768px) {
-  .theme-clinic.decode-premium .hp-p-col {
-    padding: 32px;
+  .theme-clinic.decode-premium .hp-p-quote {
+    padding: 28px;
   }
 }
 
-.theme-clinic.decode-premium .hp-p-tag {
+/* "Hashimoto's · 10 weeks · −6 kg": the condition, named, above her words. */
+.theme-clinic.decode-premium .hp-p-detail {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-3xs);
   line-height: 1.3;
   font-weight: 700;
-  letter-spacing: 0;
   color: var(--dp-green-ink);
 }
-.theme-clinic.decode-premium .hp-p-col--bad .hp-p-tag {
-  color: var(--dp-muted);
-}
-.theme-clinic.decode-premium .hp-p-col-title {
-  margin: 6px 0 0;
-  font-size: var(--fs-lg);
-  line-height: var(--lh-heading);
-  color: var(--t1);
-  text-wrap: balance;
-}
-
-/* A hairline under the card's heading, then the list. */
-.theme-clinic.decode-premium .hp-p-list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin: 20px 0 0;
-  padding: 20px 0 0;
-  border-top: 1px solid rgba(34, 9, 15, 0.07);
-  list-style: none;
-}
-.theme-clinic.decode-premium .hp-p-list li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+.theme-clinic.decode-premium .hp-p-words {
+  margin: 10px 0 0;
   font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--t1);
+  text-wrap: pretty;
 }
-.theme-clinic.decode-premium .hp-p-col--bad .hp-p-list li {
-  color: var(--dp-muted);
+/* Name at the foot of the card: the auto margin keeps both names level on
+   desktop, the padding is the gap on phones. */
+.theme-clinic.decode-premium .hp-p-who {
+  margin-top: auto;
+  padding-top: 14px;
+  font-size: var(--fs-3xs);
+  line-height: var(--lh-tight);
+  font-weight: 600;
+  color: var(--t2);
 }
 
-/* The 22px disc sits centred on the first line of its text, whatever the
-   text size: (one line - 22px) / 2 from the top. */
-.theme-clinic.decode-premium .hp-p-mark {
+/* Lab rows under a quote. Dormant: HASHIMOTO_STORIES has no markers until
+   real, dated, permissioned numbers exist (lib/hashimoto-proof.test.ts). */
+.theme-clinic.decode-premium .hp-p-markers {
   display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-top: calc((1.5em - 22px) / 2);
-  border-radius: 999px;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 0;
 }
-.theme-clinic.decode-premium .hp-p-mark--good {
-  background: var(--dp-green);
-  color: var(--dp-white);
+.theme-clinic.decode-premium .hp-p-markers > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-3xs);
+  line-height: 1.4;
 }
-.theme-clinic.decode-premium .hp-p-mark--bad {
-  background: rgba(176, 16, 48, 0.1);
-  color: var(--dp-red);
+.theme-clinic.decode-premium .hp-p-markers dt {
+  color: var(--t2);
+}
+.theme-clinic.decode-premium .hp-p-markers dd {
+  margin: 0;
+  color: var(--t1);
+}
+
+/* The one line on what moves and what does not. */
+.theme-clinic.decode-premium .hp-p-note {
+  max-width: 34rem;
+  margin: 20px auto 0;
+  text-align: center;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--t1);
+  text-wrap: balance;
 }
 
 /* The qualifier: small, muted, centred. */
 .theme-clinic.decode-premium .hp-p-fine {
   max-width: 34rem;
-  margin: 24px auto 0;
+  margin: 12px auto 0;
   text-align: center;
   font-size: var(--fs-3xs);
   line-height: 1.5;
@@ -120,24 +119,11 @@
 }
 
 /* ── On a night band (dormant: no /decode section renders one since
-   6-Dec-2026). The band's own cream replaces green and red there. */
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-tag {
-  color: var(--dp-on-night);
-}
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-col--bad .hp-p-tag {
-  color: var(--dp-on-night-muted);
-}
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-mark--good {
-  background: var(--dp-on-night);
-  color: var(--dp-night);
-}
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-mark--bad {
-  background: rgba(246, 237, 227, 0.1);
-  color: var(--dp-on-night-muted);
-}
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-col {
+   6-Dec-2026). The band's own card colour and cream replace white and
+   green there; --t1 and --t2 turn light by themselves. */
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-quote {
   background: var(--dp-night-card);
 }
-.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-list {
-  border-top-color: rgba(246, 237, 227, 0.12);
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .hp-p-detail {
+  color: var(--dp-on-night);
 }

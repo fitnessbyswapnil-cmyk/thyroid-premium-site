@@ -1,6 +1,7 @@
 /**
  * lib/business-whatsapp.ts — PURE, safe in client components. The business
- * WhatsApp number and the one-tap "Send My Reports" link to it.
+ * WhatsApp number and the one-tap links to it from /booking-confirmed:
+ * "Send My Reports" and "Confirm on WhatsApp".
  *
  * WHY
  * /booking-confirmed built its link from NEXT_PUBLIC_WHATSAPP_NUMBER alone,
@@ -30,5 +31,41 @@ export function businessWhatsAppNumber(configured?: string | null): string {
  */
 export function reportsWhatsAppHref(name: string, date: string, configured?: string | null): string {
   const text = `Hi Swapnil! Sharing my thyroid reports before our call${date ? ` on ${date}` : ""}.${name ? ` - ${name}` : ""}`;
+  return `https://wa.me/${businessWhatsAppNumber(configured)}?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * Plain printable ASCII, for words that go into a wa.me prefill. Any Unicode
+ * space (a browser may format "10:00 am" with a narrow no-break space) becomes
+ * a plain one, accents are dropped from their letters, and whatever is still
+ * not ASCII is removed. A name written wholly in another script comes out
+ * empty, and the caller leaves it off.
+ */
+function asciiPrefill(value: string): string {
+  return String(value ?? "")
+    .normalize("NFKD")
+    .replace(/\s+/gu, " ")
+    .replace(/[^\x20-\x7e]/g, "")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+/**
+ * The "Confirm on WhatsApp" link on /booking-confirmed (7-Dec-2026). She
+ * tells the business number she will be there; her message also opens
+ * WhatsApp's 24-hour reply window, so the prep can be sent to her as a plain
+ * message. Plain ASCII, like the reports link.
+ */
+export function confirmCallWhatsAppHref(
+  name: string,
+  date: string,
+  time: string,
+  configured?: string | null,
+): string {
+  const n = asciiPrefill(name);
+  const d = asciiPrefill(date);
+  const t = asciiPrefill(time);
+  const when = `${d ? ` for ${d}` : ""}${t ? ` at ${t}` : ""}`;
+  const text = `Hi Swapnil, I booked my call${when}. Confirming I will be there.${n ? ` - ${n}` : ""}`;
   return `https://wa.me/${businessWhatsAppNumber(configured)}?text=${encodeURIComponent(text)}`;
 }

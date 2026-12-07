@@ -37,7 +37,7 @@
 
 .theme-clinic.decode-premium .hero-stat__num {
   display: block;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-display), system-ui, sans-serif;
   font-size: 26px;
   font-weight: 800;
   line-height: 1;
@@ -56,7 +56,7 @@
 
 .theme-clinic.decode-premium .hero-stat__label {
   display: block;
-  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
   font-size: 13px;
   font-weight: 500;
   line-height: 1.3;
