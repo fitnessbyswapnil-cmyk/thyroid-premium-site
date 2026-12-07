@@ -13,27 +13,50 @@
  * summary PDF. The write goes through his Apps Script, like every file this
  * system puts in his Drive (lib/drive says why the service account cannot).
  *
- * WHOSE REPORTS
- * On the automatic path, funnel leads only: a number on the Leads sheet. The
- * WhatsApp number is public and the coaching app's clients use it too, so
- * "anyone who sends an image" would turn a stranger's photo into a folder in
- * his Drive. The check reads two columns, Name and Phone, the way the payment
- * webhook and the Cal.com score lookup do, never the whole grid: this runs in
- * the webhook's after(), which Cloudflare stops 30 s after the response, and
- * whole-sheet reads take 3-9 s on the worker and are what trips the 10 ms CPU
- * limit. "Save to Drive" (he pressed it) skips the check; the backfill makes
- * one read for every candidate.
+ * THREE WAYS IN (ReportSavePath)
+ *   webhook  the automatic copy, in the webhook's after(). Cloudflare stops an
+ *            after() about 30 s after the response, so this path has a 27 s
+ *            budget, a bridge timeout of at most 25 s, and takes files up to
+ *            8 MB only (a copy holds about 4-5 times the file in memory, on a
+ *            128 MB worker). Whatever it cannot finish is left to the retry job.
+ *   retry    the retry job: backfillReports, run every 15 minutes from
+ *            /api/cron/meta-retry (runReportRetry) and by the backfill button.
+ *            Up to 20 MB.
+ *   manual   "Save to Drive" in the inbox. He pressed it: no matching, the
+ *            name he sees, up to 20 MB.
+ *
+ * WHOSE REPORTS, AND WHICH FOLDER (owner, Dec 2026: keep every report)
+ * Every image or document sent to the number is kept. On the automatic paths
+ * the folder's name comes from, in order: her name on the Leads sheet; the
+ * attendee name of a Cal.com booking under her number (upcoming bookings, one
+ * read kept for a minute); else "Unmatched", so the bridge files it in
+ * "Unmatched · <10 digits>". The folder is always found by the digits, never
+ * the name (lib/drive), so a woman who already has a folder gets the report
+ * there whatever this says, and renaming an Unmatched folder by hand is safe.
+ * The Leads check reads two columns, Name and Phone, the way the payment
+ * webhook and the Cal.com score lookup do, never the whole grid: whole-sheet
+ * reads take 3-9 s on the worker and are what trips the 10 ms CPU limit. An
+ * unreadable Leads sheet leaves the report pending rather than filing a lead's
+ * report as Unmatched; an unreadable Cal.com simply matches nobody.
  *
  * ONCE
- * D1 drive_files (migrations/0005) holds one row per media id. Already there:
- * its link comes back and nothing is downloaded. The script also dedupes on
- * `wa:<mediaId>` in the file's description, so a save whose D1 write was lost
- * still never lands in her folder twice.
+ * D1 drive_files (migrations/0005, 0015) holds one row per media id. Already
+ * saved: its link comes back and nothing is downloaded. The script also
+ * dedupes on `wa:<mediaId>` in the file's description, so a save whose D1
+ * write was lost still never lands in her folder twice.
+ *
+ * MISSES ARE ROWS, NOT LOG LINES
+ * The kind column says where a media id stands:
+ *   'image' | 'document'   saved (url set)
+ *   'skip:<reason>'        can never be saved (gone from WhatsApp, over 20 MB)
+ *   'pending:<reason>'     tried and missed; the retry job tries again
+ * The webhook writes 'pending:started' before it downloads anything, so an
+ * after() that Cloudflare stops halfway still leaves a row behind.
  *
  * PRIVACY
  * D1 gets the SHA-256 of "p:" + her digits, never the number, and never the
  * file: the bytes go from Meta to his Drive and nowhere else. Nothing here
- * logs her number.
+ * logs her number. file_name is the name the copy has in his Drive.
  *
  * NEVER THROWS
  * Every outcome is a result. The webhook must answer Meta 200, and storing her
@@ -43,10 +66,15 @@ import { getLedgerDb, type D1Database } from "./ledger.ts";
 import { hashKey } from "./journey-store.ts";
 import { liveBridgeConfig } from "./bridge-settings.ts";
 import {
-  BridgeError, MAX_FILE_BYTES, bridgeHint, digits10, istDate, saveClientFile, type ResolvedBridgeConfig,
+  BridgeError, MAX_FILE_BYTES, SAVE_FILE_TIMEOUT_MS, bridgeHint, digits10, istDate, saveClientFile,
+  type ResolvedBridgeConfig,
 } from "./drive.ts";
-import { downloadMedia, isMediaId, whatsappToken } from "./wa-media.ts";
+import { downloadMedia, isMediaId, whatsappToken, type MediaDownload } from "./wa-media.ts";
 import type { WaMessage } from "./wa-messages.ts";
+import type { UpcomingBooking } from "./precall-story.ts";
+
+/** Who is saving. See the header: the webhook's after(), the retry job, or his press. */
+export type ReportSavePath = "webhook" | "retry" | "manual";
 
 export type ReportSaveInput = {
   /** WhatsApp Cloud API media id. */
@@ -60,13 +88,26 @@ export type ReportSaveInput = {
   kind?: string;
   /** ISO time the message arrived. */
   ts?: string;
-  /** true on the automatic webhook path: only save for numbers that are funnel leads. */
+  /**
+   * true on the automatic webhook path (app/api/whatsapp-webhook sends it):
+   * the same as path "webhook". The name predates saving unmatched numbers.
+   */
   requireLead?: boolean;
+  /** Which way in. Wins over requireLead; with neither, "manual". */
+  path?: ReportSavePath;
+  /** Epoch ms by which this save must be over (the cron run's end). */
+  deadline?: number;
 };
 
+/** How her folder's name was chosen: Leads sheet, Cal.com booking, neither, or his press. */
+export type ReportMatch = "lead" | "booking" | "unmatched" | "given";
+
 export type ReportSaveResult =
-  | { saved: true; url: string; fileId: string; created: boolean }
-  | { saved: false; reason: string; hint?: string };
+  | { saved: true; url: string; fileId: string; created: boolean; match?: ReportMatch }
+  /** pending: a D1 row now says it waits for the retry job. */
+  | { saved: false; reason: string; hint?: string; pending?: boolean };
+
+type Failure = Extract<ReportSaveResult, { saved: false }>;
 
 /** Everything that leaves the process, so the tests can stand in for each. */
 export type ReportSaveDeps = {
@@ -76,9 +117,13 @@ export type ReportSaveDeps = {
   db: () => Promise<D1Database | null>;
   /** Funnel leads: last 10 digits to the newest name on her rows ("" when none). */
   leads: () => Promise<Map<string, string>>;
+  /** Cal.com's upcoming bookings, or null when they cannot be read (then nobody matches by booking). */
+  calBookings: () => Promise<UpcomingBooking[] | null>;
   config: () => Promise<ResolvedBridgeConfig>;
   token: () => string | undefined;
   now: () => number;
+  /** lib/drive saveClientFile: the one bridge call a save makes. */
+  saveFile: typeof saveClientFile;
 };
 
 const DEFAULT_DEPS: ReportSaveDeps = {
@@ -86,12 +131,46 @@ const DEFAULT_DEPS: ReportSaveDeps = {
   fetchImpl: (input, init) => fetch(input, init),
   db: getLedgerDb,
   leads: () => readFunnelLeads(),
+  calBookings: () => upcomingBookings(),
   config: liveBridgeConfig,
   token: whatsappToken,
   now: () => Date.now(),
+  saveFile: saveClientFile,
 };
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+// ── Limits per path ─────────────────────────────────────────────────────────
+
+/** The webhook copies files up to this size; bigger ones wait for the retry job (up to MAX_FILE_BYTES). */
+export const WEBHOOK_MAX_FILE_BYTES = 8 * 1024 * 1024;
+/** Cloudflare stops an after() about 30 s after the response; the webhook's save is over by then. */
+export const WEBHOOK_BUDGET_MS = 27_000;
+/** The longest the webhook waits for the script. */
+export const WEBHOOK_BRIDGE_TIMEOUT_MS = 25_000;
+/** Less time than this left: do not start a download, leave it to the retry job. */
+export const MIN_DOWNLOAD_START_MS = 10_000;
+/** Less time than this left: do not start the upload, leave it to the retry job. */
+export const MIN_BRIDGE_MS = 5_000;
+
+type Limits = { maxBytes: number; bridgeMs: number; downloadMs: number; budgetMs: number | null };
+
+const LIMITS: Record<ReportSavePath, Limits> = {
+  webhook: { maxBytes: WEBHOOK_MAX_FILE_BYTES, bridgeMs: WEBHOOK_BRIDGE_TIMEOUT_MS, downloadMs: 15_000, budgetMs: WEBHOOK_BUDGET_MS },
+  // The cron passes a deadline, which cuts these down to what its run has left.
+  retry: { maxBytes: MAX_FILE_BYTES, bridgeMs: SAVE_FILE_TIMEOUT_MS, downloadMs: 30_000, budgetMs: null },
+  manual: { maxBytes: MAX_FILE_BYTES, bridgeMs: SAVE_FILE_TIMEOUT_MS, downloadMs: 30_000, budgetMs: null },
+};
+
+export function savePath(input: Pick<ReportSaveInput, "path" | "requireLead">): ReportSavePath {
+  if (input.path === "webhook" || input.path === "retry" || input.path === "manual") return input.path;
+  return input.requireLead ? "webhook" : "manual";
+}
+
+/** PURE. How long a step may take: its own cap, cut to what is left before the deadline. */
+export function stepTimeout(capMs: number, now: number, deadline: number): number {
+  return Math.max(0, Math.min(capMs, deadline - now));
+}
 
 // ── Names ───────────────────────────────────────────────────────────────────
 
@@ -137,6 +216,12 @@ function mediaKind(kind: string | undefined, mime: string): string {
   if (MEDIA_KINDS.has(k)) return k;
   return mime.startsWith("image/") ? "image" : "document";
 }
+
+/** The WhatsApp message's time in epoch ms, or null when it has none. */
+const msOf = (ts: string | undefined): number | null => {
+  const at = Date.parse(String(ts ?? ""));
+  return Number.isFinite(at) ? at : null;
+};
 
 // ── Funnel leads ────────────────────────────────────────────────────────────
 
@@ -188,33 +273,147 @@ export async function readFunnelLeads(): Promise<Map<string, string>> {
   return leadsFromColumns(names, phones);
 }
 
+// ── Cal.com ─────────────────────────────────────────────────────────────────
+
+/** One good Cal.com read serves every save for this long: a webhook request, and the pages she sends together. */
+export const CAL_CACHE_MS = 60_000;
+const CAL_TIMEOUT_MS = 5_000;
+
+/**
+ * The resolved list, never a pending promise: a promise one request started
+ * must not be awaited by another (Workers ties I/O to the request that made it).
+ */
+let calCache: { at: number; list: UpcomingBooking[] } | null = null;
+
+/** Cal.com's upcoming bookings (lib/precall-story), or null when they cannot be read. Never throws. */
+async function upcomingBookings(): Promise<UpcomingBooking[] | null> {
+  if (calCache && Date.now() - calCache.at < CAL_CACHE_MS) return calCache.list;
+  try {
+    const { readUpcomingCalBookings } = await import("@/lib/precall-story");
+    const list = await readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY, timeoutMs: CAL_TIMEOUT_MS });
+    // Only a good read is kept: after a failure the next save asks again.
+    if (list) calCache = { at: Date.now(), list };
+    return list;
+  } catch (err) {
+    logged("Cal.com read")(err);
+    return null;
+  }
+}
+
+/**
+ * PURE. Her booking among Cal.com's, by the last 10 digits of any phone the
+ * booker gave (UpcomingBooking.phones). One with a name wins: it names her folder.
+ */
+export function bookingFor(bookings: readonly UpcomingBooking[] | null | undefined, phone10: string): UpcomingBooking | null {
+  if (!bookings || phone10.length !== 10) return null;
+  const hers = bookings.filter((b) => Array.isArray(b.phones) && b.phones.includes(phone10));
+  return hers.find((b) => String(b.name ?? "").trim()) ?? hers[0] ?? null;
+}
+
+/** The folder name for a number found in neither place: the bridge makes "Unmatched · <10 digits>". */
+export const UNMATCHED_NAME = "Unmatched";
+
+type Matched = { name: string; match: ReportMatch } | { failed: "lead_check_failed"; detail: string };
+
+/**
+ * Whose report this is, for her folder's name: her Leads name, else her
+ * Cal.com attendee name, else "Unmatched". `given` (her WhatsApp profile name)
+ * fills in only for a lead or a booking with no name. Cal.com is read only
+ * when the Leads sheet has no name for her.
+ */
+async function matchNumber(phone: string, given: string, d: ReportSaveDeps): Promise<Matched> {
+  let leads: Map<string, string> | null = null;
+  let detail = "";
+  try {
+    leads = await d.leads();
+  } catch (err) {
+    logged("Leads sheet read")(err);
+    detail = errText(err);
+  }
+  const leadName = leads?.get(phone) ?? "";
+  if (leadName) return { name: leadName, match: "lead" };
+
+  // Fail open: Cal.com unreadable matches nobody, and the save goes on.
+  const bookings = await d.calBookings().catch((err) => logged("Cal.com read")(err));
+  const booking = bookingFor(bookings, phone);
+  const bookedName = String(booking?.name ?? "").trim();
+  if (leads?.has(phone)) return { name: bookedName || given, match: "lead" };
+  if (booking) return { name: bookedName || given, match: "booking" };
+  // Unconfirmed is not unmatched: a sheet hiccup must not file a lead's
+  // report under "Unmatched". It stays pending for the retry job.
+  if (!leads) return { failed: "lead_check_failed", detail };
+  return { name: UNMATCHED_NAME, match: "unmatched" };
+}
+
 // ── D1 ──────────────────────────────────────────────────────────────────────
 
-/** Same schema as migrations/0005_drive_files.sql (a test holds the two together). */
+/**
+ * Same schema as migrations/0005_drive_files.sql plus 0015_drive_files_index.sql
+ * (a test holds them together). A table 0005 made gets the 0015 columns from
+ * ensureTable, one ALTER at a time.
+ */
 export const DRIVE_FILES_DDL = [
   `CREATE TABLE IF NOT EXISTS drive_files (
-    media_id   TEXT PRIMARY KEY,
-    phone_key  TEXT NOT NULL,
-    kind       TEXT NOT NULL,
-    file_id    TEXT NOT NULL,
-    url        TEXT NOT NULL,
-    saved_at   INTEGER NOT NULL
+    media_id    TEXT PRIMARY KEY,
+    phone_key   TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    file_id     TEXT NOT NULL,
+    url         TEXT NOT NULL,
+    saved_at    INTEGER NOT NULL,
+    file_name   TEXT,
+    mime        TEXT,
+    received_at INTEGER,
+    message_id  TEXT,
+    folder_id   TEXT
   )`,
   "CREATE INDEX IF NOT EXISTS idx_drive_files_phone ON drive_files (phone_key)",
+  "CREATE INDEX IF NOT EXISTS idx_drive_files_saved ON drive_files (saved_at)",
 ];
+
+/** The columns migrations/0015 adds, in its order, for a table 0005 made. */
+export const DRIVE_FILES_ADDED_COLUMNS: readonly (readonly [string, string])[] = [
+  ["file_name", "TEXT"],
+  ["mime", "TEXT"],
+  ["received_at", "INTEGER"],
+  ["message_id", "TEXT"],
+  ["folder_id", "TEXT"],
+];
+
+const ALL_COLUMNS = "media_id, phone_key, kind, file_id, url, saved_at, file_name, mime, received_at, message_id, folder_id";
 
 /** D1 caps bound parameters per query at 100. */
 const IN_CHUNK = 50;
 
 const ready = new WeakSet<D1Database>();
 
+/** SQLite's own words for a column that is already there, however D1 wraps them. */
+const isDuplicateColumn = (err: unknown) => /duplicate column/i.test(errText(err));
+
 /**
- * Once per isolate (per binding), so the feature works before the migration
- * is applied. A failure is not remembered: the next call tries again.
+ * Once per isolate (per binding), so the feature works before either
+ * migration is applied. On a table 0005 made, the 0015 columns are added one
+ * ALTER at a time; a column another isolate (or the migration) added first is
+ * "duplicate column", which is the state wanted, so it is not an error. A
+ * failure is not remembered: the next call tries again.
  */
 async function ensureTable(db: D1Database): Promise<void> {
   if (ready.has(db)) return;
   await db.batch(DRIVE_FILES_DDL.map((sql) => db.prepare(sql)));
+  let have: Set<string> | null = null;
+  try {
+    const info = await db.prepare("PRAGMA table_info(drive_files)").all<{ name: string }>();
+    have = new Set(info.results.map((c) => String(c.name)));
+  } catch {
+    have = null; // unknown: try every ALTER and let "duplicate column" answer
+  }
+  for (const [name, type] of DRIVE_FILES_ADDED_COLUMNS) {
+    if (have?.has(name)) continue;
+    try {
+      await db.prepare(`ALTER TABLE drive_files ADD COLUMN ${name} ${type}`).run();
+    } catch (err) {
+      if (!isDuplicateColumn(err)) throw err;
+    }
+  }
   ready.add(db);
 }
 
@@ -226,80 +425,161 @@ function chunks<T>(list: T[], size: number): T[][] {
 
 const params = (n: number) => Array.from({ length: n }, (_, i) => `?${i + 1}`).join(", ");
 
-async function savedFile(db: D1Database, mediaId: string): Promise<{ file_id: string; url: string } | null> {
+/** What every row carries about the report, whatever became of it. */
+type RowFacts = {
+  mediaId: string;
+  phoneKey: string;
+  fileName: string;
+  mime: string | null;
+  receivedAt: number | null;
+  messageId: string | null;
+};
+
+type PriorRow = { kind: string; file_id: string; url: string };
+
+/**
+ * The row this media id already has, if any. With `claim`, the same round
+ * trip also writes 'pending:started' where there is no row yet: the webhook's
+ * marker, so an after() Cloudflare stops halfway is still a row the retry job
+ * finds. The read runs first, so it sees the table as it was.
+ */
+async function priorRow(db: D1Database, f: RowFacts, at: number, claim: boolean): Promise<PriorRow | null> {
   await ensureTable(db);
-  return db
-    .prepare("SELECT file_id, url FROM drive_files WHERE media_id = ?1 AND url <> ''")
-    .bind(mediaId)
-    .first<{ file_id: string; url: string }>();
+  const read = db.prepare("SELECT kind, file_id, url FROM drive_files WHERE media_id = ?1").bind(f.mediaId);
+  if (!claim) return read.first<PriorRow>();
+  const [found] = await db.batch<PriorRow>([
+    read,
+    db
+      .prepare(
+        `INSERT INTO drive_files (${ALL_COLUMNS}) VALUES (?1, ?2, 'pending:started', '', '', ?3, ?4, ?5, ?6, ?7, NULL)
+         ON CONFLICT(media_id) DO NOTHING`,
+      )
+      .bind(f.mediaId, f.phoneKey, at, f.fileName, f.mime, f.receivedAt, f.messageId),
+  ]);
+  return found?.results?.[0] ?? null;
 }
+
+/** The index columns, written as given and never erased by a later write that knows less. */
+const KEEP_FACTS = `file_name = COALESCE(?7, drive_files.file_name), mime = COALESCE(?8, drive_files.mime),
+  received_at = COALESCE(?9, drive_files.received_at), message_id = COALESCE(?10, drive_files.message_id),
+  folder_id = COALESCE(?11, drive_files.folder_id)`;
+
+const factParams = (f: RowFacts, folderId: string | null = null) => [f.fileName, f.mime, f.receivedAt, f.messageId, folderId];
 
 async function recordSaved(
   db: D1Database,
-  row: { mediaId: string; phoneKey: string; kind: string; fileId: string; url: string; at: number },
+  row: RowFacts & { kind: string; fileId: string; url: string; folderId: string | null; at: number },
 ): Promise<void> {
   await ensureTable(db);
   await db
     .prepare(
-      `INSERT INTO drive_files (media_id, phone_key, kind, file_id, url, saved_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-       ON CONFLICT(media_id) DO UPDATE SET phone_key = ?2, kind = ?3, file_id = ?4, url = ?5, saved_at = ?6`,
+      `INSERT INTO drive_files (${ALL_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+       ON CONFLICT(media_id) DO UPDATE SET phone_key = ?2, kind = ?3, file_id = ?4, url = ?5, saved_at = ?6, ${KEEP_FACTS}`,
     )
-    .bind(row.mediaId, row.phoneKey, row.kind, row.fileId, row.url, row.at)
+    .bind(row.mediaId, row.phoneKey, row.kind, row.fileId, row.url, row.at, ...factParams(row, row.folderId))
     .run();
 }
 
-/** A media id that can never be saved, so the backfill stops spending a call on it. Never downgrades a saved row. */
-async function recordSkip(db: D1Database, row: { mediaId: string; phoneKey: string; reason: string; at: number }): Promise<void> {
+/** A media id that can never be saved, so the retry job stops spending a call on it. Never downgrades a saved row. */
+async function recordSkip(db: D1Database, row: RowFacts & { reason: string; at: number }): Promise<void> {
   await ensureTable(db);
   await db
     .prepare(
-      `INSERT INTO drive_files (media_id, phone_key, kind, file_id, url, saved_at) VALUES (?1, ?2, ?3, '', '', ?4)
-       ON CONFLICT(media_id) DO UPDATE SET kind = ?3, saved_at = ?4 WHERE drive_files.url = ''`,
+      `INSERT INTO drive_files (${ALL_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+       ON CONFLICT(media_id) DO UPDATE SET kind = ?3, saved_at = ?6, ${KEEP_FACTS} WHERE drive_files.url = ''`,
     )
-    .bind(row.mediaId, row.phoneKey, `skip:${row.reason}`, row.at)
+    // No Drive file: file_id and url are empty, which is what every reader of a saved file checks.
+    .bind(row.mediaId, row.phoneKey, `skip:${row.reason}`, "", "", row.at, ...factParams(row))
     .run();
 }
 
-/** Media ids with any row, saved or skipped: what the backfill has finished with. */
-async function finishedMediaIds(db: D1Database, mediaIds: string[]): Promise<Set<string>> {
-  const out = new Set<string>();
+/**
+ * A save that missed, for the retry job and the admin screens. Never
+ * downgrades a saved row, and never reopens a skip (final, like
+ * media_expired); a manual press on a skipped one tries again without it.
+ */
+async function recordPending(db: D1Database, row: RowFacts & { reason: string; at: number }): Promise<void> {
+  await ensureTable(db);
+  await db
+    .prepare(
+      `INSERT INTO drive_files (${ALL_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+       ON CONFLICT(media_id) DO UPDATE SET kind = ?3, saved_at = ?6, ${KEEP_FACTS}
+       WHERE drive_files.url = '' AND drive_files.kind NOT LIKE 'skip:%'`,
+    )
+    .bind(row.mediaId, row.phoneKey, `pending:${row.reason}`, "", "", row.at, ...factParams(row))
+    .run();
+}
+
+/** A 'pending:started' younger than this is a webhook save still running, not a miss. */
+export const IN_FLIGHT_MS = 2 * 60 * 1000;
+
+type RowState = "saved" | "skip" | "pending" | "inflight";
+
+function stateOf(r: { kind: string; url: string; saved_at: number }, now: number): RowState {
+  if (r.url) return "saved";
+  const kind = String(r.kind ?? "");
+  if (!kind.startsWith("pending:")) return "skip";
+  return kind === "pending:started" && now - Number(r.saved_at) < IN_FLIGHT_MS ? "inflight" : "pending";
+}
+
+/** Where each of these media ids stands; one with no row is absent. */
+async function rowStates(db: D1Database, mediaIds: string[], now: number): Promise<Map<string, RowState>> {
+  const out = new Map<string, RowState>();
   const ids = [...new Set(mediaIds.filter(Boolean))];
   if (!ids.length) return out;
   await ensureTable(db);
   for (const part of chunks(ids, IN_CHUNK)) {
     const res = await db
-      .prepare(`SELECT media_id FROM drive_files WHERE media_id IN (${params(part.length)})`)
+      .prepare(`SELECT media_id, kind, url, saved_at FROM drive_files WHERE media_id IN (${params(part.length)})`)
       .bind(...part)
-      .all<{ media_id: string }>();
-    for (const r of res.results) out.add(r.media_id);
+      .all<{ media_id: string; kind: string; url: string; saved_at: number }>();
+    for (const r of res.results) out.set(r.media_id, stateOf(r, now));
   }
   return out;
 }
 
-const logged = (what: string) => (err: unknown) => {
-  console.error(`[report-save] ${what} failed:`, errText(err));
-  return null;
-};
+/** Misses the retry job has to do: pending rows for messages inside the window, not still in flight. */
+async function countPending(db: D1Database, from: number, now: number): Promise<number> {
+  await ensureTable(db);
+  const r = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM drive_files
+       WHERE url = '' AND kind LIKE 'pending:%' AND COALESCE(received_at, saved_at) >= ?1
+         AND NOT (kind = 'pending:started' AND saved_at > ?2)`,
+    )
+    .bind(from, now - IN_FLIGHT_MS)
+    .first<{ n: number }>();
+  return Number(r?.n ?? 0);
+}
+
+function logged(what: string) {
+  return (err: unknown): null => {
+    console.error(`[report-save] ${what} failed:`, errText(err));
+    return null;
+  };
+}
 
 // ── Save one ────────────────────────────────────────────────────────────────
 
-/** Final for this media id: recorded, so the backfill does not retry it. */
+/** Final for this media id: recorded as a skip, so the retry job does not try it again. */
 const PERMANENT = new Set(["media_expired", "too_large"]);
 
 const HINTS: Record<string, string> = {
   bad_input: "A WhatsApp media id and her 10-digit number are needed.",
-  not_a_lead: "Her number is not on the Leads sheet, so this was not saved automatically. “Save to Drive” keeps it.",
   whatsapp_not_configured: "WHATSAPP_TOKEN is not set on the worker, so the file cannot be fetched from WhatsApp.",
   token_rejected: "WhatsApp refused the access token. Check it at /api/admin/wa-token-check.",
   media_expired: "WhatsApp no longer has this file. It keeps them for about 30 days, so ask her to send it again.",
   media_lookup_failed: "WhatsApp would not look the file up. Press it again.",
   media_download_failed: "The file did not download from WhatsApp. Press it again.",
+  media_timeout: "WhatsApp was too slow sending the file. Press it again.",
+  deferred_large: "Over 8 MB, too big to copy while answering WhatsApp. The retry job copies it within 15 minutes.",
+  out_of_time: "There was not enough time left to copy it. The retry job tries again within 15 minutes.",
 };
 
 /** Meta's status is worth showing only where the hint cannot already say what went wrong. */
 const SHOW_STATUS = new Set(["media_lookup_failed", "media_download_failed"]);
 
-function failed(reason: string, status?: number): ReportSaveResult {
+function failed(reason: string, status?: number): Failure {
   if (reason === "too_large") return { saved: false, reason, hint: bridgeHint(new BridgeError("too_large")) };
   const hint = HINTS[reason] ?? reason;
   return { saved: false, reason, hint: status && SHOW_STATUS.has(reason) ? `${hint} (HTTP ${status})` : hint };
@@ -327,75 +607,113 @@ async function saveOne(input: ReportSaveInput, d: ReportSaveDeps): Promise<Repor
   const phone = digits10(input.phone);
   if (!isMediaId(mediaId) || phone.length !== 10) return failed("bad_input");
 
-  const cfg = await d.config();
-  if (cfg.missing.length) {
-    return { saved: false, reason: "not_configured", hint: bridgeHint(new BridgeError("not_configured", cfg.missing.join(", "))) };
-  }
+  const path = savePath(input);
+  const lim = LIMITS[path];
+  const started = d.now();
+  const deadline = Math.min(
+    typeof input.deadline === "number" && Number.isFinite(input.deadline) ? input.deadline : Infinity,
+    lim.budgetMs == null ? Infinity : started + lim.budgetMs,
+  );
+
+  const sentMime = baseMime(input.mime);
+  let facts: RowFacts = {
+    mediaId,
+    phoneKey: await hashKey(`p:${phone}`),
+    fileName: reportFileName({ ts: input.ts, filename: input.filename, mime: sentMime }),
+    mime: sentMime || null,
+    receivedAt: msOf(input.ts),
+    messageId: String(input.messageId ?? "").trim() || null,
+  };
+
+  const db = await d.db();
+  // Every miss leaves a row the retry job and the admin screens can see.
+  const pend = async (res: Failure): Promise<Failure> => {
+    if (!db) return res;
+    await recordPending(db, { ...facts, reason: res.reason, at: d.now() }).catch(logged("D1 write"));
+    return { ...res, pending: true };
+  };
+  const skip = async (res: Failure): Promise<Failure> => {
+    if (db) await recordSkip(db, { ...facts, reason: res.reason, at: d.now() }).catch(logged("D1 write"));
+    return res;
+  };
 
   // Already in her folder: hand back the link and download nothing. Webhook
   // redeliveries and a second press of the button both end here.
-  const db = await d.db();
   if (db) {
-    const prior = await savedFile(db, mediaId).catch(logged("D1 read"));
-    if (prior) return { saved: true, url: prior.url, fileId: prior.file_id, created: false };
+    const prior = await priorRow(db, facts, started, path === "webhook").catch(logged("D1 read"));
+    if (prior?.url) return { saved: true, url: prior.url, fileId: prior.file_id, created: false };
+    // A skip is final for the automatic paths; his press tries again.
+    if (prior && path !== "manual" && String(prior.kind).startsWith("skip:")) return failed(String(prior.kind).slice(5));
   }
 
-  let name = input.name;
-  if (input.requireLead) {
-    let leads: Map<string, string>;
-    try {
-      leads = await d.leads();
-    } catch (err) {
-      // Unconfirmed is not a lead. The backfill retries it once the sheet answers.
-      logged("Leads sheet read")(err);
-      return { saved: false, reason: "lead_check_failed", hint: `Could not read the Leads sheet: ${errText(err)}` };
-    }
-    if (!leads.has(phone)) return failed("not_a_lead");
-    // The name she typed into the funnel, over her WhatsApp profile name: when
-    // this save creates her folder, it should read as his notes and her summary will.
-    name = leads.get(phone) || input.name;
-  }
-
-  const token = d.token();
-  if (!token) return failed("whatsapp_not_configured");
-
-  const at = d.now();
-  const phoneKey = await hashKey(`p:${phone}`);
-  const got = await downloadMedia(mediaId, token, { maxBytes: MAX_FILE_BYTES, fetchImpl: d.fetchImpl });
-  if (!got.ok) {
-    if (db && PERMANENT.has(got.reason)) await recordSkip(db, { mediaId, phoneKey, reason: got.reason, at }).catch(logged("D1 write"));
-    return failed(got.reason, got.status);
-  }
-
-  const mimeType = baseMime(got.mimeType) || baseMime(input.mime) || "application/octet-stream";
-  let file: { id: string; url: string; created: boolean };
   try {
-    file = await saveClientFile(
-      {
-        name,
-        phone,
-        fileName: reportFileName({ ts: input.ts, filename: input.filename, mime: mimeType }),
-        mimeType,
-        // A view of the downloaded bytes, not a copy: a report can be 20 MB.
-        base64: Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength).toString("base64"),
-        dedupeKey: `wa:${mediaId}`,
-      },
-      cfg,
-      { fetchImpl: d.fetchImpl },
-    );
-  } catch (err) {
-    if (!(err instanceof BridgeError)) throw err;
-    if (db && err.code === "too_large") await recordSkip(db, { mediaId, phoneKey, reason: err.code, at }).catch(logged("D1 write"));
-    return { saved: false, reason: err.code, hint: bridgeHint(err) };
-  }
+    const cfg = await d.config();
+    if (cfg.missing.length) {
+      return pend({ saved: false, reason: "not_configured", hint: bridgeHint(new BridgeError("not_configured", cfg.missing.join(", "))) });
+    }
 
-  // The file is in her folder whatever happens next. A lost row costs one
-  // repeat download later, never a second file.
-  if (db) {
-    await recordSaved(db, { mediaId, phoneKey, kind: mediaKind(input.kind, mimeType), fileId: file.id, url: file.url, at })
-      .catch(logged("D1 write"));
+    let name = String(input.name ?? "");
+    let match: ReportMatch = "given";
+    if (path !== "manual") {
+      const m = await matchNumber(phone, name, d);
+      if ("failed" in m) return pend({ saved: false, reason: m.failed, hint: `Could not read the Leads sheet: ${m.detail}` });
+      // When this save creates her folder, it should read as his notes and her summary will.
+      name = m.name;
+      match = m.match;
+    }
+
+    const token = d.token();
+    if (!token) return pend(failed("whatsapp_not_configured"));
+
+    if (deadline - d.now() < MIN_DOWNLOAD_START_MS) return pend(failed("out_of_time"));
+    let got: MediaDownload | null = await downloadMedia(mediaId, token, {
+      maxBytes: lim.maxBytes,
+      fetchImpl: d.fetchImpl,
+      // Whatever the download leaves, the upload needs at least MIN_BRIDGE_MS of.
+      timeoutMs: stepTimeout(lim.downloadMs, d.now(), deadline - MIN_BRIDGE_MS),
+    });
+    if (!got.ok) {
+      if (got.reason === "media_expired") return skip(failed("media_expired"));
+      if (got.reason === "too_large") {
+        // Over the webhook's 8 MB: the retry job takes up to 20 MB.
+        return lim.maxBytes < MAX_FILE_BYTES ? pend(failed("deferred_large")) : skip(failed("too_large"));
+      }
+      return pend(failed(got.reason, got.status));
+    }
+
+    const mimeType = baseMime(got.mimeType) || sentMime || "application/octet-stream";
+    facts = { ...facts, fileName: reportFileName({ ts: input.ts, filename: input.filename, mime: mimeType }), mime: mimeType };
+    if (deadline - d.now() < MIN_BRIDGE_MS) return pend(failed("out_of_time"));
+    // A view of the downloaded bytes, not a copy: a report can be 20 MB. The
+    // bytes are let go before the upload builds its own copies of the text.
+    const base64 = Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength).toString("base64");
+    got = null;
+
+    let file: Awaited<ReturnType<typeof saveClientFile>>;
+    try {
+      file = await d.saveFile(
+        { name, phone, fileName: facts.fileName, mimeType, base64, dedupeKey: `wa:${mediaId}` },
+        cfg,
+        { fetchImpl: d.fetchImpl, timeoutMs: stepTimeout(lim.bridgeMs, d.now(), deadline) },
+      );
+    } catch (err) {
+      if (!(err instanceof BridgeError)) throw err;
+      const res: Failure = { saved: false, reason: err.code, hint: bridgeHint(err) };
+      return err.code === "too_large" ? skip(res) : pend(res);
+    }
+
+    // The file is in her folder whatever happens next. A lost row costs one
+    // repeat download later, never a second file.
+    if (db) {
+      await recordSaved(db, {
+        ...facts, kind: mediaKind(input.kind, mimeType), fileId: file.id, url: file.url, folderId: file.folderId ?? null, at: d.now(),
+      }).catch(logged("D1 write"));
+    }
+    return { saved: true, url: file.url, fileId: file.id, created: file.created, match };
+  } catch (err) {
+    logged("save")(err);
+    return pend({ saved: false, reason: "error", hint: `Saving failed: ${errText(err)}` });
   }
-  return { saved: true, url: file.url, fileId: file.id, created: file.created };
 }
 
 // ── Read back ───────────────────────────────────────────────────────────────
@@ -490,6 +808,65 @@ export async function newestReportFor(phone: string, deps: DbDeps = {}): Promise
   return top ? { mediaId: top.media_id, url: top.url, savedAt: Number(top.saved_at), count: res.results.length } : null;
 }
 
+// ── The index, for the CRM ──────────────────────────────────────────────────
+
+/** One drive_files row as GET /api/admin/reports hands it out. Her number only as its hash. */
+export type ReportIndexRow = {
+  mediaId: string;
+  phoneKey: string;
+  fileName: string | null;
+  mime: string | null;
+  /** The WhatsApp message's time, epoch ms. */
+  receivedAt: number | null;
+  messageId: string | null;
+  driveFileId: string | null;
+  driveUrl: string | null;
+  folderId: string | null;
+  /** "saved", "pending:<reason>" or "skip:<reason>". */
+  status: string;
+  /** When the row was last written (saved, or last tried), epoch ms. */
+  savedAt: number;
+};
+
+export const REPORTS_PAGE_DEFAULT = 100;
+export const REPORTS_PAGE_MAX = 500;
+
+/**
+ * Rows written at or after `since` (savedAt, inclusive), oldest first, at most
+ * `limit`. A pending row that is later saved is written again, so a reader
+ * that keeps the newest savedAt it has seen picks the change up; the row at
+ * that exact millisecond comes back once more, so key on mediaId. Null off
+ * Cloudflare. A D1 failure throws, for the route to say so.
+ */
+export async function listReports(q: { since: number; limit: number }, deps: DbDeps = {}): Promise<ReportIndexRow[] | null> {
+  const db = await (deps.db ?? getLedgerDb)();
+  if (!db) return null;
+  await ensureTable(db);
+  const since = Number.isFinite(q.since) ? Math.max(0, Math.floor(q.since)) : 0;
+  const limit = Math.min(REPORTS_PAGE_MAX, Math.max(1, Math.floor(Number.isFinite(q.limit) ? q.limit : REPORTS_PAGE_DEFAULT)));
+  type Row = {
+    media_id: string; phone_key: string; kind: string; file_id: string; url: string; saved_at: number;
+    file_name: string | null; mime: string | null; received_at: number | null; message_id: string | null; folder_id: string | null;
+  };
+  const res = await db
+    .prepare(`SELECT ${ALL_COLUMNS} FROM drive_files WHERE saved_at >= ?1 ORDER BY saved_at ASC, media_id ASC LIMIT ?2`)
+    .bind(since, limit)
+    .all<Row>();
+  return res.results.map((r) => ({
+    mediaId: r.media_id,
+    phoneKey: r.phone_key,
+    fileName: r.file_name ?? null,
+    mime: r.mime ?? null,
+    receivedAt: r.received_at == null ? null : Number(r.received_at),
+    messageId: r.message_id ?? null,
+    driveFileId: r.file_id || null,
+    driveUrl: r.url || null,
+    folderId: r.folder_id ?? null,
+    status: r.url ? "saved" : String(r.kind),
+    savedAt: Number(r.saved_at),
+  }));
+}
+
 // ── Backfill ────────────────────────────────────────────────────────────────
 
 /** Media ids expire after about 30 days; older than this there is nothing left to fetch. */
@@ -501,10 +878,10 @@ export const BACKFILL_BUDGET_MS = 40_000;
 
 const REPORT_KINDS = new Set(["image", "document"]);
 
-/** The bridge or the token is broken: every later save in the batch would fail the same way. */
+/** The bridge or the token is broken, or time is up: every later save in the batch would fail the same way. */
 const STOP = new Set([
   "not_configured", "whatsapp_not_configured", "token_rejected", "unauthorized", "script_not_configured",
-  "already_paired", "folder_not_found", "not_json", "unreachable", "timeout",
+  "already_paired", "folder_not_found", "not_json", "unreachable", "timeout", "out_of_time", "lead_check_failed",
 ]);
 
 export type BackfillMessage = Pick<
@@ -540,35 +917,55 @@ export function inboundReports(messages: BackfillMessage[], now: number, windowM
 }
 
 /**
- * PURE. The next batch: funnel leads only, nothing already in drive_files,
- * oldest first (the closest to expiring), at most `cap`. `eligible` counts the
- * whole queue, so the caller can say how many are left.
+ * PURE. The next batch, oldest first (the closest to expiring), at most `cap`.
+ * Not finished in drive_files (saved, skipped, or a webhook save still in
+ * flight), and either a miss already recorded (`pending`, whoever sent it) or
+ * from a number that is a lead or has a Cal.com booking. A number found in
+ * neither place gets a row the moment the webhook sees its file, so its
+ * misses come back through `pending`; what it sent before that is left alone.
+ * `eligible` counts the whole queue, so the caller can say how many are left.
  */
 export function planBackfill(input: {
   messages: BackfillMessage[];
   leads: { has(phone10: string): boolean };
-  /** Media ids with a drive_files row, saved or skipped. */
+  /** Media ids with a drive_files row that is final or in flight. */
   finished: { has(mediaId: string): boolean };
+  /** Media ids with a pending row: a save that was tried and missed. */
+  pending?: { has(mediaId: string): boolean };
+  /** Numbers (last 10 digits) with a Cal.com booking. */
+  booked?: { has(phone10: string): boolean };
   now: number;
   windowMs?: number;
   cap?: number;
 }): { batch: BackfillItem[]; eligible: number } {
-  const queue = inboundReports(input.messages, input.now, input.windowMs).filter(
-    (r) => input.leads.has(digits10(r.phone)) && !input.finished.has(r.mediaId),
-  );
+  const queue = inboundReports(input.messages, input.now, input.windowMs).filter((r) => {
+    if (input.finished.has(r.mediaId)) return false;
+    const phone = digits10(r.phone);
+    return Boolean(input.pending?.has(r.mediaId) || input.leads.has(phone) || input.booked?.has(phone));
+  });
   return { batch: queue.slice(0, input.cap ?? BACKFILL_BATCH), eligible: queue.length };
 }
 
 export type BackfillResult = { saved: number; skipped: number; remaining: number; error?: string; hint?: string };
 export type BackfillDeps = ReportSaveDeps & { messages: () => Promise<BackfillMessage[]> };
+export type BackfillOptions = {
+  /** Most saves this call starts. Default BACKFILL_BATCH. */
+  cap?: number;
+  /**
+   * Epoch ms by which the run must be over (the cron's). Saves stop starting
+   * once too little is left, and each step's timeout is cut to fit. Without
+   * it, saves start for BACKFILL_BUDGET_MS and the bridge may take 60 s.
+   */
+  deadline?: number;
+};
 
 /**
- * One press of the backfill: the next batch saved, in order. `skipped` counts
+ * One run of the retry job: the next batch saved, in order. `skipped` counts
  * the ones tried that did not save. `remaining` is what is still to do after
  * this call; a report WhatsApp no longer has, or one over 20 MB, is recorded
  * as finished, so the count reaches 0 instead of retrying it forever.
  */
-export async function backfillReports(deps: Partial<BackfillDeps> = {}): Promise<BackfillResult> {
+export async function backfillReports(deps: Partial<BackfillDeps> = {}, opts: BackfillOptions = {}): Promise<BackfillResult> {
   const d: BackfillDeps = {
     ...DEFAULT_DEPS,
     messages: async () => (await import("@/lib/wa-messages")).readMessages(),
@@ -578,24 +975,40 @@ export async function backfillReports(deps: Partial<BackfillDeps> = {}): Promise
   try {
     const cfg = await d.config();
     if (cfg.missing.length) return nothing("not_configured", bridgeHint(new BridgeError("not_configured", cfg.missing.join(", "))));
-    // Without D1 nothing is remembered between presses, so the same batch would come back every time.
+    // Without D1 nothing is remembered between runs, so the same batch would come back every time.
     const db = await d.db();
     if (!db) return nothing("no_ledger", "The backfill keeps its place in D1, which only the Cloudflare worker has.");
 
     const started = d.now();
     const [messages, leads] = await Promise.all([d.messages(), d.leads()]);
-    const finished = await finishedMediaIds(db, inboundReports(messages, started).map((r) => r.mediaId));
-    const plan = planBackfill({ messages, leads, finished, now: started });
+    const candidates = inboundReports(messages, started);
+    const states = await rowStates(db, candidates.map((r) => r.mediaId), started);
+    const finished = new Set<string>();
+    const pending = new Set<string>();
+    for (const [id, st] of states) (st === "pending" ? pending : finished).add(id);
 
-    // One read of the sheet and the config for the whole batch, not one per save.
-    const each: ReportSaveDeps = { ...d, config: async () => cfg, db: async () => db, leads: async () => leads };
+    // One Cal.com read for the whole run, and only when a report waits on it:
+    // to decide whether it is due, or to name a folder.
+    let calOnce: Promise<UpcomingBooking[] | null> | null = null;
+    const calBookings = () => (calOnce ??= d.calBookings().catch((err) => logged("Cal.com read")(err)));
+    const open = candidates.filter((r) => !finished.has(r.mediaId) && !leads.has(digits10(r.phone)));
+    const booked = new Set<string>();
+    if (open.some((r) => !pending.has(r.mediaId))) {
+      for (const b of (await calBookings()) ?? []) for (const p of b.phones ?? []) booked.add(p);
+    }
+    const plan = planBackfill({ messages, leads, finished, pending, booked, now: started, cap: opts.cap });
+
+    // One read of the sheet, Cal.com and the config for the whole batch, not one per save.
+    const each: ReportSaveDeps = { ...d, config: async () => cfg, db: async () => db, leads: async () => leads, calBookings };
+    const deadline = opts.deadline;
     let saved = 0;
     let skipped = 0;
     let settled = 0;
     let hint: string | undefined;
     for (const item of plan.batch) {
-      if (d.now() - started > BACKFILL_BUDGET_MS) break;
-      const r = await saveReportFromWhatsApp({ ...item, requireLead: true }, each);
+      const timeUp = deadline != null ? deadline - d.now() < MIN_DOWNLOAD_START_MS : d.now() - started > BACKFILL_BUDGET_MS;
+      if (timeUp) break;
+      const r = await saveReportFromWhatsApp({ ...item, path: "retry", ...(deadline != null ? { deadline } : {}) }, each);
       if (r.saved) {
         saved++;
         settled++;
@@ -609,5 +1022,73 @@ export async function backfillReports(deps: Partial<BackfillDeps> = {}): Promise
     return { saved, skipped, remaining: plan.eligible - settled, ...(hint ? { hint } : {}) };
   } catch (err) {
     return nothing("backfill_failed", errText(err));
+  }
+}
+
+// ── The retry job, on the 15-minute cron ────────────────────────────────────
+
+/**
+ * The cron run must be over by its start plus this. Its scheduled handler
+ * hands the work to ctx.waitUntil, which Cloudflare allows 30 s; a save the
+ * run cannot finish stays pending for the next one.
+ */
+export const REPORT_RETRY_BUDGET_MS = 27_000;
+/**
+ * With nothing pending the job does not read the sheets, except on the run
+ * at the top of every SWEEP_EVERY_HOURS-th hour (UTC): a full sweep for
+ * anything no webhook ever got to (an after() that died before its first D1
+ * write, or a report from before this job existed). Reading the Messages tab
+ * every 15 minutes for nothing would spend the 10 ms CPU budget for nothing.
+ */
+export const SWEEP_EVERY_HOURS = 6;
+
+/** Workers Free: 50 subrequests to the internet per invocation (D1 has its own, larger allowance). */
+const EXTERNAL_SUBREQUESTS = 50;
+const EXTERNAL_HEADROOM = 4;
+/** A run's own reads: the Messages tab and the Leads columns (each with its token fetch), and Cal.com. */
+export const RETRY_FIXED_SUBREQUESTS = 5;
+/** Per save: the Graph lookup and download, the bridge POST and the redirect it answers with. */
+export const RETRY_SAVE_SUBREQUESTS = 4;
+
+/** PURE. Saves the run can afford after what the cron has already spent of the invocation's 50. */
+export function reportRetryCap(externalUsed: number): number {
+  const left = EXTERNAL_SUBREQUESTS - EXTERNAL_HEADROOM - Math.max(0, externalUsed) - RETRY_FIXED_SUBREQUESTS;
+  return Math.max(0, Math.min(BACKFILL_BATCH, Math.floor(left / RETRY_SAVE_SUBREQUESTS)));
+}
+
+/** PURE. The run that also sweeps: the first quarter hour of every SWEEP_EVERY_HOURS-th hour, UTC. */
+export function isSweepRun(now: number): boolean {
+  const t = new Date(now);
+  return t.getUTCHours() % SWEEP_EVERY_HOURS === 0 && t.getUTCMinutes() < 15;
+}
+
+export type ReportRetryRun =
+  | { ran: false; why: "idle" | "no_ledger" | "no_budget" | "failed"; pending: number; detail?: string }
+  | ({ ran: true; why: "pending" | "sweep"; pending: number } & BackfillResult);
+
+/**
+ * The retry job, from /api/cron/meta-retry after its own work. Runs the
+ * backfill when D1 holds a miss to retry, or on a sweep run; within the
+ * cron's subrequests and time. Never throws.
+ */
+export async function runReportRetry(
+  opts: { startedAt: number; externalUsed: number },
+  deps: Partial<BackfillDeps> = {},
+): Promise<ReportRetryRun> {
+  const now = deps.now ?? DEFAULT_DEPS.now;
+  let pending = 0;
+  try {
+    const db = await (deps.db ?? DEFAULT_DEPS.db)();
+    if (!db) return { ran: false, why: "no_ledger", pending };
+    const at = now();
+    pending = await countPending(db, at - BACKFILL_WINDOW_MS, at);
+    const sweep = isSweepRun(at);
+    if (!pending && !sweep) return { ran: false, why: "idle", pending };
+    const cap = reportRetryCap(opts.externalUsed);
+    if (!cap) return { ran: false, why: "no_budget", pending };
+    const r = await backfillReports({ ...deps, db: async () => db }, { cap, deadline: opts.startedAt + REPORT_RETRY_BUDGET_MS });
+    return { ran: true, why: pending ? "pending" : "sweep", pending, ...r };
+  } catch (err) {
+    return { ran: false, why: "failed", pending, detail: errText(err) };
   }
 }

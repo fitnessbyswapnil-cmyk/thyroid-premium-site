@@ -31,6 +31,11 @@
  * It also deletes booking hints older than 7 days (lib/booking-hints.ts), the
  * purge that keeps that privacy limit when no quiz comes in for a while.
  *
+ * And, last, it runs the WhatsApp report retry job (lib/report-save
+ * runReportRetry): reports the webhook could not copy into her Drive folder
+ * (over 8 MB, out of time, Drive or the sheet down) are tried again, up to 8 a
+ * run. Logged as "[report-retry]"; the JSON answer is unchanged.
+ *
  * Off Cloudflare (the Vercel rollback copy) there is no ledger: 200, skipped.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -39,11 +44,13 @@ import { sendToCAPI } from "@/lib/server-tracking";
 import { getLedgerDb } from "@/lib/ledger";
 import { runMetaRetry } from "@/lib/meta-retry-run";
 import { purgeBookingHints } from "@/lib/booking-hints";
+import { runReportRetry } from "@/lib/report-save";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
+  const startedAt = Date.now();
   const cronSecret = process.env.CRON_SECRET;
   const auth = req.headers.get("authorization") || "";
   const isCron = !!cronSecret && auth === `Bearer ${cronSecret}`;
@@ -79,5 +86,21 @@ export async function GET(req: NextRequest) {
         ? ` dryRun wouldRetry=${run.wouldRetry}`
         : ` purgedClaims=${run.purgedClaims ?? "n/a"} hintsPurged=${hintsPurged ?? "failed"}`),
   );
+
+  // Her WhatsApp reports: the retry job for what the webhook could not copy
+  // to her Drive folder (lib/report-save runReportRetry). Last, so a slow
+  // Drive never delays a Meta resend or the purge. It reads the sheets only
+  // when D1 holds a miss or on its 6-hourly sweep, and sizes its batch to the
+  // subrequests this invocation has left (each due row above is at most one
+  // Meta call). Never throws. Not on a dry run, which changes nothing.
+  if (!dryRun) {
+    const reports = await runReportRetry({ startedAt, externalUsed: run.due }, { db: async () => db });
+    console.log(
+      `[report-retry] ${reports.ran ? `ran (${reports.why})` : reports.why} pending=${reports.pending}` +
+        (reports.ran
+          ? ` saved=${reports.saved} skipped=${reports.skipped} remaining=${reports.remaining}${reports.error ? ` error=${reports.error}` : ""}`
+          : reports.detail ? ` detail=${reports.detail.slice(0, 160)}` : ""),
+    );
+  }
   return NextResponse.json({ ok: true, dryRun, ...run, hintsPurged });
 }
