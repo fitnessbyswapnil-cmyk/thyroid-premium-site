@@ -622,6 +622,75 @@ export async function sendBookingRescheduled(
   return { ...text, template: BOOKING_RESCHEDULED_TEXT, reason: 'template_unavailable' }
 }
 
+// ── After she cancels: booking_cancelled_v1 (WA_TEMPLATES_V3) ────────────────
+//
+// Cal.com tells /api/cal-webhook BOOKING_CANCELLED. Until then that only marked
+// her row Cancelled: Cal.com emailed her and WhatsApp said nothing, so a woman
+// who cancelled had no easy way back to a new slot. Now lib/booking-state sends
+// this once per cancelled booking uid, to the women WA_TEMPLATES_V3 covers, and
+// never for a cancel that is part of a reschedule, a slot already started, or
+// a woman who still has another live booking.
+//
+// UTILITY, two body params (first name, the cancelled slot with IST) and one
+// STATIC URL button, "Pick a new time" → the free call's Cal.com page. A static
+// button takes no parameter at send time, so the send carries the body only.
+//
+// Until Meta approves it the send is refused as a config error; she then gets
+// the same words as a free-form text, the link in the body. That arrives only
+// inside her 24-hour window and fails visibly in the log outside it. Never both.
+export const BOOKING_CANCELLED_TEMPLATE = 'booking_cancelled_v1'
+/** The free-form fallback, as logged (not a template). */
+export const BOOKING_CANCELLED_TEXT = 'booking_cancelled_text'
+/** The template's static URL button, word for word as submitted. */
+export const BOOKING_CANCELLED_BUTTON = 'Pick a new time'
+/** Where that button (and the text fallback) sends her: the free call's booking page. */
+export const FREE_CALL_BOOKING_URL = 'https://cal.com/swapnilumbarkarfitness/60min'
+
+export type CancelledMessagePlan = { template: string; params: string[]; text: string }
+
+/**
+ * PURE. What she is sent after a cancel: the template's two params (first
+ * name, the cancelled slot with IST) and the same words as a free-form text
+ * with the booking link in place of the button. Null when the slot is
+ * unreadable: never "your call on  is cancelled".
+ */
+export function planCancelledMessage(input: {
+  fullName?: string | null
+  sessionWhen?: string | null
+}): CancelledMessagePlan | null {
+  const when = v3SessionWhen(input.sessionWhen)
+  if (!when) return null
+  const first = firstNameOf(input.fullName)
+  return {
+    template: BOOKING_CANCELLED_TEMPLATE,
+    params: [first, when],
+    text:
+      `Hi ${first}, your call with Swapnil on ${when} is cancelled.\n\n` +
+      `If you still want to talk, you can pick a new time here:\n${FREE_CALL_BOOKING_URL}\n\n` +
+      'If you did not cancel this call, just reply to this message.',
+  }
+}
+
+/** One message per call, template first, then the free-form text on a config error. */
+export async function sendBookingCancelled(
+  phone: string,
+  fullName: string,
+  opts: { sessionWhen?: string | null } = {},
+): Promise<WhatsAppResult & { template: string; reason: string }> {
+  const plan = planCancelledMessage({ fullName, ...opts })
+  if (!plan) return { sent: false, skipped: 'no_session_time', template: BOOKING_CANCELLED_TEMPLATE, reason: 'no_session_time' }
+  // A booking message (lib/wa-optout), like the confirmation it follows.
+  const skip = await optOutSkip(phone, 'booking')
+  if (skip) return { sent: false, skipped: skip, template: plan.template, reason: skip }
+
+  // Static URL button: no button component (sendWhatsAppTemplate adds one only
+  // for a buttonUrlParam, which a static button must not get).
+  const r = await sendTryingLanguages((language) => sendWhatsAppTemplate(phone, plan.template, plan.params, language))
+  if (r.sent || !isTemplateConfigError(r.error)) return { ...r, template: plan.template, reason: 'template' }
+  const text = await sendWhatsAppText(phone, plan.text)
+  return { ...text, template: BOOKING_CANCELLED_TEXT, reason: 'template_unavailable' }
+}
+
 /**
  * The forwardable confirmation, for a woman who does not decide alone.
  *
