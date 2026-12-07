@@ -147,7 +147,9 @@ Please keep your thyroid report and a pen ready.
 - 7-Dec-2026: both submitted in WhatsApp Manager (WABA 976081968452524) as Utility.
 - `booking_confirmed_free_v3`: APPROVED as Utility the same day, added to
   `UTILITY_TEMPLATES`.
-- `call_reminder_1h_v2`: in review. Add it to `UTILITY_TEMPLATES` once it is approved.
+- `call_reminder_1h_v2`: APPROVED as Utility the same day, added to `UTILITY_TEMPLATES`.
+- Owner set `PRECALL_STORY_AUTOSEND=owner` and `WA_TEMPLATES_V3=owner` on 7-Dec-2026
+  (test identities only). Set both to `on` after his test booking works.
 
 ## Turning them on (only after Meta approves BOTH as Utility)
 

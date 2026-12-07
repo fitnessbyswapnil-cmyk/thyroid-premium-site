@@ -166,6 +166,7 @@ export const UTILITY_TEMPLATES: ReadonlySet<string> = new Set([
   "booking_confirmed_partner_v1",
   "call_reminder_24h",
   "call_reminder_1h",
+  "call_reminder_1h_v2", // approved as Utility in WhatsApp Manager, 7-Dec-2026
   "payment_receipt_v2",
   "payment_confirmed_v2",
 ]);
