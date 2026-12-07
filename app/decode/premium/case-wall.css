@@ -1,0 +1,377 @@
+/* /decode before/after cards, "Case file" (CaseWall.tsx; owner picked it from three, 7-Dec-2026).
+   Every selector starts with .theme-clinic.decode-premium .wall-c and every
+   invented class with wall-c-, so nothing leaks into the other sections or the
+   live page. Tokens come from app/decode/premium/base.css. */
+
+/* ── Section and grid ─────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .wall-c {
+  background: transparent;
+  padding-block: clamp(48px, 6vw, 76px);
+}
+.theme-clinic.decode-premium .wall-c .wall-c-title {
+  max-width: 22ch;
+  margin-inline: auto;
+}
+
+/* Stacked, never a carousel. One column on phones (held to 480px so a tablet
+   does not blow the photos up), two from 720px. Every card is the same
+   template, so a row's two cards are the same height. */
+.theme-clinic.decode-premium .wall-c .wall-c-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  max-width: 480px;
+  margin: 32px auto 0;
+}
+@media (min-width: 720px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    max-width: 1040px;
+    margin-top: 40px;
+  }
+}
+
+/* ── Card ─────────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .wall-c .wall-c-card {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  background: var(--dp-white);
+  border: var(--dp-card-border);
+  border-radius: var(--dp-card-radius);
+  box-shadow: var(--dp-card-shadow);
+  text-align: left;
+  color: var(--dp-ink);
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-card {
+    padding: 28px;
+  }
+}
+
+/* Name and age in ink, a small dot, the occupation in muted ink. */
+.theme-clinic.decode-premium .wall-c .wall-c-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  margin: 0;
+  max-width: none;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .wall-c .wall-c-name {
+  font-weight: 700;
+  color: var(--dp-ink);
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-who {
+    font-size: 15px;
+  }
+}
+.theme-clinic.decode-premium .wall-c .wall-c-sep {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(34, 9, 15, 0.28);
+}
+
+/* The result, set as a two-line headline on every card and at every width,
+   so the four cards line up. The loss is the one green phrase. Smaller than
+   the section title so the title still leads. */
+.theme-clinic.decode-premium .wall-c .wall-c-headline {
+  margin: 10px 0 0;
+  font-size: 25px;
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--dp-ink);
+  font-variant-numeric: tabular-nums;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-hl {
+  display: block;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-loss {
+  color: var(--dp-green-ink);
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-headline {
+    margin-top: 12px;
+    font-size: 32px;
+  }
+}
+
+/* ── Photo pair ───────────────────────────────────────────────────────── */
+/* Two equal photos at their own 501 x 789 shape: the whole photo shows. */
+.theme-clinic.decode-premium .wall-c .wall-c-photos {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  cursor: zoom-in;
+  font: inherit;
+  color: inherit;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-photos:focus-visible {
+  outline: 3px solid var(--dp-red);
+  outline-offset: 3px;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-photo {
+  position: relative;
+  display: block;
+  aspect-ratio: 501 / 789;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--dp-sand);
+}
+/* Each crop carries a thin dark frame line (about 4px of 501) and the rounded
+   corners of the old composite's photo box. Scaling 2.6% across and 2% down
+   moves that line just outside the frame; the rounded corners above clip the
+   rest. Nothing of her is lost. */
+.theme-clinic.decode-premium .wall-c .wall-c-img {
+  object-fit: cover;
+  transform: scale(1.026, 1.02);
+}
+
+/* A small open-photo mark on the after photo, so the pair reads as
+   tappable. The whole pair is the button; the mark is decoration. */
+.theme-clinic.decode-premium .wall-c .wall-c-expand {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--dp-ink);
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.16), 0 4px 10px -4px rgba(34, 9, 15, 0.24);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .theme-clinic.decode-premium .wall-c .wall-c-photos:hover .wall-c-expand {
+    background: var(--dp-ink);
+    color: var(--dp-white);
+  }
+}
+
+/* ── The scale ────────────────────────────────────────────────────────── */
+/* Before (muted) on the left under the before photo, after (green) on the
+   right under the after photo, a slim rule between them. */
+.theme-clinic.decode-premium .wall-c .wall-c-scale {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 14px;
+  margin: 16px 0 0;
+  max-width: none;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-end {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-end-to {
+  align-items: flex-end;
+  text-align: right;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-end-label {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .wall-c .wall-c-end-kg {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .wall-c .wall-c-end-to .wall-c-end-label,
+.theme-clinic.decode-premium .wall-c .wall-c-end-to .wall-c-end-kg {
+  color: var(--dp-green-ink);
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-end-kg {
+    font-size: 20px;
+  }
+}
+
+/* The rule: a 2px green line from a hollow start dot to a filled end dot,
+   with one fine mark per kilo lost. Height matches the weight's line so the
+   line sits level with the figures. */
+.theme-clinic.decode-premium .wall-c .wall-c-rule {
+  position: relative;
+  display: block;
+  height: 20px;
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-rule {
+    height: 22px;
+  }
+}
+.theme-clinic.decode-premium .wall-c .wall-c-line {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: calc(50% - 1px);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dp-green);
+  transform-origin: left center;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-ticks {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: calc(50% - 8px);
+  display: flex;
+  justify-content: space-between;
+  height: 5px;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-tick {
+  width: 1px;
+  height: 100%;
+  background: rgba(34, 9, 15, 0.26);
+}
+/* The first and last marks sit under the end dots. */
+.theme-clinic.decode-premium .wall-c .wall-c-tick:first-child,
+.theme-clinic.decode-premium .wall-c .wall-c-tick:last-child {
+  opacity: 0;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-dot {
+  position: absolute;
+  top: calc(50% - 5px);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-dot-from {
+  left: 0;
+  background: var(--dp-white);
+  border: 2px solid rgba(91, 78, 72, 0.6);
+}
+.theme-clinic.decode-premium .wall-c .wall-c-dot-to {
+  right: 0;
+  background: var(--dp-green);
+}
+
+/* The condition, a quiet footnote under a hairline. */
+.theme-clinic.decode-premium .wall-c .wall-c-note {
+  margin: 16px 0 0;
+  padding-top: 12px;
+  max-width: none;
+  border-top: 1px solid rgba(34, 9, 15, 0.08);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .wall-c .wall-c-cond {
+  font-weight: 700;
+  color: var(--dp-ink);
+}
+
+/* ── Full photo ───────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium .wall-c .wall-c-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.92);
+  overscroll-behavior: contain;
+  cursor: zoom-out;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-zoom-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 520px;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-zoom-img {
+  object-fit: contain;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--dp-white);
+  font-family: var(--font-pjs), system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-close:focus-visible {
+  outline: 3px solid var(--dp-white);
+  outline-offset: 2px;
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────────
+   One moment: as a card comes into view it rises 12px and fades in, then its
+   scale draws from the start weight to the end weight and the end dot lands.
+   Only cards that were below the screen when the script ran ever get
+   data-wall-c, so nothing in the HTML is hidden. Reduced motion: the script
+   never sets it, and the final state shows. Only transform and opacity. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .theme-clinic.decode-premium .wall-c .wall-c-card[data-wall-c="waiting"] {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card[data-wall-c="waiting"] .wall-c-line {
+    transform: scaleX(0);
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card[data-wall-c="waiting"] .wall-c-dot-to {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card[data-wall-c="shown"] {
+    transition:
+      opacity 550ms var(--dp-ease-out),
+      transform 550ms var(--dp-ease-out);
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card[data-wall-c="shown"] .wall-c-line {
+    transition: transform 900ms var(--dp-ease-out) 250ms;
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-card[data-wall-c="shown"] .wall-c-dot-to {
+    transition:
+      opacity 200ms var(--dp-ease-out) 750ms,
+      transform 450ms var(--dp-ease-out) 750ms;
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-photos {
+    transition: transform 160ms var(--dp-ease-out);
+  }
+  .theme-clinic.decode-premium .wall-c .wall-c-photos:active {
+    transform: scale(0.985);
+  }
+}
+@media screen and (min-width: 720px) and (prefers-reduced-motion: no-preference) {
+  .theme-clinic.decode-premium .wall-c .wall-c-card:nth-child(even)[data-wall-c="shown"] {
+    transition-delay: 70ms;
+  }
+}

@@ -91,7 +91,7 @@ import LeanMethod from "./LeanMethod";
  *   - No kilogram figure and no timeframe in a promise. Meta prohibits
  *     "promises of specific outcomes within a set timeframe without disclaimers
  *     or qualifiers". Client cards may state what a named client actually did,
- *     because TransformationWall carries the results-vary qualifier.
+ *     because the before/after cards (CaseWall) carry the results-vary qualifier.
  * Both rules were broken by the 15-17 Sep hero, which is what this revision
  * undoes. Owner may override, but not by accident.
  *
@@ -103,9 +103,12 @@ import LeanMethod from "./LeanMethod";
  * sentence here tells the reader she has a thyroid condition.
  */
 
-const VideoTestimonial = dynamic(() => import("@/app/components/VideoTestimonial"));
-const TransformationWall = dynamic(() => import("@/app/components/TransformationWall"));
-const WhatsappProofSection = dynamic(() => import("@/app/components/WhatsappProofSection"));
+// The three proof blocks (7-Dec-2026, owner picked each look from three):
+// CaseWall (before/after), ClientStories (videos), ClientMessages (WhatsApp).
+// They read their data from the shared components, which the homepage keeps.
+const CaseWall = dynamic(() => import("./proof/CaseWall"));
+const ClientStories = dynamic(() => import("./proof/ClientStories"));
+const ClientMessages = dynamic(() => import("./proof/ClientMessages"));
 const ResultsMarquee = dynamic(() => import("@/app/components/TransformationWall").then((m) => m.ResultsMarquee));
 
 export const metadata: Metadata = {
@@ -577,7 +580,7 @@ export default function DecodePage() {
 
       <div className="band-clinic">
         {/* ── 3. Real results ──────────────────────────────────────────── */}
-        <TransformationWall compact countUp showAge noPillars premium />
+        <CaseWall />
         <ButtonRow />
       </div>
 
@@ -617,13 +620,13 @@ export default function DecodePage() {
 
       <div className="band-clinic">
         {/* ── 7. Video stories + Hashimoto's, one band ─────────────────── */}
-        <VideoTestimonial compact premium />
+        <ClientStories />
         <HashimotoProof premium />
       </div>
 
       <div className="band-sand">
         {/* ── 8. WhatsApp screenshots ──────────────────────────────────── */}
-        <WhatsappProofSection hideCta limit={3} verbatim premium />
+        <ClientMessages />
       </div>
 
       <div className="band-clinic">
