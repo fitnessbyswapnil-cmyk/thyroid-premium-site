@@ -115,6 +115,12 @@
     .theme-clinic.decode-premium .wall-c .wall-c-headline {
       align-self: end;
     }
+    /* A whole screenshot keeps its own height at the top of the shared
+       picture row. Stretched to the row's tallest, a shorter one sat in the
+       middle of a sand band above and below it (7-Dec-2026). */
+    .theme-clinic.decode-premium .wall-c .wall-c-shot {
+      align-self: start;
+    }
   }
 }
 
