@@ -279,6 +279,18 @@ Fix is a GTM field, not code.
   `booking_rescheduled_v1` (approved as Utility the same day).
 - **STOP** (since 7-Dec-2026): a newly recorded opt-out gets one reply,
   "Done ✅ You will not get any more messages from us.", once per number.
+- **Her report and her score stay with us** (9-Dec-2026, WA-06). Three small
+  things, all in code:
+  - `ReportReceived` to Meta is OFF: the constant `REPORT_RECEIVED_TO_META`
+    in `lib/wa-webhook.ts` is `false`. A report photo or PDF is still stored,
+    saved to her Drive folder and answered exactly as before. Do not switch
+    it back on, and never send anything to Meta to make up for the past.
+  - The Cal.com embed on `/session-booked` no longer carries a quiz score.
+    Its metadata is the lead id, the order id, fbc, fbp and visitor_id, and a
+    test in `lib/cal-metadata.test.ts` holds that list. `QualifiedSchedule`
+    never needed it: it reads her Leads row (`/api/cal-webhook`).
+  - The first Confirm reply (`firstTapText` in `lib/confirm-reply.ts`) ends
+    with "I may use a private AI tool to read the numbers."
 
 ---
 
