@@ -23,6 +23,11 @@
  * recorded, lib/thank-you's autoThankYou runs after the response. It does
  * nothing at all unless he has turned on thank_you_auto (default off), and it
  * never throws, so every reply below is exactly what it was without it.
+ *
+ * THE NO-SHOW MARK (additive, lib/show-up). "Did not join" is remembered in
+ * D1 after the response, so the poll can offer her a new time two hours after
+ * the slot, behind the switch noshow_rebook (starts at only-me). "Joined"
+ * forgets it. No message is sent from this route.
  */
 import { NextRequest, NextResponse, after } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
@@ -31,6 +36,8 @@ import { SCORECARD_KEYS, type ScorecardKey } from "@/lib/scorecard";
 import { autoThankYou } from "@/lib/thank-you";
 import { sendCallHeld } from "@/lib/call-held";
 import { readLeadSignals } from "@/lib/click-ids";
+import { getLedgerDb } from "@/lib/ledger";
+import { recordNoShowMark } from "@/lib/show-up";
 
 export const dynamic = "force-dynamic";
 
@@ -87,6 +94,13 @@ export async function POST(req: NextRequest) {
     if (plan.action === "skip") {
       return NextResponse.json({ ok: false, reason: plan.skipReason ?? "row already reviewed" }, { status: 409 });
     }
+    // The no-show mark (lib/show-up), after the response: "did not join"
+    // stores one D1 row for this booking, whose `at` is the SLOT START, not
+    // the time of this tap, so the poll can offer her a new time two hours
+    // after the call. "Joined" removes it, so a corrected mark cancels that
+    // message. It sends nothing itself and never throws.
+    const attended = body.attended;
+    after(() => recordNoShowMark({ uid, attended, occurredAt: fields.occurredAt }, { db: getLedgerDb }));
     if (body.attended) {
       after(() =>
         autoThankYou({

@@ -13,6 +13,13 @@
  * removed on 30-Nov-2026: the consultation is free, so there is no payment to
  * chase. Reverting that PR restores them.
  *
+ * THE SHOW-UP MESSAGES (lib/show-up, 9-Dec-2026): the morning-of message, the
+ * one ten minutes before her call, and the rebook message two hours after a
+ * call he marked as not joined. Each has its own switch in lib/send-modes
+ * (morning_of, starting_10m, noshow_rebook), starting at only-me. They are
+ * remembered in D1 (booking_claims), not in sheet columns, and go through the
+ * same per-run send budget as everything else.
+ *
  * AUTHORIZATION — one of:
  *   Authorization: Bearer <CRON_SECRET>     (the worker's own cron trigger,
  *                                            every 5 minutes)
@@ -34,6 +41,9 @@
  *               nothing. No WhatsApp conversation is opened, no Meta event is
  *               involved at any point — this job never touches the Pixel or the
  *               Conversions API, so it cannot affect the running ad's learning.
+ *   ?at=<ISO>   With ?dryRun=1 only: plan the call reminders and the show-up
+ *               messages as if it were that moment, e.g. 08:35 IST on the day
+ *               of a test booking. A live run ignores it.
  *   ?limit=1    Cap a live run to a single send while you watch one arrive.
  *               It is a live run, so it takes the run lock like any other:
  *               inside four minutes of the last run it answers "locked".
@@ -45,7 +55,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { google } from "@/lib/google";
 import { googleClientOptions } from "@/lib/google-fetch";
 import { checkAdminKey, fetchCalBookingState } from "../../admin/_lib";
-import { colLetter, RESERVED_INDEXES, ensureGridColumns } from "@/lib/lead-sheet";
+import { colLetter, RESERVED_INDEXES, ensureGridColumns, MATCH_COLUMNS } from "@/lib/lead-sheet";
 import { GATE_OUTCOME_HEADER } from "@/lib/decode-gate";
 import {
   sendWhatsAppTemplate,
@@ -109,7 +119,16 @@ import {
 } from "@/lib/welcome-plan";
 import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { sameIstDay } from "@/lib/next-action";
-import { joinChecksDue, runJoinAlerts } from "@/lib/owner-alert";
+import { joinChecksDue, ownerAlertPhone, runJoinAlerts } from "@/lib/owner-alert";
+import { readModes } from "@/lib/send-modes";
+import {
+  prepareShowUp,
+  runShowUpStage,
+  settleShowUpOptOut,
+  showUpDryRun,
+  showUpSends,
+  type ShowUpSend,
+} from "@/lib/show-up";
 import {
   claimPollLock,
   lockAllowsRun,
@@ -238,6 +257,11 @@ export async function GET(req: NextRequest) {
   const q = new URL(req.url).searchParams;
   const dryRun = q.get("dryRun") === "1" || q.get("dryRun") === "true";
   const limit = num(q.get("limit"), DEFAULT_LIMIT);
+  // ?at=<ISO time> stands in for "now" when the call reminders and the
+  // show-up messages are planned, so the whole plan for a sample booking can
+  // be printed. Honoured ONLY together with dryRun=1; a live run ignores it.
+  const atMs = dryRun ? Date.parse(q.get("at") ?? "") : NaN;
+  const planNow = () => (Number.isFinite(atMs) ? atMs : Date.now());
 
   // One live run at a time (lib/poll-health.ts): claimed before anything is
   // read, so a caller that loses reads, sends and writes nothing. No D1, or
@@ -395,11 +419,11 @@ export async function GET(req: NextRequest) {
     };
     const call24Cols: CallReminderColumns = { ...callColsBase, reminderSent: findCol(header, CALL24_SENT_TITLE) };
     const call24Plan = planCallReminders({
-      rows, cols: call24Cols, now: Date.now(), withinHours: 24, notWithinHours: 2, cal: callGate,
+      rows, cols: call24Cols, now: planNow(), withinHours: 24, notWithinHours: 2, cal: callGate,
     });
     const call1Cols: CallReminderColumns = { ...callColsBase, reminderSent: findCol(header, CALL1_SENT_TITLE) };
     const call1Plan = planCallReminders({
-      rows, cols: call1Cols, now: Date.now(), withinHours: 1, notWithinHours: 0, cal: callGate,
+      rows, cols: call1Cols, now: planNow(), withinHours: 1, notWithinHours: 0, cal: callGate,
     });
     const heldForCal = (s: typeof call24Plan.skipped) => ({
       calUnavailable: s.calUnavailable,
@@ -418,9 +442,27 @@ export async function GET(req: NextRequest) {
     // call_reminder_24h says "tomorrow at {{2}}". A slot later TODAY (booked
     // this morning for this evening) would read as the wrong day, so the 24h
     // stage skips it; the 1h reminder still reaches her before the call.
-    const runAt = Date.now();
+    const runAt = planNow();
     const sameDay24 = call24Plan.candidates.filter((c) => sameIstDay(c.sessionAt, runAt)).length;
     call24Plan.candidates = call24Plan.candidates.filter((c) => !sameIstDay(c.sessionAt, runAt));
+
+    // The show-up messages (lib/show-up): morning-of, 10 minutes before and
+    // the no-show rebook, each behind its own switch in lib/send-modes, which
+    // starts at only-me. Planned from the Cal.com bookings read above (no
+    // extra Cal.com call) and the rows already in memory. The same step holds
+    // a 24h reminder back while her booking is under six hours old, and drops
+    // a 1h reminder with under 20 minutes left when the 10-minute message
+    // carries the link. It sends nothing and claims nothing, and never throws.
+    const showUp = await prepareShowUp(
+      {
+        rows, cols: callColsBase, leadIdCol: MATCH_COLUMNS.leadId, now: runAt, dryRun,
+        gate: callGate, raw: cal?.state.pollBookings ?? null, activePhones: cal?.state.activePhones ?? null,
+        call24: call24Plan.candidates, call1: call1Plan.candidates,
+      },
+      { readModes: () => readModes(), db: getLedgerDb, ownerAlertPhone: ownerAlertPhone() },
+    );
+    call24Plan.candidates = showUp.call24;
+    call1Plan.candidates = showUp.call1;
 
     // WA_TEMPLATES_V3 (lib/whatsapp): who the new templates and the report
     // reminder may reach. Unset: nobody, and nothing below reads D1 for them.
@@ -447,9 +489,11 @@ export async function GET(req: NextRequest) {
     // the nudges wait for the next run; the call reminders go.
     const everyone = [
       ...welcomePlan.candidates, ...freeNudgePlan.candidates, ...freeNudge2Plan.candidates,
-      ...call24Plan.candidates, ...call1Plan.candidates, ...nudgeBaseCovered,
+      ...call24Plan.candidates, ...call1Plan.candidates, ...nudgeBaseCovered, ...showUpSends(showUp),
     ].map((c) => c.phone);
     const optedOut = everyone.length ? await optedOutSet(everyone) : new Set<string>();
+    // The show-up lists lose the women who replied STOP (counted in showUp.summary).
+    settleShowUpOptOut(showUp, optedOut);
     // The welcome is marketing. A woman who replied STOP is settled as
     // "optout" rather than left "due", so she is not re-checked every poll.
     const welcomeOpt = applyOptOut(welcomePlan.candidates, optedOut, "marketing");
@@ -619,6 +663,10 @@ export async function GET(req: NextRequest) {
       // Marketing templates held because Meta blocked one to that number in
       // the last 24 hours (#131049). Not sent, not stamped. Counts only.
       heldForCap,
+      // The show-up messages and the two reminder rules (lib/show-up), counts
+      // only: the three switches as read, what each stage will send, and why
+      // the rest were left out (freshBooking, noUid, noMeetLink, modeOff ...).
+      showUp: showUp.summary,
       call24SameDaySkipped: sameDay24,
       // WA_TEMPLATES_V3: "off" means today's templates. Counts only.
       templatesV3,
@@ -755,6 +803,10 @@ export async function GET(req: NextRequest) {
           templateReason: call1Sends.get(c)?.reason ?? "v3_off",
         })),
         callReminderSkipped: { h24: call24Plan.skipped, h1: call1Plan.skipped },
+        // wouldSendStarting10m, wouldSendMorningOf, wouldRebookNoShow and the
+        // four skip counts, planned for `planAt` when ?at= was given.
+        ...showUpDryRun(showUp, runAt),
+        ...(Number.isFinite(atMs) ? { planAt: new Date(atMs).toISOString() } : {}),
       });
     }
 
@@ -790,7 +842,8 @@ export async function GET(req: NextRequest) {
       !call1Plan.candidates.length &&
       !freeNudgePlan.candidates.length &&
       !freeNudge2Plan.candidates.length &&
-      !reportNudgePlan.candidates.length;
+      !reportNudgePlan.candidates.length &&
+      !showUpSends(showUp).length;
     if (nothingToDo) {
       console.log(
         `[payment-reminder] nothing to send — ` +
@@ -905,10 +958,27 @@ export async function GET(req: NextRequest) {
       });
     };
 
+    // The show-up stages (lib/show-up runShowUpStage). Each send asks the same
+    // budget (takeSend), claims its booking in D1 before it sends, and stamps
+    // nothing in the sheet. A template Meta has not approved halts its stage.
+    const sendShowUp = async (sends: ShowUpSend[]) => {
+      const stage = await runShowUpStage(sends, {
+        takeSend,
+        db: getLedgerDb,
+        send: (s) => sendTryingLanguages((language) => sendWhatsAppTemplate(s.phone, s.template, s.params, language, s.buttonParam)),
+        isConfigError: isTemplateConfigError,
+      });
+      results.push(...stage);
+    };
+
     // Sequential, not parallel. Meta rate-limits template sends per number, and
     // a batch arriving all at once is also a worse experience than a trickle.
     //
-    // Call reminder, 1h out, FIRST: "starts in one hour" is worthless late, so
+    // Ten minutes before her call, FIRST: it is the one message that is
+    // worthless five minutes late.
+    await sendShowUp(showUp.starting10m);
+
+    // Call reminder, 1h out, NEXT: "starts in one hour" is worthless late, so
     // it gets the budget before anything else. One body param, or three with
     // call_reminder_1h_v2 (WA_TEMPLATES_V3, planned above). If Meta refuses v2
     // as a config error (not approved, wrong param count), the same woman gets
@@ -944,6 +1014,9 @@ export async function GET(req: NextRequest) {
       }
     }
     await writeStamps(call1Stamps);
+
+    // The morning-of message, for a call later today.
+    await sendShowUp(showUp.morningOf);
 
     // Call reminder, 24h out. TWO body params: her name and her session time,
     // rendered in IST because that is how she will read it. Both templates take
@@ -1040,6 +1113,10 @@ export async function GET(req: NextRequest) {
         requestBody: { valueInputOption: "USER_ENTERED", data: welcomeUpdates },
       });
     }
+
+    // The no-show rebook, two hours or more after a call he marked as not
+    // joined (planned only between 09:00 and 21:00 IST).
+    await sendShowUp(showUp.noShow);
 
     // The 6-hour report reminder, a free-form text inside the 24-hour window
     // her answer tap opened (planned above). Nothing is stamped in the sheet:
