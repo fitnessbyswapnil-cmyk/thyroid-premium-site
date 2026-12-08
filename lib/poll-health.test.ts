@@ -407,6 +407,26 @@ test("readHealthInputs: three reads in one batch, straight from the real tables"
   assert.deepEqual(failing(healthVerdict(after, NOW)), ["meta"]);
 });
 
+test("readHealthInputs: a quiet ad account still counts as fetched, a failed refresh does not", async () => {
+  const { db, sql } = fakeD1();
+  // The last stored day is old: no ad has run for weeks.
+  sql.prepare("INSERT INTO ad_spend_daily (date, spend, fetched_at) VALUES ('2026-10-01', 0, ?1)").run(NOW - 900 * 3_600_000);
+  const refresh = sql.prepare(
+    `INSERT INTO ads_snapshot (kind, payload_json, source, error, fetched_at) VALUES ('refresh', '{}', 'meta', ?1, ?2)
+     ON CONFLICT(kind) DO UPDATE SET error = ?1, fetched_at = ?2`,
+  );
+
+  refresh.run(null, NOW - 40 * MIN);
+  const clean = await readHealthInputs(db, NOW);
+  assert.equal(clean?.spendFetchedAt, NOW - 40 * MIN, "a clean refresh with no days is a good fetch");
+  assert.equal(healthVerdict({ ...clean!, heartbeat: null }, NOW).checks.spend, "ok");
+
+  refresh.run("fetch failed", NOW - 10 * MIN);
+  const failed = await readHealthInputs(db, NOW);
+  assert.equal(failed?.spendFetchedAt, NOW - 900 * 3_600_000, "a refresh that failed does not count");
+  assert.equal(healthVerdict({ ...failed!, heartbeat: null }, NOW).checks.spend, "fail");
+});
+
 test("readHealthInputs: no D1, or a D1 that fails or hangs, is null and every check fails", async () => {
   assert.equal(await readHealthInputs(null, NOW), null);
   assert.equal(await readHealthInputs(fakeD1("throw").db, NOW), null);
