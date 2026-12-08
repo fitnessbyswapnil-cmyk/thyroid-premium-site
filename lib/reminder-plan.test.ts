@@ -35,7 +35,7 @@ function row(o: {
   r[COLS.timestamp] = o.ts ?? agoMin(90);
   r[COLS.leadId] = o.leadId ?? "quiz_1786000000000_ab12cd";
   r[COLS.name] = o.name ?? "Priya Sharma";
-  r[COLS.phone] = o.phone ?? "9876543210";
+  r[COLS.phone] = o.phone ?? "9000000020";
   r[COLS.paid] = o.paid ?? "";
   r[COLS.reminderSent] = o.reminded ?? "";
   r[BOOKING_COLS.email!] = o.email ?? "";
@@ -50,7 +50,7 @@ test("an unpaid lead inside the window is nudged", () => {
   const plan = planReminders({ rows: [row({})], cols: COLS, now: NOW });
   assert.equal(plan.candidates.length, 1);
   assert.equal(plan.candidates[0].rowNumber, 2, "rows[0] is sheet row 2, under the header");
-  assert.equal(plan.candidates[0].phone, "9876543210");
+  assert.equal(plan.candidates[0].phone, "9000000020");
   assert.equal(plan.candidates[0].ageMinutes, 90);
 });
 
@@ -198,8 +198,8 @@ test("a stale booking on an old row does not silence a genuine new checkout", ()
   // rewritten to avoid.
   const plan = planReminders({
     rows: [
-      row({ ts: agoMin(60 * 24 * 30), sessionDate: "2026-07-14 17:30", phone: "9876543210" }),
-      row({ ts: agoMin(90), phone: "9876543210" }),
+      row({ ts: agoMin(60 * 24 * 30), sessionDate: "2026-07-14 17:30", phone: "9000000020" }),
+      row({ ts: agoMin(90), phone: "9000000020" }),
     ],
     cols: BOOKING_COLS,
     now: NOW,
@@ -281,15 +281,15 @@ test("a missing column index (-1) is treated as empty, not as a crash", () => {
 });
 
 // ── one woman, one message ───────────────────────────────────────────────────
-// Observed live: rows 202/203/204 were all Rashmi on ***5199. Without this she
+// Observed live: three rows in a row were one woman on one number. Without this she
 // receives three identical reminders, and because only the sent row is stamped
 // the other two stay eligible and nudge her again the next day.
 
 test("three rows for the same phone produce ONE message", () => {
   const rows = [
-    row({ ts: agoMin(475), name: "Rashmi", phone: "9876545199" }),
-    row({ ts: agoMin(473), name: "Rashmi Sahu", phone: "919876545199" }),
-    row({ ts: agoMin(454), name: "Rashmi Sahu", phone: "+91 98765 45199" }),
+    row({ ts: agoMin(475), name: "Rashmi", phone: "9000000021" }),
+    row({ ts: agoMin(473), name: "Rashmi Sahu", phone: "919000000021" }),
+    row({ ts: agoMin(454), name: "Rashmi Sahu", phone: "+91 90000 00021" }),
   ];
   const plan = planReminders({ rows, cols: COLS, now: NOW });
   assert.equal(plan.candidates.length, 1);
@@ -298,8 +298,8 @@ test("three rows for the same phone produce ONE message", () => {
 
 test("the row kept is her OLDEST — closest to falling out of the window", () => {
   const rows = [
-    row({ ts: agoMin(200), name: "newer", phone: "9876545199" }),
-    row({ ts: agoMin(853), name: "older", phone: "9876545199" }),
+    row({ ts: agoMin(200), name: "newer", phone: "9000000021" }),
+    row({ ts: agoMin(853), name: "older", phone: "9000000021" }),
   ];
   const plan = planReminders({ rows, cols: COLS, now: NOW });
   assert.equal(plan.candidates[0].name, "older");
@@ -307,8 +307,8 @@ test("the row kept is her OLDEST — closest to falling out of the window", () =
 
 test("a phone already PAID on another row disqualifies her other rows", () => {
   const rows = [
-    row({ ts: agoMin(90), phone: "9876545199", paid: "Y" }),
-    row({ ts: agoMin(90), phone: "9876545199" }),
+    row({ ts: agoMin(90), phone: "9000000021", paid: "Y" }),
+    row({ ts: agoMin(90), phone: "9000000021" }),
   ];
   const plan = planReminders({ rows, cols: COLS, now: NOW });
   assert.equal(plan.candidates.length, 0, "never ask a payer to pay again");
@@ -321,18 +321,18 @@ test("a payment settles only what came BEFORE it, not later abandonments", () =>
   // a fresh checkout weeks later could never be reminded — and neither could the
   // owner testing on a number he had paid with once.
   const rows = [
-    row({ ts: agoMin(900), phone: "9104393630", paid: "Y" }), // paid, long ago
-    row({ ts: agoMin(90), phone: "9104393630" }),             // abandoned AFTER
+    row({ ts: agoMin(900), phone: "9000000023", paid: "Y" }), // paid, long ago
+    row({ ts: agoMin(90), phone: "9000000023" }),             // abandoned AFTER
   ];
   const plan = planReminders({ rows, cols: COLS, now: NOW });
   assert.equal(plan.candidates.length, 1, "a later abandonment is fresh unpaid intent");
-  assert.equal(plan.candidates[0].phone, "9104393630");
+  assert.equal(plan.candidates[0].phone, "9000000023");
 });
 
 test("a payment still settles an attempt made BEFORE it", () => {
   const rows = [
-    row({ ts: agoMin(90), phone: "9104393630" }),              // abandoned first
-    row({ ts: agoMin(60), phone: "9104393630", paid: "Y" }),   // then paid
+    row({ ts: agoMin(90), phone: "9000000023" }),              // abandoned first
+    row({ ts: agoMin(60), phone: "9000000023", paid: "Y" }),   // then paid
   ];
   const plan = planReminders({ rows, cols: COLS, now: NOW });
   assert.equal(plan.candidates.length, 0, "never ask a payer to pay again");
@@ -345,9 +345,9 @@ test("a phone already reminded on one row still gets its own reminder on a genui
   // eligible — but still collapse to ONE send between themselves, since
   // they're both unclaimed in the same batch.
   const rows = [
-    row({ ts: agoMin(90), phone: "9876545199", reminded: "Y" }),
-    row({ ts: agoMin(90), phone: "9876545199" }),
-    row({ ts: agoMin(90), phone: "9876545199" }),
+    row({ ts: agoMin(90), phone: "9000000021", reminded: "Y" }),
+    row({ ts: agoMin(90), phone: "9000000021" }),
+    row({ ts: agoMin(90), phone: "9000000021" }),
   ];
   const plan = planReminders({ rows, cols: COLS, now: NOW });
   assert.equal(plan.candidates.length, 1);
@@ -357,8 +357,8 @@ test("a phone already reminded on one row still gets its own reminder on a genui
 
 test("a genuine retake hours after her first reminder is eligible on its own", () => {
   const rows = [
-    row({ ts: agoMin(60 * 6), phone: "9876545199", reminded: "Y" }), // reminded 6h ago
-    row({ ts: agoMin(90), phone: "9876545199" }), // fresh retake, 90 min old
+    row({ ts: agoMin(60 * 6), phone: "9000000021", reminded: "Y" }), // reminded 6h ago
+    row({ ts: agoMin(90), phone: "9000000021" }), // fresh retake, 90 min old
   ];
   const plan = planReminders({ rows, cols: COLS, now: NOW });
   assert.equal(plan.candidates.length, 1);
@@ -367,8 +367,8 @@ test("a genuine retake hours after her first reminder is eligible on its own", (
 
 test("different women are not collapsed together", () => {
   const rows = [
-    row({ ts: agoMin(90), name: "Pinky", phone: "9876543203" }),
-    row({ ts: agoMin(90), name: "Rashmi", phone: "9876545199" }),
+    row({ ts: agoMin(90), name: "Pinky", phone: "9000000022" }),
+    row({ ts: agoMin(90), name: "Rashmi", phone: "9000000021" }),
   ];
   const plan = planReminders({ rows, cols: COLS, now: NOW });
   assert.equal(plan.candidates.length, 2);
@@ -387,10 +387,10 @@ test("the cap counts people, not rows", () => {
 });
 
 test("phoneKey normalises every format the sheet produces", () => {
-  assert.equal(phoneKey("9876545199"), "9876545199");
-  assert.equal(phoneKey("919876545199"), "9876545199");
-  assert.equal(phoneKey("+91 98765 45199"), "9876545199");
-  assert.equal(phoneKey("9876545199.0"), "9876545199");
+  assert.equal(phoneKey("9000000021"), "9000000021");
+  assert.equal(phoneKey("919000000021"), "9000000021");
+  assert.equal(phoneKey("+91 90000 00021"), "9000000021");
+  assert.equal(phoneKey("9000000021.0"), "9000000021");
   assert.equal(phoneKey("12345"), "");
   assert.equal(phoneKey(""), "");
 });
@@ -430,7 +430,7 @@ function paidRow(o: {
 }): string[] {
   const r = new Array<string>(50).fill("");
   r[NCOLS.name] = o.name ?? "Priya Sharma";
-  r[NCOLS.phone] = o.phone ?? "9876543210";
+  r[NCOLS.phone] = o.phone ?? "9000000020";
   r[NCOLS.paid] = o.paid ?? "Y";
   r[NCOLS.paidAt] = o.paidAt ?? agoHrs(24);
   r[NCOLS.bookingStatus] = o.booking ?? "";
@@ -498,8 +498,8 @@ test("a payment older than a week belongs to personal outreach, not automation",
 
 test("her booking on ANOTHER row settles her paid row too", () => {
   const rows = [
-    paidRow({ phone: "9078165199" }),
-    paidRow({ phone: "919078165199.0", paid: "", booking: "Booked" }),
+    paidRow({ phone: "9000000024" }),
+    paidRow({ phone: "919000000024.0", paid: "", booking: "Booked" }),
   ];
   const plan = planBookingNudges({ rows, cols: NCOLS, now: NOW });
   assert.equal(plan.candidates.length, 0, "same woman, different phone formats, already booked");
@@ -534,7 +534,7 @@ function bRow(o: { ts?: string; phone?: string; paid?: string; booking?: string;
   const r = new Array<string>(50).fill("");
   r[BCOLS.timestamp] = o.ts ?? agoMin(60 * 20);
   r[2] = "Priya Sharma";
-  r[BCOLS.phone] = o.phone ?? "9876543210";
+  r[BCOLS.phone] = o.phone ?? "9000000020";
   r[BCOLS.paid] = o.paid ?? "";
   r[BCOLS.bookingStatus] = o.booking ?? "";
   r[BCOLS.sessionDate] = o.session ?? "";
@@ -573,7 +573,7 @@ test("a missing stamp column (-1) means nobody is 'already sent'", () => {
 });
 
 test("her paid row on another line settles her unpaid duplicate", () => {
-  const rows = [bRow({ phone: "9078165199" }), bRow({ phone: "919078165199.0", paid: "Y" })];
+  const rows = [bRow({ phone: "9000000024" }), bRow({ phone: "919000000024.0", paid: "Y" })];
   const plan = planBroadcast({ rows, cols: BCOLS, now: NOW });
   assert.equal(plan.candidates.length, 0);
 });
@@ -606,7 +606,7 @@ const CRCOLS: CallReminderColumns = { name: 2, phone: 3, sessionDate: 18, sessio
 function callRow(o: { session?: string; time?: string; phone?: string; status?: string; sent?: string }): string[] {
   const r = new Array<string>(50).fill("");
   r[CRCOLS.name] = "Priya Sharma";
-  r[CRCOLS.phone] = o.phone ?? "9876543210";
+  r[CRCOLS.phone] = o.phone ?? "9000000020";
   r[CRCOLS.sessionDate] = o.session ?? "";
   r[CRCOLS.sessionTime] = o.time ?? "";
   r[CRCOLS.bookingStatus] = o.status ?? "Booked";
@@ -801,7 +801,7 @@ test("istCalendarDate and istMinutesOfDay read every live format", () => {
 
 const EMAIL_COL = 4;
 const GCOLS: CallReminderColumns = { ...CRCOLS, email: EMAIL_COL };
-const TEST_PHONE = "9999900001";
+const TEST_PHONE = "9000000031";
 const TEST_EMAIL = "test.priya@example.com";
 const at = (h: number) => NOW + h * 3600000;
 
@@ -836,7 +836,7 @@ test("a woman who cancelled in Cal.com gets no call reminder, though the sheet s
 
   // Found by email when the phone she gave Cal.com differs from the quiz one.
   const byEmail = planCallReminders({
-    rows: [gateRow({ at: at(5), phone: "9999900002", email: TEST_EMAIL })],
+    rows: [gateRow({ at: at(5), phone: "9000000032", email: TEST_EMAIL })],
     ...STAGE_24H,
     cal: gate({ cancelled: [TEST_EMAIL] }),
   });
@@ -846,7 +846,7 @@ test("a woman who cancelled in Cal.com gets no call reminder, though the sheet s
 
 test("a woman whose Cal.com booking is live at the sheet's slot is still reminded, found by phone or email", () => {
   const byPhone = planCallReminders({
-    rows: [gateRow({ at: at(5), phone: "+91 99999 00001" })],
+    rows: [gateRow({ at: at(5), phone: "+91 90000 00031" })],
     ...STAGE_24H,
     cal: gate({ live: [[TEST_PHONE, at(5)]] }),
   });
@@ -854,7 +854,7 @@ test("a woman whose Cal.com booking is live at the sheet's slot is still reminde
   assert.equal(byPhone.candidates[0].sessionAt, at(5));
 
   const byEmail = planCallReminders({
-    rows: [gateRow({ at: at(5), phone: "9999900003", email: "Test.Priya@Example.com" })],
+    rows: [gateRow({ at: at(5), phone: "9000000033", email: "Test.Priya@Example.com" })],
     ...STAGE_24H,
     cal: gate({ live: [[TEST_EMAIL, at(5)]] }),
   });
@@ -869,7 +869,7 @@ test("a woman whose Cal.com booking is live at the sheet's slot is still reminde
 });
 
 test("when Cal.com cannot be read, no call reminder goes out at all, and each held one is counted", () => {
-  const rows = [gateRow({ at: at(5) }), gateRow({ at: at(0.5), phone: "9999900002" })];
+  const rows = [gateRow({ at: at(5) }), gateRow({ at: at(0.5), phone: "9000000032" })];
   const h24 = planCallReminders({ rows, ...STAGE_24H, cal: null });
   const h1 = planCallReminders({ rows, ...STAGE_1H, cal: null });
   assert.equal(h24.candidates.length, 0);
@@ -883,14 +883,14 @@ test("the gate is closed whenever Cal.com's answer cannot be trusted", () => {
     state: {
       activeStarts: new Map([[TEST_PHONE, [at(5)]]]),
       cancelled: new Set([TEST_EMAIL]),
-      cancelledPhones: new Set(["9999900002"]),
+      cancelledPhones: new Set(["9000000032"]),
     },
     status: { source: "v2", error: "" },
   };
   const open = callReminderGateFrom(healthy);
   assert.ok(open, "a clean v2 read opens the gate");
   assert.ok(open.cancelled.has(TEST_EMAIL), "cancelled emails are carried");
-  assert.ok(open.cancelled.has("9999900002"), "cancelled phones are carried");
+  assert.ok(open.cancelled.has("9000000032"), "cancelled phones are carried");
   assert.equal(open.activeStarts.get(TEST_PHONE)?.[0], at(5));
 
   assert.equal(callReminderGateFrom(null), null, "the fetch threw");
@@ -964,7 +964,7 @@ test("a call Cal.com has no live booking for is held, not guessed at", () => {
 
   // An Email cell that is not an email is never used as a key.
   const junk = planCallReminders({
-    rows: [gateRow({ at: at(5), phone: "9999900005", email: TEST_PHONE })],
+    rows: [gateRow({ at: at(5), phone: "9000000035", email: TEST_PHONE })],
     ...STAGE_24H,
     cal: gate({ live: [[TEST_PHONE, at(5)]] }),
   });
@@ -973,15 +973,15 @@ test("a call Cal.com has no live booking for is held, not guessed at", () => {
 
 test("calBookingPhoneKeys reads the booker's phone from every field Cal.com uses, never a guest's", () => {
   assert.deepEqual(
-    calBookingPhoneKeys({ attendees: [{ phoneNumber: "+919999900001" }, { phoneNumber: "+919999900009" }] }),
+    calBookingPhoneKeys({ attendees: [{ phoneNumber: "+919000000031" }, { phoneNumber: "+919000000039" }] }),
     [TEST_PHONE],
     "attendees[0] only",
   );
-  assert.deepEqual(calBookingPhoneKeys({ bookingFieldsResponses: { attendeePhoneNumber: "+91 99999 00001" } }), [TEST_PHONE]);
-  assert.deepEqual(calBookingPhoneKeys({ responses: { attendeePhoneNumber: { value: "+919999900001" } } }), [TEST_PHONE]);
+  assert.deepEqual(calBookingPhoneKeys({ bookingFieldsResponses: { attendeePhoneNumber: "+91 90000 00031" } }), [TEST_PHONE]);
+  assert.deepEqual(calBookingPhoneKeys({ responses: { attendeePhoneNumber: { value: "+919000000031" } } }), [TEST_PHONE]);
   assert.deepEqual(
-    calBookingPhoneKeys({ attendees: [{ phoneNumber: "+919999900001" }], responses: { attendeePhoneNumber: "+919999900001", phone: "9999900002" } }),
-    [TEST_PHONE, "9999900002"],
+    calBookingPhoneKeys({ attendees: [{ phoneNumber: "+919000000031" }], responses: { attendeePhoneNumber: "+919000000031", phone: "9000000032" } }),
+    [TEST_PHONE, "9000000032"],
     "every distinct number, each once",
   );
   assert.deepEqual(calBookingPhoneKeys({}), []);
@@ -1001,7 +1001,7 @@ test("a call already reminded from its twin row is not reminded again", () => {
 });
 
 test("the twin rule matches the number however the sheet wrote it", () => {
-  const rows = [callRow({ session: inHrs(23), sent: "Y", phone: "919876543210.0" }), callRow({ session: inHrs(23), phone: "9876543210" })];
+  const rows = [callRow({ session: inHrs(23), sent: "Y", phone: "919000000020.0" }), callRow({ session: inHrs(23), phone: "9000000020" })];
   const plan = planConfirmed({ rows, cols: CRCOLS, now: NOW, withinHours: 24, notWithinHours: 2 });
   assert.equal(plan.candidates.length, 0);
 });
@@ -1013,7 +1013,7 @@ test("a NEW slot for the same woman is still reminded", () => {
 });
 
 test("another woman at the same time is still reminded", () => {
-  const rows = [callRow({ session: inHrs(23), sent: "Y" }), callRow({ session: inHrs(23), phone: "9123456780" })];
+  const rows = [callRow({ session: inHrs(23), sent: "Y" }), callRow({ session: inHrs(23), phone: "9000000025" })];
   const plan = planConfirmed({ rows, cols: CRCOLS, now: NOW, withinHours: 24, notWithinHours: 2 });
   assert.equal(plan.candidates.length, 1);
 });

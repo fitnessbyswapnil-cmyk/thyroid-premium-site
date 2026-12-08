@@ -11,10 +11,12 @@
  * browser session from a job that is really two HTTPS calls.
  *
  *   GET  ?wabaId=<id>            → templates in that WABA (name, language, status)
- *   POST { wabaId, name?, ... }  → create a template, defaults to blocker_video
+ *   POST { wabaId, name, ... }   → create a template from the words in the request
  *
- * The production WABA (the one holding +91 79784 60386, payment_reminder,
- * welcome_lead and booking_confirmation) is 864737596644382.
+ * Which WABA: the one named in the request, else WHATSAPP_WABA_ID on the
+ * worker. There is no built-in account and no built-in template: with neither
+ * a wabaId nor the env var the route answers 503, and a create must bring its
+ * own name and its own words (bodyText, or components to replay).
  *
  * Auth: x-admin-key. Requires WHATSAPP_TOKEN with whatsapp_business_management.
  */
@@ -25,25 +27,15 @@ export const dynamic = "force-dynamic";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 
-/** The account that actually sends — see the header comment. */
-// Env-driven so a WABA migration needs only a Vercel variable change, not a
-// code deploy. Falls back to the original WABA until WHATSAPP_WABA_ID is set.
-const DEFAULT_WABA = process.env.WHATSAPP_WABA_ID || "864737596644382";
+/** Said when no WABA is named in the request and none is set on the worker. */
+const WABA_HINT = "WHATSAPP_WABA_ID is not set on the worker.";
 
-/** Canonical blocker_video content, already approved once and verified
- *  character-for-character. Kept here so re-creating it can never drift. */
-const BLOCKER_VIDEO_BODY = `Hi {{1}}, Swapnil here 👋
+/** The WABA to act on: the request's own, else the worker's. "" when neither. */
+function wabaOf(requested: unknown): string {
+  return String(requested ?? "").trim() || String(process.env.WHATSAPP_WABA_ID ?? "").trim();
+}
 
-Rashmi was eating less, doing cardio, even intermittent fasting — and her weight still wouldn't move.
-
-On her 1-on-1 consultation call we found the EXACT blocker keeping her weight stuck. She had no idea it existed.
-
-Watch how her call worked, step by step — and see how we'd find YOUR blocker (₹2,000 call, today ₹299):
-
-https://www.swapnilumbarkarfitness.in/how-it-works`;
-
-const BUTTON_TEXT = "Find My Blocker";
-const BUTTON_URL = "https://www.swapnilumbarkarfitness.in/how-it-works";
+const noWaba = () => NextResponse.json({ error: "waba_id_missing", hint: WABA_HINT }, { status: 503 });
 
 function token(): string | undefined {
   return process.env.WHATSAPP_TOKEN;
@@ -55,7 +47,8 @@ export async function GET(req: NextRequest) {
   if (!t) return NextResponse.json({ error: "whatsapp_token_missing" }, { status: 500 });
 
   const url = new URL(req.url);
-  const wabaId = url.searchParams.get("wabaId") || DEFAULT_WABA;
+  const wabaId = wabaOf(url.searchParams.get("wabaId"));
+  if (!wabaId) return noWaba();
   // ?full=1 also returns each template's components — the body text and any
   // buttons. Needed to answer "what does this message actually say to her",
   // e.g. whether a template hands out a booking link before payment.
@@ -112,22 +105,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "bad_json" }, { status: 400 });
   }
 
-  const wabaId = String(body.wabaId ?? DEFAULT_WABA);
-  const name = String(body.name ?? "blocker_video").trim();
+  const wabaId = wabaOf(body.wabaId);
+  if (!wabaId) return noWaba();
+  const name = String(body.name ?? "").trim();
   if (!/^[a-z0-9_]{3,60}$/.test(name)) {
     return NextResponse.json({ error: "bad_name", hint: "lowercase snake_case" }, { status: 400 });
   }
   // "en" — matching payment_reminder, which is what the sender uses by default.
   const language = String(body.language ?? "en");
   const category = String(body.category ?? "MARKETING").toUpperCase();
-  const bodyText = String(body.bodyText ?? BLOCKER_VIDEO_BODY);
+  const bodyText = String(body.bodyText ?? "").trim();
   const sample = String(body.sample ?? "Priya");
-  const buttonText = String(body.buttonText ?? BUTTON_TEXT);
-  const buttonUrl = String(body.buttonUrl ?? BUTTON_URL);
+  const buttonText = String(body.buttonText ?? "").trim();
+  const buttonUrl = String(body.buttonUrl ?? "").trim();
 
   // Replay path: exact components supplied (a migration restore). Everything
   // below is skipped so nothing is reinterpreted or lost in translation.
   const replay = Array.isArray(body.components) ? (body.components as Record<string, unknown>[]) : null;
+  // No stored wording: the request carries the template's words or nothing is made.
+  if (!replay && !bodyText) {
+    return NextResponse.json({ error: "body_missing", hint: "send bodyText, or components to replay" }, { status: 400 });
+  }
 
   const components: Record<string, unknown>[] = replay ?? [
     {
@@ -137,8 +135,8 @@ export async function POST(req: NextRequest) {
       ...(bodyText.includes("{{1}}") ? { example: { body_text: [[sample]] } } : {}),
     },
   ];
-  // Only when BUILDING. On a replay the exported components already carry
-  // their own buttons, and appending the default would duplicate them.
+  // Only when BUILDING, and only when the request names both halves of a
+  // button. On a replay the exported components already carry their own.
   if (!replay && buttonText && buttonUrl) {
     components.push({
       type: "BUTTONS",
