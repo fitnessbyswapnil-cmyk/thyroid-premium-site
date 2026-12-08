@@ -342,8 +342,8 @@ export default function ScheduleClient({
           padding: "24px 22px 26px",
         }}>
           {/* What she has already given, on one line, with a way to correct
-              it. Kept out of session recordings, as the inputs this line
-              stands in for were. */}
+              it. The text is marked to be masked in session recordings
+              (data-clarity-mask): it is her name and part of her number. */}
           {heldLine ? (
             <div style={{
               display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
