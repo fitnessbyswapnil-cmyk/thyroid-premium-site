@@ -513,7 +513,9 @@ export async function POST(req: NextRequest) {
                 customData: quizCompleteCustomData(),
                 ...metaTestCode,
               });
-              console.log(`[quiz-lead] QuizComplete → Meta leadId=${leadId} score=${payload.patternScore} result=${JSON.stringify(r).slice(0, 160)}`);
+              // The log says only that a score came with the post, never what
+              // it was (TRK-04). This branch runs only when one did.
+              console.log(`[quiz-lead] QuizComplete → Meta leadId=${leadId} score=present result=${JSON.stringify(r).slice(0, 160)}`);
             } else {
               console.log(`[quiz-lead] QuizComplete owner test, not sent leadId=${leadId}`);
             }
