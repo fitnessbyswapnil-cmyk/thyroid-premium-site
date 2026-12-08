@@ -14,9 +14,19 @@
  * chase. Reverting that PR restores them.
  *
  * AUTHORIZATION — one of:
- *   Authorization: Bearer <CRON_SECRET>     (the worker's cron trigger, and
- *                                            cron-job.org every 5 minutes)
+ *   Authorization: Bearer <CRON_SECRET>     (the worker's own cron trigger,
+ *                                            every 5 minutes)
  *   x-admin-key: <admin key>                (you, from the dashboard or curl)
+ *
+ * ONE RUN AT A TIME (lib/poll-health.ts). A live run first claims the poll in
+ * D1 (settings, key lock:poll). A second live caller inside four minutes gets
+ * 200 { ok: true, skipped: "locked" } and reads, sends and writes nothing. No
+ * D1, or D1 not answering: the run goes ahead as it did before the lock. A
+ * dry run never takes the lock.
+ *
+ * HEARTBEAT. A live run that reaches its end writes one settings row
+ * (heartbeat:poll): how many messages it sent and three yes/no flags. GET
+ * /api/health and the Today screen read it. A run that throws writes none.
  *
  * TESTING WITHOUT SPENDING ANYTHING
  *   ?dryRun=1   Runs every rule, returns exactly who WOULD be messaged and why
@@ -25,6 +35,8 @@
  *               involved at any point — this job never touches the Pixel or the
  *               Conversions API, so it cannot affect the running ad's learning.
  *   ?limit=1    Cap a live run to a single send while you watch one arrive.
+ *               It is a live run, so it takes the run lock like any other:
+ *               inside four minutes of the last run it answers "locked".
  *
  * IDEMPOTENCY: each job writes its own "... Sent" stamp into her row. The cron
  * is stateless and may be retried; the sheet is what remembers.
@@ -47,6 +59,7 @@ import {
   waTemplatesV3For,
   sendWhatsAppText,
   toWhatsAppNumber,
+  isTokenError,
   type WhatsAppResult,
 } from "@/lib/whatsapp";
 import {
@@ -73,6 +86,7 @@ import {
   planReportNudgeBase,
   planReportNudges,
   sendReportNudge,
+  parseSheetTime,
   type CallReminderCandidate,
   type ReportFlowStates,
 } from "@/lib/reminder-plan";
@@ -85,6 +99,7 @@ import {
   planDelayedWelcomes,
   WELCOME_HEADER,
   WELCOME_AT_HEADER,
+  WELCOME_DUE,
   WELCOME_SENT,
   WELCOME_OPTED_OUT,
   WELCOME_LIMIT,
@@ -93,6 +108,13 @@ import {
 } from "@/lib/welcome-plan";
 import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { sameIstDay } from "@/lib/next-action";
+import {
+  claimPollLock,
+  lockAllowsRun,
+  pollSheetOk,
+  welcomePendingStale,
+  writePollHeartbeat,
+} from "@/lib/poll-health";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -215,6 +237,17 @@ export async function GET(req: NextRequest) {
   const dryRun = q.get("dryRun") === "1" || q.get("dryRun") === "true";
   const limit = num(q.get("limit"), DEFAULT_LIMIT);
 
+  // One live run at a time (lib/poll-health.ts): claimed before anything is
+  // read, so a caller that loses reads, sends and writes nothing. No D1, or
+  // D1 not answering, lets the run through as before. A dry run sends
+  // nothing, so it takes no lock. This claim and the heartbeat at the end are
+  // the run's only new outside calls (two D1 statements).
+  const pollDb = dryRun ? null : await getLedgerDb();
+  if (!dryRun && !lockAllowsRun(await claimPollLock(pollDb, Date.now()))) {
+    console.log("[payment-reminder] skipped: another run claimed the poll inside the last four minutes");
+    return NextResponse.json({ ok: true, skipped: "locked" });
+  }
+
   try {
     const { sheets, spreadsheetId } = getSheets();
     const res = await sheets.spreadsheets.values.get({
@@ -230,6 +263,8 @@ export async function GET(req: NextRequest) {
     const all: string[][] = (res.data.values as string[][]) ?? [];
     const header = (all[0] ?? []).map((h) => String(h ?? ""));
     const rows = all.slice(1);
+    // For the heartbeat: the header came back with the columns the run needs.
+    const sheetOk = pollSheetOk(header);
 
     const byNameOr = (title: string, fallback: number): number => {
       const i = findCol(header, title);
@@ -690,6 +725,30 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // The run's heartbeat (lib/poll-health.ts), written by every live run that
+    // reaches its end: a count and three yes/no flags, nothing about anyone.
+    // `settled` are the sheet rows whose Welcome cell this run stamped; the
+    // quiz time is read from the same column the welcome planner reads.
+    const beat = (sent: number, waTokenError: boolean, settled: ReadonlySet<number>) =>
+      writePollHeartbeat(
+        pollDb,
+        {
+          sent,
+          sheetOk,
+          pendingStale: welcomePendingStale({
+            rows,
+            welcomeCol,
+            createdAtCol: freeNudgeColsBase.createdAt,
+            dueValue: WELCOME_DUE,
+            parseTime: parseSheetTime,
+            settledRows: settled,
+            now: Date.now(),
+          }),
+          waTokenError,
+        },
+        Date.now(),
+      );
+
     const nothingToDo =
       !welcomePlan.candidates.length &&
       !welcomePlan.settle.length &&
@@ -708,6 +767,7 @@ export async function GET(req: NextRequest) {
           `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)} ` +
           `reportNudge=${JSON.stringify(reportNudgePlan.skipped)}`,
       );
+      await beat(0, false, new Set());
       return NextResponse.json({ ...summary, sent: 0, failed: 0, results: [] });
     }
 
@@ -901,7 +961,10 @@ export async function GET(req: NextRequest) {
     // Workers subrequest budget, the final batch would throw, nothing would be
     // stamped, and every welcome here would go out again five minutes later.
     const welcomeUpdates: { range: string; values: string[][] }[] = [];
+    // The rows stamped here, kept only for the heartbeat's "still due" check.
+    const welcomeStamped = new Set<number>();
     const stampWelcome = (rowNumber: number, value: string) => {
+      welcomeStamped.add(rowNumber);
       welcomeUpdates.push({ range: `${LEADS_SHEET}!${colLetter(welcomeSentCol)}${rowNumber}`, values: [[value]] });
       welcomeUpdates.push({ range: `${LEADS_SHEET}!${colLetter(welcomeAtCol)}${rowNumber}`, values: [[stampedAt]] });
     };
@@ -1027,6 +1090,8 @@ export async function GET(req: NextRequest) {
       `[payment-reminder] sent=${sent} failed=${results.length - sent} scanned=${rows.length}` +
         (deferredForBudget ? ` deferredForBudget=${deferredForBudget} (next poll sends them)` : ""),
     );
+    // A send refused over the access token is the one failure the heartbeat names.
+    await beat(sent, results.some((r) => !r.sent && isTokenError(r.detail)), welcomeStamped);
 
     return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, deferredForBudget, results });
   } catch (err) {
