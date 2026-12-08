@@ -52,11 +52,12 @@
  *    page_view_ ids and GTM tag 75 is paused (docs/tracking-cutover-plan §4-B),
  *    so a pv_ server leg could pair with nothing and would double count. Both
  *    halves stand down under the flag (PageViewServerLeg.tsx, RouteTracker).
- *  - The owner's own devices: a browser that holds the dashboard key
- *    (ADMIN_KEY_STORE) says owner_device: true, and /api/events routes it the
- *    way every server sender routes the owner (lib/owner-filter): Test Events
- *    under META_TEST_EVENT_CODE, or not sent. Only the key's PRESENCE is read;
- *    its value never leaves the device.
+ *  - The owner's own devices: a browser that holds the owner-device marker
+ *    (OWNER_DEVICE_MARKER) or the dashboard key (ADMIN_KEY_STORE) says
+ *    owner_device: true, and /api/events routes it the way every server sender
+ *    routes the owner (lib/owner-filter): Test Events under
+ *    META_TEST_EVENT_CODE, or not sent. Only PRESENCE is read; neither value
+ *    leaves the device.
  *
  * WHAT IS SENT
  * { event_name: "PageView", event_id, source_url, owner_device? }. Nothing
@@ -93,6 +94,17 @@ export const PAGEVIEW_BEACON_PATH = "/api/events";
  * module stays out of the public bundle.
  */
 export const ADMIN_KEY_STORE = "admin_dash_key";
+
+/**
+ * "This browser is one of the owner's own." Not a secret and not a key: the
+ * value is always "1", and all it can do is take this browser's own test
+ * clicks OUT of the real counts (isOwnerDevice below, ownerDevice() in
+ * app/lib/analytics.ts). It is set when the dashboard key is saved, when a
+ * desk screen loads its data, and when /api/quiz-lead answers that the
+ * submission was the owner's own test (lib/quiz-lead-answer.ts). Log out does
+ * not clear it: the device is still his.
+ */
+export const OWNER_DEVICE_MARKER = "owner_device";
 
 /** The GTM variable's own expression, kept as one literal so it is visibly the same. */
 const GTM_PAGEVIEW_ID_EXPRESSION = "'pv_'+Date.now()+'_'+Math.random().toString(36).substr(2,9)";
@@ -138,19 +150,39 @@ export type BeaconWindow = {
 };
 
 /**
- * True when this browser holds the dashboard key, i.e. it is one of the
- * owner's own devices. Presence only. Each store is read inside its own try:
- * merely touching localStorage throws when site data is blocked.
+ * True when this browser holds the owner-device marker or the dashboard key,
+ * i.e. it is one of the owner's own devices. Presence only. Each store is read
+ * inside its own try: merely touching localStorage throws when site data is
+ * blocked.
  */
 export function isOwnerDevice(w: Pick<BeaconWindow, "localStorage" | "sessionStorage">): boolean {
   for (const store of ["localStorage", "sessionStorage"] as const) {
     try {
-      if (w[store]?.getItem(ADMIN_KEY_STORE)) return true;
+      const s = w[store];
+      if (s?.getItem(OWNER_DEVICE_MARKER) || s?.getItem(ADMIN_KEY_STORE)) return true;
     } catch {
       /* blocked storage: not a signal either way */
     }
   }
   return false;
+}
+
+/**
+ * Writes the owner-device marker. localStorage is the one that lasts;
+ * sessionStorage is written too, for a browser where localStorage throws.
+ * Never throws, and never removes anything.
+ */
+export function markOwnerDevice(w: {
+  localStorage?: Pick<Storage, "setItem">;
+  sessionStorage?: Pick<Storage, "setItem">;
+}): void {
+  for (const store of ["localStorage", "sessionStorage"] as const) {
+    try {
+      w[store]?.setItem(OWNER_DEVICE_MARKER, "1");
+    } catch {
+      /* blocked storage: nothing to remember it in */
+    }
+  }
 }
 
 /**
@@ -222,6 +254,7 @@ export function sendRouteChangePageView(
 // TypeScript above; lib/pageview-beacon.test.ts runs both and compares.
 const PATH = JSON.stringify(PAGEVIEW_BEACON_PATH);
 const KEY = JSON.stringify(ADMIN_KEY_STORE);
+const MARK = JSON.stringify(OWNER_DEVICE_MARKER);
 const HEAD_BODY =
   "var w=window,d=document,n=navigator;" +
   "if(w.__pvServerLeg)return;" +
@@ -229,8 +262,8 @@ const HEAD_BODY =
   `if(typeof id!=='string'||!id){id=${GTM_PAGEVIEW_ID_EXPRESSION};w._pageViewId=id;}` +
   "w.__pvServerLeg=id;" +
   "var od=false;" +
-  `try{var ls=w.localStorage;od=!!(ls&&ls.getItem(${KEY}));}catch(e){}` +
-  `if(!od){try{var ss=w.sessionStorage;od=!!(ss&&ss.getItem(${KEY}));}catch(e){}}` +
+  `try{var ls=w.localStorage;od=!!(ls&&(ls.getItem(${MARK})||ls.getItem(${KEY})));}catch(e){}` +
+  `if(!od){try{var ss=w.sessionStorage;od=!!(ss&&(ss.getItem(${MARK})||ss.getItem(${KEY})));}catch(e){}}` +
   "var send=function(){" +
   "var b={event_name:'PageView',event_id:id,source_url:location.href};" +
   "if(od)b.owner_device=true;" +

@@ -13,7 +13,15 @@
  * every request, so a device that never entered it sees nothing. A key saved
  * by the old sessionStorage code is moved across on first read, so nobody is
  * asked again after this ships.
+ *
+ * Beside the key sits the owner-device marker (lib/pageview-beacon
+ * OWNER_DEVICE_MARKER): not a secret, just "this browser is one of his own",
+ * so his own test clicks on the public pages are not counted as a visitor's.
+ * It is written when the key is saved and whenever a desk screen loads its
+ * data, and Log out leaves it in place: the device is still his.
  */
+import { markOwnerDevice as writeOwnerDeviceMarker } from "@/lib/pageview-beacon";
+
 export const ADMIN_KEY_STORE = "admin_dash_key";
 
 /** Fired on save and clear, so every mounted tab re-reads without a reload. */
@@ -50,10 +58,26 @@ export function saveAdminKey(key: string) {
   } catch {
     /* storage blocked: the key still works for this page view */
   }
+  markOwnerDevice();
   notify();
 }
 
-/** Log out, or a key the server has rejected. Clears both stores. */
+/**
+ * Remembers that this browser is one of the owner's own. Called on save above
+ * and by /admin, /crm and /inbox each time their data loads. Never throws.
+ */
+export function markOwnerDevice() {
+  try {
+    writeOwnerDeviceMarker(window);
+  } catch {
+    /* no window, or storage blocked: nothing to remember it in */
+  }
+}
+
+/**
+ * Log out, or a key the server has rejected. Clears the key from both stores.
+ * The owner-device marker is deliberately left alone.
+ */
 export function clearAdminKey() {
   try {
     localStorage.removeItem(ADMIN_KEY_STORE);
