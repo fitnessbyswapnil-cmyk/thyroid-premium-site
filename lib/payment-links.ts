@@ -30,11 +30,26 @@
  */
 import { getLedgerDb, type D1Database } from "./ledger.ts";
 import { SETTINGS_TABLE_SQL } from "./bridge-settings.ts";
+import { PART_ONE, PART_TWO, PROGRAMME_PRICE } from "./offer.ts";
 
-export const PRICE_TIERS = [15000, 20000, 25000, 30000] as const;
-export type PriceTier = (typeof PRICE_TIERS)[number];
-export type TierKey = "15000" | "20000" | "25000" | "30000";
+/**
+ * The prices he quoted before there was one price. A link saved for one of
+ * these may already be in a woman's chat, so each still resolves. Never remove
+ * one from this list.
+ */
+const EARLIER_TIERS = [15000, 20000, 25000, 30000] as const;
+export type PriceTier = (typeof EARLIER_TIERS)[number] | typeof PROGRAMME_PRICE | typeof PART_ONE | typeof PART_TWO;
+export type TierKey = `${PriceTier}`;
 export type PaymentLinks = Partial<Record<TierKey, string>>;
+
+/**
+ * What is offered now: the programme price and its two parts, from
+ * lib/offer.ts. A change of price there changes this list and nothing here.
+ */
+export const OFFERED_TIERS: readonly PriceTier[] = [...new Set<PriceTier>([PROGRAMME_PRICE, PART_ONE, PART_TWO])];
+
+/** Every price a link is kept for: the earlier ones and the offered ones, smallest first. */
+export const PRICE_TIERS: readonly PriceTier[] = [...new Set<PriceTier>([...EARLIER_TIERS, ...OFFERED_TIERS])].sort((a, b) => a - b);
 
 export const PAYLINK_PREFIX = "paylink:";
 const MAX_LEN = 500;

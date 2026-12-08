@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { SPENT_COLUMNS, SYMPTOM_COLUMNS, type NotesContent, type NotesKey, type NotesPart } from "./drive.ts";
 import { buildSummary, type SummaryModel } from "./summary.ts";
 import { esc, stepHtml, summaryHtml } from "./summary-html.ts";
+import { PROGRAMME_PRICE, programmePrice, twoParts } from "./offer.ts";
 
 type Parts = Partial<Record<NotesKey, Partial<NotesPart>>>;
 const notes = (p: Parts): Pick<NotesContent, "sections"> => ({
@@ -123,6 +124,23 @@ test("the full Doc fills every section", () => {
   assert.match(html, /<div class="amt">₹20,000<\/div>/);
   assert.match(html, /Three months, 1-to-1 &middot; one-third of what the last year cost<br>Instalments available &mdash; ask me/);
   assert.match(html, /Reply <strong>START<\/strong> on WhatsApp by Friday 8pm\./);
+});
+
+test("the programme price prints its two parts in place of the open instalments line", () => {
+  const html = summaryHtml(model({ ...FULL, price: { text: String(PROGRAMME_PRICE) } }));
+  assert.ok(html.includes(`<div class="amt">${programmePrice()}</div>`));
+  assert.ok(html.includes(`<br>Or two parts: ${twoParts()}</div>`), "the two-part wording, from lib/offer.ts");
+  assert.ok(!html.includes("Instalments available"), "the open line is gone for the programme price");
+  assert.ok(!/ask me/i.test(html));
+});
+
+test("a figure he typed for one client keeps the instalments line it always had", () => {
+  // The other way round. FULL quotes a one-off figure, not the programme price.
+  const oneOff = PROGRAMME_PRICE - 5000;
+  const html = summaryHtml(model({ ...FULL, price: { text: String(oneOff) } }));
+  assert.match(html, /1-to-1[^<]*<br>Instalments available &mdash; ask me<\/div>/);
+  assert.ok(!html.includes("Or two parts"), "no two-part wording on a one-off figure");
+  assert.ok(!html.includes(twoParts()));
 });
 
 test("his fixed wording is verbatim", () => {
