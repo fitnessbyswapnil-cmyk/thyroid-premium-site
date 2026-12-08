@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { calMetadataConfig, calMetadataKey } from "./cal-metadata.ts";
+import { CAL_UTM_KEYS, CAL_UTM_MAX_LENGTH, calMetadataConfig, calMetadataKey, calUtmEntries } from "./cal-metadata.ts";
 
 test("keys are bracketed, which is the only form Cal.com forwards", () => {
   assert.equal(calMetadataKey("fbc"), "metadata[fbc]");
@@ -82,7 +82,7 @@ function metadataKeys(call: string): string[] {
   return [...call.matchAll(/^\s*([A-Za-z_]+)\s*[:,]/gm)].map((m) => m[1]);
 }
 
-test("the booking page hands Cal.com the lead id, the order id and her three ad signals, and no score", () => {
+test("the booking page hands Cal.com the lead id, the order id, her three ad signals and her five UTM values, and no score", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/session-booked/page.tsx"), "utf8");
   const calls = metadataCalls(page);
   assert.equal(calls.length, 1, "one Cal.com embed, one metadata call");
@@ -90,7 +90,17 @@ test("the booking page hands Cal.com the lead id, the order id and her three ad 
   assert.doesNotMatch(calls[0], /score/i, "under any name");
   // Every other key is as it was, in the order it was written. The Schedule
   // id (schedule_<uid>) is Cal.com's own booking uid and is not one of these.
-  assert.deepEqual(metadataKeys(calls[0]), ["leadId", "orderId", "fbc", "fbp", "visitor_id"]);
+  // Changed on purpose for DATA-02: the five UTM values follow the five keys
+  // that were already there, which keep their names and their order.
+  assert.deepEqual(metadataKeys(calls[0]), [
+    "leadId", "orderId", "fbc", "fbp", "visitor_id",
+    "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+  ]);
+  assert.deepEqual(metadataKeys(calls[0]).slice(5), [...CAL_UTM_KEYS]);
+  // Read from the UTM cookies through the one helper, and cut to length there,
+  // in a try of its own: the three ad signals are read exactly as they were.
+  assert.match(page, /utm = calUtmEntries\(getUtmParams\(\)\);/);
+  assert.match(page, /return \{ fbc: getFbcCookie\(\) \|\| getFbcCached\(\), fbp: getFbp\(\), visitor_id: getVisitorId\(\), utm \};/);
   // Nothing on the page still carries a score towards the embed.
   assert.doesNotMatch(page, /qscore/i);
   assert.doesNotMatch(page, /\/api\/lead-status/, "the page no longer asks for her score");
@@ -102,4 +112,32 @@ test("the metadata call reader sees a score if one ever comes back", () => {
   assert.match(metadataCalls(bad)[0], /qscore,/);
   assert.deepEqual(metadataKeys(metadataCalls(bad)[0]), ["leadId", "qscore", "fbc"]);
   assert.deepEqual(metadataCalls("no call here"), []);
+});
+
+// ── Her UTM values on the booking (DATA-02) ──────────────────────────────────
+
+test("the five UTM values are trimmed and cut to 200 characters; anything else is left out", () => {
+  const long = "a".repeat(450);
+  const out = calUtmEntries({ utm_source: " ig ", utm_content: long, utm_id: "123", other: "x" });
+  assert.equal(CAL_UTM_MAX_LENGTH, 200);
+  assert.deepEqual(Object.keys(out), [...CAL_UTM_KEYS]);
+  assert.equal(out.utm_source, "ig");
+  assert.equal(out.utm_content.length, 200);
+  assert.equal(out.utm_medium, "");
+});
+
+test("a visitor with no UTM adds no metadata key at all", () => {
+  assert.deepEqual(calMetadataConfig({ ...calUtmEntries({}) }), {});
+  assert.deepEqual(calMetadataConfig({ leadId: "l_1", ...calUtmEntries({ utm_content: "test_ad" }) }), {
+    "metadata[leadId]": "l_1",
+    "metadata[utm_content]": "test_ad",
+  });
+});
+
+test("ten keys, each within Cal.com's limits for booking metadata", () => {
+  // Cal.com: at most 50 keys, a key of at most 40 characters, a value of at most 500.
+  const keys = ["leadId", "orderId", "fbc", "fbp", "visitor_id", ...CAL_UTM_KEYS];
+  assert.ok(keys.length <= 50);
+  for (const k of keys) assert.ok(k.length <= 40, k);
+  assert.ok(CAL_UTM_MAX_LENGTH <= 500);
 });

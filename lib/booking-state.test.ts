@@ -16,6 +16,8 @@ import {
   BOOKED,
   BOOKED_DIRECT,
   BOOKING_CLAIMS_DDL,
+  BOOKING_UTM_COLUMNS,
+  BOOKING_UTM_MAX_LENGTH,
   CALL_REMINDER_STAMP_TITLES,
   CANCELLED,
   bookerFrom,
@@ -34,7 +36,7 @@ import {
   type BookingTrigger,
   type CalBookingPayload,
 } from "./booking-state.ts";
-import { RESERVED_INDEXES, colLetter, type SheetsClient } from "./lead-sheet.ts";
+import { LEAD_COLUMNS, RESERVED_INDEXES, colLetter, type SheetsClient } from "./lead-sheet.ts";
 import {
   istCalendarDate,
   phoneKey,
@@ -1219,4 +1221,183 @@ test("an owner alert that throws changes nothing: the sheet is written and her m
   assert.equal(rowsOf(sheet)[0][S], CANCELLED);
   assert.equal(x.cancelled.length, 1);
   assert.equal(x.alerts.length, 1);
+});
+
+// ── DATA-02: the ad link she booked from, on the booking's row ──────────────
+// Made-up ad and campaign names only.
+
+const UTM = {
+  utm_source: "meta",
+  utm_medium: "paid",
+  utm_campaign: "Free Call Dec",
+  utm_content: "Image Ad One",
+  utm_term: "women 35 plus",
+};
+const UTM_COLS = BOOKING_UTM_COLUMNS.map((c) => C(c.title));
+/** calPayload with the UTM values the booking page adds to the metadata. */
+const withUtm = (o: Parameters<typeof calPayload>[0] = {}, utm: Record<string, unknown> = UTM): CalBookingPayload => {
+  const p = calPayload(o);
+  return { ...p, metadata: { ...p.metadata, ...utm } };
+};
+
+test("the five UTM columns are the quiz writer's own titles, found by title, the rightmost when one is there twice", () => {
+  for (const c of BOOKING_UTM_COLUMNS) {
+    assert.equal(LEAD_COLUMNS.find((l) => l.key === c.key)?.title, c.title, c.key);
+  }
+  assert.deepEqual(COLS.utm, {
+    utm_source: C("UTM Source"), utm_medium: C("UTM Medium"), utm_campaign: C("UTM Campaign"),
+    utm_content: C("UTM Content"), utm_term: C("UTM Term"),
+  });
+  assert.ok(UTM_COLS.every((i) => i >= 0 && !RESERVED_INDEXES.has(i)));
+  // An older "UTM Campaign" further left, and a title in another case: the rightmost wins.
+  const twice = [...LIVE_HEADER];
+  twice[25] = "utm campaign ";
+  const older = bookingStateColumns({ header: twice, bookingStatus: S, sessionDate: T, readPartner: false });
+  assert.equal(older.utm?.utm_campaign, 25, "25 is to the right of 13");
+  twice[25] = "";
+  twice[8] = "UTM Content";
+  assert.equal(bookingStateColumns({ header: twice, bookingStatus: S, sessionDate: T, readPartner: false }).utm?.utm_content, C("UTM Content"));
+  // A sheet without one of the columns: that value is left out, no column is made.
+  const without = LIVE_HEADER.map((h) => (h === "UTM Term" ? "" : h));
+  assert.equal(bookingStateColumns({ header: without, bookingStatus: S, sessionDate: T, readPartner: false }).utm?.utm_term, -1);
+});
+
+test("bookerFrom reads the five UTM values from the metadata, trimmed and cut to 200 characters, and nothing else", () => {
+  assert.deepEqual(bookerFrom(withUtm()).utm, UTM);
+  assert.deepEqual(bookerFrom(calPayload()).utm, {}, "no UTM in the metadata");
+  assert.deepEqual(bookerFrom(undefined).utm, {});
+  const odd = bookerFrom(withUtm({}, { utm_source: "  meta  ", utm_medium: "", utm_campaign: 42, utm_content: "x".repeat(450), utm_id: "123", fbc: "fb.1.x" }));
+  assert.deepEqual(Object.keys(odd.utm ?? {}).sort(), ["utm_content", "utm_source"]);
+  assert.equal(odd.utm?.utm_source, "meta");
+  assert.equal(odd.utm?.utm_content?.length, BOOKING_UTM_MAX_LENGTH);
+  assert.equal(BOOKING_UTM_MAX_LENGTH, 200);
+});
+
+test("a direct booking with UTM in the metadata appends a row with the UTM cells filled", () => {
+  const p = plan("BOOKING_CREATED", undefined, withUtm({ leadId: null }));
+  assert.equal(p.action, "append");
+  if (p.action !== "append") return;
+  assert.equal(p.row.length, LIVE_HEADER.length);
+  assert.equal(p.row[C("UTM Source")], "meta");
+  assert.equal(p.row[C("UTM Medium")], "paid");
+  assert.equal(p.row[C("UTM Campaign")], "Free Call Dec");
+  assert.equal(p.row[C("UTM Content")], "Image Ad One");
+  assert.equal(p.row[C("UTM Term")], "women 35 plus");
+  // Everything else is the booked_direct row as it was.
+  const filled = p.row.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(filled, [0, 1, 2, 3, 4, ...UTM_COLS.slice(0, 3), 16, S, T, U, ...UTM_COLS.slice(3)]);
+  assert.equal(p.row[C("Lead ID")], "cal_uid_test_1");
+  assert.equal(p.row[R], "");
+});
+
+test("no metadata: today's row exactly, on both paths", () => {
+  // The append path, with and without a metadata object at all.
+  const base = plan("BOOKING_CREATED", undefined, calPayload({ leadId: null }));
+  const bare = plan("BOOKING_CREATED", undefined, { ...calPayload({ leadId: null }), metadata: undefined });
+  assert.deepEqual(bare, base);
+  assert.equal(base.action === "append" && base.row.map((v, i) => (v ? i : -1)).filter((i) => i >= 0).join(","), [0, 1, 2, 3, 4, 16, S, T, U].join(","));
+  // A planner handed columns with no UTM entry (an older caller) writes the same row.
+  const { utm: _utm, ...colsWithoutUtm } = COLS;
+  void _utm;
+  const old = planBookingState({ trigger: "BOOKING_CREATED", booker: bookerFrom(withUtm({ leadId: null })), cols: colsWithoutUtm, nowIso: new Date(NOW).toISOString() });
+  assert.deepEqual(old, base);
+  // The update path: S, T, U and nothing else.
+  const upd = plan("BOOKING_CREATED", leadRow());
+  assert.deepEqual(upd.action === "update" && upd.cells.map((c) => c.index), [S, T, U]);
+});
+
+test("a matched row with UTM already present is not changed", () => {
+  const row = leadRow();
+  row[C("UTM Source")] = "instagram";
+  row[C("UTM Medium")] = "bio";
+  row[C("UTM Campaign")] = "First Campaign";
+  row[C("UTM Content")] = "First Ad";
+  row[C("UTM Term")] = "first term";
+  for (const t of ["BOOKING_CREATED", "BOOKING_RESCHEDULED"] as const) {
+    const p = plan(t, row, withUtm());
+    assert.equal(p.action, "update");
+    if (p.action !== "update") return;
+    assert.deepEqual(p.cells.map((c) => c.index), [S, T, U], `${t}: the slot only`);
+    assert.equal(p.cells.some((c) => UTM_COLS.includes(c.index)), false);
+  }
+});
+
+test("a matched row with empty UTM cells is filled, and only the empty ones", () => {
+  // Nothing on her row: all five are filled.
+  const empty = plan("BOOKING_CREATED", leadRow(), withUtm());
+  assert.equal(empty.action, "update");
+  if (empty.action !== "update") return;
+  assert.deepEqual(
+    empty.cells.filter((c) => UTM_COLS.includes(c.index)),
+    BOOKING_UTM_COLUMNS.map((c) => ({ index: C(c.title), value: UTM[c.key] })),
+  );
+  // Her row names a source and a campaign: those two stay, the other three are filled.
+  const part = leadRow();
+  part[C("UTM Source")] = "instagram";
+  part[C("UTM Campaign")] = "First Campaign";
+  const p = plan("BOOKING_CREATED", part, withUtm());
+  assert.equal(p.action, "update");
+  if (p.action !== "update") return;
+  assert.deepEqual(
+    p.cells.filter((c) => UTM_COLS.includes(c.index)).map((c) => [LIVE_HEADER[c.index], c.value]),
+    [["UTM Medium", "paid"], ["UTM Content", "Image Ad One"], ["UTM Term", "women 35 plus"]],
+  );
+  // A cell holding only spaces counts as empty; a booking that carries one value writes one cell.
+  const spaces = leadRow();
+  spaces[C("UTM Content")] = "  ";
+  const one = plan("BOOKING_CREATED", spaces, withUtm({}, { utm_content: "Image Ad One" }));
+  assert.deepEqual(one.action === "update" && one.cells.filter((c) => UTM_COLS.includes(c.index)), [{ index: C("UTM Content"), value: "Image Ad One" }]);
+  // A matched row that came back with no cells cannot show which are empty: none is filled.
+  const blind = plan("BOOKING_CREATED", [], withUtm());
+  assert.deepEqual(blind.action === "update" && blind.cells.filter((c) => UTM_COLS.includes(c.index)), []);
+});
+
+test("a cancel writes no UTM cell", () => {
+  const p = plan("BOOKING_CANCELLED", leadRow({ s: BOOKED, t: "15 Sep 2026 10:00 AM", u: "10:00" }), withUtm());
+  assert.deepEqual(p, { action: "update", rowNumber: 5, cells: [{ index: S, value: CANCELLED }], stampsCleared: false });
+});
+
+test("IO: UTM lands by RAW single-cell writes on her row, row 1 untouched, and the confirmation is the same message", async () => {
+  const sheet = fakeLeads([leadRow({ email: EMAIL })]);
+  const { d, sent } = deps(sheet);
+  const out = await runBookingState("BOOKING_CREATED", withUtm(), d);
+  assert.equal(out.sheet, "updated");
+  const her = rowsOf(sheet)[0];
+  assert.equal(her[C("UTM Content")], "Image Ad One");
+  assert.equal(her[C("UTM Source")], "meta");
+  assert.equal(her[S], BOOKED);
+  assert.deepEqual(sheet.grid[0], LIVE_HEADER, "row 1 is untouched");
+  assert.deepEqual(headerWrites(sheet), []);
+  const write = sheet.ops.find((o) => o.kind === "batchUpdate")!;
+  assert.equal(write.option, "RAW");
+  assert.ok(write.ranges!.every((r) => /^Leads![A-Z]+2$/.test(r)), JSON.stringify(write.ranges));
+  // Exactly what the same booking sends without UTM: one confirmation, same words.
+  const plainSheet = fakeLeads([leadRow({ email: EMAIL })]);
+  const plainRun = deps(plainSheet);
+  await runBookingState("BOOKING_CREATED", calPayload(), plainRun.d);
+  assert.deepEqual(sent, plainRun.sent);
+  assert.equal(sent.length, 1);
+});
+
+test("IO: a booking with no row appends one booked_direct row that names its ad, written RAW", async () => {
+  const sheet = fakeLeads([leadRow({ leadId: "dq_other", phone: OTHER_PHONE })]);
+  const { d, sent } = deps(sheet);
+  // A value that would be a formula if Sheets parsed it stays text.
+  const out = await runBookingState("BOOKING_CREATED", withUtm({ leadId: null }, { ...UTM, utm_term: "=1+1" }), d);
+  assert.equal(out.sheet, "appended_booked_direct");
+  const appends = sheet.ops.filter((o) => o.kind === "append");
+  assert.equal(appends.length, 1);
+  assert.equal(appends[0].option, "RAW");
+  const row = rowsOf(sheet)[1];
+  assert.equal(row[C("Status")], BOOKED_DIRECT);
+  assert.equal(row[C("UTM Content")], "Image Ad One");
+  assert.equal(row[C("UTM Term")], "=1+1");
+  assert.deepEqual(sheet.grid[0], LIVE_HEADER);
+  assert.deepEqual(sent.map((s) => s.phone), [PHONE]);
+});
+
+test("the booking page and the sheet writer name the same five UTM keys, with one length limit", async () => {
+  const { CAL_UTM_KEYS, CAL_UTM_MAX_LENGTH } = await import("./cal-metadata.ts");
+  assert.deepEqual(BOOKING_UTM_COLUMNS.map((c) => c.key), [...CAL_UTM_KEYS]);
+  assert.equal(BOOKING_UTM_MAX_LENGTH, CAL_UTM_MAX_LENGTH);
 });
