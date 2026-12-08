@@ -35,15 +35,16 @@ const code = (p: string) =>
 
 // ── A small Leads tab ───────────────────────────────────────────────────────
 
-const HEADER = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Closed ₹", "Programme Value", "DM Present"];
+const HEADER = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Closed ₹", "Programme Value", "DM Present", "Status"];
 const at = (title: string) => HEADER.indexOf(title);
 const COLUMNS: PayColumns = {
   name: at("Name"), phone: at("Phone"), email: at("Email"),
   closed: at("Closed ₹"), programmeValue: at("Programme Value"), dmPresent: at("DM Present"),
   identity: { leadId: at("Lead ID"), phone: at("Phone") },
+  status: at("Status"),
 };
-type Lead = { id: string; name: string; phone: string; email?: string; closed?: string; programme?: string; dm?: string };
-const leadRow = (l: Lead) => ["2026-11-20T06:00:00.000Z", l.id, l.name, l.phone, l.email ?? "", l.closed ?? "", l.programme ?? "", l.dm ?? ""];
+type Lead = { id: string; name: string; phone: string; email?: string; closed?: string; programme?: string; dm?: string; status?: string };
+const leadRow = (l: Lead) => ["2026-11-20T06:00:00.000Z", l.id, l.name, l.phone, l.email ?? "", l.closed ?? "", l.programme ?? "", l.dm ?? "", l.status ?? ""];
 
 // Sheet row 2 is the first of these.
 const ASHA: Lead = { id: "dq_fixture_asha", name: "Asha Example", phone: "9000000001", email: "asha@mail.invalid" };
@@ -206,6 +207,62 @@ test("the identity an ask carries is the one /api/admin/mark compares for that r
   assert.equal(out.asks[0].phoneLast4, "0002");
 });
 
+// ── One sale, one place (decision 4): does her row have a quiz behind it? ───
+
+// The three kinds of row with no quiz behind them, as their writers leave them.
+const DIRECT: Lead = { id: "cal_fixture_uid_esha", name: "Esha Example", phone: "9000000005", email: "esha@mail.invalid", status: "booked_direct" };
+const ORPHAN: Lead = { id: "order_fixture_77", name: "Farah Example", phone: "9000000006", email: "farah@mail.invalid", status: "payment_received|20000INR|orphan" };
+const NO_ID: Lead = { id: "", name: "Gita Example", phone: "9000000007", email: "gita@mail.invalid", status: "lead_captured" };
+
+test("a booking WITH a quiz row still gets the ask: her row, her identity, noQuizRow false", () => {
+  const { asks } = ask({ bookings: [booking("uid_asha", ASHA, 20 * HOUR)] });
+  assert.deepEqual(
+    asks.map((a) => ({ row: a.row, leadId: a.leadId, phoneLast4: a.phoneLast4, noQuizRow: a.noQuizRow })),
+    [{ row: rowOf(ASHA), leadId: ASHA.id, phoneLast4: "0001", noQuizRow: false }],
+  );
+  // Every other shape of Lead ID is a quiz row too: an id from before today's two prefixes,
+  // a "sched_" id, and a quiz id on a row the booking webhook had to create.
+  for (const l of [
+    { ...ASHA, id: "lead_2025_0042" },
+    { ...ASHA, id: "sched_1765000000000_ab12cd" },
+    { ...ASHA, id: "dq_1765000000000_ab12cd", status: "booked_direct" },
+    { ...ASHA, status: "payment_received|20000INR" },
+  ]) {
+    const out = ask({ bookings: [booking("uid_asha", ASHA, 20 * HOUR)], rows: [leadRow(l)] });
+    assert.deepEqual(out.asks.map((a) => [a.row, a.noQuizRow]), [[2, false]], `${l.id} / ${l.status ?? ""}`);
+  }
+});
+
+test("a booking whose row has NO quiz behind it carries noQuizRow: a cal_ row, an orphan payment row, a row with no Lead ID, and no row at all", () => {
+  for (const l of [DIRECT, ORPHAN, NO_ID]) {
+    const { asks } = ask({ bookings: [booking("uid_x", l, 20 * HOUR)], rows: [leadRow(ASHA), leadRow(l)] });
+    assert.equal(asks.length, 1, l.id || "no id");
+    assert.equal(asks[0].noQuizRow, true, l.id || "no id");
+    // She is still on the list, with the row found by her phone: the card says where her sale goes.
+    assert.equal(asks[0].row, 3);
+    assert.deepEqual({ leadId: asks[0].leadId, phoneLast4: asks[0].phoneLast4 }, rowIdentity(l.id, l.phone));
+  }
+  // A quiz-shaped id on a row the payment webhook made for an unmatched payment: the Status decides.
+  const orphanQuizId = ask({ bookings: [booking("uid_x", ORPHAN, 20 * HOUR)], rows: [leadRow({ ...ORPHAN, id: "dq_1765000000000_ab12cd" })] });
+  assert.equal(orphanQuizId.asks[0].noQuizRow, true);
+  // No Leads row at all.
+  const stranger = { name: "Dipa Example", phone: "9000000044", email: "dipa@mail.invalid" };
+  const none = ask({ bookings: [booking("uid_dipa", stranger, 20 * HOUR)] });
+  assert.deepEqual(none.asks.map((a) => [a.row, a.noQuizRow]), [[null, true]]);
+  // Marked "joined" changes nothing about where her sale is marked.
+  const joined = ask({ bookings: [booking("uid_x", DIRECT, 2 * DAY)], calls: [{ bookingUid: "uid_x", attended: "Y" }], rows: [leadRow(DIRECT)] });
+  assert.deepEqual(joined.asks.map((a) => [a.unmarked, a.noQuizRow]), [[false, true]]);
+});
+
+test("a sheet with no Status column leaves the Lead ID to decide", () => {
+  const noStatus: PayColumns = { ...COLUMNS, status: -1 };
+  const rows = [leadRow(ORPHAN), leadRow(DIRECT)];
+  const orphan = payAsks({ calls: [], bookings: [booking("uid_o", ORPHAN, 20 * HOUR)], leadRows: rows, columns: noStatus, now: NOW });
+  assert.equal(orphan.asks[0].noQuizRow, false, "its Status cannot be read, and its id is no known kind");
+  const direct = payAsks({ calls: [], bookings: [booking("uid_d", DIRECT, 20 * HOUR)], leadRows: rows, columns: noStatus, now: NOW });
+  assert.equal(direct.asks[0].noQuizRow, true);
+});
+
 // ── 2. Confirm this sale (pure) ─────────────────────────────────────────────
 
 const LEADS = saleLeads(ROWS, COLUMNS);
@@ -254,6 +311,26 @@ test("a payment is matched by its lead id only: never by a name, a phone or an e
   const fn = body.slice(body.indexOf("export function salesToConfirm"), body.indexOf("const D1_TIMEOUT_MS"));
   assert.match(fn, /byLeadId\.get\(idOf\(p\)\)/);
   assert.doesNotMatch(fn, /byPhone|byEmail|digits10|emailKey/);
+});
+
+test("a payment whose lead id sits only on a row with no quiz behind it gets no 'Yes' button: it is listed as unmatched", () => {
+  // The payment webhook found no lead for this payment and made a row that carries the payment's own lead id.
+  const orphan: Lead = { ...ORPHAN, id: "dq_fixture_farah" };
+  const leads = saleLeads([leadRow(ASHA), leadRow(orphan)], COLUMNS);
+  assert.deepEqual(leads.map((l) => l.quizRow), [true, false]);
+  assert.deepEqual(confirm([pay("order_f", orphan.id, 20000, DAY)], leads), [
+    { kind: "unmatched", orderRef: "order_f", amount: 20000, paidAt: new Date(NOW - DAY).toISOString() },
+  ]);
+  // The same lead id on a quiz row as well: the card is matched to the quiz row, never to the other.
+  const both = saleLeads([leadRow(orphan), leadRow({ ...orphan, status: "lead_captured" })], COLUMNS);
+  const out = confirm([pay("order_f", orphan.id, 20000, DAY)], both);
+  assert.deepEqual(out.map((s) => [s.kind, s.kind === "match" ? s.row : null]), [["match", 3]]);
+  // A sale already recorded on either row still means there is nothing to confirm.
+  const sold = saleLeads([leadRow({ ...orphan, closed: "20000" }), leadRow({ ...orphan, status: "lead_captured" })], COLUMNS);
+  assert.deepEqual(confirm([pay("order_f", orphan.id, 20000, DAY)], sold), []);
+  // His own test payment gets no card, whichever kind of row holds it.
+  const mine = saleLeads([leadRow({ ...TESTER, status: "payment_received|20000INR|orphan" })], COLUMNS);
+  assert.deepEqual(confirm([pay("order_t", TESTER.id, 20000, DAY)], mine), []);
 });
 
 test("a payment he has answered, a test identity, an old payment and a 'duplicate' row are not listed", () => {
@@ -425,4 +502,12 @@ test("an unmarked call is asked about on the card of that same booking only", ()
   const today = code("app/api/admin/today/route.ts");
   assert.match(today, /if \(p\.unmarked && j\.booking\?\.uid !== p\.bookingUid\) continue;/);
   assert.match(today, /\.\.\.\(p\.unmarked \? \{ unmarked: true \} : \{\}\)/);
+});
+
+test("the Today feed reads Status the way the sale route does, and hands noQuizRow to her card", () => {
+  const today = code("app/api/admin/today/route.ts");
+  assert.match(today, /status: saleStatusColumn\(header\),/);
+  assert.match(today, /\.\.\.\(p\.noQuizRow \? \{ noQuizRow: true \} : \{\}\)/);
+  // The feed's own "decide" list is the asks themselves, so each entry carries noQuizRow.
+  assert.match(today, /decide: decide\.slice\(0, 20\)\.map\(\(p\) => \(\{ \.\.\.p, cardKey: decideKey\.get\(p\) \?\? "" \}\)\)/);
 });

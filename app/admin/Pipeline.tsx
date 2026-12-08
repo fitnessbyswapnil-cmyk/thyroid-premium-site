@@ -33,6 +33,7 @@ import { useMetrics, useRange, RANGE_CHOICES, rangeLabel, pct, rupees } from "./
 import { SCORECARD_LABEL } from "@/lib/scorecard";
 import { windowFor } from "@/lib/metrics";
 import { inJourneyBar, type ClientCard } from "@/lib/next-action";
+import { isQuizRow } from "@/lib/sale-place";
 import JourneyCard, { PaidControl, type CardHooks } from "./JourneyCard";
 import { OldSaleForm } from "./OldSaleForm";
 import { inkOf } from "./RowTools";
@@ -895,6 +896,9 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
                         objection: r.call?.objection ?? "",
                         daysSince: Math.max(0, Math.floor((nowMs - (Date.parse(r.call?.occurredAt || r.sessionStart) || nowMs)) / 86_400_000)),
                         dmPresent: "",
+                        // One sale, one place (lib/sale-place). This feed carries the row's Lead ID and
+                        // not its Status; /api/admin/mark reads both and has the last word.
+                        noQuizRow: !isQuizRow({ leadId: r.saleIdent?.leadId ?? "", status: "" }),
                       }}
                     />
                   </div>

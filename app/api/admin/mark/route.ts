@@ -44,6 +44,14 @@
  *   - recordOnly: true                  → the sale cells and a "Meta Sent" cell
  *     reading `<time>|record_only|<amount>|<id>` go down in ONE write. Nothing
  *     is sent, now or later: sendWinOnce never sends a row that is stamped.
+ *
+ * ONE SALE, ONE PLACE (decision 4).
+ * A sale ("closed" above 0) is marked here only on a row with a quiz behind
+ * it (lib/sale-place isQuizRow). On any other row the route answers
+ * 409 no_quiz_row with the desk's sentence: no cell is written and nothing is
+ * sent. That sale is marked in the CRM. The row judged is the one the identity
+ * check read, so this adds no read. Clearing a sale, and every other field,
+ * work on any row as before.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
@@ -55,6 +63,7 @@ import {
   META_SENT_HEADER,
   checkRowIdentity,
   openLeadsColumns,
+  rowHasQuiz,
   sendWinOnce,
   writeRowCells,
   type ColumnLookup,
@@ -64,6 +73,7 @@ import {
 import { ROW_CHANGED_ERROR, type RowIdentity } from "@/lib/mark-identity";
 import { metaRoutingFor } from "@/lib/owner-filter";
 import { parsePaidAt, planSaleWrite, RECORD_ONLY_STATUS, saleRefusal, SALE_REFUSAL_REPLY } from "@/lib/record-only-sale";
+import { NO_QUIZ_ROW_ERROR, NO_QUIZ_ROW_MESSAGE } from "@/lib/sale-place";
 
 export const dynamic = "force-dynamic";
 
@@ -265,8 +275,14 @@ export async function POST(req: NextRequest) {
     // columns.
     const cols = await openLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME });
     // Her row, read once, before a header is added or a cell is written.
+    // One sale, one place: a sale is then marked only on a row with a quiz
+    // behind it, judged on this same read, so a refused sale writes nothing
+    // and sends nothing.
     const who = await checkRowIdentity({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, header: cols.header, sent });
     if (!who.ok) return identityRefused(who);
+    if (isSale && !rowHasQuiz(cols.header, who.values)) {
+      return NextResponse.json({ error: NO_QUIZ_ROW_ERROR, message: NO_QUIZ_ROW_MESSAGE }, { status: 409 });
+    }
     const col = await cols.resolve(HEADERS[field]);
     if (!col.ok) return columnRefused(col);
     if (!isSale) {

@@ -13,6 +13,7 @@
  * lib/record-only-sale.test.ts holds the two copies together.
  */
 import { ROW_CHANGED_ERROR, ROW_CHANGED_WORDS } from "./mark-identity.ts";
+import { NO_QUIZ_ROW_ERROR, NO_QUIZ_ROW_MESSAGE } from "./sale-place.ts";
 
 export const SALE_WORDS = {
   /** The tick under the date field. */
@@ -51,6 +52,8 @@ export function saleRefusalText(error: string | undefined): string {
   if (error === "sale_already_recorded") return SALE_WORDS.oldSaleExists;
   // The row is not the one the desk read (lib/mark-identity). Nothing was saved.
   if (error === ROW_CHANGED_ERROR) return ROW_CHANGED_WORDS;
+  // Her row has no quiz behind it: the sale is marked in the CRM (lib/sale-place). Nothing was saved.
+  if (error === NO_QUIZ_ROW_ERROR) return NO_QUIZ_ROW_MESSAGE;
   return "";
 }
 

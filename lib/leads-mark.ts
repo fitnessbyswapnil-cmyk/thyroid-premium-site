@@ -35,8 +35,9 @@
 import { columnPlacer, readHeaderRow } from "./leads-header.ts";
 import { headerIndex } from "./leads-columns.ts";
 import { LEADS_MIN_WIDTH, headerAppendRefusal } from "./header-cells.ts";
-import { RESERVED_INDEXES, colLetter, headerCellRange, type SheetsClient } from "./lead-sheet.ts";
+import { PIN, RESERVED_INDEXES, colLetter, headerCellRange, type SheetsClient } from "./lead-sheet.ts";
 import { rowMatches, type RowIdentity } from "./mark-identity.ts";
+import { isQuizRow } from "./sale-place.ts";
 
 export type ColumnLookup =
   | { ok: true; index: number }
@@ -190,6 +191,32 @@ export async function checkRowIdentity(opts: {
   const { sheets, spreadsheetId, sheetName, row, header, sent } = opts;
   const got = await sheets.spreadsheets.values.get({ spreadsheetId, range: `${sheetName}!${row}:${row}` });
   return rowIdentityVerdict(header, (got.data.values?.[0] ?? []) as unknown[], sent);
+}
+
+// ── Where a sale is marked: one place (decision 4) ──────────────────────────
+
+/** The title a row's Status is read from. */
+export const STATUS_TITLE = "Status";
+
+/**
+ * The column a row's Status is in: the "Status" title, by name. A row 1 that
+ * has no such title falls back to the position every writer of Status uses
+ * (lib/lead-sheet PIN.status), so the cell read is always the one they wrote.
+ */
+export function saleStatusColumn(header: readonly unknown[]): number {
+  const named = headerIndex(header, STATUS_TITLE);
+  return named >= 0 ? named : PIN.status;
+}
+
+/**
+ * PURE. Does this row have a quiz behind it (lib/sale-place isQuizRow)? On a
+ * header and a row already read: POST /api/admin/mark hands in the ones its
+ * identity check read, so the answer is about the row the sale would be
+ * written on, and costs no read of its own.
+ */
+export function rowHasQuiz(header: readonly unknown[], values: readonly unknown[]): boolean {
+  const idAt = headerIndex(header, IDENTITY_TITLES.leadId);
+  return isQuizRow({ leadId: idAt >= 0 ? values[idAt] : "", status: values[saleStatusColumn(header)] });
 }
 
 /**

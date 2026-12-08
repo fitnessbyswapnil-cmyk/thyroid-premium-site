@@ -54,6 +54,7 @@ import { STAGE_LABEL, type Stage, type Urgency } from "./crm-stage.ts";
 import type { Window } from "./metrics.ts";
 import { draftWaLink, firstName } from "./draft-message.ts";
 import { CONFIRM_SALE_WORDS } from "./confirm-sale.ts";
+import { NO_QUIZ_ROW_LABEL, NO_QUIZ_ROW_MESSAGE, markedElsewhere } from "./sale-place.ts";
 import type { Mark, MarkKind, Marks } from "./journey-marks.ts";
 
 // ── Owner-confirmable rules. One place each. ────────────────────────────────
@@ -134,9 +135,11 @@ export type InboxEvent = {
  * lib/mark-identity rowIdentity), which the mark sends back with the row.
  * `row` is null for a booking with no Leads row: the card then shows a note
  * and no amount fields. `unmarked`: nobody has said whether she joined the
- * call this is about (lib/pay-asks).
+ * call this is about (lib/pay-asks). `noQuizRow`: her row has no quiz behind
+ * it, so her sale is not marked here (lib/sale-place): the same note, and the
+ * button is not a question.
  */
-export type PaidAsk = { row: number | null; leadId: string; phoneLast4: string; pitched: number; objection: string; daysSince: number; dmPresent: string; unmarked?: boolean };
+export type PaidAsk = { row: number | null; leadId: string; phoneLast4: string; pitched: number; objection: string; daysSince: number; dmPresent: string; unmarked?: boolean; noQuizRow?: boolean };
 export type Badge = { label: string; tone: string; prompt?: string };
 
 export type CardFacts = {
@@ -1010,11 +1013,15 @@ export const ACTIONS: readonly ActionDef[] = [
         ? {
             id: "paid_ask",
             kind: "paid",
-            label: "Did she pay?",
+            // No quiz row: her sale is marked in the CRM, so the button does
+            // not ask him what he cannot answer here (lib/sale-place).
+            label: markedElsewhere(f.paidAsk) ? NO_QUIZ_ROW_LABEL : "Did she pay?",
             step: "paid",
-            reason: f.paidAsk.unmarked
-              ? CONFIRM_SALE_WORDS.unmarkedReason
-              : "No programme payment is recorded since her call. If it came by UPI or bank transfer, mark it here.",
+            reason: markedElsewhere(f.paidAsk)
+              ? NO_QUIZ_ROW_MESSAGE
+              : f.paidAsk.unmarked
+                ? CONFIRM_SALE_WORDS.unmarkedReason
+                : "No programme payment is recorded since her call. If it came by UPI or bank transfer, mark it here.",
           }
         : null,
   },
