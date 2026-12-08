@@ -480,6 +480,30 @@ test("Did she pay? is the button only when nothing else is owed", () => {
   assert.equal(c.primary?.kind, "paid");
   assert.equal(c.rank, 5);
   assert.deepEqual(c.paidAsk, ask);
+  // A row with a quiz behind it: the question, and the reason, are the ones they were.
+  assert.equal(c.primary?.label, "Did she pay?");
+  assert.equal(c.reason, "No programme payment is recorded since her call. If it came by UPI or bank transfer, mark it here.");
+});
+
+test("a row with no quiz behind it: the button is not a question, and the reason says where her sale is marked", () => {
+  const start = NOW - 10 * DAY;
+  const base = { stage: "lost" as const, booking: booking(start), call: heldCall(start, { pricePitched: 20000 }), marks: { followup_3: { at: NOW - DAY, url: "" } } };
+  const ask = { row: 7, leadId: "cal_test_uid", phoneLast4: "0001", pitched: 20000, objection: "", daysSince: 10, dmPresent: "", noQuizRow: true };
+  const c = buildCard(facts({ ...base, paidAsk: ask }), NOW);
+  assert.equal(c.primary?.id, "paid_ask");
+  assert.equal(c.primary?.label, "Paid? Mark her in the CRM");
+  assert.equal(c.reason, "No quiz row. If she came from the Instant Form, mark her in the CRM.");
+  // The ask reaches the card whole, so the control can show the note instead of the amount fields.
+  assert.deepEqual(c.paidAsk, ask);
+  // A booking with no Leads row at all reads the same, marked or not.
+  for (const unmarked of [true, false]) {
+    const noRow = buildCard(facts({ ...base, paidAsk: { ...ask, row: null, leadId: "", phoneLast4: "", noQuizRow: true, unmarked } }), NOW);
+    assert.equal(noRow.primary?.label, "Paid? Mark her in the CRM");
+    assert.equal(noRow.reason, "No quiz row. If she came from the Instant Form, mark her in the CRM.");
+  }
+  // A won card is never asked, whatever her row.
+  const won = buildCard(facts({ ...base, stage: "won", won: true, paidAsk: ask }), NOW);
+  assert.equal([won.primary, ...won.secondary].some((a) => a?.id === "paid_ask"), false);
 });
 
 // ── Outcomes ────────────────────────────────────────────────────────────────

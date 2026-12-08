@@ -54,7 +54,7 @@ import { IDEAL_CLIENT_AT_HEADER, IDEAL_CLIENT_HEADER, idealRowsOf, isFreshIdeal,
 import { getLedgerDb } from "@/lib/ledger";
 import { pollStatus, readPollHeartbeat } from "@/lib/poll-health";
 import { headerIndex } from "@/lib/leads-columns";
-import { IDENTITY_TITLES } from "@/lib/leads-mark";
+import { IDENTITY_TITLES, saleStatusColumn } from "@/lib/leads-mark";
 import { payAsks, paymentsToConfirm, saleLeads, type PayAsk, type PayAsksDebug, type PayColumns } from "@/lib/pay-asks";
 
 export const dynamic = "force-dynamic";
@@ -334,6 +334,9 @@ export async function GET(req: NextRequest) {
     name: C.name, phone: C.phone, email: C.email,
     closed: closedCol, programmeValue: C.programmeValue, dmPresent: C.dmPresent,
     identity: identityAt,
+    // "Status", found the way /api/admin/mark finds it: with the Lead ID it
+    // says whether her row has a quiz behind it (lib/sale-place).
+    status: saleStatusColumn(header),
   };
   try {
     // The Calls tab carries a bookingUid and no contact details, so the join
@@ -409,7 +412,7 @@ export async function GET(req: NextRequest) {
     if (p.unmarked && j.booking?.uid !== p.bookingUid) continue;
     shown.add(j.id);
     decideKey.set(p, j.id);
-    if (!paidAsk.has(j.id)) paidAsk.set(j.id, { row: p.row, leadId: p.leadId, phoneLast4: p.phoneLast4, pitched: p.pitched, objection: p.objection, daysSince: p.daysSince, dmPresent: p.dmPresent, ...(p.unmarked ? { unmarked: true } : {}) });
+    if (!paidAsk.has(j.id)) paidAsk.set(j.id, { row: p.row, leadId: p.leadId, phoneLast4: p.phoneLast4, pitched: p.pitched, objection: p.objection, daysSince: p.daysSince, dmPresent: p.dmPresent, ...(p.unmarked ? { unmarked: true } : {}), ...(p.noQuizRow ? { noQuizRow: true } : {}) });
   }
   for (const j of J.journeys) {
     const start = Date.parse(j.booking?.startAt ?? "");

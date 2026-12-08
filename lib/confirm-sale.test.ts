@@ -32,9 +32,10 @@ import {
 import { paymentsToConfirm, saleLeads, type PayColumns } from "./pay-asks.ts";
 import { headerIndex } from "./leads-columns.ts";
 import {
-  CLOSED_HEADER, IDENTITY_TITLES, META_SENT_HEADER, checkRowIdentity, openLeadsColumns, sendWinOnce, writeRowCells,
+  CLOSED_HEADER, IDENTITY_TITLES, META_SENT_HEADER, checkRowIdentity, openLeadsColumns, rowHasQuiz, saleStatusColumn, sendWinOnce, writeRowCells,
 } from "./leads-mark.ts";
-import { ROW_CHANGED_ERROR, markRequestBody } from "./mark-identity.ts";
+import { NO_QUIZ_ROW_ERROR, NO_QUIZ_ROW_MESSAGE } from "./sale-place.ts";
+import { ROW_CHANGED_ERROR, markRequestBody, rowIdentity } from "./mark-identity.ts";
 import { metaRoutingFor } from "./owner-filter.ts";
 import { META_ATTRIBUTION_WINDOW_DAYS } from "./payment-date.ts";
 import { RECORD_ONLY_STATUS, SALE_REFUSAL_REPLY, parsePaidAt, planSaleWrite, saleRefusal } from "./record-only-sale.ts";
@@ -70,7 +71,7 @@ const SHEET = { spreadsheetId: "sheet-id", sheetName: "Leads" } as const;
 const HEADER = (() => {
   const h = Array.from({ length: 93 }, () => "");
   const put: [number, string][] = [
-    [0, "Timestamp"], [1, "Lead ID"], [2, "Name"], [3, "Phone"], [4, "Email"], [37, "City"],
+    [0, "Timestamp"], [1, "Lead ID"], [2, "Name"], [3, "Phone"], [4, "Email"], [16, "Status"], [37, "City"],
     [53, "Paid"], [54, "Paid Amount"], [59, "Paid At"], [65, "Showed"], [70, "DM Present"], [82, "Rail"], [83, "Programme Value"],
     [84, "Programme Collected"], [86, "Payment Plan"], [87, META_SENT_HEADER], [90, CLOSED_HEADER], [91, "Programme Closed At"], [92, "Bot Check"],
   ];
@@ -82,6 +83,7 @@ const COLUMNS: PayColumns = {
   name: at("Name"), phone: at("Phone"), email: at("Email"),
   closed: at(CLOSED_HEADER), programmeValue: at("Programme Value"), dmPresent: at("DM Present"),
   identity: { leadId: headerIndex(HEADER, IDENTITY_TITLES.leadId), phone: headerIndex(HEADER, IDENTITY_TITLES.phone) },
+  status: saleStatusColumn(HEADER),
 };
 function leadRow(fields: Record<string, string>): string[] {
   const r = HEADER.map(() => "");
@@ -175,7 +177,7 @@ function fakeD1() {
 
 // ── The sale branch of POST /api/admin/mark, step for step ──────────────────
 
-type Reply = { status: number; body: { ok?: boolean; error?: string; meta?: { status: string } } };
+type Reply = { status: number; body: { ok?: boolean; error?: string; message?: string; meta?: { status: string } } };
 
 async function postSale(s: FakeSheet, raw: Record<string, unknown>, nowMs: number): Promise<Reply> {
   // What a browser sends and the route parses: JSON, nothing else.
@@ -195,6 +197,7 @@ async function postSale(s: FakeSheet, raw: Record<string, unknown>, nowMs: numbe
   const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
   const who = await checkRowIdentity({ sheets: s.sheets, ...SHEET, row, header: cols.header, sent });
   if (!who.ok) return { status: 409, body: { error: ROW_CHANGED_ERROR } };
+  if (!rowHasQuiz(cols.header, who.values)) return { status: 409, body: { error: NO_QUIZ_ROW_ERROR, message: NO_QUIZ_ROW_MESSAGE } };
   const col = await cols.resolve(CLOSED_HEADER);
   if (!col.ok) return { status: 500, body: { error: "sheet_write_failed" } };
 
@@ -493,6 +496,107 @@ test("an unmatched payment has no row, no identity and no way to the sale route"
   assert.equal(posted.length, 0);
 });
 
+// ── One sale, one place (decision 4): the check in the sale route, both ways ─
+
+const STAMP = new Date(NOW - 20 * DAY).toISOString();
+// The three kinds of row with no quiz behind them, as their writers leave them.
+const DIRECT = { "Timestamp": STAMP, "Lead ID": "cal_fixture_uid_esha", Name: "Esha Example", Phone: "9000000005", Email: "esha@mail.invalid", Status: "booked_direct" };
+const ORPHAN = { "Timestamp": STAMP, "Lead ID": "dq_fixture_farah", Name: "Farah Example", Phone: "9000000006", Email: "farah@mail.invalid", Status: "payment_received|20000INR|orphan" };
+const NO_ID = { "Timestamp": STAMP, "Lead ID": "", Name: "Gita Example", Phone: "9000000007", Email: "gita@mail.invalid", Status: "lead_captured" };
+/** What "Did she pay?" posts for a row, with the identity the desk was handed for it: the identity check passes. */
+const cardBody = (row: number, lead: { "Lead ID": string; Phone: string }, more: Record<string, unknown> = {}) =>
+  markRequestBody(row, rowIdentity(lead["Lead ID"], lead.Phone), { field: "closed", value: "20000", paidAt: new Date(NOW - DAY).toISOString(), ...more });
+
+test("a sale on a row with NO quiz behind it is refused before any write: 409 no_quiz_row, no cell, no event", async () => {
+  posted.length = 0;
+  for (const lead of [DIRECT, ORPHAN, NO_ID]) {
+    const s = fakeSheet({ [ASHA_ROW]: leadRow(lead), 6: leadRow(ASHA) });
+    const reply = await postSale(s, cardBody(ASHA_ROW, lead), NOW);
+    const what = lead["Lead ID"] || "no lead id";
+    assert.equal(reply.status, 409, what);
+    assert.deepEqual(reply.body, { error: "no_quiz_row", message: "No quiz row. If she came from the Instant Form, mark her in the CRM." }, what);
+    // The desk shows that sentence, not a status code.
+    assert.equal(saleRefusalText(reply.body.error), reply.body.message);
+    assert.equal(s.writes.length, 0, `${what}: no cell was written`);
+    for (const title of [CLOSED_HEADER, "Paid", "Programme Value", META_SENT_HEADER]) assert.equal(s.cellOf(ASHA_ROW, title), "", `${what}: ${title}`);
+
+    // The "Record only" tick does not change the place: still refused, still nothing written, no stamp.
+    const ticked = await postSale(s, cardBody(ASHA_ROW, lead, { paidAt: new Date(NOW - 30 * DAY).toISOString(), recordOnly: true }), NOW);
+    assert.equal(ticked.status, 409, what);
+    assert.equal(ticked.body.error, "no_quiz_row", what);
+    assert.equal(s.writes.length, 0, `${what}: no cell was written with the tick either`);
+  }
+  assert.equal(posted.length, 0, "nothing reached the sender");
+
+  // "Confirm this sale": a payment whose lead id sits only on such a row has no row to confirm on, so no button.
+  const d1 = fakeD1();
+  d1.addPayment("order_farah", ORPHAN["Lead ID"], 20000, 2 * DAY);
+  const s = fakeSheet({ [ASHA_ROW]: leadRow(ORPHAN) });
+  assert.deepEqual((await cardsFor(s, d1.db)).map((c) => [c.kind, c.orderRef]), [["unmatched", "order_farah"]]);
+  assert.equal(posted.length, 0);
+});
+
+test("the same sale on a row WITH a quiz behind it is written and sent once, with program_<lead id>, as before", async () => {
+  posted.length = 0;
+  const s = fakeSheet({ [ASHA_ROW]: leadRow({ ...ASHA, Status: "lead_captured" }), 6: leadRow(DIRECT) });
+  const body = cardBody(ASHA_ROW, ASHA);
+  const reply = await postSale(s, body, NOW);
+  assert.equal(reply.status, 200);
+  assert.equal(reply.body.meta?.status, "sent");
+  assert.equal(posted.length, 1, "exactly one event");
+  const ev = posted[0].data[0];
+  assert.equal(ev.event_name, "Purchase");
+  assert.equal(ev.event_id, "program_dq_fixture_asha");
+  assert.equal(ev.event_id, programEventId(ASHA["Lead ID"]));
+  assert.equal(ev.event_time, Math.floor((NOW - DAY) / 1000));
+  assert.equal(ev.custom_data?.value, 20000);
+  assert.equal(s.cellOf(ASHA_ROW, CLOSED_HEADER), "20000");
+  assert.match(s.cellOf(ASHA_ROW, META_SENT_HEADER), /\|Purchase\|20000\|program_dq_fixture_asha$/);
+  // A second tap sends nothing: the "Meta Sent" guard is the one it always was.
+  assert.equal((await postSale(s, body, NOW)).body.meta?.status, "already_sent");
+  assert.equal(posted.length, 1);
+  // The row beside hers, which has no quiz behind it, was not touched.
+  assert.ok(s.writes.every((w) => w.range.endsWith(String(ASHA_ROW))));
+
+  // Every shape the rule does not name passes as it did: an id from before today's prefixes,
+  // a quiz id on a row the booking webhook had to create, and a row whose payment was matched.
+  const others = [
+    { ...ASHA, "Lead ID": "lead_2025_0042", Status: "" },
+    { ...ASHA, "Lead ID": "sched_1765000000000_ab12cd", Status: "booked_direct" },
+    { ...ASHA, "Lead ID": "dq_1765000000000_ab12cd", Status: "payment_received|20000INR" },
+  ];
+  for (const lead of others) {
+    posted.length = 0;
+    const sheet = fakeSheet({ [ASHA_ROW]: leadRow(lead) });
+    const out = await postSale(sheet, cardBody(ASHA_ROW, lead), NOW);
+    assert.equal(out.body.meta?.status, "sent", lead["Lead ID"]);
+    assert.equal(posted.length, 1, lead["Lead ID"]);
+    assert.equal(posted[0].data[0].event_id, `program_${lead["Lead ID"]}`);
+  }
+});
+
+test("every other mark on a row with no quiz behind it still works: she joined, the decision-maker answer, a cleared sale", async () => {
+  posted.length = 0;
+  const s = fakeSheet({ [ASHA_ROW]: leadRow(DIRECT) });
+  const sent = rowIdentity(DIRECT["Lead ID"], DIRECT.Phone);
+  // The route's steps for a mark that is not a sale: open, identity check, the column, the value.
+  // (lib/sale-place.test.ts pins that the route's place check sits behind `isSale` only.)
+  for (const [title, value] of [["Showed", "Y"], ["DM Present", "yes"], [CLOSED_HEADER, "0"]] as const) {
+    const amount = title === CLOSED_HEADER ? parseFloat(value) : NaN;
+    const isSale = title === CLOSED_HEADER && Number.isFinite(amount) && amount > 0;
+    assert.equal(isSale, false, title);
+    const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+    const who = await checkRowIdentity({ sheets: s.sheets, ...SHEET, row: ASHA_ROW, header: cols.header, sent });
+    assert.equal(who.ok, true, title);
+    const col = await cols.resolve(title);
+    assert.ok(col.ok, title);
+    await writeRowCells({ sheets: s.sheets, ...SHEET, row: ASHA_ROW, cells: [{ index: col.index, value }] });
+    assert.equal(s.cellOf(ASHA_ROW, title), value);
+  }
+  assert.equal(s.writes.length, 3);
+  assert.equal(posted.length, 0);
+});
+
 // ── "Not a programme sale" and "Done, hide this" ────────────────────────────
 
 test("the two answers that hide a card are parsed strictly", () => {
@@ -556,7 +660,8 @@ test("the sale route still runs the steps postSale repeats, in that order, and s
     "const paidAtMs = isSale ? parsePaidAt(body.paidAt) : null;",
     "const refused = saleRefusal({ paidAtMs, nowMs, recordOnly });",
     "const cols = await openLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME });",
-    "const who = await checkRowIdentity({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, header: cols.header, sent });\n    if (!who.ok) return identityRefused(who);\n    const col = await cols.resolve(HEADERS[field]);",
+    // WP-R4 put the one-place check between the identity check and the first column: nothing else moved.
+    "const who = await checkRowIdentity({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, header: cols.header, sent });\n    if (!who.ok) return identityRefused(who);\n    if (isSale && !rowHasQuiz(cols.header, who.values)) {\n      return NextResponse.json({ error: NO_QUIZ_ROW_ERROR, message: NO_QUIZ_ROW_MESSAGE }, { status: 409 });\n    }\n    const col = await cols.resolve(HEADERS[field]);",
     "const plan = planSaleWrite({",
     "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells });",
     "if (!plan.sendToMeta) {",
@@ -638,7 +743,9 @@ test("a booking with no lead row shows the note and no amount fields; a row is n
   const cardFile = read("app/admin/JourneyCard.tsx");
   // The control returns the note before the form, so the form never sees a null row.
   const control = cardFile.slice(cardFile.indexOf("export function PaidControl"), cardFile.indexOf("function PaidForm"));
-  assert.match(control, /if \(!hasRow\(ask\)\) \{[\s\S]{0,400}?<Note t=\{t\}>\{CONFIRM_SALE_WORDS\.noRow\}<\/Note>[\s\S]{0,60}?\);\s+\}\s+return <PaidForm /);
+  // WP-R4 widened the condition (a row with no quiz behind it gets the same note) and
+  // drops the note only where the card's own line above already says it.
+  assert.match(control, /if \(!hasRow\(ask\) \|\| ask\.noQuizRow\) \{[\s\S]{0,400}?\{reasonShown \? null : <Note t=\{t\}>\{CONFIRM_SALE_WORDS\.noRow\}<\/Note>\}[\s\S]{0,60}?\);\s+\}\s+return <PaidForm /);
   assert.doesNotMatch(control, /\/api\/admin\/mark|markRequestBody|<input|Paid \{inr/);
   assert.match(cardFile, /const hasRow = \(ask: PaidAsk\): ask is RowAsk => typeof ask\.row === "number";/);
   assert.match(cardFile, /function PaidForm\(\{[^)]*\}: \{ t: Tokens; ask: RowAsk;/);

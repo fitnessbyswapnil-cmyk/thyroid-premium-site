@@ -39,6 +39,7 @@ import { paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
 import { markRequestBody } from "@/lib/mark-identity";
 import { SALE_WORDS, saleRefusalText, saleSavedText } from "@/lib/sale-words";
 import { CONFIRM_SALE_WORDS } from "@/lib/confirm-sale";
+import { NO_QUIZ_ROW_LABEL } from "@/lib/sale-place";
 import { SCORECARD_KEYS, SCORECARD_LABEL, type ScorecardKey } from "@/lib/scorecard";
 
 export type CardHooks = {
@@ -405,16 +406,21 @@ export function RecordOnlyTick({ t, locked, on, onChange }: { t: Tokens; locked:
  * A booking with no Leads row (`ask.row` null) has no row to write a sale on:
  * the note is shown and no amount fields. A row is never guessed by name.
  * `note` is a line under the title, for a call nobody has marked yet.
+ *
+ * One sale is marked in one place (lib/sale-place): a row with no quiz behind
+ * it (`ask.noQuizRow`) gets the same note and no amount fields, under a title
+ * that is not a question. `reasonShown`: the card's own line above already
+ * says the note, so it is not said twice.
  */
 type RowAsk = PaidAsk & { row: number };
 const hasRow = (ask: PaidAsk): ask is RowAsk => typeof ask.row === "number";
 
-export function PaidControl({ t, ask, hooks, nowMs, callFacts = true, note }: { t: Tokens; ask: PaidAsk; hooks: CardHooks; nowMs: number; callFacts?: boolean; note?: string }) {
-  if (!hasRow(ask)) {
+export function PaidControl({ t, ask, hooks, nowMs, callFacts = true, note, reasonShown = false }: { t: Tokens; ask: PaidAsk; hooks: CardHooks; nowMs: number; callFacts?: boolean; note?: string; reasonShown?: boolean }) {
+  if (!hasRow(ask) || ask.noQuizRow) {
     return (
       <div>
-        <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>Did she pay?</div>
-        <Note t={t}>{CONFIRM_SALE_WORDS.noRow}</Note>
+        <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>{NO_QUIZ_ROW_LABEL}</div>
+        {reasonShown ? null : <Note t={t}>{CONFIRM_SALE_WORDS.noRow}</Note>}
       </div>
     );
   }
@@ -577,7 +583,8 @@ function ActionView({ t, card, action, hooks, tools, nowMs, role }: {
       // As the second button its reason is not the card's line, so it is said here.
       return card.paidAsk ? (
         <PaidControl t={t} ask={card.paidAsk} hooks={hooks} nowMs={nowMs} callFacts={!card.paidAsk.unmarked}
-          note={card.paidAsk.unmarked && role === "secondary" ? action.reason : undefined} />
+          note={card.paidAsk.unmarked && role === "secondary" ? action.reason : undefined}
+          reasonShown={role === "primary"} />
       ) : null;
     default:
       return null;

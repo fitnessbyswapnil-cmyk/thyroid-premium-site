@@ -24,19 +24,23 @@
  * booking with no lead row (Instant Form, a direct Cal.com link) stays in the
  * list with `row: null`, and the screen shows a note instead of amount fields;
  * such a booking is asked about inside the 14 days only, marked or not.
+ * One sale is marked in one place (decision 4, lib/sale-place): a booking with
+ * no Leads row, and one whose row has no quiz behind it, carry `noQuizRow`.
+ * The screen then shows the same note and no amount fields.
  *
  * 2. "CONFIRM THIS SALE"
  * D1 `payments` rows with the status a recorded payment has ('paid'), of
  * PROGRAMME_MIN_AMOUNT or more, paid in the last 14 days, that he has not
  * answered. The lead row is found by the payment's lead id and nothing else.
- * A payment with no lead id, or one the sheet does not hold, is listed as
- * unmatched, with its amount and date only. A lead whose row already holds a
- * sale gets no card.
+ * A payment with no lead id, or one the sheet does not hold on a row with a
+ * quiz behind it, is listed as unmatched, with its amount and date only. A
+ * lead whose row already holds a sale gets no card.
  *
  * Nothing here is logged with a name, a phone or an amount.
  */
 import { MARK_WINDOW_DAYS, PLACEHOLDER_EMAIL, PROGRAMME_MIN_AMOUNT, isTestIdentity } from "./metrics.ts";
 import { rowIdentity } from "./mark-identity.ts";
+import { isQuizRow } from "./sale-place.ts";
 import { CALL_MINUTES } from "./next-action.ts";
 import { CONFIRM_SALE_ANSWERS, type ConfirmSale } from "./confirm-sale.ts";
 import type { D1Database, PaymentRecord } from "./ledger.ts";
@@ -64,6 +68,8 @@ export type PayColumns = {
   dmPresent: number;
   /** "Lead ID" and "Phone" as /api/admin/mark finds them (lib/leads-mark IDENTITY_TITLES). */
   identity: { leadId: number; phone: number };
+  /** "Status" as /api/admin/mark finds it (lib/leads-mark saleStatusColumn). */
+  status: number;
 };
 
 /** One Leads row, as much of it as the two lists need. */
@@ -79,6 +85,8 @@ export type SaleLead = {
   /** Her sale is already recorded on this row. */
   settled: boolean;
   dmPresent: string;
+  /** The row has a quiz behind it, so a sale is marked on it here (lib/sale-place). False: it is marked in the CRM. */
+  quizRow: boolean;
 };
 
 type Row = readonly string[];
@@ -102,6 +110,7 @@ function leadAt(rows: readonly Row[], c: PayColumns, index: number): SaleLead {
     email: cell(r, c.email),
     settled: amountOf(cell(r, c.closed)) > 0 || amountOf(cell(r, c.programmeValue)) > 0,
     dmPresent: cell(r, c.dmPresent),
+    quizRow: isQuizRow({ leadId: cell(r, c.identity.leadId), status: cell(r, c.status) }),
   };
 }
 
@@ -110,9 +119,13 @@ export function saleLeads(rows: readonly Row[], columns: PayColumns): SaleLead[]
   return rows.map((_, i) => leadAt(rows, columns, i));
 }
 
-/** The same, from lib/metrics' lead records (for a caller that holds those and not the raw rows). */
+/**
+ * The same, from lib/metrics' lead records (for a caller that holds those and
+ * not the raw rows). Those records carry no Status today, so without one the
+ * Lead ID alone says whether the row has a quiz behind it.
+ */
 export function saleLeadsOfRecords(
-  leads: readonly { row: number; leadId?: string; name: string; phone: string; email: string; closedAmt: number | null; programmeValue?: number | null }[],
+  leads: readonly { row: number; leadId?: string; name: string; phone: string; email: string; closedAmt: number | null; programmeValue?: number | null; status?: string }[],
 ): SaleLead[] {
   return leads.map((l) => ({
     row: l.row,
@@ -122,6 +135,7 @@ export function saleLeadsOfRecords(
     email: l.email,
     settled: (l.closedAmt ?? 0) > 0 || (l.programmeValue ?? 0) > 0,
     dmPresent: "",
+    quizRow: isQuizRow({ leadId: l.leadId, status: l.status ?? "" }),
   }));
 }
 
@@ -159,6 +173,11 @@ export type PayAsk = {
   bookingUid: string;
   /** Nobody has said whether she joined this call. */
   unmarked: boolean;
+  /**
+   * Her sale is not marked on the site: she has no Leads row, or her row has
+   * no quiz behind it (lib/sale-place). The card shows the note, no amount fields.
+   */
+  noQuizRow: boolean;
 };
 
 /** Counts at each step, for the feed's debug block: a join that finds nothing must not look like "nothing to do". */
@@ -287,7 +306,7 @@ export function payAsks(o: {
       }
       debug.noRow++;
       if (k.unmarked) debug.unmarked++;
-      asks.push({ row: null, name: b.name, phone, email, leadId: "", phoneLast4: "", dmPresent: "", ...about });
+      asks.push({ row: null, name: b.name, phone, email, leadId: "", phoneLast4: "", dmPresent: "", noQuizRow: true, ...about });
       continue;
     }
 
@@ -314,6 +333,7 @@ export function payAsks(o: {
       leadId: lead.leadId,
       phoneLast4: lead.phoneLast4,
       dmPresent: lead.dmPresent,
+      noQuizRow: !lead.quizRow,
       ...about,
     });
   }
@@ -377,9 +397,18 @@ export function salesToConfirm(o: { payments: readonly PaymentRow[]; leads: Lead
     }
     // A sale already recorded on any row with this lead id: nothing to confirm.
     if (hers.some((l) => l.settled)) continue;
-    // The first row with the lead id: the one the payment itself was written on.
-    const lead = [...hers].sort((x, y) => x.row - y.row)[0];
-    if (isTestIdentity({ name: lead.name, email: lead.email, phone: lead.phone })) continue;
+    const byRow = [...hers].sort((x, y) => x.row - y.row);
+    // Her first row with a quiz behind it: the one a sale is marked on here.
+    const lead = byRow.find((l) => l.quizRow);
+    // His own test payment gets no card, whichever kind of row holds it.
+    const who = lead ?? byRow[0];
+    if (isTestIdentity({ name: who.name, email: who.email, phone: who.phone })) continue;
+    // A lead id held only by rows with no quiz behind them (lib/sale-place) is
+    // listed like one the sheet does not hold: no row, and so no button.
+    if (!lead) {
+      out.push({ kind: "unmatched", orderRef: p.order_ref, amount, paidAt });
+      continue;
+    }
     out.push({
       kind: "match",
       orderRef: p.order_ref,
