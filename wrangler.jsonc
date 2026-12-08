@@ -38,7 +38,8 @@
   // Formerly vercel.json crons (UTC). Keep in sync with CRON_ROUTES in custom-worker.js.
   // Live from the domain switch on; vercel.json is gone so they never run twice.
   // "*/15 * * * *" resends failed Meta CAPI events from the ledger (/api/cron/meta-retry).
-  // "7 * * * *" caches Windsor ad spend in D1 for the admin pages (/api/cron/ads-refresh).
+  // "7 * * * *" caches Windsor ad spend in D1 for the admin pages (/api/cron/ads-refresh),
+  // then runs /api/cron/owner-summary on the same trigger (no trigger of its own).
   // "*/5 * * * *" runs the timed WhatsApp messages (/api/cron/payment-reminder).
   // It replaced the once-a-day "52 23 * * *" run of the same route: a swap, not
   // an extra trigger. The site uses 4 triggers and the account limit is 5,
