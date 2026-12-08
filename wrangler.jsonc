@@ -42,7 +42,7 @@
   // "*/5 * * * *" runs the timed WhatsApp messages (/api/cron/payment-reminder).
   // It replaced the once-a-day "52 23 * * *" run of the same route: a swap, not
   // an extra trigger. The site uses 4 triggers and the account limit is 5,
-  // shared with sf-crm. Do not add a fifth here.
+  // shared across the account. Do not add a fifth here.
   // "30 2 * * *" also runs /api/cron/journey (stages + nurture) before the digest.
   "triggers": {
     "crons": ["30 2 * * *", "*/5 * * * *", "*/15 * * * *", "7 * * * *"]

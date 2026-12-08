@@ -297,11 +297,13 @@ export async function readHealthInputs(
       db.batch([
         db.prepare("SELECT value, updated_at FROM settings WHERE key = ?1").bind(POLL_HEARTBEAT_KEY),
         db.prepare("SELECT COUNT(*) AS n FROM meta_events WHERE status = 'dead' AND created_at >= ?1").bind(now - DEAD_EVENT_WINDOW_MS),
-        // Newest of: a stored day, or a refresh that came back clean. A quiet
-        // ad account returns no days, and that is still a good fetch.
+        // Newer of: the newest stored day, or a refresh that came back clean.
+        // A quiet ad account returns no days, and that is still a good fetch.
+        // Both halves are key lookups (date and kind are the primary keys), so
+        // a call reads two rows however long the history is.
         db.prepare(
           `SELECT MAX(t) AS t FROM (
-             SELECT MAX(fetched_at) AS t FROM ad_spend_daily
+             SELECT fetched_at AS t FROM (SELECT fetched_at FROM ad_spend_daily ORDER BY date DESC LIMIT 1)
              UNION ALL
              SELECT fetched_at AS t FROM ads_snapshot WHERE kind = 'refresh' AND (error IS NULL OR error = '')
            )`,

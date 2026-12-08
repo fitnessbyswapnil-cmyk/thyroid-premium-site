@@ -16,7 +16,7 @@ import { default as handler } from "./.open-next/worker.js";
 /**
  * Cron expression (UTC) → route, or routes run one after another. Must match
  * `triggers.crons` in wrangler.jsonc. The site uses 4 triggers and the account
- * limit is 5, shared with sf-crm: a new job shares a trigger here (a value may
+ * limit is 5, shared across the account: a new job shares a trigger here (a value may
  * be an array of routes) or swaps one, never adds a fifth.
  */
 const CRON_ROUTES = {
