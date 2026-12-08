@@ -23,6 +23,7 @@ export default function RefundPolicyV1_0Page() {
   return (
     <LegalDocument
       md={REFUND_V1_0_MD}
+      version={meta.version}
       seeAlso={{ href: termsMeta.path, label: termsMeta.title }}
       archivedNote="Version 1.0 (archived copy)"
     />

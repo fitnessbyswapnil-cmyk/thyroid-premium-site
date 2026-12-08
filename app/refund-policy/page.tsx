@@ -21,6 +21,7 @@ export default function RefundPolicyPage() {
   return (
     <LegalDocument
       md={REFUND_V1_0_MD}
+      version={meta.version}
       seeAlso={{ href: termsMeta.path, label: termsMeta.title }}
     />
   );
