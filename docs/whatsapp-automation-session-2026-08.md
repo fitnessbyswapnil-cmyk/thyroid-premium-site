@@ -131,6 +131,28 @@ symptoms must see identical scores regardless of what they can pay.
   row per wamid, moving only forward. Failures are still mirrored into the
   Messages tab. #131049 (Meta's marketing frequency cap) is counted per template
   on Today and `/api/admin/whatsapp-status`, and is never retried.
+- *After a #131049, no marketing template to that number for 24 hours*
+  (Dec 2026, WA-10; `lib/wa-cap.ts`, the rule is `holdForCap` in
+  `lib/wa-delivery.ts`). The poll reads who was capped once per run that has
+  a marketing candidate and leaves those women out of the two free nudges and
+  a welcome that has no score to send: not sent, not stamped, nothing taken
+  from the send budget, so a later run picks them up. The quiz result's
+  marketing fallbacks, `/api/admin/send-template` and `/api/admin/broadcast`
+  ask the same question (409 `capped_24h` on his click). A Utility template
+  is never held: the confirmation, both call reminders and her result go as
+  before. If the list cannot be read, nobody is held. The run summary and the
+  dry run count the holds as `heldForCap`.
+- *Meta's template category notice reaches him* (Dec 2026, WA-10;
+  `lib/wa-template-category.ts`, `lib/wa-template-moves.ts`). The webhook
+  also takes the field `template_category_update` (subscribe to it in the Meta
+  app, beside `messages`). A trusted notice stores one `settings` row
+  `tplcat:<template>` and, while the "Owner alerts" switch is on, sends one
+  `owner_alert_v1` to `OWNER_ALERT_PHONE`: "Meta moved template … to …".
+  Today shows a line until the code's list agrees with Meta (when they
+  already agree, for 14 days). `UTILITY_TEMPLATES` is
+  never changed at run time: a template Meta moved to Marketing comes off the
+  list in the next pull request. Do not appeal, and do not resubmit it under
+  a new name.
 - *The webhook checks Meta's signature* when `WHATSAPP_APP_SECRET` is set
   (`lib/wa-signature.ts`), over the raw body; unset, it answers 503 and
   processes nothing (`lib/webhook-gate.ts`), as the Cal.com, Fathom and
