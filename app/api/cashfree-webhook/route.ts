@@ -49,7 +49,6 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { getLedgerDb, recordPayment } from '@/lib/ledger'
 import { PLACEHOLDER_EMAIL } from '@/lib/server-tracking'
-import crypto from 'crypto'
 import { normalize, parseLeadId, type Json } from '@/lib/cashfree-payload'
 import {
   colLetter,
@@ -64,12 +63,9 @@ import { planPaidRow, refCellValue } from '@/lib/payment-row'
 import { maskText, redactForLog, refForLog } from '@/lib/cashfree-log'
 import { google } from '@/lib/google'
 import { googleClientOptions } from '@/lib/google-fetch'
+import { verifyCashfreeSignature } from '@/lib/cashfree-signature'
+import { refusalStatus } from '@/lib/webhook-gate'
 
-const CASHFREE_SECRET = process.env.CASHFREE_WEBHOOK_SECRET || ''
-// Cashfree registers Payment Gateway, Payment Link and Payment Form webhooks on
-// three separate tabs, each of which may issue its own signing secret. Falls back
-// to the gateway secret when unset so nothing breaks before the others are added.
-const CASHFREE_LINK_SECRET = process.env.CASHFREE_LINK_WEBHOOK_SECRET || CASHFREE_SECRET
 const LEADS_SHEET_NAME = 'Leads'
 // Status lives at column Q (16) — the lifecycle automations match it by index.
 const STATUS_COLUMN = 16
@@ -294,21 +290,6 @@ async function recordPaymentInSheet(data: {
   return 'orphan_appended'
 }
 
-// Cashfree signature: HMAC-SHA256(timestamp + rawBody), base64-encoded.
-// timestamp = x-webhook-timestamp header value.
-// Accepts EITHER the gateway secret or the link/form secret — the three webhook
-// channels are registered separately and may not share one.
-function verifyCashfreeSignature(rawBody: string, timestamp: string, signature: string): boolean {
-  if (!CASHFREE_SECRET) return true
-  const secrets = CASHFREE_LINK_SECRET === CASHFREE_SECRET
-    ? [CASHFREE_SECRET]
-    : [CASHFREE_SECRET, CASHFREE_LINK_SECRET]
-  return secrets.some((secret) => {
-    const computed = crypto.createHmac('sha256', secret).update(timestamp + rawBody).digest('base64')
-    return computed === signature
-  })
-}
-
 // Cashfree pings this when validating an endpoint, and it makes the route
 // trivially reachable for uptime checks.
 export async function GET() {
@@ -316,7 +297,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  // EVERY path below returns 200 except a genuine signature failure. A 500 here
+  // EVERY path below returns 200 except a genuine signature failure (401) and
+  // a worker with no Cashfree webhook secret set (503). A 500 here
   // makes Cashfree retry indefinitely AND blocks endpoint registration outright
   // — its "Test & Add" button refuses to save an endpoint that errors.
   try {
@@ -324,7 +306,19 @@ export async function POST(req: NextRequest) {
     const signature = req.headers.get('x-webhook-signature') || ''
     const timestamp = req.headers.get('x-webhook-timestamp') || ''
 
-    if (!verifyCashfreeSignature(rawBody, timestamp, signature)) {
+    // Both secrets are read here, per request. An event is accepted only if a
+    // secret that is set verifies it (lib/cashfree-signature).
+    const sig = verifyCashfreeSignature(rawBody, timestamp, signature, {
+      gateway: process.env.CASHFREE_WEBHOOK_SECRET,
+      link: process.env.CASHFREE_LINK_WEBHOOK_SECRET,
+    })
+    if (sig === 'unconfigured') {
+      // Set CASHFREE_WEBHOOK_SECRET on the Cloudflare worker. Cashfree retries
+      // a 503, so the payment is recorded once it is set.
+      console.error('[cashfree-webhook] refused: CASHFREE_WEBHOOK_SECRET is not set')
+      return NextResponse.json({ error: 'Not configured' }, { status: refusalStatus(sig) })
+    }
+    if (sig === 'mismatch') {
       console.error('[cashfree-webhook] Invalid signature — possible spoofing attempt')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
     }

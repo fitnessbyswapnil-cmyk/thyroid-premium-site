@@ -123,7 +123,9 @@ symptoms must see identical scores regardless of what they can pay.
   Messages tab. #131049 (Meta's marketing frequency cap) is counted per template
   on Today and `/api/admin/whatsapp-status`, and is never retried.
 - *The webhook checks Meta's signature* when `WHATSAPP_APP_SECRET` is set
-  (`lib/wa-signature.ts`), over the raw body; unset, it logs and carries on.
+  (`lib/wa-signature.ts`), over the raw body; unset, it answers 503 and
+  processes nothing (`lib/webhook-gate.ts`), as the Cal.com, Fathom and
+  Cashfree webhooks do for their own secrets.
 - *One failed Sheets append no longer loses the rest of a batch*
   (`lib/wa-webhook.ts`), and logs carry the last four digits and the message
   type only.

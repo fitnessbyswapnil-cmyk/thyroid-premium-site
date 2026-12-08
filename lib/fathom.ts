@@ -53,10 +53,10 @@ export function fathomSigningKey(secret: string): Buffer {
 }
 
 /**
- * Verify a Fathom webhook. Returns 'unconfigured' when no secret is set so the
- * route can decide (we accept-and-log in that case rather than 401, matching how
- * /api/cal-webhook behaves — a misconfigured secret must never look like a
- * hostile request).
+ * Verify a Fathom webhook. Returns 'unconfigured' when no secret is set (or
+ * the secret decodes to an empty key), so the route can tell "nothing to
+ * check with" (503, lib/webhook-gate) from a signature that does not match
+ * (401). /api/cal-webhook behaves the same way.
  *
  * Standard Webhooks: HMAC-SHA256, keyed with fathomSigningKey(secret), over
  * `${webhook-id}.${webhook-timestamp}.${rawBody}`, base64. A timestamp more than
@@ -69,7 +69,7 @@ export function verifyFathomSignature(
   secret = process.env.FATHOM_WEBHOOK_SECRET,
   now = Date.now(),
 ): "valid" | "mismatch" | "unconfigured" {
-  if (!secret) return "unconfigured";
+  if (!secret || fathomSigningKey(secret.trim()).length === 0) return "unconfigured";
   if (!headers.id || !headers.timestamp || !headers.signature) return "mismatch";
 
   if (!/^\d+$/.test(headers.timestamp)) return "mismatch";

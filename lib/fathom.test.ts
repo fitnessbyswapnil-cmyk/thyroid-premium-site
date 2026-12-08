@@ -10,6 +10,7 @@ import {
   matchBooking,
   type BookingCandidate,
 } from "./fathom.ts";
+import { refusalStatus } from "./webhook-gate.ts";
 
 // A Standard Webhooks secret: "whsec_" + base64 of 32 random bytes. The HMAC
 // key is the DECODED bytes, never the string — signing with the string is the
@@ -86,6 +87,27 @@ test("versioned 'v1,<sig>' entries are accepted, and any one may match", () => {
 test("missing headers are a mismatch; missing secret is unconfigured", () => {
   assert.equal(verifyFathomSignature("{}", { id: "", timestamp: "", signature: "" }, SECRET), "mismatch");
   assert.equal(verifyFathomSignature("{}", { id: "a", timestamp: "1", signature: "x" }, undefined), "unconfigured");
+});
+
+// WP-B3 (WA-07), both ways: what the route answers for each verdict.
+test("no FATHOM_WEBHOOK_SECRET is refused with 503, whatever the headers say", () => {
+  const body = '{"recording_id":123}';
+  const signed = { id: "msg_1", timestamp: "1788000000", signature: `v1,${sign("msg_1", "1788000000", body)}` };
+  // "", white space and a bare "whsec_" all decode to an empty key: nothing to check with.
+  for (const secret of ["", "   ", "whsec_"]) {
+    const verdict = verifyFathomSignature(body, signed, secret, at("1788000000"));
+    assert.equal(verdict, "unconfigured", JSON.stringify(secret));
+    assert.equal(refusalStatus(verdict), 503);
+  }
+  assert.equal(refusalStatus(verifyFathomSignature(body, { id: "", timestamp: "", signature: "" }, "", at("1788000000"))), 503);
+});
+
+test("with the secret set, a correctly signed Fathom delivery goes on (0) and a wrong one is refused with 401", () => {
+  const body = '{"recording_id":123}';
+  const good = { id: "msg_1", timestamp: "1788000000", signature: `v1,${sign("msg_1", "1788000000", body)}` };
+  assert.equal(refusalStatus(verifyFathomSignature(body, good, SECRET, at("1788000000"))), 0);
+  assert.equal(refusalStatus(verifyFathomSignature(body.replace("123", "124"), good, SECRET, at("1788000000"))), 401);
+  assert.equal(refusalStatus(verifyFathomSignature(body, { ...good, signature: "" }, SECRET, at("1788000000"))), 401);
 });
 
 test("a wrong-length signature does not throw (timingSafeEqual would)", () => {

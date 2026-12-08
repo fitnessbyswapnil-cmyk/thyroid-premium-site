@@ -18,9 +18,10 @@
  *                       reschedule (requestReschedule), the slot has started,
  *                       or she still has another live booking. No Meta event:
  *                       a cancel never sends Schedule or anything else to CAPI.
- * The sheet write and the confirmation (lib/booking-state.ts) run ONLY on a
- * valid signature, so an unsigned post can never write the sheet or send
- * WhatsApp, even while CAL_WEBHOOK_SECRET is unset.
+ * Nothing here runs without a valid signature (lib/cal-signature): a post
+ * that is not signed with CAL_WEBHOOK_SECRET is answered 401, and while the
+ * secret is not set on the Cloudflare worker every post is answered 503
+ * (lib/webhook-gate, WA-07), before any Meta event, sheet write or WhatsApp.
  *
  * SETUP IN CAL.COM:
  *  1. Cal.com → Settings → Developer → Webhooks → New
@@ -35,9 +36,10 @@
  * collapses the browser + server Schedule into one.
  *
  * DELIVERY CONTRACT (why Cal.com was logging "failed" before):
- *  - The ONLY non-2xx this route returns is 401, and ONLY on a genuine
- *    signature mismatch. Cal.com retries non-2xx and shows them as failed, so
- *    once a request is accepted (signature ok / unconfigured) we ALWAYS return
+ *  - The ONLY non-2xx this route returns are 401, on a genuine signature
+ *    mismatch, and 503, while CAL_WEBHOOK_SECRET is not set on the worker.
+ *    Cal.com retries non-2xx and shows them as failed, so
+ *    once a request is accepted (signature valid) we ALWAYS return
  *    200 — even for unknown triggers, missing uid, malformed JSON, or a failed
  *    Meta CAPI call. A Meta outage must never make Cal.com mark delivery failed.
  */
@@ -55,9 +57,8 @@ import { stampIdealClientOnSheet } from '@/lib/ideal-client-stamp-sheet'
 import { applyBookingState } from '@/lib/booking-state-sheet'
 import { readBookingHint, describeHint, firstSignal } from '@/lib/booking-hints'
 import { getLedgerDb } from '@/lib/ledger'
-import crypto from 'crypto'
-
-const CAL_WEBHOOK_SECRET = process.env.CAL_WEBHOOK_SECRET
+import { verifyCalSignature } from '@/lib/cal-signature'
+import { refusalStatus } from '@/lib/webhook-gate'
 
 // The real confirmation surface (the Cal.com embed is inline on /session-booked;
 // there is no /call-booked/ redirect).
@@ -81,29 +82,6 @@ type CalWebhook = {
     // visitor_id (external_id), city, _fbc, _fbp.
     metadata?: Record<string, unknown>
   }
-}
-
-type SignatureResult = 'valid' | 'mismatch' | 'unconfigured'
-
-/**
- * Verify Cal.com's HMAC-SHA256 over the RAW request body.
- * - rawBody must be the exact bytes received (await req.text()), NOT a
- *   re-serialized parse — re-stringifying changes key order/whitespace and
- *   breaks the HMAC.
- * - Explicit length check before timingSafeEqual (which throws on unequal
- *   length) so a malformed header is a clean 'mismatch', not an exception.
- */
-function verifyCalSignature(rawBody: string, signature: string): SignatureResult {
-  if (!CAL_WEBHOOK_SECRET) return 'unconfigured'
-  if (!signature) return 'mismatch'
-  const computed = crypto
-    .createHmac('sha256', CAL_WEBHOOK_SECRET)
-    .update(rawBody, 'utf8')
-    .digest('hex')
-  const a = Buffer.from(computed, 'utf8')
-  const b = Buffer.from(signature, 'utf8')
-  if (a.length !== b.length) return 'mismatch'
-  return crypto.timingSafeEqual(a, b) ? 'valid' : 'mismatch'
 }
 
 function responseValue(
@@ -139,13 +117,17 @@ export async function POST(req: NextRequest) {
   console.log(`[cal-webhook] invoked — bytes=${rawBody.length} signaturePresent=${!!signature}`)
 
   // ── 2. Signature — the ONLY path allowed to return a non-2xx ──
-  const sig = verifyCalSignature(rawBody, signature)
+  // The secret is read here, per request, and checked in lib/cal-signature.
+  const sig = verifyCalSignature(rawBody, signature, process.env.CAL_WEBHOOK_SECRET)
+  if (sig === 'unconfigured') {
+    // Set CAL_WEBHOOK_SECRET on the Cloudflare worker. Cal.com retries a 503,
+    // so the booking lands once it is set. Nothing is sent or written here.
+    console.warn('[cal-webhook] refused: CAL_WEBHOOK_SECRET is not set')
+    return NextResponse.json({ error: 'Not configured' }, { status: refusalStatus(sig) })
+  }
   if (sig === 'mismatch') {
     console.warn('[cal-webhook] 401 — signature mismatch (check CAL_WEBHOOK_SECRET matches the Cal.com webhook secret)')
     return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
-  }
-  if (sig === 'unconfigured') {
-    console.warn('[cal-webhook] CAL_WEBHOOK_SECRET is not set — skipping signature verification. Set it in Vercel to secure this endpoint.')
   }
 
   // ── 3. From here we ALWAYS return 200 so Cal.com never marks it failed ──

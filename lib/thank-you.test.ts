@@ -587,6 +587,8 @@ test("fathom-webhook: the delivery contract and CallHeld are untouched; the hook
   const BEFORE = [
     `return NextResponse.json({ ok: true, skipped: "unreadable body" });`,
     `return NextResponse.json({ error: "invalid signature" }, { status: 401 });`,
+    // WP-B3 (WA-07): one more refusal, while the worker has no FATHOM_WEBHOOK_SECRET.
+    `return NextResponse.json({ error: "not configured" }, { status: refusalStatus(sig) });`,
     `return NextResponse.json({ ok: true, skipped: "invalid json" });`,
     `return NextResponse.json({ received: true, recordingId: meeting.recordingId });`,
   ];
