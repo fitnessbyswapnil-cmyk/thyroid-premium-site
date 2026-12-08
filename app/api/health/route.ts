@@ -1,7 +1,11 @@
 /**
  * GET /api/health — is the automation running? Public, no key.
  *
- * 200 when all six checks pass, 503 when any fails. The body is exactly
+ * 200 while the three checks that mean "timed messages are not going out"
+ * pass (poll, whatsapp, sheet), 503 when any of those fails. The other three
+ * (meta, leads, spend) show in the body and do not change the status: see
+ * healthStatus in lib/poll-health.ts. `ok` in the body means all six. The body
+ * is exactly
  *
  *   { "ok": true, "checks": { "poll": "ok", "meta": "ok", "leads": "ok",
  *                             "whatsapp": "ok", "spend": "ok", "sheet": "ok" } }
@@ -25,7 +29,7 @@
  */
 import { NextResponse } from "next/server";
 import { getLedgerDb } from "@/lib/ledger";
-import { healthVerdict, readHealthInputs } from "@/lib/poll-health";
+import { healthStatus, healthVerdict, readHealthInputs } from "@/lib/poll-health";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +37,7 @@ export async function GET() {
   const now = Date.now();
   const verdict = healthVerdict(await readHealthInputs(await getLedgerDb(), now), now);
   return NextResponse.json(verdict, {
-    status: verdict.ok ? 200 : 503,
+    status: healthStatus(verdict),
     headers: { "Cache-Control": "no-store" },
   });
 }

@@ -259,6 +259,20 @@ export type HealthCheck = (typeof HEALTH_CHECKS)[number];
 export type HealthVerdict = { ok: boolean; checks: Record<HealthCheck, "ok" | "fail"> };
 
 /**
+ * The checks that decide the HTTP status: the ones that mean timed messages
+ * are not going out. The other three still show in the body, and `ok` in the
+ * body still means all six. They stay out of the status on purpose: an outside
+ * watchdog stops calling an address that keeps failing, and a check that can
+ * stay red for most of a day would switch it off while messages still run.
+ */
+export const HEALTH_ALARM_CHECKS = ["poll", "whatsapp", "sheet"] as const satisfies readonly HealthCheck[];
+
+/** 200 while every alarm check passes, else 503. */
+export function healthStatus(verdict: HealthVerdict): 200 | 503 {
+  return HEALTH_ALARM_CHECKS.every((key) => verdict.checks[key] === "ok") ? 200 : 503;
+}
+
+/**
  * The whole public answer. `inputs` null means nothing could be read (no D1,
  * as in local dev, or the read failed): every check fails.
  */

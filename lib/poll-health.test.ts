@@ -19,7 +19,9 @@ import type { D1Database } from "./ledger.ts";
 import {
   claimPollLock,
   DEAD_EVENT_WINDOW_MS,
+  HEALTH_ALARM_CHECKS,
   HEALTH_CHECKS,
+  healthStatus,
   healthVerdict,
   heartbeatValue,
   lockAllowsRun,
@@ -318,6 +320,36 @@ test("healthVerdict: everything good is ok", () => {
   assert.deepEqual(healthVerdict(good(), NOW), { ok: true, checks: ALL_OK });
 });
 
+test("healthStatus: 503 when a message-critical check fails (poll, whatsapp, sheet)", () => {
+  assert.deepEqual([...HEALTH_ALARM_CHECKS], ["poll", "whatsapp", "sheet"]);
+  assert.equal(healthStatus(healthVerdict(good(), NOW)), 200, "all good");
+  const stops: [string, HealthInputs | null][] = [
+    ["poll", good({ heartbeat: beat({ at: NOW - 16 * MIN }) })],
+    ["whatsapp", good({ heartbeat: beat({ waTokenError: true }) })],
+    ["sheet", good({ heartbeat: beat({ sheetOk: false }) })],
+    ["no heartbeat", good({ heartbeat: null })],
+    ["nothing readable", null],
+  ];
+  for (const [name, inputs] of stops) assert.equal(healthStatus(healthVerdict(inputs, NOW)), 503, name);
+});
+
+test("healthStatus: 200 when only meta, leads or spend fails, and the body still shows the fail", () => {
+  const quiet: [string, HealthInputs][] = [
+    ["meta", good({ deadMetaEvents: 3 })],
+    ["leads", good({ heartbeat: beat({ pendingStale: true }) })],
+    ["spend", good({ spendFetchedAt: null })],
+  ];
+  for (const [check, inputs] of quiet) {
+    const v = healthVerdict(inputs, NOW);
+    assert.equal(healthStatus(v), 200, check);
+    assert.equal(v.ok, false, `${check}: ok in the body still means all six`);
+    assert.deepEqual(failing(v), [check]);
+  }
+  const all = healthVerdict(good({ deadMetaEvents: 3, spendFetchedAt: null, heartbeat: beat({ pendingStale: true }) }), NOW);
+  assert.equal(healthStatus(all), 200, "all three together");
+  assert.deepEqual(failing(all), ["leads", "meta", "spend"]);
+});
+
 test("healthVerdict: each single failing input fails only its own check", () => {
   const cases: [string, HealthInputs][] = [
     ["poll", good({ heartbeat: beat({ at: NOW - 16 * MIN }) })],
@@ -438,7 +470,8 @@ test("GET /api/health is public, uncached, D1-only, and answers nothing but the 
   const route = code("app/api/health/route.ts");
   assert.match(route, /export const dynamic = "force-dynamic";/);
   assert.match(route, /"Cache-Control": "no-store"/);
-  assert.match(route, /status: verdict\.ok \? 200 : 503/);
+  assert.match(route, /status: healthStatus\(verdict\),/);
+  assert.doesNotMatch(route, /verdict\.ok/, "the status is not the all-six flag");
   assert.match(route, /const verdict = healthVerdict\(await readHealthInputs\(await getLedgerDb\(\), now\), now\);/);
   assert.match(route, /return NextResponse\.json\(verdict, \{/, "the body is the verdict itself, with nothing added");
   assert.equal([...route.matchAll(/NextResponse\.json\(/g)].length, 1, "one answer, one shape");
