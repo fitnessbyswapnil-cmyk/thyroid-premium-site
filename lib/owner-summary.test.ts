@@ -99,7 +99,7 @@ function rig(over: {
     ownerPhone: () => ownerAlertPhone(over.phone ?? "9999900009"),
     modes: async (): Promise<Modes> => {
       count.modes++;
-      return { owner_alerts: "off", nightly_summary: state.mode };
+      return { owner_alerts: "off", nightly_summary: state.mode, confirm_text: "off", partner_ask: "off" };
     },
     claim: async (dayKey, now) => {
       count.claim++;
