@@ -216,10 +216,28 @@ export function withCleanCustomData(event: CAPIEvent): CAPIEvent {
   return { ...event, custom_data: customData }
 }
 
+/**
+ * How long one request to Meta may take, the answer's body included, before
+ * it is given up (TRK-08). A send cut here comes back as `error: 'timeout'`,
+ * the same shape as any other failed send, so the ledger records it 'failed'
+ * and /api/cron/meta-retry resends it with its original event_id and
+ * event_time. Nothing in the request is sent a second time.
+ */
+export const CAPI_SEND_TIMEOUT_MS = 10_000
+
+/** What a send cut by the timeout returns. */
+export const CAPI_TIMEOUT_ERROR = 'timeout'
+
 export async function sendToCAPI(
   events: CAPIEvent[],
-  testEventCode?: string
+  testEventCode?: string,
+  // Tests only (a short wait instead of ten seconds). No sender passes it.
+  opts: { timeoutMs?: number } = {},
 ): Promise<CAPIResult> {
+  const timeoutMs = opts.timeoutMs ?? CAPI_SEND_TIMEOUT_MS
+  // One signal for the whole exchange: it also cuts a body that stalls after
+  // the status line has arrived.
+  const signal = AbortSignal.timeout(timeoutMs)
   try {
     const body: Record<string, unknown> = {
       data: events.map(withCleanCustomData),
@@ -235,6 +253,7 @@ export async function sendToCAPI(
         Authorization: `Bearer ${ACCESS_TOKEN}`,
       },
       body: JSON.stringify(body),
+      signal,
     })
 
     const json = await res.json() as { events_received?: number; error?: { message: string } }
@@ -246,6 +265,12 @@ export async function sendToCAPI(
 
     return { success: true, events_received: json.events_received, raw: json }
   } catch (err) {
+    // Asked of the signal, not of the error's name: runtimes word the error
+    // differently, and the signal is aborted by nothing but its own timer.
+    if (signal.aborted) {
+      console.error(`[CAPI] No answer within ${timeoutMs} ms; send given up`)
+      return { success: false, error: CAPI_TIMEOUT_ERROR }
+    }
     console.error('[CAPI] Fetch error:', err)
     return { success: false, error: String(err) }
   }
