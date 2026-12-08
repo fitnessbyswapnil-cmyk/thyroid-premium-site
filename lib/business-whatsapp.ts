@@ -51,6 +51,27 @@ function asciiPrefill(value: string): string {
 }
 
 /**
+ * The two fixed parts of the pre-typed "Confirm on WhatsApp" message. The link
+ * builder below writes them and isConfirmSentence reads the second one, so
+ * the words she sends and the words the webhook looks for cannot drift apart.
+ */
+export const CONFIRM_TEXT_OPENING = "Hi Swapnil, I booked my call";
+export const CONFIRM_TEXT_MARKER = "Confirming I will be there.";
+
+const sentenceKey = (value: unknown) => String(value ?? "").toLowerCase().replace(/\s+/gu, " ").trim();
+
+/**
+ * Is this typed message the booked page's confirm sentence? Lower case, runs
+ * of spaces collapsed, true when it contains CONFIRM_TEXT_MARKER. She may
+ * change everything around it (her name, the slot, a line of her own); the
+ * marker alone decides.
+ */
+export function isConfirmSentence(text: string | null | undefined): boolean {
+  const t = sentenceKey(text);
+  return t.length > 0 && t.includes(sentenceKey(CONFIRM_TEXT_MARKER));
+}
+
+/**
  * The "Confirm on WhatsApp" link on /booking-confirmed (7-Dec-2026). She
  * tells the business number she will be there; her message also opens
  * WhatsApp's 24-hour reply window, so the prep can be sent to her as a plain
@@ -66,6 +87,6 @@ export function confirmCallWhatsAppHref(
   const d = asciiPrefill(date);
   const t = asciiPrefill(time);
   const when = `${d ? ` for ${d}` : ""}${t ? ` at ${t}` : ""}`;
-  const text = `Hi Swapnil, I booked my call${when}. Confirming I will be there.${n ? ` - ${n}` : ""}`;
+  const text = `${CONFIRM_TEXT_OPENING}${when}. ${CONFIRM_TEXT_MARKER}${n ? ` - ${n}` : ""}`;
   return `https://wa.me/${businessWhatsAppNumber(configured)}?text=${encodeURIComponent(text)}`;
 }

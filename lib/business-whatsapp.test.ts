@@ -7,7 +7,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { reportsWhatsAppHref, confirmCallWhatsAppHref, businessWhatsAppNumber, WHATSAPP_BUSINESS_NUMBER } from "./business-whatsapp.ts";
+import {
+  CONFIRM_TEXT_MARKER,
+  CONFIRM_TEXT_OPENING,
+  WHATSAPP_BUSINESS_NUMBER,
+  businessWhatsAppNumber,
+  confirmCallWhatsAppHref,
+  isConfirmSentence,
+  reportsWhatsAppHref,
+} from "./business-whatsapp.ts";
 
 test("with the build variable unset the link still names the business number", () => {
   for (const unset of [undefined, null, "", "   "]) {
@@ -75,4 +83,54 @@ test("the booking-confirmed page builds the confirm link through the same number
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
   assert.match(page, /confirmCallWhatsAppHref\(name, date, time, process\.env\.NEXT_PUBLIC_WHATSAPP_NUMBER\)/);
   assert.match(page, /href=\{confirmHref\(dispName, dispDate, dispTime\)\}/);
+});
+
+// ── The webhook recognises that sentence (BK-01) ─────────────────────────────
+
+test("isConfirmSentence: the page's own words, with and without her name, date and time", () => {
+  const words = (name: string, date: string, time: string) =>
+    decodeURIComponent(confirmCallWhatsAppHref(name, date, time, "").split("?text=")[1]);
+  for (const [name, date, time] of [
+    ["Test Lead", "Saturday, 12 December 2026", "10:00 am"],
+    ["", "", ""],
+    ["Test Lead", "", ""],
+    ["", "Saturday, 12 December 2026", ""],
+    ["", "", "4:30 pm"],
+    ["", "Saturday, 12 December 2026", "10:00 am"],
+  ] as const) {
+    const t = words(name, date, time);
+    assert.ok(t.startsWith(CONFIRM_TEXT_OPENING), t);
+    assert.ok(t.includes(CONFIRM_TEXT_MARKER), t);
+    assert.equal(isConfirmSentence(t), true, t);
+  }
+});
+
+test("isConfirmSentence: she may change the rest; the marker alone decides", () => {
+  const base = decodeURIComponent(confirmCallWhatsAppHref("Test Lead", "1 Dec", "10:00 am", "").split("?text=")[1]);
+  assert.equal(isConfirmSentence(`${base} Looking forward to it.`), true, "a sentence added after");
+  assert.equal(isConfirmSentence(`Hello! ${base}`), true, "a word added before");
+  assert.equal(isConfirmSentence("confirming   i will\nbe there."), true, "case and spacing do not matter");
+  assert.equal(isConfirmSentence(`  ${CONFIRM_TEXT_MARKER}  `), true);
+});
+
+test("isConfirmSentence: anything without the marker is not it", () => {
+  for (const not of ["hi", "I booked my call", CONFIRM_TEXT_OPENING, "Hi Swapnil, I booked my call for 1 Dec at 10:00 am.", "Confirm my call", "I will be there", "", "   "]) {
+    assert.equal(isConfirmSentence(not), false, JSON.stringify(not));
+  }
+  assert.equal(isConfirmSentence(null), false);
+  assert.equal(isConfirmSentence(undefined), false);
+});
+
+test("the booked page says where the Meet link comes and what to tell him, and the calendar entry says the same", () => {
+  const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
+  const flat = page.replace(/\s+/g, " ");
+  const button = flat.indexOf("href={confirmHref(dispName, dispDate, dispTime)}");
+  const first = flat.indexOf("Your Google Meet link will reach you on WhatsApp 1 hour before the call. It is also in your email now.");
+  const second = flat.indexOf("When you message me, tell me the one thing you most want fixed. I will start the call there.");
+  assert.ok(button > 0 && first > button && second > first, "both lines, in order, under the Confirm on WhatsApp button");
+  assert.ok(
+    flat.includes('"Your Google Meet link is in your confirmation email, and it reaches you on WhatsApp 1 hour before the call. Keep your reports handy."'),
+    "the calendar details",
+  );
+  for (const line of [flat.slice(first, first + 110), flat.slice(second, second + 100)]) assert.doesNotMatch(line, /[–—]/, "no en or em dash");
 });
