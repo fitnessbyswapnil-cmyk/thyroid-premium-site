@@ -16,6 +16,8 @@ import {
   STEPS,
   ACTIONS,
   TEMPLATE_FOR,
+  WAITING_BUTTON_FROM_MIN,
+  WAITING_BUTTON_TO_MIN,
   windowMinutesLeft,
   type CardFacts,
   type ClientCard,
@@ -165,6 +167,32 @@ test("unconfirmed and her call is today: Send reminder, at risk, by the path her
 });
 
 // ── Around the call ─────────────────────────────────────────────────────────
+
+test("She has not joined: on the card from 2 to 30 minutes after the slot starts, and only then", () => {
+  const confirmedInbox = inbox({ lastIn: NOW - DAY });
+  const has = (minutesIn: number, o: Partial<CardFacts> = {}) => {
+    const c = buildCard(facts({ stage: "booked", booking: booking(NOW - minutesIn * MIN), inbox: confirmedInbox, ...o }), NOW);
+    return [c.primary, ...c.secondary].some((a) => a?.id === "waiting_nudge");
+  };
+  assert.equal(has(-5), false, "before the slot");
+  assert.equal(has(1), false, "1 minute in");
+  assert.equal(has(WAITING_BUTTON_FROM_MIN), true, "2 minutes in");
+  assert.equal(has(15), true);
+  assert.equal(has(WAITING_BUTTON_TO_MIN), true, "30 minutes in");
+  assert.equal(has(WAITING_BUTTON_TO_MIN + 1), false, "31 minutes in");
+  // Never the button in front: Notes stays the first thing during the call.
+  const during = buildCard(facts({ stage: "booked", booking: booking(NOW - 10 * MIN), inbox: confirmedInbox }), NOW);
+  assert.equal(during.primary?.id, "notes_live");
+  const button = during.secondary.find((a) => a.id === "waiting_nudge");
+  assert.equal(button?.label, "She has not joined");
+  assert.equal(button?.kind, "waiting_nudge");
+  // An outcome on the call, a cancelled booking, or no booking: no button.
+  assert.equal(has(10, { call: heldCall(NOW - 10 * MIN) }), false);
+  assert.equal(has(10, { call: heldCall(NOW - 10 * MIN, { attended: false }) }), false);
+  assert.equal(has(10, { booking: booking(NOW - 10 * MIN, { cancelled: true }) }), false);
+  assert.equal(has(10, { booking: booking(NOW - 10 * MIN, { uid: "" }) }), false);
+  assert.equal(has(10, { booking: null }), false);
+});
 
 test("the call-time window: Notes from 30 minutes before to the end, then Did she join", () => {
   const confirmedInbox = inbox({ lastIn: NOW - DAY });
@@ -593,7 +621,10 @@ test("the strip and the actions are data-driven lists, in order", () => {
   const pos = STEPS.map((s) => s.position);
   assert.deepEqual(pos, [...pos].sort((a, b) => a - b));
   assert.equal(ACTIONS[0].id, "summary");
-  assert.deepEqual(ACTIONS.filter((a) => a.secondaryOnly).map((a) => a.id), ["thanks", "welcome"]);
+  assert.deepEqual(ACTIONS.filter((a) => a.secondaryOnly).map((a) => a.id), ["waiting_nudge", "thanks", "welcome"]);
+  // "She has not joined" sits just before "Did she join?".
+  const ids = ACTIONS.map((a) => a.id);
+  assert.equal(ids.indexOf("waiting_nudge") + 1, ids.indexOf("mark_call"));
   // Every step state is one of the kit's four.
   const states = new Set(stepsOf(facts({ stage: "no_show", booking: booking(NOW - DAY) }), NOW).map((s) => s.state));
   for (const s of states) assert.ok(["done", "current", "todo", "missed"].includes(s));

@@ -63,6 +63,12 @@
  * join; her tap is noted on her Leads row and answered with one line
  * (lib/confirm-reply, lib/partner-ask). Inside the WA_TEMPLATES_V3 block, in
  * after(), with the two switches read at most once per request.
+ *
+ * "SHE HAS NOT JOINED" TAPS (lib/waiting-nudge, switch waiting_nudge, "owner"
+ * until he turns it on, 9-Dec-2026): a tap of "Joining in 5 minutes" or "I
+ * need a new time" on call_waiting_v1 alerts the owner, and the second also
+ * gets one line with a link to pick a new time. Trusted deliveries only, in
+ * after(), once per tapped message.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -74,7 +80,8 @@ import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-si
 import { processWebhook, type WaWebhook } from "@/lib/wa-webhook";
 import { getLedgerDb } from "@/lib/ledger";
 import { recordTemplateMove } from "@/lib/wa-template-moves";
-import { sendWhatsAppButtons, sendWhatsAppText, sendWhatsAppVideo, waTemplatesV3Mode } from "@/lib/whatsapp";
+import { FREE_CALL_BOOKING_URL, sendWhatsAppButtons, sendWhatsAppText, sendWhatsAppVideo, waTemplatesV3Mode } from "@/lib/whatsapp";
+import { leadIdByPhone, runWaitingReplies, waitingTapsOf } from "@/lib/waiting-nudge";
 import {
   PRECALL_STORY_ENV,
   precallInboundsOf,
@@ -333,6 +340,36 @@ export async function POST(req: NextRequest) {
     } catch (err) {
       console.error("[partner-answer] not scheduled:", err instanceof Error ? err.message : String(err));
     }
+  }
+
+  // Her tap on the "She has not joined" message (lib/waiting-nudge), behind
+  // the switch waiting_nudge, which is read inside the job: "Joining in 5
+  // minutes" alerts the owner, "I need a new time" also gets one line with a
+  // link. Registered only for a trusted delivery that carries such a tap.
+  try {
+    const waitingTaps = gate.trusted ? waitingTapsOf(body) : [];
+    if (waitingTaps.length) {
+      after(async () => {
+        try {
+          await runWaitingReplies(waitingTaps, { trusted: gate.trusted }, {
+            readModes: sendModes,
+            db: getLedgerDb,
+            isOptedOut: (phone) => isOptedOut(phone),
+            leadIdFor: (phone) => leadIdByPhone(getSheetsClient, phone),
+            fallbackLink: FREE_CALL_BOOKING_URL,
+            sendText: sendWhatsAppText,
+            appendMessage,
+            // To the owner's own number, behind its switch (lib/owner-alert).
+            alertOwner: (reason, tap) =>
+              sendOwnerAlert(reason, { name: tap.name, phone: tap.phone }, { dedupeKey: bookingAlertKey(tap.messageId, reason) }),
+          });
+        } catch (err) {
+          console.error("[waiting-reply] threw (swallowed):", err instanceof Error ? err.message : String(err));
+        }
+      });
+    }
+  } catch (err) {
+    console.error("[waiting-reply] not scheduled:", err instanceof Error ? err.message : String(err));
   }
 
   // A booked lead wrote: tell the owner on his own number (lib/owner-alert).
