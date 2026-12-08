@@ -63,6 +63,8 @@
  * exact-match table would silently start scoring every lead zero.
  */
 
+import { budgetRangeBand } from "./budget-bands.ts";
+
 export type ScoreBreakdown = {
   id: string;
   label: string;
@@ -87,6 +89,13 @@ type Rule = {
   points: (value: string) => number;
 };
 
+/**
+ * Points for a budget answer in the quiz's range shape, by band. "high" and
+ * "mid" carry the points the old Rs 30,000 and Rs 15,000 options carry below;
+ * "low" (the lowest range) is new and sits under both.
+ */
+const RANGE_BAND_POINTS = { high: 24, mid: 17, low: 12 } as const;
+
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 const has = (v: string, ...needles: string[]) => needles.some((n) => v.includes(n));
 
@@ -110,12 +119,22 @@ const RULES: Rule[] = [
     // Every option on the form is a paying one, so the spread is deliberately
     // narrow. Rs 15,000 is a buyer with a gap to close on the call, not a lost
     // cause — treating her as one was costing real leads their ranking.
-    points: (v) =>
-      has(v, "50,000", "50000", "50k") ? 26
-      : has(v, "30,000", "30000", "30k") ? 24
-      : has(v, "20,000 or more", "20000 or more") ? 24
-      : has(v, "15,000", "15000", "15k") ? 17
-      : 18,
+    //
+    // 9-Dec-2026 (QZ-02): the /decode quiz's budget options became ranges
+    // ("Up to ₹X", "₹X to ₹Y", "More than ₹X"). Two of them share a figure,
+    // so a range is read whole, as a band (lib/budget-bands), before any text
+    // rule below can see a piece of it. Every other answer, including the
+    // options the quiz offered until then, falls through to the text rules
+    // and scores exactly as it always did.
+    points: (v) => {
+      const band = budgetRangeBand(v);
+      if (band) return RANGE_BAND_POINTS[band];
+      return has(v, "50,000", "50000", "50k") ? 26
+        : has(v, "30,000", "30000", "30k") ? 24
+        : has(v, "20,000 or more", "20000 or more") ? 24
+        : has(v, "15,000", "15000", "15k") ? 17
+        : 18;
+    },
   },
   {
     id: "decision",

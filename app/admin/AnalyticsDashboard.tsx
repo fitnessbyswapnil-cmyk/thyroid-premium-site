@@ -35,6 +35,7 @@ import { useMetrics, useRange, RANGE_CHOICES, rangeLabel } from "./useMetrics";
 import { waitLabel, type AgeTone, type ActionItem } from "@/lib/journey";
 import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
 import { canSaveToDrive } from "@/lib/admin-actions";
+import { budgetChip, budgetRank } from "@/lib/budget-bands";
 import { SITE, rebookUrl, isProgrammePayer } from "@/lib/admin-drafts";
 
 type WaMsg = { ts: string; phone: string; direction: "in" | "out"; text: string; name: string; read: boolean;
@@ -372,22 +373,15 @@ const DEFAULT_PROOF = {
 };
 
 // She picks a bracket, not a number, so rank by intent: 3 = can fund the
-// Rs20,000 outright. Lead score measures symptom severity — this is the column
-// follow-up should actually be worked in order of.
-function budgetRank(b: string): number {
-  const t = (b || "").toLowerCase();
-  // Quiz-funnel wording.
-  if (t.includes("20,000 or more") || t.includes("20000 or more")) return 3;
-  if (t.includes("10,000") && t.includes("20,000")) return 2;
-  // Cal.com qualifying wording: "I can invest Rs 50,000 / 30,000 / 15,000".
-  // 30k and 50k both clear the programme price; 15k sits under it, which is a
-  // real objection to prepare for rather than a near-miss to round up.
-  if (t.includes("50,000") || t.includes("50000") || t.includes("30,000") || t.includes("30000")) return 3;
-  if (t.includes("15,000") || t.includes("15000")) return 2;
-  if (t.includes("under")) return 1;
-  return 0; // "I'd want to see the plan first" — undecided, not unable
-}
+// programme outright. Lead score measures symptom severity — this is the column
+// follow-up should actually be worked in order of. The ranking itself is
+// budgetRank in lib/budget-bands (QZ-02): the quiz's budget answers, old and
+// new, are read there as whole labels, and every older wording ranks as it
+// always did.
 function budgetShort(b: string): string {
+  // An answer in the quiz's range shape is shown as she gave it.
+  const chip = budgetChip(b);
+  if (chip) return chip;
   const r = budgetRank(b);
   return r === 3 ? "₹20k+" : r === 2 ? "₹10–20k" : r === 1 ? "<₹10k" : "Plan first";
 }

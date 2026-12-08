@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scoreBooking, budgetAnswer } from "./lead-score.ts";
+import { BUDGET_OPTIONS } from "./budget-bands.ts";
 
 // Three answers is the minimum scoreBooking will rank on, so every fixture
 // carries two neutral ones alongside the field under test.
@@ -107,4 +108,39 @@ test("the new rule did not displace the budget answer the dashboard filters on",
     budgetAnswer({ "investment-level": "I can invest ₹30,000", "partner-on-call": "yes" }),
     "I can invest ₹30,000",
   );
+});
+
+// ── Budget answers, old and new (QZ-02, 9-Dec-2026) ─────────────────────────
+
+const budgetPoints = (label: string) =>
+  earnedFor({ "investment-level": label, "decision-maker": "Yes, I decide on my own", "when-would-you-start": "This week" }, "budget")?.earned;
+
+test("the budget answers stored before 9-Dec-2026 earn exactly the points they did", () => {
+  // Read off the model before the change and copied here.
+  const BEFORE: Record<string, number> = {
+    "I can invest ₹50,000": 26,
+    "I can invest ₹30,000": 24,
+    "₹20,000 or more": 24,
+    "I can invest ₹15,000": 17,
+    "I'll decide on the call": 18,
+    "Not right now": 18,
+    "I'd want to see the plan first": 18,
+  };
+  for (const [label, points] of Object.entries(BEFORE)) assert.equal(budgetPoints(label), points, label);
+});
+
+test("a budget range is read whole, as a band, never by a figure inside it", () => {
+  const byBand = (band: string) => BUDGET_OPTIONS.filter((o) => o.band === band).map((o) => budgetPoints(o.label));
+  assert.deepEqual(byBand("high"), [24, 24]);
+  assert.deepEqual(byBand("mid"), [17]);
+  assert.deepEqual(byBand("low"), [12]);
+  // The trap: the lowest range and the middle one share a figure, and the
+  // middle and the upper one share another. Neither may score as its neighbour.
+  const [low] = BUDGET_OPTIONS.filter((o) => o.band === "low");
+  const [mid] = BUDGET_OPTIONS.filter((o) => o.band === "mid");
+  assert.ok((budgetPoints(low.label) ?? 0) < (budgetPoints(mid.label) ?? 0));
+});
+
+test("the dashboard still gets today's budget label back as she gave it", () => {
+  for (const o of BUDGET_OPTIONS) assert.equal(budgetAnswer({ "investment-level": o.label }), o.label);
 });

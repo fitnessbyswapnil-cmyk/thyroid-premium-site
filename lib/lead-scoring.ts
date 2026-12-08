@@ -18,7 +18,14 @@
  *
  * TO TUNE: edit the point tables in SCORING and the cutoffs in TIER_CUTOFFS.
  * Answer labels MUST match the quiz's option labels exactly
- * (app/decode/DecodeQuiz.tsx, mapped by toLeadAnswers).
+ * (app/decode/DecodeQuiz.tsx, mapped by toLeadAnswers). The budget answer is
+ * the exception: it is read as a band (lib/budget-bands).
+ *
+ * 9-Dec-2026: the /decode quiz no longer asks her profession (the "another
+ * programme" question took its place), so a new quiz lead earns none of the
+ * six profession points and the most she can score is 94. The table is left
+ * as it is for the older rows and other entry points; rebalancing it is its
+ * own piece of work (QZ-05).
  *
  * 2-Dec-2026: metro city joined the ICP-fit dimension. The quiz has always
  * asked her city, but it never counted. Of the 11 paying clients so far, 5 are
@@ -28,6 +35,7 @@
  * meaning. Every profession lost the same 40%, so they rank as before.
  */
 import { isMetroCity } from "./ideal-client.ts";
+import { budgetBand, type BudgetBand } from "./budget-bands.ts";
 
 export type Answers = Record<string, string | string[] | number | undefined>;
 export type LeadTier = "Best" | "Average" | "Worst";
@@ -36,15 +44,22 @@ export type LeadTier = "Best" | "Average" | "Worst";
 
 export const SCORING = {
   // 1. Ability to invest / budget — 30 pts (strongest single buying signal)
+  // By band, not by label (lib/budget-bands, QZ-02): the answers stored before
+  // the budget options changed on 9-Dec-2026 and the ones stored after score
+  // by one table. The three options the quiz offered until then keep the
+  // points they had (the two larger ones are "high", the smallest is "mid").
   investment: {
-    "I can invest ₹50,000": 30,
-    "I can invest ₹30,000": 30,
-    "I can invest ₹15,000": 15,
-    "I'll decide on the call": 15,
+    high: 30,
+    mid: 15,
+    // New with the 9-Dec-2026 options: the lowest rupee option. Below "mid",
+    // above nothing: she has named a figure she can pay.
+    low: 8,
+    decide: 15,
     // She cannot invest now (lib/decode-gate.ts, nurture_money). Written out
     // so the zero reads as a decision, not a label nobody mapped.
-    "Not right now": 0,
-  } as Record<string, number>,
+    none: 0,
+    unknown: 0,
+  } as Record<BudgetBand, number>,
 
   // 2. Urgency / timeline — 20 pts
   timing: {
@@ -119,7 +134,7 @@ function asArray(v: Answers[string]): string[] {
 // ── Per-dimension scorers (exported for granular testing) ──────────────────────
 
 export function scoreInvestment(a: Answers): number {
-  return SCORING.investment[asString(a.investment)] ?? 0;
+  return SCORING.investment[budgetBand(asString(a.investment))] ?? 0;
 }
 
 export function scoreTiming(a: Answers): number {

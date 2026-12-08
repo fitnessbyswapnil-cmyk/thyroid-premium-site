@@ -22,7 +22,8 @@ import { sendQuizResult } from "@/lib/whatsapp";
 import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, BOT_CHECK_HEADER, UNVERIFIED } from "@/lib/turnstile";
 import { readHeaderRow, columnPlacer, THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall } from "@/lib/decode-commitment";
-import { GATE_OUTCOME_HEADER, normalizeGateOutcome, isMoneyGated } from "@/lib/decode-gate";
+import { GATE_OUTCOME_HEADER, normalizeGateOutcome, isBookingGated } from "@/lib/decode-gate";
+import { FIT_HEADER, fitRoute } from "@/lib/fit-route";
 import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
 import { WELCOME_HEADER, WELCOME_DUE, WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
 import { saveBookingHint } from "@/lib/booking-hints";
@@ -65,18 +66,26 @@ type QuizLeadPayload = {
    */
   partnerOnCall?: string;
   /**
+   * The /decode quiz's "another paid programme" answer (lib/fit-route.ts). It
+   * is read for the Fit letter only and has no column of its own: the quiz
+   * also writes it into the Weight Struggles sentence, where the profession
+   * answer used to sit.
+   */
+  otherProgramme?: string;
+  /**
    * Which side of the /decode gate she landed on (lib/decode-gate.ts):
    * "eligible" (starting this week or month), "nurture_timing" ("not now": a
-   * month or two out, or just exploring) or "nurture_money" ("Not right now"
-   * to the budget question). Eligible and "not now" see the same free booking,
-   * "not now" framed as no rush (D7); "Not right now" sees her score and no
-   * booking. Absent for every other entry point.
+   * month or two out, or just exploring), "nurture_money" ("Not right now"
+   * to the budget question) or "nurture_exploring" (route B, only while its
+   * switch is on). Eligible and "not now" see the same free booking,
+   * "not now" framed as no rush (D7); "Not right now" and route B see her
+   * score and no booking. Absent for every other entry point.
    *
    * A gated lead is still a lead. She gets her row, her QuizComplete and her
-   * WhatsApp score message exactly as before (for "Not right now", only the
-   * utility result, never a marketing fallback that asks her to book). The
-   * stamp exists so the free-nudge cron sends a "not now" lead only the day-3
-   * nudge and a "Not right now" lead none (lib/reminder-plan.ts).
+   * WhatsApp score message exactly as before (for a lead shown no booking,
+   * only the utility result, never a marketing fallback that asks her to
+   * book). The stamp exists so the free-nudge cron sends a "not now" lead only
+   * the day-3 nudge and a lead shown no booking none (lib/reminder-plan.ts).
    */
   gateOutcome?: string;
   leadScore?: number;
@@ -345,6 +354,27 @@ export async function POST(req: NextRequest) {
       const gateIdx = await placeColumn(GATE_OUTCOME_HEADER);
       if (gateIdx >= 0) cells.set(gateIdx, gate);
       else console.error("[quiz-lead] could not place the Gate Outcome column; lead saved unstamped");
+    }
+
+    // Her route, A, B or C (lib/fit-route.ts), for every /decode quiz lead.
+    // Sheet only: the letter is in no Meta event, no URL and no analytics
+    // call. Worked out here from the answers in this post rather than taken
+    // from the browser, so the column cannot hold anything but the rule's own
+    // answer. Other entry points do not ask these questions and are left
+    // blank, and so is a quiz post that carries neither a timing nor a budget
+    // answer: a letter worked out from nothing would read as a real "A".
+    if (str(payload.source) === "decode_quiz" && (str(payload.timing) || str(payload.budget))) {
+      const fitIdx = await placeColumn(FIT_HEADER);
+      if (fitIdx >= 0) {
+        cells.set(fitIdx, fitRoute({
+          timing: str(payload.timing),
+          budget: str(payload.budget),
+          diagnosis: str(payload.diagnosis),
+          decisionMaker: str(payload.decisionMaker),
+          partnerOnCall: partnerOnCall,
+          otherProgramme: str(payload.otherProgramme),
+        }));
+      } else console.error("[quiz-lead] could not place the Fit column; lead saved without it");
     }
 
     // Her welcome WhatsApp is queued, not sent (lib/welcome-plan.ts). Sent the
@@ -645,11 +675,12 @@ export async function POST(req: NextRequest) {
         // (sendQuizResult in lib/whatsapp.ts). A transient failure does NOT
         // fall through: that would send a second template for a problem that
         // may be gone by the next attempt.
-        // "Not right now" to the budget: her result, or nothing. Both
-        // marketing fallbacks ask her to book (lib/decode-gate.ts).
+        // A lead shown no booking ("Not right now" to the budget, or the
+        // route-B screen): her result, or nothing. Both marketing fallbacks
+        // ask her to book (isBookingGated, lib/decode-gate.ts).
         const { result: r, template: usedTemplate } = await sendQuizResult(
           phone, name, leadId, { score, markers }, Date.now(),
-          { resultOnly: isMoneyGated(payload.gateOutcome) },
+          { resultOnly: isBookingGated(payload.gateOutcome) },
         );
 
         console.log(

@@ -26,6 +26,7 @@ import {
   isWithinSendingHoursIST,
   type FreeBookingNudgeColumns,
 } from "./reminder-plan.ts";
+import { EXPLORING_ANSWER, ROUTE_B_EXPLORING, gateOutcome } from "./decode-gate.ts";
 
 const COLS: FreeBookingNudgeColumns = {
   name: 0, phone: 1, createdAt: 2, paid: 3, bookingStatus: 4, sessionDate: 5, email: 6, nudgeSent: 7,
@@ -533,4 +534,100 @@ test("without a Gate Outcome column nobody is treated as money-gated", () => {
     assert.equal(p.candidates.length, 1, String(gateOutcome));
     assert.equal(p.skipped.nurtureMoney, 0);
   }
+});
+
+// ── Route B: "Just exploring for now" (nurture_exploring, QZ-03) ────────────
+//
+// The switch (ROUTE_B_EXPLORING in lib/decode-gate.ts) decides what her row is
+// stamped; the stamp decides her nudges. Each side is shown end to end: her
+// answer, the stamp it gives under that side, and what the two stages do.
+// With the switch on her page showed no calendar and promised a video, so
+// "your free slot is still open" must never reach her.
+
+const exploringStamp = (routeB: boolean) => gateOutcome({ timing: EXPLORING_ANSWER, budget: "I'll decide on the call" }, routeB);
+const EXPLORING = "nurture_exploring";
+
+test("route B nudge guard, switch ON: an exploring lead gets neither booking nudge, at any age in either window", () => {
+  assert.equal(exploringStamp(true), EXPLORING);
+  for (const age of [FREE_NUDGE_STAGE1_MIN_HOURS, 30, FREE_NUDGE_STAGE1_MAX_DAYS * 24 - 1]) {
+    const p = stage1([row({ name: "Test Lead", phone: "9999900004", age, gate: exploringStamp(true) })]);
+    assert.equal(p.candidates.length, 0, `stage 1, age ${age}h`);
+    assert.equal(p.skipped.nurtureExploring, 1, `stage 1, age ${age}h is counted, not lost`);
+    assert.equal(p.skipped.nurtureMoney, 0);
+    assert.equal(p.skipped.nurtureTiming, 0);
+  }
+  for (const age of [FREE_NUDGE_STAGE2_MIN_HOURS + 1, 96, FREE_NUDGE_MAX_AGE_DAYS * 24 - 1]) {
+    const p = stage2([row({ name: "Test Lead", phone: "9999900004", age, gate: exploringStamp(true) })]);
+    assert.equal(p.candidates.length, 0, `stage 2, age ${age}h`);
+    assert.equal(p.skipped.nurtureExploring, 1, `stage 2, age ${age}h`);
+  }
+  // No stage flag can open a nudge to her: she is skipped before the stage rules are read.
+  for (const includeNurture of [true, false, undefined]) {
+    const p = plan([row({ name: "Test Lead", phone: "9999900004", age: 96, gate: EXPLORING })], {
+      minAgeHours: 1, maxAgeDays: FREE_NUDGE_MAX_AGE_DAYS, includeNurture,
+    });
+    assert.equal(p.candidates.length, 0, `includeNurture ${includeNurture}`);
+    assert.equal(p.skipped.nurtureExploring, 1);
+  }
+});
+
+test("route B nudge guard, switch OFF: the same answer gets today's messages, the day-3 nudge and no other", () => {
+  assert.equal(ROUTE_B_EXPLORING, false, "this is how it ships");
+  assert.equal(exploringStamp(false), NOT_NOW);
+  assert.equal(exploringStamp(ROUTE_B_EXPLORING), NOT_NOW);
+  const day1 = stage1([row({ name: "Test Lead", phone: "9999900004", age: 24, gate: exploringStamp(false) })]);
+  assert.equal(day1.candidates.length, 0, "no next-morning nudge, as for every timing 'not now'");
+  assert.equal(day1.skipped.nurtureTiming, 1);
+  assert.equal(day1.skipped.nurtureExploring, 0);
+  const day4 = stage2([row({ name: "Test Lead", phone: "9999900004", age: 96, gate: exploringStamp(false) })]);
+  assert.deepEqual(day4.candidates.map((c) => c.phone), ["9999900004"], "the day-3 nudge still reaches her");
+  assert.equal(day4.skipped.nurtureExploring, 0);
+});
+
+test("route B: her latest quiz decides, as it does for the money gate", () => {
+  // Eligible first, then exploring: the older row is silenced too.
+  const later = stage1([
+    row({ name: "Test Lead", phone: "9999900004", age: 30, gate: "eligible" }),
+    row({ name: "Test Lead", phone: "9999900004", age: 24, gate: EXPLORING }),
+  ]);
+  assert.equal(later.candidates.length, 0);
+  assert.equal(later.skipped.nurtureExploring, 2);
+  // Exploring first, then an eligible retake: the new row is nudged, the old one is not.
+  const earlier = stage1([
+    row({ name: "Test Lead", phone: "9999900004", age: 30, gate: EXPLORING }),
+    row({ name: "Test Lead", phone: "9999900004", age: 24, gate: "eligible" }),
+  ]);
+  assert.deepEqual(earlier.candidates.map((c) => c.rowNumber), [3]);
+  assert.equal(earlier.skipped.nurtureExploring, 1);
+});
+
+test("route B: a row reopened by her READY reply is nudged as any eligible row is", () => {
+  const r1 = row({ name: "Test Lead", phone: "9999900004", age: 24, gate: "reopened" });
+  const r2 = row({ name: "Test Lead", phone: "9999900004", age: 96, gate: "reopened" });
+  assert.equal(stage1([r1]).candidates.length, 1);
+  assert.equal(stage2([r2]).candidates.length, 1);
+  assert.equal(stage1([r1]).skipped.nurtureExploring, 0);
+});
+
+test("one batch with all four: money and exploring are skipped by both stages, each counted as itself", () => {
+  const batch = (age: number) => [
+    row({ name: "Test Asha", phone: "9999900002", age, gate: "eligible" }),
+    row({ name: "Test Priya", phone: "9999900001", age, gate: NOT_NOW }),
+    row({ name: "Test Meera", phone: "9999900003", age, gate: MONEY }),
+    row({ name: "Test Lead", phone: "9999900004", age, gate: EXPLORING }),
+  ];
+  const s1 = stage1(batch(30));
+  assert.deepEqual(s1.candidates.map((c) => c.phone), ["9999900002"]);
+  assert.deepEqual([s1.skipped.nurtureMoney, s1.skipped.nurtureExploring, s1.skipped.nurtureTiming], [1, 1, 1]);
+  const s2 = stage2(batch(96));
+  assert.deepEqual(s2.candidates.map((c) => c.phone).sort(), ["9999900001", "9999900002"]);
+  assert.deepEqual([s2.skipped.nurtureMoney, s2.skipped.nurtureExploring, s2.skipped.nurtureTiming], [1, 1, 0]);
+});
+
+test("the planner reads 'shown no booking' from the one shared helper", () => {
+  const src = readFileSync(join(import.meta.dirname, "reminder-plan.ts"), "utf8");
+  assert.match(src, /import \{ isBookingGated, isMoneyGated, isNurtureGated \} from "\.\/decode-gate\.ts";/);
+  assert.match(src, /if \(!isBookingGated\(gateCell\)\) return "";/);
+  // Nothing in the planner reads the switch: it acts on what the row says.
+  assert.doesNotMatch(src, /ROUTE_B_EXPLORING/);
 });

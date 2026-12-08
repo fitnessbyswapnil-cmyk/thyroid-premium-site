@@ -92,18 +92,21 @@ const GUARDED = [
 
 /**
  * The quiz's own answer options, word for word. They are what she picks from,
- * not a price he states, and they are stored and scored by these exact words
- * (lib/ideal-client.ts, lib/lead-scoring.ts), so they change only together
- * with those. Anything else typed into the quiz file is still caught.
+ * not a price he states, and they are stored and scored by these exact words,
+ * so they change only together with their readers. Anything else typed into
+ * the quiz file is still caught.
+ *
+ * CHANGED ON PURPOSE, 9-Dec-2026 (QZ-02). The three "I can invest ₹…" budget
+ * options used to be listed here. The quiz no longer types its budget options
+ * at all: lib/budget-bands.ts builds them from PROGRAMME_PRICE. So they are no
+ * longer let through, and a budget figure typed back into the quiz is caught.
+ * What is left is the "have you paid before" question's three answers.
  */
 const QUIZ_OPTIONS_ALLOWED: Record<string, readonly string[]> = {
   "app/decode/DecodeQuiz.tsx": [
     '"Yes, under ₹10,000"',
     '"Yes, ₹10,000 to ₹25,000"',
     '"Yes, more than ₹25,000"',
-    '"I can invest ₹50,000"',
-    '"I can invest ₹30,000"',
-    '"I can invest ₹15,000"',
   ],
 };
 
@@ -159,12 +162,31 @@ test("a figure in a comment is allowed, the same figure in the code is not", () 
 
 test("the quiz's answer options are let through word for word, and nothing else in that file is", () => {
   const quiz = "app/decode/DecodeQuiz.tsx";
-  const options = 'options: ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I\'ll decide on the call"],';
+  // Changed 9-Dec-2026 with QUIZ_OPTIONS_ALLOWED above: the options let
+  // through are the "have you paid before" answers, not the budget ones.
+  const options = 'options: ["No, never", "Yes, under ₹10,000", "Yes, ₹10,000 to ₹25,000", "Yes, more than ₹25,000"],';
   assert.deepEqual(typedRupeeAmounts(guardedText(quiz, options)), []);
   assert.deepEqual(typedRupeeAmounts(guardedText(quiz, `${options}\nconst note = "The programme is ₹25,000";`)), [25000]);
   assert.deepEqual(typedRupeeAmounts(guardedText(quiz, 'options: ["I can invest ₹40,000"],')), [40000], "a new option is a new decision");
+  // A budget option typed back into the quiz is caught: the retired ones, and
+  // today's, which belong in lib/budget-bands.ts.
+  assert.deepEqual(
+    typedRupeeAmounts(guardedText(quiz, 'options: ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000"],')),
+    [50000, 30000, 15000],
+  );
+  assert.deepEqual(typedRupeeAmounts(guardedText(quiz, 'options: ["Up to ₹15,000", "₹15,000 to ₹20,000"],')), [15000, 15000, 20000]);
   // The same words in any other guarded file are a typed price.
-  assert.deepEqual(typedRupeeAmounts(guardedText("app/decode/page.tsx", options)), [50000, 30000, 15000]);
+  assert.deepEqual(typedRupeeAmounts(guardedText("app/decode/page.tsx", options)), [10000, 10000, 25000, 25000]);
+});
+
+test("the budget options are built from the price: the only rupee figures typed for them are the three retired answers", () => {
+  // lib/budget-bands.ts keeps the three options older rows hold, word for
+  // word, because a stored answer cannot follow a price. Nothing else there,
+  // and nothing in the rule, the route or the gate, types a figure.
+  assert.deepEqual(typedRupeeAmounts(uncommented(read("lib/budget-bands.ts"))), [50000, 30000, 15000]);
+  for (const file of ["lib/ideal-client.ts", "lib/fit-route.ts", "lib/decode-gate.ts", "lib/fit-backtest.ts", "lib/lead-scoring.ts"]) {
+    assert.deepEqual(typedRupeeAmounts(uncommented(read(file))), [], file);
+  }
 });
 
 test("no page or PDF line invents a deadline", () => {

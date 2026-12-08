@@ -18,7 +18,7 @@
  * Imports carry explicit .ts extensions, so `node --test` can load it.
  */
 import { mergeLeadRows } from "./lead-row-merge.ts";
-import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "./decode-gate.ts";
+import { GATE_OUTCOME_HEADER, GATE_REOPENED, isReopenedGate, normalizeGateOutcome } from "./decode-gate.ts";
 import { BLOCKERS_HEADER, THYROID_SCORE_HEADER } from "./leads-header.ts";
 import { storedMarkersHit, storedPatternScore } from "./decode-resume.ts";
 
@@ -95,7 +95,8 @@ export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): L
   // Cancellations must not read as booked.
   const booked =
     (!!sessionDate || /confirm|booked|scheduled/i.test(bookingStatus)) && !/cancel/i.test(bookingStatus);
-  const gate = normalizeGateOutcome(cell(col(GATE_OUTCOME_HEADER)));
+  const gateCell = cell(col(GATE_OUTCOME_HEADER));
+  const gate = normalizeGateOutcome(gateCell);
 
   return {
     found: true,
@@ -106,7 +107,9 @@ export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): L
     // WhatsApp result) must show a timing "not now" woman the no-rush screen
     // again, and a woman who said "Not right now" to the budget question her
     // score with no booking (lib/decode-gate.ts). "" for eligible and legacy.
-    gate: gate === "eligible" ? "" : gate,
+    // "reopened" is passed through as itself: it is the one value that lets
+    // her page show the booking again after her device remembered a gate.
+    gate: isReopenedGate(gateCell) ? GATE_REOPENED : gate === "eligible" ? "" : gate,
     // Her intent score. The booking page sends it to Cal.com as `qscore`, the
     // only thing that can turn a Schedule into a QualifiedSchedule.
     score: Number.parseInt(cell(col("Lead Score")), 10) || null,

@@ -16,10 +16,19 @@
  *    those labels before scoring and the result rides to the sheet as
  *    leadScore / leadTier through the existing /api/quiz-lead post.
  *
- * Free-text Cal questions ("in your own words", city, profession) are tap
+ * Free-text Cal questions ("in your own words", city) are tap
  * lists here on purpose — typing on a phone at question nine is where quizzes
  * die. The four "what happens" options are the four patterns that appear in
  * the recorded calls, and the first is a booking-form answer verbatim.
+ *
+ * 9-Dec-2026 (QZ-02, QZ-03, CALL-04). Three things changed, and the count is
+ * still twelve. The budget options come from lib/budget-bands.ts, which
+ * builds them from the price in lib/offer.ts. The profession question is gone
+ * and "another paid programme" sits in its place (lib/fit-route.ts). And her
+ * answers now give her a route, A, B or C (lib/fit-route.ts), stored on her
+ * row; C adds one line above her booking. A fourth result screen, with no
+ * calendar, exists for "Just exploring for now" and is switched off
+ * (ROUTE_B_EXPLORING in lib/decode-gate.ts).
  *
  * BOOK, NO PAYMENT (owner decision, 23-Sep-2026). This used to read
  * "pay-then-book, not book-then-pay", and argued that a free slot fires
@@ -90,10 +99,19 @@ import {
   NURTURE_INSTAGRAM_URL,
   NURTURE_MONEY_RETURN_PATH,
   gateOutcome,
+  isReopenedGate,
   normalizeGateOutcome,
   strictestGateOutcome,
   type GateOutcome,
 } from "@/lib/decode-gate";
+import { BUDGET_LABELS } from "@/lib/budget-bands";
+import {
+  OTHER_PROGRAMME_OPTIONS,
+  OTHER_PROGRAMME_QUESTION,
+  ROUTE_C_LINE,
+  fitRoute,
+  rememberFitRoute,
+} from "@/lib/fit-route";
 import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
@@ -169,27 +187,26 @@ const QUESTIONS: Q[] = [
   {
     id: "city",
     q: "Which city do you live in?",
-    options: ["Delhi NCR", "Mumbai", "Bengaluru", "Hyderabad", "Pune", "Chennai", "Kolkata", "Ahmedabad", "Kerala", "Somewhere else"],
+    // The Kochi option was plain Kerala until 9-Dec-2026; older rows hold the
+    // old word and lib/ideal-client.ts reads both the same way.
+    options: ["Delhi NCR", "Mumbai", "Bengaluru", "Hyderabad", "Pune", "Chennai", "Kolkata", "Ahmedabad", "Kochi / Kerala", "Somewhere else", "Outside India"],
   },
+  // In the place the profession question held until 9-Dec-2026, so the quiz
+  // is still twelve questions. One of the facts the coach needs before the
+  // call (lib/fit-route.ts, which owns the wording).
   {
-    id: "profession",
-    q: "What do you do?",
-    options: [
-      "Homemaker",
-      "Corporate / IT professional",
-      "Business owner / entrepreneur",
-      "Doctor / healthcare",
-      "Teacher / educator",
-      "Something else",
-    ],
+    id: "programme",
+    q: OTHER_PROGRAMME_QUESTION,
+    options: [...OTHER_PROGRAMME_OPTIONS],
   },
   {
     id: "budget",
     q: "This is a paid programme. How much can you invest to fix this properly?",
-    // "Not right now" is the one answer that gates (lib/decode-gate.ts,
-    // NURTURE_MONEY_ANSWER): her score, then no booking. A test holds the two
-    // strings identical.
-    options: ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call", "Not right now"],
+    // Built from the price (lib/budget-bands.ts), never typed here. "Not right
+    // now" is the one answer that gates (lib/decode-gate.ts,
+    // NURTURE_MONEY_ANSWER): her score, then no booking. It is the last
+    // option, and a test holds that and the two strings identical.
+    options: [...BUDGET_LABELS],
   },
   {
     id: "decision",
@@ -248,7 +265,6 @@ function toLeadAnswers(a: A) {
     goal: "Lose the stubborn weight",
     challenge,
     tried: a.tried && a.tried !== "No, never" ? ["Paid coach or programme"] : [],
-    profession: a.profession ?? "",
     // Scored as metro or not (lib/lead-scoring ICP fit, lib/ideal-client).
     city: a.city ?? "",
   };
@@ -464,12 +480,24 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // address leaves it null, and null is never drawn as a number.
           setResumeScore(pickResumeScore(urlScore, typeof d?.patternScore === "number" ? d.patternScore : null));
           if (typeof d?.markersHit === "number") setResumeHits(d.markersHit);
+          // THE ONE CASE where the sheet may turn a gated woman back into an
+          // eligible one: her row says "reopened", which is written only
+          // after she has replied READY on WhatsApp (lib/decode-gate.ts,
+          // GATE_REOPENED). The device's memory of the gate is cleared, so
+          // the booking is offered again here and on every later visit. This
+          // does not go through strictestGateOutcome, which could never lift
+          // a gate.
+          if (isReopenedGate(d?.gate)) {
+            setRemembered("eligible");
+            rememberGateOutcome(id, "eligible");
+            return;
+          }
           // The sheet outranks this device: a resume link opened on another
           // phone must show her the screen she was given. Nothing here can
           // turn a gated woman back into eligible, only the other way, and
           // "Not right now" outranks "not now" (strictestGateOutcome).
           const fromSheet = normalizeGateOutcome(d?.gate);
-          if (fromSheet === "nurture_timing" || fromSheet === "nurture_money") {
+          if (fromSheet === "nurture_timing" || fromSheet === "nurture_exploring" || fromSheet === "nurture_money") {
             setRemembered((prev) => strictestGateOutcome(prev, fromSheet));
             rememberGateOutcome(id, strictestGateOutcome(recallGateOutcome(id), fromSheet));
           }
@@ -608,13 +636,28 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   //    and free help, and NO booking anywhere on the screen (moneyGated).
   //  - The two "not now" answers to the timing question: the SAME free
   //    booking as everyone else, framed as no rush (D7, gatedOut).
+  //  - Route B (exploringGated): "Just exploring for now" while the switch in
+  //    lib/decode-gate.ts is on. Her score, then a short screen and NO
+  //    booking. With the switch off, which is how this ships, nothing gives
+  //    this outcome and she is one of the "not now" answers above.
   // Every other answer, including an unanswered question, is eligible. The
   // other budget answers and the decision-maker are deliberately NOT inputs.
   const shownGate: GateOutcome = done
     ? strictestGateOutcome(remembered, gateOutcome({ timing: a.timing, budget: a.budget }))
     : "eligible";
   const moneyGated = shownGate === "nurture_money";
+  const exploringGated = shownGate === "nurture_exploring";
   const gatedOut = shownGate === "nurture_timing";
+  // Her route (lib/fit-route.ts), from the taps on this device. Only C shows
+  // anything: one line above her booking. On a return visit her taps are
+  // gone, the route reads "A" and the line is not shown. The letter is never
+  // sent to analytics or put in an address.
+  const routeC =
+    done && !resumed &&
+    fitRoute({
+      timing: a.timing, budget: a.budget, diagnosis: a.diagnosis, decisionMaker: a.decision,
+      partnerOnCall: partnerOnCallValue(a.decision, a.partner), otherProgramme: a.programme,
+    }) === "C";
   useEffect(() => {
     if (done) window.dispatchEvent(new Event("decode-quiz-done"));
   }, [done]);
@@ -647,7 +690,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // the score is known (the report, as on the day).
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
-  const booking = done && !already && !gatedOut && !moneyGated;
+  const booking = done && !already && !gatedOut && !moneyGated && !exploringGated;
   // "Not now": the same booking, offered without the push (D7).
   const notNow = done && !already && gatedOut;
   const meaning = notNow ? (
@@ -694,6 +737,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // gate decides what SHE is shown next, not whether she is a lead.
     const outcome = gateOutcome({ timing: a.timing, budget: a.budget });
     rememberGateOutcome(id, outcome);
+    // Her route, kept on this device for the page where she picks her time
+    // (/session-booked shows route C's line). Display only; the server works
+    // the same letter out for her row from the answers in the post below.
+    rememberFitRoute(fitRoute({
+      timing: a.timing, budget: a.budget, diagnosis: a.diagnosis, decisionMaker: a.decision,
+      partnerOnCall: partnerOnCallValue(a.decision, a.partner), otherProgramme: a.programme,
+    }));
     persistUserIdentity({ first_name: firstName, phone: phone10 });
     // Bot check off: Lead fires here, exactly as it always has. Bot check on:
     // Lead waits for the server's verdict below, because a submission the
@@ -726,8 +776,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         amountSpent: a.tried && a.tried !== "No, never" ? a.tried.replace("Yes, ", "") : "",
         goal: a.goal ?? "", budget: a.budget ?? "", timing: a.timing ?? "", decisionMaker: a.decision ?? "",
         partnerOnCall: partnerOnCallValue(a.decision, a.partner),
+        otherProgramme: a.programme ?? "",
         gateOutcome: outcome,
-        symptoms: `Report: ${a.report ?? "—"} | Work: ${a.profession ?? "—"} | Pattern score: ${scoreNow}/100 (${hitsNow}/${MARKER_COUNT})`,
+        symptoms: `Report: ${a.report ?? "—"} | Other programme: ${a.programme ?? "—"} | Pattern score: ${scoreNow}/100 (${hitsNow}/${MARKER_COUNT})`,
         leadScore: leadNow.score, leadTier: leadNow.tier,
         patternScore: scoreNow, markersHit: hitsNow, decidesAlone: a.decision === "Yes, I decide on my own",
         source: "decode_quiz",
@@ -1079,6 +1130,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         {RESUME_NOTE}
       </p>
     ) : null;
+    // Route C (lib/fit-route.ts): the money decision is shared and she said
+    // she will come alone. She keeps her booking; this one line sits above it.
+    const partnerLine = routeC ? (
+      <p className="mx-auto mt-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] font-bold leading-[var(--lh-body)] text-[var(--t1)]">
+        {ROUTE_C_LINE}
+      </p>
+    ) : null;
     // Every booking on this screen, eligible or "not now", carries the same
     // answers into the same sheet columns.
     const bookingAnswers = {
@@ -1094,8 +1152,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       timing: a.timing ?? "",
       decisionMaker: a.decision ?? "",
       city: a.city ?? "",
-      // No Profession column in the sheet; it rides with the report answer.
-      symptoms: `Report: ${a.report ?? "—"} | Work: ${a.profession ?? "—"} | Pattern score: ${score100}/100 (${hits}/${MARKER_COUNT})`,
+      // The "another programme" answer has no column of its own; it rides
+      // with the report answer, where the profession answer used to.
+      symptoms: `Report: ${a.report ?? "—"} | Other programme: ${a.programme ?? "—"} | Pattern score: ${score100}/100 (${hits}/${MARKER_COUNT})`,
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
@@ -1214,6 +1273,21 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               </a>
             </p>
           </div>
+        ) : exploringGated ? (
+          // Route B (lib/decode-gate.ts, nurture_exploring): "Just exploring
+          // for now", reachable only while ROUTE_B_EXPLORING is on. Her score
+          // above, these words, and nothing to book: no scheduler, no "Book
+          // my free session", and ScoreReport gets no `next` button. The
+          // video and the READY reply it promises are the WhatsApp side's.
+          <div
+            className="mx-auto mt-8 max-w-[560px] p-6 text-left"
+            style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}
+          >
+            <p className="text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t1)]">
+              No problem. I will send you a short video on WhatsApp. When you are ready to start,
+              reply READY and I will open my calendar.
+            </p>
+          </div>
         ) : gatedOut ? (
           // "Not now" (D7): she said she is starting a month or two out, or is
           // just exploring. She gets the same free booking as every other
@@ -1223,6 +1297,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           <>
             <NextSteps hasReport={!!hasReport} noRush />
             {resumeNote}
+            {partnerLine}
             <div className="mt-6 text-left">
               <ScheduleClient
                 wrapper="div"
@@ -1270,6 +1345,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 is true: he reads her report, or prepares from her answers,
                 before the call. */}
             <NextSteps hasReport />
+            {partnerLine}
             <div className="mt-6 text-left">
               <ScheduleClient
                 wrapper="div"
@@ -1291,6 +1367,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           <>
             <NextSteps hasReport={false} />
             {resumeNote}
+            {partnerLine}
             <div className="mt-6 text-left">
               <ScheduleClient
                 wrapper="div"

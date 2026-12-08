@@ -32,7 +32,7 @@
  * Pure: no I/O, so the tests run it on plain arrays.
  */
 import { phoneKey, parseSheetTime, FREE_NUDGE_RECENT_BOOKING_DAYS, type FreeNudgeCalGate } from "./reminder-plan.ts";
-import { isMoneyGated } from "./decode-gate.ts";
+import { isBookingGated } from "./decode-gate.ts";
 
 export const WELCOME_HEADER = "Welcome";
 export const WELCOME_AT_HEADER = "Welcome At";
@@ -105,7 +105,9 @@ export type WelcomeCandidate = {
   /** When she took the quiz (epoch ms): the date her result message names. */
   createdAt: number;
   /**
-   * She answered "Not right now" to the budget question (nurture_money). She
+   * She was shown no booking: "Not right now" to the budget question
+   * (nurture_money), or the route-B exploring screen (nurture_exploring). One
+   * shared answer, isBookingGated in lib/decode-gate.ts. She
    * still gets her result, because assessment_result_v2 is her result and
    * nothing else: no booking line, and its "View my result" button opens a
    * page that shows her no booking. What she must not get is either marketing
@@ -267,7 +269,7 @@ export function planDelayedWelcomes(opts: {
       markers: cell(row, cols.markers),
       ageMinutes: Math.round(ageMinutes),
       createdAt,
-      resultOnly: isMoneyGated(cell(row, cols.gateOutcome ?? -1)),
+      resultOnly: isBookingGated(cell(row, cols.gateOutcome ?? -1)),
     });
   }
 

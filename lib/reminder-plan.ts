@@ -31,8 +31,15 @@
  *   CAP       A bounded number per run. If a rule is ever wrong, the blast
  *             radius is one batch, not the whole list.
  */
-import { isMoneyGated, isNurtureGated } from "./decode-gate.ts";
+import { isBookingGated, isMoneyGated, isNurtureGated } from "./decode-gate.ts";
 import type { FlowClaim, FlowState } from "./wa-flow-state.ts";
+
+/** Which of the two "shown no booking" gates a Gate Outcome cell carries. */
+type NoBookingGate = "money" | "exploring";
+function noBookingGate(gateCell: string): NoBookingGate | "" {
+  if (!isBookingGated(gateCell)) return "";
+  return isMoneyGated(gateCell) ? "money" : "exploring";
+}
 
 export type ReminderCandidate = {
   /** 1-based sheet row, ready for an A1 range. */
@@ -750,6 +757,10 @@ export type FreeBookingNudgeSkips = {
   /** Stamped nurture_money ("Not right now" to the budget question), on this
    *  row or on her latest quiz. Never nudged, by any stage. */
   nurtureMoney: number;
+  /** Stamped nurture_exploring (route B: shown no calendar), on this row or
+   *  on her latest quiz. Never nudged, by any stage. Always 0 while the
+   *  switch in lib/decode-gate.ts is off, since nothing stamps it. */
+  nurtureExploring: number;
   tooNew: number;
   tooOld: number;
   noPhone: number;
@@ -997,6 +1008,7 @@ export function planFreeBookingNudges(opts: {
     paid: 0,
     nurtureTiming: 0,
     nurtureMoney: 0,
+    nurtureExploring: 0,
     tooNew: 0,
     tooOld: 0,
     noPhone: 0,
@@ -1041,9 +1053,16 @@ export function planFreeBookingNudges(opts: {
   // later paying answer releases the earlier "Not right now" row's phone, and
   // her new row is nudged as any eligible row is. Rows with no parseable time
   // cannot be ordered and say nothing here; their own stamp still counts below.
-  const moneyPhones = new Set<string>();
+  //
+  // The exploring gate (route B, nurture_exploring) is read the same way and
+  // for the same reason: she was shown no calendar and told a video is coming,
+  // so "your free slot is still open" would contradict the page. Both come
+  // from the one shared answer in lib/decode-gate.ts (isBookingGated); the two
+  // are only told apart here so the run's counts say which it was. A row the
+  // WhatsApp side has stamped "reopened" reads as eligible again.
+  const gatedPhones = new Map<string, NoBookingGate>();
   {
-    const latest = new Map<string, { at: number; money: boolean }>();
+    const latest = new Map<string, { at: number; gate: NoBookingGate | "" }>();
     for (const r of rows) {
       const row = r ?? [];
       const p = phoneKey(cell(row, cols.phone));
@@ -1051,9 +1070,9 @@ export function planFreeBookingNudges(opts: {
       const at = parseSheetTime(cell(row, cols.createdAt));
       if (at === null) continue;
       const prev = latest.get(p);
-      if (!prev || at >= prev.at) latest.set(p, { at, money: isMoneyGated(cell(row, cols.gateOutcome ?? -1)) });
+      if (!prev || at >= prev.at) latest.set(p, { at, gate: noBookingGate(cell(row, cols.gateOutcome ?? -1)) });
     }
-    for (const [p, v] of latest) if (v.money) moneyPhones.add(p);
+    for (const [p, v] of latest) if (v.gate) gatedPhones.set(p, v.gate);
   }
 
   const claimedPhones = new Set<string>();
@@ -1077,14 +1096,17 @@ export function planFreeBookingNudges(opts: {
       skipped.paid++;
       continue;
     }
-    // "Not right now" to the budget question: no booking nudge, ever. Not a
-    // stage rule on purpose: includeNurture opens the day-3 nudge to the
-    // timing "not now", and nothing may open any nudge to her.
-    if (
-      isMoneyGated(cell(row, cols.gateOutcome ?? -1)) ||
-      moneyPhones.has(phoneKey(cell(row, cols.phone)))
-    ) {
-      skipped.nurtureMoney++;
+    // "Not right now" to the budget question, or the route-B exploring screen:
+    // no booking nudge, ever. Not a stage rule on purpose: includeNurture opens
+    // the day-3 nudge to the timing "not now", and nothing may open any nudge
+    // to a woman who was shown no booking.
+    const noBooking =
+      noBookingGate(cell(row, cols.gateOutcome ?? -1)) ||
+      gatedPhones.get(phoneKey(cell(row, cols.phone))) ||
+      "";
+    if (noBooking) {
+      if (noBooking === "money") skipped.nurtureMoney++;
+      else skipped.nurtureExploring++;
       continue;
     }
     // Skipped here rather than by blanking her phone before planning: a

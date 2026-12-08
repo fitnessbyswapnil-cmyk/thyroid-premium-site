@@ -16,11 +16,24 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scoreBooking } from "./lead-score.ts";
 import { QUESTION_COUNT } from "../app/decode/first-question.ts";
+import { BUDGET_LABELS } from "./budget-bands.ts";
+import { OTHER_PROGRAMME_OPTIONS, OTHER_PROGRAMME_QUESTION } from "./fit-route.ts";
 
 const QUIZ = readFileSync(
   join(import.meta.dirname, "..", "app/decode/DecodeQuiz.tsx"),
   "utf8",
 );
+
+/**
+ * Option lists the quiz takes from a library instead of typing (9-Dec-2026):
+ * the budget options follow the price (lib/budget-bands.ts), and the "another
+ * programme" options belong to the route rule that reads them
+ * (lib/fit-route.ts). The quiz spreads each by name; this resolves the name.
+ */
+const SPREAD: Record<string, readonly string[]> = {
+  BUDGET_LABELS,
+  OTHER_PROGRAMME_OPTIONS,
+};
 
 /** The question array as the file declares it, in file order. */
 function questions(): { id: string; options: string[] }[] {
@@ -28,10 +41,15 @@ function questions(): { id: string; options: string[] }[] {
     QUIZ.indexOf("const QUESTIONS: Q[] = ["),
     QUIZ.indexOf("\n];", QUIZ.indexOf("const QUESTIONS: Q[] = [")),
   );
-  return [...block.matchAll(/id: "([a-z]+)"[\s\S]*?options: \[([^\]]*)\]/g)].map((m) => ({
-    id: m[1],
-    options: [...m[2].matchAll(/"([^"]*)"/g)].map((o) => o[1]),
-  }));
+  return [...block.matchAll(/id: "([a-z]+)"[\s\S]*?options: \[([^\]]*)\]/g)].map((m) => {
+    const spread = /^\s*\.\.\.([A-Z_]+)\s*$/.exec(m[2]);
+    if (spread) {
+      const list = SPREAD[spread[1]];
+      assert.ok(list, `${m[1]} spreads ${spread[1]}, which this test does not know; add it to SPREAD`);
+      return { id: m[1], options: [...list] };
+    }
+    return { id: m[1], options: [...m[2].matchAll(/"([^"]*)"/g)].map((o) => o[1]) };
+  });
 }
 
 test("the quiz opens on recognition, not on a form field", () => {
@@ -76,13 +94,29 @@ test("no option label changed when the order did", () => {
     goal: ["Under 5 kg", "5 to 10 kg", "10 to 15 kg", "15 to 20 kg", "More than 20 kg"],
     report: ["Yes, from the last 6 months", "Yes, but it is older", "No, I have not done one"],
     tried: ["No, never", "Yes, under ₹10,000", "Yes, ₹10,000 to ₹25,000", "Yes, more than ₹25,000"],
-    // "Not right now" added 7-Dec-2026 (owner approved, the money step of the
-    // PUMA filter): the one budget answer that gates (lib/decode-gate.ts).
-    // Added at the END, so every existing label kept its text.
+    // CHANGED ON PURPOSE, 9-Dec-2026 (QZ-02). The city list gained "Outside
+    // India" and "Kerala" became "Kochi / Kerala"; older rows hold "Kerala" and
+    // lib/ideal-client.ts reads both alike.
+    city: [
+      "Delhi NCR", "Mumbai", "Bengaluru", "Hyderabad", "Pune", "Chennai", "Kolkata", "Ahmedabad",
+      "Kochi / Kerala", "Somewhere else", "Outside India",
+    ],
+    // CHANGED ON PURPOSE, 9-Dec-2026 (CALL-04). This question took the place
+    // of "What do you do?" so the quiz stays at twelve. lib/fit-route.ts owns
+    // the wording; only the last answer counts against her.
+    programme: ["No", "Yes, it ends this month", "Yes, for a while longer"],
+    // CHANGED ON PURPOSE, 9-Dec-2026 (QZ-02). The three "I can invest ₹…"
+    // options are retired; older rows still hold them and lib/budget-bands.ts
+    // still reads them. Today's options are ranges built from the price in
+    // lib/offer.ts, so these words hold only while the price is what it is:
+    // change the price and this list is changed with it, on purpose.
+    // "Not right now" (7-Dec-2026, the money step of the PUMA filter) is still
+    // the one budget answer that gates (lib/decode-gate.ts), and still last.
     budget: [
-      "I can invest ₹50,000",
-      "I can invest ₹30,000",
-      "I can invest ₹15,000",
+      "Up to ₹15,000",
+      "₹15,000 to ₹20,000",
+      "₹20,000 to ₹30,000",
+      "More than ₹30,000",
       "I'll decide on the call",
       "Not right now",
     ],
@@ -93,7 +127,29 @@ test("no option label changed when the order did", () => {
   for (const [id, options] of Object.entries(EXPECTED)) {
     assert.deepEqual(found[id], options, `${id}'s answers must not change`);
   }
+  // Every question is pinned above: none can be added or reworded unseen.
+  assert.deepEqual(Object.keys(found).sort(), Object.keys(EXPECTED).sort());
   assert.equal(questions().length, 12);
+});
+
+test("the programme question took the profession question's place, with its own wording", () => {
+  const ids = questions().map((q) => q.id);
+  assert.ok(!ids.includes("profession"), "the profession question is gone");
+  assert.equal(ids.indexOf("programme"), ids.indexOf("city") + 1, "it sits where profession sat, after city");
+  assert.equal(ids.indexOf("budget"), ids.indexOf("programme") + 1);
+  assert.equal(OTHER_PROGRAMME_QUESTION, "Are you in another paid weight-loss programme right now?");
+  assert.match(QUIZ, /id: "programme",\s*q: OTHER_PROGRAMME_QUESTION,\s*options: \[\.\.\.OTHER_PROGRAMME_OPTIONS\],/);
+  // Her answer reaches the row by key, like every other answer.
+  assert.match(QUIZ, /otherProgramme: a\.programme \?\? "",/);
+  const code = QUIZ.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert.doesNotMatch(code, /a\.profession|Work: /, "nothing still reads the profession answer");
+  assert.equal((code.match(/\| Other programme: \$\{a\.programme \?\? "—"\} \|/g) ?? []).length, 2, "both posts carry it in the same sentence");
+});
+
+test("no programme rupee figure is typed in the quiz's budget question", () => {
+  const budgetQ = QUIZ.slice(QUIZ.indexOf('id: "budget"'), QUIZ.indexOf('id: "decision"'));
+  assert.doesNotMatch(budgetQ, /₹|\d{2},\d{3}/);
+  assert.match(budgetQ, /options: \[\.\.\.BUDGET_LABELS\]/);
 });
 
 test("the count /decode shows is the length of this list", () => {

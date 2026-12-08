@@ -20,6 +20,7 @@ import {
   WELCOME_DUE,
   type WelcomeColumns,
 } from "./welcome-plan.ts";
+import { EXPLORING_ANSWER, ROUTE_B_EXPLORING, gateOutcome } from "./decode-gate.ts";
 
 const COLS: WelcomeColumns = {
   createdAt: 0, leadId: 1, name: 2, phone: 3, email: 4,
@@ -309,7 +310,44 @@ test("result-only never falls back to a template that asks her to book", () => {
 test("the poll and quiz-lead both pass the result-only flag from the Gate Outcome", () => {
   assert.match(CRON, /c\.createdAt,\s*\{ resultOnly: c\.resultOnly \},/);
   assert.match(CRON, /planDelayedWelcomes\(\{[\s\S]*?gateOutcome: freeNudgeColsBase\.gateOutcome,[\s\S]*?\}\);/);
-  assert.match(QUIZ, /Date\.now\(\),\s*\{ resultOnly: isMoneyGated\(payload\.gateOutcome\) \},/);
+  // Changed 9-Dec-2026 (QZ-03): both read the shared answer, isBookingGated
+  // (money or the route-B screen), where they read isMoneyGated before.
+  assert.match(QUIZ, /Date\.now\(\),\s*\{ resultOnly: isBookingGated\(payload\.gateOutcome\) \},/);
+  assert.doesNotMatch(QUIZ, /isMoneyGated/);
+  const PLAN = readFileSync(new URL("./welcome-plan.ts", import.meta.url), "utf8");
+  assert.match(PLAN, /resultOnly: isBookingGated\(cell\(row, cols\.gateOutcome \?\? -1\)\),/);
+});
+
+// ── Route B: "Just exploring for now" (QZ-03), both sides of the switch ─────
+//
+// The switch (ROUTE_B_EXPLORING in lib/decode-gate.ts) decides what her row is
+// stamped. The stamp decides her welcome. So each side is shown end to end:
+// her answer, the stamp it gives under that side, and the message that follows.
+
+const exploringStamp = (routeB: boolean) => gateOutcome({ timing: EXPLORING_ANSWER, budget: "I'll decide on the call" }, routeB);
+const welcomeFor = (gate: string) =>
+  planDelayedWelcomes({
+    rows: [gatedRow(gate, { phone: "919800000005", leadId: "dq_exploring" })],
+    cols: GATED_COLS, now: NOW, cal: OPEN_CAL, limit: 10,
+  });
+
+test("route B welcome guard, switch ON: an exploring lead still gets her result, flagged result-only, so nothing asks her to book", () => {
+  assert.equal(exploringStamp(true), "nurture_exploring");
+  const p = welcomeFor(exploringStamp(true));
+  assert.equal(p.candidates.length, 1, "she is still welcomed: her result is hers");
+  assert.equal(p.candidates[0].leadId, "dq_exploring");
+  assert.equal(p.candidates[0].resultOnly, true);
+});
+
+test("route B welcome guard, switch OFF: the same answer gets today's welcome, with nothing held back", () => {
+  assert.equal(ROUTE_B_EXPLORING, false, "this is how it ships");
+  assert.equal(exploringStamp(false), "nurture_timing");
+  assert.equal(exploringStamp(ROUTE_B_EXPLORING), "nurture_timing");
+  const p = welcomeFor(exploringStamp(false));
+  assert.equal(p.candidates.length, 1);
+  assert.equal(p.candidates[0].resultOnly, false);
+  // And a row reopened by her READY reply is welcomed as any eligible row is.
+  assert.equal(welcomeFor("reopened").candidates[0].resultOnly, false);
 });
 
 /** Meta stubbed: every template send fails as "template does not exist", the

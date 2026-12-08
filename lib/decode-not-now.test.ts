@@ -107,14 +107,21 @@ test("the next-morning nudge is stage 1 rules, the day-3 nudge is stage 2 rules"
 // thank-you with free help instead of the booking. No booking of any kind may
 // appear on her screen, and nothing on it may name a price.
 
-const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut ? (");
+// Changed 9-Dec-2026 (QZ-03): the route-B screen now sits between the money
+// screen and the not-now screen, so the money screen ends where that begins.
+const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : exploringGated ? (");
+const EXPLORING_SCREEN = between(QUIZ, ") : exploringGated ? (", ") : gatedOut ? (");
 
 test("the money screen sits between the booked screen and the not-now screen", () => {
   assert.ok(MONEY_SCREEN.length > 0, "the money branch was not found; rewrite this test, do not delete it");
   const booked = QUIZ.indexOf("{already ? (");
   const money = QUIZ.indexOf(") : moneyGated ? (");
+  const exploring = QUIZ.indexOf(") : exploringGated ? (");
   const notNow = QUIZ.indexOf(") : gatedOut ? (");
-  assert.ok(booked > 0 && booked < money && money < notNow, "already booked wins, then money, then not now");
+  assert.ok(
+    booked > 0 && booked < money && money < exploring && exploring < notNow,
+    "already booked wins, then money, then exploring, then not now",
+  );
 });
 
 test("the money screen offers no booking at all", () => {
@@ -124,7 +131,8 @@ test("the money screen offers no booking at all", () => {
   assert.doesNotMatch(live, /<NextSteps\b/);
   assert.doesNotMatch(live, /Book my free session|#next-step|cal\.com/i);
   // The score card's own CTA: only the booking and not-now screens pass one.
-  assert.match(QUIZ, /const booking = done && !already && !gatedOut && !moneyGated;/);
+  // Changed 9-Dec-2026 (QZ-03): the route-B screen is the third that gets none.
+  assert.match(QUIZ, /const booking = done && !already && !gatedOut && !moneyGated && !exploringGated;/);
   assert.match(QUIZ, /const notNow = done && !already && gatedOut;/);
   const next = between(QUIZ, "next={", "/>");
   assert.match(next, /booking \? \{ href: "#next-step"/);
@@ -173,6 +181,92 @@ test("the money gate sends no Meta event of its own", () => {
   const block = between(QUIZ, "const shownGate: GateOutcome = done", "const hasReport");
   assert.ok(block.length > 0);
   assert.doesNotMatch(block, /trackLead|fbq|sendServerEvent|QualifiedSchedule|Schedule\b/);
+});
+
+// ── Route B: "Just exploring for now" (nurture_exploring, QZ-03) ────────────
+//
+// Built 9-Dec-2026 behind ROUTE_B_EXPLORING, which is off (lib/decode-gate.ts,
+// where both sides of the switch are tested). With it on she sees her score
+// and these words, and nothing to book.
+
+test("the route-B screen says exactly the approved words, and nothing else", () => {
+  assert.ok(EXPLORING_SCREEN.length > 0, "the route-B branch was not found; rewrite this test, do not delete it");
+  const words = code(EXPLORING_SCREEN)
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\{[^}]*\}/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  assert.ok(
+    words.endsWith(
+      "No problem. I will send you a short video on WhatsApp. When you are ready to start, reply READY and I will open my calendar.",
+    ),
+    words,
+  );
+  // One paragraph, no link, no button.
+  assert.equal((EXPLORING_SCREEN.match(/<p\b/g) ?? []).length, 1);
+  assert.doesNotMatch(code(EXPLORING_SCREEN), /<a\b|<button\b|href=/);
+});
+
+test("the route-B screen offers no booking at all", () => {
+  const live = code(EXPLORING_SCREEN);
+  assert.doesNotMatch(live, /<ScheduleClient\b/);
+  assert.doesNotMatch(live, /<NextSteps\b/);
+  assert.doesNotMatch(live, /Book my free session|#next-step|cal\.com/i);
+  assert.doesNotMatch(live, /₹|\bRs\.?\s?\d|\d{2},\d{3}|—/, "no price, no em dash");
+  // The score card's own button is passed only for `booking` and `notNow`,
+  // and an exploring-gated woman is neither.
+  assert.match(QUIZ, /const exploringGated = shownGate === "nurture_exploring";/);
+  assert.match(QUIZ, /const gatedOut = shownGate === "nurture_timing";/);
+});
+
+test("the route-B gate adds no event of any kind: not Meta, not the dataLayer", () => {
+  const live = code(QUIZ);
+  assert.doesNotMatch(live, /decode_gate_nurture_exploring/);
+  assert.equal((live.match(/exploringGated/g) ?? []).length, 3, "declared, read by `booking`, read by the screen switch");
+});
+
+test("the resume link honours a sheet stamp of nurture_exploring, like the two older gates", () => {
+  assert.match(
+    QUIZ,
+    /if \(fromSheet === "nurture_timing" \|\| fromSheet === "nurture_exploring" \|\| fromSheet === "nurture_money"\) \{/,
+  );
+});
+
+// ── Route C: the decision is shared and she is coming alone (QZ-03) ──────────
+
+test("route C's line sits directly above every booking card, and on no screen without one", () => {
+  assert.match(QUIZ, /\{ROUTE_C_LINE\}/);
+  const cards = (QUIZ.match(/<ScheduleClient\b/g) ?? []).length;
+  assert.equal(cards, 3);
+  assert.equal((QUIZ.match(/\{partnerLine\}\s*<div className="mt-6 text-left">\s*<ScheduleClient\b/g) ?? []).length, cards);
+  assert.equal((QUIZ.match(/\{partnerLine\}/g) ?? []).length, cards);
+  for (const [name, screen] of [["money", MONEY_SCREEN], ["route B", EXPLORING_SCREEN]] as const) {
+    assert.doesNotMatch(screen, /partnerLine|ROUTE_C_LINE/, name);
+  }
+});
+
+test("route C is worked out from her answers by id, shown only on the fresh run, and sent nowhere", () => {
+  const block = between(QUIZ, "const routeC =", "useEffect(");
+  assert.match(block, /done && !resumed &&/);
+  assert.match(block, /fitRoute\(\{\s*timing: a\.timing, budget: a\.budget, diagnosis: a\.diagnosis, decisionMaker: a\.decision,\s*partnerOnCall: partnerOnCallValue\(a\.decision, a\.partner\), otherProgramme: a\.programme,\s*\}\) === "C"/);
+  // The letter never reaches the dataLayer, Clarity, Meta or an address.
+  const live = code(QUIZ);
+  for (const sink of [/pushDL\([^)]*(fitRoute|routeC|route:)/, /clarityTag\([^)]*(fitRoute|routeC)/, /trackLead\([^)]*(fitRoute|routeC)/, /[?&](fit|route)=/]) {
+    assert.doesNotMatch(live, sink);
+  }
+  // It is kept on her device for the page where she picks her time.
+  assert.match(live, /rememberFitRoute\(fitRoute\(\{/);
+});
+
+test("the page where she picks her time shows route C's line from her device, and sends it nowhere", () => {
+  const BOOKED = read("app/session-booked/page.tsx");
+  assert.match(BOOKED, /import \{ ROUTE_C_LINE, recallFitRoute \} from "@\/lib\/fit-route";/);
+  assert.match(BOOKED, /const \[routeC\] = useState\(\(\) => recallFitRoute\(\) === "C"\);/);
+  assert.match(BOOKED, /\{routeC && \(\s*<p [^>]*>\s*\{ROUTE_C_LINE\}\s*<\/p>\s*\)\}/);
+  // The note every woman sees is unchanged.
+  assert.match(BOOKED, /If you make health decisions together with someone at home, please pick a slot/);
+  // Read for display only: it is in no Cal.com field, no fetch and no address.
+  assert.equal((code(BOOKED).match(/routeC/g) ?? []).length, 2);
 });
 
 test("the cron's free nudges read the same Gate Outcome column for the money gate", () => {

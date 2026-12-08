@@ -12,6 +12,7 @@ import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig } from "@/lib/cal-metadata";
 import { recordingOkLabel } from "@/lib/consent-wording";
+import { ROUTE_C_LINE, recallFitRoute } from "@/lib/fit-route";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
 
@@ -134,6 +135,12 @@ function CalcomStep({
     }
   });
 
+  // Route C (lib/fit-route.ts): she told the quiz the money decision is shared
+  // and that she will come alone. The quiz leaves the letter on this device;
+  // it is read once, here, and adds one line to the note above the calendar.
+  // Display only: it is never sent to Cal.com or anywhere else.
+  const [routeC] = useState(() => recallFitRoute() === "C");
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -234,7 +241,11 @@ function CalcomStep({
           "spots left". A warning box would read as a hurdle in front of the
           calendar she has already paid to reach, and a conditional note would
           single out the women who answered one way in the quiz. It asks for
-          nothing: no field, no checkbox, no second contact to capture. */}
+          nothing: no field, no checkbox, no second contact to capture.
+
+          9-Dec-2026 (QZ-03): the note above still shows to everyone. One line
+          is added under it for route C only (lib/fit-route.ts), the same line
+          she saw above her booking card. */}
       <div className="mx-auto mb-4 max-w-[var(--measure-prose)] border-t pt-3" style={{ borderColor: "rgba(36,31,26,0.10)" }}>
         <p className="text-[length:var(--fs-3xs)] font-medium text-[#241f1a]">Choosing your time</p>
         <p className="mt-1 text-[length:var(--fs-3xs)] leading-[var(--lh-tight)] text-[#6b6157]">
@@ -242,6 +253,11 @@ function CalcomStep({
           when they are also free for 15 minutes. I would rather explain it once, to both
           of you, than have you relay it afterwards.
         </p>
+        {routeC && (
+          <p className="mt-2 text-[length:var(--fs-3xs)] font-medium leading-[var(--lh-tight)] text-[#241f1a]">
+            {ROUTE_C_LINE}
+          </p>
+        )}
       </div>
 
       {/* Elevated dark card wrapping the embed — blends into the dark page */}
