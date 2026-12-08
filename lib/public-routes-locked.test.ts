@@ -7,7 +7,8 @@
  *
  *  - POST /api/lead and POST /api/leads: retired to 410. No live page calls them.
  *  - GET /api/leads/[leadId]: her first name only.
- *  - GET /api/lead-status: found, booked, sessionDate, gate, score. No name, no Paid.
+ *  - GET /api/lead-status: found, booked, sessionDate, gate, score, and the two
+ *    numbers on her own result screen (patternScore, markersHit). No name, no Paid.
  *  - GET /api/booking-access: no Cashfree call, no Sheets read.
  *
  * The pure rules are called directly. The wiring (what a route reads, what a
@@ -105,7 +106,7 @@ test("/api/leads/[leadId] reads only B:C, checks the id first, and answers { fir
 
 // ── GET /api/lead-status: no name, no Paid ──────────────────────────────────
 
-const HEADER = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Paid", "Booking Status", "Session Date", "Lead Score"];
+const HEADER = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Paid", "Booking Status", "Session Date", "Lead Score", "Weight Struggles", "Thyroid Score", "Blockers"];
 /** Gate Outcome past column BZ (index 77): the old A1:BZ read would miss it. */
 const WIDE = [...HEADER, ...Array.from({ length: 80 - HEADER.length }, (_, i) => `Col ${i}`), "Gate Outcome"];
 const rowFor = (cells: Record<string, string>) => WIDE.map((h) => cells[h] ?? "");
@@ -117,8 +118,8 @@ test("lead-status answers only what its callers read: no name, no phone, no emai
     rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Booking Status": "Booked", "Session Date": "2 Dec 2026, 11:00" }),
   ];
   const s = leadStatusFrom(all, "dq_1764512345678_ab12cd");
-  assert.deepEqual(Object.keys(s).sort(), ["booked", "found", "gate", "score", "sessionDate"]);
-  assert.deepEqual(s, { found: true, booked: true, sessionDate: "2 Dec 2026, 11:00", gate: "nurture_timing", score: 72 });
+  assert.deepEqual(Object.keys(s).sort(), ["booked", "found", "gate", "markersHit", "patternScore", "score", "sessionDate"]);
+  assert.deepEqual(s, { found: true, booked: true, sessionDate: "2 Dec 2026, 11:00", gate: "nurture_timing", score: 72, patternScore: null, markersHit: null });
   const flat = JSON.stringify(s);
   for (const secret of ["Priya", "9876543210", "p@example.com"]) assert.ok(!flat.includes(secret), secret);
 });
@@ -128,7 +129,7 @@ test("lead-status: the money gate reads back, so the resume link hides the booki
   // "View my result" button reopens the quiz by lead id, and the quiz reads
   // this to show her the thank-you screen again instead of the scheduler.
   const all = [WIDE, rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Gate Outcome": "nurture_money", "Lead Score": "31" })];
-  assert.deepEqual(leadStatusFrom(all, "dq_1764512345678_ab12cd"), { found: true, booked: false, sessionDate: "", gate: "nurture_money", score: 31 });
+  assert.deepEqual(leadStatusFrom(all, "dq_1764512345678_ab12cd"), { found: true, booked: false, sessionDate: "", gate: "nurture_money", score: 31, patternScore: null, markersHit: null });
   // Eligible and unknown values stay "", exactly as before.
   for (const v of ["eligible", "junk", ""]) {
     const rows = [WIDE, rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Gate Outcome": v })];
@@ -138,8 +139,65 @@ test("lead-status: the money gate reads back, so the resume link hides the booki
 
 test("lead-status: a cancelled slot is not booked, and an unknown lead is not found", () => {
   const all = [WIDE, rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Booking Status": "Cancelled", "Session Date": "2 Dec" })];
-  assert.deepEqual(leadStatusFrom(all, "dq_1764512345678_ab12cd"), { found: true, booked: false, sessionDate: "", gate: "", score: null });
+  assert.deepEqual(leadStatusFrom(all, "dq_1764512345678_ab12cd"), { found: true, booked: false, sessionDate: "", gate: "", score: null, patternScore: null, markersHit: null });
   assert.deepEqual(leadStatusFrom(all, "dq_0000000000000_nobody"), { found: false, booked: false });
+});
+
+// The resume link carries her lead id and no score, so the page reads the
+// number she saw from her row. Made-up rows throughout.
+const ID = "dq_1764512345678_ab12cd";
+
+test("lead-status: a row with a stored score answers that score and the sign count", () => {
+  const all = [WIDE, rowFor({ "Lead ID": ID, Name: "Asha Rao", Phone: "9000000000", Email: "test@example.com", "Lead Score": "64", "Thyroid Score": "57", Blockers: "4" })];
+  const s = leadStatusFrom(all, ID);
+  assert.equal(s.patternScore, 57);
+  assert.equal(s.markersHit, 4);
+  assert.equal(s.score, 64, "the Lead Score is a different number and is left exactly as it was");
+  // The booking writer appends a row that knows nothing about her score; the
+  // merge must keep what the quiz row wrote.
+  const two = [...all, rowFor({ "Lead ID": ID, "Booking Status": "Booked", "Session Date": "2 Dec 2026, 11:00" })];
+  assert.equal(leadStatusFrom(two, ID).patternScore, 57);
+  assert.equal(leadStatusFrom(two, ID).markersHit, 4);
+});
+
+test("lead-status: a row with no score cell answers null, never 0", () => {
+  const all = [WIDE, rowFor({ "Lead ID": ID, "Lead Score": "64" })];
+  const s = leadStatusFrom(all, ID);
+  assert.equal(s.patternScore, null);
+  assert.equal(s.markersHit, null);
+  // A sheet with neither column at all (the columns are added on first write).
+  const NARROW = HEADER.filter((h) => h !== "Thyroid Score" && h !== "Blockers" && h !== "Weight Struggles");
+  const old = [NARROW, NARROW.map((h) => (h === "Lead ID" ? ID : ""))];
+  assert.equal(leadStatusFrom(old, ID).patternScore, null);
+  assert.equal(leadStatusFrom(old, ID).markersHit, null);
+});
+
+test("lead-status: an older row falls back to the score in its sentence; junk reads as null", () => {
+  const sentence = "Report: No, I have not done one | Work: Homemaker | Pattern score: 71/100 (5/7)";
+  const older = [WIDE, rowFor({ "Lead ID": ID, "Weight Struggles": sentence })];
+  assert.equal(leadStatusFrom(older, ID).patternScore, 71);
+  // The score cell wins over the sentence when both are there.
+  const both = [WIDE, rowFor({ "Lead ID": ID, "Weight Struggles": sentence, "Thyroid Score": "43" })];
+  assert.equal(leadStatusFrom(both, ID).patternScore, 43);
+  // A real 0 is a score; anything that is not a whole 0 to 100 is not.
+  assert.equal(leadStatusFrom([WIDE, rowFor({ "Lead ID": ID, "Thyroid Score": "0", Blockers: "0" })], ID).patternScore, 0);
+  assert.equal(leadStatusFrom([WIDE, rowFor({ "Lead ID": ID, "Thyroid Score": "0", Blockers: "0" })], ID).markersHit, 0);
+  for (const junk of ["abc", "101", "-1", "=1+1", "57/100"]) {
+    const rows = [WIDE, rowFor({ "Lead ID": ID, "Thyroid Score": junk, Blockers: junk })];
+    assert.equal(leadStatusFrom(rows, ID).patternScore, null, junk);
+    assert.equal(leadStatusFrom(rows, ID).markersHit, null, junk);
+  }
+});
+
+test("lead-status: the two result numbers are all it adds; no answer, sign list or contact detail", () => {
+  const sentence = "Report: Yes, but it is older | Work: Teacher / educator | Pattern score: 57/100 (4/7)";
+  const all = [WIDE, rowFor({ "Lead ID": ID, Name: "Asha Rao", Phone: "9000000000", Email: "test@example.com", "Weight Struggles": sentence, "Thyroid Score": "57", Blockers: "4" })];
+  const s = leadStatusFrom(all, ID);
+  assert.deepEqual(Object.keys(s).sort(), ["booked", "found", "gate", "markersHit", "patternScore", "score", "sessionDate"]);
+  assert.equal(typeof s.patternScore, "number");
+  assert.equal(typeof s.markersHit, "number");
+  const flat = JSON.stringify(s);
+  for (const secret of ["Asha", "9000000000", "test@example.com", "Report", "Teacher", "Pattern score"]) assert.ok(!flat.includes(secret), secret);
 });
 
 test("/api/lead-status reads A1:DZ, checks the id first, and answers through leadStatusFrom", () => {
