@@ -93,7 +93,7 @@ test("what she already gave is one read-only line with a Change control", () => 
   assert.match(block, />\s*Change\s*<\/button>/);
   assert.equal((live.match(/>\s*Change\s*<\/button>/g) ?? []).length, 1);
   // The line holds her name and her number with the middle digits hidden,
-  // and is kept out of session recordings as the inputs it replaces were.
+  // and its text is marked to be masked in session recordings.
   assert.match(live, /maskIndianMobile\(indianMobileDigits\(f\.phone\)\)/);
   assert.match(block, /<p data-clarity-mask="true"/);
   // It sits above the email field, where the name field was.
