@@ -42,7 +42,6 @@ function rig(o: { mode?: SendMode; withHandler?: boolean } = {}) {
     recordStatuses: async (items) => { calls.statuses.push(items); return items.length; },
     recordOptOut: async (p) => { calls.optOuts.push(p); return "already"; },
     sendText: async (_to, text) => { calls.texts.push(text); return { sent: true }; },
-    sendReportReceived: async () => ({ success: true }),
     saveReport: async (r) => { calls.saved.push(r.messageId); return { saved: true, created: true }; },
     ...(o.withHandler === false
       ? {}
@@ -123,8 +122,8 @@ test("SENDS: a template_category_update on a trusted delivery is exactly one own
   assert.deepEqual(r.calls.appended, [], "no row in the Messages tab");
   assert.deepEqual(r.calls.statuses, []);
   assert.deepEqual(r.calls.texts, [], "no message to anyone else");
-  assert.deepEqual({ inbound: out.inbound, stored: out.stored, statuses: out.statuses, optOuts: out.optOuts, reportEvents: out.reportEvents }, {
-    inbound: 0, stored: 0, statuses: 0, optOuts: 0, reportEvents: 0,
+  assert.deepEqual({ inbound: out.inbound, stored: out.stored, statuses: out.statuses, optOuts: out.optOuts }, {
+    inbound: 0, stored: 0, statuses: 0, optOuts: 0,
   });
 });
 
@@ -167,7 +166,7 @@ test("UNCHANGED: a normal message delivery is stored and counted exactly as befo
   await withHandler.runAfter();
   await without.runAfter();
   assert.deepEqual(a, b);
-  assert.deepEqual(a, { statuses: 1, inbound: 1, stored: 1, appendFailed: [], optOuts: 0, reportEvents: 0, templateNotices: 0 });
+  assert.deepEqual(a, { statuses: 1, inbound: 1, stored: 1, appendFailed: [], optOuts: 0, templateNotices: 0 });
   assert.deepEqual(withHandler.calls.appended, without.calls.appended);
   assert.deepEqual(withHandler.calls.appended.map((m) => [m.messageId, m.direction, m.text, m.name]), [["wamid.in1", "in", "sample words", "Test Lead"]]);
   assert.deepEqual(withHandler.calls.statuses, without.calls.statuses);

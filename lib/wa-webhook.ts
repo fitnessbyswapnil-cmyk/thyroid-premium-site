@@ -28,23 +28,16 @@
  *  - REPORTS: a photo or document is saved to her Drive folder, in after():
  *    a bare promise dies when the invocation freezes. Once the save says
  *    saved, deps.afterReportSaved (lib/confirm-reply runReportAck) may thank
-<<<<<<< HEAD
  *    her, in the same after(). Nothing about her report goes to Meta: the
  *    ReportReceived event was switched off (WA-06) and then removed (TRK-06),
  *    and this file holds no Meta sender. Never send one to make up for the
  *    past.
-=======
- *    her, in the same after(). ReportReceived to Meta is switched OFF
- *    (REPORT_RECEIVED_TO_META, WA-06): nothing about her report goes to Meta.
- *    With the switch on it fires only when the request is trusted (signature
- *    valid, or no secret set yet), also in after().
  *  - TEMPLATE CATEGORY NOTICES (WA-10): a change under the field
  *    `template_category_update` (lib/wa-template-category) carries no message
  *    and no status. On a trusted delivery each one is handed to
  *    deps.onTemplateCategory in after() (lib/wa-template-moves: one settings
  *    row, one alert to the owner's own number). Untrusted: nothing. Nothing
  *    is stored in the Messages tab either way.
->>>>>>> 45460b1 (Meta's template category notice reaches the owner and Today (WA-10))
  *
  * LOGS: her name and her words never reach Workers Logs. A line names the last
  * four digits and the message type, nothing more.
@@ -246,12 +239,8 @@ export type WebhookResult = {
   /** Message ids whose Sheets append failed. Never her words. */
   appendFailed: string[];
   optOuts: number;
-<<<<<<< HEAD
-=======
-  reportEvents: number;
   /** Template category notices handed on (trusted deliveries only). */
   templateNotices: number;
->>>>>>> 45460b1 (Meta's template category notice reaches the owner and Today (WA-10))
 };
 
 const digitsOf = (s: string | undefined) => String(s ?? "").replace(/\D/g, "");
@@ -265,11 +254,7 @@ export async function processWebhook(
 ): Promise<WebhookResult> {
   const log = deps.log ?? ((l: string) => console.log(l));
   const error = deps.error ?? ((l: string) => console.error(l));
-<<<<<<< HEAD
-  const result: WebhookResult = { statuses: 0, inbound: 0, stored: 0, appendFailed: [], optOuts: 0 };
-=======
-  const result: WebhookResult = { statuses: 0, inbound: 0, stored: 0, appendFailed: [], optOuts: 0, reportEvents: 0, templateNotices: 0 };
->>>>>>> 45460b1 (Meta's template category notice reaches the owner and Today (WA-10))
+  const result: WebhookResult = { statuses: 0, inbound: 0, stored: 0, appendFailed: [], optOuts: 0, templateNotices: 0 };
   const values = (Array.isArray(body?.entry) ? body.entry : [])
     .flatMap((e) => (Array.isArray(e?.changes) ? e.changes : []))
     .map((c) => c?.value)
