@@ -2,15 +2,17 @@
  * GET /api/lead-status?leadId=dq_…
  *
  * Answers one question for the page: has this lead already chosen a slot, and
- * what does the sheet remember about her (the "not now" gate, her score)?
+ * what does the sheet remember about her (the "not now" gate, and the two
+ * numbers her own result screen showed)?
  *
  * Without it the resume link is stateless. A woman who booked in the browser,
  * then tapped the WhatsApp link, was offered the booking again with nothing on
  * screen saying she was already done.
  *
  * No auth: it is keyed on the lead id, and the lead id travels in WhatsApp
- * links and page URLs. So it returns only what its two callers read (see
- * lib/lead-lookup.ts): no name, no contact details and no Paid flag.
+ * links and page URLs. So it returns only what its one caller, the quiz's
+ * return visit, reads (see lib/lead-lookup.ts): no name, no contact details,
+ * no Paid flag and no internal Lead Score (TRK-04).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getSheetsClient } from "../admin/_lib";

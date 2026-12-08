@@ -15,8 +15,12 @@
  * payment. On 12-Sep that cost a real signal — /api/lead-status returned
  * `score: null` and `paid: false` for a woman who had scored "Best", paid, and
  * booked, because it was reading the booking row and ignoring the two before
- * it. With no score, /session-booked could not hand Cal.com a `qscore`, so the
- * cal webhook scored the booking 0 and QualifiedSchedule has never once fired.
+ * it. With no score, /session-booked had nothing to hand Cal.com, so the cal
+ * webhook scored the booking 0 and QualifiedSchedule did not fire.
+ *
+ * (That hand-off is gone. Since 9-Dec-2026 the route returns neither field,
+ * and the webhook reads her answers from her row itself. The rule below is
+ * still what every reader of a lead's rows relies on.)
  *
  * THE RULE: walk her rows oldest to newest and take the newest NON-EMPTY value
  * per column. Newer writers still win where they actually wrote something; a

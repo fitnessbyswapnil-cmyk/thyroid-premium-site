@@ -340,8 +340,8 @@ export async function POST(req: NextRequest) {
     // else the phone or email she booked with (lib/booking-lead-score). The
     // browser is not a link in the chain. No row, no answers, or a sheet that
     // cannot be read: no QualifiedSchedule. That is the conservative side, and
-    // Schedule has already gone either way. The old fallbacks (Cal metadata
-    // `qscore`, and a scan of Cal's booking-form answers, empty since 08-Sep)
+    // Schedule has already gone either way. The old fallbacks (a score in the
+    // Cal metadata, and a scan of Cal's booking-form answers, empty since 08-Sep)
     // carried a score, not answers, so they are gone.
     //
     // It runs in after(): the sheet lookup is a network round trip, and Cal.com

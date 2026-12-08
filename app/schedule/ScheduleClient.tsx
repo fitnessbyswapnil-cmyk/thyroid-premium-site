@@ -174,10 +174,8 @@ export default function ScheduleClient({
         ...prev,
         step1: { name: f.name.trim(), phone: phoneDigits, email },
         leadId,
-        // Carried to the Cal.com embed as metadata so the booking webhook can
-        // fire QualifiedSchedule. Cal's own form has no questions any more, so
-        // this is the only route the score has to the webhook.
-        qscore: extraAnswers?.leadScore,
+        // No score is kept here (TRK-04). Nothing read it: the booking webhook
+        // works out QualifiedSchedule from her Leads row, found by lead id.
         startedAt: new Date().toISOString(),
       }));
     } catch { /* non-critical */ }
@@ -220,8 +218,7 @@ export default function ScheduleClient({
     // ── straight to the calendar, no checkout ──
     // The lead is already captured (the quiz gate's Lead event, then
     // NATIVE_BOOKING_KEY and /api/quiz-lead above), so /session-booked
-    // receives step1, leadId and qscore and prefills the Cal.com embed from
-    // them.
+    // receives step1 and leadId and prefills the Cal.com embed from them.
     //
     // No orderId is written, and that is load-bearing rather than incidental:
     // /session-booked mints a Purchase only when it can resolve one ("No order
