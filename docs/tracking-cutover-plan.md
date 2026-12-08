@@ -189,6 +189,21 @@ first-seen time means no value. Nothing in that file reads the clock.
 
 Event names, counts and ids are unchanged by this.
 
+**Hashed identity keys** (9-Dec-2026, TRK-03 part 1 of 2): the four conversion
+pushes (`lead`, `initiate_checkout`, `purchase`, `schedule`) and
+`metaUserDataReady` also carry `em_sha256`, `ph_sha256` and `fn_sha256` as
+top-level dataLayer keys. Each is the lower-case hex SHA-256 of the email
+(trimmed, lower-cased), the phone (digits with the country code) and the first
+name (trimmed, lower-cased): the same values the server legs hash
+(`lib/identity-hash.ts`, checked against `lib/server-tracking.ts` in the tests).
+They sit beside the keys that were already there; no event id, event name or
+existing key changed. Hashing starts in `persistUserIdentity` and the result is
+kept in the tab's sessionStorage (`meta_identity_sha256`: digests and check
+numbers only). A key is on a push only once its hash is ready and only for the
+value that push itself carries; a push that is not ready goes out without it,
+with the same event id. Every other push never carries them. Which GTM tag
+reads them is decided in the container.
+
 **ReportReceived**: retired. Switched off on 9-Dec-2026 and its sender removed
 the same day; nothing in the app sends it. Her report is still stored, saved to
 Drive and answered on WhatsApp exactly as before. Never send anything to Meta
