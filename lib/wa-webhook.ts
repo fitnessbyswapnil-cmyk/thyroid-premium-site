@@ -12,7 +12,7 @@
  *    message is visible in her thread.
  *  - INBOUND: each message stands alone. One failed Sheets append used to
  *    abort the whole loop: every later message in the batch was lost, with
- *    its ReportReceived and Drive save, and the route still answered 200 so
+ *    its Drive save, and the route still answered 200 so
  *    Meta never resent it. Now a failure is logged by message id (never her
  *    words) and the next message carries on, and the failed one still gets
  *    its after() work.
@@ -28,19 +28,16 @@
  *  - REPORTS: a photo or document is saved to her Drive folder, in after():
  *    a bare promise dies when the invocation freezes. Once the save says
  *    saved, deps.afterReportSaved (lib/confirm-reply runReportAck) may thank
- *    her, in the same after(). ReportReceived to Meta is switched OFF
- *    (REPORT_RECEIVED_TO_META, WA-06): nothing about her report goes to Meta.
- *    With the switch on it fires only when the request is trusted (signature
- *    valid, or no secret set yet), also in after().
+ *    her, in the same after(). Nothing about her report goes to Meta: the
+ *    ReportReceived event was switched off (WA-06) and then removed (TRK-06),
+ *    and this file holds no Meta sender. Never send one to make up for the
+ *    past.
  *
  * LOGS: her name and her words never reach Workers Logs. A line names the last
  * four digits and the message type, nothing more.
  */
-import { createHash } from "node:crypto";
-import { buildUserData, type ActionSource, type EventData, type UserData } from "./server-tracking.ts";
 import { isStopInbound, STOP_REPLY_TEXT, type OptOutRecord } from "./wa-optout.ts";
 import { sendWhatsAppText } from "./whatsapp.ts";
-import { istDayKey } from "./ist-day.ts";
 import type { StatusInput } from "./wa-status.ts";
 
 export type WaMedia = { id?: string; mime_type?: string; filename?: string; caption?: string };
@@ -162,76 +159,6 @@ function queueStopReply(
   });
 }
 
-// ── ReportReceived ───────────────────────────────────────────────────────────
-
-/**
- * Whether her report photo or PDF also sends ReportReceived to Meta. OFF
- * (WA-06): her report is saved and answered, and Meta is told nothing.
- * processWebhook reads this unless its ctx says otherwise, which only the
- * tests do. Rollback is this one word. Nothing is sent for the past either
- * way.
- */
-export const REPORT_RECEIVED_TO_META = false;
-
-/**
- * Where ReportReceived says it happened. business_messaging needs
- * messaging_channel. If Meta's Test Events refuses it (for WhatsApp it can
- * expect a click-to-WhatsApp id these website leads do not have), the
- * fallback is "chat", which is already in the ActionSource union: change this
- * one constant.
- */
-export const REPORT_RECEIVED_ACTION_SOURCE: ActionSource = "business_messaging";
-
-/**
- * Hex digit 0-9 as a letter g-p (a-f stay). Same 16 symbols, same 64 bits,
- * no digits.
- */
-const HEX_DIGIT_AS_LETTER = "ghijklmnop";
-
-/**
- * report_<16 letters>_<IST yyyymmdd>: the first 16 hex of sha256("91" + last
- * 10 digits), with each digit 0-9 written as a letter g-p.
- *
- * The old id was report_<her last 10 digits>_<UTC day>: her phone number in
- * an unhashed field Meta stores, and a day that rolled over at 05:30 IST.
- * Because it held a number, lib/ledger kept it out of D1, so it had no
- * exactly-once guard and no retry. This id carries no number, so it is
- * ledgered: one event per woman per Indian day, and a failed send is resent.
- *
- * Why letters: plain hex has digits, and about 0.6% of 16-hex prefixes hold
- * a run lib/ledger's PHONE_IN_TEXT reads as a mobile number (10 digits from
- * 6-9), which would send those women's events unledgered. With no digit in
- * the hash, every id is ledgerable; the 8-digit day is too short to match.
- */
-export function reportReceivedEventId(phone: string, nowMs: number): string {
-  const last10 = String(phone ?? "").replace(/\D/g, "").slice(-10);
-  const h = createHash("sha256")
-    .update(`91${last10}`)
-    .digest("hex")
-    .slice(0, 16)
-    .replace(/[0-9]/g, (d) => HEX_DIGIT_AS_LETTER[Number(d)]);
-  return `report_${h}_${istDayKey(nowMs)}`;
-}
-
-export type ReportReceivedSend = {
-  eventId: string;
-  userData: UserData;
-  customData: EventData;
-  actionSource: ActionSource;
-  messagingChannel?: "whatsapp";
-};
-
-/** Everything sendCAPIEvent needs for one ReportReceived. The webhook and /api/admin/capi-test share it. */
-export function reportReceivedSend(phone: string, kind: string, nowMs: number): ReportReceivedSend {
-  return {
-    eventId: reportReceivedEventId(phone, nowMs),
-    userData: buildUserData({ phone, country: "in" }),
-    customData: { content_type: kind },
-    actionSource: REPORT_RECEIVED_ACTION_SOURCE,
-    ...(REPORT_RECEIVED_ACTION_SOURCE === "business_messaging" ? { messagingChannel: "whatsapp" as const } : {}),
-  };
-}
-
 // ── Processing ───────────────────────────────────────────────────────────────
 
 export type AppendInput = {
@@ -279,7 +206,6 @@ export type WebhookDeps = {
   recordOptOut: (phone: string) => Promise<OptOutRecord | boolean>;
   /** Free-form text inside her window. Defaults to lib/whatsapp sendWhatsAppText. */
   sendText?: (to: string, text: string) => Promise<{ sent: boolean; messageId?: string; skipped?: string; error?: string }>;
-  sendReportReceived: (phone: string, kind: string) => Promise<unknown>;
   saveReport: (r: SaveReportInput) => Promise<{ saved: boolean; created?: boolean; reason?: string }>;
   /**
    * After saveReport said saved: true for her photo or document, inside the
@@ -300,7 +226,6 @@ export type WebhookResult = {
   /** Message ids whose Sheets append failed. Never her words. */
   appendFailed: string[];
   optOuts: number;
-  reportEvents: number;
 };
 
 const digitsOf = (s: string | undefined) => String(s ?? "").replace(/\D/g, "");
@@ -310,12 +235,11 @@ const isoOf = (t: string | undefined) => (t && Number(t) > 0 ? new Date(Number(t
 export async function processWebhook(
   body: WaWebhook,
   deps: WebhookDeps,
-  ctx: { trusted: boolean; reportReceivedToMeta?: boolean },
+  ctx: { trusted: boolean },
 ): Promise<WebhookResult> {
-  const reportToMeta = ctx.reportReceivedToMeta ?? REPORT_RECEIVED_TO_META;
   const log = deps.log ?? ((l: string) => console.log(l));
   const error = deps.error ?? ((l: string) => console.error(l));
-  const result: WebhookResult = { statuses: 0, inbound: 0, stored: 0, appendFailed: [], optOuts: 0, reportEvents: 0 };
+  const result: WebhookResult = { statuses: 0, inbound: 0, stored: 0, appendFailed: [], optOuts: 0 };
   const values = (Array.isArray(body?.entry) ? body.entry : [])
     .flatMap((e) => (Array.isArray(e?.changes) ? e.changes : []))
     .map((c) => c?.value)
@@ -372,7 +296,7 @@ export async function processWebhook(
       // PR #170 (ThyroWell coaching taps) adds its skip here, BEFORE the STOP
       // check. isStopInbound already ignores coaching payloads on its own.
 
-      // Trusted only, like ReportReceived: a forged STOP must never put a
+      // Trusted only: a forged STOP must never put a
       // number on the list. While no secret is set, every request is trusted.
       // Only the STOP that put her on the list just now ("added", once per
       // number) is answered; a repeat, a Meta resend or a failed store is not.
@@ -412,25 +336,9 @@ export async function processWebhook(
 
       if (!found || (found.kind !== "image" && found.kind !== "document")) continue;
 
-      // ReportReceived → Meta: only while the switch is on (it is OFF, see
-      // REPORT_RECEIVED_TO_META), and then only from a request that is
-      // trusted: a forged POST must never put a conversion on someone's number.
-      if (reportToMeta && ctx.trusted) {
-        result.reportEvents++;
-        deps.after(async () => {
-          try {
-            const r = await deps.sendReportReceived(phone, found.kind);
-            log(`[wa-webhook] ReportReceived → Meta ***${phone.slice(-4)} result=${JSON.stringify(r).slice(0, 160)}`);
-          } catch (e) {
-            error(`[wa-webhook] ReportReceived failed (swallowed): ${errText(e)}`);
-          }
-        });
-      } else if (reportToMeta) {
-        log(`[wa-webhook] ReportReceived not sent for ***${phone.slice(-4)}: request signature not verified`);
-      }
       // Her report into her Drive folder while Meta still has it (the id stops
-      // resolving after ~30 days). Funnel leads only. Its own after(), so a
-      // slow Drive never holds up the Meta event.
+      // resolving after ~30 days). Funnel leads only, in its own after().
+      // Nothing about her report is sent to Meta: this file has no Meta sender.
       deps.after(async () => {
         try {
           const r = await deps.saveReport({

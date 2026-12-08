@@ -53,13 +53,12 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { sendCAPIEvent } from "@/lib/server-tracking";
 import { appendMessage } from "@/lib/wa-messages";
 import { saveReportFromWhatsApp } from "@/lib/report-save";
 import { recordStatuses } from "@/lib/wa-status";
 import { isOptedOut, recordOptOut } from "@/lib/wa-optout";
 import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-signature";
-import { processWebhook, reportReceivedSend, type WaWebhook } from "@/lib/wa-webhook";
+import { processWebhook, type WaWebhook } from "@/lib/wa-webhook";
 import { getLedgerDb } from "@/lib/ledger";
 import { sendWhatsAppButtons, sendWhatsAppText, sendWhatsAppVideo, waTemplatesV3Mode } from "@/lib/whatsapp";
 import {
@@ -152,16 +151,6 @@ export async function POST(req: NextRequest) {
         appendMessage,
         recordStatuses: (items) => recordStatuses(items),
         recordOptOut: (phone) => recordOptOut(phone),
-        sendReportReceived: (phone, kind) => {
-          const e = reportReceivedSend(phone, kind, Date.now());
-          return sendCAPIEvent("ReportReceived", {
-            eventId: e.eventId,
-            userData: e.userData,
-            customData: e.customData,
-            actionSource: e.actionSource,
-            messagingChannel: e.messagingChannel,
-          });
-        },
         saveReport: (input) => saveReportFromWhatsApp({ ...input, requireLead: true }),
         ...(reportAckMode !== "off"
           ? { afterReportSaved: (saved) => runReportAck(saved, reportAckCtx, reportAckDeps) }
