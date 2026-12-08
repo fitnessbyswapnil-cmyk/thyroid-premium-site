@@ -23,6 +23,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import { postJsonWithBotCheck, leadCountedFrom } from "@/lib/bot-check-post";
 
 // Inlined by `next build`. Empty means Turnstile is off.
 export const TURNSTILE_SITE_KEY = (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "").trim();
@@ -264,42 +265,26 @@ function TurnstileSlot({ attach, interactive, hint, hintColor }: {
 }
 
 /**
- * POST JSON with the bot check attached. With Turnstile off this is exactly
- * the plain fetch it replaces: same body, same headers, one request.
+ * POST JSON with the bot check attached. With Turnstile off the request is
+ * the plain fetch it replaces: same body, same headers.
  *
  * A 403 is retried ONCE with a fresh token. The likely cause for a real person
  * is a token that expired or was already spent between the challenge and her
  * tap; a bot's second token is refused just like its first.
+ *
+ * A 5xx answer, or no answer at all, is tried again after 1 second and after
+ * 3 seconds with the same body (SEC-06). The rules, and why a repeat is safe,
+ * are lib/bot-check-post.ts.
  */
 export async function postWithBotCheck(bot: BotCheck, url: string, body: Record<string, unknown>): Promise<Response> {
-  const send = async (): Promise<Response> => {
-    const token = bot.enabled ? await bot.getToken() : null;
-    try {
-      return await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(token ? { ...body, turnstileToken: token } : body),
-      });
-    } finally {
-      if (token) bot.reset();
-    }
-  };
-  const res = await send();
-  if (res.status === 403 && bot.enabled) return send();
-  return res;
+  return postJsonWithBotCheck(bot, url, body);
 }
 
 /**
  * Did the server count this as a real lead? False when it refused the token
- * (403) or saved the lead as unverified. Anything unreadable counts, as it
- * always has.
+ * (403), answered 5xx, or saved the lead as unverified. Anything unreadable
+ * counts, as it always has. The rule is lib/bot-check-post.ts.
  */
 export async function leadCounted(res: Response): Promise<boolean> {
-  if (res.status === 403) return false;
-  try {
-    const j = (await res.clone().json()) as { botCheck?: string } | null;
-    return j?.botCheck !== "unverified";
-  } catch {
-    return true;
-  }
+  return leadCountedFrom(res);
 }

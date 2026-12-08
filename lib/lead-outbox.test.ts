@@ -52,6 +52,7 @@ import {
   type StoredLead,
 } from "./lead-outbox.ts";
 import { OUTBOX_CALLS_PER_ROW, runLeadOutbox } from "./lead-outbox-run.ts";
+import { COUNT_LEAD_ON_SERVER_ERROR, POST_RETRY_WAITS_MS, leadCountedFrom, postJsonWithBotCheck } from "./bot-check-post.ts";
 
 const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 
@@ -1173,4 +1174,119 @@ test("the counts: waiting, given up and still recoverable, and the age of the ol
   assert.equal(leadOutboxLine(null), "Leads waiting for the sheet: could not be counted.");
   // Counts only: the answer has no lead id and no stored text.
   assert.deepEqual(Object.keys(counts ?? {}).sort(), ["dead", "oldestPendingMinutes", "pending"]);
+});
+
+// ── The browser: when a submission counts, and when the post is repeated ────
+
+const answer = (status: number, body: unknown = { ok: true }) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+test("leadCounted: 200 counts, 200 queued counts, 500 does not, 403 does not", async () => {
+  assert.equal(COUNT_LEAD_ON_SERVER_ERROR, false);
+  assert.equal(await leadCountedFrom(answer(200)), true);
+  assert.equal(await leadCountedFrom(answer(200, { ok: true, queued: true })), true);
+  assert.equal(await leadCountedFrom(answer(500, { error: "sheet_write_failed" })), false);
+  assert.equal(await leadCountedFrom(answer(503)), false);
+  assert.equal(await leadCountedFrom(answer(403, { error: "bot_check_failed" })), false);
+  // Unchanged: an unverified save does not count, an unreadable 200 does.
+  assert.equal(await leadCountedFrom(answer(200, { ok: true, botCheck: "unverified" })), false);
+  assert.equal(await leadCountedFrom(answer(200, { ok: true, botCheck: "unverified", queued: true })), false);
+  assert.equal(await leadCountedFrom(new Response("not json", { status: 200 })), true);
+  // The widget's two functions are these rules and nothing more.
+  const widget = src("app/components/TurnstileWidget.tsx");
+  assert.match(widget, /export async function leadCounted\(res: Response\): Promise<boolean> \{\s*return leadCountedFrom\(res\);\s*\}/);
+  assert.match(widget, /Promise<Response> \{\s*return postJsonWithBotCheck\(bot, url, body\);\s*\}/);
+});
+
+/** A bot check that hands out numbered tokens and counts its resets. */
+function fakeBot(enabled: boolean) {
+  const seen = { tokens: 0, resets: 0 };
+  return {
+    seen,
+    bot: {
+      enabled,
+      getToken: async () => `token-${++seen.tokens}`,
+      reset: () => {
+        seen.resets++;
+      },
+    },
+  };
+}
+
+function fakeFetch(answers: (number | Error)[]) {
+  const bodies: string[] = [];
+  const sleeps: number[] = [];
+  let n = 0;
+  return {
+    bodies,
+    sleeps,
+    io: {
+      fetchImpl: async (_url: string, init: RequestInit) => {
+        bodies.push(String(init.body));
+        const next = answers[Math.min(n++, answers.length - 1)];
+        if (next instanceof Error) throw next;
+        return answer(next);
+      },
+      sleep: async (ms: number) => {
+        sleeps.push(ms);
+      },
+    },
+  };
+}
+
+const BODY = { leadId: LEAD, leadEventId: "lead_test_event_1", name: "Test Lead" };
+
+test("postWithBotCheck: none on 200, two retries on 500 after 1 and 3 seconds, the same body every time", async () => {
+  assert.deepEqual([...POST_RETRY_WAITS_MS], [1000, 3000]);
+
+  const ok = fakeFetch([200]);
+  assert.equal((await postJsonWithBotCheck(fakeBot(false).bot, "/api/quiz-lead", BODY, ok.io)).status, 200);
+  assert.equal(ok.bodies.length, 1);
+  assert.deepEqual(ok.sleeps, []);
+  assert.equal(ok.bodies[0], JSON.stringify(BODY), "with the bot check off the body is exactly what was passed");
+
+  const down = fakeFetch([500]);
+  assert.equal((await postJsonWithBotCheck(fakeBot(false).bot, "/api/quiz-lead", BODY, down.io)).status, 500);
+  assert.equal(down.bodies.length, 3, "one try and two retries");
+  assert.deepEqual(down.sleeps, [1000, 3000]);
+  assert.equal(new Set(down.bodies).size, 1, "the same lead id and the same Meta event id on every try");
+
+  const recovers = fakeFetch([502, 200]);
+  assert.equal((await postJsonWithBotCheck(fakeBot(false).bot, "/api/quiz-lead", BODY, recovers.io)).status, 200);
+  assert.equal(recovers.bodies.length, 2);
+  assert.deepEqual(recovers.sleeps, [1000]);
+
+  for (const status of [400, 403, 404]) {
+    const refused = fakeFetch([status]);
+    assert.equal((await postJsonWithBotCheck(fakeBot(false).bot, "/api/quiz-lead", BODY, refused.io)).status, status);
+    assert.equal(refused.bodies.length, 1, `a ${status} is not repeated with the bot check off`);
+  }
+});
+
+test("postWithBotCheck: a request that gets no answer is retried the same way, and the last failure is the caller's", async () => {
+  const flaky = fakeFetch([new TypeError("Failed to fetch"), 200]);
+  assert.equal((await postJsonWithBotCheck(fakeBot(false).bot, "/api/quiz-lead", BODY, flaky.io)).status, 200);
+  assert.deepEqual(flaky.sleeps, [1000]);
+
+  const offline = fakeFetch([new TypeError("Failed to fetch")]);
+  await assert.rejects(postJsonWithBotCheck(fakeBot(false).bot, "/api/quiz-lead", BODY, offline.io), /Failed to fetch/);
+  assert.equal(offline.bodies.length, 3);
+  assert.deepEqual(offline.sleeps, [1000, 3000]);
+});
+
+test("postWithBotCheck with the bot check on: a fresh token per try, and the one 403 retry it always had", async () => {
+  const b = fakeBot(true);
+  const down = fakeFetch([500]);
+  await postJsonWithBotCheck(b.bot, "/api/quiz-lead", BODY, down.io);
+  assert.deepEqual(down.bodies.map((x) => JSON.parse(x).turnstileToken), ["token-1", "token-2", "token-3"]);
+  assert.equal(b.seen.resets, 3);
+  for (const x of down.bodies) assert.deepEqual({ ...JSON.parse(x), turnstileToken: undefined }, { ...BODY, turnstileToken: undefined });
+
+  const once = fakeFetch([403, 200]);
+  assert.equal((await postJsonWithBotCheck(fakeBot(true).bot, "/api/quiz-lead", BODY, once.io)).status, 200);
+  assert.equal(once.bodies.length, 2);
+  assert.deepEqual(once.sleeps, [], "the 403 retry does not wait");
+
+  const refused = fakeFetch([403]);
+  assert.equal((await postJsonWithBotCheck(fakeBot(true).bot, "/api/quiz-lead", BODY, refused.io)).status, 403);
+  assert.equal(refused.bodies.length, 2, "a second refusal is final");
 });
