@@ -55,6 +55,7 @@ import { lookupSheetAnswers } from '@/lib/booking-lead-score-sheet'
 import { idealClientVerdict } from '@/lib/ideal-client'
 import { stampIdealClientOnSheet } from '@/lib/ideal-client-stamp-sheet'
 import { applyBookingState } from '@/lib/booking-state-sheet'
+import { bookingAlertKey, sendOwnerAlert } from '@/lib/owner-alert'
 import { readBookingHint, describeHint, firstSignal } from '@/lib/booking-hints'
 import { getLedgerDb } from '@/lib/ledger'
 import { verifyCalSignature } from '@/lib/cal-signature'
@@ -376,6 +377,17 @@ export async function POST(req: NextRequest) {
           } else {
             const stamped = await stampIdealClientOnSheet(found?.rows, new Date().toISOString())
             console.log(`[cal-webhook] Ideal Client stamp uid=${uid}: ${stamped}`)
+            // Tell the owner on his own number, behind its switch
+            // (lib/owner-alert): once per booking uid, signed posts only, and
+            // only when the badge really landed. The text carries the slot
+            // time and nothing about her answers. Never throws.
+            if (stamped === 'stamped' && sig === 'valid') {
+              await sendOwnerAlert(
+                'ideal_booked',
+                { name, email, phone },
+                { dedupeKey: bookingAlertKey(uid, 'ideal_booked'), startMs: Date.parse(payload.startTime ?? '') },
+              )
+            }
           }
         } else {
           console.log(`[cal-webhook] Schedule not qualified uid=${uid} ideal: no (${verdict.reasons.join(',')}) source=${source}`)

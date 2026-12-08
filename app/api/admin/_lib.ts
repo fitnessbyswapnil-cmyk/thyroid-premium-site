@@ -14,6 +14,8 @@ import {
   FREE_NUDGE_RECENT_BOOKING_DAYS,
 } from "@/lib/reminder-plan";
 import { readRecentCalWindow } from "@/lib/cal-recent-window";
+import { startedCallsOf } from "@/lib/owner-alert";
+import type { UpcomingBooking } from "@/lib/precall-story";
 
 export const SHEET_NAME = "Leads";
 
@@ -203,6 +205,13 @@ export type CalState = {
    * booked". `status.recent` says why.
    */
   recentPhones: Set<string> | null;
+  /**
+   * Free calls whose slot started within the last hour, from the same two
+   * reads (no extra Cal.com call). Only the reminder cron asks for it
+   * (`recentPast: true`), for the owner's "Did she join?" alert. Null when it
+   * was not asked for.
+   */
+  startedCalls: UpcomingBooking[] | null;
 };
 
 /**
@@ -301,6 +310,7 @@ export async function fetchCalBookingState(
     cancelledPhones: new Set(),
     activeStarts: new Map(),
     recentPhones: null,
+    startedCalls: null,
   };
   const status: CalStatus = { keySet: !!apiKey, source: "none", fetched: 0, matched: 0, cancelled: 0, error: "", sample: [] };
   if (!apiKey) {
@@ -329,6 +339,10 @@ export async function fetchCalBookingState(
         const r = recentPhonesFromWindow(recent, now);
         state.recentPhones = r.phones;
         status.recent = r.note;
+        state.startedCalls = startedCallsOf(
+          [...upcoming, ...(recent && "bookings" in recent ? recent.bookings : [])],
+          now,
+        );
       }
       for (const email of state.active) state.cancelled.delete(email); // rebooked wins
       for (const phone of state.activePhones) state.cancelledPhones.delete(phone);

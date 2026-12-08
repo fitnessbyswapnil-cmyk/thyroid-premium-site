@@ -78,6 +78,13 @@ import {
   runReportAck,
   runReportAnswers,
 } from "@/lib/confirm-reply";
+import {
+  bookingAlertKey,
+  ownerAlertPhone,
+  replyAlertCandidatesOf,
+  runOwnerAlerts,
+  sendOwnerAlert,
+} from "@/lib/owner-alert";
 
 export const dynamic = "force-dynamic";
 
@@ -213,6 +220,13 @@ export async function POST(req: NextRequest) {
               db: getLedgerDb,
               sendText: sendWhatsAppText,
               appendMessage,
+              // To the owner's own number, behind its switch (lib/owner-alert).
+              onAsked: (tap, booking) =>
+                sendOwnerAlert(
+                  "reschedule_asked",
+                  { name: booking?.name, email: booking?.email, phone: tap.phone },
+                  { dedupeKey: bookingAlertKey(String(tap.message?.id ?? ""), "reschedule_asked") },
+                ),
             });
           } catch (err) {
             console.error("[reschedule-reply] threw (swallowed):", err instanceof Error ? err.message : String(err));
@@ -268,6 +282,25 @@ export async function POST(req: NextRequest) {
     } catch (err) {
       console.error("[report-answer] not scheduled:", err instanceof Error ? err.message : String(err));
     }
+  }
+
+  // A booked lead wrote: tell the owner on his own number (lib/owner-alert).
+  // Registered only for a trusted delivery that carries a typed or media
+  // message, and only while OWNER_ALERT_PHONE is set; the switch (off unless
+  // he turned it on) is read inside the job. Never her words: the alert says
+  // who, by first name, and nothing else.
+  try {
+    if (gate.trusted && replyAlertCandidatesOf(body, ownerAlertPhone()).length) {
+      after(async () => {
+        try {
+          await runOwnerAlerts(body, { trusted: gate.trusted }, { readBookings: readUpcoming });
+        } catch (err) {
+          console.error("[owner-alert] threw (swallowed):", err instanceof Error ? err.message : String(err));
+        }
+      });
+    }
+  } catch (err) {
+    console.error("[owner-alert] not scheduled:", err instanceof Error ? err.message : String(err));
   }
 
   return NextResponse.json({ ok: true });
