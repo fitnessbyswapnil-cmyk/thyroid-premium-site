@@ -16,6 +16,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { isTrackingHost } from '@/lib/tracking-host'
+import { fbcCookieStep } from '@/lib/fbc'
 
 const COOKIE_OPTS_SESSION = {
   path: '/',
@@ -57,9 +58,18 @@ export function middleware(req: NextRequest) {
   const { searchParams } = req.nextUrl
 
   // ── 1. fbclid → _fbc (Meta standard: fb.{version}.{ts}.{fbclid})
+  //
+  // One click id, one cookie, stamped the first time it is seen (lib/fbc.ts,
+  // TRK-07). A request that carries the click id the cookie already holds
+  // leaves the cookie alone: a reload or a second tap on the same ad must not
+  // restamp it, because every server event reads this value back. A new click
+  // id gets a new cookie. One that cannot be made into a real value writes
+  // nothing, and removes a cookie left by an earlier click.
   const fbclid = searchParams.get('fbclid')
   if (fbclid) {
-    res.cookies.set('_fbc', `fb.1.${Date.now()}.${fbclid}`, COOKIE_OPTS_LONG)
+    const step = fbcCookieStep({ existing: req.cookies.get('_fbc')?.value, fbclid, nowMs: Date.now() })
+    if (step.action === 'set') res.cookies.set('_fbc', step.value, COOKIE_OPTS_LONG)
+    else if (step.action === 'clear') res.cookies.delete('_fbc')
     // Also store raw fbclid for URL appending on CTA redirects
     res.cookies.set('_fbclid_raw', fbclid, COOKIE_OPTS_LONG)
   }

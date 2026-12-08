@@ -10,6 +10,7 @@ import {
   type PixelWindow,
 } from "../components/tracking/pixel-core.ts";
 import { isOwnerDevice, markOwnerDevice as writeOwnerDeviceMarker } from "../../lib/pageview-beacon.ts";
+import { browserFbc } from "../../lib/fbc.ts";
 
 // Default OFF. When ON, app/components/tracking/MetaPixel.tsx initialises the
 // pixel from <head> and this file sends the pixel's PageViews itself. Must be
@@ -163,18 +164,28 @@ export function getOrCreateExternalId(): string {
   }
 }
 
-// fbc = Facebook Click ID. Built from fbclid URL param and cached in sessionStorage
-// so it survives same-tab redirects (Cashfree return, etc.).
+// fbc = Facebook Click ID. The rules are lib/fbc.ts browserFbc (TRK-07): the
+// `_fbc` cookie first, because it is the value the server reads too, so the
+// browser and server legs of one event carry the same string. Only without a
+// cookie is a value built from the fbclid on the address, ONCE, and cached
+// whole with its time in sessionStorage, so it survives same-tab navigation
+// and every later call returns that same string. (It used to be rebuilt with a
+// new time on every call while fbclid was on the address.)
+const FBC_CACHE_KEY = "_fbc_cache";
+
 export function getFbc(): string {
   if (typeof window === "undefined") return "";
   try {
-    const fbclid = new URLSearchParams(window.location.search).get("fbclid");
-    if (fbclid) {
-      const fbc = `fb.1.${Date.now()}.${fbclid}`;
-      sessionStorage.setItem("_fbc_cache", fbc);
-      return fbc;
-    }
-    return sessionStorage.getItem("_fbc_cache") || "";
+    return browserFbc({
+      cookie: () => {
+        const match = document.cookie.match(/(?:^|;\s*)_fbc=([^;]+)/);
+        return match ? match[1] : "";
+      },
+      urlFbclid: () => new URLSearchParams(window.location.search).get("fbclid"),
+      readCache: () => sessionStorage.getItem(FBC_CACHE_KEY),
+      writeCache: (fbc) => sessionStorage.setItem(FBC_CACHE_KEY, fbc),
+      nowMs: () => Date.now(),
+    });
   } catch {
     return "";
   }
