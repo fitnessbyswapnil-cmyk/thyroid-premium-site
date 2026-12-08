@@ -858,7 +858,8 @@ test("the stamp titles are the payment-reminder cron's own", () => {
 });
 
 test("every positional fallback for Booking Status / Session Date points at S / T, not R / S", () => {
-  for (const rel of ["app/api/cron/payment-reminder/route.ts", "app/api/admin/broadcast/route.ts"]) {
+  // The bulk sender that shared these fallbacks was retired on 9-Dec-2026 (OPS-03).
+  for (const rel of ["app/api/cron/payment-reminder/route.ts"]) {
     const s = src(rel);
     assert.match(s, /const BOOKING_STATUS_FALLBACK = 18;/, rel);
     assert.match(s, /const SESSION_DATE_FALLBACK = 19;/, rel);

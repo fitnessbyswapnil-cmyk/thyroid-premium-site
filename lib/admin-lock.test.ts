@@ -64,10 +64,10 @@ test("SOURCE: no route reads a key from the address", () => {
   for (const f of API_ROUTES) {
     assert.doesNotMatch(code(f), /searchParams\s*\.get\(\s*["'`](k|key|admin_key|adminKey)["'`]\s*\)/, `${f} takes no key from the address`);
   }
+  // The two routes this test also read were retired on 9-Dec-2026 (OPS-03,
+  // retired/2026-12/). Neither answers any more.
   for (const f of ["app/api/admin/replay-schedule/route.ts", "app/api/admin/fathom-backfill/route.ts"]) {
-    const src = code(f);
-    assert.equal((src.match(/if \(!checkAdminKey\(req\)\) return NextResponse\.json\(\{ error: "unauthorized" \}, \{ status: 401 \}\)/g) ?? []).length, 2, `${f}: POST and GET both check the header`);
-    assert.doesNotMatch(src, /function authorized/, `${f} has no second way in`);
+    assert.equal(existsSync(join(root, f)), false, `${f} is retired`);
   }
 });
 
@@ -83,7 +83,8 @@ test("SOURCE: no desk screen puts the key into an address", () => {
 });
 
 test("SOURCE: every desk route still checks the key itself: the sign-in is in front of the key, not instead of it", () => {
-  assert.ok(ADMIN_ROUTES.length >= 30, `found ${ADMIN_ROUTES.length} desk routes`);
+  // 29 since ten unused desk routes were retired (OPS-03); it was 39.
+  assert.ok(ADMIN_ROUTES.length >= 25, `found ${ADMIN_ROUTES.length} desk routes`);
   for (const f of ADMIN_ROUTES) assert.match(code(f), /checkAdminKey\(/, `${f} checks the key`);
 });
 

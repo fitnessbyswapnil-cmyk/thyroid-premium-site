@@ -285,7 +285,6 @@ test("the IST day key rolls over at midnight in India, not at 05:30", () => {
 // ── No ReportReceived sender is left anywhere (TRK-06) ───────────────────────
 
 const LIB = readFileSync(join(import.meta.dirname, "wa-webhook.ts"), "utf8");
-const CAPI_TEST = readFileSync(join(import.meta.dirname, "..", "app/api/admin/capi-test/route.ts"), "utf8");
 
 /** Code only: comments may still name the event to say it is gone. */
 function code(source: string): string {
@@ -299,17 +298,6 @@ test("lib/wa-webhook exports no ReportReceived builder, id or switch, and import
   assert.doesNotMatch(LIB, /server-tracking/, "nothing from the Meta sender module");
   assert.doesNotMatch(LIB, /sendCAPIEvent|buildUserData|createHash/);
   assert.doesNotMatch(code(LIB), /ReportReceived|sendReportReceived|reportEvents|reportReceivedToMeta/);
-});
-
-test("capi-test sends PageView only: no ReportReceived check, and nothing imported from the webhook", () => {
-  assert.doesNotMatch(code(CAPI_TEST), /ReportReceived|reportReceivedSend|business_messaging|messagingChannel/);
-  assert.doesNotMatch(CAPI_TEST, /wa-webhook/);
-  assert.doesNotMatch(code(CAPI_TEST), /searchParams\.get\("event"\)/, "the event parameter is not read");
-  const sends = code(CAPI_TEST).match(/sendCAPIEvent\(\s*"([A-Za-z]+)"/g) ?? [];
-  assert.deepEqual(sends, ['sendCAPIEvent("PageView"'], "exactly one send, and it is the PageView");
-  // Still a Test Events send and nothing else: the code is required and passed on.
-  assert.match(CAPI_TEST, /\/\^TEST\\d\{3,\}\$\/\.test\(code\)/);
-  assert.match(CAPI_TEST, /testCode: code,/);
 });
 
 test("failureLine keeps the code and Meta's words, and says so when there are none", () => {

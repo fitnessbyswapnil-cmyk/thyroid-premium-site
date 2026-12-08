@@ -2,11 +2,11 @@
  * CallHeld → Meta. The ONE sender of this event (TRK-06).
  *
  * WHAT IT IS. CallHeld tells Meta which bookings turned into a real
- * conversation. Three callers reach it, and all three go through sendCallHeld
+ * conversation. Two callers reach it, and both go through sendCallHeld
  * below, so one set of rules decides every send:
  *  - the owner's "she attended" tap on the desk (/api/admin/call-outcome);
- *  - a Fathom recording in which she spoke (/api/fathom-webhook);
- *  - the Fathom history pull (/api/admin/fathom-backfill).
+ *  - a Fathom recording in which she spoke (/api/fathom-webhook).
+ * (A third, the Fathom history pull, was retired on 9-Dec-2026: retired/2026-12/.)
  * Fathom recording has been off since 1-Oct-2026 by the owner's choice, so the
  * desk tap is how attended calls reach Meta today. Each Fathom route used to
  * carry its own copy of the send; both copies are gone.

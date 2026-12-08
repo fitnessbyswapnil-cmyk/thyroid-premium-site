@@ -18,7 +18,8 @@
  *
  * READ-ONLY. It never writes the ledger and never sends an event. A Schedule
  * that is missing is repaired only by resending that same event with its own
- * id (/api/admin/replay-schedule), never by a new or correcting event.
+ * id, never by a new or correcting event. (The route that did that by hand,
+ * /api/admin/replay-schedule, was retired on 9-Dec-2026: retired/2026-12/.)
  *
  * NO CALL TO CAL.COM. The caller passes the bookings it already read: the
  * nightly job passes the list its own Cal.com read returned, and

@@ -1,7 +1,8 @@
 /**
  * Source-text guards for the desk's small clean-ups (WA-09, OPS-04):
  *  - the Cal.com sync talks to v2 only, with the key in a header;
- *  - the templates route stores no template wording and no account id;
+ *  - (the templates route this file also covered was retired on 9-Dec-2026,
+ *    OPS-03; its test went with it to retired/2026-12/lib/);
  *  - two fixture files carry only made-up phone numbers;
  *  - Analytics prints the hidden-as-test count and list in the agreed words.
  */
@@ -14,7 +15,6 @@ const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
 const CAL_LIB = "app/api/admin/_lib.ts";
-const TEMPLATES = "app/api/admin/templates/route.ts";
 const METRICS_ROUTE = "app/api/admin/metrics/route.ts";
 const ANALYTICS = "app/admin/AnalyticsDashboard.tsx";
 
@@ -28,24 +28,6 @@ test("the Cal.com sync: v2 only, the key never in a URL, and no word about the o
   assert.equal(src.split('status.error = "Cal.com v2 lookup failed this refresh";').length - 1, 2);
   assert.match(src, /source: "v2" \| "none";/, "v1 is no longer a possible source");
   assert.match(src, /Authorization: `Bearer \$\{apiKey\}`/);
-});
-
-test("the templates route keeps no template wording, no price and no account id of its own", () => {
-  const src = read(TEMPLATES);
-  assert.ok(!src.includes("299"), "the retired offer's price is gone");
-  for (const gone of ["BLOCKER_VIDEO_BODY", "BUTTON_TEXT", "BUTTON_URL", "DEFAULT_WABA", "blocker_video", "Vercel"]) {
-    assert.ok(!src.includes(gone), `${gone} must not come back`);
-  }
-  assert.ok(!/["'`]\d{12,}["'`]/.test(src), "no account id is written into the file");
-  assert.ok(!/\+91[\s\d]{10,}/.test(src), "no phone number is written into the file");
-  // No WABA named and none on the worker: 503 with the agreed hint, on both verbs.
-  assert.ok(src.includes('const WABA_HINT = "WHATSAPP_WABA_ID is not set on the worker.";'));
-  assert.match(src, /NextResponse\.json\(\{ error: "waba_id_missing", hint: WABA_HINT \}, \{ status: 503 \}\)/);
-  assert.equal(src.split("if (!wabaId) return noWaba();").length - 1, 2, "GET and POST both stop without a WABA");
-  assert.match(src, /String\(requested \?\? ""\)\.trim\(\) \|\| String\(process\.env\.WHATSAPP_WABA_ID \?\? ""\)\.trim\(\)/);
-  // A create brings its own name and its own words.
-  assert.match(src, /const name = String\(body\.name \?\? ""\)\.trim\(\);/);
-  assert.match(src, /if \(!replay && !bodyText\) \{\s+return NextResponse\.json\(\{ error: "body_missing"/);
 });
 
 /**

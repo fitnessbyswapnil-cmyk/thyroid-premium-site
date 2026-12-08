@@ -16,7 +16,7 @@
  */
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   CALL_CONTENT_NAME,
@@ -217,7 +217,6 @@ test("A4 no sender file types a health word into an event field", () => {
   assert.ok(files.length > 50, `the scan must see the code base (saw ${files.length} files)`);
   for (const must of [
     "app/api/cal-webhook/route.ts",
-    "app/api/admin/replay-schedule/route.ts",
     "app/api/quiz-lead/route.ts",
     "lib/meta-conversion.ts",
     "lib/meta-custom-data.ts",
@@ -423,31 +422,27 @@ function sendBlock(src: string, eventName: string): string {
 }
 
 const CAL_ROUTE = read("app/api/cal-webhook/route.ts");
-const REPLAY_ROUTE = read("app/api/admin/replay-schedule/route.ts");
+// The replay route and the Fathom history pull were retired on 9-Dec-2026
+// (OPS-03, retired/2026-12/): the live senders below are the only ones left.
+const RETIRED_SENDERS = ["app/api/admin/replay-schedule/route.ts", "app/api/admin/fathom-backfill/route.ts"];
 const QUIZ_ROUTE = read("app/api/quiz-lead/route.ts");
 const FATHOM_ROUTE = read("app/api/fathom-webhook/route.ts");
-const BACKFILL_ROUTE = read("app/api/admin/fathom-backfill/route.ts");
 const BOOKED_PAGE = read("app/booking-confirmed/page.tsx");
 const BEACON = read("lib/pageview-beacon.ts");
 
 test("B4 every dedup id is exactly what it was", () => {
-  // schedule_<uid>: the live sender, the replay, and the browser leg.
+  // schedule_<uid>: the live sender and the browser leg.
   assert.match(CAL_ROUTE, /const eventId = `schedule_\$\{uid\}`/);
   const schedule = sendBlock(CAL_ROUTE, "Schedule");
   assert.match(schedule, /^\{\s*\n\s*eventId, \/\/ SAME id as the browser Pixel/, "the Schedule send uses that id");
   assert.match(schedule, /customData: scheduleCustomData\(\),/);
   assert.match(schedule, /sourceUrl: SOURCE_URL,/);
   assert.match(schedule, /\btestCode,/);
-  const replay = sendBlock(REPLAY_ROUTE, "Schedule");
-  assert.match(replay, /eventId: `schedule_\$\{uid\}`,/);
-  assert.match(replay, /eventTime: Math\.floor\(createdAt \/ 1000\),/, "the replay keeps the booking's own time");
-  assert.match(replay, /customData: scheduleCustomData\(\),/);
-  // Since TRK-05 the replay carries a test code for the owner's own booking
-  // only, and only the one lib/replay-plan decided (lib/owner-test-routing.test.ts
-  // proves a real booking's plan has none). It still never reads a code itself.
-  assert.match(replay, /\.\.\.\(plan\.testCode \? \{ testCode: plan\.testCode \} : \{\}\),/, "the replay's only test code is the plan's");
-  assert.equal([...replay.matchAll(/testCode/g)].length, 3, "and that one line is the only mention of a code in the send");
-  assert.doesNotMatch(REPLAY_ROUTE, /process\.env\.META_TEST_EVENT_CODE/, "the replay never reads the env code itself");
+  // The manual replay is retired: the webhook is the one server sender of this id.
+  for (const f of RETIRED_SENDERS) assert.equal(existsSync(join(ROOT, f)), false, `${f} is retired`);
+  const scheduleSenders = routeFiles().filter((f) => /sendCAPIEvent\(\s*['"]Schedule['"]/.test(read(f)));
+  assert.deepEqual(scheduleSenders, ["app/api/cal-webhook/route.ts"], "one route sends Schedule");
+  assert.match(BOOKED_PAGE, /`schedule_\$\{uid\}`/);
   // Since TRK-02 the browser leg's id is built by scheduleDecision
   // (lib/booking-handoff) from the booking uid, and the page passes it on.
   assert.match(read("lib/booking-handoff.ts"), /eventId: `schedule_\$\{uid\}`/);
@@ -458,9 +453,9 @@ test("B4 every dedup id is exactly what it was", () => {
 
   // call_<uid>
   assert.equal(callHeldEventId("uid_test_1"), "call_uid_test_1");
-  // Since TRK-06 the two Fathom routes send through lib/call-held, which makes
-  // the id from the booking uid they pass. Neither builds an id of its own.
-  for (const route of [FATHOM_ROUTE, BACKFILL_ROUTE]) {
+  // Since TRK-06 the Fathom route sends through lib/call-held, which makes
+  // the id from the booking uid it passes. It builds no id of its own.
+  for (const route of [FATHOM_ROUTE]) {
     assert.match(route, /\bsendCallHeld\(/);
     assert.match(route, /bookingUid: match\.uid,/);
     assert.doesNotMatch(route, /sendCAPIEvent\(|`call_\$\{/);
@@ -488,7 +483,6 @@ test("B4 every dedup id is exactly what it was", () => {
 test("B4 no sender changed which events it sends: the same event names, from the same files", () => {
   const sends = (src: string) => [...src.matchAll(/sendCAPIEvent\(\s*['"](\w+)['"]/g)].map((m) => m[1]);
   assert.deepEqual(sends(CAL_ROUTE), ["Schedule", "QualifiedSchedule"]);
-  assert.deepEqual(sends(REPLAY_ROUTE), ["Schedule"]);
   assert.deepEqual(sends(QUIZ_ROUTE), ["QuizComplete", "Lead"]);
   assert.deepEqual(sends(read("lib/meta-conversion.ts")), [], "the Purchase send names its event through PROGRAM_EVENT_NAME");
   assert.match(read("lib/meta-conversion.ts"), /sendCAPIEvent\(PROGRAM_EVENT_NAME, \{/);

@@ -598,7 +598,7 @@ const PERMANENT = new Set(["media_expired", "too_large"]);
 const HINTS: Record<string, string> = {
   bad_input: "A WhatsApp media id and her 10-digit number are needed.",
   whatsapp_not_configured: "WHATSAPP_TOKEN is not set on the worker, so the file cannot be fetched from WhatsApp.",
-  token_rejected: "WhatsApp refused the access token. Check it at /api/admin/wa-token-check.",
+  token_rejected: "WhatsApp refused the access token.",
   media_expired: "WhatsApp no longer has this file. It keeps them for about 30 days, so ask her to send it again.",
   media_lookup_failed: "WhatsApp would not look the file up. Press it again.",
   media_download_failed: "The file did not download from WhatsApp. Press it again.",
@@ -843,7 +843,7 @@ export async function newestReportFor(phone: string, deps: DbDeps = {}): Promise
 
 // ── The index, for the CRM ──────────────────────────────────────────────────
 
-/** One drive_files row as GET /api/admin/reports hands it out. Her number only as its hash. */
+/** One drive_files row as listReports hands it out. Her number only as its hash. */
 export type ReportIndexRow = {
   mediaId: string;
   phoneKey: string;

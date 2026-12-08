@@ -877,8 +877,9 @@ test("/api/admin/mark finds its columns through lib/leads-mark and never writes 
   assert.deepEqual(wholeRowOneWrites(src), []);
 });
 
-test("the CRM timeline and admin/lead no longer read the Leads tab through a bounded range", () => {
-  for (const f of ["app/api/admin/crm/timeline/route.ts", "app/api/admin/lead/route.ts"]) {
+test("the CRM timeline no longer reads the Leads tab through a bounded range", () => {
+  // /api/admin/lead, the other reader this test covered, was retired on 9-Dec-2026 (OPS-03).
+  for (const f of ["app/api/admin/crm/timeline/route.ts"]) {
     const src = readFileSync(join(root, f), "utf8");
     const bounded = src.match(/range:\s*`[^`]*!A1?:[A-Z]{1,2}`/)?.[0] ?? null;
     assert.equal(bounded, null, `${f} reads ${bounded}`);

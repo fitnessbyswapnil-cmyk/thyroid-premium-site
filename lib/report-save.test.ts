@@ -915,18 +915,6 @@ test("listReports: every row, saved, pending or skipped, oldest written first, b
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
-test("GET /api/admin/reports: the save-report guard, word for word, and reads only", () => {
-  const guard = /  if \(!checkAdminKey\(req\)\) \{\n[^\n]*\n  \}/.exec(src("app/api/admin/save-report/route.ts"))?.[0];
-  assert.ok(guard, "save-report's guard moved: update this test");
-  const route = src("app/api/admin/reports/route.ts");
-  assert.ok(route.includes(guard), "the same admin-key check as every other /api/admin route");
-  assert.match(route, /import \{ checkAdminKey \} from "\.\.\/_lib";/);
-  assert.ok(route.indexOf(guard) < route.indexOf("listReports({"), "the check comes before any read");
-  assert.match(route, /export async function GET\(/);
-  assert.doesNotMatch(route, /export async function (POST|PUT|PATCH|DELETE)/);
-  assert.doesNotMatch(route, /\b(INSERT|UPDATE|DELETE FROM)\b/);
-});
-
 test("/api/cron/meta-retry runs the report retry job last, never on a dry run, and its answer is unchanged", () => {
   const route = src("app/api/cron/meta-retry/route.ts");
   // Since SEC-06 the calls the lead write just made (lib/lead-outbox-run.ts)

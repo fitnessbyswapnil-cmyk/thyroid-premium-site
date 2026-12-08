@@ -72,7 +72,7 @@ Every GTM row is an item to check in the console (§4).
 | Stape CAPI PageView | sGTM, fed by a web GA4 tag | Server | **GTM: check** which variable | Retired: Stape was cancelled 28-Nov-2026. |
 | Site server leg, full page load (since 3-Dec-2026) | `PageViewServerLeg.tsx` inline `<head>` script → `/api/events` | Server | `window._pageViewId` (`pv_<ms>_<rand9>`), set before GTM so tag 75's variable 167 reuses it | Pairs with tag 75. Flag on: renders nothing. `lib/pageview-beacon.ts`. |
 | Site server leg, client-side route change | `RouteTracker` → `/api/events` | Server | fresh `pv_<ms>_<rand9>`, never written to `_pageViewId` | No browser leg exists (tag 75 fires once per document, disablePushState on). Flag on: not sent. |
-| `/api/admin/capi-test` | admin only | Server | `capitest_<ms>` | PageView only (the `event=report` check went with ReportReceived, 9-Dec-2026). Always carries a test code, so it never counts. A fresh id per call, so the ledger never answers a repeat check as a duplicate. |
+| `/api/admin/capi-test` (RETIRED 9-Dec-2026, OPS-03: no longer answers; file in `retired/2026-12/`) | admin only | Server | `capitest_<ms>` | PageView only (the `event=report` check went with ReportReceived, 9-Dec-2026). Always carries a test code, so it never counts. A fresh id per call, so the ledger never answers a repeat check as a duplicate. |
 
 Dedup today: yes (browser GTM + sGTM share an id, source unseen). Flag on: only
 if the sGTM PageView tag carries the head id (§4-B step B2/B3).
@@ -140,7 +140,7 @@ different event name and cannot collide with Purchase.
 | dataLayer `schedule` | `trackSchedule` from `/booking-confirmed` (live) and `/confirm-session` (retired free flow). `claimScheduleOnce` limits it to one per uid per browser. Since 9-Dec-2026 the page takes the booking (uid, name, date, time) from the hand-off `/session-booked` leaves in the tab's sessionStorage (`lib/booking-handoff.ts`), never from the page address, and pushes only when that hand-off is there and under 30 minutes old. The push carries the event id, the product labels and the user signals; her name, date and time are no longer top-level keys of it. | feeds GTM | `schedule_<uid>` | No direct fbq since `3a0b119`. Where sessionStorage is refused there is no browser leg; the server leg below still sends the same id. |
 | GTM "Meta Pixel - Schedule (Browser)" | web GTM | Browser | **GTM: check** it is `{{DLV - event_id}}` | Advanced matching from `metaUserData`. |
 | `/api/cal-webhook` | BOOKING_CREATED | Server | `schedule_<uid>` | The intended server leg. |
-| `/api/admin/replay-schedule` | manual admin replay | Server | `schedule_<uid>` | Only for bookings the webhook missed. Replaying one the webhook DID send makes a second server leg. |
+| `/api/admin/replay-schedule` (RETIRED 9-Dec-2026, OPS-03: no longer answers; file in `retired/2026-12/`) | manual admin replay | Server | `schedule_<uid>` | Only for bookings the webhook missed. Replaying one the webhook DID send makes a second server leg. |
 | sGTM | `3a0b119` saw the server container forwarding the `schedule` push | Server | **GTM: check** | The current sGTM tag list (PageView, Lead, InitiateCheckout, Purchase, CalcomView) has no Schedule tag. Confirm none remains. |
 | `/api/events` | rejects Schedule with 409 | | | |
 
@@ -148,9 +148,10 @@ different event name and cannot collide with Purchase.
 
 **CallHeld** (custom): server only, action_source phone_call, `call_<uid>`,
 event_time = call start. ONE sender since 9-Dec-2026, `lib/call-held.ts`
-(`sendCallHeld`), reached by three callers that all pass the booking uid: the
-desk's "she attended" tap (`/api/admin/call-outcome`), `/api/fathom-webhook`
-and `/api/admin/fathom-backfill`. One set of rules for all three: not sent for
+(`sendCallHeld`), reached by two callers that both pass the booking uid: the
+desk's "she attended" tap (`/api/admin/call-outcome`) and `/api/fathom-webhook`
+(a third, `/api/admin/fathom-backfill`, was retired on 9-Dec-2026, OPS-03).
+One set of rules for both: not sent for
 a no-show, for no booking uid, for no email and no phone, for the owner's own
 test identity (Test Events when the worker holds a code), or for a call more
 than 7 days old. No custom_data. The id is the same whichever caller sends, so
