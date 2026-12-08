@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { STORIES, type Story } from "@/app/components/VideoTestimonial";
+import { FIRST_VIEW, firstView } from "@/lib/decode-proof-cut";
 
 // /decode client videos: three stories, ONE card template (owner, 7-Dec-2026:
 // Kshama's large card did not match Fathima's and Rashmi's). Every card is
@@ -279,6 +280,12 @@ export default function ClientStories() {
   // Kshama's story first (the shared data marks it `featured`), then the
   // rest in their own order. Same card for every one.
   const ordered = [...STORIES.filter((s) => s.featured), ...STORIES.filter((s) => !s.featured)];
+  // The first view (9-Dec-2026, WP-A5): three stories show; any story past
+  // the third waits behind "See more results", in the same card and the same
+  // grid, right under them. There are three stories today, so all of them
+  // show and no control is drawn. Nothing is cut: a story that is not in the
+  // first view is in the rest (lib/decode-proof-cut.ts).
+  const { top, more } = firstView(ordered, FIRST_VIEW.videos);
 
   return (
     <section className="video-c" aria-labelledby="video-c-heading">
@@ -291,10 +298,20 @@ export default function ClientStories() {
         </header>
 
         <div className="video-c-grid">
-          {ordered.map((story) => (
+          {top.map((story) => (
             <StoryCard key={story.id} story={story} register={register} onPlay={handlePlay} />
           ))}
         </div>
+        {more.length > 0 && (
+          <details className="video-c-more">
+            <summary className="video-c-more-btn">See more results</summary>
+            <div className="video-c-grid">
+              {more.map((story) => (
+                <StoryCard key={story.id} story={story} register={register} onPlay={handlePlay} />
+              ))}
+            </div>
+          </details>
+        )}
       </div>
     </section>
   );

@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scoreBooking } from "./lead-score.ts";
+import { QUESTION_COUNT } from "../app/decode/first-question.ts";
 
 const QUIZ = readFileSync(
   join(import.meta.dirname, "..", "app/decode/DecodeQuiz.tsx"),
@@ -93,6 +94,16 @@ test("no option label changed when the order did", () => {
     assert.deepEqual(found[id], options, `${id}'s answers must not change`);
   }
   assert.equal(questions().length, 12);
+});
+
+test("the count /decode shows is the length of this list", () => {
+  // 9-Dec-2026 (WP-A5). /decode says how many taps the quiz takes, under
+  // every button and in its first step. The page is a server component and
+  // cannot read this list out of the quiz's client file, so the number is
+  // carried by QUESTION_COUNT in a plain module. This holds it to the list:
+  // add or drop a question and the suite fails until the constant follows.
+  // lib/decode-landing.test.ts holds the page's words to the constant.
+  assert.equal(QUESTION_COUNT, questions().length);
 });
 
 test("the same answers still score the same total", () => {

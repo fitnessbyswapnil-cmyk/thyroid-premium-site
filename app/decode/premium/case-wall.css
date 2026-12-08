@@ -81,6 +81,62 @@
   }
 }
 
+/* ── "See more results" (9-Dec-2026, WP-A5) ───────────────────────────────
+   The wall opens with a first view; the rest of the cards wait inside a
+   native <details> right under it. Closed, it is one quiet control: a white
+   pill with a hairline edge and ink type, never red, so it does not compete
+   with the page's one red button. Open, the control leaves and the cards
+   carry on the wall in the same grids, at the same gap: still stacked, never
+   sideways. */
+.theme-clinic.decode-premium .wall-c .wall-c-more {
+  margin-top: 24px;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-more[open] {
+  margin-top: 0;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-more-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-height: 48px;
+  margin: 0 auto;
+  padding: 0 24px;
+  list-style: none;
+  cursor: pointer;
+  background: var(--dp-white);
+  border: 1px solid rgba(34, 9, 15, 0.2);
+  border-radius: 999px;
+  color: var(--dp-ink);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+}
+.theme-clinic.decode-premium .wall-c .wall-c-more-btn::-webkit-details-marker {
+  display: none;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-more-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.theme-clinic.decode-premium .wall-c .wall-c-more[open] > .wall-c-more-btn {
+  display: none;
+}
+/* The first grid inside follows the wall's last grid at the chats' gap. */
+.theme-clinic.decode-premium .wall-c .wall-c-more > .wall-c-grid:first-of-type {
+  margin-top: 20px;
+}
+@media (min-width: 720px) {
+  .theme-clinic.decode-premium .wall-c .wall-c-more > .wall-c-grid:first-of-type {
+    margin-top: 24px;
+  }
+}
+@media (hover: hover) {
+  .theme-clinic.decode-premium .wall-c .wall-c-more-btn:hover {
+    border-color: rgba(34, 9, 15, 0.45);
+  }
+}
+
 /* ── Card ─────────────────────────────────────────────────────────────── */
 .theme-clinic.decode-premium .wall-c .wall-c-card {
   display: flex;

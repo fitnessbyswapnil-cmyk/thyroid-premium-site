@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { WALL } from "@/app/components/TransformationWall";
 import { ALL_CARDS, type ProofCard } from "@/app/components/WhatsappProofSection";
+import { FIRST_VIEW, firstView } from "@/lib/decode-proof-cut";
 
 // /decode results wall: ONE wall, ONE card template, every published woman's
 // result (owner, 7-Dec-2026, after Aakash Varma's ad page: one card style for
@@ -156,6 +157,21 @@ const CARDS: Card[] = [...PHOTO_CARDS, ...CHAT_CARDS]
 // a tall whole screenshot.
 const PHOTOS = CARDS.filter((c) => c.kind === "photo");
 const CHATS = CARDS.filter((c) => c.kind === "chat");
+
+// THE FIRST VIEW (9-Dec-2026, WP-A5, LP-01; the owner's yes on the cut is
+// asked for in the pull request). The wall opens with the first four photo
+// cards and the first three chats, in ORDER above, and every other card
+// waits behind "See more results": the same card, in the same grid, right
+// under the first view, one tap away. Until then every card showed at once,
+// which on a phone put about ten screens of proof between the hero and the
+// next section. Nothing is cut from the page: a card that is not in the
+// first view is in the rest (lib/decode-proof-cut.ts), and every one of them
+// is in the page's HTML from the start. Still stacked, never a carousel, and
+// every screenshot still whole. Which cards open the wall is ORDER's call:
+// move a key up that list to move its card into the first view.
+const PHOTO_VIEW = firstView(PHOTOS, FIRST_VIEW.photos);
+const CHAT_VIEW = firstView(CHATS, FIRST_VIEW.chats);
+const HAS_MORE = PHOTO_VIEW.more.length + CHAT_VIEW.more.length > 0;
 
 // The heading counts WOMEN, not cards, and the count is derived, never typed.
 // Namrata has two cards (her before/after and her own message; the homepage
@@ -481,15 +497,39 @@ export default function CaseWall() {
         {/* Stacked, never a carousel: one column on a phone, two from 720px,
             three from 1024px (case-wall.css). Photos, then chats. */}
         <div className="wall-c-grid" data-kind="photo">
-          {PHOTOS.map((card) => (
+          {PHOTO_VIEW.top.map((card) => (
             <CaseCard key={card.key} card={card} />
           ))}
         </div>
         <div className="wall-c-grid wall-c-grid-chat" data-kind="chat">
-          {CHATS.map((card) => (
+          {CHAT_VIEW.top.map((card) => (
             <CaseCard key={card.key} card={card} />
           ))}
         </div>
+
+        {/* The rest of the wall, one tap away. A native <details>: no script,
+            and the cards are in the page from the start. Once open, the
+            control leaves (case-wall.css) and the cards carry on the wall in
+            the same two grids. */}
+        {HAS_MORE && (
+          <details className="wall-c-more">
+            <summary className="wall-c-more-btn">See more results</summary>
+            {PHOTO_VIEW.more.length > 0 && (
+              <div className="wall-c-grid" data-kind="photo">
+                {PHOTO_VIEW.more.map((card) => (
+                  <CaseCard key={card.key} card={card} />
+                ))}
+              </div>
+            )}
+            {CHAT_VIEW.more.length > 0 && (
+              <div className="wall-c-grid wall-c-grid-chat" data-kind="chat">
+                {CHAT_VIEW.more.map((card) => (
+                  <CaseCard key={card.key} card={card} />
+                ))}
+              </div>
+            )}
+          </details>
+        )}
       </div>
     </section>
   );

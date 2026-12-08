@@ -18,6 +18,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { QUESTION_COUNT } from "../app/decode/first-question.ts";
+import { FIRST_VIEW, firstView } from "./decode-proof-cut.ts";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -39,15 +41,38 @@ const COACH = read("app/decode/CoachIntro.tsx");
 const STICKY = read("app/decode/DecodeStickyCta.tsx");
 const WALL = read("app/components/TransformationWall.tsx");
 
-const CTA_LABEL = "Book my 1-1 Thyroid Consultation";
-// The consultation went free on 23-Sep-2026 (owner). This was
-// "₹299 &middot; 60-min Thyroid Root Cause Session" until then, and
-// "Free &middot; 60-min Thyroid Root Cause Session" until 6-Dec-2026 (phase
-// 2: the session name meant nothing to her yet; the count is the reason to
-// trust it). The test below still exists for the same reason it always did:
-// every CTA must say the same thing about cost, so one stale button cannot
-// promise a different offer.
-const CTA_SUB = "Free &middot; 60-min call &middot; 100+ thyroid women coached";
+/** How many questions the quiz really asks: the entries of QUESTIONS in
+ *  DecodeQuiz.tsx, counted the way lib/decode-quiz-order.test.ts reads them. */
+const quizQuestionCount = (): number => {
+  const quiz = read("app/decode/DecodeQuiz.tsx");
+  const at = quiz.indexOf("const QUESTIONS: Q[] = [");
+  assert.ok(at > -1, "the quiz's question list must be found");
+  const block = quiz.slice(at, quiz.indexOf("\n];", at));
+  return [...block.matchAll(/id: "([a-z]+)"[\s\S]*?options: \[([^\]]*)\]/g)].length;
+};
+
+// 9-Dec-2026 (WP-A5, LP-02): the button says what the tap does. It read
+// "Book my 1-1 Thyroid Consultation" and opened a quiz, not a calendar.
+const CTA_LABEL = "Find what is blocking my weight";
+// The line under every button. History: "₹299 &middot; 60-min Thyroid Root
+// Cause Session" until the consultation went free on 23-Sep-2026 (owner),
+// "Free &middot; 60-min Thyroid Root Cause Session" until 6-Dec-2026, then
+// "Free &middot; 60-min call &middot; 100+ thyroid women coached". Since
+// 9-Dec-2026 (WP-A5) it says what happens next: the taps, then her call
+// time. The number is the quiz's own question count, read off the list here
+// and never typed, on the page or in this file. The test below still exists
+// for the same reason it always did: every button must carry the same line,
+// so one stale button cannot describe a different offer.
+const CTA_SUB = `${quizQuestionCount()} quick taps, then pick your call time`;
+/** How the page and the sticky bar write the taps count: as the shared
+ *  constant, in JSX or inside a template string. */
+const COUNT_SLOT = /\$?\{QUESTION_COUNT\}/g;
+/** A line with the count filled in, as she reads it. */
+const withCount = (line: string) => line.replace(COUNT_SLOT, String(QUESTION_COUNT));
+/** True when a line that names the taps takes the number from the shared
+ *  constant: the constant is in it, and no digit is typed in front of
+ *  "quick taps". */
+const tapsComeFromTheList = (line: string) => /\{QUESTION_COUNT\}/.test(line) && !/\d+\s+quick taps/.test(line);
 /** The middot written as an entity or as the character reads the same. */
 const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
 
@@ -55,14 +80,21 @@ const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
 const heroOf = (code: string) =>
   code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
 
-test("every /decode CTA carries the ad's own label", () => {
+test("every /decode button carries the same label, and it says what the tap does", () => {
   // Since 6-Dec-2026 (phase 2) every Book button on the page is BookButton,
   // so page.tsx writes the pill once; the sticky bar writes its own.
+  // 9-Dec-2026 (WP-A5, LP-02): the label is "Find what is blocking my
+  // weight". Until then this test was "carries the ad's own label", and the
+  // label was "Book my 1-1 Thyroid Consultation".
   const labels = [...PAGE.matchAll(/cta-button[\s\S]{0,400}?>\s*\n\s*([^<\n]+)\n/g)]
     .map((m) => m[1].trim());
   assert.ok(labels.length >= 1, "expected the page's Book pill");
   for (const label of labels) assert.equal(label, CTA_LABEL);
   assert.ok(STICKY.includes(CTA_LABEL), "the sticky bar must use the same label");
+  // The tap opens the quiz, so no button on the page says "Book".
+  for (const [file, src] of [["page.tsx", PAGE], ["DecodeStickyCta.tsx", STICKY]] as const) {
+    assert.ok(!uncommented(src).includes("Book my 1-1 Thyroid Consultation"), `${file}: the old label is gone`);
+  }
 });
 
 test("a Book button in the hero, after the proof, after the fit list, after the steps and at the end", () => {
@@ -130,13 +162,53 @@ test("the one-tap start is the quiz's own first question, posted to the quiz", (
   for (const m of PAGE.matchAll(/<form action="([^"]+)"/g)) assert.equal(m[1], "/decode/quiz");
 });
 
-test("every /decode CTA says the same thing about cost", () => {
+test("every /decode button carries the same line under it: the taps, then her call time", () => {
+  // Was "every /decode CTA says the same thing about cost" until 9-Dec-2026
+  // (WP-A5): the line no longer states a cost, and the rule it keeps is the
+  // same one, that no button describes a different offer from the others.
   const sub = (src: string) => [...src.matchAll(/<span className="cta-sub">([^<]+)</g)].map((m) => sameDots(m[1].trim()));
   const page = sub(PAGE);
   const sticky = sub(STICKY);
-  assert.ok(page.length >= 1, "the page's Book pill needs its cost line");
+  assert.ok(page.length >= 1, "the page's pill needs its line");
   assert.ok(sticky.length >= 1, "so does the sticky bar");
-  for (const s of [...page, ...sticky]) assert.equal(s, sameDots(CTA_SUB));
+  for (const s of [...page, ...sticky]) assert.equal(withCount(s), sameDots(CTA_SUB));
+  assert.equal(CTA_SUB, "12 quick taps, then pick your call time", "what she reads today, with twelve questions in the quiz");
+});
+
+test("the number of taps on /decode is the quiz's own question count, never typed", () => {
+  // 9-Dec-2026 (WP-A5, LP-02). AGENTS.md: never hardcode a number that comes
+  // from a list. The page is a server component and the list sits in the
+  // quiz's client file, so the count is carried by one constant in a plain
+  // module (app/decode/first-question.ts). This test holds that constant to
+  // the list, and everything she reads to the constant.
+  const count = quizQuestionCount();
+  assert.equal(count, 12, "the quiz asks twelve questions today; if that changes, QUESTION_COUNT changes with it");
+  assert.equal(QUESTION_COUNT, count, "QUESTION_COUNT in app/decode/first-question.ts must equal the length of QUESTIONS in DecodeQuiz.tsx");
+
+  // The line under every button, on the page and on the sticky bar.
+  const subs = [PAGE, STICKY].flatMap((src) => [...src.matchAll(/<span className="cta-sub">([^<]+)</g)].map((m) => m[1].trim()));
+  assert.ok(subs.length >= 2, "the page's pill and the sticky bar");
+  for (const s of subs) {
+    assert.ok(tapsComeFromTheList(s), `"${s}" must take the number from QUESTION_COUNT`);
+    assert.equal(withCount(s), `${count} quick taps, then pick your call time`);
+  }
+  // The first of the three steps.
+  const steps = rendered("app/decode/page.tsx").match(/const STEPS = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+  const first = steps.match(/h: [`"]([^`"]+)[`"]/)?.[1] ?? "";
+  assert.ok(tapsComeFromTheList(first), `the first step ("${first}") must take the number from QUESTION_COUNT`);
+  assert.equal(withCount(first), `Answer ${count} quick taps`);
+  // Both files read the constant from the one plain module.
+  assert.match(PAGE, /import \{ FIRST_QUESTION, QUESTION_COUNT \} from "\.\/first-question";/);
+  assert.match(STICKY, /import \{ QUESTION_COUNT \} from "\.\/first-question";/);
+  // Nowhere else on the page or the bar is a number typed in front of "quick taps".
+  for (const src of [rendered("app/decode/page.tsx"), uncommented(STICKY)]) assert.doesNotMatch(src, /\d+\s+quick taps/);
+
+  // The rule itself, both ways, on made-up lines.
+  assert.ok(tapsComeFromTheList("{QUESTION_COUNT} quick taps, then pick your call time"));
+  assert.ok(tapsComeFromTheList("Answer ${QUESTION_COUNT} quick taps"));
+  assert.ok(!tapsComeFromTheList("11 quick taps, then pick your call time"), "a typed number that is wrong fails");
+  assert.ok(!tapsComeFromTheList("12 quick taps, then pick your call time"), "a typed number that happens to be right fails too");
+  assert.notEqual(withCount("11 quick taps, then pick your call time"), `${count} quick taps, then pick your call time`);
 });
 
 test("no transformation card carries an occupation nobody confirmed", () => {
@@ -484,7 +556,9 @@ test("the page, the quiz and the result say what a coach does, in these words", 
   // The description search engines and link previews show.
   assert.ok(
     code.includes(
-      '"Book a free 1-1 Thyroid Fat Loss Consultation. I go through your own blood report with you, in plain words, to find what is blocking your weight."',
+      // "a free 1-1 Thyroid Fat Loss Consultation" until 9-Dec-2026 (WP-A5):
+      // the call has one name now. The coach's words after it are unchanged.
+      '"Book a free Thyroid Root Cause Call. I go through your own blood report with you, in plain words, to find what is blocking your weight."',
     ),
     "the meta description",
   );
@@ -707,6 +781,12 @@ const pageWords = () => {
   const code = rendered("app/decode/page.tsx")
     .replace(/^import[\s\S]*?;$/gm, "")
     .replace(/export const metadata[\s\S]*?\};/, "")
+    // 9-Dec-2026 (WP-A5): the taps count is written as the shared constant,
+    // in JSX under the button and in a template string in the first step.
+    // Fill the number in and read the template as a plain string, so these
+    // words are counted like any others and cannot slip past the budget.
+    .replace(COUNT_SLOT, String(QUESTION_COUNT))
+    .replace(/`([^`\n]*)`/g, '"$1"')
     .replace(/className="[^"]*"|style=\{\{[\s\S]*?\}\}|href="[^"]*"|aria-[a-z]+="[^"]*"|id="[^"]*"|key=\{[^}]*\}/g, " ");
   const text = [
     ...code.matchAll(/>([^<>{}]+)</g),
@@ -718,7 +798,7 @@ const pageWords = () => {
 
 test(
   "the page's own words are back under the 620-word budget",
-  { todo: "WP-A4 (LEG-03) took /decode to 626 words with the report's exact words; the owner decides: cut 6 or raise the budget (OWN-32)" },
+  { todo: "WP-A4 (LEG-03) took /decode to 626 words with the report's exact words; WP-A5's shorter line under the button brought it to 624; the owner decides: cut 4 more or raise the budget (OWN-32)" },
   () => {
     const words = pageWords();
     assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}`);
@@ -781,6 +861,19 @@ test("the page's own words stay under budget", () => {
   // heading is one word shorter (-1); the comparison line is the same length.
   // That is 6 over. The budget itself is the todo test above; this test holds
   // the count where it is until the owner decides.
+  //
+  // 9-Dec-2026 (WP-A5, 626 -> 624, ceiling NOT raised, the hold NOT moved):
+  // the line under the button is two words shorter by this count ("12 quick
+  // taps, then pick your call time" for "Free · 60-min call · 100+ thyroid
+  // women coached"); the button label is the same length. The counter itself
+  // changed in one way: it fills in the taps count and reads the first
+  // step's template string, so the words that now carry the count are still
+  // counted (without that it would have read 612 and hidden twelve words).
+  // On the page as it was before WP-A5 the old and the new counter both read
+  // 626. NOT in this change: the audit's line for the hero, "I take every
+  // call myself, in the evening after work.", in place of "I take only 5
+  // calls a week." It is three words longer, which would make 627, one over
+  // the hold. It waits for the owner's yes on the words and on the budget.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
   assert.equal(WORD_BUDGET, 620, "the budget is the owner's number: it moves only with his yes");
@@ -794,11 +887,19 @@ test("the page's own words stay under budget", () => {
   assert.ok(/const COMPARE_NEW = \[(\s*"[^"]+",){3}\s*\] as const;/.test(PAGE), "three lines on the right");
 });
 
-test("proof is capped, and never cut", () => {
+test("proof opens with a first view, and nothing is cut: the rest is one tap away", () => {
+  // Until 9-Dec-2026 this test was "proof is capped, and never cut", and it
+  // held the owner's explicit call: every card and every story renders.
+  // WP-A5 (LP-01; the owner's yes on the cut is asked for in the pull
+  // request) keeps that call and changes what shows FIRST: four photo cards,
+  // three chats and three videos open the proof, and every other item waits
+  // behind "See more results", in the page from the start, in the same card
+  // and the same grid. Still stacked, still whole. If the owner says no to
+  // the first view, this test goes back to its 8-Dec form with the code.
+  //
   // The WhatsApp screenshots had a band of their own (ClientMessages, three
   // cards, never all of them) until 7-Dec-2026. In the Aakash order they sit
-  // inside the results wall, so the page renders no separate block for them;
-  // the wall's own file carries whatever cap applies to them now.
+  // inside the results wall, so the page renders no separate block for them.
   assert.ok(!PAGE.includes("<ClientMessages"), "the WhatsApp cards are inside CaseWall, not a band of their own");
   // Faces and voices: owner's explicit call — never cut. Every card and every
   // story in the shared data renders.
@@ -809,6 +910,48 @@ test("proof is capped, and never cut", () => {
   const caseWall = rendered("app/decode/proof/CaseWall.tsx");
   assert.match(caseWall, /ALL_CARDS\.map\(/);
   assert.ok(!/ALL_CARDS\.slice\(/.test(caseWall), "every WhatsApp woman renders on the wall");
+
+  // The first view: 4 photo cards, 3 chats, 3 videos.
+  assert.deepEqual({ ...FIRST_VIEW }, { photos: 4, chats: 3, videos: 3 });
+  assert.match(caseWall, /const PHOTO_VIEW = firstView\(PHOTOS, FIRST_VIEW\.photos\);/);
+  assert.match(caseWall, /const CHAT_VIEW = firstView\(CHATS, FIRST_VIEW\.chats\);/);
+  // The split drops nothing, whatever the list and whatever the number.
+  const six = ["a", "b", "c", "d", "e", "f"];
+  assert.deepEqual(firstView(six, 3), { top: ["a", "b", "c"], more: ["d", "e", "f"] });
+  assert.deepEqual(firstView(six, 4), { top: ["a", "b", "c", "d"], more: ["e", "f"] });
+  assert.deepEqual(firstView(six, 6), { top: six, more: [] }, "a list that fits shows whole, with nothing behind the control");
+  assert.deepEqual(firstView(six, 9), { top: six, more: [] });
+  assert.deepEqual(firstView(six, 0), { top: [], more: six }, "even a first view of none loses no item");
+  for (const n of [0, 1, 3, 4, 6, 9]) {
+    const { top, more } = firstView(six, n);
+    assert.deepEqual([...top, ...more], six, `nothing dropped and nothing reordered at ${n}`);
+  }
+  // On the wall as it stands, by the card keys in its own ORDER: every photo
+  // card is in the first view, and the chats past the third wait behind the
+  // control.
+  const orderKeys = [...(caseWall.match(/const ORDER = \[([\s\S]*?)\];/)?.[1] ?? "").matchAll(/"((?:photo|chat):[^"]+)"/g)].map((m) => m[1]);
+  const photoKeys = orderKeys.filter((k) => k.startsWith("photo:"));
+  const chatKeys = orderKeys.filter((k) => k.startsWith("chat:"));
+  assert.equal(firstView(photoKeys, FIRST_VIEW.photos).top.length, 4);
+  assert.equal(firstView(chatKeys, FIRST_VIEW.chats).top.length, 3);
+  assert.equal(firstView(photoKeys, FIRST_VIEW.photos).more.length + firstView(chatKeys, FIRST_VIEW.chats).more.length, orderKeys.length - 7);
+  // Both halves of each kind are drawn, by the same card, in the same grids.
+  for (const drawn of ["PHOTO_VIEW.top.map(", "CHAT_VIEW.top.map(", "PHOTO_VIEW.more.map(", "CHAT_VIEW.more.map("]) {
+    assert.ok(caseWall.includes(drawn), `${drawn} is missing: a card would not render`);
+  }
+  assert.equal((caseWall.match(/<CaseCard key=\{card\.key\} card=\{card\} \/>/g) ?? []).length, 4, "one card template for all four");
+  // The rest sits inside a native <details>, under the control's exact
+  // words, so it is in the page's HTML from the start and needs no script.
+  const more = caseWall.slice(caseWall.indexOf('<details className="wall-c-more">'), caseWall.indexOf("</details>"));
+  assert.match(more, /^<details className="wall-c-more">\s*<summary className="wall-c-more-btn">See more results<\/summary>/);
+  assert.ok(more.includes("PHOTO_VIEW.more.map(") && more.includes("CHAT_VIEW.more.map("), "the rest of both kinds is inside the control");
+  assert.ok(!more.includes(".top.map("), "the first view is outside it, always showing");
+  assert.equal((more.match(/className="wall-c-grid"|className="wall-c-grid wall-c-grid-chat"/g) ?? []).length, 2, "the same two grids as the first view");
+  // Never held back by a script: no state decides whether a card exists, and
+  // no card list is cut anywhere in the file.
+  assert.ok(!/(PHOTOS|CHATS|CARDS|PHOTO_CARDS|CHAT_CARDS)\.slice\(/.test(caseWall), "no list of cards is sliced in CaseWall");
+  assert.ok(!/useState[^;]*\b(more|rest|expanded)\b/i.test(caseWall), "the rest is not rendered on a tap; it is revealed");
+  assert.ok(!/carousel|swiper|marquee|scroll-snap/i.test(caseWall), "no carousel");
   // Women only, even if a male client is ever added to the shared lists.
   assert.match(caseWall, /const MEN = new Set\(\[[\s\S]*"Rozal"[\s\S]*"Nehamia"[\s\S]*\]\)/);
   assert.match(caseWall, /\.filter\(\(c\) => !MEN\.has\(/);
@@ -826,12 +969,25 @@ test("proof is capped, and never cut", () => {
   // Every before/after photo before every chat (owner, 7-Dec-2026).
   const order = caseWall.slice(caseWall.indexOf("const ORDER = ["), caseWall.indexOf("];", caseWall.indexOf("const ORDER = [")));
   assert.ok(order.lastIndexOf('"photo:') < order.indexOf('"chat:'), "every photo card comes before the first chat card");
-  assert.match(caseWall, /PHOTOS\.map\(/);
-  assert.match(caseWall, /CHATS\.map\(/);
+  // Photos, then chats, in the first view and again in the rest.
+  assert.ok(caseWall.indexOf("PHOTO_VIEW.top.map(") < caseWall.indexOf("CHAT_VIEW.top.map("));
+  assert.ok(caseWall.indexOf("PHOTO_VIEW.more.map(") < caseWall.indexOf("CHAT_VIEW.more.map("));
   // The three video stories share ONE card template (owner, 7-Dec-2026).
   const stories = rendered("app/decode/proof/ClientStories.tsx");
   assert.ok(!/FeaturedCard|video-c-feature/.test(stories), "no separate large card for one story");
-  assert.match(stories, /ordered\.map\(\(story\) => \(\s*<StoryCard /);
+  // The same first-view rule for the videos: three show, any story past the
+  // third waits behind the same control, in the same card. With three
+  // stories today all of them show and no control is drawn.
+  assert.match(stories, /const \{ top, more \} = firstView\(ordered, FIRST_VIEW\.videos\);/);
+  assert.match(stories, /top\.map\(\(story\) => \(\s*<StoryCard /);
+  assert.match(stories, /more\.map\(\(story\) => \(\s*<StoryCard /);
+  assert.match(
+    stories,
+    /\{more\.length > 0 && \(\s*<details className="video-c-more">\s*<summary className="video-c-more-btn">See more results<\/summary>/,
+  );
+  assert.equal((read("app/components/VideoTestimonial.tsx").match(/\n    id: "[a-z]+",/g) ?? []).length, 3, "three stories today: all in the first view");
+  assert.ok(!/ordered\.slice\(|STORIES\.slice\(/.test(stories), "no story is cut");
+  assert.ok(!/carousel|swiper|marquee|scroll-snap/i.test(stories), "no carousel");
   // The heading counts women, not cards (Namrata has two), and is derived.
   assert.match(caseWall, /new Set\(CARDS\.map\(\(c\) => c\.name\)\)\.size/);
   // No ages on the labels: the hero speaks to working women 35+.
@@ -975,4 +1131,145 @@ test("the L.E.A.N. method names the four areas and never gives the programme awa
   assert.ok(!/g\/kg|protein|hours|days a week|TSH|ferritin|vitamin/i.test(lean), "no programme details on the page");
   assert.match(PAGE, /<LeanMethod \/>/);
 });
+
+// ── One name for the call, one age, no scarcity line (9-Dec-2026, WP-A5:
+// LP-02, LP-03, LEG-08) ─────────────────────────────────────────────────────
+// The call was named four ways across the funnel, the booking form's default
+// still said 28+, and two lines on the booking cards said how few slots open
+// in a week although the calendar is never capped.
+
+/** The call's one name in the /decode funnel. */
+const CALL_NAME = "Thyroid Root Cause Call";
+/** Every other name the call has carried in these files. */
+const OLD_CALL_NAMES = /Root[- ]Cause Session|Strategy Session|1-1 Thyroid Consultation|1-1 Thyroid Fat Loss Consultation/;
+/** A line that says his calls or slots are few, or the old age band. */
+const SCARCITY = /only \d+ calls|few slots|limited (weekly )?slots|28\+/i;
+/** The first such thing in what a file writes, or "" when it is clean.
+ *  Comments are stripped: they quote the old lines to explain why they went. */
+const oldCallNameIn = (source: string) => uncommented(source).match(OLD_CALL_NAMES)?.[0] ?? "";
+const scarcityIn = (source: string) => uncommented(source).match(SCARCITY)?.[0] ?? "";
+
+/** The one line this rule does not yet cover. "I take only 5 calls a week."
+ *  is the owner's own line in the /decode hero (7-Dec-2026), pinned by "the
+ *  hero says he takes only 5 calls a week, once, quietly" above. The audit
+ *  proposes "I take every call myself, in the evening after work." in its
+ *  place. That swap is his to approve, and it adds three words to a page
+ *  that is already over its word budget, so it is not made here. */
+const HERO_CALLS_LINE = "I take only 5 calls a week.";
+const HERO_CALLS_FILE = "app/decode/page.tsx";
+
+/** Every source and stylesheet under a folder. */
+const funnelFilesUnder = (dir: string): string[] =>
+  readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? funnelFilesUnder(`${dir}/${e.name}`) : /\.(tsx?|css)$/.test(e.name) ? [`${dir}/${e.name}`] : [],
+  );
+
+test("the call has one name in the /decode funnel: Thyroid Root Cause Call", () => {
+  const files = ["app/decode", "app/schedule", "app/session-booked", "app/booking-confirmed"].flatMap(funnelFilesUnder);
+  for (const must of [
+    "app/decode/page.tsx",
+    "app/decode/quiz/page.tsx",
+    "app/decode/DecodeQuiz.tsx",
+    "app/decode/ScoreReport.tsx",
+    "app/decode/DecodeStickyCta.tsx",
+    "app/schedule/ScheduleClient.tsx",
+    "app/session-booked/page.tsx",
+    "app/booking-confirmed/page.tsx",
+  ]) {
+    assert.ok(files.includes(must), `${must} must be read`);
+  }
+  for (const f of files) assert.equal(oldCallNameIn(read(f)), "", `${f} still uses another name for the call`);
+
+  // Where the name is said, word for word.
+  const page = rendered("app/decode/page.tsx");
+  assert.ok(page.includes(`title: "Book your ${CALL_NAME} | Swapnil Umbarkar",`), "the /decode tab title");
+  assert.ok(page.includes(`"Book a free ${CALL_NAME}. I go through your own blood report with you, in plain words, to find what is blocking your weight."`));
+  const quizPage = rendered("app/decode/quiz/page.tsx");
+  assert.ok(quizPage.includes(`title: "Book your ${CALL_NAME} · Step 1 of 2 | Swapnil Umbarkar",`), "the quiz tab title; its step count is unchanged");
+  assert.match(quizPage, new RegExp(`<p className="[^"]*">\\s*Your free ${CALL_NAME}\\s*</p>`), "the quiz header");
+  assert.ok(
+    rendered("app/decode/ScoreReport.tsx").includes(`>Book your free ${CALL_NAME}</h2>`),
+    "the heading over the three steps on the result",
+  );
+  assert.ok(
+    rendered("app/decode/DecodeQuiz.tsx").includes(`Your ${CALL_NAME} is confirmed: 60 minutes, one to one with Swapnil.`),
+    "the already-booked screen",
+  );
+  assert.ok(
+    rendered("app/booking-confirmed/page.tsx").includes(`text: "${CALL_NAME} with Swapnil",`),
+    "the title of the entry she adds to her calendar",
+  );
+  // The site-wide title (app/layout.tsx) and the homepage keep their own
+  // wording: they are not part of this funnel.
+
+  // The guard itself, both ways.
+  assert.equal(oldCallNameIn("<h2>Book your free Thyroid Root Cause Session</h2>"), "Root Cause Session");
+  assert.equal(oldCallNameIn('text: "Private Thyroid Root-Cause Session with Swapnil",'), "Root-Cause Session");
+  assert.equal(oldCallNameIn('title: "Private Thyroid Strategy Session",'), "Strategy Session");
+  assert.equal(oldCallNameIn("Book my 1-1 Thyroid Consultation"), "1-1 Thyroid Consultation");
+  assert.equal(oldCallNameIn("Book a free 1-1 Thyroid Fat Loss Consultation."), "1-1 Thyroid Fat Loss Consultation");
+  assert.equal(oldCallNameIn(`<h2>Book your free ${CALL_NAME}</h2>`), "");
+  assert.equal(oldCallNameIn("In the session I tell you which tests are worth asking your doctor about."), "", "the plain word is fine");
+  assert.equal(oldCallNameIn("{/* It was the Thyroid Root Cause Session here. */}\n<p>Plain</p>"), "", "a comment may name the old one");
+});
+
+test("no made-up scarcity and no 28+ in the /decode funnel, bar the owner's one hero line", () => {
+  const files = ["app/decode", "app/schedule", "app/session-booked"].flatMap(funnelFilesUnder);
+  for (const must of ["app/decode/page.tsx", "app/decode/DecodeQuiz.tsx", "app/decode/premium/page.css", "app/schedule/ScheduleClient.tsx", "app/session-booked/page.tsx"]) {
+    assert.ok(files.includes(must), `${must} must be read`);
+  }
+  for (const f of files) {
+    let src = uncommented(read(f));
+    if (f === HERO_CALLS_FILE) {
+      // Exactly one line is set aside, exactly once, and only in this file.
+      assert.equal(src.split(HERO_CALLS_LINE).length - 1, 1, "the owner's hero line is on the page once");
+      src = src.replace(HERO_CALLS_LINE, "");
+    } else {
+      assert.ok(!src.includes(HERO_CALLS_LINE), `${f}: the 5-calls line is in the /decode hero only`);
+    }
+    assert.equal(scarcityIn(src), "", `${f} writes a scarcity line or the old age band`);
+  }
+
+  // The two "Why it is free" notes on the booking cards keep only what is
+  // true: he reads her report, or prepares from her answers, before the call.
+  const quiz = rendered("app/decode/DecodeQuiz.tsx");
+  assert.ok(
+    quiz.includes(
+      'rationaleBody="I would rather the money was never the reason you did not come. Bring your report and turn up on time, that is the whole price. I read every report before the call."',
+    ),
+    "the note on the booking card for a woman with a report",
+  );
+  assert.ok(
+    quiz.includes(
+      'rationaleBody="I would rather the money was never the reason you did not come. Turn up on time and come ready to talk, that is the whole price. I prepare from your answers before we speak."',
+    ),
+    "the note on the booking card for a woman without one",
+  );
+  assert.equal((quiz.match(/rationaleTitle="Why it is free"/g) ?? []).length, 2, "two booking cards carry the note");
+  // One age: the booking form's own default says 35+, as the /decode hero
+  // does, so no path through the funnel can show another. (The quiz always
+  // passes its own eyebrow; the homepage's age line is its own matter.)
+  assert.match(rendered("app/schedule/ScheduleClient.tsx"), /eyebrow = "For women 35\+ with hypothyroidism",/);
+  assert.match(rendered("app/decode/page.tsx"), /<p className="hero-for">For busy working women 35\+<\/p>/);
+
+  // The guard itself, both ways.
+  assert.equal(scarcityIn("<p>I take only 5 calls a week.</p>"), "only 5 calls");
+  assert.equal(scarcityIn("<p>Only 12 calls this month.</p>"), "Only 12 calls");
+  assert.equal(scarcityIn('"Only a few slots open each week, and I read every report before the call."'), "few slots");
+  assert.equal(scarcityIn("<p>Limited weekly slots.</p>"), "Limited weekly slots");
+  assert.equal(scarcityIn("<p>Limited slots</p>"), "Limited slots");
+  assert.equal(scarcityIn('eyebrow = "For women 28+ with hypothyroidism",'), "28+");
+  assert.equal(scarcityIn("<p>I take every call myself, in the evening after work.</p>"), "");
+  assert.equal(scarcityIn("<p>I read every report before the call.</p>"), "");
+  assert.equal(scarcityIn('eyebrow = "For women 35+ with hypothyroidism",'), "");
+  assert.equal(scarcityIn("{/* Only a few slots open each week */}\n// only 5 calls\n<p>Pick your slot</p>"), "", "a comment may quote the old line");
+});
+
+// Shown on every run until the owner has decided. If he says yes to the new
+// line: put it in the hero in place of HERO_CALLS_LINE, rewrite "the hero
+// says he takes only 5 calls a week, once, quietly" to pin the new words in
+// the same place, delete HERO_CALLS_LINE and its exception above, and settle
+// the word budget (the swap adds three words). If he keeps his line: delete
+// this todo and leave the rest.
+test.todo("the owner has decided the hero's 5-calls line: keep it, or \"I take every call myself, in the evening after work.\" (WP-A5, LP-03, OWN-32)");
 

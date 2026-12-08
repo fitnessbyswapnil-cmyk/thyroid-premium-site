@@ -236,7 +236,9 @@ export function NextSteps({ hasReport, noRush = false }: { hasReport: boolean; n
   return (
     <div id="next-step" className="mx-auto mt-12 w-full max-w-[560px] text-left" style={{ scrollMarginTop: 16 }}>
       <p className="next-steps__label">{noRush ? "No rush" : "Your next step"}</p>
-      <h2 className="section-title mx-auto mt-2 text-balance text-center">Book your free Thyroid Root Cause Session</h2>
+      {/* The call's one name in the /decode funnel (9-Dec-2026, WP-A5,
+          LP-02). It was "Thyroid Root Cause Session" here. */}
+      <h2 className="section-title mx-auto mt-2 text-balance text-center">Book your free Thyroid Root Cause Call</h2>
       <ol className="next-steps mt-7 list-none p-0">
         {steps.map((s, n) => (
           <li key={s.title} className={`next-steps__item${s.now ? " is-now" : ""}`}>

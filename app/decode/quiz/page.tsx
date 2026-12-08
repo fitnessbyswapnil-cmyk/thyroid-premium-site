@@ -14,8 +14,12 @@ import s from "../DecodeQuiz.module.css";
  * Ad traffic goes to /decode; this is only ever reached from a CTA there, so it
  * is noindex like the other funnel steps.
  */
+// 9-Dec-2026 (WP-A5, LP-02): the call has one name in the whole /decode
+// funnel, "Thyroid Root Cause Call". The title said "Book your consultation"
+// and the header below "Thyroid Root Cause Session". The step count in the
+// title is left as it was; it is a separate change.
 export const metadata: Metadata = {
-  title: "Book your consultation · Step 1 of 2 | Swapnil Umbarkar",
+  title: "Book your Thyroid Root Cause Call · Step 1 of 2 | Swapnil Umbarkar",
   robots: { index: false, follow: false },
 };
 
@@ -40,7 +44,7 @@ export default function DecodeQuizPage() {
     <main className="theme-decode theme-clinic decode-premium decode-quiz-page min-h-screen" style={{ background: "var(--clinic-cream)" }}>
       <header className="mx-auto flex w-full max-w-[600px] items-center justify-between gap-3 pl-5 pr-5 pt-3">
         <p className="m-0 text-[length:var(--fs-2xs)] font-bold text-[var(--dp-muted)]">
-          Your free Thyroid Root Cause Session
+          Your free Thyroid Root Cause Call
         </p>
         <a href="/decode" className={s.close} aria-label="Leave the quiz and go back to the page">
           <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">

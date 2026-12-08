@@ -10,20 +10,28 @@
  * So this is a small anchor-only twin: same 20% scroll trigger, same body
  * padding handling, no ScarcityProvider dependency.
  *
- * The label is the ad's label, character for character, and so are the other
- * two CTAs on the page. It used to read "Schedule my…  12 quick questions
- * first" — a different verb AND no price, which meant the last thing a
- * visitor saw before deciding disagreed with the creative that brought her.
- * The price stays on every CTA on purpose: it qualifies the click.
+ * The label and the line under it are the page's own, character for
+ * character: lib/decode-landing.test.ts holds this bar and BookButton in
+ * page.tsx to the same two strings. It used to read "Schedule my…  12 quick
+ * questions first" — a different verb from the page's buttons, which meant
+ * the last thing a visitor saw before deciding disagreed with the page.
+ *
+ * 9-Dec-2026 (WP-A5, LP-02): the button says what the tap does. It opens the
+ * quiz, so it no longer says "Book": "Find what is blocking my weight", and
+ * under it how many taps and what comes after them. The count comes from
+ * ./first-question (QUESTION_COUNT), never typed here.
  */
 
 import { useEffect, useRef, useState } from "react";
+import { stickyShouldHide } from "@/lib/decode-sticky";
+import { QUESTION_COUNT } from "./first-question";
 
 /** `fromTop`: up from page load, as on the reference page the redesign
  *  follows (docs/decode-redesign-feeldvibes-style.md), EXCEPT while an inline
- *  Book button is on screen (see below), so on a phone the hero's own button
- *  shows alone on the first screen. Default off keeps the 20% scroll trigger
- *  for any other caller. */
+ *  button is fully on screen (see below), so on a phone the hero's own button
+ *  shows alone when the first screen holds all of it, and the bar shows when
+ *  it does not. Default off keeps the 20% scroll trigger for any other
+ *  caller. */
 export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean } = {}) {
   const barRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -71,6 +79,24 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
   // away as a button's first pixel arrives (from under the bar) and comes
   // back once its last pixel has left. Between buttons (the results wall,
   // the stories) it is up.
+  //
+  // 9-Dec-2026 (WP-A5, LP-01): the bar now yields only to an inline button
+  // that is FULLY on screen. "Any part" left many phones with no whole button
+  // on the first screen: on a short screen (an in-app browser at about 390 by
+  // 660) a sliver of the hero's button at the bottom edge was enough to hold
+  // the bar down, so she saw neither a whole button nor the bar. The rule is
+  // one pure function, stickyShouldHide (lib/decode-sticky.ts): the bar
+  // stands down while at least one inline button's intersectionRatio is 1,
+  // and shows otherwise. The observer's one threshold is 1, so it reports
+  // exactly when a button becomes whole or stops being whole.
+  //
+  // The 7-Dec warning still stands: the bar must never sit on a button that
+  // is whole on screen, the hero's first of all. That is why the whole screen
+  // is still the root (no rootMargin, no strip ignored) and why the threshold
+  // is a whole button, never a fraction of one. The cost of this rule is the
+  // other side of the same edge: while a button is only part-way on screen,
+  // scrolling in or out past the bottom, the bar is up and can cover that
+  // part of it for a moment. That is the trade the audit asked for.
   const [inlineOnScreen, setInlineOnScreen] = useState(false);
   // Until the observer's first report the bar stays down: showing it on the
   // first frame and pulling it back one frame later is exactly the flash on
@@ -85,14 +111,15 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
       setInlineKnown(true);
       return;
     }
-    const seen = new Set<Element>();
+    // How much of each inline button is on screen, by element.
+    const ratios = new Map<Element, number>();
     const io = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) e.isIntersecting ? seen.add(e.target) : seen.delete(e.target);
-        setInlineOnScreen(seen.size > 0);
+        for (const e of entries) ratios.set(e.target, e.intersectionRatio);
+        setInlineOnScreen(stickyShouldHide([...ratios.values()]));
         setInlineKnown(true);
       },
-      { threshold: 0 },
+      { threshold: 1 },
     );
     inline.forEach((el) => io.observe(el));
     return () => io.disconnect();
@@ -145,7 +172,7 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
       }}
     >
       {/* The same pill as the page's own buttons: label and arrow on one
-          line, the cost as small text under it. */}
+          line, the taps-and-call line as small text under it. */}
       <div className="book-block">
         <a
           href="/decode/quiz"
@@ -153,14 +180,14 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
           style={{ textDecoration: "none" }}
           tabIndex={show ? 0 : -1}
         >
-          Book my 1-1 Thyroid Consultation
+          Find what is blocking my weight
           <svg aria-hidden="true" className="cta-arrow" width="18" height="18" viewBox="0 0 10 10" fill="none">
             <path d="M1 5h7.5" />
             <polyline points="5,1 9,5 5,9" />
           </svg>
         </a>
         <p className="cta-cost">
-          <span className="cta-sub">Free &middot; 60-min call &middot; 100+ thyroid women coached</span>
+          <span className="cta-sub">{QUESTION_COUNT} quick taps, then pick your call time</span>
         </p>
       </div>
     </div>

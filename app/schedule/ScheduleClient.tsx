@@ -90,7 +90,10 @@ export type ScheduleClientProps = {
 };
 
 export default function ScheduleClient({
-  eyebrow = "For women 28+ with hypothyroidism",
+  // 35+ since 9-Dec-2026 (WP-A5, LP-02), the age /decode's hero names. This
+  // form renders only inside the /decode quiz, which always passes its own
+  // eyebrow; the default is here so no path can show another age.
+  eyebrow = "For women 35+ with hypothyroidism",
   heading = "Schedule your 1-1 thyroid fat loss session",
   subheading = "60 minutes, one to one with Swapnil. We find what is actually blocking your fat loss and what to do about it.",
   ctaLabel = "Book my free session",

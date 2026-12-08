@@ -178,6 +178,11 @@ test("one step model from the score to the calendar", () => {
   assert.deepEqual(titles, ["Pick your time", "Send your report", "Ask for the right tests", "Get your answer", "Get your answer"]);
   const steps = (next.match(/\{ title: /g) ?? []).length - 2;
   assert.equal(steps, 3);
+  // The heading over the three steps names the call by its one name:
+  // "Thyroid Root Cause Session" until 9-Dec-2026 (WP-A5, LP-02).
+  const nextSteps = code(score.slice(score.indexOf("export function NextSteps")));
+  assert.match(nextSteps, /<h2 className="[^"]*">Book your free Thyroid Root Cause Call<\/h2>/);
+  assert.doesNotMatch(nextSteps, /Root Cause Session/);
 
   // The booking card on every result screen: step 1 of the same three.
   const quiz = read("app/decode/DecodeQuiz.tsx");

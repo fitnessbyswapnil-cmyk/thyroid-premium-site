@@ -123,7 +123,10 @@ function gcalDates(dateStr: string, timeStr: string): string {
 function gcalHref(dateStr: string, timeStr: string): string {
   const params = new URLSearchParams({
     action: "TEMPLATE",
-    text: "Private Thyroid Root-Cause Session with Swapnil",
+    // The call's one name in the funnel (9-Dec-2026, WP-A5, LP-02). This is
+    // the title of the entry she adds to her own calendar; it was "Private
+    // Thyroid Root-Cause Session with Swapnil".
+    text: "Thyroid Root Cause Call with Swapnil",
     details:
       "Your Google Meet link is in your confirmation email. Keep your thyroid reports handy.",
     ctz: "Asia/Kolkata",

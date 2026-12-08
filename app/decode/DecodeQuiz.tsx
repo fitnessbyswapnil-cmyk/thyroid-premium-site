@@ -1064,7 +1064,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               You are already booked.
             </p>
             <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-              Your Thyroid Root Cause Session is confirmed: 60 minutes, one to one with Swapnil.
+              Your Thyroid Root Cause Call is confirmed: 60 minutes, one to one with Swapnil.
               {already.sessionDate ? <> Your slot: <strong>{already.sessionDate}</strong>.</> : null}
             </p>
             <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
@@ -1180,6 +1180,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           </>
         ) : hasReport ? (
           <>
+            {/* 9-Dec-2026 (WP-A5, LP-03): the "Why it is free" note on both
+                booking cards below no longer says how many slots open in a
+                week. The calendar is not capped, so the note keeps only what
+                is true: he reads her report, or prepares from her answers,
+                before the call. */}
             <NextSteps hasReport />
             <div className="mt-6 text-left">
               <ScheduleClient
@@ -1190,7 +1195,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 ctaLabel={"Book my free session"}
                 ctaBg="var(--clinic-red)"
                 rationaleTitle="Why it is free"
-                rationaleBody="I would rather the money was never the reason you did not come. Bring your report and turn up on time, that is the whole price. Only a few slots open each week, and I read every report before the call."
+                rationaleBody="I would rather the money was never the reason you did not come. Bring your report and turn up on time, that is the whole price. I read every report before the call."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
@@ -1211,7 +1216,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 ctaLabel={"Book my free session"}
                 ctaBg="var(--clinic-red)"
                 rationaleTitle="Why it is free"
-                rationaleBody="I would rather the money was never the reason you did not come. Turn up on time and come ready to talk, that is the whole price. Only a few slots open each week, and I prepare from your answers before we speak."
+                rationaleBody="I would rather the money was never the reason you did not come. Turn up on time and come ready to talk, that is the whole price. I prepare from your answers before we speak."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}

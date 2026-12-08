@@ -47,6 +47,43 @@
   }
 }
 
+/* "See more results" (9-Dec-2026, WP-A5): stories past the first three wait
+   in a native <details> under the grid. The same quiet control as the
+   results wall's (case-wall.css): a white pill, ink type, never red. Open,
+   the control leaves and the stories carry on in the same grid. With three
+   stories, as today, none of this is drawn. */
+.theme-clinic.decode-premium .video-c .video-c-more {
+  margin-top: 24px;
+}
+.theme-clinic.decode-premium .video-c .video-c-more-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-height: 48px;
+  margin: 0 auto;
+  padding: 0 24px;
+  list-style: none;
+  cursor: pointer;
+  background: var(--dp-white);
+  border: 1px solid rgba(34, 9, 15, 0.2);
+  border-radius: 999px;
+  color: var(--dp-ink);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+}
+.theme-clinic.decode-premium .video-c .video-c-more-btn::-webkit-details-marker {
+  display: none;
+}
+.theme-clinic.decode-premium .video-c .video-c-more-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.theme-clinic.decode-premium .video-c .video-c-more[open] > .video-c-more-btn {
+  display: none;
+}
+
 /* ── Card: the page's one card style; the frame sits 8px inside it ───── */
 .theme-clinic.decode-premium .video-c .video-c-card {
   min-width: 0;

@@ -4,9 +4,11 @@
  *  1. The sticky Book bar covered the hero's own Book button on a 390x844
  *     phone (bar y 751-807, hero button y 768-825): its observer ignored the
  *     bottom 140px of the screen, which is exactly where that button sits.
- *     The bar now stands down while ANY part of an inline Book button (a link
- *     to the quiz outside the bar) is on screen, and stays down until the
- *     observer has reported once, so it never flashes up on load.
+ *     The bar then stood down while ANY part of an inline Book button (a link
+ *     to the quiz outside the bar) was on screen. Since 9-Dec-2026 (WP-A5) it
+ *     stands down only while a WHOLE inline button is on screen, so a short
+ *     phone screen always opens with a way to start. It still stays down
+ *     until the observer has reported once, so it never flashes up on load.
  *  2. Namrata's shared "after" crop carries a strip of a second photo along
  *     its right edge. /decode uses its own clean crop, swapped in by path in
  *     CaseWall; the shared file, and so the homepage, are untouched.
@@ -18,6 +20,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { stickyShouldHide } from "./decode-sticky.ts";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -61,13 +64,40 @@ test("the sticky bar counts every link to the quiz outside itself as an inline b
   assert.match(STICKY, /\.filter\(\s*\(el\) => !bar\?\.contains\(el\)/, "the bar's own link never counts");
 });
 
-test("any part of an inline button on screen counts, the whole screen is the root", () => {
+test("only a whole inline button on screen stands the bar down, the whole screen is the root", () => {
+  // 9-Dec-2026 (WP-A5, LP-01). From 7-Dec-2026 this test was "any part of an
+  // inline button on screen counts" and pinned { threshold: 0 }: a sliver of
+  // a button held the bar down, so a short phone screen could open with no
+  // whole button and no bar. Now the bar yields only to a button that is
+  // fully on screen. What the 7-Dec fix was for still holds: the bar never
+  // sits on a button that is whole on screen, the hero's first of all.
   assert.match(STICKY, /new IntersectionObserver\(/);
-  assert.match(STICKY, /\{ threshold: 0 \}/);
+  assert.match(STICKY, /\{ threshold: 1 \}/);
+  assert.ok(!/threshold: 0\b/.test(STICKY), "the any-part rule is gone");
   // The old observer shrank the root by 140px at the bottom, which is where
   // the hero's button sits on a phone, and wanted a third of a button.
   assert.ok(!/rootMargin/.test(STICKY), "no strip of the screen is ignored");
   assert.ok(!/threshold: 0\.\d/.test(STICKY), "no fraction of a button is required");
+  // Each inline button's share on screen is kept by element and handed to
+  // the one rule; nothing else decides.
+  assert.match(STICKY, /import \{ stickyShouldHide \} from "@\/lib\/decode-sticky";/);
+  assert.match(STICKY, /for \(const e of entries\) ratios\.set\(e\.target, e\.intersectionRatio\);/);
+  assert.match(STICKY, /setInlineOnScreen\(stickyShouldHide\(\[\.\.\.ratios\.values\(\)\]\)\);/);
+  assert.ok(!/isIntersecting/.test(STICKY), "a part of a button on screen no longer counts");
+  // The rule: a button counts only at intersectionRatio >= 1.
+  assert.match(code("lib/decode-sticky.ts"), /ratios\.some\(\(ratio\) => ratio >= 1\)/);
+});
+
+test("the rule, both ways: the bar hides only while some inline button is whole on screen", () => {
+  // Hides: a whole button is on screen.
+  assert.equal(stickyShouldHide([1]), true);
+  assert.equal(stickyShouldHide([0.2, 1]), true, "one whole button is enough, whatever the others are doing");
+  assert.equal(stickyShouldHide([1, 0]), true);
+  // Shows: no whole button.
+  assert.equal(stickyShouldHide([0.99]), false, "nearly whole is not whole");
+  assert.equal(stickyShouldHide([]), false, "no inline button at all");
+  assert.equal(stickyShouldHide([0]), false);
+  assert.equal(stickyShouldHide([0.2, 0.6, 0]), false, "parts of several buttons do not add up to one");
 });
 
 test("the bar stays down until the observer has reported, and yields while a button shows", () => {

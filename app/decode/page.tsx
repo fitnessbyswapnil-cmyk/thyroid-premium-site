@@ -7,7 +7,7 @@ import DecodeStickyCta from "./DecodeStickyCta";
 import CoachIntro from "./CoachIntro";
 import HashimotoProof from "@/app/components/HashimotoProof";
 import { COACH_IMAGE } from "@/app/lib/authority";
-import { FIRST_QUESTION } from "./first-question";
+import { FIRST_QUESTION, QUESTION_COUNT } from "./first-question";
 import { HERO_FACES } from "./hero-faces";
 import RevealOnScroll from "./RevealOnScroll";
 import StuckLoop from "./StuckLoop";
@@ -115,6 +115,14 @@ import LeanMethod from "./LeanMethod";
  *
  * 8-DEC-2026 (WP-A2): the override ended. The headline promises his work and
  * carries no kilogram figure; see the notes at the h1.
+ *
+ * 9-DEC-2026 (WP-A5: LP-01, LP-02, LP-03). The first screen. The button says
+ * what the tap does ("Find what is blocking my weight", with the taps and the
+ * call under it), the call has one name in the whole funnel ("Thyroid Root
+ * Cause Call"), and the proof opens with a first view and keeps the rest one
+ * tap away. Notes at BookButton, in DecodeStickyCta and in proof/CaseWall.
+ * The hero's "I take only 5 calls a week." is unchanged here: it is the
+ * owner's line, and whether it stays is his decision.
  */
 
 // The proof blocks (7-Dec-2026, owner picked each look from three):
@@ -125,9 +133,12 @@ const CaseWall = dynamic(() => import("./proof/CaseWall"));
 const ClientStories = dynamic(() => import("./proof/ClientStories"));
 
 export const metadata: Metadata = {
-  title: "Book your 1-1 Thyroid Consultation | Swapnil Umbarkar",
+  // One name for the call in the whole /decode funnel since 9-Dec-2026
+  // (WP-A5, LP-02): "Thyroid Root Cause Call". The title said "1-1 Thyroid
+  // Consultation" and the description "1-1 Thyroid Fat Loss Consultation".
+  title: "Book your Thyroid Root Cause Call | Swapnil Umbarkar",
   description:
-    "Book a free 1-1 Thyroid Fat Loss Consultation. I go through your own blood report with you, in plain words, to find what is blocking your weight.",
+    "Book a free Thyroid Root Cause Call. I go through your own blood report with you, in plain words, to find what is blocking your weight.",
   // Ad traffic only. Indexing it would put it in competition with the main site.
   robots: { index: false, follow: false },
 };
@@ -147,8 +158,10 @@ const GET = [
 // The steps she actually goes through (5-Dec-2026, Impeccable critique F2).
 // They used to read "intake form / slot / we talk", so the WhatsApp number the
 // quiz asks for came as a surprise. If the quiz flow changes, change these too.
+// 9-Dec-2026 (WP-A5): the number of taps is the quiz's own question count
+// (QUESTION_COUNT), no longer a "12" typed here.
 const STEPS = [
-  { h: "Answer 12 quick taps", p: "I read them before we speak." },
+  { h: `Answer ${QUESTION_COUNT} quick taps`, p: "I read them before we speak." },
   { h: "See your score", p: "Add your name and WhatsApp number to see it." },
   { h: "Pick your slot", p: "We talk on a video call." },
 ] as const;
@@ -370,15 +383,23 @@ function Arrow() {
 // NO CONSENT LINE under the pills (owner, 6-Dec-2026: it cluttered every
 // button). The Terms / No-Refund notice sits once, in the site-wide legal
 // footer at the end of the page (app/layout.tsx).
+//
+// 9-Dec-2026 (WP-A5, LP-02): the label says what the tap does. It read "Book
+// my 1-1 Thyroid Consultation" and opened a quiz, not a calendar. The line
+// under it read "Free · 60-min call · 100+ thyroid women coached"; it now
+// says what happens next: the taps, then her call time. The number is the
+// quiz's own question count (QUESTION_COUNT), so it follows the quiz. That
+// the call is free is still said in the FAQ's first answer, and the 100+
+// count in the stat tiles and the coach section.
 function BookButton() {
   return (
     <div className="book-block">
       <a href="/decode/quiz" className="cta-button cta-pill">
-        Book my 1-1 Thyroid Consultation
+        Find what is blocking my weight
         <Arrow />
       </a>
       <p className="cta-cost">
-        <span className="cta-sub">Free &middot; 60-min call &middot; 100+ thyroid women coached</span>
+        <span className="cta-sub">{QUESTION_COUNT} quick taps, then pick your call time</span>
       </p>
     </div>
   );
