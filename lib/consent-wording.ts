@@ -31,9 +31,34 @@ export const CONSENT_WORDING = {
     version: "rec-2026-12-a",
     text: "I record these calls for my own notes. It stays private, and I delete it if you don't join. Is that okay?",
   },
-  // The quiz gate's box. Not asked yet; its wording arrives with that change.
-  quiz_gate: null,
+  // The one box on the quiz gate (app/decode/DecodeQuiz.tsx), ticked before
+  // she can see her score. Never pre-ticked. Its last two words are the link
+  // to the privacy page (QUIZ_GATE_PRIVACY_LINK below).
+  quiz_gate: {
+    version: "gate-2026-12-a",
+    text: "I am 18 or older. I agree that Swapnil can use my answers and reports to prepare my consultation and message me on WhatsApp. Privacy policy.",
+  },
 } as const satisfies Record<ConsentKind, ConsentWording | null>;
+
+/**
+ * The words inside the quiz gate's sentence that are the link, and where the
+ * link goes. The gate finds them in the sentence by text, so the label and
+ * the link cannot drift apart (a test holds that the sentence contains them).
+ */
+export const QUIZ_GATE_PRIVACY_LINK = { label: "Privacy policy", href: "/privacy" } as const;
+
+/**
+ * The quiz gate's sentence in three parts: the words before the link, the
+ * link's own words, and what follows. Split on the label itself, never on a
+ * position, so editing the sentence cannot cut it in the wrong place.
+ */
+export function quizGateLabelParts(): { before: string; link: string; after: string } {
+  const text: string = CONSENT_WORDING.quiz_gate.text;
+  const link: string = QUIZ_GATE_PRIVACY_LINK.label;
+  const at = text.lastIndexOf(link);
+  if (at < 0) return { before: text, link: "", after: "" };
+  return { before: text.slice(0, at), link, after: text.slice(at + link.length) };
+}
 
 export function isConsentKind(kind: unknown): kind is ConsentKind {
   return typeof kind === "string" && (CONSENT_KINDS as readonly string[]).includes(kind);
