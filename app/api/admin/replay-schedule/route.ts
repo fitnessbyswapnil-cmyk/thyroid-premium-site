@@ -23,7 +23,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
 import { buildUserData, sendCAPIEvent } from "@/lib/server-tracking";
-import { FREE_CALL_VALUE } from "@/app/lib/pricing";
+import { scheduleCustomData } from "@/lib/meta-custom-data";
 
 export const dynamic = "force-dynamic";
 
@@ -94,7 +94,7 @@ async function replay(uid: string) {
     eventTime: Math.floor(createdAt / 1000),
     sourceUrl: "https://www.swapnilumbarkarfitness.in/book-session",
     userData,
-    customData: { content_name: "thyroid_strategy_call", value: FREE_CALL_VALUE, currency: "INR" },
+    customData: scheduleCustomData(),
   });
 
   console.log(
