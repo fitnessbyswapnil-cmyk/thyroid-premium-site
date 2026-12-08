@@ -29,6 +29,8 @@ import { saveBookingHint } from "@/lib/booking-hints";
 import { getLedgerDb } from "@/lib/ledger";
 import { recordAcceptance } from "@/lib/legal/acceptance";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
+import { findLeadRow, writeQuizLead } from "@/lib/quiz-lead-write";
+import { LEAD_ID_COLUMN } from "@/lib/lead-row-merge";
 
 export const dynamic = "force-dynamic";
 // after() work runs inside the route's budget, so give the WhatsApp + Meta
@@ -311,10 +313,9 @@ export async function POST(req: NextRequest) {
     // from the Timing answer months later, after the option labels have moved.
     // Her quality tier, in a column of its own. set("Lead Tier", …) above still
     // runs, but that column (AK) also carries a sheet formula from June
-    // (buildLeadScoring_v1) that shows "⏳ Awaiting ₹299" whenever AJ is blank.
-    // The merge below writes back the row's displayed values, so on a row
-    // whose post carried no tier it freezes that text in as a plain value.
-    // Make never wrote AK; the old note blaming it was wrong.
+    // (buildLeadScoring_v1) that shows "⏳ Awaiting ₹299" whenever AJ is blank,
+    // on rows the quiz never wrote. Make never wrote AK; the old note blaming
+    // it was wrong.
     const quizTier = str(payload.leadTier);
     if (quizTier) {
       const tierIdx = await placeColumn(QUIZ_TIER_HEADER);
@@ -343,9 +344,6 @@ export async function POST(req: NextRequest) {
       else console.error("[quiz-lead] could not place the Welcome column; welcome sent straight away instead");
     }
 
-    const width = cells.size ? Math.max(...cells.keys()) + 1 : 0;
-    const row = Array.from({ length: width }, (_, i) => cells.get(i) ?? "");
-
     // Update the lead's existing row if it has one, and only append when it
     // does not. This route used to append unconditionally, so a second post
     // carrying the same Lead ID — the resume link reopening checkout, the
@@ -353,60 +351,31 @@ export async function POST(req: NextRequest) {
     // one woman. The payment then marked one row and the reminder cron read
     // the other, which is how a woman who had just paid received "your
     // consultation is still open" eight minutes later.
-    //
-    // Values are merged rather than written over: a later post carries fewer
-    // fields than the gate did, and a blind overwrite would erase the answers
-    // she gave first. Only non-empty incoming cells win.
     const leadId = str(payload.leadId);
     let targetRow = 0;
     if (leadId) {
       try {
-        const col = await sheets.spreadsheets.values.get({
-          spreadsheetId: sheetId,
-          range: `${SHEET_NAME}!B:B`,
-        });
-        const ids = (col.data.values ?? []).map((r) => String(r?.[0] ?? "").trim());
-        // Skip the header, and take the FIRST match: if duplicates already
-        // exist from before this fix, the oldest is the one a payment would
-        // have matched, so converge on it rather than minting a third.
-        for (let i = 1; i < ids.length; i++) {
-          if (ids[i] === leadId) { targetRow = i + 1; break; }
-        }
+        targetRow = await findLeadRow({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, leadIdColumn: LEAD_ID_COLUMN, leadId });
       } catch (lookupErr) {
         console.error("[quiz-lead] lead lookup failed, appending:", lookupErr instanceof Error ? lookupErr.message : String(lookupErr));
       }
     }
 
-    if (targetRow) {
-      const existingRes = await sheets.spreadsheets.values.get({
-        spreadsheetId: sheetId,
-        range: `${SHEET_NAME}!${targetRow}:${targetRow}`,
-      });
-      const existing = ((existingRes.data.values?.[0] as string[]) ?? []).map((c) => String(c ?? ""));
-      const merged = Array.from(
-        { length: Math.max(existing.length, row.length) },
-        (_, i) => (row[i] ?? "") !== "" ? row[i] : (existing[i] ?? ""),
-      );
-      // A second post for the same lead (resume link, retried request) must
-      // not re-queue a welcome that was already sent or settled.
-      if (welcomeIdx >= 0 && (existing[welcomeIdx] ?? "").trim() !== "") {
-        merged[welcomeIdx] = existing[welcomeIdx];
-      }
-      await sheets.spreadsheets.values.update({
-        spreadsheetId: sheetId,
-        range: `${SHEET_NAME}!A${targetRow}`,
-        valueInputOption: "USER_ENTERED",
-        requestBody: { values: [merged] },
-      });
-      console.log(`[quiz-lead] merged into existing row ${targetRow} for ${leadId}`);
-    } else {
-      await sheets.spreadsheets.values.append({
-        spreadsheetId: sheetId,
-        range: `${SHEET_NAME}!A1`,
-        valueInputOption: "USER_ENTERED",
-        requestBody: { values: [row] },
-      });
-    }
+    // The write itself is lib/quiz-lead-write.ts (SEC-05). Every value is
+    // stored RAW, as the text sent. A new lead is one appended row. A second
+    // post for the same lead writes only the cells it sets, one range per
+    // cell, never her whole row: a later post carries fewer fields than the
+    // gate did and only its non-empty values land, and a welcome that was
+    // already sent or settled is not queued again (keepIfFilled).
+    const wrote = await writeQuizLead({
+      sheets,
+      spreadsheetId: sheetId,
+      sheetName: SHEET_NAME,
+      cells,
+      targetRow,
+      keepIfFilled: welcomeIdx >= 0 ? [welcomeIdx] : [],
+    });
+    if (wrote.action === "update") console.log(`[quiz-lead] updated ${wrote.written} cell(s) on existing row ${wrote.row} for ${leadId}`);
     welcomeQueued = welcomeIdx >= 0;
   } catch (err) {
     console.error("[quiz-lead] sheet write failed:", err instanceof Error ? err.message : String(err));

@@ -65,7 +65,7 @@ test("a replayed payment is still caught: in memory, then by the sheet's Paid + 
   assert.match(CODE, /paidCells\['Payment Ref'\] = refCellValue\(rowPlan\.paymentRef\)/);
   assert.match(CODE, /'Payment Ref': refCellValue\(data\.refId\)/, "a fresh or orphan row keeps a numeric ref as text too");
   const decide = CODE.indexOf("const rowPlan = planPaidRow(");
-  const write = CODE.indexOf("valueInputOption: 'USER_ENTERED'", decide);
+  const write = CODE.indexOf("valueInputOption: 'RAW'", decide);
   assert.ok(decide > 0 && write > decide, "the decision is made before the row is written");
   for (const title of PAID_COLS) {
     assert.ok(CODE.includes(`stored('${title}')`), `planPaidRow reads ${title} from her row`);

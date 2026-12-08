@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROUTE = readFileSync(join(import.meta.dirname, "..", "app/api/quiz-lead/route.ts"), "utf8");
+const WRITER = readFileSync(join(import.meta.dirname, "quiz-lead-write.ts"), "utf8");
 
 test("quiz-lead calls no make.com hook", () => {
   assert.doesNotMatch(ROUTE, /make\.com/i, "quiz-lead must not reference a make.com URL");
@@ -33,8 +34,12 @@ test("the rest of the quiz-lead flow is still wired", () => {
   // Sheet write: header placer (#207) plus update-or-append of the lead row.
   assert.match(ROUTE, /readHeaderRow\(sheets, sheetId, SHEET_NAME\)/);
   assert.match(ROUTE, /columnPlacer\(\{/);
-  assert.match(ROUTE, /sheets\.spreadsheets\.values\.update\(/);
-  assert.match(ROUTE, /sheets\.spreadsheets\.values\.append\(/);
+  // Since SEC-05 the write itself is lib/quiz-lead-write.ts (RAW; a new row
+  // appended, a resubmit as single cells): the route finds her row and calls it.
+  assert.match(ROUTE, /targetRow = await findLeadRow\(\{/);
+  assert.match(ROUTE, /const wrote = await writeQuizLead\(\{/);
+  assert.match(WRITER, /sheets\.spreadsheets\.values\.batchUpdate\(/);
+  assert.match(WRITER, /sheets\.spreadsheets\.values\.append\(/);
   // Post-response work still uses after(), inside the bot-check fence.
   const fence = ROUTE.indexOf("if (str(payload.phone) && !unverified) {");
   assert.ok(fence > 0, "the bot-check fence for WhatsApp + Meta moved");

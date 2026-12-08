@@ -200,7 +200,13 @@ test("quiz-lead stamps the welcome as due and returns before the instant send wh
 });
 
 test("a re-post for the same lead cannot re-queue a welcome already sent or settled", () => {
-  assert.match(QUIZ, /if \(welcomeIdx >= 0 && \(existing\[welcomeIdx\] \?\? ""\)\.trim\(\) !== ""\) \{\s*merged\[welcomeIdx\] = existing\[welcomeIdx\];/);
+  // Since SEC-05 a re-post writes single cells (lib/quiz-lead-write.ts): the
+  // route names the welcome column as one to keep, and the writer reads that
+  // one cell and leaves it out of the write when her row already holds a
+  // value. The behaviour is run in lib/quiz-lead-write.test.ts.
+  assert.match(QUIZ, /keepIfFilled: welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]/);
+  const writer = readFileSync(join(import.meta.dirname, "quiz-lead-write.ts"), "utf8");
+  assert.match(writer, /if \(String\(got\.data\.valueRanges\?\.\[k\]\?\.values\?\.\[0\]\?\.\[0\] \?\? ""\)\.trim\(\) !== ""\) skip\.add\(i\);/);
 });
 
 test("the poll plans the welcome against the same Cal.com gate as the free nudges", () => {
