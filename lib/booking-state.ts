@@ -494,7 +494,47 @@ export type BookingStateDeps = {
    * Omitted: not asked.
    */
   hasLiveBooking?: (phones: string[], cancelledUid: string) => Promise<boolean | null>;
+  /**
+   * Tell the owner on his own number (lib/owner-alert): "moved" after a
+   * RESCHEDULED, "cancelled" after a plain CANCELLED whose slot is still
+   * ahead. Runs after her message, never instead of it. Omitted: no alert.
+   */
+  ownerAlert?: (reason: "cancelled" | "moved", booker: Booker) => Promise<unknown>;
 };
+
+/**
+ * PURE. Which owner alert one delivery earns, or null. A cancel that is part
+ * of a reschedule request, or whose slot has already started, earns none.
+ */
+export function ownerAlertReasonFor(
+  trigger: BookingTrigger,
+  payload: CalBookingPayload | undefined,
+  now: number,
+): "cancelled" | "moved" | null {
+  if (trigger === "BOOKING_RESCHEDULED") return "moved";
+  if (trigger !== "BOOKING_CANCELLED") return null;
+  if (cancelIsReschedule(payload)) return null;
+  const startMs = instantOf(payload?.startTime);
+  return startMs !== null && startMs <= now ? null : "cancelled";
+}
+
+/** Never throws: an alert problem must not change what the webhook answers or writes. */
+async function alertOwner(
+  trigger: BookingTrigger,
+  payload: CalBookingPayload | undefined,
+  booker: Booker,
+  deps: BookingStateDeps,
+  now: number,
+): Promise<void> {
+  if (!deps.ownerAlert || !booker.uid) return;
+  const reason = ownerAlertReasonFor(trigger, payload, now);
+  if (!reason) return;
+  try {
+    await deps.ownerAlert(reason, booker);
+  } catch (err) {
+    console.error(`[booking-state] owner alert uid=${booker.uid} threw (swallowed):`, err instanceof Error ? err.message : String(err));
+  }
+}
 
 type MessageOutcome = { claim: ClaimResult | "no_phone"; sent: { phone4: string; template: string; sent: boolean }[] };
 
@@ -617,10 +657,12 @@ export async function runBookingState(
 
   if (trigger === "BOOKING_RESCHEDULED") {
     await sendRescheduledOnce(payload, booker, rowPhone10, deps, now, outcome);
+    await alertOwner(trigger, payload, booker, deps, now);
     return outcome;
   }
   if (trigger === "BOOKING_CANCELLED") {
     await sendCancelledOnce(payload, booker, rowPhone10, rowHoldsLiveSlot, deps, now, outcome);
+    await alertOwner(trigger, payload, booker, deps, now);
     return outcome;
   }
   if (trigger !== "BOOKING_CREATED") return outcome;

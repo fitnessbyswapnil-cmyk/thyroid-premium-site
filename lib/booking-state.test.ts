@@ -25,9 +25,11 @@ import {
   confirmationWhen,
   hasOtherLiveBooking,
   istSlotCells,
+  ownerAlertReasonFor,
   payloadMeetUrl,
   planBookingState,
   runBookingState,
+  type Booker,
   type BookingStateDeps,
   type BookingTrigger,
   type CalBookingPayload,
@@ -1121,4 +1123,99 @@ test("the production binding wires the cancel sender and the Cal.com live-bookin
   const end = route.indexOf("return NextResponse.json({ ok: true, queued: trigger })", start);
   assert.ok(start > 0 && end > start);
   assert.doesNotMatch(route.slice(start, end), /sendCAPIEvent|buildUserData/);
+});
+
+// ── The owner's alert after a cancel or a move (lib/owner-alert) ────────────
+
+/** The deps above, plus a recorder for the owner alert. `order` shows it runs after her message. */
+function withOwnerAlert(sheet: ReturnType<typeof fakeLeads>, o: Parameters<typeof deps>[1] = {}, alert?: () => Promise<unknown>) {
+  const x = deps(sheet, o);
+  const alerts: { reason: "cancelled" | "moved"; booker: Booker }[] = [];
+  const order: string[] = [];
+  const sendCancelled = x.d.sendCancelled!;
+  const sendRescheduled = x.d.sendRescheduled!;
+  x.d.sendCancelled = async (...a) => { order.push("her_cancel_message"); return sendCancelled(...a); };
+  x.d.sendRescheduled = async (...a) => { order.push("her_reschedule_message"); return sendRescheduled(...a); };
+  x.d.ownerAlert = async (reason, booker) => {
+    order.push(`owner_${reason}`);
+    alerts.push({ reason, booker });
+    return alert ? alert() : "sent";
+  };
+  return { ...x, alerts, order };
+}
+
+test("owner alert, which delivery earns one: a move, and a plain cancel whose slot is still ahead", () => {
+  assert.equal(ownerAlertReasonFor("BOOKING_RESCHEDULED", calPayload(), NOW), "moved");
+  assert.equal(ownerAlertReasonFor("BOOKING_CANCELLED", calPayload(), NOW), "cancelled");
+  assert.equal(ownerAlertReasonFor("BOOKING_CANCELLED", { ...calPayload(), requestReschedule: false, cancellationReason: "Not well today" }, NOW), "cancelled");
+  // A cancel with no readable slot still tells him.
+  assert.equal(ownerAlertReasonFor("BOOKING_CANCELLED", { uid: "uid_test_1" }, NOW), "cancelled");
+});
+
+test("owner alert, which delivery earns none: a new booking, a cancel that is a reschedule request, a slot already started", () => {
+  assert.equal(ownerAlertReasonFor("BOOKING_CREATED", calPayload(), NOW), null);
+  for (const extra of [{ requestReschedule: true }, { cancellationReason: "Please reschedule. Clash" }, { rescheduleUid: "uid_x" }]) {
+    assert.equal(ownerAlertReasonFor("BOOKING_CANCELLED", { ...calPayload(), ...extra }, NOW), null, JSON.stringify(extra));
+  }
+  const started = new Date(NOW - 60_000).toISOString();
+  assert.equal(ownerAlertReasonFor("BOOKING_CANCELLED", calPayload({ start: started }), NOW), null);
+  assert.equal(ownerAlertReasonFor("BOOKING_CANCELLED", calPayload({ start: new Date(NOW).toISOString() }), NOW), null);
+});
+
+test("CANCELLED: the owner is told once, after her own message, with the booking it is about", async () => {
+  const x = withOwnerAlert(fakeLeads([leadRow()]));
+  await runBookingState("BOOKING_CANCELLED", calPayload(), x.d);
+  assert.deepEqual(x.order, ["her_cancel_message", "owner_cancelled"]);
+  assert.equal(x.alerts.length, 1);
+  assert.equal(x.alerts[0].booker.uid, "uid_test_1");
+  assert.equal(x.alerts[0].booker.startMs, Date.parse(SLOT));
+  // He is told even when no message goes to her (the switch does not cover her).
+  const quiet = withOwnerAlert(fakeLeads([leadRow()]), { cancelCovered: false });
+  await runBookingState("BOOKING_CANCELLED", calPayload(), quiet.d);
+  assert.equal(quiet.cancelled.length, 0);
+  assert.deepEqual(quiet.order, ["owner_cancelled"]);
+});
+
+test("CANCELLED as part of a reschedule request, or after the slot started: the owner is not told", async () => {
+  const resched = withOwnerAlert(fakeLeads([leadRow()]));
+  await runBookingState("BOOKING_CANCELLED", { ...calPayload(), requestReschedule: true }, resched.d);
+  assert.equal(resched.alerts.length, 0);
+
+  const past = withOwnerAlert(fakeLeads([leadRow()]));
+  await runBookingState("BOOKING_CANCELLED", calPayload({ start: new Date(NOW - 3600_000).toISOString() }), past.d);
+  assert.equal(past.alerts.length, 0);
+
+  const noUid = withOwnerAlert(fakeLeads([leadRow()]));
+  await runBookingState("BOOKING_CANCELLED", { ...calPayload(), uid: "" }, noUid.d);
+  assert.equal(noUid.alerts.length, 0, "no booking uid, nothing to key the alert on");
+});
+
+test("RESCHEDULED: the owner is told the call moved, after her message; CREATED never tells him", async () => {
+  const moved = withOwnerAlert(fakeLeads([leadRow({ s: BOOKED })]));
+  await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_test_2", start: SLOT2 }), moved.d);
+  assert.deepEqual(moved.order, ["her_reschedule_message", "owner_moved"]);
+  assert.equal(moved.alerts[0].booker.uid, "uid_test_2");
+  assert.equal(moved.alerts[0].booker.startMs, Date.parse(SLOT2));
+
+  const created = withOwnerAlert(fakeLeads([leadRow()]));
+  await runBookingState("BOOKING_CREATED", calPayload(), created.d);
+  assert.equal(created.alerts.length, 0);
+  assert.equal(created.sent.length, 1, "her confirmation is untouched");
+});
+
+test("an owner alert that throws changes nothing: the sheet is written and her message has gone", async () => {
+  const sheet = fakeLeads([leadRow({ s: BOOKED, t: "15 Sep 2026 10:00 AM", u: "10:00" })]);
+  const x = withOwnerAlert(sheet, {}, async () => { throw new Error("alert down"); });
+  const original = console.error;
+  console.error = () => {};
+  let out;
+  try {
+    out = await runBookingState("BOOKING_CANCELLED", calPayload(), x.d);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(out.sheet, "updated");
+  assert.equal(rowsOf(sheet)[0][S], CANCELLED);
+  assert.equal(x.cancelled.length, 1);
+  assert.equal(x.alerts.length, 1);
 });

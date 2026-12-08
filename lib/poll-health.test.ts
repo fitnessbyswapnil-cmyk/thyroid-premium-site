@@ -242,7 +242,8 @@ test("the route writes the heartbeat at both ends of a live run, and never on a 
   const beats = [...route.matchAll(/await beat\(/g)].map((m) => m.index!);
   assert.equal(beats.length, 2, "the nothing-to-send return and the end of a run with sends");
   assert.ok(dryReturn > 0 && beats.every((at) => at > dryReturn), "a dry run returns before either");
-  assert.match(route, /await beat\(0, false, new Set\(\)\);\s*return NextResponse\.json\(\{ \.\.\.summary, sent: 0, failed: 0, results: \[\] \}\);/);
+  // `ownerAlerts` is the count of "Did she join?" alerts to his own number; `sent` stays messages to leads.
+  assert.match(route, /await beat\(0, false, new Set\(\)\);\s*return NextResponse\.json\(\{ \.\.\.summary, sent: 0, failed: 0, ownerAlerts, results: \[\] \}\);/);
   assert.match(route, /await beat\(sent, results\.some\(\(r\) => !r\.sent && isTokenError\(r\.detail\)\), welcomeStamped\);/);
   const failure = route.slice(route.lastIndexOf("} catch (err) {"));
   assert.doesNotMatch(failure, /beat\(|writePollHeartbeat/, "a run that threw writes no heartbeat");

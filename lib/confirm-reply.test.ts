@@ -895,7 +895,8 @@ test("route: the Confirm reply and the report answers run only in after(), only 
   assert.match(ROUTE, /sendButtons: sendWhatsAppButtons/);
   // Still one Cal.com read per request, shared by every path.
   assert.equal(ROUTE.split("readUpcomingCalBookings({").length - 1, 1);
-  assert.equal(ROUTE.split("readBookings: readUpcoming").length - 1, 5);
+  // Five reply paths and the owner's reply alert (lib/owner-alert) share it.
+  assert.equal(ROUTE.split("readBookings: readUpcoming").length - 1, 6);
   assert.match(ROUTE, /return NextResponse\.json\(\{ ok: true \}\);\n\}\s*$/);
 });
 

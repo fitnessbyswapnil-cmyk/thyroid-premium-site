@@ -71,6 +71,15 @@ The cron (`/api/cron/payment-reminder`) runs four jobs in one pass. It is polled
 every 5 minutes by cron-job.org — **not** by Vercel Cron, which on the Hobby plan
 caps at once per day. `vercel.json` still holds a daily run as a safety net.
 
+**Messages to the owner himself (Dec 2026).** `lib/owner-alert.ts` and
+`lib/owner-summary.ts` send two more templates, `owner_alert_v1` (one body
+param) and `owner_daily_summary_v1` (five), to ONE number only: the one in the
+env var `OWNER_ALERT_PHONE`. Never to a lead. An alert carries a fixed reason,
+her first name and a call time, never her words. Both sit behind the switches
+"Owner alerts" and "Nightly summary" on the admin screen (`lib/send-modes.ts`:
+`off | owner | on`), which start off. The nightly summary rides on the hourly
+cron trigger (`/api/cron/owner-summary`); no trigger was added.
+
 ---
 
 ## 2. Decisions already made — do not re-litigate without new information

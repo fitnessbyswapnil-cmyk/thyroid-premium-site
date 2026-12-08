@@ -805,6 +805,47 @@ test("runner: switch off or a confirm tap does no lookup and sends nothing", asy
   assert.equal(h.sent.length, 0);
 });
 
+test("runner: onAsked is told once per claimed tap, with her booking; a repeat delivery does not tell it again", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const asked: { id: string; uid: string | null }[] = [];
+  const h = rescheduleHarness(opened.db, {
+    onAsked: async (tapped, bk) => {
+      asked.push({ id: String(tapped.message.id), uid: bk?.uid ?? null });
+    },
+  });
+  const taps = [asInbound(tap(BOOKING_V3_RESCHEDULE_BUTTON))];
+  await runRescheduleReplies(taps, { mode: "on", trusted: true }, h.deps);
+  assert.deepEqual(asked, [{ id: "wamid.tap1", uid: "bk_123456" }]);
+  await runRescheduleReplies(taps, { mode: "on", trusted: true }, h.deps);
+  assert.equal(asked.length, 1, "the duplicate delivery is silent");
+  assert.equal(h.sent.length, 1, "her reply went once, as before");
+});
+
+test("runner: onAsked is not told for a tap that is skipped, and a throw in it never costs her the reply", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  let told = 0;
+  const count = async () => { told++; };
+  // Switch off, an untrusted delivery, and a confirm tap: nobody asked to reschedule.
+  const skipped = rescheduleHarness(opened.db, { onAsked: count });
+  await runRescheduleReplies([asInbound(tap(BOOKING_V3_RESCHEDULE_BUTTON))], { mode: "off", trusted: true }, skipped.deps);
+  await runRescheduleReplies([asInbound(tap(BOOKING_V3_RESCHEDULE_BUTTON))], { mode: "on", trusted: false }, skipped.deps);
+  await runRescheduleReplies([asInbound(tap(BOOKING_V3_CONFIRM_BUTTON))], { mode: "on", trusted: true }, skipped.deps);
+  assert.equal(told, 0);
+  assert.equal(skipped.sent.length, 0);
+
+  const throwing = rescheduleHarness(opened.db, { onAsked: async () => { throw new Error("alert down"); } });
+  const out = await runRescheduleReplies([asInbound(tap(BOOKING_V3_RESCHEDULE_BUTTON))], { mode: "on", trusted: true }, throwing.deps);
+  assert.deepEqual(out.map((o) => o.result), ["sent_link"]);
+  assert.equal(throwing.sent.length, 1);
+
+  // Not wired at all: the reply is exactly as before.
+  const plainRun = rescheduleHarness(null);
+  const out2 = await runRescheduleReplies([asInbound(tap(BOOKING_V3_RESCHEDULE_BUTTON, { id: "wamid.tap2" }))], { mode: "on", trusted: true }, plainRun.deps);
+  assert.deepEqual(out2.map((o) => o.result), ["sent_link"]);
+});
+
 // ── The webhook route, read as source ────────────────────────────────────────
 
 const ROUTE = src("app/api/whatsapp-webhook/route.ts");

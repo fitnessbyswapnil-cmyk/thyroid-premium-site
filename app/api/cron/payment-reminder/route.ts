@@ -108,6 +108,7 @@ import {
 } from "@/lib/welcome-plan";
 import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { sameIstDay } from "@/lib/next-action";
+import { joinChecksDue, runJoinAlerts } from "@/lib/owner-alert";
 import {
   claimPollLock,
   lockAllowsRun,
@@ -289,6 +290,9 @@ export async function GET(req: NextRequest) {
     const freeGate = freeNudgeCalGateFrom(cal);
 
     const bookedEmails = cal?.state.active;
+    // Calls that started in the last hour, from the reads above (no extra
+    // Cal.com call): the owner's "Did she join?" alert, lib/owner-alert.ts.
+    const startedCalls = cal?.state.startedCalls ?? null;
 
     // Free funnel, quiz done and never booked. Cal.com's active set is passed
     // in because the sheet's booking columns miss most real bookings; a woman
@@ -600,6 +604,9 @@ export async function GET(req: NextRequest) {
         toSend: reportNudgePlan.candidates.length,
         skipped: reportNudgePlan.skipped,
       },
+      // The owner's "Did she join?" alert, a count only: calls that started
+      // 15 to 45 minutes ago. Whether one is sent depends on its switch.
+      joinCheck: { due: joinChecksDue(startedCalls, Date.now()).length },
       // The delayed welcome (lib/welcome-plan.ts), counts only. `due` is how
       // many rows still wait for it; `settled` is how many get a final stamp
       // this run without a message (booked first, a duplicate, or too old).
@@ -767,8 +774,11 @@ export async function GET(req: NextRequest) {
           `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)} ` +
           `reportNudge=${JSON.stringify(reportNudgePlan.skipped)}`,
       );
+      // Nothing for a lead this run, so the owner's alert has the whole budget
+      // (at most two alerts a run; it never throws).
+      const ownerAlerts = await runJoinAlerts(startedCalls);
       await beat(0, false, new Set());
-      return NextResponse.json({ ...summary, sent: 0, failed: 0, results: [] });
+      return NextResponse.json({ ...summary, sent: 0, failed: 0, ownerAlerts, results: [] });
     }
 
     // Create every bookkeeping column before any send, so a send can never
@@ -1085,6 +1095,11 @@ export async function GET(req: NextRequest) {
       await writeStamps(stageStamps);
     }
 
+    // The owner's "Did she join?" alert, LAST: every message to a lead has had
+    // the budget first, and this asks the same budget (takeSend) for what is
+    // left. Not counted in `sent`: it is not a message to a lead. Never throws.
+    const ownerAlerts = await runJoinAlerts(startedCalls, { takeSend });
+
     const sent = results.filter((r) => r.sent).length;
     console.log(
       `[payment-reminder] sent=${sent} failed=${results.length - sent} scanned=${rows.length}` +
@@ -1093,7 +1108,7 @@ export async function GET(req: NextRequest) {
     // A send refused over the access token is the one failure the heartbeat names.
     await beat(sent, results.some((r) => !r.sent && isTokenError(r.detail)), welcomeStamped);
 
-    return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, deferredForBudget, results });
+    return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, ownerAlerts, deferredForBudget, results });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[payment-reminder] failed:", message);

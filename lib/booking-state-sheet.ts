@@ -11,6 +11,7 @@ import { getSheetsClient } from "@/app/api/admin/_lib";
 import { getLedgerDb } from "@/lib/ledger";
 import { sendBookingCancelled, sendBookingConfirmedSlot, sendBookingRescheduled } from "@/lib/whatsapp";
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
+import { bookingAlertKey, sendOwnerAlert } from "@/lib/owner-alert";
 import { hasOtherLiveBooking, runBookingState, type BookingTrigger, type CalBookingPayload } from "./booking-state.ts";
 
 /** Never throws: it runs in after(), where a throw is logged by nobody. */
@@ -32,6 +33,13 @@ export async function applyBookingState(trigger: BookingTrigger, payload: CalBoo
         const bookings = await readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY });
         return bookings ? hasOtherLiveBooking(bookings, phones, cancelledUid, Date.now()) : null;
       },
+      // To the owner's own number only, behind its switch (lib/owner-alert).
+      ownerAlert: (reason, booker) =>
+        sendOwnerAlert(
+          reason,
+          { name: booker.name, email: booker.email, phone: booker.phone },
+          { dedupeKey: bookingAlertKey(booker.uid, reason), startMs: booker.startMs },
+        ),
     });
   } catch (err) {
     console.error(`[booking-state] ${trigger} threw (swallowed):`, err instanceof Error ? err.message : String(err));

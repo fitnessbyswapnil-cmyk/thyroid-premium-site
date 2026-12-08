@@ -988,6 +988,13 @@ export type RescheduleDeps = {
   db: () => Promise<D1Database | null>;
   sendText: (to: string, text: string) => Promise<StorySendResult>;
   appendMessage: PrecallStoryDeps["appendMessage"];
+  /**
+   * Called once for each tap that won its claim, whether or not the reply to
+   * her then went: the route uses it to tell the owner (lib/owner-alert).
+   * `booking` is her live call, or null when none was found. A throw is
+   * swallowed. Omitted: nothing.
+   */
+  onAsked?: (tap: PrecallInbound, booking: UpcomingBooking | null) => Promise<unknown>;
   now?: () => number;
   log?: (line: string) => void;
   error?: (line: string) => void;
@@ -1059,6 +1066,11 @@ export async function runRescheduleReplies(
       if (claim === "duplicate") {
         note({ phone4, uid, result: "already_replied" });
         continue;
+      }
+      if (deps.onAsked) {
+        await deps.onAsked(tap, decision.booking).catch((e) =>
+          error(`[reschedule-reply] ***${phone4} owner alert threw (swallowed): ${errText(e)}`),
+        );
       }
 
       const r = await deps.sendText(tap.phone, decision.text).catch(

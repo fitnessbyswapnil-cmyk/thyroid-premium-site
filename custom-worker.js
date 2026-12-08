@@ -31,7 +31,10 @@ const CRON_ROUTES = {
   // recorded in the D1 ledger, then send the ThyroWell invites whose 15 minutes
   // are up (it does nothing until THYROWELL_INVITE is switched on).
   "*/15 * * * *": ["/api/cron/meta-retry", "/api/cron/thyrowell-invites"],
-  "7 * * * *": "/api/cron/ads-refresh", // cache Windsor ad spend in D1 — pages never call Windsor
+  // Hourly: cache Windsor ad spend in D1 (pages never call Windsor), then the
+  // owner's nightly summary, which answers "not_time" in every hour but 21 IST
+  // (the 16:07 UTC run) and sends only while its switch is on.
+  "7 * * * *": ["/api/cron/ads-refresh", "/api/cron/owner-summary"],
 };
 
 /** The bare domain answers only with a redirect to www, exactly as Vercel did. */

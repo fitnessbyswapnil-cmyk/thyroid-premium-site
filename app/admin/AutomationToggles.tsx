@@ -15,8 +15,12 @@
  * ROWS is keyed by FlagKey, so a switch added to lib/automation-flags without
  * a row here fails the type check rather than quietly not appearing.
  *
- * Imports only TYPES from lib/automation-flags: that module reaches the D1
- * binding, which must never be bundled for the browser.
+ * Below them, the modes in lib/send-modes: messages to HIS OWN WhatsApp, each
+ * off / only me / on. MODE_ROWS is keyed by ModeKey for the same reason. A
+ * line under them says whether his alert number is set (never the number).
+ *
+ * Imports only TYPES from lib/automation-flags and lib/send-modes: those
+ * modules reach the D1 binding, which must never be bundled for the browser.
  *
  * Above the rows sits a read-only block, "Message switches (set in
  * Cloudflare)": the mode of WA_TEMPLATES_V3 and PRECALL_STORY_AUTOSEND, which
@@ -27,12 +31,32 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FlagKey, Flags } from "@/lib/automation-flags";
+import type { ModeKey, Modes, SendMode } from "@/lib/send-modes";
 import type { EnvSwitchStatus } from "@/lib/env-switches";
 import { ENV_SWITCHES_TITLE, envSwitchLines } from "@/lib/env-switch-lines";
 import { readAdminKey } from "./adminKey";
 import { DARK, type Tokens } from "./tokens";
 
 type Row = { kind: "switch" | "approval" | "later"; label: string; help: string; template?: string };
+
+/** `choices` are the modes that mean something for this message, in order. */
+type ModeRow = { label: string; help: string; choices: readonly SendMode[] };
+
+const MODE_ROWS: Record<ModeKey, ModeRow> = {
+  owner_alerts: {
+    label: "Owner alerts",
+    help: "A short WhatsApp to your own number when a booked lead writes, an ideal client books, a call is cancelled or moved, or a call still needs marking. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+  },
+  nightly_summary: {
+    label: "Nightly summary",
+    help: "One WhatsApp to your own number each night, at about 9:30 pm, with the day's numbers.",
+    choices: ["off", "on"],
+  },
+};
+
+const MODE_ORDER = Object.keys(MODE_ROWS) as ModeKey[];
+const MODE_WORD: Record<SendMode, string> = { off: "Off", owner: "Only me", on: "On" };
 
 const ROWS: Record<FlagKey, Row> = {
   thank_you_auto: {
@@ -78,9 +102,11 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
   const [ownerTestList, setOwnerTestList] = useState<{ emails: number; phones: number } | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<FlagKey | null>(null);
+  const [modes, setModes] = useState<Modes | null>(null);
+  const [alertPhone, setAlertPhone] = useState<"set" | "unset" | null>(null);
+  const [busy, setBusy] = useState<FlagKey | ModeKey | null>(null);
   const [confirming, setConfirming] = useState<FlagKey | null>(null);
-  const [rowError, setRowError] = useState<Partial<Record<FlagKey, string>>>({});
+  const [rowError, setRowError] = useState<Partial<Record<FlagKey | ModeKey, string>>>({});
   const inFlight = useRef(false);
 
   // Read at the moment of the request: the key can be entered after mount.
@@ -94,11 +120,14 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
       const j = (await r.json().catch(() => ({}))) as {
         flags?: Flags; stored?: boolean; hint?: string; error?: string; switches?: EnvSwitchStatus;
         ownerTestList?: { emails?: unknown; phones?: unknown };
+        modes?: Modes; ownerAlertPhone?: "set" | "unset";
       };
       // Set before the check below: the modes do not depend on the D1 read.
       setSwitches(j.switches?.WA_TEMPLATES_V3 && j.switches?.PRECALL_STORY_AUTOSEND ? j.switches : null);
       if (!r.ok || !j.flags) throw new Error(j.hint || j.error || `HTTP ${r.status}`);
       setFlags(j.flags);
+      setModes(j.modes ?? null);
+      setAlertPhone(j.ownerAlertPhone ?? null);
       const list = j.ownerTestList;
       setOwnerTestList(
         list && typeof list.emails === "number" && typeof list.phones === "number"
@@ -109,6 +138,7 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
       setNote(j.stored === false ? j.hint ?? "" : "");
     } catch (e) {
       setFlags(null);
+      setModes(null);
       setLoadError(message(e));
     } finally {
       setLoading(false);
@@ -131,10 +161,35 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
         headers: { "content-type": "application/json", "x-admin-key": key() },
         body: JSON.stringify({ key: k, on }),
       });
-      const j = (await r.json().catch(() => ({}))) as { flags?: Flags; hint?: string; error?: string };
+      const j = (await r.json().catch(() => ({}))) as { flags?: Flags; modes?: Modes; hint?: string; error?: string };
       if (!r.ok || !j.flags) throw new Error(j.hint || j.error || `HTTP ${r.status}`);
       setFlags(j.flags);
+      if (j.modes) setModes(j.modes);
       setConfirming(null);
+    } catch (e) {
+      setRowError((prev) => ({ ...prev, [k]: message(e) }));
+    } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
+  };
+
+  const setModeTo = async (k: ModeKey, value: SendMode) => {
+    // One change at a time, shared with the switches above.
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(k);
+    setRowError((prev) => ({ ...prev, [k]: "" }));
+    try {
+      const r = await fetch("/api/admin/automation", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-admin-key": key() },
+        body: JSON.stringify({ mode: k, value }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { flags?: Flags; modes?: Modes; hint?: string; error?: string };
+      if (!r.ok || !j.modes) throw new Error(j.hint || j.error || `HTTP ${r.status}`);
+      setModes(j.modes);
+      if (j.flags) setFlags(j.flags);
     } catch (e) {
       setRowError((prev) => ({ ...prev, [k]: message(e) }));
     } finally {
@@ -194,6 +249,32 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
           {saving ? "Saving…" : row.kind === "approval" ? "Approved in Meta" : on ? "On" : "Off"}
         </span>
         {sw(k, on, !stored)}
+      </div>
+    );
+  };
+
+  /** Off / Only me / On as one row of buttons; the chosen one is filled. */
+  const modeControl = (k: ModeKey): React.ReactNode => {
+    const row = MODE_ROWS[k];
+    const current = modes?.[k] ?? "off";
+    const saving = busy === k;
+    return (
+      <div role="radiogroup" aria-label={row.label} aria-busy={saving}
+        style={{ display: "inline-flex", borderRadius: 999, border: `1px solid ${t.hairline}`, background: t.sunk, padding: 2,
+          opacity: !stored ? 0.45 : 1 }}>
+        {row.choices.map((m) => {
+          const chosen = current === m;
+          return (
+            <button key={m} type="button" role="radio" aria-checked={chosen}
+              disabled={!stored || busy !== null || chosen} onClick={() => void setModeTo(k, m)}
+              style={{ minHeight: 40, minWidth: 48, padding: "0 12px", borderRadius: 999, border: 0, fontSize: 12.5, fontWeight: 600,
+                whiteSpace: "nowrap", background: chosen ? (m === "off" ? t.card : t.teal) : "transparent",
+                color: chosen ? (m === "off" ? t.ink1 : onAccent) : t.ink2,
+                cursor: !stored ? "not-allowed" : saving ? "wait" : chosen ? "default" : "pointer" }}>
+              {saving && chosen ? "Saving…" : MODE_WORD[m]}
+            </button>
+          );
+        })}
       </div>
     );
   };
@@ -268,6 +349,39 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
             );
           })}
         </ul>
+      )}
+
+      {flags && modes && (
+        <>
+          <div style={{ borderTop: `1px solid ${t.hairline}`, paddingTop: 12, marginTop: 2, fontSize: 11, letterSpacing: ".07em",
+            textTransform: "uppercase", color: t.ink2 }}>
+            To your own WhatsApp
+          </div>
+          <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0 }}>
+            {MODE_ORDER.map((k) => {
+              const row = MODE_ROWS[k];
+              return (
+                <li key={k} style={{ padding: "10px 0" }}>
+                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+                    <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: t.ink1 }}>{row.label}</div>
+                      <div style={{ fontSize: 12.5, lineHeight: 1.45, color: t.ink2, marginTop: 2 }}>{row.help}</div>
+                    </div>
+                    <div style={{ flex: "none" }}>{modeControl(k)}</div>
+                  </div>
+                  {rowError[k] && <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.5, color: t.clay }}>{rowError[k]}</div>}
+                </li>
+              );
+            })}
+          </ul>
+          {alertPhone && (
+            <div style={{ fontSize: 12.5, lineHeight: 1.5, color: alertPhone === "set" ? t.ink2 : t.amber }}>
+              {alertPhone === "set"
+                ? "Your alert number: set."
+                : "Your alert number is not set yet (OWNER_ALERT_PHONE), so none of these can send."}
+            </div>
+          )}
+        </>
       )}
 
       {ownerTestList && (
