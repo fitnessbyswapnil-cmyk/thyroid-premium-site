@@ -200,3 +200,72 @@ test("a sale with no date is sent once, dated now, as before", async () => {
   assert.equal(posted[0].data[0].event_id, "program_lead_test_77");
   assert.equal(posted[0].data[0].event_time, Math.floor(NOW / 1000));
 });
+
+// ── Her stored click ids on the sale (TRK-06, TRK-07) ────────────────────────
+// The "FBC" and "FBP" columns (lib/click-ids). Present: used as stored. Absent
+// or blank: the request is what it was before the columns existed.
+
+const SALE_FBC = "fb.1.1765000000000.TESTclick0001";
+const SALE_FBP = "fb.1.1765000000000.1234567890";
+const LEAD_CREATED = NOW - 20 * DAY_MS;
+const ROW = { ...SALE, fbclid: "TESTbareclick0002", visitorId: "visitor-test-0001", leadCreatedAtMs: LEAD_CREATED };
+const userDataOf = (i = 0) => posted[i].data[0].user_data as Record<string, string>;
+
+test("stored FBC is used as is", async () => {
+  posted.length = 0;
+  const r = await sendProgramConversion({ ...ROW, fbc: SALE_FBC }, NOW);
+  assert.ok(!("skipped" in r));
+  assert.equal(posted.length, 1);
+  assert.equal(userDataOf().fbc, SALE_FBC, "the cookie her browser held, unchanged");
+  assert.ok(!userDataOf().fbc.includes("TESTbareclick0002"), "the bare click id is not used beside it");
+  assert.ok(r.matchKeys.includes("fbc"));
+  assert.equal(posted[0].data[0].event_id, "program_lead_test_77", "the id is what it was");
+});
+
+test("no stored FBC → derived from FBclid and the lead's own time, never from now", async () => {
+  posted.length = 0;
+  for (const fbc of [undefined, "", "   "]) await sendProgramConversion({ ...ROW, fbc }, NOW);
+  assert.equal(posted.length, 3);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(userDataOf(i).fbc, `fb.1.${LEAD_CREATED}.TESTbareclick0002`);
+    assert.ok(!userDataOf(i).fbc.includes(String(NOW)), "not the time of the sale");
+    const stamp = Number(userDataOf(i).fbc.split(".")[2]);
+    assert.ok(Math.abs(Date.now() - stamp) > DAY_MS, "and not the clock at the moment of sending");
+  }
+});
+
+test("a stored FBC that is not a Meta cookie value is never sent: the row falls back to its FBclid", async () => {
+  posted.length = 0;
+  await sendProgramConversion({ ...ROW, fbc: "IwAR-not-a-cookie" }, NOW);
+  await sendProgramConversion({ ...ROW, fbc: "fb.1.notanumber.abc" }, NOW);
+  for (let i = 0; i < 2; i++) assert.equal(userDataOf(i).fbc, `fb.1.${LEAD_CREATED}.TESTbareclick0002`);
+});
+
+test("fbp and external id are passed when the row has them", async () => {
+  posted.length = 0;
+  const r = await sendProgramConversion({ ...ROW, fbc: SALE_FBC, fbp: SALE_FBP }, NOW);
+  assert.ok(!("skipped" in r));
+  const ud = userDataOf();
+  assert.equal(ud.fbp, SALE_FBP, "not hashed");
+  assert.match(ud.external_id, /^[a-f0-9]{64}$/, "the visitor id, hashed");
+  assert.deepEqual([...r.matchKeys].sort(), ["external_id", "fbc", "fbp", "fn", "ln", "ph"]);
+  // A mangled FBP cell is dropped, and nothing else is lost with it.
+  await sendProgramConversion({ ...ROW, fbc: SALE_FBC, fbp: "fb.1.12.x y" }, NOW);
+  assert.equal("fbp" in userDataOf(1), false);
+  assert.equal(userDataOf(1).fbc, SALE_FBC);
+});
+
+test("a row with no FBC and no FBP column is sent exactly as before", async () => {
+  posted.length = 0;
+  // As the caller passed it before the columns existed, then as sendWinOnce
+  // passes it when the sheet has neither column ("" for both).
+  await sendProgramConversion({ ...ROW, closedAtMs: NOW - DAY_MS }, NOW);
+  await sendProgramConversion({ ...ROW, closedAtMs: NOW - DAY_MS, fbc: "", fbp: "" }, NOW);
+  assert.equal(posted.length, 2);
+  assert.deepEqual(posted[1], posted[0]);
+  assert.deepEqual(Object.keys(userDataOf()).sort(), ["country", "external_id", "fbc", "fn", "ln", "ph"]);
+  assert.equal("fbp" in userDataOf(), false);
+  // And a row with no click id at all carries no fbc of any kind.
+  await sendProgramConversion({ ...SALE, fbc: "", fbp: "" }, NOW);
+  assert.deepEqual(Object.keys(userDataOf(2)).sort(), ["country", "fn", "ln", "ph"]);
+});

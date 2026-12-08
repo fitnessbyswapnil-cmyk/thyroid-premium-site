@@ -29,6 +29,8 @@ export const SALE_WORDS = {
   /** The server answered paid_at_required, or the date field is empty. */
   dateRequired: "Pick the date she paid.",
   amountLabel: "Full agreed price (₹)",
+  /** Under the amount field on every sale form: one sale is one amount, however she pays (TRK-06). */
+  amountHelp: "Type the whole programme price she agreed to, even if she pays in parts.",
   oldSaleTitle: "Record an old sale",
   oldSaleButton: "Save, do not send to Meta",
   // The old-sale form's own labels and refusals. The guide gives the title and

@@ -594,10 +594,12 @@ test("fathom-webhook: the delivery contract and CallHeld are untouched; the hook
   ];
   for (const line of BEFORE) assert.ok(src.includes(line), `reply changed or gone: ${line}`);
   assert.equal(src.match(/NextResponse\.json\(/g)?.length, BEFORE.length, "a reply was added");
-  const post = src.slice(src.indexOf("export async function POST"), src.indexOf("async function fireCallHeld"));
+  const post = src.slice(src.indexOf("export async function POST"), src.indexOf("async function processMeeting"));
   assert.doesNotMatch(post, /autoThankYou/, "nothing new on the request path");
   assert.match(post, /after\(async \(\) => \{\s*try \{\s*await processMeeting\(meeting\);/);
-  const callHeld = "await fireCallHeld({ uid: match.uid, name: fields.name ?? \"\", email: fields.email ?? \"\", phone: fields.phone ?? \"\", attended, emails: meeting.emails, startedAt: meeting.startedAt, partnerBySpeakers: heard.partnerPresent });";
+  // Since TRK-06 the route's own fireCallHeld is gone: the call goes to the one
+  // sender (lib/call-held) under the same booking uid, still before the hook.
+  const callHeld = "await sendCallHeld({ attended, bookingUid: match.uid, occurredAt: fields.occurredAt ?? \"\", name: fields.name ?? \"\", email: fields.email ?? \"\", phone: fields.phone ?? \"\" });";
   assert.ok(src.includes(callHeld), "the CallHeld call changed");
   const tail = src.slice(src.indexOf(callHeld) + callHeld.length);
   assert.match(tail, /^\s*if \(attended\) \{\s*await autoThankYou\(\{\s*trigger: "fathom",/);

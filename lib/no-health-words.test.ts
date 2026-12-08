@@ -455,8 +455,16 @@ test("B4 every dedup id is exactly what it was", () => {
 
   // call_<uid>
   assert.equal(callHeldEventId("uid_test_1"), "call_uid_test_1");
-  assert.match(sendBlock(FATHOM_ROUTE, "CallHeld"), /eventId: `call_\$\{args\.uid\}`,/);
-  assert.match(sendBlock(BACKFILL_ROUTE, "CallHeld"), /eventId: `call_\$\{args\.uid\}`,/);
+  // Since TRK-06 the two Fathom routes send through lib/call-held, which makes
+  // the id from the booking uid they pass. Neither builds an id of its own.
+  for (const route of [FATHOM_ROUTE, BACKFILL_ROUTE]) {
+    assert.match(route, /\bsendCallHeld\(/);
+    assert.match(route, /bookingUid: match\.uid,/);
+    assert.doesNotMatch(route, /sendCAPIEvent\(|`call_\$\{/);
+  }
+  assert.match(read("lib/call-held.ts"), /return `call_\$\{String\(bookingUid \?\? ''\)\.trim\(\)\}`/);
+  assert.match(read("lib/call-held.ts"), /eventId: callHeldEventId\(uid\),/);
+  assert.match(read("lib/call-held.ts"), /send\('CallHeld', \{\s*eventId: plan\.eventId,/);
 
   // program_<lead id>
   assert.equal(programEventId("lead_test_1"), "program_lead_test_1");

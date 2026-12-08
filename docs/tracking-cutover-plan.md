@@ -72,7 +72,7 @@ Every GTM row is an item to check in the console (§4).
 | Stape CAPI PageView | sGTM, fed by a web GA4 tag | Server | **GTM: check** which variable | Retired: Stape was cancelled 28-Nov-2026. |
 | Site server leg, full page load (since 3-Dec-2026) | `PageViewServerLeg.tsx` inline `<head>` script → `/api/events` | Server | `window._pageViewId` (`pv_<ms>_<rand9>`), set before GTM so tag 75's variable 167 reuses it | Pairs with tag 75. Flag on: renders nothing. `lib/pageview-beacon.ts`. |
 | Site server leg, client-side route change | `RouteTracker` → `/api/events` | Server | fresh `pv_<ms>_<rand9>`, never written to `_pageViewId` | No browser leg exists (tag 75 fires once per document, disablePushState on). Flag on: not sent. |
-| `/api/admin/capi-test` | admin only | Server | `capitest_<ms>`; with `event=report`, `capitest_<ms>_<ReportReceived id>` | Always carries a test code, so it never counts. A fresh id per call, so the ledger never answers a repeat check as a duplicate. |
+| `/api/admin/capi-test` | admin only | Server | `capitest_<ms>` | PageView only (the `event=report` check went with ReportReceived, 9-Dec-2026). Always carries a test code, so it never counts. A fresh id per call, so the ledger never answers a repeat check as a duplicate. |
 
 Dedup today: yes (browser GTM + sGTM share an id, source unseen). Flag on: only
 if the sGTM PageView tag carries the head id (§4-B step B2/B3).
@@ -147,17 +147,30 @@ different event name and cannot collide with Purchase.
 **QualifiedSchedule** (custom): server only, `/api/cal-webhook`, `qsched_<uid>`.
 
 **CallHeld** (custom): server only, action_source phone_call, `call_<uid>`,
-event_time = call start. Two senders share the id: `/api/fathom-webhook` and
-`/api/admin/fathom-backfill`. Running backfill with `force` on a call the webhook
-already sent produces a second server leg.
+event_time = call start. ONE sender since 9-Dec-2026, `lib/call-held.ts`
+(`sendCallHeld`), reached by three callers that all pass the booking uid: the
+desk's "she attended" tap (`/api/admin/call-outcome`), `/api/fathom-webhook`
+and `/api/admin/fathom-backfill`. One set of rules for all three: not sent for
+a no-show, for no booking uid, for no email and no phone, for the owner's own
+test identity (Test Events when the worker holds a code), or for a call more
+than 7 days old. No custom_data. The id is the same whichever caller sends, so
+a call that is both recorded and marked is one event (the D1 ledger skips an id
+that already reached Meta). From the desk it also carries her stored fbc, fbp
+and visitor id (as external_id) when her Leads row has them.
 
-**ReportReceived** (custom): server only, `/api/whatsapp-webhook`,
-action_source business_messaging with messaging_channel whatsapp,
-`report_<first 16 hex of sha256("91"+last10), digits 0-9 written as g-p>_<IST YYYYMMDD>`
-(one per number per Indian day; no digit in the hash part, so no id can look
-like a phone number, and every one is ledgered and retried).
-Sent only when the webhook's signature checks out or no App Secret is set.
-Until 30-Nov-2026 the id was `report_<last10>_<UTC YYYYMMDD>`.
+**Stored click ids** (9-Dec-2026): the Leads columns "FBC" and "FBP" hold the
+`_fbc` and `_fbp` values her browser had at quiz time, written once by
+`/api/quiz-lead` and never replaced (`lib/click-ids.ts`). The code finds both
+columns by header name and never creates them: on a sheet without them nothing
+is written or read and every event goes as before. `CallHeld` (desk) and the
+programme `Purchase` read them at send time; `Purchase` uses a stored FBC as it
+is and builds one from "FBclid" only when there is none.
+
+**ReportReceived**: retired. Switched off on 9-Dec-2026 and its sender removed
+the same day; nothing in the app sends it. Her report is still stored, saved to
+Drive and answered on WhatsApp exactly as before. Never send anything to Meta
+to make up for the past. (History: server only, from `/api/whatsapp-webhook`,
+action_source business_messaging; the id was `report_<hash>_<IST YYYYMMDD>`.)
 
 **Browser-only dataLayer events** (which of these reach Meta is decided entirely
 in GTM):

@@ -41,7 +41,6 @@ function fake(o: {
       calls.optOuts.push(p);
       return o.record ? o.record(p) : "added";
     },
-    sendReportReceived: async () => ({ success: true }),
     saveReport: async () => ({ saved: true, created: true }),
     after: (w) => {
       calls.after.push(w);

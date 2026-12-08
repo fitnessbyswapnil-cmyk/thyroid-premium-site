@@ -283,10 +283,13 @@ Fix is a GTM field, not code.
   "Done ✅ You will not get any more messages from us.", once per number.
 - **Her report and her score stay with us** (9-Dec-2026, WA-06). Three small
   things, all in code:
-  - `ReportReceived` to Meta is OFF: the constant `REPORT_RECEIVED_TO_META`
-    in `lib/wa-webhook.ts` is `false`. A report photo or PDF is still stored,
-    saved to her Drive folder and answered exactly as before. Do not switch
-    it back on, and never send anything to Meta to make up for the past.
+  - `ReportReceived` to Meta is GONE: first switched off (the constant
+    `REPORT_RECEIVED_TO_META`), then the sender itself was removed from
+    `lib/wa-webhook.ts`, the webhook route and `/api/admin/capi-test`, so
+    there is no switch left to turn. A report photo or PDF is still stored,
+    saved to her Drive folder and answered exactly as before
+    (`lib/wa-webhook.test.ts` holds that). Do not bring the event back, and
+    never send anything to Meta to make up for the past.
   - The Cal.com embed on `/session-booked` no longer carries a quiz score.
     Its metadata is the lead id, the order id, fbc, fbp and visitor_id, and a
     test in `lib/cal-metadata.test.ts` holds that list. `QualifiedSchedule`

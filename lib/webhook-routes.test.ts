@@ -89,7 +89,9 @@ test("whatsapp-webhook: no secret → 503 before anything is parsed, stored, sen
   assert.match(prefix, /verifyMetaSignature\(raw, req\.headers\.get\("x-hub-signature-256"\), process\.env\.WHATSAPP_APP_SECRET\)/);
   assert.match(prefix, /signatureGate\(verdict, signatureModeOf\(process\.env\.WHATSAPP_SIGNATURE_MODE\)\)/);
   // What a delivery that passes the gate reaches, unchanged.
-  allAfter(post, end, ["JSON.parse(raw)", "processWebhook(", 'sendCAPIEvent("ReportReceived"', "after(async () => {", "{ trusted: gate.trusted }"], "whatsapp-webhook");
+  allAfter(post, end, ["JSON.parse(raw)", "processWebhook(", "after(async () => {", "{ trusted: gate.trusted }"], "whatsapp-webhook");
+  // ReportReceived is no longer sent from this route (WP-C5).
+  assert.doesNotMatch(src, /sendCAPIEvent\("ReportReceived"/);
   // The refusal's log line is the gate's (lib/wa-signature), and it is the exact line.
   assert.ok(readFileSync(join(import.meta.dirname, "wa-signature.ts"), "utf8").includes('log: "[wa-webhook] refused: WHATSAPP_APP_SECRET is not set"'));
   // The GET verify handshake does not go through the signature gate.
@@ -150,8 +152,9 @@ test("fathom-webhook: no secret → 503, nothing written and no CallHeld; a wron
   assert.match(prefix, /const sig = verifyFathomSignature\(rawBody, headers\);/);
   assert.match(prefix, /if \(sig === "mismatch"\) \{[^}]*return NextResponse\.json\(\{ error: "invalid signature" \}, \{ status: 401 \}\);/);
   assert.doesNotMatch(src, /accepting UNVERIFIED/);
-  allAfter(post, end, ["JSON.parse(rawBody)", "normaliseMeeting(payload)", "after(async () => {", "processMeeting(meeting)", "writeCall(fields)", 'sendCAPIEvent("CallHeld"'], "fathom-webhook");
-  assert.match(post, /eventId: `call_\$\{args\.uid\}`/);
+  // CallHeld goes through the one sender, lib/call-held, which keeps the call_<uid> id (WP-C5).
+  allAfter(post, end, ["JSON.parse(rawBody)", "normaliseMeeting(payload)", "after(async () => {", "processMeeting(meeting)", "writeCall(fields)", "sendCallHeld("], "fathom-webhook");
+  assert.doesNotMatch(src, /sendCAPIEvent\("CallHeld"/);
 });
 
 // ── Cashfree ────────────────────────────────────────────────────────────────

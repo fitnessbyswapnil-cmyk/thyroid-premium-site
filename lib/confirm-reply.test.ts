@@ -753,7 +753,6 @@ test("the webhook hands a SAVED photo or document to afterReportSaved, in the sa
     appendMessage: async () => {},
     recordStatuses: async (items) => items.length,
     recordOptOut: async () => true,
-    sendReportReceived: async () => ({}),
     saveReport: async () => (saved ? { saved: true, created: false } : { saved: false, reason: "not_a_lead" }),
     afterReportSaved: async (r) => {
       seen.push(r);

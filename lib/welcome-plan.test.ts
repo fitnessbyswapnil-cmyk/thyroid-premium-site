@@ -204,7 +204,8 @@ test("a re-post for the same lead cannot re-queue a welcome already sent or sett
   // route names the welcome column as one to keep, and the writer reads that
   // one cell and leaves it out of the write when her row already holds a
   // value. The behaviour is run in lib/quiz-lead-write.test.ts.
-  assert.match(QUIZ, /keepIfFilled: welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]/);
+  // The keep list also carries her first click ids since TRK-06; the welcome is still first in it.
+  assert.match(QUIZ, /keepIfFilled: \[\.\.\.\(welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]\), /);
   const writer = readFileSync(join(import.meta.dirname, "quiz-lead-write.ts"), "utf8");
   assert.match(writer, /if \(String\(got\.data\.valueRanges\?\.\[k\]\?\.values\?\.\[0\]\?\.\[0\] \?\? ""\)\.trim\(\) !== ""\) skip\.add\(i\);/);
 });

@@ -33,6 +33,7 @@ import { RECORD_ONLY_MARK, planSaleWrite } from "./record-only-sale.ts";
 import { IN_FLIGHT_RESULT } from "./server-tracking.ts";
 import { BOOKING_STATUS_HEADER, SESSION_DATE_HEADER } from "./booking-state.ts";
 import { headerIndex, readLeadsColumns } from "./leads-columns.ts";
+import { FBC_HEADER, FBP_HEADER, readLeadSignals } from "./click-ids.ts";
 import { BOT_CHECK_HEADER } from "./turnstile.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { GATE_OUTCOME_HEADER } from "./decode-gate.ts";
@@ -697,6 +698,116 @@ test("readLeadsColumns reads row 1 whole, then only the named columns, so Paid A
   assert.equal(bg.length, 1);
   assert.equal(bg[0].majorDimension, "COLUMNS");
   assert.deepEqual(bg[0].ranges, ["Leads!E:E", "Leads!D:D", "Leads!BB:BB", "Leads!BC:BC", "Leads!BH:BH"]);
+});
+
+// ── The "FBC" and "FBP" columns (lib/click-ids, TRK-06) ──────────────────────
+//
+// The owner adds the two headers by hand, at the right-hand end. Each test
+// runs against the live layout WITHOUT them (today's sheet) and WITH them.
+
+const TEST_FBC = "fb.1.1765000000000.TESTclick0001";
+const TEST_FBP = "fb.1.1765000000000.1234567890";
+/** The live header with the two new cells in the first two empty columns, CT and CU. */
+const HEADER_WITH_CLICK_IDS = [...LIVE_HEADER, FBC_HEADER, FBP_HEADER];
+function rowWithClickIds(fields: Record<string, string>, fbc = "", fbp = ""): string[] {
+  return [...liveRow(fields), fbc, fbp];
+}
+
+test("the two new headers go in the first two empty cells past everything in use (CT and CU on this fixture)", () => {
+  assert.equal(colLetter(HEADER_WITH_CLICK_IDS.lastIndexOf(FBC_HEADER)), "CT");
+  assert.equal(colLetter(HEADER_WITH_CLICK_IDS.lastIndexOf(FBP_HEADER)), "CU");
+  assert.equal(headerIndex(LIVE_HEADER, FBC_HEADER), -1, "today's sheet has neither");
+  assert.equal(headerIndex(LIVE_HEADER, FBP_HEADER), -1);
+});
+
+test("readLeadSignals, columns present: her FBC, FBP and visitor id come back, reading only the columns needed and writing nothing", async () => {
+  const s = fakeSheet(HEADER_WITH_CLICK_IDS, 120, {
+    2: rowWithClickIds({ "Lead ID": "dq_other", Phone: "9999900002", Email: "other@example.com" }, "fb.1.1765900000000.TESTclick0002"),
+    3: rowWithClickIds({ "Lead ID": "dq_test_1", Phone: "9999900001", Email: "lead@example.com", "Visitor ID": "visitor-test-0001" }, TEST_FBC, TEST_FBP),
+  });
+  const got = await readLeadSignals({ sheets: s.sheets, ...SHEET, who: { phone: "9999900001", email: "lead@example.com" } });
+  assert.deepEqual(got, { fbc: TEST_FBC, fbp: TEST_FBP, externalId: "visitor-test-0001" });
+  assert.deepEqual(s.ops.map((o) => o.kind), ["get", "batchGet"], "row 1, then one narrow read");
+  assert.equal(s.ops[0].range, "Leads!1:1", "row 1 whole, so a column past CS is seen");
+  assert.equal(s.ops[1].majorDimension, "COLUMNS");
+  assert.deepEqual(s.ops[1].ranges, ["Leads!B:B", "Leads!D:D", "Leads!E:E", "Leads!CT:CT", "Leads!CU:CU", "Leads!P:P"]);
+  assert.deepEqual([...writes(s.ops), ...dataWrites(s.ops)], [], "no header and no cell is written");
+  // By email alone, and by lead id.
+  assert.deepEqual(await readLeadSignals({ sheets: s.sheets, ...SHEET, who: { email: "lead@example.com" } }), got);
+  assert.deepEqual(await readLeadSignals({ sheets: s.sheets, ...SHEET, who: { leadId: "dq_test_1" } }), got);
+  // Somebody the sheet does not know.
+  assert.equal(await readLeadSignals({ sheets: s.sheets, ...SHEET, who: { phone: "9999900009" } }), null);
+});
+
+test("readLeadSignals, columns absent: today's sheet gives the visitor id only, and no header is added", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, {
+    3: liveRow({ "Lead ID": "dq_test_1", Phone: "9999900001", Email: "lead@example.com", "Visitor ID": "visitor-test-0001" }),
+  });
+  const got = await readLeadSignals({ sheets: s.sheets, ...SHEET, who: { phone: "9999900001" } });
+  assert.deepEqual(got, { externalId: "visitor-test-0001" });
+  assert.deepEqual(s.ops[1].ranges, ["Leads!B:B", "Leads!D:D", "Leads!E:E", "Leads!P:P"], "no FBC or FBP column is asked for");
+  assert.deepEqual([...writes(s.ops), ...dataWrites(s.ops)], []);
+  assert.deepEqual(s.row1, LIVE_HEADER, "row 1 is exactly what it was");
+  assert.equal(s.width(), 120, "and the grid was not widened");
+});
+
+test("readLeadSignals reads nothing at all without a usable key, and nothing past row 1 when the sheet has none of the three columns", async () => {
+  const s = fakeSheet(HEADER_WITH_CLICK_IDS, 120, { 2: rowWithClickIds({ Phone: "9999900001" }, TEST_FBC) });
+  assert.equal(await readLeadSignals({ sheets: s.sheets, ...SHEET, who: {} }), null);
+  assert.equal(await readLeadSignals({ sheets: s.sheets, ...SHEET, who: { phone: "123", email: "" } }), null);
+  assert.deepEqual(s.ops, [], "no key: not even row 1");
+  const bare = fakeSheet(["Timestamp", "Lead ID", "Name", "Phone", "Email"], 26, { 2: ["", "dq_test_1", "Test Lead", "9999900001"] });
+  assert.equal(await readLeadSignals({ sheets: bare.sheets, ...SHEET, who: { phone: "9999900001" } }), null);
+  assert.deepEqual(bare.ops.map((o) => o.kind), ["get"], "row 1 only");
+});
+
+test("a sale on a row with FBC and FBP hands both to the sender; on today's sheet it hands blanks, as before", async () => {
+  // Columns present.
+  const s = fakeSheet(HEADER_WITH_CLICK_IDS, 120, {
+    5: rowWithClickIds({ "Lead ID": "dq_test_sale", Name: "Test Lead", Phone: "9999900001", FBclid: "TESTbareclick0002", "Visitor ID": "visitor-test-0001" }, TEST_FBC, TEST_FBP),
+  });
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  const seen: Record<string, unknown>[] = [];
+  const send = async (lead: Record<string, unknown>) => { seen.push(lead); return accepted; };
+  assert.equal((await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 5, amount: 20000, cols, send })).status, "sent");
+  assert.equal(seen[0].fbc, TEST_FBC);
+  assert.equal(seen[0].fbp, TEST_FBP);
+  assert.equal(seen[0].fbclid, "TESTbareclick0002", "the bare click id still travels, for a row with no FBC");
+  assert.equal(seen[0].visitorId, "visitor-test-0001");
+  assert.equal(seen[0].seed, "dq_test_sale", "the id is still program_<lead id>");
+  assert.deepEqual(writes(s.ops), [], "no header written: FBC and FBP are found, never added");
+
+  // Columns absent: the live sheet as it is today.
+  const t = fakeSheet(LIVE_HEADER, 120, {
+    5: liveRow({ "Lead ID": "dq_test_sale", Name: "Test Lead", Phone: "9999900001", FBclid: "TESTbareclick0002", "Visitor ID": "visitor-test-0001" }),
+  });
+  const tCols = await openLeadsColumns({ sheets: t.sheets, ...SHEET });
+  assert.equal((await sendWinOnce({ sheets: t.sheets, ...SHEET, row: 5, amount: 20000, cols: tCols, send })).status, "sent");
+  assert.equal(seen[1].fbc, "");
+  assert.equal(seen[1].fbp, "");
+  const rest = (lead: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(lead).filter(([k]) => k !== "fbc" && k !== "fbp"));
+  assert.deepEqual(rest(seen[1]), rest(seen[0]), "everything else about her is handed over the same");
+  assert.deepEqual(writes(t.ops), [], "and the sale does not add the two headers either");
+  assert.equal(headerIndex(t.row1, FBC_HEADER), -1);
+});
+
+test("a second sale on a stamped row sends nothing (a later instalment is not a second Purchase)", async () => {
+  const s = fakeSheet(HEADER_WITH_CLICK_IDS, 120, {
+    8: rowWithClickIds({ "Lead ID": "dq_test_parts", Name: "Test Lead", Phone: "9999900001" }, TEST_FBC, TEST_FBP),
+  });
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  let sends = 0;
+  const send = async () => { sends++; return accepted; };
+  // The sale, typed once at the whole agreed price.
+  assert.equal((await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 8, amount: 30000, cols, send })).status, "sent");
+  const before = s.ops.length;
+  // Weeks later the second part arrives and the row is marked again, at any amount.
+  for (const amount of [15000, 30000, 45000]) {
+    assert.equal((await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 8, amount, cols, send })).status, "already_sent");
+  }
+  assert.equal(sends, 1, "Meta was told once, at the whole price");
+  assert.deepEqual([...writes(s.ops.slice(before)), ...dataWrites(s.ops.slice(before))], [], "and the stamp is left alone");
 });
 
 // ── Source guards ───────────────────────────────────────────────────────────

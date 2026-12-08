@@ -34,6 +34,7 @@
  */
 import { columnPlacer, readHeaderRow } from "./leads-header.ts";
 import { headerIndex } from "./leads-columns.ts";
+import { FBC_HEADER, FBP_HEADER, VISITOR_ID_HEADER } from "./click-ids.ts";
 import { LEADS_MIN_WIDTH, headerAppendRefusal } from "./header-cells.ts";
 import { PIN, RESERVED_INDEXES, colLetter, headerCellRange, type SheetsClient } from "./lead-sheet.ts";
 import { rowMatches, type RowIdentity } from "./mark-identity.ts";
@@ -273,6 +274,13 @@ export type WinLead = {
   email: string;
   city: string;
   fbclid: string;
+  /**
+   * Her "FBC" and "FBP" cells (lib/click-ids), "" when the sheet has no such
+   * column or the cell is blank. The sender uses a stored FBC as it is, and
+   * builds one from `fbclid` only without it (lib/meta-conversion).
+   */
+  fbc: string;
+  fbp: string;
   visitorId: string;
   leadCreatedAtMs?: number;
 };
@@ -350,7 +358,9 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
     email: cell(values, headerIndex(header, "Email")) || cell(values, 4),
     city: cell(values, headerIndex(header, "City")),
     fbclid: cell(values, headerIndex(header, "FBclid")),
-    visitorId: cell(values, headerIndex(header, "Visitor ID")),
+    fbc: cell(values, headerIndex(header, FBC_HEADER)),
+    fbp: cell(values, headerIndex(header, FBP_HEADER)),
+    visitorId: cell(values, headerIndex(header, VISITOR_ID_HEADER)),
     leadCreatedAtMs: Number.isFinite(leadCreatedAtMs) ? leadCreatedAtMs : undefined,
   });
 

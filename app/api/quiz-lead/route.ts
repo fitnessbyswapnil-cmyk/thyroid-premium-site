@@ -27,6 +27,7 @@ import { GATE_OUTCOME_HEADER, normalizeGateOutcome, isMoneyGated } from "@/lib/d
 import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
 import { WELCOME_HEADER, WELCOME_DUE, WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
 import { saveBookingHint } from "@/lib/booking-hints";
+import { clickIdCells } from "@/lib/click-ids";
 import { getLedgerDb } from "@/lib/ledger";
 import { recordAcceptance } from "@/lib/legal/acceptance";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
@@ -345,6 +346,16 @@ export async function POST(req: NextRequest) {
       else console.error("[quiz-lead] could not place the Welcome column; welcome sent straight away instead");
     }
 
+    // Her Meta click id and browser id, as her browser held them: the value
+    // the page sent, else the cookie on this request (lib/click-ids, TRK-06).
+    // Written only when the sheet HAS an "FBC" / "FBP" column, found by name;
+    // nothing here adds a header. No column or no cookie: no cell.
+    const clickCells = clickIdCells(hdr, {
+      fbc: [payload.attribution?.fbc, cookieFbc],
+      fbp: [payload.attribution?.fbp, cookieFbp],
+    });
+    for (const c of clickCells) cells.set(c.index, c.value);
+
     // Update the lead's existing row if it has one, and only append when it
     // does not. This route used to append unconditionally, so a second post
     // carrying the same Lead ID — the resume link reopening checkout, the
@@ -367,14 +378,16 @@ export async function POST(req: NextRequest) {
     // post for the same lead writes only the cells it sets, one range per
     // cell, never her whole row: a later post carries fewer fields than the
     // gate did and only its non-empty values land, and a welcome that was
-    // already sent or settled is not queued again (keepIfFilled).
+    // already sent or settled is not queued again, and a click id her row
+    // already holds is kept (keepIfFilled).
     const wrote = await writeQuizLead({
       sheets,
       spreadsheetId: sheetId,
       sheetName: SHEET_NAME,
       cells,
       targetRow,
-      keepIfFilled: welcomeIdx >= 0 ? [welcomeIdx] : [],
+      // First write only: the click she arrived with is never replaced (TRK-06).
+      keepIfFilled: [...(welcomeIdx >= 0 ? [welcomeIdx] : []), ...clickCells.map((c) => c.index)],
     });
     if (wrote.action === "update") console.log(`[quiz-lead] updated ${wrote.written} cell(s) on existing row ${wrote.row} for ${leadId}`);
     welcomeQueued = welcomeIdx >= 0;
