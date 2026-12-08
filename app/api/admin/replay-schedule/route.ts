@@ -1,8 +1,10 @@
 /**
  * /api/admin/replay-schedule — re-send a booking's Schedule conversion to Meta.
  *
- *   POST { uid }            (x-admin-key header)
- *   GET  ?uid=...&k=<key>   (phone-friendly; same key as ?k= on /api/admin/media)
+ *   POST { uid }      (x-admin-key header)
+ *   GET  ?uid=...     (x-admin-key header)
+ *
+ * The key is read from the header only, on both methods (SEC-04).
  *
  * Exists because a conversion can be LOST while the pipeline looks healthy:
  * on 28 Aug a real client's booking fired its Schedule from a deployment that
@@ -34,13 +36,6 @@ export const dynamic = "force-dynamic";
 // Meta rejects conversions older than 7 days; refuse at 6.5 to stay clear of
 // timezone arithmetic at the boundary.
 const MAX_AGE_MS = 6.5 * 24 * 60 * 60 * 1000;
-
-function authorized(req: NextRequest): boolean {
-  if (checkAdminKey(req)) return true;
-  const expected = process.env.ADMIN_DASH_KEY;
-  const given = req.nextUrl.searchParams.get("k");
-  return !!expected && !!given && given === expected;
-}
 
 async function replay(uid: string) {
   const calKey = process.env.CAL_API_KEY;
@@ -146,7 +141,7 @@ async function replay(uid: string) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   let body: { uid?: string };
   try {
     body = await req.json();
@@ -160,7 +155,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const uid = (req.nextUrl.searchParams.get("uid") ?? "").trim();
   if (!/^[A-Za-z0-9]{8,40}$/.test(uid)) return NextResponse.json({ error: "bad_uid" }, { status: 400 });
   const { status, body: out } = await replay(uid);
