@@ -162,6 +162,8 @@ export type CardFacts = {
   payLink: string | null;
   templates: { followups: boolean; reminder: boolean };
   paidAsk: PaidAsk | null;
+  /** Today's catch-up view asks about this call although it is older than the action list. */
+  markAsk?: boolean;
   badge: Badge | null;
   /** Her booking was judged an ideal client (lib/ideal-client-stamp): when. Null or absent otherwise. */
   ideal?: { at: string } | null;
@@ -177,6 +179,8 @@ export type CardContext = {
   payLink?: (amount: number) => string | null;
   templates?: { followups: boolean; reminder: boolean };
   paidAsk?: Map<string, PaidAsk>;
+  /** Journey ids whose call the catch-up view lists to mark (Today, `?markDays=`). */
+  markAsk?: Set<string>;
   badges?: Map<string, Badge>;
   /** Journey id → when her booking was judged an ideal client. */
   ideal?: Map<string, string>;
@@ -399,6 +403,7 @@ export function factsOf(j: Journey, ctx: CardContext): CardFacts {
     payLink: quoted && ctx.payLink ? ctx.payLink(quoted) : null,
     templates: ctx.templates ?? { followups: false, reminder: false },
     paidAsk: ctx.paidAsk?.get(j.id) ?? null,
+    ...(ctx.markAsk?.has(j.id) ? { markAsk: true } : {}),
     badge: ctx.badges?.get(j.id) ?? null,
     ideal: ctx.ideal?.has(j.id) ? { at: ctx.ideal.get(j.id) ?? "" } : null,
   };
@@ -827,7 +832,9 @@ export const ACTIONS: readonly ActionDef[] = [
       const start = callStartOf(f);
       const onList = f.action?.kind === "mark_call";
       const justEnded = f.stage === "booked" && finite(start) && now >= callEndOf(start) && f.call?.attended == null;
-      if (!onList && !justEnded) return null;
+      // Catch-up: an older call with no recorded outcome, asked for by Today.
+      const catchUp = f.markAsk === true && finite(start) && now >= callEndOf(start) && f.call?.attended == null;
+      if (!onList && !justEnded && !catchUp) return null;
       return {
         id: "mark_call",
         kind: "mark_call",

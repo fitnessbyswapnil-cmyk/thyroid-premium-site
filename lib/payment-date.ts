@@ -18,12 +18,27 @@
  * The seven days below therefore DUPLICATE MAX_EVENT_AGE_SECONDS. The two are
  * pinned together by a test in payment-date.test.ts so the warning can never
  * quietly drift away from the rule it is warning about.
+ *
+ * ONE CLOCK (DATA-01). isStaleForMeta below is the single "is this sale too
+ * old for Meta" comparison. The date field (paymentDateStatus), the sale route
+ * (lib/record-only-sale planSaleWrite) and the sender (lib/meta-conversion
+ * resolveEventTime) all call it, so the three cannot disagree about a sale.
+ * A stale sale is saved in the sheet and never sent.
  */
 
 /** Meta refuses an event whose event_time is older than this. */
 export const META_ATTRIBUTION_WINDOW_DAYS = 7
 
 const DAY_MS = 86400000
+
+/**
+ * Is a sale paid at `paidAtMs` too old to send to Meta at `nowMs`? True once
+ * it is more than 7 x 24 hours old, to the millisecond. A time in the future
+ * is not stale (the caller clamps it to now).
+ */
+export function isStaleForMeta(paidAtMs: number, nowMs: number): boolean {
+  return nowMs - paidAtMs > META_ATTRIBUTION_WINDOW_DAYS * DAY_MS
+}
 
 /** A Date → the "YYYY-MM-DD" an <input type="date"> wants, in LOCAL calendar
  *  terms. toISOString() would hand back the UTC day, which for the coach is
@@ -64,8 +79,8 @@ export type PaymentDateStatus = {
   valid: boolean
   /** The coach picked a day that has not happened yet. */
   future: boolean
-  /** Older than Meta's window — the sale still gets sent, but attribution is
-   *  no longer reliable. Warn, do not block. */
+  /** Older than Meta's window (isStaleForMeta). The sale can still be saved,
+   *  as "record only": it is never sent to Meta. */
   stale: boolean
   /** Local start of the chosen day, for the caller to send as an ISO string. */
   ms: number | null
@@ -74,14 +89,13 @@ export type PaymentDateStatus = {
 /**
  * What the screen should say about a chosen payment date.
  *
- * `stale` uses the same "more than 7 × 24h before now" comparison the server
- * applies, so the warning appears exactly when the server would flag the event
- * — never a day early, never a day late.
+ * `stale` is isStaleForMeta, the same comparison the server applies, so the
+ * "record only" tick locks exactly when the server would refuse to send the
+ * sale: never a day early, never a day late.
  */
 export function paymentDateStatus(value: string, nowMs: number): PaymentDateStatus {
   const ms = parseDateInputValue(value)
   if (ms === null) return { valid: false, future: false, stale: false, ms: null }
   if (ms > nowMs) return { valid: false, future: true, stale: false, ms }
-  const stale = nowMs - ms > META_ATTRIBUTION_WINDOW_DAYS * DAY_MS
-  return { valid: true, future: false, stale, ms }
+  return { valid: true, future: false, stale: isStaleForMeta(ms, nowMs), ms }
 }

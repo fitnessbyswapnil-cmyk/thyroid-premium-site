@@ -164,6 +164,7 @@ test("the programme Purchase no longer reads META_TEST_EVENT_CODE itself", async
     process.env.META_TEST_EVENT_CODE = "TEST5555";
     posted.length = 0;
     const real = await sendProgramConversion({ seed: "lead_test_1", amount: 20000, name: "Asha Example", phone: "9000000001" });
+    assert.ok(!("skipped" in real), "a sale dated now is sent, not skipped");
     assert.equal(real.eventId, "program_lead_test_1", "event id unchanged");
     assert.equal(posted.length, 1);
     assert.ok(!("test_event_code" in posted[0]), "a real sale must never go to Test Events");

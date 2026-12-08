@@ -5,7 +5,7 @@
  * Leads sheet:
  *   { row, field: "showed",   value: "Y" | "N" }
  *   { row, field: "dmPresent", value: "yes" | "no" }   (decision-maker on the call)
- *   { row, field: "closed",   value: "<amount in ₹>", paidAt?: "<ISO date paid>" }
+ *   { row, field: "closed",   value: "<amount in ₹>", paidAt: "<ISO date paid>", recordOnly?: true }
  *   { row, field: "meetlink", value: "<google meet / zoom URL>" }
  *   { row, field: "msg1" | "msg2" | "msg3", value: "Y" }   (sequence step sent)
  *
@@ -25,20 +25,31 @@
  *
  * The send is best-effort: a Meta outage must never lose the coach's sheet
  * write. The result is returned so the dashboard can show what happened.
+ *
+ * A SALE NEEDS ITS DATE, AND AN OLD SALE IS RECORDED, NOT SENT (DATA-01).
+ * The rules live in lib/record-only-sale.ts, where they are tested:
+ *   - no `paidAt`                       → 400 paid_at_required, nothing written;
+ *   - older than 7 days, no recordOnly  → 409 sale_too_old_for_meta, nothing written;
+ *   - recordOnly: true                  → the sale cells and a "Meta Sent" cell
+ *     reading `<time>|record_only|<amount>|<id>` go down in ONE write. Nothing
+ *     is sent, now or later: sendWinOnce never sends a row that is stamped.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
-import { normalizeSheetPhone, sendProgramConversion, type ProgramConversionResult } from "@/lib/meta-conversion";
+import { normalizeSheetPhone, programEventId, sendProgramConversion, type ProgramConversionResult } from "@/lib/meta-conversion";
 import { colLetter } from "@/lib/lead-sheet";
+import { headerIndex } from "@/lib/leads-columns";
 import {
+  CLOSED_HEADER,
+  META_SENT_HEADER,
   openLeadsColumns,
-  programmeCloseCells,
   sendWinOnce,
   writeRowCells,
   type ColumnLookup,
   type LeadsColumns,
 } from "@/lib/leads-mark";
 import { metaRoutingFor } from "@/lib/owner-filter";
+import { parsePaidAt, planSaleWrite, RECORD_ONLY_STATUS, saleRefusal, SALE_REFUSAL_REPLY } from "@/lib/record-only-sale";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +66,7 @@ export const dynamic = "force-dynamic";
  */
 const HEADERS = {
   showed: "Showed",
-  closed: "Closed ₹",
+  closed: CLOSED_HEADER,
   meetlink: "Meet Link",
   msg1: "Msg1 Sent",
   msg2: "Msg2 Sent",
@@ -96,11 +107,10 @@ function columnRefused(c: Extract<ColumnLookup, { ok: false }>) {
  * Never throws — returns a status the dashboard can display.
  *
  * `closedAtMs` is WHEN THE MONEY CHANGED HANDS, not when the coach got round to
- * tapping the button. It used to be Date.now(), which meant a sale marked three
- * days late was attributed to the wrong day and a sale marked eight days late
- * was silently rewritten to the oldest timestamp Meta accepts. The caller now
- * passes the date the coach picked, and the `tooOld` flag travels back so the
- * screen can say the attribution is unreliable instead of implying it worked.
+ * tapping the button: the date he picked, which the route requires. `nowMs` is
+ * the route's own clock, the one it judged the sale's age with, so the sender
+ * judges the same sale by the same moment. A sale older than 7 days never gets
+ * here; if one did, the sender would answer too_old_not_sent and send nothing.
  *
  * The "Meta Sent" guard and stamp live in lib/leads-mark.ts (sendWinOnce), so
  * the rule that a re-marked win is never sent twice is tested there.
@@ -112,6 +122,7 @@ async function sendWinToMeta(
   row: number,
   amount: number,
   closedAtMs: number,
+  nowMs: number,
 ): Promise<{ status: string; tooOld?: boolean; detail?: ProgramConversionResult }> {
   return sendWinOnce({
     sheets,
@@ -138,7 +149,7 @@ async function sendWinToMeta(
         amount,
         closedAtMs,
         ...(routing.testCode ? { testCode: routing.testCode } : {}),
-      });
+      }, nowMs);
     },
   });
 }
@@ -147,7 +158,7 @@ export async function POST(req: NextRequest) {
   if (!checkAdminKey(req)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  let body: { row?: number; field?: string; value?: string; rail?: string; /** ISO date the money actually arrived. Drives the sheet stamps AND the Meta event_time; defaults to now. */ paidAt?: string; /** What she actually paid today, when the close is on instalments. */ collected?: number | string };
+  let body: { row?: number; field?: string; value?: string; rail?: string; /** ISO date the money actually arrived. Required for a sale: it drives the sheet stamps AND the Meta event_time. */ paidAt?: string; /** What she actually paid today, when the close is on instalments. */ collected?: number | string; /** Save the sale and do not send it to Meta. Read only for a sale. */ recordOnly?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -206,6 +217,18 @@ export async function POST(req: NextRequest) {
   if (field === "meetlink" && value && !/^https?:\/\/\S+$/.test(value)) {
     return NextResponse.json({ error: "bad_value" }, { status: 400 });
   }
+  // A sale is "closed" with an amount above 0. Its two rules come first,
+  // before the sheet is opened, so a refused sale writes nothing at all, not
+  // even a header. One clock (nowMs) judges the sale here and in the sender.
+  const amount = field === "closed" ? parseFloat(value) : NaN;
+  const isSale = field === "closed" && Number.isFinite(amount) && amount > 0;
+  const nowMs = Date.now();
+  const paidAtMs = isSale ? parsePaidAt(body.paidAt) : null;
+  const recordOnly = isSale && body.recordOnly === true;
+  if (isSale) {
+    const refused = saleRefusal({ paidAtMs, nowMs, recordOnly });
+    if (refused) return NextResponse.json(SALE_REFUSAL_REPLY[refused].body, { status: SALE_REFUSAL_REPLY[refused].status });
+  }
   try {
     const { sheets, sheetId } = await getSheetsClient();
     // Row 1 is read here once; every title below resolves against it. See
@@ -214,60 +237,74 @@ export async function POST(req: NextRequest) {
     const cols = await openLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME });
     const col = await cols.resolve(HEADERS[field]);
     if (!col.ok) return columnRefused(col);
-    // The value only. The header cell used to be written again here on every
-    // call, which is how a title claimed by two taps at once ended up
-    // carrying whichever tap wrote last.
-    await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells: [{ index: col.index, value }] });
+    if (!isSale) {
+      // The value only. The header cell used to be written again here on every
+      // call, which is how a title claimed by two taps at once ended up
+      // carrying whichever tap wrote last.
+      await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells: [{ index: col.index, value }] });
+      return NextResponse.json({ ok: true });
+    }
+
+    // A record-only sale reads her row first: its stamp carries her lead id,
+    // and a "Meta Sent" cell that already holds a value is left as it is.
+    let metaSentCell = "";
+    let seed = `row${row}`;
+    if (recordOnly) {
+      const got = await sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: `${SHEET_NAME}!${row}:${row}` });
+      const hers = ((got.data.values?.[0] ?? []) as unknown[]).map((c) => String(c ?? "").trim());
+      if (hers.every((c) => !c)) return NextResponse.json({ error: "row_empty" }, { status: 400 });
+      const at = (title: string) => {
+        const i = headerIndex(cols.header, title);
+        return i >= 0 ? hers[i] ?? "" : "";
+      };
+      metaSentCell = at(META_SENT_HEADER);
+      seed = at("Lead ID") || seed;
+    }
+
+    // A recorded win IS a payment. The plan (lib/record-only-sale) holds the
+    // sale cell and the columns the CRM and dashboard read for revenue: Paid /
+    // Paid Amount / Paid At as they always were, and the programme's own
+    // columns, with instalments as contracted vs collected (20k now plus 20k
+    // at day 21 is 40,000 contracted and 20,000 collected). A record-only sale
+    // also carries its "Meta Sent" stamp. All of it is ONE write to her row.
+    const plan = planSaleWrite({
+      amount,
+      paidAtMs,
+      nowMs,
+      recordOnly,
+      metaSentCell,
+      eventId: programEventId(seed),
+      collected: Number(body.collected),
+      rail: body.rail === undefined ? undefined : String(body.rail),
+      closedCell: value,
+    });
+    if (plan.action === "refuse") {
+      return NextResponse.json(SALE_REFUSAL_REPLY[plan.error].body, { status: SALE_REFUSAL_REPLY[plan.error].status });
+    }
+    const cells: { index: number; value: string }[] = [];
+    for (const [title, v] of plan.cells) {
+      const c = title === CLOSED_HEADER ? col : await cols.resolve(title);
+      if (c.ok) cells.push({ index: c.index, value: v });
+      // No stamp, no record-only sale: the stamp is what keeps it out of Meta.
+      else if (title === META_SENT_HEADER) return columnRefused(c);
+      else console.warn(`[admin/mark] "${title}" not stamped (${c.reason})`);
+    }
+    await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells });
+
+    if (!plan.sendToMeta) {
+      console.log(`[admin/mark] programme sale recorded only row=${row} amount=${amount}`);
+      return NextResponse.json({ ok: true, meta: { status: RECORD_ONLY_STATUS } });
+    }
 
     // A closed win is the highest-value signal the business produces. Send it.
     let meta: { status: string; tooOld?: boolean; detail?: ProgramConversionResult } | undefined;
-    const amount = field === "closed" ? parseFloat(value) : NaN;
-    // Resolved once, because the sheet stamp and the Meta event must agree on
-    // the day the money arrived. A date in the future is the coach's phone
-    // clock or a typo, never a real payment, so it falls back to now.
-    const paidAtMs = body.paidAt && !Number.isNaN(Date.parse(body.paidAt)) ? Date.parse(body.paidAt) : Date.now();
-    const closedAtMs = paidAtMs > Date.now() ? Date.now() : paidAtMs;
-    const paidAt = new Date(closedAtMs).toISOString();
-    // A recorded win IS a payment. Stamp the columns the CRM and dashboard read
-    // for revenue, so UPI and bank-transfer fees stop being invisible. Rail and
-    // date are optional; absent, the rail is "manual" and the date is now.
-    if (field === "closed" && Number.isFinite(amount) && amount > 0) {
-      try {
-        const rail = (body.rail ?? "manual").toString().slice(0, 24);
-        // Paid / Paid Amount stay as they are so the CRM, dashboard and digest
-        // keep reading what they always read. But those columns were carrying
-        // BOTH the Rs299 consult fee and a Rs15,000-30,000 programme close, so
-        // a woman who paid both ended up with only the larger number and the
-        // consult payment vanished. Revenue per ad was wrong by whichever one
-        // got overwritten.
-        //
-        // The programme now also lands in columns of its own, and instalments
-        // are recorded as contracted vs collected rather than one figure: a
-        // client on 20k now plus 20k at day 21 is 40,000 contracted and 20,000
-        // collected, and reporting either alone is a lie in one direction.
-        const collected = Number.isFinite(Number(body.collected)) && Number(body.collected) > 0
-          ? Number(body.collected)
-          : amount;
-        const cells: { index: number; value: string }[] = [];
-        for (const [title, v] of programmeCloseCells({ amount, collected, paidAt, rail })) {
-          const c = await cols.resolve(title);
-          if (c.ok) cells.push({ index: c.index, value: v });
-          else console.warn(`[admin/mark] "${title}" not stamped (${c.reason})`);
-        }
-        await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells });
-      } catch (payErr) {
-        console.error("[admin/mark] paid stamp failed (swallowed):", payErr instanceof Error ? payErr.message : String(payErr));
-      }
-    }
-    if (field === "closed" && Number.isFinite(amount) && amount > 0) {
-      try {
-        meta = await sendWinToMeta(sheets, sheetId, cols, row, amount, closedAtMs);
-        console.log(`[admin/mark] programme conversion row=${row} amount=${amount} status=${meta.status}`, meta.detail ?? "");
-      } catch (metaErr) {
-        // Fail OPEN — the sheet write above already succeeded and must stand.
-        meta = { status: "error" };
-        console.error("[admin/mark] programme conversion threw (swallowed):", metaErr);
-      }
+    try {
+      meta = await sendWinToMeta(sheets, sheetId, cols, row, amount, plan.closedAtMs, nowMs);
+      console.log(`[admin/mark] programme conversion row=${row} amount=${amount} status=${meta.status}`, meta.detail ?? "");
+    } catch (metaErr) {
+      // Fail OPEN — the sheet write above already succeeded and must stand.
+      meta = { status: "error" };
+      console.error("[admin/mark] programme conversion threw (swallowed):", metaErr);
     }
 
     return NextResponse.json({ ok: true, ...(meta ? { meta } : {}) });

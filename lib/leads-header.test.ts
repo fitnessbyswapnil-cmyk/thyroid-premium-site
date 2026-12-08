@@ -25,7 +25,11 @@ import {
   type SheetsClient,
 } from "./lead-sheet.ts";
 import { BLOCKERS_HEADER, THYROID_SCORE_HEADER, columnPlacer, readHeaderRow } from "./leads-header.ts";
-import { BOOKING_WEBHOOK_TITLES, META_SENT_HEADER, openLeadsColumns, programmeCloseCells, sendWinOnce, writeRowCells } from "./leads-mark.ts";
+import {
+  BOOKING_WEBHOOK_TITLES, CLOSED_HEADER, META_SENT_HEADER, TOO_OLD_SKIP, TOO_OLD_STATUS,
+  openLeadsColumns, programmeCloseCells, sendWinOnce, writeRowCells,
+} from "./leads-mark.ts";
+import { RECORD_ONLY_MARK, planSaleWrite } from "./record-only-sale.ts";
 import { IN_FLIGHT_RESULT } from "./server-tracking.ts";
 import { BOOKING_STATUS_HEADER, SESSION_DATE_HEADER } from "./booking-state.ts";
 import { headerIndex, readLeadsColumns } from "./leads-columns.ts";
@@ -372,20 +376,57 @@ const SHEET = { spreadsheetId: "sheet-id", sheetName: "Leads" } as const;
 const PAID_AT = "2026-11-30T06:00:00.000Z";
 const accepted = { success: true, eventName: "Purchase", eventId: "evt_test", timestampAdjusted: false };
 
-/** Every step a "closed" mark takes, in the route's order, against the fake sheet. */
+/**
+ * Every step a "closed" mark takes, in the route's order, against the fake
+ * sheet. Since DATA-01 the sale cell and the programme cells go in ONE write
+ * (it was two), planned by lib/record-only-sale; the cells are the same.
+ */
 async function markClosed(s: ReturnType<typeof fakeSheet>, row: number, send: () => Promise<typeof accepted>) {
   const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
   const main = await cols.resolve("Closed ₹");
   assert.ok(main.ok, "Closed ₹ resolves");
-  await writeRowCells({ sheets: s.sheets, ...SHEET, row, cells: [{ index: main.index, value: "20000" }] });
+  const paid = Date.parse(PAID_AT);
+  const plan = planSaleWrite({ amount: 20000, paidAtMs: paid, nowMs: paid + 3600_000, recordOnly: false, metaSentCell: "", eventId: "unused" });
+  assert.equal(plan.action, "record_and_send");
+  assert.deepEqual(plan.cells, [
+    [CLOSED_HEADER, "20000"],
+    ...programmeCloseCells({ amount: 20000, collected: 20000, paidAt: PAID_AT, rail: "manual" }),
+  ], "the cells of a sale that is sent are what they were before");
   const cells: { index: number; value: string }[] = [];
-  for (const [title, v] of programmeCloseCells({ amount: 20000, collected: 20000, paidAt: PAID_AT, rail: "manual" })) {
+  for (const [title, v] of plan.cells) {
     const c = await cols.resolve(title);
     assert.ok(c.ok, `${title} resolves`);
     cells.push({ index: c.index, value: v });
   }
   await writeRowCells({ sheets: s.sheets, ...SHEET, row, cells });
   return sendWinOnce({ sheets: s.sheets, ...SHEET, row, amount: 20000, cols, send });
+}
+
+/** The route's record-only steps: read her row's stamp, plan, ONE write. Nothing is sent. */
+async function markRecordOnly(s: ReturnType<typeof fakeSheet>, row: number, o: { paidAtMs: number; nowMs: number; leadId: string }) {
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  const at = cols.header.lastIndexOf(META_SENT_HEADER);
+  const metaSentCell = at >= 0 ? String(s.rows.get(row)?.[at] ?? "") : "";
+  const plan = planSaleWrite({
+    amount: 20000, paidAtMs: o.paidAtMs, nowMs: o.nowMs, recordOnly: true, metaSentCell, eventId: `program_${o.leadId}`,
+  });
+  assert.equal(plan.action, "record_only");
+  assert.equal(plan.sendToMeta, false);
+  const cells: { index: number; value: string }[] = [];
+  for (const [title, v] of plan.cells) {
+    const c = await cols.resolve(title);
+    assert.ok(c.ok, `${title} resolves`);
+    cells.push({ index: c.index, value: v });
+  }
+  let batches = 0;
+  const real = s.sheets.spreadsheets.values.batchUpdate;
+  s.sheets.spreadsheets.values.batchUpdate = (async (p: Parameters<typeof real>[0]) => { batches++; return real(p); }) as unknown as typeof real;
+  try {
+    await writeRowCells({ sheets: s.sheets, ...SHEET, row, cells });
+  } finally {
+    s.sheets.spreadsheets.values.batchUpdate = real;
+  }
+  return { cols, batches };
 }
 
 test("a closed mark adds Closed ₹ and Programme Closed At as single cells past CS, and writes no existing header cell", async () => {
@@ -491,6 +532,77 @@ test("a send that skips (the owner's own test row, #218) returns its status and 
   const again = await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 6, amount: 20000, cols, send: async () => accepted });
   assert.equal(again.status, "sent");
   assert.deepEqual(dataWrites(s.ops).map((o) => o.range), ["Leads!CJ6"]);
+});
+
+// ── Record only (DATA-01) ────────────────────────────────────────────────────
+
+/** A sender that fails the test if it is ever called. */
+const mustNotSend = async (): Promise<typeof accepted> => {
+  throw new Error("Meta was called for a record-only sale");
+};
+
+test("sendWinOnce returns already_sent for a row stamped record_only", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, {
+    9: liveRow({ "Lead ID": "dq_test_recorded", Name: "Test Priya", [META_SENT_HEADER]: `2026-12-01T06:00:00.000Z|${RECORD_ONLY_MARK}|20000|program_dq_test_recorded` }),
+  });
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  const r = await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 9, amount: 20000, cols, send: mustNotSend });
+  assert.equal(r.status, "already_sent");
+  assert.deepEqual([...writes(s.ops), ...dataWrites(s.ops)], [], "nothing written, the stamp untouched");
+});
+
+test("a record-only sale is one write with its stamp, and no later mark can send it", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, { 5: liveRow({ "Lead ID": "dq_test_old_sale", Name: "Test Priya", Phone: "9999900001" }) });
+  const now = Date.parse("2026-12-09T06:00:00.000Z");
+  const paid = now - 30 * 86_400_000;
+  const { cols, batches } = await markRecordOnly(s, 5, { paidAtMs: paid, nowMs: now, leadId: "dq_test_old_sale" });
+  assert.equal(batches, 1, "the sale, the programme cells and the stamp go in ONE write");
+
+  const got = Object.fromEntries(dataWrites(s.ops).map((o) => [o.range, String(o.values?.[0][0])]));
+  const paidIso = new Date(paid).toISOString();
+  assert.deepEqual(got, {
+    "Leads!CT5": "20000", // Closed ₹
+    "Leads!BB5": "Y", // Paid
+    "Leads!BC5": "20000", // Paid Amount
+    "Leads!BH5": paidIso, // Paid At: the real sale date, 30 days back
+    "Leads!CE5": "manual", // Rail
+    "Leads!CF5": "20000", // Programme Value
+    "Leads!CG5": "20000", // Programme Collected
+    "Leads!CU5": paidIso, // Programme Closed At
+    "Leads!CI5": "full", // Payment Plan
+    "Leads!CJ5": `${new Date(now).toISOString()}|record_only|20000|program_dq_test_old_sale`, // Meta Sent
+  });
+  assert.ok(dataWrites(s.ops).every((o) => /^Leads![A-Z]+5$/.test(o.range ?? "")), "nothing outside row 5");
+
+  // The same row, any later button: the guard answers before a sender is reached.
+  const later = await sendWinOnce({ sheets: s.sheets, ...SHEET, row: 5, amount: 20000, cols, send: mustNotSend });
+  assert.equal(later.status, "already_sent");
+  // And the ordinary "closed" path, run afterwards on the same row, sends nothing either.
+  let sends = 0;
+  assert.equal((await markClosed(s, 5, async () => { sends++; return accepted; })).status, "already_sent");
+  assert.equal(sends, 0);
+});
+
+test("recording only a sale Meta already has leaves its Meta Sent stamp as it is", async () => {
+  const sentStamp = "2026-11-20T00:00:00.000Z|Purchase|20000|program_dq_test_sent";
+  const s = fakeSheet(LIVE_HEADER, 120, { 8: liveRow({ "Lead ID": "dq_test_sent", [META_SENT_HEADER]: sentStamp }) });
+  const now = Date.parse("2026-12-09T06:00:00.000Z");
+  await markRecordOnly(s, 8, { paidAtMs: now - 20 * 86_400_000, nowMs: now, leadId: "dq_test_sent" });
+  assert.ok(!dataWrites(s.ops).some((o) => o.range === "Leads!CJ8"), "Meta Sent is not written");
+  assert.equal(s.rows.get(8)?.[colIndex("CJ")], sentStamp);
+});
+
+test("a sale the sender refuses as too old comes back too_old_not_sent, and the row is not stamped", async () => {
+  const s = fakeSheet(LIVE_HEADER, 120, { 6: liveRow({ "Lead ID": "dq_test_late", Name: "Test Priya" }) });
+  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
+  const r = await sendWinOnce({
+    sheets: s.sheets, ...SHEET, row: 6, amount: 20000, cols,
+    send: async () => ({ skipped: TOO_OLD_SKIP }),
+  });
+  assert.equal(r.status, TOO_OLD_STATUS);
+  assert.equal(r.status, "too_old_not_sent");
+  assert.equal(r.tooOld, true);
+  assert.deepEqual([...writes(s.ops), ...dataWrites(s.ops)], [], "no stamp: Meta does not have this sale");
 });
 
 test("a short or empty row-1 read adds no header, so a title can never land on A1 or on a live column", async () => {

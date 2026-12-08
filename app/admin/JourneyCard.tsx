@@ -31,9 +31,10 @@ import { StatusPill } from "./ui/StatusPill";
 import { JourneySteps } from "./ui/JourneySteps";
 import { PrecallTools } from "./PrecallTools";
 import { DriveStatus, useDriveTools, useOnce, type DriveTools, type Ink } from "./RowTools";
-import { inr, sameIstDay, sendPath, span, type CardAction, type ClientCard, type SendPlan } from "@/lib/next-action";
+import { inr, sameIstDay, sendPath, span, type CardAction, type ClientCard, type PaidAsk, type SendPlan } from "@/lib/next-action";
 import { draftWaLink, firstName } from "@/lib/draft-message";
-import { META_ATTRIBUTION_WINDOW_DAYS, paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
+import { paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
+import { SALE_WORDS, saleRefusalText, saleSavedText } from "@/lib/sale-words";
 import { SCORECARD_KEYS, SCORECARD_LABEL, type ScorecardKey } from "@/lib/scorecard";
 
 export type CardHooks = {
@@ -367,14 +368,37 @@ function MarkCallControl({ t, card, hooks }: { t: Tokens; card: ClientCard; hook
 // ── Did she pay? (the one thing no webhook can see) ─────────────────────────
 
 /**
+ * "Record only. Do not send to Meta." and the line under it. Locked on for a
+ * date older than 7 days; otherwise off until he turns it on.
+ */
+export function RecordOnlyTick({ t, locked, on, onChange }: { t: Tokens; locked: boolean; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div style={{ marginTop: 10 }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: FONT.sans, fontSize: 13, color: t.ink1, cursor: locked ? "default" : "pointer" }}>
+        <input type="checkbox" checked={on} disabled={locked} onChange={(e) => onChange(e.target.checked)} style={{ width: 16, height: 16, flex: "none" }} />
+        <span>{SALE_WORDS.tick}</span>
+      </label>
+      {locked ? <Note t={t} tone="warn">{SALE_WORDS.tickLocked}</Note> : on ? <Note t={t}>{SALE_WORDS.tickOn}</Note> : null}
+    </div>
+  );
+}
+
+/**
  * Marking it stamps the programme columns AND sends the Purchase to Meta
  * (/api/admin/mark), so the date travels with it: the money often lands days
  * before he marks it. The decision-maker question sits BEFORE the amounts on
  * purpose: marking the money takes her off the list, so a question after it
  * would only ever be answered by accident.
+ *
+ * The tick under the date (DATA-01): "Record only" saves the sale and sends
+ * nothing to Meta. A date older than 7 days turns it on and locks it, because
+ * the server refuses to send such a sale; for a recent date it is off and his
+ * to turn on. The words are lib/sale-words.
+ *
+ * Pipeline shows this same control in her details when she has a sheet row and
+ * no sale yet (`callFacts` off when there was no call to describe).
  */
-function PaidControl({ t, card, hooks, nowMs }: { t: Tokens; card: ClientCard; hooks: CardHooks; nowMs: number }) {
-  const ask = card.paidAsk!;
+export function PaidControl({ t, ask, hooks, nowMs, callFacts = true }: { t: Tokens; ask: PaidAsk; hooks: CardHooks; nowMs: number; callFacts?: boolean }) {
   const once = useOnce();
   const todayValue = toDateInputValue(new Date(nowMs));
   const [payDate, setPayDate] = useState(todayValue);
@@ -382,12 +406,19 @@ function PaidControl({ t, card, hooks, nowMs }: { t: Tokens; card: ClientCard; h
   const [dm, setDm] = useState<"" | "yes" | "no">("");
   const [dmBusy, setDmBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [tick, setTick] = useState(false);
   const when = paymentDateStatus(payDate, nowMs);
+  // Older than 7 days: on, and locked. Otherwise his choice.
+  const recordOnly = when.stale || tick;
   const dmAnswer = dm || (ask.dmPresent ?? "").trim().toLowerCase();
   const amounts = ask.pitched > 0 ? [ask.pitched] : [15000, 20000, 25000, 30000];
 
   const markClosed = (amount: number, collected?: number) =>
     once("paid", async () => {
+      if (!payDate.trim()) {
+        setErr(SALE_WORDS.dateRequired);
+        return;
+      }
       if (!when.valid || when.ms === null) {
         setErr(when.future ? "That payment date is in the future." : "That payment date is not a real date.");
         return;
@@ -399,14 +430,14 @@ function PaidControl({ t, card, hooks, nowMs }: { t: Tokens; card: ClientCard; h
           row: ask.row, field: "closed", value: String(amount),
           paidAt: new Date(when.ms).toISOString(),
           ...(collected ? { collected } : {}),
+          ...(recordOnly ? { recordOnly: true } : {}),
         });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        // The server says what Meta did with the timestamp; a clamped event must not read as a clean one.
-        const body = (await r.json().catch(() => ({}))) as { meta?: { status?: string; tooOld?: boolean } };
-        const m = body.meta;
-        if (m?.tooOld) hooks.onNotice?.(`Saved. Meta had to move the event time forward: this sale is older than ${META_ATTRIBUTION_WINDOW_DAYS} days, so its attribution is unreliable.`);
-        else if (m?.status === "in_flight") hooks.onNotice?.("Saved. Meta is still receiving this sale from another request. If it does not show as sent in a minute, mark it again.");
-        else if (m && m.status !== "sent" && m.status !== "already_sent") hooks.onNotice?.(`Saved to the sheet, but Meta did not accept the sale (${m.status}).`);
+        const body = (await r.json().catch(() => ({}))) as { error?: string; meta?: { status?: string } };
+        // Refused: nothing was saved. Say why in his words, not as a status code.
+        if (!r.ok) throw new Error(saleRefusalText(body.error) || `HTTP ${r.status}`);
+        // The server says what happened to the sale: saved only, or saved and sent.
+        const said = saleSavedText(body.meta?.status);
+        if (said) hooks.onNotice?.(said);
         hooks.onChanged();
       } catch (e) {
         setErr(message(e));
@@ -434,28 +465,30 @@ function PaidControl({ t, card, hooks, nowMs }: { t: Tokens; card: ClientCard; h
   return (
     <div>
       <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>Did she pay?</div>
-      <div style={{ fontFamily: FONT.sans, fontSize: 12.5, color: t.ink2, marginTop: 2 }}>
-        {ask.pitched > 0 ? `Pitched ${inr(ask.pitched)}` : "No price captured"}
-        {" · "}
-        {ask.daysSince === 0 ? "today" : `${ask.daysSince}d ago`}
-      </div>
+      {callFacts ? (
+        <div style={{ fontFamily: FONT.sans, fontSize: 12.5, color: t.ink2, marginTop: 2 }}>
+          {ask.pitched > 0 ? `Pitched ${inr(ask.pitched)}` : "No price captured"}
+          {" · "}
+          {ask.daysSince === 0 ? "today" : `${ask.daysSince}d ago`}
+        </div>
+      ) : null}
       {ask.objection ? <div style={{ fontFamily: FONT.sans, fontSize: 12, color: t.amber, marginTop: 4 }}>{ask.objection.slice(0, 70)}</div> : null}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
         <span style={{ fontFamily: FONT.sans, fontSize: 12, color: t.ink2 }}>Paid on</span>
         <input type="date" value={payDate} max={todayValue} onChange={(e) => setPayDate(e.target.value)}
           style={{ background: "transparent", color: t.ink1, border: `1px solid ${t.hairline}`, borderRadius: 8, padding: "6px 8px", fontSize: 13, fontFamily: FONT.sans }} />
       </div>
-      {when.stale ? (
-        <Note t={t} tone="warn">Older than {META_ATTRIBUTION_WINDOW_DAYS} days, so Meta may not attribute this sale. Mark payments the same day.</Note>
+      <RecordOnlyTick t={t} locked={when.stale} on={recordOnly} onChange={setTick} />
+      {callFacts ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+          <span style={{ fontFamily: FONT.sans, fontSize: 12, color: t.ink2, marginRight: 2 }}>Decision-maker on the call?</span>
+          {(["yes", "no"] as const).map((v) => (
+            <Button key={v} t={t} variant={dmAnswer === v ? "primary" : "secondary"} size="sm" disabled={dmBusy} onClick={() => void markDm(v)}>
+              {v === "yes" ? "Yes" : "No"}
+            </Button>
+          ))}
+        </div>
       ) : null}
-      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-        <span style={{ fontFamily: FONT.sans, fontSize: 12, color: t.ink2, marginRight: 2 }}>Decision-maker on the call?</span>
-        {(["yes", "no"] as const).map((v) => (
-          <Button key={v} t={t} variant={dmAnswer === v ? "primary" : "secondary"} size="sm" disabled={dmBusy} onClick={() => void markDm(v)}>
-            {v === "yes" ? "Yes" : "No"}
-          </Button>
-        ))}
-      </div>
       <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
         {amounts.map((amt) => (
           <Button key={amt} t={t} variant={amounts.length === 1 ? "primary" : "secondary"} busy={saving} onClick={() => void markClosed(amt)}>
@@ -464,7 +497,7 @@ function PaidControl({ t, card, hooks, nowMs }: { t: Tokens; card: ClientCard; h
         ))}
         <Button t={t} variant="quiet" disabled={saving}
           onClick={() => {
-            const v = window.prompt("Total agreed (₹)", ask.pitched ? String(ask.pitched) : "");
+            const v = window.prompt(SALE_WORDS.amountLabel, ask.pitched ? String(ask.pitched) : "");
             if (!v) return;
             const total = Number(v.replace(/[^\d]/g, ""));
             if (!total) return;
@@ -513,7 +546,7 @@ function ActionView({ t, card, action, hooks, tools, nowMs, role }: {
     case "mark_call":
       return card.bookingUid ? <MarkCallControl t={t} card={card} hooks={hooks} /> : null;
     case "paid":
-      return card.paidAsk ? <PaidControl t={t} card={card} hooks={hooks} nowMs={nowMs} /> : null;
+      return card.paidAsk ? <PaidControl t={t} ask={card.paidAsk} hooks={hooks} nowMs={nowMs} /> : null;
     default:
       return null;
   }

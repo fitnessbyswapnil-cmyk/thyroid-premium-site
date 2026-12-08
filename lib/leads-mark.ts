@@ -182,6 +182,17 @@ export function programmeCloseCells(o: {
  */
 export const META_SENT_HEADER = "Meta Sent";
 
+/** The sale cell /api/admin/mark writes: the full agreed price of a programme sale. */
+export const CLOSED_HEADER = "Closed ₹";
+
+/**
+ * What `send` answers for a sale older than 7 days (lib/meta-conversion
+ * ProgramConversionSkipped), and the status sendWinOnce returns for it.
+ * Nothing was sent, and the row is not stamped.
+ */
+export const TOO_OLD_SKIP = "too_old";
+export const TOO_OLD_STATUS = "too_old_not_sent";
+
 /** Who she is, as the sheet row has it, for the conversion. */
 export type WinLead = {
   seed: string;
@@ -225,6 +236,11 @@ function cell(row: string[], i: number): string {
  *
  * `send` may answer `{ skipped: status }` instead of sending (admin/mark does
  * for the owner's own test row): that status comes back, nothing is stamped.
+ *
+ * A row whose "Meta Sent" cell holds ANYTHING is never sent. That is also how
+ * a "record only" sale stays out of Meta for good: /api/admin/mark stamps the
+ * cell `<time>|record_only|<amount>|<id>` in the same write as the sale
+ * (lib/record-only-sale), so this guard answers already_sent for it.
  */
 export async function sendWinOnce<R extends SendOutcome>(opts: {
   sheets: SheetsClient;
@@ -259,7 +275,12 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
     leadCreatedAtMs: Number.isFinite(leadCreatedAtMs) ? leadCreatedAtMs : undefined,
   });
 
-  if ("skipped" in detail) return { status: detail.skipped };
+  if ("skipped" in detail) {
+    // A sale older than 7 days: the sender refused it. Its own status, so the
+    // screen can say why, and no stamp: Meta does not have this sale.
+    if (detail.skipped === TOO_OLD_SKIP) return { status: TOO_OLD_STATUS, tooOld: true };
+    return { status: detail.skipped };
+  }
   // Not stamped either way: only an accepted send is. "in_flight" is the
   // double tap: the first request is sending this sale right now and stamps
   // it when Meta accepts, so it is not a failure to show the owner.

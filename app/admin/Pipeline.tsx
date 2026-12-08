@@ -33,7 +33,8 @@ import { useMetrics, useRange, RANGE_CHOICES, rangeLabel, pct, rupees } from "./
 import { SCORECARD_LABEL } from "@/lib/scorecard";
 import { windowFor } from "@/lib/metrics";
 import { inJourneyBar, type ClientCard } from "@/lib/next-action";
-import JourneyCard, { type CardHooks } from "./JourneyCard";
+import JourneyCard, { PaidControl, type CardHooks } from "./JourneyCard";
+import { OldSaleForm } from "./OldSaleForm";
 import { inkOf } from "./RowTools";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
@@ -101,6 +102,8 @@ export type Rec = {
   milestones: Milestone[];
   /** Her journey card (lib/next-action), from /api/admin/crm. */
   card: ClientCard;
+  /** The Leads row a sale for her is written to; null when she has no row or already has a sale. */
+  saleRow?: number | null;
   missing: number;
   recent: boolean;
   call: {
@@ -873,6 +876,25 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
                   ) : null}
                 </div>
 
+                {/* A sale for a woman who is not on Today: the same control her card shows there. */}
+                {r.saleRow && !r.card?.paidAsk ? (
+                  <div style={{ padding: "14px 0", borderBottom: `1px solid ${t.hairline}` }}>
+                    <PaidControl
+                      t={t}
+                      hooks={hooks}
+                      nowMs={nowMs}
+                      callFacts={!!r.call?.attended}
+                      ask={{
+                        row: r.saleRow,
+                        pitched: r.call?.pricePitched ?? 0,
+                        objection: r.call?.objection ?? "",
+                        daysSince: Math.max(0, Math.floor((nowMs - (Date.parse(r.call?.occurredAt || r.sessionStart) || nowMs)) / 86_400_000)),
+                        dmPresent: "",
+                      }}
+                    />
+                  </div>
+                ) : null}
+
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))" }}>
                   <div style={{ padding: "16px 4px" }}>
                     <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 12 }}>
@@ -942,6 +964,9 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
           })}
         </div>
       )}
+
+      {/* A programme sale for a woman with no row here. Always saved only, never sent to Meta. */}
+      <OldSaleForm t={t} hooks={hooks} nowMs={nowMs} />
     </div>
   );
 }

@@ -82,6 +82,10 @@ type Data = {
   cardCounts?: { callsToday: number; summariesToSend: number; followUpsDue: number };
   dropFunnel?: { days: number; bars: FunnelBar[] };
   week?: { won: number; revenue: number };
+  /** Past calls nobody marked: all time, test identities left out (lib/metrics). */
+  callsWithoutOutcome?: number;
+  /** Which slice of them is on this screen: 14 days, or the catch-up view. */
+  markView?: { days: number; catchUp: boolean };
 };
 
 /** "14:07" today, "13 Sep 14:07" otherwise — IST, the coach's clock. */
@@ -94,6 +98,9 @@ function asOfLabel(iso: string): string {
     ? t.toLocaleTimeString("en-IN", opts)
     : `${t.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })} ${t.toLocaleTimeString("en-IN", opts)}`;
 }
+
+/** How far back "Show older calls to mark" reaches. The server caps it (lib/metrics). */
+const CATCH_UP_MARK_DAYS = 90;
 
 const inr = (n: number | null) => (n === null ? "—" : "₹" + n.toLocaleString("en-IN"));
 
@@ -131,17 +138,19 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
   const [showSettings, setShowSettings] = useState(false);
+  // 0 = the ordinary 14 days. The catch-up link sets it, to finish older calls in one sitting.
+  const [markDays, setMarkDays] = useState(0);
 
   const load = useCallback(async () => {
     setBusy(true); setErr("");
     try {
-      const r = await fetch(`/api/admin/today?days=${days}`, { headers: { "x-admin-key": adminKey }, cache: "no-store" });
+      const r = await fetch(`/api/admin/today?days=${days}${markDays ? `&markDays=${markDays}` : ""}`, { headers: { "x-admin-key": adminKey }, cache: "no-store" });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       setD((await r.json()) as Data);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
-  }, [days, adminKey]);
+  }, [days, adminKey, markDays]);
 
   // load() flips the button to "Syncing…" before it fetches, on purpose: the
   // first paint and every range change should say a fetch is under way.
@@ -339,6 +348,16 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             </span>
           ) : null}
         </div>
+        {d && typeof d.callsWithoutOutcome === "number" ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 12.5, color: t.ink2, flexWrap: "wrap" }}>
+            <span style={{ color: d.callsWithoutOutcome > 0 ? t.clay : t.ink2 }}>
+              {d.callsWithoutOutcome > 0 ? `Calls without an outcome: ${d.callsWithoutOutcome}` : "Every call has an outcome."}
+            </span>
+            {d.callsWithoutOutcome > 0 && !d.markView?.catchUp ? (
+              <Button t={t} variant="quiet" size="sm" onClick={() => setMarkDays(CATCH_UP_MARK_DAYS)}>Show older calls to mark</Button>
+            ) : null}
+          </div>
+        ) : null}
         {bar ? (
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 12.5, color: t.ink2 }}>
             <span>Showing the women at {bars.find((b) => b.key === bar)?.label ?? bar} or further who are on this screen.</span>

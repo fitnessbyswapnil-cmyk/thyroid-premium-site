@@ -75,6 +75,20 @@ test("a call marked more than ~7 days late is skipped, not sent to fail at Meta"
   assert.equal(planCallHeld({ ...WOMAN, occurredAt: new Date(NOW - 5 * DAY).toISOString() }, NOW).send, true);
 });
 
+// DATA-01: marking attendance on an old call is safe. The two cases, named.
+test("attended, call 8 days ago: send false, reason too_old", () => {
+  const p = planCallHeld({ ...WOMAN, attended: true, occurredAt: new Date(NOW - 8 * DAY).toISOString() }, NOW);
+  assert.deepEqual(p, { send: false, reason: "too_old" });
+});
+
+test("attended, call 6 days ago: send true, id call_<uid>", () => {
+  const p = planCallHeld({ ...WOMAN, attended: true, occurredAt: new Date(NOW - 6 * DAY).toISOString() }, NOW);
+  assert.equal(p.send, true);
+  if (!p.send) return;
+  assert.equal(p.eventId, `call_${WOMAN.bookingUid}`);
+  assert.equal(p.eventTime, Math.floor((NOW - 6 * DAY) / 1000), "the call's own time");
+});
+
 test("a blank, unreadable or future call time is sent as now", () => {
   for (const occurredAt of ["", "not a date", new Date(NOW + 3 * DAY).toISOString()]) {
     const p = planCallHeld({ ...WOMAN, occurredAt }, NOW);

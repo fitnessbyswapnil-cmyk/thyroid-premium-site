@@ -328,6 +328,8 @@ test("B2 SENT: the programme Purchase is posted as before, with the neutral labe
     { seed: "lead_test_1", amount: 20000, name: "Asha Example", phone: "9000000001", closedAtMs },
     NOW,
   );
+  // A sale an hour old is sent. Only a sale older than 7 days is skipped (lib/meta-conversion).
+  assert.ok(!("skipped" in r), "a recent sale is sent, not skipped");
   assert.equal(r.success, true);
   assert.equal(r.eventName, "Purchase");
   assert.equal(r.eventId, "program_lead_test_1");
