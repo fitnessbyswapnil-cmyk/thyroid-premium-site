@@ -161,18 +161,6 @@ export function pushDL(payload: DLEvent): void {
    STANDARD EVENT PUSHES
 ================================================================ */
 
-export function trackViewContent(): void {
-  pushDL({
-    event: 'view_content',
-    event_id: getEventId('ViewContent'),
-    content_name: 'thyroid_landing',
-    session_id: getSessionId(),
-    visitor_id: getVisitorId(),
-    fbp: getFbp(),
-    fbc: getFbc(),
-  })
-}
-
 export function trackCTAClick(location: string): void {
   pushDL({
     event: 'cta_click',
