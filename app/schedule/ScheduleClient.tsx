@@ -9,7 +9,8 @@
  *
  * What it does, in order: writes the sheet row unless the quiz gate already
  * did (existingLeadId), writes NATIVE_BOOKING_KEY so /session-booked can
- * prefill the Cal.com embed, then goes to /session-booked?leadId=<id>. It
+ * prefill the Cal.com embed, posts her answer to the recording question to
+ * /api/consent, then goes to /session-booked?leadId=<id>. It
  * sends no Lead of its own: the quiz gate's Lead is the only one, and
  * /api/events relays PageView only. Schedule and QualifiedSchedule come from
  * /api/cal-webhook on the booking.
@@ -28,6 +29,7 @@ import { pushDL } from "@/app/lib/analytics";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
+import { CONSENT_WORDING } from "@/lib/consent-wording";
 
 const BG = "#ffffff";
 const CARD = "#ffffff";
@@ -111,6 +113,9 @@ export default function ScheduleClient({
   const [errs, setErrs] = useState<Partial<Record<keyof Form, string>>>({});
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // The recording question. Optional and never pre-ticked: an empty box is a
+  // "no", and it never stops the booking.
+  const [recordingOk, setRecordingOk] = useState(false);
 
   const set = (k: keyof Form, v: string) => {
     setF((p) => ({ ...p, [k]: v }));
@@ -181,9 +186,22 @@ export default function ScheduleClient({
         // fire QualifiedSchedule. Cal's own form has no questions any more, so
         // this is the only route the score has to the webhook.
         qscore: extraAnswers?.leadScore,
+        // Her answer to the recording question, so /session-booked can put it
+        // on the Cal.com booking where it is seen before the call.
+        recordingOk,
         startedAt: new Date().toISOString(),
       }));
     } catch { /* non-critical */ }
+
+    // Her answer to the recording question, stored yes OR no: "she did not
+    // agree" has to be a fact on record, not a missing row. keepalive lets it
+    // finish after the navigation below; the booking never waits for it.
+    fetch("/api/consent", {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leadId, kind: "call_recording", granted: recordingOk, phone: phoneDigits }),
+    }).catch(() => {});
 
     // Same sheet contract as the quiz so the dashboard, cron and WhatsApp
     // sequences read identical headers. Unasked fields post as "" rather than
@@ -234,7 +252,7 @@ export default function ScheduleClient({
     // booking itself.
     pushDL({ event: "schedule_free_booking_started" });
     window.location.href = `/session-booked?leadId=${encodeURIComponent(leadId)}`;
-  }, [f, busy]);
+  }, [f, busy, recordingOk]);
 
   const field: React.CSSProperties = {
     width: "100%", padding: "14px 16px", borderRadius: 10, border: `1px solid ${GRID}`,
@@ -334,6 +352,21 @@ export default function ScheduleClient({
               {errs.thyroid && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.thyroid}</p>}
             </div>
           )}
+
+          <label
+            className="recording-ok" htmlFor="sch-recording-ok"
+            style={{
+              display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 20,
+              fontSize: 14, lineHeight: 1.5, color: INK2, cursor: "pointer",
+            }}
+          >
+            <input
+              id="sch-recording-ok" type="checkbox"
+              checked={recordingOk} onChange={(ev) => setRecordingOk(ev.target.checked)}
+              style={{ flex: "0 0 auto", width: 22, height: 22, margin: "1px 0 0", accentColor: INK1, cursor: "pointer" }}
+            />
+            <span>{CONSENT_WORDING.call_recording.text}</span>
+          </label>
 
           <button
             type="button" onClick={submit} disabled={busy}
