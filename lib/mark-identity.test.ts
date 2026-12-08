@@ -313,15 +313,27 @@ test("every desk caller of /api/admin/mark builds its body with markRequestBody"
   assert.match(analytics, /fetch\("\/api\/admin\/mark", \{[\s\S]{0,200}?body: JSON\.stringify\(markRequestBody\(row, who, \{ field, value \}\)\)/);
   assert.match(analytics, /if \(body\.error === ROW_CHANGED_ERROR\) setLoadError\(ROW_CHANGED_WORDS\)/);
 
-  // No other file in app/ posts to the route.
+  // "Confirm this sale" (Today): its one request is lib/confirm-sale's
+  // confirmSaleRequest, which is markRequestBody with the card's own row,
+  // lead id and last 4 digits.
+  const confirm = read("app/admin/ConfirmSaleCard.tsx");
+  assert.match(confirm, /fetch\("\/api\/admin\/mark", \{[\s\S]{0,220}?body: JSON\.stringify\(confirmSaleRequest\(sale, old\)\),/);
+  assert.match(read("lib/confirm-sale.ts"), /return markRequestBody\(sale\.row, sale, \{/);
+
+  // No other file in app/ posts to the route (lib/confirm-sale.test.ts walks app/ for this).
   assert.equal((card.match(/"\/api\/admin\/mark"/g) ?? []).length, 2);
   assert.equal((analytics.match(/"\/api\/admin\/mark"/g) ?? []).length, 1);
+  assert.equal((confirm.match(/"\/api\/admin\/mark"/g) ?? []).length, 1);
 });
 
 test("every desk API that hands out a row for a mark hands out its identity beside it", () => {
   const today = read("app/api/admin/today/route.ts");
-  assert.match(today, /\.\.\.rowIdentity\(cell\(r, identityAt\.leadId\), cell\(r, identityAt\.phone\)\)/);
+  // The "Did she pay?" list is built in lib/pay-asks from the rows Today reads;
+  // the identity is still read from the row itself, at the two columns Today finds.
+  const payAsks = read("lib/pay-asks.ts");
+  assert.match(payAsks, /\.\.\.rowIdentity\(cell\(r, c\.identity\.leadId\), cell\(r, c\.identity\.phone\)\)/);
   assert.match(today, /identityAt = \{ leadId: headerIndex\(header, IDENTITY_TITLES\.leadId\), phone: headerIndex\(header, IDENTITY_TITLES\.phone\) \}/);
+  assert.match(today, /identity: identityAt,/);
   assert.match(today, /paidAsk\.set\(j\.id, \{ row: p\.row, leadId: p\.leadId, phoneLast4: p\.phoneLast4,/);
 
   const crm = read("app/api/admin/crm/route.ts");

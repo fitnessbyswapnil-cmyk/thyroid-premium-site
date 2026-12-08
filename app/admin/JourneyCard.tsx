@@ -36,6 +36,7 @@ import { draftWaLink, firstName } from "@/lib/draft-message";
 import { paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
 import { markRequestBody } from "@/lib/mark-identity";
 import { SALE_WORDS, saleRefusalText, saleSavedText } from "@/lib/sale-words";
+import { CONFIRM_SALE_WORDS } from "@/lib/confirm-sale";
 import { SCORECARD_KEYS, SCORECARD_LABEL, type ScorecardKey } from "@/lib/scorecard";
 
 export type CardHooks = {
@@ -398,8 +399,27 @@ export function RecordOnlyTick({ t, locked, on, onChange }: { t: Tokens; locked:
  *
  * Pipeline shows this same control in her details when she has a sheet row and
  * no sale yet (`callFacts` off when there was no call to describe).
+ *
+ * A booking with no Leads row (`ask.row` null) has no row to write a sale on:
+ * the note is shown and no amount fields. A row is never guessed by name.
+ * `note` is a line under the title, for a call nobody has marked yet.
  */
-export function PaidControl({ t, ask, hooks, nowMs, callFacts = true }: { t: Tokens; ask: PaidAsk; hooks: CardHooks; nowMs: number; callFacts?: boolean }) {
+type RowAsk = PaidAsk & { row: number };
+const hasRow = (ask: PaidAsk): ask is RowAsk => typeof ask.row === "number";
+
+export function PaidControl({ t, ask, hooks, nowMs, callFacts = true, note }: { t: Tokens; ask: PaidAsk; hooks: CardHooks; nowMs: number; callFacts?: boolean; note?: string }) {
+  if (!hasRow(ask)) {
+    return (
+      <div>
+        <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>Did she pay?</div>
+        <Note t={t}>{CONFIRM_SALE_WORDS.noRow}</Note>
+      </div>
+    );
+  }
+  return <PaidForm t={t} ask={ask} hooks={hooks} nowMs={nowMs} callFacts={callFacts} note={note} />;
+}
+
+function PaidForm({ t, ask, hooks, nowMs, callFacts, note }: { t: Tokens; ask: RowAsk; hooks: CardHooks; nowMs: number; callFacts: boolean; note?: string }) {
   const once = useOnce();
   const todayValue = toDateInputValue(new Date(nowMs));
   const [payDate, setPayDate] = useState(todayValue);
@@ -469,6 +489,7 @@ export function PaidControl({ t, ask, hooks, nowMs, callFacts = true }: { t: Tok
   return (
     <div>
       <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>Did she pay?</div>
+      {note ? <Note t={t}>{note}</Note> : null}
       {callFacts ? (
         <div style={{ fontFamily: FONT.sans, fontSize: 12.5, color: t.ink2, marginTop: 2 }}>
           {ask.pitched > 0 ? `Pitched ${inr(ask.pitched)}` : "No price captured"}
@@ -550,7 +571,12 @@ function ActionView({ t, card, action, hooks, tools, nowMs, role }: {
     case "mark_call":
       return card.bookingUid ? <MarkCallControl t={t} card={card} hooks={hooks} /> : null;
     case "paid":
-      return card.paidAsk ? <PaidControl t={t} ask={card.paidAsk} hooks={hooks} nowMs={nowMs} /> : null;
+      // A call nobody has marked has no price and no decision-maker answer yet.
+      // As the second button its reason is not the card's line, so it is said here.
+      return card.paidAsk ? (
+        <PaidControl t={t} ask={card.paidAsk} hooks={hooks} nowMs={nowMs} callFacts={!card.paidAsk.unmarked}
+          note={card.paidAsk.unmarked && role === "secondary" ? action.reason : undefined} />
+      ) : null;
     default:
       return null;
   }
