@@ -35,6 +35,11 @@ const WHY: Record<string, string> = {
   "In the age band where thyroid and hormones shift together": "After 40, thyroid and hormone changes often overlap.",
 };
 
+/** The standing line near every result (9-Dec-2026, WP-A4, LEG-03): under the
+ *  note on every score screen, and once on the return visit that has no score
+ *  to show (DecodeQuiz). Written once, here. */
+export const COACHING_LINE = "This is coaching. It does not replace your doctor or your medicine.";
+
 export type Band = { key: "low" | "moderate" | "high"; word: string };
 
 export function bandFor(score100: number): Band {
@@ -187,6 +192,7 @@ export default function ScoreReport({
 
           {meaning && <p className={`score-report__meaning${markers ? " has-markers" : ""}`}>{meaning}</p>}
           <p className="score-report__note">This score comes from your answers. It is not a diagnosis.</p>
+          <p className="score-report__note">{COACHING_LINE}</p>
         </div>
       </div>
 
@@ -222,9 +228,9 @@ export function NextSteps({ hasReport, noRush = false }: { hasReport: boolean; n
     { title: "Pick your time", body: noRush ? "Right below, whenever you are ready. It takes about a minute." : "Right below. It takes about a minute.", now: true },
     hasReport
       ? { title: "Send your report", body: "On WhatsApp, before the call. TSH, T3 and T4 are enough.", now: false }
-      : { title: "Get the right tests", body: "I tell you which tests to get, and why most labs leave some out.", now: false },
+      : { title: "Ask for the right tests", body: "I tell you which tests are worth asking your doctor about.", now: false },
     hasReport
-      ? { title: "Get your answer", body: "60 minutes, one to one. I read your report line by line and show you your blocker.", now: false }
+      ? { title: "Get your answer", body: "60 minutes, one to one. I go through your report with you, in plain words, and show you your blocker.", now: false }
       : { title: "Get your answer", body: "60 minutes, one to one. We work from your answers, and you leave with a plan to start.", now: false },
   ];
   return (

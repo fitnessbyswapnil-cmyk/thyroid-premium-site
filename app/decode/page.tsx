@@ -127,7 +127,7 @@ const ClientStories = dynamic(() => import("./proof/ClientStories"));
 export const metadata: Metadata = {
   title: "Book your 1-1 Thyroid Consultation | Swapnil Umbarkar",
   description:
-    "Book a free 1-1 Thyroid Fat Loss Consultation. Your own blood report read line by line to find the exact reason you are not losing weight even though you eat less.",
+    "Book a free 1-1 Thyroid Fat Loss Consultation. I go through your own blood report with you, in plain words, to find what is blocking your weight.",
   // Ad traffic only. Indexing it would put it in competition with the main site.
   robots: { index: false, follow: false },
 };
@@ -139,7 +139,7 @@ export const metadata: Metadata = {
 // a section of their own. Cut from each: ": your biggest fat-loss blocker, in
 // plain words" and ": TSH, T3, T4, and antibodies if you have them".
 const GET = [
-  "Your blood report read line by line",
+  "Your blood report, gone through with you in plain words",
   "Your Root Cause Map",
   "What your next 90 days should look like",
 ] as const;
@@ -210,6 +210,9 @@ const NOT_FOR_YOU = [
 // 7-Dec-2026 (later): ", read line by line," left the "Tried diets" answer to
 // make room in the word budget for the week-4 promise and the 5-calls line.
 // The page still says "line by line" three times.
+// 9-Dec-2026 (WP-A4, LEG-03): it no longer says it at all. He goes through
+// her report with her, in plain words, and tells her which tests are worth
+// asking her doctor about. lib/decode-landing.test.ts holds the words.
 const FAQ = [
   { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call. The 3-month coaching after it is paid." },
   {
@@ -222,11 +225,11 @@ const FAQ = [
   },
   {
     q: "What happens on the call?",
-    a: "You talk to me, not an assistant or a sales team, for 60 minutes. I read your report line by line and you leave with your Root Cause Map.",
+    a: "You talk to me, not an assistant or a sales team, for 60 minutes. I go through your report with you, in plain words, and you leave with your Root Cause Map.",
   },
   {
     q: "No blood report yet?",
-    a: "Answer the questions anyway. On the call I tell you which tests to get and why.",
+    a: "Answer the questions anyway. On the call I tell you which tests are worth asking your doctor about.",
   },
   {
     q: "What about thyroid medicine?",
@@ -280,7 +283,7 @@ const COMPARE_OLD = [
 ] as const;
 
 const COMPARE_NEW = [
-  "Your blood report read line by line, first",
+  "Your blood report, gone through with you first",
   "Roti, dal, sabzi, curd. Nothing banned",
   "Joint-friendly training, 30–⁠40 minutes",
 ] as const;
@@ -701,7 +704,7 @@ export default function DecodePage() {
               label="Why my method works"
               sub={
                 <>
-                  A <span className="dp-hl">&ldquo;normal&rdquo; report</span> is not the same as a thyroid that is working.
+                  A <span className="dp-hl">&ldquo;normal&rdquo; report</span> does not always explain why the weight is stuck.
                 </>
               }
             >

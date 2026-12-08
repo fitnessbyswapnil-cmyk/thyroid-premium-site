@@ -78,7 +78,7 @@ import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag, leadTierTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
-import ScoreReport, { NextSteps } from "./ScoreReport";
+import ScoreReport, { COACHING_LINE, NextSteps } from "./ScoreReport";
 import { useTurnstile, TurnstileBox, postWithBotCheck, leadCounted, loadTurnstile } from "@/app/components/TurnstileWidget";
 import { scoreLead } from "@/lib/lead-scoring";
 import {
@@ -629,10 +629,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     <>You said you are starting a little further out, and that is fine. The session is free whenever you book it. If you would like to know what is behind these signs before you start, the booking is right below.</>
   ) : !booking ? undefined : resumed ? undefined : hasReport ? (
     score100 >= 57
-      ? <>Most women who score this high have the answer sitting in a report that was read as &ldquo;normal&rdquo;. In 60 minutes I read yours line by line and tell you <strong>which</strong> of these signs are real, and <strong>what to change first</strong>.</>
+      ? <>Most women who score this high have a report they were told is &ldquo;normal&rdquo; and a weight that still will not move. In 60 minutes I go through yours with you, in plain words, and tell you <strong>what to change first</strong>.</>
       : <>Your report will show which of these are real and which are not. That is the whole job of the session. And if the answer is that you do not need me, you will hear that too.</>
   ) : (
-    <>You do not have a blood report yet, and that is fine. In the session I tell you <strong>exactly which tests to get</strong> and why, and we work from your answers until the results are in.</>
+    <>You do not have a blood report yet, and that is fine. In the session I tell you <strong>which tests are worth asking your doctor about</strong>, and we work from your answers until the results are in.</>
   );
 
   const submitGate = useCallback(async () => {
@@ -1043,6 +1043,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 : undefined
             }
           />
+        )}
+        {/* The standing line the score card carries, said once on the return
+            visit that has no score card (9-Dec-2026, WP-A4). */}
+        {noScore && (
+          <p className="mx-auto mt-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+            {COACHING_LINE}
+          </p>
         )}
 
         {already ? (
