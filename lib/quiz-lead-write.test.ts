@@ -155,6 +155,21 @@ test("a welcome her row does not have yet is queued by the resubmit", async () =
   if (write.kind === "batchUpdate") assert.deepEqual(write.data.map((d) => d.range), ["Leads!C14", "Leads!CT14"]);
 });
 
+test("a click id her row already holds is not replaced by a resubmit; a blank one is filled", async () => {
+  // CU and CV (98, 99): where "FBC" and "FBP" happen to sit in this test. Made-up values.
+  const held = fakeSheets({ cellsNow: { "Leads!CU14": "fb.1.1700000000000.TestClickFirst" } });
+  await writeQuizLead({
+    sheets: held.sheets, ...SHEET, targetRow: 14, keepIfFilled: [98, 99],
+    cells: cellsOf({ 2: "Test Lead", 98: "fb.1.1700000999000.TestClickLater", 99: "fb.1.1700000000000.1234567890" }),
+  });
+  assert.deepEqual(held.calls[0], { kind: "batchGet", ranges: ["Leads!CU14", "Leads!CV14"] });
+  const write = held.calls[1];
+  assert.equal(write.kind, "batchUpdate");
+  if (write.kind === "batchUpdate") {
+    assert.deepEqual(write.data.map((d) => d.range), ["Leads!C14", "Leads!CV14"], "FBC is left alone, FBP is filled");
+  }
+});
+
 test("row 1 is never a resubmit's target", async () => {
   const s = fakeSheets();
   await assert.rejects(writeQuizLead({ sheets: s.sheets, ...SHEET, targetRow: 1, cells: cellsOf({ 2: "Test Lead" }) }), /row 1 is the header/);
@@ -193,7 +208,7 @@ test("her existing row is found in the Lead ID column, first match, header skipp
 test("/api/quiz-lead writes through lib/quiz-lead-write and holds no write mode of its own", () => {
   const src = read("app/api/quiz-lead/route.ts");
   assert.match(src, /const wrote = await writeQuizLead\(\{/);
-  assert.match(src, /keepIfFilled: welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]/);
+  assert.match(src, /keepIfFilled: \[\.\.\.\(welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]\), \.\.\.clickCells\.map\(\(c\) => c\.index\)\],/);
   assert.doesNotMatch(src, /USER_ENTERED/);
   assert.doesNotMatch(src, /spreadsheets\.values\.(update|append|batchUpdate)\(/, "no write call in the route itself");
   assert.doesNotMatch(src, /\$\{targetRow\}:\$\{targetRow\}/, "her whole row is neither read nor written");
