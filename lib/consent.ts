@@ -1,6 +1,8 @@
 /**
  * lib/consent.ts: SERVER-ONLY. The record of her answer to a consent
- * question (CALL-02): today, the recording question on the booking card.
+ * question: the recording question on the booking card (CALL-02) and the
+ * one box on the quiz gate (QZ-04, written by /api/quiz-lead with the lead it
+ * has just saved; that box is required, so only a yes is ever stored for it).
  *
  * WHAT. One row per answer in the D1 table `consents`, never updated or
  * deleted by the code: her lead id, which question (kind), the version of the
@@ -73,6 +75,13 @@ export type ConsentInput = {
   pageUrl?: string | null;
   /** Which form posted, as a plain slug ("booking_card"). */
   source?: string | null;
+  /**
+   * The version of the words her page showed, when the form sends it (the
+   * quiz gate does). It must be the version in force: a page still open from
+   * before a wording change showed her other words, and a row naming today's
+   * version for them would be untrue, so nothing is stored for it.
+   */
+  wordingVersion?: unknown;
 };
 
 export type ConsentRow = {
@@ -91,13 +100,15 @@ export type ConsentRow = {
  *   - the lead id is not in a shape the funnel mints, or could carry a phone
  *     number;
  *   - the kind is unknown, or its question is not asked anywhere yet;
- *   - `granted` is not a boolean (a string "false" must never become a yes).
+ *   - `granted` is not a boolean (a string "false" must never become a yes);
+ *   - the form named a wording version that is not the one in force.
  */
 export async function consentRow(input: ConsentInput): Promise<ConsentRow | null> {
   if (!isLeadIdShape(input.leadId) || containsPhoneNumber(input.leadId)) return null;
   if (!isConsentKind(input.kind)) return null;
   const wording = CONSENT_WORDING[input.kind];
   if (!wording) return null;
+  if (input.wordingVersion !== undefined && input.wordingVersion !== wording.version) return null;
   if (typeof input.granted !== "boolean") return null;
   if (!Number.isFinite(input.now)) return null;
   const p = digits10(input.phone);
