@@ -11,14 +11,16 @@
  *
  * Each answer here is exactly what its live caller reads, and nothing else:
  *   /api/leads/[leadId] -> { firstName }   DecodeQuiz greeting, /session-booked greeting
- *   /api/lead-status    -> found, booked, sessionDate, gate, score
+ *   /api/lead-status    -> found, booked, sessionDate, gate, score,
+ *                          patternScore, markersHit
  *                                          DecodeQuiz resume, /session-booked qscore
  *
- * Imports only files with no imports of their own, with explicit .ts
- * extensions, so `node --test` can load it.
+ * Imports carry explicit .ts extensions, so `node --test` can load it.
  */
 import { mergeLeadRows } from "./lead-row-merge.ts";
 import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "./decode-gate.ts";
+import { BLOCKERS_HEADER, THYROID_SCORE_HEADER } from "./leads-header.ts";
+import { storedMarkersHit, storedPatternScore } from "./decode-resume.ts";
 
 /**
  * Every lead id the funnel has ever minted fits this: dq_<ms>_<rand>,
@@ -55,7 +57,14 @@ export type LeadStatus = {
   sessionDate?: string;
   gate?: string;
   score?: number | null;
+  /** The number on her result screen, 0 to 100. null = not on her row. */
+  patternScore?: number | null;
+  /** How many signs her answers showed. null = not on her row. */
+  markersHit?: number | null;
 };
+
+/** The older rows carry her result only inside this cell's sentence. */
+const STRUGGLES_HEADER = "Weight Struggles";
 
 /**
  * Her booking and gate state, assembled from every row carrying her lead id
@@ -66,6 +75,10 @@ export type LeadStatus = {
  * There is deliberately no `paid` and no `firstName` here. No caller read the
  * name, and the consultation is free (intended-flow D1), so Paid can only mean
  * "programme client", which a lead id must not reveal.
+ *
+ * `patternScore` and `markersHit` are the two numbers her own result screen
+ * shows, so the page she reopens from WhatsApp can show them again. They are
+ * numbers only: never which signs, never an answer.
  */
 export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): LeadStatus {
   const header = (all[0] ?? []).map((h) => String(h ?? "").trim());
@@ -97,5 +110,8 @@ export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): L
     // Her intent score. The booking page sends it to Cal.com as `qscore`, the
     // only thing that can turn a Schedule into a QualifiedSchedule.
     score: Number.parseInt(cell(col("Lead Score")), 10) || null,
+    // What SHE saw: read back by the resume link, which carries no score.
+    patternScore: storedPatternScore(cell(col(THYROID_SCORE_HEADER)), cell(col(STRUGGLES_HEADER))),
+    markersHit: storedMarkersHit(cell(col(BLOCKERS_HEADER))),
   };
 }
