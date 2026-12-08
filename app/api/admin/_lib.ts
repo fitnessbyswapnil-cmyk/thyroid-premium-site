@@ -16,14 +16,13 @@ import {
 import { readRecentCalWindow } from "@/lib/cal-recent-window";
 import { startedCallsOf } from "@/lib/owner-alert";
 import type { UpcomingBooking } from "@/lib/precall-story";
+import { adminKeyMatches } from "@/lib/admin-key";
 
 export const SHEET_NAME = "Leads";
 
+/** The x-admin-key header against ADMIN_DASH_KEY, nothing else (lib/admin-key.ts). */
 export function checkAdminKey(req: NextRequest): boolean {
-  const expected = process.env.ADMIN_DASH_KEY;
-  if (!expected) return false;
-  const got = req.headers.get("x-admin-key") || "";
-  return got.length > 0 && got === expected;
+  return adminKeyMatches(req.headers.get("x-admin-key"), process.env.ADMIN_DASH_KEY);
 }
 
 export async function getSheetsClient() {

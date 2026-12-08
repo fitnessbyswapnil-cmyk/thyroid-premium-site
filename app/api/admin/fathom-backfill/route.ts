@@ -1,8 +1,10 @@
 /**
  * /api/admin/fathom-backfill — pull existing Fathom recordings into Calls.
  *
- *   POST { limit?, force?, dry? }            (x-admin-key header)
- *   GET  ?k=<ADMIN_DASH_KEY>&limit=3&dry=1   (phone-friendly)
+ *   POST { limit?, force?, dry? }   (x-admin-key header)
+ *   GET  ?limit=2&dry=1             (x-admin-key header)
+ *
+ * The key is read from the header only, on both methods (SEC-04).
  *
  * The webhook only fires for calls recorded from now on. This is how the
  * history gets in — and the history is the whole point, because a close rate
@@ -43,13 +45,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const yn = (b: boolean) => (b ? "Y" : "N");
-
-function authorized(req: NextRequest): boolean {
-  if (checkAdminKey(req)) return true;
-  const expected = process.env.ADMIN_DASH_KEY;
-  const given = req.nextUrl.searchParams.get("k");
-  return !!expected && !!given && given === expected;
-}
 
 type Result = {
   recordingId: string;
@@ -224,7 +219,7 @@ async function backfill(limit: number, force: boolean, dry: boolean) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   let body: { limit?: number; force?: boolean; dry?: boolean } = {};
   try {
     body = await req.json();
@@ -240,7 +235,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  if (!authorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const limit = Math.max(1, Math.min(MAX_BATCH, Number(req.nextUrl.searchParams.get("limit")) || MAX_BATCH));
   const force = req.nextUrl.searchParams.get("force") === "1";
   const dry = req.nextUrl.searchParams.get("dry") === "1";

@@ -176,6 +176,32 @@ test("the admin side is behind the admin key; the runner side only behind a job 
   assert.doesNotMatch(read("app/api/ai-runner/jobs/[id]/route.ts"), /[?&]k=/, "the report URL carries a media pass, not the key");
 });
 
+test("the report is downloaded from the job's own runner address: a media pass plus an open job, the media id from the job row", () => {
+  const job = read("app/api/ai-runner/jobs/[id]/route.ts");
+  assert.match(
+    job,
+    /`https:\/\/\$\{PRODUCTION_HOST\}\/api\/ai-runner\/jobs\/\$\{encodeURIComponent\(job\.id\)\}\/report\?exp=\$\{pass\.exp\}&sig=\$\{encodeURIComponent\(pass\.sig\)\}`/,
+    "report.url is the job's own address, with a media pass",
+  );
+  assert.doesNotMatch(job, /api\/admin\//, "nothing the routine is given points at a desk address");
+  assert.doesNotMatch(job, /media_id\)\}/, "the WhatsApp media id is not put into the address");
+
+  const report = read("app/api/ai-runner/jobs/[id]/report/route.ts");
+  assert.match(
+    report,
+    /if \(!verifyMediaPass\(process\.env\.MEDIA_URL_SECRET, q\.get\("exp"\), q\.get\("sig"\)\)\) \{\s*return NextResponse\.json\(\{ error: "unauthorized" \}, \{ status: 401 \}\);/,
+    "no pass, a stale pass or a bad signature is a 401, before anything is read",
+  );
+  assert.ok(report.indexOf("verifyMediaPass(") < report.indexOf("getLedgerDb()"), "the pass is checked first");
+  assert.match(report, /if \(job\.status === "done" \|\| job\.status === "failed"\) \{\s*return NextResponse\.json\(\{ error: "job_closed", status: job\.status \}, \{ status: 409 \}\);/, "a closed job opens nothing");
+  assert.match(report, /lookupMedia\(job\.media_id, token\)/, "the media id comes from the job row");
+  assert.doesNotMatch(report, /\.get\("id"\)/, "never from the address");
+  assert.doesNotMatch(report, /ADMIN_DASH_KEY|checkAdminKey|x-admin-key/, "it never takes the admin key");
+  assert.match(report, /"Cache-Control": "private, no-store"/);
+  // The routine's instructions already say to download report.url as given.
+  assert.match(read("docs/ai-runner.md"), /curl -sS -o \/tmp\/report\.<ext> "<report\.url>"/);
+});
+
 test("client components never import a value from lib/ai-jobs (it pulls node:crypto into the browser)", () => {
   for (const f of ["app/admin/ReadReportWithClaude.tsx", "app/admin/useAiJob.ts"]) {
     const src = read(f);

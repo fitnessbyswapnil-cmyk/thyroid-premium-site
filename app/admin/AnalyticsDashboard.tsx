@@ -46,9 +46,10 @@ type WaMsg = { ts: string; phone: string; direction: "in" | "out"; text: string;
   /** Her copy of this attachment in Drive, or null when there is none (media messages only). */
   driveUrl?: string | null };
 /**
- * One WhatsApp attachment. The admin key rides in the URL rather than a header
- * because <img> and target=_blank cannot set one; /api/admin/media accepts ?k=
- * for exactly this reason and never exposes the WhatsApp token to the browser.
+ * One WhatsApp attachment. An <img> and a target=_blank link cannot send the
+ * x-admin-key header, so the URL carries a short-lived media pass (mediaSrc,
+ * useMediaPass.ts; lib/media-pass.ts), never the admin key, and the WhatsApp
+ * token stays on the server.
  */
 function Attachment({ m, apiKey, phone, clientName, t, pass, passFailed }: {
   m: WaMsg; apiKey: string; phone: string; clientName: string; t: Tokens;
