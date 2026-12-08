@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { LIGHT, DARK } from "../admin/tokens";
 import { deskFontVariables } from "../fonts/desk";
 import InboxClient from "./InboxClient";
+import DeskSignInWatch from "../admin/DeskSignInWatch";
 
 export const metadata: Metadata = {
   title: "Inbox",
@@ -48,6 +49,7 @@ export default function InboxPage() {
           the server cannot read the dashboard's switch; InboxClient repaints
           it once it has. */}
       <style>{`body{background:${LIGHT.paper};margin:0}@media (prefers-color-scheme: dark){body{background:${DARK.paper}}}`}</style>
+      <DeskSignInWatch />
       <InboxClient />
     </div>
   );

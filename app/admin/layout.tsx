@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { deskFontVariables } from "../fonts/desk";
+import DeskSignInWatch from "./DeskSignInWatch";
 
 // Private operations dashboard — never indexed, never linked from the site.
 export const metadata: Metadata = {
@@ -21,5 +22,10 @@ export const metadata: Metadata = {
  * The files are self-hosted and shared with /crm and /inbox: app/fonts/desk.ts.
  */
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return <div className={deskFontVariables}>{children}</div>;
+  return (
+    <div className={deskFontVariables}>
+      <DeskSignInWatch />
+      {children}
+    </div>
+  );
 }
