@@ -522,7 +522,7 @@ function PaidForm({ t, ask, hooks, nowMs, callFacts, note }: { t: Tokens; ask: R
         ))}
         <Button t={t} variant="quiet" disabled={saving}
           onClick={() => {
-            const v = window.prompt(SALE_WORDS.amountLabel, ask.pitched ? String(ask.pitched) : "");
+            const v = window.prompt(`${SALE_WORDS.amountLabel}\n${SALE_WORDS.amountHelp}`, ask.pitched ? String(ask.pitched) : "");
             if (!v) return;
             const total = Number(v.replace(/[^\d]/g, ""));
             if (!total) return;

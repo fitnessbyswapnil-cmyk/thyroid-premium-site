@@ -88,6 +88,7 @@ export function OldSaleForm({ t, hooks, nowMs }: { t: Tokens; hooks: CardHooks; 
         <label style={label}>
           {SALE_WORDS.amountLabel}
           <input type="text" inputMode="numeric" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} style={field} />
+          <span style={{ lineHeight: 1.35 }}>{SALE_WORDS.amountHelp}</span>
         </label>
         <label style={label}>
           {SALE_WORDS.oldSaleDateLabel}

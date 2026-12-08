@@ -167,8 +167,25 @@ test("the words are the guide's, exactly", () => {
   assert.equal(SALE_WORDS.tooOld, 'This sale is more than 7 days old. Tick "Record only" to save it.');
   assert.equal(SALE_WORDS.dateRequired, "Pick the date she paid.");
   assert.equal(SALE_WORDS.amountLabel, "Full agreed price (₹)");
+  assert.equal(SALE_WORDS.amountHelp, "Type the whole programme price she agreed to, even if she pays in parts.");
   assert.equal(SALE_WORDS.oldSaleTitle, "Record an old sale");
   assert.equal(SALE_WORDS.oldSaleButton, "Save, do not send to Meta");
+});
+
+test("every place the owner types a sale amount shows the label and the helper under it (TRK-06)", () => {
+  const form = read("app/admin/OldSaleForm.tsx");
+  const label = form.indexOf("{SALE_WORDS.amountLabel}");
+  const help = form.indexOf("{SALE_WORDS.amountHelp}");
+  assert.ok(label > 0 && help > label, "the old-sale form: the helper sits under the amount field");
+  assert.ok(help < form.indexOf("{SALE_WORDS.oldSaleDateLabel}"), "and before the next field");
+  const card = read("app/admin/JourneyCard.tsx");
+  assert.ok(
+    card.includes("window.prompt(`${SALE_WORDS.amountLabel}\\n${SALE_WORDS.amountHelp}`"),
+    "the part-payment prompt on a card carries both",
+  );
+  // The amount typed there is the whole price (value); what arrived is a separate figure (collected).
+  assert.match(card, /markClosed\(total, got\)/);
+  assert.doesNotMatch(card, /Total agreed \(₹\)/, "the old label is gone from the card");
 });
 
 test("each refusal has its status, its body and its words; each save says what happened", () => {

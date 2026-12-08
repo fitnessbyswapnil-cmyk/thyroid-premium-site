@@ -24,6 +24,11 @@
  * entirely from what the sheet stored when she first clicked the ad: fbclid,
  * visitor id, phone, email, name, city. deriveFbc() reconstitutes the _fbc
  * cookie Meta needs to tie the sale back to the exact ad click.
+ *
+ * Since TRK-06 the sheet can also hold the cookies themselves, in the "FBC"
+ * and "FBP" columns (lib/click-ids). A stored FBC is sent as it is and takes
+ * the place of the rebuilt one; a stored FBP rides along. A row without them
+ * is sent exactly as before.
  */
 import {
   buildUserData,
@@ -36,6 +41,7 @@ import {
 } from './server-tracking.ts'
 import { programCustomData } from './meta-custom-data.ts'
 import { isStaleForMeta } from './payment-date.ts'
+import { cleanFbc, cleanFbp } from './booking-hints.ts'
 
 /** The programme sale is the account's real Purchase. See header. */
 export const PROGRAM_EVENT_NAME = 'Purchase'
@@ -119,6 +125,13 @@ export type ProgramConversionInput = {
   city?: string
   /** Raw fbclid OR a full fb.1.* cookie value, as stored in the sheet. */
   fbclid?: string
+  /**
+   * Her `_fbc` cookie as her browser held it at quiz time (the "FBC" column,
+   * lib/click-ids). When it is a real Meta cookie value it is sent AS IS and
+   * `fbclid` is not used; otherwise fbc is built from `fbclid` as before.
+   */
+  fbc?: string
+  /** Her `_fbp` cookie from the same moment (the "FBP" column). Sent only in Meta's cookie format. */
   fbp?: string
   visitorId?: string
   /** When she first clicked the ad — used to build fbc. Lead timestamp is fine. */
@@ -167,7 +180,10 @@ export async function sendProgramConversion(
   // match quality — the same rule the Cashfree webhook follows.
   const email =
     input.email && input.email.trim().toLowerCase() !== PLACEHOLDER_EMAIL ? input.email.trim() : undefined
-  const fbc = deriveFbc(input.fbclid ?? '', input.leadCreatedAtMs ?? 0)
+  // The click id: the cookie stored with her row when there is one, exactly as
+  // stored. Only without it is one built from the bare click id and the time
+  // her lead was created, as it was before the column existed.
+  const fbc = cleanFbc(input.fbc) ?? deriveFbc(input.fbclid ?? '', input.leadCreatedAtMs ?? 0)
 
   const userData = buildUserData({
     email,
@@ -177,7 +193,7 @@ export async function sendProgramConversion(
     city: input.city || undefined,
     externalId: input.visitorId || undefined,
     fbc: fbc || undefined,
-    fbp: input.fbp || undefined,
+    fbp: cleanFbp(input.fbp) ?? undefined,
     country: 'in',
   })
 
