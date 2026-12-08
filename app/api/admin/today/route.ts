@@ -32,7 +32,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
 import { readMessages } from "@/lib/wa-messages";
 import { deliveryFromMessages, type TemplateDelivery } from "@/lib/wa-delivery";
-import { summarize, windowFor, checklistSummary, coverageOf, attendanceOf, isTestIdentity, personKey, identityKeys } from "@/lib/metrics";
+import { summarize, windowFor, checklistSummary, isTestIdentity, personKey, identityKeys, callsWithoutOutcome, callsToMark, markWindow } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import { readCalls } from "@/lib/crm-calls";
 import { fetchBookings } from "@/lib/cal-bookings";
@@ -172,21 +172,20 @@ export async function GET(req: NextRequest) {
   // marked. Marking here writes the Calls sheet — attendance plus the
   // checklist — which is exactly what show-up rate and "what you fail most"
   // read. It sends nothing to Meta; a payment still goes through /mark.
-  const coverage = coverageOf(metricsData.calls);
-  const judged = new Set(metricsData.calls.filter((c) => c.attended !== null).map((c) => c.bookingUid));
   const leadRowByPerson = new Map<string, number>();
   for (const l of metricsData.leads) {
     if (isTestIdentity(l)) continue;
     const k = personKey(l);
     if (k) leadRowByPerson.set(k, l.row); // newest row wins: append-ordered
   }
-  const toMark = metricsData.bookings
-    .filter((b) => !isTestIdentity(b) && !b.cancelled && !judged.has(b.uid))
-    .map((b) => ({ b, state: attendanceOf(b, undefined, coverage, now), t: Date.parse(b.startAt) }))
-    .filter(({ state, t }) => state !== "upcoming" && state !== "cancelled" && Number.isFinite(t) && now - t <= 14 * 86400000)
-    .sort((a, b) => b.t - a.t)
-    .slice(0, 20)
-    .map(({ b }) => ({
+  // The list is a slice of lib/metrics' callsWithoutOutcome, and the line
+  // "Calls without an outcome" is its length: one count, never two. The
+  // catch-up view (?markDays=90, capped at 120) drops the 20-row cut so the
+  // older calls can be finished in one sitting.
+  const unmarked = callsWithoutOutcome(metricsData, now);
+  const markView = markWindow(req.nextUrl.searchParams.get("markDays"));
+  const toMark = callsToMark(unmarked, markView, now)
+    .map((b) => ({
       bookingUid: b.uid,
       name: b.name,
       phone: b.phone.replace(/\D/g, "").slice(-10),
@@ -430,9 +429,14 @@ export async function GET(req: NextRequest) {
     const j = byId.get(id);
     if (j && !j.booking?.cancelled && isFreshIdeal(at, now)) shown.add(id);
   }
+  // Catch-up view only: a call older than the action list still gets the
+  // "Did she join?" button, when her card is about that same booking.
+  const markAsk = new Set<string>();
   for (const t of toMark) {
     const j = byUid.get(t.bookingUid);
-    if (j) shown.add(j.id);
+    if (!j) continue;
+    shown.add(j.id);
+    if (markView.catchUp && j.booking?.uid === t.bookingUid) markAsk.add(j.id);
   }
   const paidAsk = new Map<string, PaidAsk>();
   const decideKey = new Map<number, string>();
@@ -504,6 +508,7 @@ export async function GET(req: NextRequest) {
     queue: queueAt,
     drafts,
     paidAsk,
+    markAsk,
     badges,
     ideal: idealAt,
     payLink: (amount: number) => payLinkFor(amount, links),
@@ -554,6 +559,9 @@ export async function GET(req: NextRequest) {
     metrics: m,
     checklist,
     toMark: toMark.map((t) => ({ ...t, cardKey: byUid.get(t.bookingUid)?.id ?? "" })),
+    // All time, test identities left out (lib/metrics). The list above is a slice of it.
+    callsWithoutOutcome: unmarked.length,
+    markView: { days: markView.days, catchUp: markView.catchUp },
     acquisition: {
       spend, bookedCalls, programmeCloses, contracted, collected,
       costPerBookedCall: cpb, costPerProgrammeClient: cppc,

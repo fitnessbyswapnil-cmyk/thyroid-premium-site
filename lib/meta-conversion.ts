@@ -35,6 +35,7 @@ import {
   // allowImportingTsExtensions, and the bundler resolves the exact file.
 } from './server-tracking.ts'
 import { programCustomData } from './meta-custom-data.ts'
+import { isStaleForMeta } from './payment-date.ts'
 
 /** The programme sale is the account's real Purchase. See header. */
 export const PROGRAM_EVENT_NAME = 'Purchase'
@@ -78,11 +79,14 @@ export function splitName(full: string): { firstName: string; lastName: string }
 }
 
 /**
- * Resolve the event_time Meta will accept.
+ * Resolve the sale's event_time, and say when it is too old for Meta.
  *
- * Backfilling old wins is the obvious first instinct ("send my last six
- * closes"), and Meta silently rejects anything older than 7 days. Report that
- * rather than let the caller believe a rejected event landed.
+ * The time returned is always the TRUE time of the sale (or now, when no time
+ * was given or it is in the future). It is never moved: a sale older than 7
+ * days comes back with its real time and `tooOld: true`, and
+ * sendProgramConversion then does not send it (DATA-01). `tooOld` is
+ * lib/payment-date isStaleForMeta, the same comparison the sale route and the
+ * date field use.
  */
 export function resolveEventTime(
   closedAtMs: number | undefined,
@@ -94,12 +98,7 @@ export function resolveEventTime(
   }
   const closedS = Math.floor(closedAtMs / 1000)
   if (closedS > nowS) return { eventTime: nowS, tooOld: false } // clock skew / future date
-  if (nowS - closedS > MAX_EVENT_AGE_SECONDS) {
-    // Send it anyway at the oldest accepted time so the signal is not lost,
-    // but tell the caller the timestamp was moved.
-    return { eventTime: nowS - MAX_EVENT_AGE_SECONDS + 60, tooOld: true }
-  }
-  return { eventTime: closedS, tooOld: false }
+  return { eventTime: closedS, tooOld: isStaleForMeta(closedAtMs, nowMs) }
 }
 
 /** Deterministic id → a re-send for the same lead dedupes inside Meta. */
@@ -139,15 +138,29 @@ export type ProgramConversionResult = CAPIResult & {
   eventId: string
   eventName: string
   eventTime: number
+  /** Always false since DATA-01: the time of a sale is never moved. Kept so the result's shape is unchanged. */
   timestampAdjusted: boolean
   /** Which strong identifiers we managed to attach — visible in the dashboard. */
   matchKeys: string[]
 }
 
+/**
+ * What sendProgramConversion answers INSTEAD of sending, when the sale is
+ * older than 7 days. Nothing reached Meta. lib/leads-mark sendWinOnce reads
+ * `skipped` and leaves the row unstamped.
+ */
+export type ProgramConversionSkipped = { skipped: 'too_old' }
+
 export async function sendProgramConversion(
   input: ProgramConversionInput,
   nowMs: number = Date.now(),
-): Promise<ProgramConversionResult> {
+): Promise<ProgramConversionResult | ProgramConversionSkipped> {
+  // First, before anything is built: a sale older than 7 days is not sent,
+  // whoever the caller is. The sale route refuses or records such a sale
+  // itself; this is the second fence behind it.
+  const { eventTime, tooOld } = resolveEventTime(input.closedAtMs, nowMs)
+  if (tooOld) return { skipped: 'too_old' }
+
   const { firstName, lastName } = splitName(input.name ?? '')
   const phone = normalizeSheetPhone(input.phone ?? '')
   // A shared placeholder address hashes identically for every lead and poisons
@@ -172,7 +185,6 @@ export async function sendProgramConversion(
     (k) => !!userData[k],
   )
 
-  const { eventTime, tooOld } = resolveEventTime(input.closedAtMs, nowMs)
   const eventId = programEventId(input.seed)
   const currency = input.currency || 'INR'
 
@@ -194,7 +206,7 @@ export async function sendProgramConversion(
     eventId,
     eventName: PROGRAM_EVENT_NAME,
     eventTime,
-    timestampAdjusted: tooOld,
+    timestampAdjusted: false,
     matchKeys,
   }
 }

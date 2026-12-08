@@ -4,9 +4,10 @@ import {
   toDateInputValue,
   parseDateInputValue,
   paymentDateStatus,
+  isStaleForMeta,
   META_ATTRIBUTION_WINDOW_DAYS,
 } from "./payment-date.ts";
-import { MAX_EVENT_AGE_SECONDS } from "./meta-conversion.ts";
+import { MAX_EVENT_AGE_SECONDS, resolveEventTime } from "./meta-conversion.ts";
 
 const DAY = 86400000;
 
@@ -101,4 +102,35 @@ test("the stale boundary is exactly the attribution window, to the millisecond",
 test("an unparseable date is never submittable", () => {
   const s = paymentDateStatus("garbage", at(2026, 9, 12));
   assert.deepEqual(s, { valid: false, future: false, stale: false, ms: null });
+});
+
+// ── One clock (DATA-01) ───────────────────────────────────────────────────────
+// The date field locks the "Record only" tick when the sale is stale; the sale
+// route refuses a stale sale without the tick; the sender refuses to send one.
+// All three must give the same answer for the same sale at the same moment, or
+// a sale could be unlocked on screen and then silently not sent (or the other
+// way round).
+
+test("the date field and the Meta sender agree at 6 days 23 hours and at 7 days 1 hour", () => {
+  const HOUR = 3600000;
+  const picked = "2026-11-20";
+  const paid: number = parseDateInputValue(picked) ?? NaN;
+  assert.ok(Number.isFinite(paid));
+  for (const [ageMs, stale] of [[6 * DAY + 23 * HOUR, false], [7 * DAY + 1 * HOUR, true]] as const) {
+    const now: number = paid + ageMs;
+    assert.equal(paymentDateStatus(picked, now).stale, stale, `date field, ${ageMs} ms`);
+    assert.equal(resolveEventTime(paid, now).tooOld, stale, `sender, ${ageMs} ms`);
+    assert.equal(isStaleForMeta(paid, now), stale, `the shared comparison, ${ageMs} ms`);
+  }
+});
+
+test("the date field and the Meta sender agree on every hour of the eighth day", () => {
+  const HOUR = 3600000;
+  const picked = "2026-11-20";
+  const paid: number = parseDateInputValue(picked) ?? NaN;
+  assert.ok(Number.isFinite(paid));
+  for (let h = 6 * 24; h <= 8 * 24; h++) {
+    const now: number = paid + h * HOUR;
+    assert.equal(paymentDateStatus(picked, now).stale, resolveEventTime(paid, now).tooOld, `hour ${h}`);
+  }
 });

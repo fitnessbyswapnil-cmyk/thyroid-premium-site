@@ -6,8 +6,11 @@ import {
   splitName,
   resolveEventTime,
   programEventId,
+  sendProgramConversion,
   MAX_EVENT_AGE_SECONDS,
+  PROGRAM_EVENT_NAME,
 } from "./meta-conversion.ts";
+import { programCustomData } from "./meta-custom-data.ts";
 
 // ── normalizeSheetPhone ───────────────────────────────────────────────────────
 // Google Sheets hands back numeric cells as "9078165199.0". Stripping only
@@ -84,13 +87,31 @@ test("resolveEventTime defaults to now when no close time is given", () => {
   assert.equal(r.tooOld, false);
 });
 
-test("resolveEventTime clamps a backfill older than Meta's 7-day limit", () => {
+// Was "resolveEventTime clamps a backfill older than Meta's 7-day limit".
+// DATA-01: the time of a sale is never moved. An old sale keeps its own time
+// and is marked too old, and the sender below then does not send it.
+test("resolveEventTime keeps the true time of a sale older than 7 days and marks it too old", () => {
   const closed = NOW - 30 * 24 * 3600 * 1000;
   const r = resolveEventTime(closed, NOW);
   assert.equal(r.tooOld, true);
-  const ageS = Math.floor(NOW / 1000) - r.eventTime;
-  assert.ok(ageS < MAX_EVENT_AGE_SECONDS, "clamped time must be inside the accepted window");
-  assert.ok(ageS > MAX_EVENT_AGE_SECONDS - 300, "clamped time should sit at the edge of the window");
+  assert.equal(r.eventTime, Math.floor(closed / 1000), "the sale's own time, not a time inside the window");
+  assert.ok(Math.floor(NOW / 1000) - r.eventTime > MAX_EVENT_AGE_SECONDS);
+});
+
+test("resolveEventTime never returns a time later than the sale time", () => {
+  const DAY = 24 * 3600 * 1000;
+  for (const ageMs of [0, 60_000, DAY, 6 * DAY, 7 * DAY - 1000, 7 * DAY, 7 * DAY + 1000, 8 * DAY, 30 * DAY, 400 * DAY]) {
+    const closed = NOW - ageMs;
+    const r = resolveEventTime(closed, NOW);
+    assert.ok(r.eventTime <= Math.floor(closed / 1000), `a sale ${ageMs} ms old was moved later`);
+    assert.equal(r.eventTime, Math.floor(closed / 1000), `a sale ${ageMs} ms old keeps its own second`);
+  }
+});
+
+test("resolveEventTime marks a sale too old just past 7 days, and not just before", () => {
+  const WEEK = MAX_EVENT_AGE_SECONDS * 1000;
+  assert.equal(resolveEventTime(NOW - WEEK + 60_000, NOW).tooOld, false);
+  assert.equal(resolveEventTime(NOW - WEEK - 60_000, NOW).tooOld, true);
 });
 
 test("resolveEventTime never sends a future timestamp", () => {
@@ -108,4 +129,74 @@ test("programEventId is deterministic per lead so re-sends dedupe", () => {
 
 test("programEventId survives a missing seed", () => {
   assert.equal(programEventId(""), "program_unknown");
+});
+
+// ── The sender's own fence (DATA-01), tested both ways ───────────────────────
+// Made-up lead. No request leaves this file: fetch is replaced, and it records
+// what would have been posted. Nothing here calls Meta.
+
+type Posted = {
+  data: Array<{
+    event_name: string; event_id: string; event_time: number; action_source: string;
+    custom_data?: Record<string, unknown>; user_data?: Record<string, unknown>; event_source_url?: string;
+  }>;
+  test_event_code?: string;
+};
+const posted: Posted[] = [];
+globalThis.fetch = (async (_url: string, init: { body: string }) => {
+  posted.push(JSON.parse(init.body));
+  return new Response(JSON.stringify({ events_received: 1 }), { status: 200 });
+}) as unknown as typeof fetch;
+const DAY_MS = 24 * 3600 * 1000;
+const SALE = { seed: "lead_test_77", amount: 20000, name: "Asha Example", phone: "9000000001" };
+
+test("a sale 8 days old is not sent", async () => {
+  posted.length = 0;
+  const real = globalThis.fetch;
+  // A sender that throws if it is called at all.
+  globalThis.fetch = (async () => {
+    throw new Error("Meta was called for a sale older than 7 days");
+  }) as unknown as typeof fetch;
+  try {
+    const r = await sendProgramConversion({ ...SALE, closedAtMs: NOW - 8 * DAY_MS }, NOW);
+    assert.deepEqual(r, { skipped: "too_old" });
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.equal(posted.length, 0, "nothing was posted");
+});
+
+test("a sale 6 days old is sent once with its true time and id program_<seed>", async () => {
+  posted.length = 0;
+  const closed = NOW - 6 * DAY_MS;
+  const r = await sendProgramConversion({ ...SALE, closedAtMs: closed }, NOW);
+  assert.ok(!("skipped" in r), "a sale inside 7 days is sent");
+  assert.equal(r.success, true);
+  assert.equal(r.eventId, "program_lead_test_77");
+  assert.equal(r.eventTime, Math.floor(closed / 1000));
+  assert.equal(r.timestampAdjusted, false);
+
+  assert.equal(posted.length, 1, "exactly one request");
+  assert.equal(posted[0].data.length, 1, "exactly one event in it");
+  assert.ok(!("test_event_code" in posted[0]));
+  const ev = posted[0].data[0];
+  // The payload, field by field, is what it was before this change.
+  assert.equal(ev.event_name, PROGRAM_EVENT_NAME);
+  assert.equal(ev.event_name, "Purchase");
+  assert.equal(ev.event_id, "program_lead_test_77");
+  assert.equal(ev.event_time, Math.floor(closed / 1000), "her own time, not now and not a moved time");
+  assert.equal(ev.action_source, "phone_call");
+  assert.ok(!("event_source_url" in ev));
+  assert.deepEqual(ev.custom_data, programCustomData({ value: 20000, currency: "INR", predictedLtv: 20000 }));
+  assert.deepEqual(Object.keys(ev.custom_data ?? {}).sort(), ["content_category", "content_name", "currency", "num_items", "predicted_ltv", "value"]);
+  assert.ok(ev.user_data && Object.keys(ev.user_data).length > 0, "who she is still travels, hashed");
+});
+
+test("a sale with no date is sent once, dated now, as before", async () => {
+  posted.length = 0;
+  const r = await sendProgramConversion(SALE, NOW);
+  assert.ok(!("skipped" in r));
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].data[0].event_id, "program_lead_test_77");
+  assert.equal(posted[0].data[0].event_time, Math.floor(NOW / 1000));
 });

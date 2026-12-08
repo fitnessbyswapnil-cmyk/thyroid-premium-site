@@ -1046,10 +1046,9 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     setKey(k);
   };
 
-  type MarkField = "showed" | "closed" | "meetlink" | "msg1" | "msg2" | "msg3";
-
-  // Last programme-conversion result, shown as an inline note under the table.
-  const [metaSend, setMetaSend] = useState<{ row: number; status: string; keys: number } | null>(null);
+  // No "closed" here: a sale is entered in ONE place, her card on Today or
+  // Pipeline ("Did she pay?"), where it carries the date she paid (DATA-01).
+  type MarkField = "showed" | "meetlink" | "msg1" | "msg2" | "msg3";
 
   const mark = async (row: number, field: MarkField, value: string) => {
     if (!key) return;
@@ -1059,28 +1058,16 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
         ? prev.map((l) => {
             if (l.row !== row) return l;
             if (field === "showed") return { ...l, showed: value };
-            if (field === "closed") return { ...l, closedAmt: parseFloat(value) || 0 };
             if (field === "meetlink") return { ...l, meetLink: value };
             return { ...l, [field]: value }; // msg1 / msg2 / msg3
           })
         : prev,
     );
-    const res = await fetch("/api/admin/mark", {
+    await fetch("/api/admin/mark", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-admin-key": key },
       body: JSON.stringify({ row, field, value }),
     }).catch(() => null);
-
-    // Marking a win also reports the sale to Meta. Surface the outcome — a
-    // silently failed conversion is the difference between the ad account
-    // learning who becomes a client and never knowing.
-    if (field === "closed" && res) {
-      const json = (await res.json().catch(() => null)) as
-        | { meta?: { status?: string; detail?: { matchKeys?: string[]; timestampAdjusted?: boolean } } }
-        | null;
-      const m = json?.meta;
-      if (m) setMetaSend({ row, status: m.status ?? "error", keys: m.detail?.matchKeys?.length ?? 0 });
-    }
   };
 
   // Lead rows in range, for the CHARTS only (per day, source, ad, city).
@@ -2361,50 +2348,11 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                         </td>
                         <td style={{ padding: "8px", whiteSpace: "nowrap" }}>
                           {(l.closedAmt ?? 0) > 0 ? (
-                            <>
-                              <span style={{ color: t.won, fontWeight: 700 }}>✓ ₹{(l.closedAmt ?? 0).toLocaleString("en-IN")}</span>
-                              {metaSend?.row === l.row && (
-                                <span
-                                  title={
-                                    metaSend.status === "sent"
-                                      ? `Sale sent to Meta with ${metaSend.keys} match signals`
-                                      : metaSend.status === "already_sent"
-                                      ? "Already reported to Meta — not sent twice"
-                                      : metaSend.status === "in_flight"
-                                      ? "Another request is sending this sale to Meta right now — not sent twice"
-                                      : "Meta did not accept this conversion — check Vercel logs"
-                                  }
-                                  style={{
-                                    display: "block",
-                                    fontSize: 10,
-                                    marginTop: 2,
-                                    color:
-                                      metaSend.status === "sent"
-                                        ? t.teal
-                                        : metaSend.status === "already_sent" || metaSend.status === "in_flight"
-                                        ? t.ink2
-                                        : t.clay,
-                                  }}
-                                >
-                                  {metaSend.status === "sent"
-                                    ? `→ Meta ✓ (${metaSend.keys} signals)`
-                                    : metaSend.status === "already_sent"
-                                    ? "→ Meta ✓ earlier"
-                                    : metaSend.status === "in_flight"
-                                    ? "→ Meta sending…"
-                                    : "→ Meta failed"}
-                                </span>
-                              )}
-                            </>
+                            <span style={{ color: t.won, fontWeight: 700 }}>✓ ₹{(l.closedAmt ?? 0).toLocaleString("en-IN")}</span>
                           ) : l.showed === "Y" ? (
-                            <>
-                              {/* Attended is a step forward (teal); only a sale is won. */}
-                              <span style={{ color: t.teal, marginRight: 6 }}>✓ showed</span>
-                              <button onClick={() => { const a = window.prompt("Closed amount (₹)?"); if (a && /^\d+$/.test(a.trim())) mark(l.row, "closed", a.trim()); }}
-                                style={{ background: "transparent", border: `1px solid ${t.hairline}`, color: t.ink2, borderRadius: RADIUS.card, padding: "3px 8px", fontSize: 11, cursor: "pointer" }}>
-                                + Closed ₹
-                              </button>
-                            </>
+                            // Attended is a step forward (teal); only a sale is won.
+                            // The sale itself is entered on her card, with its date.
+                            <span style={{ color: t.teal }}>✓ showed</span>
                           ) : l.showed === "N" ? (
                             <span style={{ color: t.ink2 }}>✕ no-show</span>
                           ) : l.booked ? (

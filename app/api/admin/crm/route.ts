@@ -82,6 +82,11 @@ export type CrmRecord = {
   milestones: Milestone[];
   /** Her journey card: the steps, and the one button for what to do next (lib/next-action). */
   card: ClientCard;
+  /**
+   * The Leads row a sale for her is written to (her first row), or null when
+   * she has no row or already has a sale. Pipeline shows the sale control on it.
+   */
+  saleRow: number | null;
   /** How many milestones genuinely need action. */
   missing: number;
   /** Whether she falls inside the 3-day board window. */
@@ -254,6 +259,7 @@ export async function GET(req: NextRequest) {
       agreedButUnpaid: j.agreedButUnpaid,
       milestones: ms,
       card: buildCard(factsOf(j, cardCtx), nowMs),
+      saleRow: !j.won && j.person.rows.length ? j.person.rows[0].row : null,
       missing: missingCount(ms),
       recent: withinDays({ sessionStart: b?.startAt || null, events, now }, 3),
       call: c

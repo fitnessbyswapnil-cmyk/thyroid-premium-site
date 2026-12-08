@@ -195,6 +195,30 @@ test("a slot past with no outcome answers lib/journey's mark_call item, inline",
   assert.equal(c.rank, 2.003);
 });
 
+// Today's catch-up view (`?markDays=90`): a call older than the 14-day action
+// list is on no list, so nothing asked about it. The view asks, the card answers.
+test("catch-up: an old call with no outcome gets Did she join only when Today asks for it", () => {
+  const old = { stage: "unknown" as const, booking: booking(NOW - 40 * DAY) };
+  assert.notEqual(buildCard(facts(old), NOW).primary?.kind, "mark_call", "not asked: the ordinary screen is unchanged");
+  const asked = buildCard(facts({ ...old, markAsk: true }), NOW);
+  assert.equal(asked.primary?.kind, "mark_call");
+  assert.equal(asked.primary?.label, "Did she join?");
+  assert.equal(asked.primary?.queueKind, undefined, "it is not an item on the action list");
+  // A guessed no-show (the recording coverage) is still a call nobody marked.
+  assert.equal(buildCard(facts({ stage: "no_show", booking: booking(NOW - 40 * DAY), markAsk: true }), NOW).primary?.kind, "mark_call");
+});
+
+test("catch-up never asks about a marked, cancelled or upcoming call", () => {
+  const marked = facts({ stage: "attended", booking: booking(NOW - 40 * DAY), call: heldCall(NOW - 40 * DAY), markAsk: true });
+  assert.notEqual(buildCard(marked, NOW).primary?.kind, "mark_call");
+  const noShow = facts({ stage: "no_show", booking: booking(NOW - 40 * DAY), call: heldCall(NOW - 40 * DAY, { attended: false }), markAsk: true });
+  assert.notEqual(buildCard(noShow, NOW).primary?.kind, "mark_call");
+  const cancelled = facts({ stage: "cancelled", booking: booking(NOW - 40 * DAY, { cancelled: true }), markAsk: true });
+  assert.notEqual(buildCard(cancelled, NOW).primary?.kind, "mark_call");
+  const upcoming = facts({ stage: "booked", booking: booking(NOW + DAY), markAsk: true });
+  assert.notEqual(buildCard(upcoming, NOW).primary?.kind, "mark_call");
+});
+
 test("cancelled and no-show: Offer new times, and the strip stops at the call that was missed", () => {
   for (const [stage, kind] of [["cancelled", "rebook_cancelled"], ["no_show", "rebook_no_show"]] as const) {
     const c = buildCard(facts({ stage, booking: booking(NOW - DAY, { cancelled: stage === "cancelled" }), action: item(kind), queueIndex: 0 }), NOW);

@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import {
   summarize, paymentKind, isWonRow, attendanceOf, checklistSummary, headlineTiles,
   isTestIdentity, personKey, windowFor, PROGRAMME_MIN_AMOUNT,
+  callsWithoutOutcome, callsToMark, markWindow, MARK_WINDOW_DAYS, MARK_LIST_MAX, MARK_CATCHUP_MAX_DAYS,
   type Dataset, type LeadRecord, type BookingRecord, type CallRecord,
 } from "./metrics.ts";
+import { BUILT_IN_OWNER_PHONES } from "./owner-filter.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const NOW = Date.parse("2026-09-14T12:00:00Z");
 const DAY = 86400000;
@@ -183,4 +187,116 @@ test("identity keys: phone first, then canonical email", () => {
   assert.equal(personKey({ phone: "+91 90000 00001", email: "a@b.com" }), "p:9000000001");
   assert.equal(personKey({ email: "Her.Name+x@gmail.com" }), personKey({ email: "hername@gmail.com" }));
   assert.equal(personKey({}), "");
+});
+
+// ── Calls without an outcome (Today's line, DATA-01) ─────────────────────────
+// Made-up women. The line on Today is the length of this list, all time; the
+// "calls to mark" cards are a slice of it.
+
+const judgedCall = (bookingUid: string, attended: boolean | null): CallRecord => ({ bookingUid, occurredAt: iso(2 * DAY), attended, scorecard: null });
+
+test("calls without an outcome: 3 past bookings, 1 marked, is 2", () => {
+  const data = {
+    bookings: [
+      booking({ uid: "past-marked", phone: "9000000101", startAt: iso(3 * DAY) }),
+      booking({ uid: "past-open-1", phone: "9000000102", startAt: iso(5 * DAY) }),
+      booking({ uid: "past-open-2", phone: "9000000103", startAt: iso(40 * DAY) }),
+    ],
+    calls: [judgedCall("past-marked", true)],
+  };
+  const open = callsWithoutOutcome(data, NOW);
+  assert.equal(open.length, 2);
+  assert.deepEqual(open.map((b) => b.uid), ["past-open-1", "past-open-2"], "newest first, and all time: the 40-day-old call counts");
+  // A no-show that was marked is an outcome too.
+  assert.equal(callsWithoutOutcome({ ...data, calls: [...data.calls, judgedCall("past-open-1", false)] }, NOW).length, 1);
+  // A Calls row nobody judged is not an outcome.
+  assert.equal(callsWithoutOutcome({ ...data, calls: [...data.calls, judgedCall("past-open-1", null)] }, NOW).length, 2);
+});
+
+test("calls without an outcome: an owner test booking is not counted", () => {
+  const data = {
+    bookings: [
+      booking({ uid: "real", phone: "9000000104", startAt: iso(2 * DAY) }),
+      booking({ uid: "owner-test", phone: BUILT_IN_OWNER_PHONES[0], startAt: iso(2 * DAY) }),
+    ],
+    calls: [],
+  };
+  assert.deepEqual(callsWithoutOutcome(data, NOW).map((b) => b.uid), ["real"]);
+});
+
+test("calls without an outcome: a future booking is not counted, nor one still inside the grace, nor a cancelled one", () => {
+  const data = {
+    bookings: [
+      booking({ uid: "future", phone: "9000000105", startAt: new Date(NOW + DAY).toISOString() }),
+      booking({ uid: "just-now", phone: "9000000106", startAt: iso(30 * 60000) }),
+      booking({ uid: "cancelled", phone: "9000000107", startAt: iso(3 * DAY), cancelled: true }),
+      booking({ uid: "no-time", phone: "9000000108", startAt: "" }),
+    ],
+    calls: [],
+  };
+  assert.deepEqual(callsWithoutOutcome(data, NOW), []);
+});
+
+test("a call the recording coverage would guess as a no-show still has no outcome", () => {
+  // Recordings exist on both sides of her slot, none for her: attendanceOf
+  // guesses no_show. Nobody recorded that, so the call is still open.
+  const data = {
+    bookings: [
+      booking({ uid: "before", phone: "9000000109", startAt: iso(10 * DAY) }),
+      booking({ uid: "guessed", phone: "9000000110", startAt: iso(6 * DAY) }),
+      booking({ uid: "after", phone: "9000000111", startAt: iso(2 * DAY) }),
+    ],
+    calls: [
+      { bookingUid: "before", occurredAt: iso(10 * DAY), attended: true, scorecard: null },
+      { bookingUid: "after", occurredAt: iso(2 * DAY), attended: true, scorecard: null },
+    ],
+  };
+  assert.equal(attendanceOf(data.bookings[1], undefined, { since: iso(10 * DAY), until: iso(2 * DAY) }, NOW), "no_show");
+  assert.deepEqual(callsWithoutOutcome(data, NOW).map((b) => b.uid), ["guessed"]);
+});
+
+test("the mark window: 14 days and 20 rows on an ordinary day; catch-up is capped at 120 days with no row cut", () => {
+  assert.deepEqual(markWindow(null), { days: MARK_WINDOW_DAYS, limit: MARK_LIST_MAX, catchUp: false });
+  assert.deepEqual(markWindow(null), { days: 14, limit: 20, catchUp: false });
+  for (const raw of ["", "0", "14", "7", "-5", "abc", "90.5", "1e9x"]) {
+    assert.deepEqual(markWindow(raw), { days: 14, limit: 20, catchUp: false }, `"${raw}" is the ordinary view`);
+  }
+  assert.deepEqual(markWindow("90"), { days: 90, limit: null, catchUp: true });
+  assert.deepEqual(markWindow("120"), { days: 120, limit: null, catchUp: true });
+  assert.deepEqual(markWindow("365"), { days: MARK_CATCHUP_MAX_DAYS, limit: null, catchUp: true });
+  assert.equal(MARK_CATCHUP_MAX_DAYS, 120);
+});
+
+test("the calls to mark are a slice of the calls without an outcome", () => {
+  const many: BookingRecord[] = [];
+  for (let i = 0; i < 30; i++) many.push(booking({ uid: `recent-${i}`, phone: `90000002${String(i).padStart(2, "0")}`, startAt: iso((1 + i * 0.4) * DAY) }));
+  many.push(booking({ uid: "old-60", phone: "9000000301", startAt: iso(60 * DAY) }));
+  many.push(booking({ uid: "old-130", phone: "9000000302", startAt: iso(130 * DAY) }));
+  const open = callsWithoutOutcome({ bookings: many, calls: [] }, NOW);
+  assert.equal(open.length, 32, "the line counts every one of them");
+
+  const ordinary = callsToMark(open, markWindow(null), NOW);
+  assert.equal(ordinary.length, 20, "20 rows");
+  assert.ok(ordinary.every((b) => NOW - Date.parse(b.startAt) <= 14 * DAY), "inside 14 days");
+  assert.deepEqual(ordinary.map((b) => b.uid), open.slice(0, 20).map((b) => b.uid), "the newest 20, in the same order");
+
+  const catchUp = callsToMark(open, markWindow("90"), NOW);
+  assert.equal(catchUp.length, 31, "every call inside 90 days, no 20-row cut");
+  assert.ok(catchUp.some((b) => b.uid === "old-60"));
+  assert.ok(!catchUp.some((b) => b.uid === "old-130"));
+  assert.ok(!callsToMark(open, markWindow("999"), NOW).some((b) => b.uid === "old-130"), "capped at 120 days");
+});
+
+test("Today shows the one count, in the guide's words, and does not work it out again", () => {
+  const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
+  const feed = read("app/api/admin/today/route.ts");
+  assert.match(feed, /const unmarked = callsWithoutOutcome\(metricsData, now\);/);
+  assert.match(feed, /callsWithoutOutcome: unmarked\.length,/);
+  assert.match(feed, /const toMark = callsToMark\(unmarked, markView, now\)/);
+  assert.match(feed, /markWindow\(req\.nextUrl\.searchParams\.get\("markDays"\)\)/);
+  assert.doesNotMatch(feed, /attendanceOf\(|coverageOf\(/, "the feed has no attendance rule of its own");
+  const screen = read("app/admin/Today.tsx");
+  assert.ok(screen.includes("`Calls without an outcome: ${d.callsWithoutOutcome}`"));
+  assert.ok(screen.includes('"Every call has an outcome."'));
+  assert.ok(screen.includes(">Show older calls to mark<"));
 });

@@ -418,6 +418,53 @@ export function coverageOf(calls: CallRecord[]): Coverage {
     : { since: null, until: null };
 }
 
+// ── Calls without an outcome ────────────────────────────────────────────────
+
+/** How far back Today lists calls to mark, and how many, on an ordinary day. */
+export const MARK_WINDOW_DAYS = 14;
+export const MARK_LIST_MAX = 20;
+/** The furthest the catch-up view reaches (`?markDays=`). */
+export const MARK_CATCHUP_MAX_DAYS = 120;
+
+/**
+ * Every call whose slot has passed and whose outcome nobody recorded: not a
+ * test identity, not cancelled, no Calls row that says she joined or did not.
+ * All time, newest first. Today's line "Calls without an outcome" is the
+ * length of this list, and its "calls to mark" list is a slice of it, so the
+ * line and the list can never be two counts. A call the recording coverage
+ * would guess as a no-show is still here: a guess is not a recorded outcome.
+ */
+export function callsWithoutOutcome(data: Pick<Dataset, "bookings" | "calls">, now: number): BookingRecord[] {
+  const coverage = coverageOf(data.calls);
+  const judged = new Set(data.calls.filter((c) => c.attended !== null).map((c) => c.bookingUid));
+  return data.bookings
+    .filter((b) => !isTestIdentity(b) && !b.cancelled && !judged.has(b.uid))
+    .filter((b) => attendanceOf(b, undefined, coverage, now) !== "upcoming")
+    .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
+}
+
+export type MarkWindow = { days: number; limit: number | null; catchUp: boolean };
+
+/**
+ * Which slice of that list Today shows. Ordinary: the last 14 days, 20 rows.
+ * Catch-up (`?markDays=90`): that many days, capped at 120, and every row, so
+ * the older calls can be finished in one sitting. Anything that is not a
+ * whole number above 14 is the ordinary view.
+ */
+export function markWindow(raw: string | null | undefined): MarkWindow {
+  const n = Number(raw);
+  if (!raw || !Number.isInteger(n) || n <= MARK_WINDOW_DAYS) {
+    return { days: MARK_WINDOW_DAYS, limit: MARK_LIST_MAX, catchUp: false };
+  }
+  return { days: Math.min(n, MARK_CATCHUP_MAX_DAYS), limit: null, catchUp: true };
+}
+
+/** The calls to mark inside one window, newest first. */
+export function callsToMark(unmarked: BookingRecord[], w: MarkWindow, now: number): BookingRecord[] {
+  const inWindow = unmarked.filter((b) => now - Date.parse(b.startAt) <= w.days * 86_400_000);
+  return w.limit === null ? inWindow : inWindow.slice(0, w.limit);
+}
+
 // ── The summary every tab renders ───────────────────────────────────────────
 
 export type Summary = {
