@@ -169,7 +169,11 @@ test("the layout no longer mounts an every-page identity push", () => {
 });
 
 test("metaUserDataReady is pushed only by persistUserIdentity", () => {
-  const pushes = [...TRACKER.matchAll(/pushDL\(/g)].map((m) => m.index!);
+  // The push goes through pushIdentityReady (app/lib/analytics.ts), which is
+  // pushDL for a visitor and nothing on one of the owner's own devices
+  // (lib/owner-device-guard.test.ts). Still exactly one push in this file.
+  assert.doesNotMatch(TRACKER, /\bpushDL\(/, "no push in UserIdentityTracker.tsx goes around pushIdentityReady");
+  const pushes = [...TRACKER.matchAll(/pushIdentityReady\(/g)].map((m) => m.index!);
   assert.equal(pushes.length, 1, "exactly one dataLayer push in UserIdentityTracker.tsx");
   const persist = TRACKER.indexOf("export function persistUserIdentity");
   assert.ok(persist > 0 && pushes[0] > persist, "and it is the one inside persistUserIdentity");

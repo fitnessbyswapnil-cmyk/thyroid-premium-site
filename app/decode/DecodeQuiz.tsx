@@ -73,7 +73,8 @@ import {
   type CSSProperties,
   type FormEvent,
 } from "react";
-import { generateEventId, pushDL, trackLead } from "@/app/lib/analytics";
+import { generateEventId, markOwnerDevice, pushDL, trackLead } from "@/app/lib/analytics";
+import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag, leadTierTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
@@ -696,6 +697,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         attribution: { ...utms, ...(fbclid && { fbclid }), ...(visitorId && { visitor_id: visitorId }), ...(fbcCookie && { fbc: fbcCookie }), ...(fbpCookie && { fbp: fbpCookie }) },
       });
       if (bot.enabled) counted = await leadCounted(res);
+      // The owner's own test, as the server recognised it: remember that on
+      // this device. trackLead below then pushes `owner_test`, not `lead`, and
+      // the booking page in this browser withholds its Schedule the same way.
+      if (await answerSaysOwnerTest(res)) markOwnerDevice();
     } catch { /* score is shown regardless; the row write is best-effort */ }
     if (bot.enabled && counted && !resubmit) trackLead(leadUser, leadEventId);
     // Her money-decision answer, kept on this device for /booking-confirmed,

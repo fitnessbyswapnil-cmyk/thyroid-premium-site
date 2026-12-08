@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { readAdminKey, saveAdminKey, clearAdminKey } from "../admin/adminKey";
+import { readAdminKey, saveAdminKey, clearAdminKey, markOwnerDevice } from "../admin/adminKey";
 import { LIGHT, DARK, FONT, RADIUS, type Tokens } from "../admin/tokens";
 import { mediaSrc, useMediaPass, type MediaPass } from "@/app/admin/useMediaPass";
 import { canSaveToDrive } from "@/lib/admin-actions";
@@ -343,6 +343,7 @@ export default function InboxClient() {
       }
       const m = (await mRes.json()) as { threads?: Thread[] };
       const t = (await tRes.json()) as { suggested?: string[] };
+      if (mRes.ok) markOwnerDevice();
       setThreads(m.threads ?? []);
       setSuggested(t.suggested ?? []);
     } catch {

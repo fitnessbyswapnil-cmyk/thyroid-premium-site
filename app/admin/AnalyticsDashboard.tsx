@@ -33,7 +33,7 @@ import { LIGHT, DARK, FONT, RADIUS, ELEV, type Tokens } from "./tokens";
 import { mediaSrc, useMediaPass, type MediaPass } from "./useMediaPass";
 import { useMetrics, useRange, RANGE_CHOICES, rangeLabel } from "./useMetrics";
 import { waitLabel, type AgeTone, type ActionItem } from "@/lib/journey";
-import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
+import { readAdminKey, saveAdminKey, clearAdminKey, markOwnerDevice, ADMIN_KEY_EVENT } from "./adminKey";
 import { canSaveToDrive } from "@/lib/admin-actions";
 import { SITE, rebookUrl, isProgrammePayer } from "@/lib/admin-drafts";
 import { ROW_CHANGED_ERROR, ROW_CHANGED_WORDS, markRequestBody } from "@/lib/mark-identity";
@@ -950,6 +950,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
       }
       if (!res.ok) { setLoadError("Could not load data — retrying in 60s"); return; }
       const json = await res.json();
+      markOwnerDevice();
       setLeads(json.leads ?? []);
       setCalStatus(json.calStatus ?? null);
       setLoadError("");

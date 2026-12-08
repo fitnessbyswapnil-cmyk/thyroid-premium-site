@@ -108,6 +108,32 @@ export function isOwnerPhone(phone: string | undefined): boolean {
   return p.length === 10 && ownerPhones().has(p);
 }
 
+/**
+ * How many entries the two Worker settings hold: OWNER_TEST_EMAILS and
+ * OWNER_TEST_PHONES, and nothing else (the lists typed into this file are not
+ * counted). The desk shows it as "Owner test list: N emails, M phones", so the
+ * owner can see that both settings are being read. COUNTS ONLY: this never
+ * returns, logs or shows a value. A phone counts when it has ten digits, the
+ * same test ownerPhones() applies; repeats count once.
+ */
+export function ownerTestListCounts(
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): { emails: number; phones: number } {
+  const emails = new Set(
+    String(env.OWNER_TEST_EMAILS ?? "")
+      .split(",")
+      .map((s) => canonicalEmail(s))
+      .filter(Boolean),
+  );
+  const phones = new Set(
+    String(env.OWNER_TEST_PHONES ?? "")
+      .split(",")
+      .map(tenDigits)
+      .filter((p) => p.length === 10),
+  );
+  return { emails: emails.size, phones: phones.size };
+}
+
 // ── Meta: is this send the owner testing? ───────────────────────────────────
 
 /**
@@ -181,6 +207,17 @@ export function metaRoutingFor(
   code: string | undefined = typeof process !== "undefined" ? process.env.META_TEST_EVENT_CODE : undefined,
 ): MetaRouting {
   return metaTestRouting(isOwnerTestIdentity(who), code);
+}
+
+/**
+ * Did the routing treat this send as the owner's own? True for both owner
+ * answers: sent under a test code, or not sent. A real woman's routing is
+ * { send: true } with no test code, and is never true here. /api/quiz-lead
+ * uses it to tell the browser, so the browser Lead is withheld as well
+ * (lib/quiz-lead-answer.ts).
+ */
+export function isOwnerRouting(routing: MetaRouting): boolean {
+  return !routing.send || !!routing.testCode;
 }
 
 /**

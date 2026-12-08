@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  pushDL,
+  pushIdentityReady,
   getOrCreateExternalId,
   getFbc,
   getFbp,
@@ -63,6 +63,10 @@ function buildIdentityPayload(identity: UserIdentity): Record<string, unknown> {
 // that follows it. That is the one push the browser Lead tag's advanced
 // matching depends on (GTM tag 182 copies it into localStorage, tag 96 reads
 // it), so the Lead keeps its match keys.
+//
+// On one of the owner's own devices the push is withheld (pushIdentityReady in
+// app/lib/analytics.ts), like the Lead that would follow it. The identity is
+// still stored on the device, as before.
 
 export function persistUserIdentity(data: Partial<UserIdentity>) {
   if (typeof window === "undefined") return;
@@ -72,7 +76,7 @@ export function persistUserIdentity(data: Partial<UserIdentity>) {
     const merged: UserIdentity = { ...existing, ...data };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
     window.user_identity = merged;
-    pushDL(buildIdentityPayload(merged));
+    pushIdentityReady(buildIdentityPayload(merged));
   } catch {
     // non-critical
   }

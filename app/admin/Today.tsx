@@ -50,6 +50,7 @@ import { StageFunnel } from "./charts/StageFunnel";
 import { AutomationToggles } from "./AutomationToggles";
 import { PaymentLinksCard } from "./PaymentLinksCard";
 import { RetentionCard } from "./RetentionCard";
+import { markOwnerDevice } from "./adminKey";
 
 type Data = {
   generatedAt: string;
@@ -151,6 +152,7 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
     try {
       const r = await fetch(`/api/admin/today?days=${days}${markDays ? `&markDays=${markDays}` : ""}`, { headers: { "x-admin-key": adminKey }, cache: "no-store" });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      markOwnerDevice();
       setD((await r.json()) as Data);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));

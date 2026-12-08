@@ -28,7 +28,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LIGHT, DARK, FONT, RADIUS, ELEV, stageRamp, type Tokens } from "./tokens";
-import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
+import { readAdminKey, saveAdminKey, clearAdminKey, markOwnerDevice, ADMIN_KEY_EVENT } from "./adminKey";
 import { useMetrics, useRange, RANGE_CHOICES, rangeLabel, pct, rupees } from "./useMetrics";
 import { SCORECARD_LABEL } from "@/lib/scorecard";
 import { windowFor } from "@/lib/metrics";
@@ -558,6 +558,7 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
         return;
       }
       const json = (await res.json()) as { records: Rec[]; warnings: string[] };
+      if (res.ok) markOwnerDevice();
       setRecords(json.records ?? []);
       setWarnings(json.warnings ?? []);
     } catch {

@@ -442,7 +442,12 @@ test("B4 every dedup id is exactly what it was", () => {
   assert.match(replay, /eventId: `schedule_\$\{uid\}`,/);
   assert.match(replay, /eventTime: Math\.floor\(createdAt \/ 1000\),/, "the replay keeps the booking's own time");
   assert.match(replay, /customData: scheduleCustomData\(\),/);
-  assert.doesNotMatch(replay, /testCode/, "the replay never carries a test code");
+  // Since TRK-05 the replay carries a test code for the owner's own booking
+  // only, and only the one lib/replay-plan decided (lib/owner-test-routing.test.ts
+  // proves a real booking's plan has none). It still never reads a code itself.
+  assert.match(replay, /\.\.\.\(plan\.testCode \? \{ testCode: plan\.testCode \} : \{\}\),/, "the replay's only test code is the plan's");
+  assert.equal([...replay.matchAll(/testCode/g)].length, 3, "and that one line is the only mention of a code in the send");
+  assert.doesNotMatch(REPLAY_ROUTE, /process\.env\.META_TEST_EVENT_CODE/, "the replay never reads the env code itself");
   assert.match(BOOKED_PAGE, /`schedule_\$\{uid\}`/);
 
   // qsched_<uid>

@@ -19,8 +19,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ADMIN_KEY_STORE,
+  OWNER_DEVICE_MARKER,
   PAGEVIEW_BEACON_PATH,
   isOwnerDevice,
+  markOwnerDevice,
   mintPageViewId,
   pageViewServerLegSnippet,
   postPageView,
@@ -259,6 +261,107 @@ test("a browser holding the dashboard key says owner_device, and never sends the
 test("ADMIN_KEY_STORE is the dashboard's own storage name", () => {
   assert.match(read("app/admin/adminKey.ts"), new RegExp(`export const ADMIN_KEY_STORE = "${ADMIN_KEY_STORE}";`));
   assert.ok(pageViewServerLegSnippet().includes(JSON.stringify(ADMIN_KEY_STORE)));
+});
+
+// ── The owner-device marker (not the key) ────────────────────────────────────
+
+/** A storage that can be read and written, as a real browser's can. */
+function box(data: Record<string, string> = {}) {
+  return {
+    data,
+    getItem: (k: string) => (k in data ? data[k] : null),
+    setItem: (k: string, v: string) => void (data[k] = String(v)),
+  };
+}
+
+test("isOwnerDevice: the marker alone is enough, the key alone is enough, neither is a visitor", () => {
+  for (const where of ["localStorage", "sessionStorage"] as const) {
+    const other = where === "localStorage" ? "sessionStorage" : "localStorage";
+    assert.equal(isOwnerDevice({ [where]: box({ [OWNER_DEVICE_MARKER]: "1" }), [other]: box() }), true, `marker alone, ${where}`);
+    assert.equal(isOwnerDevice({ [where]: box({ [ADMIN_KEY_STORE]: "not-a-real-key-0000" }), [other]: box() }), true, `key alone, ${where}`);
+  }
+  assert.equal(isOwnerDevice({ localStorage: box(), sessionStorage: box() }), false, "neither");
+  assert.equal(isOwnerDevice({}), false, "no storage at all");
+  // Other things a visitor's browser holds are not a signal.
+  assert.equal(
+    isOwnerDevice({ localStorage: box({ meta_user_identity: "{}", schedule_fired_uid_test_1: "1" }), sessionStorage: box({ _fbc_cache: "fb.1.1.x" }) }),
+    false,
+  );
+});
+
+test("the marker is a plain flag: its name is owner_device, its value is 1, and it is not the key", () => {
+  assert.equal(OWNER_DEVICE_MARKER, "owner_device");
+  assert.notEqual(OWNER_DEVICE_MARKER, ADMIN_KEY_STORE);
+  const local = box();
+  const session = box();
+  markOwnerDevice({ localStorage: local, sessionStorage: session });
+  assert.deepEqual(local.data, { [OWNER_DEVICE_MARKER]: "1" });
+  assert.deepEqual(session.data, { [OWNER_DEVICE_MARKER]: "1" });
+  assert.equal(isOwnerDevice({ localStorage: local, sessionStorage: box() }), true);
+});
+
+test("markOwnerDevice never throws and never removes anything", () => {
+  const blocked = {};
+  Object.defineProperty(blocked, "localStorage", { get() { throw new Error("SecurityError"); } });
+  Object.defineProperty(blocked, "sessionStorage", { get() { throw new Error("SecurityError"); } });
+  assert.doesNotThrow(() => markOwnerDevice(blocked));
+  assert.doesNotThrow(() => markOwnerDevice({}));
+  // localStorage refuses the write (quota, private mode): sessionStorage still takes it.
+  const session = box();
+  markOwnerDevice({ localStorage: { setItem() { throw new Error("QuotaExceededError"); } }, sessionStorage: session });
+  assert.equal(session.data[OWNER_DEVICE_MARKER], "1");
+  // What was already there stays.
+  const local = box({ [ADMIN_KEY_STORE]: "not-a-real-key-0000", meta_user_identity: "{}" });
+  markOwnerDevice({ localStorage: local });
+  assert.equal(local.data[ADMIN_KEY_STORE], "not-a-real-key-0000");
+  assert.equal(local.data.meta_user_identity, "{}");
+});
+
+test("the head snippet reads the marker exactly as isOwnerDevice does", () => {
+  for (const where of ["storage", "session"] as const) {
+    const page = fakePage({ [where]: { [OWNER_DEVICE_MARKER]: "1" } });
+    runSnippet(page);
+    assert.equal(page.sent[0].body.owner_device, true, `marker alone, ${where}`);
+    assert.equal(isOwnerDevice(page.window as unknown as BeaconWindow), true, where);
+    assert.deepEqual(Object.keys(page.sent[0].body).sort(), ["event_id", "event_name", "owner_device", "source_url"]);
+  }
+  // A visitor: no marker, no key, and the body has no owner_device at all.
+  const visitor = fakePage({ storage: { meta_user_identity: "{}" }, session: { _fbc_cache: "fb.1.1.x" } });
+  runSnippet(visitor);
+  assert.ok(!("owner_device" in visitor.sent[0].body));
+  assert.equal(isOwnerDevice(visitor.window as unknown as BeaconWindow), false);
+  assert.ok(pageViewServerLegSnippet().includes(JSON.stringify(OWNER_DEVICE_MARKER)));
+});
+
+test("the desk sets the marker on key save and on each screen's load, and Log out leaves it", () => {
+  const keyFile = code("app/admin/adminKey.ts");
+  const save = keyFile.slice(keyFile.indexOf("export function saveAdminKey"), keyFile.indexOf("export function markOwnerDevice"));
+  assert.match(save, /markOwnerDevice\(\);/, "saving the key marks the device");
+  const clear = keyFile.slice(keyFile.indexOf("export function clearAdminKey"));
+  assert.ok(clear.length > 0);
+  assert.doesNotMatch(clear, /OWNER_DEVICE_MARKER|owner_device|markOwnerDevice|writeOwnerDeviceMarker/, "Log out never touches the marker");
+  assert.doesNotMatch(keyFile, /removeItem\((?!ADMIN_KEY_STORE\))/, "the only thing this file ever removes is the key");
+
+  // /admin (Today and Analytics), /crm (Pipeline, shared with /admin) and /inbox:
+  // each marks the device once its own data has loaded.
+  const today = code("app/admin/Today.tsx");
+  assert.match(today, /if \(!r\.ok\) throw new Error\(`HTTP \$\{r\.status\}`\);\s*markOwnerDevice\(\);/);
+  const pipeline = code("app/admin/Pipeline.tsx");
+  assert.match(pipeline, /if \(res\.ok\) markOwnerDevice\(\);/);
+  assert.match(code("app/crm/page.tsx"), /<Pipeline dark=\{dark\} \/>/, "/crm renders the same Pipeline");
+  const analytics = code("app/admin/AnalyticsDashboard.tsx");
+  assert.match(analytics, /const json = await res\.json\(\);\s*markOwnerDevice\(\);/);
+  const inbox = code("app/inbox/InboxClient.tsx");
+  assert.match(inbox, /if \(mRes\.ok\) markOwnerDevice\(\);/);
+  // A rejected key never reaches those lines: each screen returns on 401 first.
+  for (const [name, src, mark] of [
+    ["Pipeline", pipeline, "if (res.ok) markOwnerDevice();"],
+    ["AnalyticsDashboard", analytics, "markOwnerDevice();"],
+    ["InboxClient", inbox, "if (mRes.ok) markOwnerDevice();"],
+  ] as const) {
+    const rejected = src.indexOf("=== 401");
+    assert.ok(rejected > 0 && rejected < src.indexOf(mark, rejected), `${name}: the 401 return comes before the mark`);
+  }
 });
 
 // ── Client-side route changes ────────────────────────────────────────────────
