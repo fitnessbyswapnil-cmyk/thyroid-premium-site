@@ -9,6 +9,7 @@ import {
   isPurchaseEventId,
   type PixelWindow,
 } from "../components/tracking/pixel-core.ts";
+import { isOwnerDevice, markOwnerDevice as writeOwnerDeviceMarker } from "../../lib/pageview-beacon.ts";
 
 // Default OFF. When ON, app/components/tracking/MetaPixel.tsx initialises the
 // pixel from <head> and this file sends the pixel's PageViews itself. Must be
@@ -22,6 +23,68 @@ export function pushDL(payload: DLPayload) {
   const w = window as typeof window & { dataLayer?: DLPayload[] };
   w.dataLayer = w.dataLayer ?? [];
   w.dataLayer.push(payload);
+}
+
+// ── The owner's own devices ─────────────────────────────────────────────────
+// When the owner tests his own funnel, the server legs already go to Test
+// Events or are not sent (lib/owner-filter metaRoutingFor). The browser legs
+// are GTM tags that fire on the `lead`, `schedule` and `purchase` pushes below,
+// and they cannot tell it is him. So on one of his own devices those three
+// pushes, and persistUserIdentity's metaUserDataReady, are withheld: the push
+// becomes { event: "owner_test", of: "lead" | "schedule" | "purchase" }, which
+// no GTM trigger listens for and which he can still see in GTM preview.
+//
+// "His own device" is lib/pageview-beacon isOwnerDevice: the owner-device
+// marker or the dashboard key is in this browser's storage. The marker is set
+// by the desk, and by markOwnerDevice() below when /api/quiz-lead answers that
+// a submission was his own test (an in-app browser shares no storage with the
+// browser he uses the desk in). A browser with neither is a visitor's, and
+// every push below is exactly what it was.
+//
+// Event ids are untouched: nothing here mints, changes or reuses one.
+
+// Set by markOwnerDevice(), so the guard holds for the rest of this page even
+// in a browser whose storage refuses the write.
+let markedThisPage = false;
+
+/** True in a browser that is one of the owner's own. Always false on the server. */
+export function ownerDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  if (markedThisPage) return true;
+  try {
+    return isOwnerDevice(window);
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers, in this browser, that it is one of the owner's own. */
+export function markOwnerDevice(): void {
+  if (typeof window === "undefined") return;
+  markedThisPage = true;
+  try {
+    writeOwnerDeviceMarker(window);
+  } catch {
+    /* storage blocked: markedThisPage still covers this page */
+  }
+}
+
+type OwnerTestOf = "lead" | "schedule" | "purchase";
+
+/** What an owner device pushes in place of a conversion. Nothing about anyone. */
+function pushOwnerTest(of: OwnerTestOf) {
+  pushDL({ event: "owner_test", of });
+}
+
+/**
+ * persistUserIdentity's one push (metaUserDataReady, the identity carrier the
+ * browser Lead tag matches on). Withheld on an owner device; a visitor's goes
+ * out unchanged. Returns whether it was pushed.
+ */
+export function pushIdentityReady(payload: DLPayload): boolean {
+  if (ownerDevice()) return false;
+  pushDL(payload);
+  return true;
 }
 
 // ── Browser Pixel leg ───────────────────────────────────────────────────────
@@ -327,6 +390,11 @@ export function trackCtaClick(location: string, buttonLabel?: string) {
  * other caller still relies on.
  */
 export function trackLead(userData?: UserData, eventId?: string) {
+  // The owner's own device: no `lead` push, so no browser Lead (see ownerDevice).
+  if (ownerDevice()) {
+    pushOwnerTest("lead");
+    return eventId ?? "";
+  }
   const event_id = eventId || generateEventId("lead");
   const payload = withUserSignals(
     { event: "lead", event_id, ...PRODUCT },
@@ -380,6 +448,11 @@ export function trackInitiateCheckout() {
 //
 // value: pass the REAL charged amount (₹1 in test mode, SESSION_PRICE live).
 export function trackPurchase(userData?: UserData, eventId?: string, transactionId?: string, value?: number) {
+  // The owner's own device: no `purchase` push (see ownerDevice).
+  if (ownerDevice()) {
+    pushOwnerTest("purchase");
+    return eventId ?? "";
+  }
   if (!isPurchaseEventId(eventId)) {
     console.warn(`[analytics] trackPurchase skipped — event_id "${eventId ?? ""}" violates the Purchase_<orderId> contract`);
     return "";
@@ -463,6 +536,13 @@ export function trackSchedule(
   eventId: string,
   userData?: UserData,
 ) {
+  // The owner's own device: no `schedule` push (see ownerDevice). The caller
+  // has already made its claimScheduleOnce(uid) claim, so a later reload of the
+  // page cannot fire this booking's Schedule either.
+  if (ownerDevice()) {
+    pushOwnerTest("schedule");
+    return eventId;
+  }
   if (!eventId.startsWith("schedule_")) {
     console.warn(`[analytics] trackSchedule skipped — event_id "${eventId}" violates the schedule_<uid> contract`);
     return "";

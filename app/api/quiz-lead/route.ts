@@ -16,7 +16,8 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent, getCookieFromReq } from "@/lib/server-tracking";
 import { quizCompleteCustomData } from "@/lib/meta-custom-data";
-import { metaRoutingFor } from "@/lib/owner-filter";
+import { isOwnerRouting, metaRoutingFor } from "@/lib/owner-filter";
+import { quizLeadAnswer } from "@/lib/quiz-lead-answer";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
 import { sendQuizResult } from "@/lib/whatsapp";
 import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, BOT_CHECK_HEADER, UNVERIFIED } from "@/lib/turnstile";
@@ -603,6 +604,10 @@ export async function POST(req: NextRequest) {
   }
 
   // An accepted submission gets exactly the reply it always got. The browser
-  // reads botCheck only to hold back its own Meta Lead event.
-  return NextResponse.json(unverified ? { ok: true, botCheck: UNVERIFIED } : { ok: true });
+  // reads botCheck only to hold back its own Meta Lead event. The owner's own
+  // test also carries ownerTest: true, so his browser holds its Lead back too
+  // (lib/quiz-lead-answer.ts); nobody else's reply has that key.
+  return NextResponse.json(
+    quizLeadAnswer({ botCheck: unverified ? UNVERIFIED : undefined, ownerTest: isOwnerRouting(metaRouting) }),
+  );
 }
