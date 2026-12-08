@@ -1,7 +1,8 @@
 /**
  * app/api/booking-activity/route.ts
  *
- * How many consultations were actually booked in the last seven days.
+ * How many consultations were actually booked in the last seven days, by real
+ * women: the coach's own test bookings are never counted.
  *
  * WHY THIS EXISTS, AND WHY IT REFUSES TO ANSWER SOMETIMES:
  * the honest version of a "Pooja from Ludhiana just booked" ticker. Two things
@@ -23,6 +24,7 @@
  * count 0, which renders nothing. A wrong number here is worse than none.
  */
 import { NextResponse } from 'next/server'
+import { countRealBookings } from '@/lib/booking-activity'
 
 const CAL_API_KEY = process.env.CAL_API_KEY
 
@@ -55,18 +57,14 @@ export async function GET() {
       return NextResponse.json({ count: 0 })
     }
 
+    // Cancelled and rejected bookings are not social proof, and neither is a
+    // test booking (lib/booking-activity). null = a shape we cannot vouch for.
     const body = (await res.json()) as { data?: unknown }
-    const rows = Array.isArray(body?.data) ? body.data : null
-    if (!rows) {
+    const count = countRealBookings(body?.data)
+    if (count === null) {
       console.warn('[booking-activity] unexpected shape — returning 0')
       return NextResponse.json({ count: 0 })
     }
-
-    // Cancelled and rejected bookings are not social proof.
-    const count = rows.filter((r) => {
-      const status = String((r as { status?: unknown })?.status ?? '').toLowerCase()
-      return status !== 'cancelled' && status !== 'rejected'
-    }).length
 
     // Only a real answer is remembered; failures above retry on the next call.
     cached = { count, at: Date.now() }
