@@ -4,8 +4,9 @@
  *
  * The Claude routine's only way in (docs/ai-runner.md). Authorised by the
  * job token the fire carried, which opens this one job until it expires.
- * The report URL carries a short-lived media pass, never the admin key.
- * Marks the job running.
+ * The report URL is this job's own download address, ./report (beside this
+ * file), and carries a short-lived media pass, never the admin key and never
+ * the WhatsApp media id. Marks the job running.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getLedgerDb } from "@/lib/ledger";
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (job.status === "done" || job.status === "failed") return NextResponse.json({ error: "job_closed", status: job.status }, { status: 409 });
   await markRunning(db, id, Date.now());
   const pass = mintMediaPass(secret as string);
-  const url = `https://${PRODUCTION_HOST}/api/admin/media?id=${encodeURIComponent(job.media_id)}&exp=${pass.exp}&sig=${encodeURIComponent(pass.sig)}`;
+  const url = `https://${PRODUCTION_HOST}/api/ai-runner/jobs/${encodeURIComponent(job.id)}/report?exp=${pass.exp}&sig=${encodeURIComponent(pass.sig)}`;
   return NextResponse.json(
     { id: job.id, kind: job.kind, report: { url, mime: job.mime }, guide: "docs/ai-runner.md" },
     { headers: { "cache-control": "no-store" } },
