@@ -854,11 +854,17 @@ test("the guard itself catches the write that corrupted row 1", () => {
 });
 
 test("/api/quiz-lead reads the whole header row and never writes row 1 wholesale", () => {
-  const src = readFileSync(join(root, "app/api/quiz-lead/route.ts"), "utf8");
-  const bounded = src.match(/range:\s*`[^`]*!A1:[A-Z]+1`/);
-  assert.equal(bounded, null, `a bounded header read is back: ${bounded?.[0]}`);
-  assert.ok(/readHeaderRow\(sheets, sheetId, SHEET_NAME\)/.test(src), "the header comes from readHeaderRow");
-  assert.deepEqual(wholeRowOneWrites(src), []);
+  // The route, and since SEC-06 the file its sheet write lives in
+  // (lib/quiz-lead-row.ts, shared with the timed run that writes a kept lead).
+  const route = readFileSync(join(root, "app/api/quiz-lead/route.ts"), "utf8");
+  const writer = readFileSync(join(root, "lib/quiz-lead-row.ts"), "utf8");
+  for (const src of [route, writer]) {
+    const bounded = src.match(/range:\s*`[^`]*!A1:[A-Z]+1`/);
+    assert.equal(bounded, null, `a bounded header read is back: ${bounded?.[0]}`);
+    assert.deepEqual(wholeRowOneWrites(src), []);
+  }
+  assert.ok(/writeQuizLeadRow\(\{/.test(route), "the route writes through writeQuizLeadRow");
+  assert.ok(/readHeaderRow\(sheets, sheetId, SHEET_NAME\)/.test(writer), "the header comes from readHeaderRow");
 });
 
 test("/api/admin/mark finds its columns through lib/leads-mark and never writes a header cell itself", () => {

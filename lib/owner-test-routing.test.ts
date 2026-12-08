@@ -28,6 +28,7 @@ import {
   ownerTestListCounts,
 } from "./owner-filter.ts";
 import { quizLeadAnswer } from "./quiz-lead-answer.ts";
+import { queuedReply } from "./lead-outbox.ts";
 import { planScheduleReplay } from "./replay-plan.ts";
 import { PLACEHOLDER_EMAIL as METRICS_PLACEHOLDER, isTestIdentity } from "./metrics.ts";
 
@@ -322,10 +323,19 @@ test("the quiz-lead answer for anyone else is byte for byte what it was: no owne
 });
 
 test("/api/quiz-lead answers through quizLeadAnswer, with the routing it already decided", () => {
+  // Since SEC-06 the answer passes through queuedReply (lib/lead-outbox.ts),
+  // which adds queued: true for a submission kept in D1 and otherwise hands
+  // back the very object quizLeadAnswer built.
   assert.match(
     QUIZ,
-    /return NextResponse\.json\(\s*quizLeadAnswer\(\{ botCheck: unverified \? UNVERIFIED : undefined, ownerTest: isOwnerRouting\(metaRouting\) \}\),\s*\);/,
+    /return NextResponse\.json\(\s*queuedReply\(quizLeadAnswer\(\{ botCheck: unverified \? UNVERIFIED : undefined, ownerTest: isOwnerRouting\(metaRouting\) \}\), kept\),\s*\);/,
   );
+  assert.equal([...QUIZ.matchAll(/quizLeadAnswer\(/g)].length, 1, "one answer, built in one place");
+  const visitor = quizLeadAnswer({ botCheck: undefined, ownerTest: false });
+  assert.equal(queuedReply(visitor, false), visitor, "not kept: untouched");
+  assert.equal(JSON.stringify(queuedReply(visitor, false)), '{"ok":true}');
+  assert.deepEqual(queuedReply(quizLeadAnswer({ botCheck: undefined, ownerTest: true }), true), { ok: true, ownerTest: true, queued: true });
+  assert.ok(!("ownerTest" in queuedReply(visitor, true)), "kept: a visitor's answer still has no ownerTest key");
   assert.ok(QUIZ.indexOf("const metaRouting = metaRoutingFor({") < QUIZ.indexOf("quizLeadAnswer({"), "decided before it answers");
   assert.equal([...QUIZ.matchAll(/metaRoutingFor\(/g)].length, 1, "one decision per submission, shared by the sends and the answer");
 });

@@ -929,8 +929,11 @@ test("GET /api/admin/reports: the save-report guard, word for word, and reads on
 
 test("/api/cron/meta-retry runs the report retry job last, never on a dry run, and its answer is unchanged", () => {
   const route = src("app/api/cron/meta-retry/route.ts");
-  const call = route.indexOf("await runReportRetry({ startedAt, externalUsed: run.due }, { db: async () => db })");
-  assert.ok(call > 0, "the job is called with the run's start and its Meta calls");
+  // Since SEC-06 the calls the lead write just made (lib/lead-outbox-run.ts)
+  // are counted against the same allowance.
+  const call = route.indexOf("await runReportRetry({ startedAt, externalUsed: run.due + outbox.externalCalls }, { db: async () => db })");
+  assert.ok(call > 0, "the job is called with the run's start, its Meta calls and the lead write's calls");
+  assert.ok(call > route.indexOf("await runLeadOutbox("), "after the lead write");
   assert.ok(call > route.indexOf("await purgeBookingHints(db, Date.now())"), "after the Meta resends and the purge");
   assert.ok(route.lastIndexOf("if (!dryRun) {", call) > route.indexOf("await purgeBookingHints("), "only when not a dry run");
   assert.ok(route.indexOf("const startedAt = Date.now();") < route.indexOf("checkAdminKey(req)"), "the clock starts with the request");

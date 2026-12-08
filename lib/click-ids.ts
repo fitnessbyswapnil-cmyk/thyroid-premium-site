@@ -74,6 +74,28 @@ export function clickIdCells(
   return out;
 }
 
+/** One submission's two values, as decided when she submitted. A missing key means none. */
+export type ClickIdPair = { fbc?: string; fbp?: string };
+
+/**
+ * PURE. The choice clickIdCells makes, made without a sheet: of each list, the
+ * first candidate that is a real Meta cookie value. /api/quiz-lead calls this
+ * once when she submits, and the pair it returns is what her row is written
+ * from, at that moment or later (lib/quiz-lead-row.ts). Reads no clock and
+ * builds nothing: a value comes back exactly as it was handed in, or not at all.
+ */
+export function pickClickIds(got: {
+  fbc: readonly (string | null | undefined)[];
+  fbp: readonly (string | null | undefined)[];
+}): ClickIdPair {
+  const out: ClickIdPair = {};
+  const fbc = firstClean(got.fbc, cleanFbc);
+  if (fbc) out.fbc = fbc;
+  const fbp = firstClean(got.fbp, cleanFbp);
+  if (fbp) out.fbp = fbp;
+  return out;
+}
+
 /**
  * PURE, in place. On a row that already exists, a filled "FBC" or "FBP" cell
  * wins over whatever this submission carried. `merged` is the row about to be

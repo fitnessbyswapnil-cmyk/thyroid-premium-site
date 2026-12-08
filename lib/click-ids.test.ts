@@ -20,6 +20,7 @@ import {
   describeSignals,
   findLeadSignals,
   keepFirstClickIds,
+  pickClickIds,
   signalColumns,
   signalsFromCells,
 } from "./click-ids.ts";
@@ -234,6 +235,10 @@ test("findLeadSignals: her row found but holding none of the three → null, the
 
 const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 const QUIZ = read("app/api/quiz-lead/route.ts");
+// Since SEC-06 the route's sheet block, the click-id cells included, is
+// lib/quiz-lead-row.ts (writeQuizLeadRow), shared with the timed run that
+// writes a kept lead. The route decides the two values and hands them over.
+const QUIZ_ROW = read("lib/quiz-lead-row.ts");
 const LIB = read("lib/click-ids.ts");
 /** Code only, comments removed. */
 const code = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -247,42 +252,87 @@ test("lib/click-ids never creates a header and never writes to the sheet", () =>
 });
 
 test("/api/quiz-lead places FBC and FBP by name only: it never asks for either header to be added", () => {
-  assert.match(QUIZ, /import \{ clickIdCells \} from "@\/lib\/click-ids";/);
+  // The route chooses the two values, in the order it always did, when she
+  // submits (pickClickIds makes clickIdCells' own choice, without a sheet)...
+  assert.match(QUIZ, /import \{ pickClickIds \} from "@\/lib\/click-ids";/);
   assert.ok(
     QUIZ.includes(
       [
-        "    const clickCells = clickIdCells(hdr, {",
-        "      fbc: [fbc],",
-        "      fbp: [payload.attribution?.fbp, cookieFbp],",
-        "    });",
-        "    for (const c of clickCells) cells.set(c.index, c.value);",
+        "  const clickIds = pickClickIds({",
+        "    fbc: [fbc],",
+        "    fbp: [payload.attribution?.fbp, cookieFbp],",
+        "  });",
       ].join("\n"),
     ),
     // Since TRK-07 the FBC cell holds the one fbc the route decides at the top
     // of POST (lib/fbc.ts), the same string its events carry. FBP is as it was.
     "fbc: the one value decided for this request; fbp: the page's value first, then the request's cookie",
   );
-  assert.doesNotMatch(QUIZ, /placeColumn\(\s*(FBC_HEADER|FBP_HEADER|["']FBC["']|["']FBP["'])/);
-  assert.doesNotMatch(QUIZ, /FBC_HEADER|FBP_HEADER/, "the route does not name the headers itself");
-  // Placed after every header the route may add, and before the row is laid out.
-  const place = QUIZ.indexOf("const clickCells = clickIdCells(hdr, {");
-  assert.ok(place > QUIZ.lastIndexOf("await placeColumn("), "after the last column the route places");
-  assert.ok(place < QUIZ.indexOf("const wrote = await writeQuizLead({"), "before the row is written");
+  assert.match(QUIZ, /return writeQuizLeadRow\(\{ sheets, sheetId, sheetName: SHEET_NAME, payload, unverified, at: rowAt\.toISOString\(\), clickIds \}\);/);
+  // ...and the row writer turns exactly that pair into cells, by header name.
+  assert.match(QUIZ_ROW, /import \{ clickIdCells, type ClickIdPair \} from "\.\/click-ids\.ts";/);
+  assert.ok(
+    QUIZ_ROW.includes(
+      [
+        "  const clickCells = clickIdCells(hdr, {",
+        "    fbc: [opts.clickIds?.fbc],",
+        "    fbp: [opts.clickIds?.fbp],",
+        "  });",
+        "  for (const c of clickCells) cells.set(c.index, c.value);",
+      ].join("\n"),
+    ),
+    "the cells are made from the pair handed in, and from nothing else",
+  );
+  for (const src of [QUIZ, QUIZ_ROW]) {
+    assert.doesNotMatch(src, /placeColumn\(\s*(FBC_HEADER|FBP_HEADER|["']FBC["']|["']FBP["'])/);
+    assert.doesNotMatch(src, /FBC_HEADER|FBP_HEADER/, "neither the route nor its row writer names the headers itself");
+  }
+  // Placed after every header the writer may add, and before the row is laid out.
+  const place = QUIZ_ROW.indexOf("const clickCells = clickIdCells(hdr, {");
+  assert.ok(place > QUIZ_ROW.lastIndexOf("await placeColumn("), "after the last column the writer places");
+  assert.ok(place < QUIZ_ROW.indexOf("await writeQuizLead({"), "before the row is written, on either path");
+  assert.ok(place < QUIZ_ROW.indexOf("const wrote = await writeQuizLead({"));
+});
+
+test("pickClickIds makes clickIdCells' choice without a sheet: the first real value of each list, unchanged, or nothing", () => {
+  const header = [FBC_HEADER, FBP_HEADER];
+  const fbc = "fb.1.1765000000000.TESTclick0001";
+  const fbp = "fb.1.1765000000000.1234567890";
+  const later = "fb.1.1765000999000.9876543210";
+  for (const got of [
+    { fbc: [fbc], fbp: [fbp, later] },
+    { fbc: ["", fbc], fbp: ["not a cookie", later] },
+    { fbc: [undefined, null, "fb.1.2.short"], fbp: [] },
+    { fbc: [], fbp: [` ${fbp} `] },
+  ]) {
+    const picked = pickClickIds(got);
+    const cells = clickIdCells(header, got);
+    assert.deepEqual(picked, Object.fromEntries(cells.map((c) => [c.index === 0 ? "fbc" : "fbp", c.value])));
+    // Handing the picked pair back in gives the very same cells: nothing is decided twice.
+    assert.deepEqual(clickIdCells(header, { fbc: [picked.fbc], fbp: [picked.fbp] }), cells);
+  }
+  assert.deepEqual(pickClickIds({ fbc: [fbc], fbp: [fbp, later] }), { fbc, fbp });
+  assert.deepEqual(pickClickIds({ fbc: [""], fbp: [undefined] }), {});
 });
 
 test("/api/quiz-lead keeps the first click ids on a resubmit: their cells are in the writer's keep list", () => {
   // Since the sheet-safety change the route writes single cells through
   // lib/quiz-lead-write, which leaves a keepIfFilled cell alone once her row
   // holds a value there. The click-id cells ride on that same rule.
-  assert.match(QUIZ, /keepIfFilled: \[\.\.\.\(welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]\), \.\.\.clickCells\.map\(\(c\) => c\.index\)\],/);
-  assert.doesNotMatch(QUIZ, /keepFirstClickIds\(/, "no whole-row merge is left in the route");
+  // The keep list is in the row writer (lib/quiz-lead-row.ts) with the write
+  // itself, so it holds for a row the timed run writes late as well.
+  assert.match(QUIZ_ROW, /keepIfFilled: \[\.\.\.\(welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]\), \.\.\.clickCells\.map\(\(c\) => c\.index\)\],/);
+  // Its one other write (a late write onto a row a newer submission holds) keeps every cell that is filled.
+  assert.equal(QUIZ_ROW.match(/keepIfFilled:/g)?.length, 2);
+  assert.match(QUIZ_ROW, /keepIfFilled: \[\.\.\.cells\.keys\(\)\],/);
+  for (const src of [QUIZ, QUIZ_ROW]) assert.doesNotMatch(src, /keepFirstClickIds\(/, "no whole-row merge is left in the route or its row writer");
 });
 
 test("the click ids are never logged and never put in a URL by the code this change added", () => {
-  for (const [name, src] of [["quiz-lead", QUIZ], ["click-ids", LIB], ["call-held", read("lib/call-held.ts")], ["call-outcome", read("app/api/admin/call-outcome/route.ts")]] as const) {
+  for (const [name, src] of [["quiz-lead", QUIZ], ["quiz-lead-row", QUIZ_ROW], ["click-ids", LIB], ["call-held", read("lib/call-held.ts")], ["call-outcome", read("app/api/admin/call-outcome/route.ts")]] as const) {
     const logs = code(src).match(/console\.(log|warn|error|info)\([^;]*;/g) ?? [];
     for (const l of logs) {
-      assert.doesNotMatch(l, /clickCells|cookieFbc|cookieFbp|attribution\?\.fb[cp]|signals\.fb[cp]\b(?! \?)|\.externalId\b(?! \?)/, `${name}: ${l.slice(0, 80)}`);
+      assert.doesNotMatch(l, /clickCells|clickIds|cookieFbc|cookieFbp|attribution\?\.fb[cp]|signals\.fb[cp]\b(?! \?)|\.externalId\b(?! \?)/, `${name}: ${l.slice(0, 80)}`);
     }
     assert.doesNotMatch(code(src), /[?&](fbc|fbp)=/, `${name}: no fbc or fbp in a query string`);
   }

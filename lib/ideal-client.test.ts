@@ -159,9 +159,13 @@ test("every metro option in the quiz's city question is matched, and the catch-a
 });
 
 test("the rule reads the same headers /api/quiz-lead writes", () => {
-  assert.match(QUIZ_LEAD, new RegExp(`placeColumn\\("${IDEAL_ANSWER_HEADERS.budget}"\\)`));
-  assert.match(QUIZ_LEAD, new RegExp(`set\\("${IDEAL_ANSWER_HEADERS.timing}", str\\(payload\\.timing\\)\\)`));
-  assert.match(QUIZ_LEAD, new RegExp(`set\\("${IDEAL_ANSWER_HEADERS.city}", str\\(payload\\.city\\)\\)`));
-  assert.match(QUIZ_LEAD, new RegExp(`placeColumn\\("${IDEAL_ANSWER_HEADERS.decisionMaker}"\\)`));
-  assert.match(QUIZ_LEAD, /placeColumn\(PARTNER_ON_CALL_HEADER\)/);
+  // Since SEC-06 the route's sheet write is lib/quiz-lead-row.ts
+  // (writeQuizLeadRow), shared with the timed run that writes a kept lead.
+  assert.match(QUIZ_LEAD, /return writeQuizLeadRow\(\{ sheets, sheetId, sheetName: SHEET_NAME, payload, unverified, at: rowAt\.toISOString\(\), clickIds \}\);/);
+  const ROW_WRITER = ROOT("lib/quiz-lead-row.ts");
+  assert.match(ROW_WRITER, new RegExp(`placeColumn\\("${IDEAL_ANSWER_HEADERS.budget}"\\)`));
+  assert.match(ROW_WRITER, new RegExp(`set\\("${IDEAL_ANSWER_HEADERS.timing}", str\\(payload\\.timing\\)\\)`));
+  assert.match(ROW_WRITER, new RegExp(`set\\("${IDEAL_ANSWER_HEADERS.city}", str\\(payload\\.city\\)\\)`));
+  assert.match(ROW_WRITER, new RegExp(`placeColumn\\("${IDEAL_ANSWER_HEADERS.decisionMaker}"\\)`));
+  assert.match(ROW_WRITER, /placeColumn\(PARTNER_ON_CALL_HEADER\)/);
 });

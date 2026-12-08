@@ -206,20 +206,26 @@ test("her existing row is found in the Lead ID column, first match, header skipp
 // ── The writers, read as source ─────────────────────────────────────────────
 
 test("/api/quiz-lead writes through lib/quiz-lead-write and holds no write mode of its own", () => {
-  const src = read("app/api/quiz-lead/route.ts");
-  assert.match(src, /const wrote = await writeQuizLead\(\{/);
-  assert.match(src, /keepIfFilled: \[\.\.\.\(welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]\), \.\.\.clickCells\.map\(\(c\) => c\.index\)\],/);
-  assert.doesNotMatch(src, /USER_ENTERED/);
-  assert.doesNotMatch(src, /spreadsheets\.values\.(update|append|batchUpdate)\(/, "no write call in the route itself");
-  assert.doesNotMatch(src, /\$\{targetRow\}:\$\{targetRow\}/, "her whole row is neither read nor written");
+  // Since SEC-06 the route reaches the writer through lib/quiz-lead-row.ts
+  // (writeQuizLeadRow), the block it always ran, shared with the timed run.
+  const route = read("app/api/quiz-lead/route.ts");
+  const row = read("lib/quiz-lead-row.ts");
+  assert.match(route, /return writeQuizLeadRow\(\{/);
+  assert.match(row, /const wrote = await writeQuizLead\(\{/);
+  assert.match(row, /keepIfFilled: \[\.\.\.\(welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]\), \.\.\.clickCells\.map\(\(c\) => c\.index\)\],/);
+  for (const src of [route, row]) {
+    assert.doesNotMatch(src, /USER_ENTERED/);
+    assert.doesNotMatch(src, /spreadsheets\.values\.(update|append|batchUpdate)\(/, "no write call outside lib/quiz-lead-write");
+    assert.doesNotMatch(src, /\$\{targetRow\}:\$\{targetRow\}/, "her whole row is neither read nor written");
+  }
 });
 
 test("no writer of visitor or payer text uses USER_ENTERED", () => {
-  for (const f of ["app/api/quiz-lead/route.ts", "app/api/cashfree-webhook/route.ts", "lib/lead-sheet.ts", "lib/quiz-lead-write.ts"]) {
+  for (const f of ["app/api/quiz-lead/route.ts", "lib/quiz-lead-row.ts", "app/api/cashfree-webhook/route.ts", "lib/lead-sheet.ts", "lib/quiz-lead-write.ts"]) {
     const code = read(f).split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
     assert.doesNotMatch(code, /valueInputOption:\s*['"]USER_ENTERED['"]/, f);
     // The route holds no write call at all; the other three write RAW.
-    if (!f.includes("quiz-lead/route")) assert.match(code, /valueInputOption:\s*['"]RAW['"]/, f);
+    if (!f.includes("quiz-lead/route") && !f.includes("quiz-lead-row")) assert.match(code, /valueInputOption:\s*['"]RAW['"]/, f);
   }
 });
 
