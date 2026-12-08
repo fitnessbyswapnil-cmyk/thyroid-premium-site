@@ -17,9 +17,18 @@
  *
  * Imports only TYPES from lib/automation-flags: that module reaches the D1
  * binding, which must never be bundled for the browser.
+ *
+ * Above the rows sits a read-only block, "Message switches (set in
+ * Cloudflare)": the mode of WA_TEMPLATES_V3 and PRECALL_STORY_AUTOSEND, which
+ * are Worker secrets and cannot be changed or looked up from here. The route
+ * sends mode words only; the sentences are lib/env-switch-lines (pure, types
+ * only from lib/env-switches for the same bundling reason). A line is red
+ * until its switch reads ON.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FlagKey, Flags } from "@/lib/automation-flags";
+import type { EnvSwitchStatus } from "@/lib/env-switches";
+import { ENV_SWITCHES_TITLE, envSwitchLines } from "@/lib/env-switch-lines";
 import { readAdminKey } from "./adminKey";
 import { DARK, type Tokens } from "./tokens";
 
@@ -62,6 +71,7 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
   // Text on a teal fill, flipped with the theme as Today does. Tokens is LIGHT's literal type, so compare as strings.
   const onAccent = String(t.paper) === DARK.paper ? t.paper : "#FFFFFF";
   const [flags, setFlags] = useState<Flags | null>(null);
+  const [switches, setSwitches] = useState<EnvSwitchStatus | null>(null);
   const [stored, setStored] = useState(true);
   const [note, setNote] = useState("");
   // How many entries the two owner-test settings hold. Counts only, from the server.
@@ -82,9 +92,11 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
     try {
       const r = await fetch("/api/admin/automation", { headers: { "x-admin-key": key() }, cache: "no-store" });
       const j = (await r.json().catch(() => ({}))) as {
-        flags?: Flags; stored?: boolean; hint?: string; error?: string;
+        flags?: Flags; stored?: boolean; hint?: string; error?: string; switches?: EnvSwitchStatus;
         ownerTestList?: { emails?: unknown; phones?: unknown };
       };
+      // Set before the check below: the modes do not depend on the D1 read.
+      setSwitches(j.switches?.WA_TEMPLATES_V3 && j.switches?.PRECALL_STORY_AUTOSEND ? j.switches : null);
       if (!r.ok || !j.flags) throw new Error(j.hint || j.error || `HTTP ${r.status}`);
       setFlags(j.flags);
       const list = j.ownerTestList;
@@ -202,6 +214,18 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
         </div>
       )}
       {note && <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.5, color: t.amber }}>{note}</div>}
+
+      {switches && (
+        <div role="group" aria-label={ENV_SWITCHES_TITLE}
+          style={{ marginTop: 12, padding: 12, borderRadius: 10, background: t.sunk, border: `1px solid ${t.hairline}` }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: t.ink2 }}>{ENV_SWITCHES_TITLE}</div>
+          {envSwitchLines(switches).map((line) => (
+            <div key={line.key} style={{ marginTop: 6, fontSize: 13, lineHeight: 1.5, color: line.alert ? t.clay : t.ink1 }}>
+              {line.text}
+            </div>
+          ))}
+        </div>
+      )}
 
       {flags && (
         <ul style={{ listStyle: "none", margin: "10px 0 0", padding: 0 }}>

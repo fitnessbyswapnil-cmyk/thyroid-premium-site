@@ -1,9 +1,12 @@
 /**
  * /api/admin/automation — the switches in lib/automation-flags.
  *
- *   GET            -> 200 { flags, stored, ownerTestList }   stored:false = no D1 here (every switch off)
+ *   GET            -> 200 { flags, stored, ownerTestList, switches }   stored:false = no D1 here (every switch off)
  *                     ownerTestList = { emails, phones }: how many entries the Worker settings
  *                     OWNER_TEST_EMAILS and OWNER_TEST_PHONES hold. Counts only, never a value.
+ *                     switches: the mode of the two message switches set in
+ *                     Cloudflare (lib/env-switches), read-only: mode words
+ *                     only, never a value. Also on the 503 read_failed answer.
  *   POST { key, on } -> 200 { flags, stored: true }
  *
  *   400 { error: "bad_json" | "unknown_flag" | "bad_value", hint }
@@ -19,6 +22,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
 import { COMING_LATER, NO_DATABASE_HINT, defaultFlags, isFlagKey, loadFlags, setFlag } from "@/lib/automation-flags";
+import { envSwitchStatus } from "@/lib/env-switches";
 import { getLedgerDb } from "@/lib/ledger";
 import { ownerTestListCounts } from "@/lib/owner-filter";
 
@@ -29,13 +33,15 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 export async function GET(req: NextRequest) {
   if (!checkAdminKey(req)) return fail(401, { error: "unauthorized", hint: "The admin key is missing or wrong." });
+  // Parsed mode words only. They do not depend on D1, so they go out either way.
+  const switches = envSwitchStatus(process.env);
   try {
     const { flags, stored } = await loadFlags();
     const ownerTestList = ownerTestListCounts();
-    return NextResponse.json(stored ? { flags, stored, ownerTestList } : { flags, stored, ownerTestList, hint: NO_DATABASE_HINT });
+    return NextResponse.json(stored ? { flags, stored, ownerTestList, switches } : { flags, stored, ownerTestList, switches, hint: NO_DATABASE_HINT });
   } catch (err) {
     console.error("[admin/automation] read failed:", errText(err));
-    return fail(503, { error: "read_failed", flags: defaultFlags(), hint: "The switches could not be read just now. Reload in a moment." });
+    return fail(503, { error: "read_failed", flags: defaultFlags(), switches, hint: "The switches could not be read just now. Reload in a moment." });
   }
 }
 
