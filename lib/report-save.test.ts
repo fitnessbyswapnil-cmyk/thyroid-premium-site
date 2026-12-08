@@ -935,7 +935,8 @@ test("/api/cron/meta-retry runs the report retry job last, never on a dry run, a
   assert.ok(route.lastIndexOf("if (!dryRun) {", call) > route.indexOf("await purgeBookingHints("), "only when not a dry run");
   assert.ok(route.indexOf("const startedAt = Date.now();") < route.indexOf("checkAdminKey(req)"), "the clock starts with the request");
   assert.match(route, /return NextResponse\.json\(\{ ok: true, dryRun, \.\.\.run, hintsPurged \}\);/);
-  assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": "\/api\/cron\/meta-retry"/, "the 15-minute trigger it rides on");
+  // First of the routes on that trigger (the ThyroWell invite job follows it).
+  assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": \["\/api\/cron\/meta-retry"/, "the 15-minute trigger it rides on");
 });
 
 test("the cron: a file over its 10 MB ceiling becomes a final skip, never a pending row it retries forever", async (t) => {

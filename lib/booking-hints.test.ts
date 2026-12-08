@@ -278,7 +278,8 @@ test("/api/cron/meta-retry (every 15 minutes) runs the purge, after the retries,
   assert.ok(call > RETRY.indexOf("if (!db) {"), "only with a ledger binding");
   assert.match(RETRY, /return NextResponse\.json\(\{ ok: true, dryRun, \.\.\.run, hintsPurged \}\);/);
   assert.match(src("wrangler.jsonc"), /"\*\/15 \* \* \* \*"/);
-  assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": "\/api\/cron\/meta-retry"/);
+  // First of the routes on that trigger (the ThyroWell invite job follows it).
+  assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": \["\/api\/cron\/meta-retry"/);
 });
 
 // ── Fail-open ────────────────────────────────────────────────────────────────
