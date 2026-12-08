@@ -72,6 +72,7 @@ async function loadLeads(): Promise<LeadRecord[]> {
     closedAmt: col("Closed ₹"), closedAt: col("Programme Closed At"),
     programmeValue: col("Programme Value"), programmeCollected: col("Programme Collected"),
     city: col("City"),
+    adId: col("UTM Content"),
     // The quiz score the Today queue has always used; the plain header is newer.
     score: col("Lead Score (/100)") >= 0 ? col("Lead Score (/100)") : col("Lead Score"),
   };
@@ -97,6 +98,7 @@ async function loadLeads(): Promise<LeadRecord[]> {
       programmeCollected: num(cell(r, C.programmeCollected)),
       city: cell(r, C.city),
       leadScore: num(cell(r, C.score)),
+      adId: cell(r, C.adId),
     });
   }
   return out;

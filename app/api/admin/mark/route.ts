@@ -1,10 +1,9 @@
 /**
  * POST /api/admin/mark
  *
- * Writes call outcomes and sequence state from the dashboard back to the
- * Leads sheet. Every body also carries `leadId` and `phoneLast4`, who the desk
- * read on that row (see WHOSE ROW below):
- *   { row, field: "showed",   value: "Y" | "N" }
+ * Writes sale and sequence state from the dashboard back to the Leads sheet.
+ * Every body also carries `leadId` and `phoneLast4`, who the desk read on that
+ * row (see WHOSE ROW below):
  *   { row, field: "dmPresent", value: "yes" | "no" }   (decision-maker on the call)
  *   { row, field: "closed",   value: "<amount in ₹>", paidAt: "<ISO date paid>", recordOnly?: true }
  *   { row, field: "meetlink", value: "<google meet / zoom URL>" }
@@ -21,7 +20,7 @@
  * "closed" with a positive amount is the only moment the business learns that a
  * lead became a paying client. That signal never reached Meta, so the ad
  * account has been optimising for ₹299 call-buyers instead of ₹20,000 clients.
- * Marking a win now fires a Subscribe conversion carrying the real amount and
+ * Marking a win now fires a Purchase conversion carrying the real amount and
  * the attribution captured at her first ad click (see lib/meta-conversion.ts).
  *
  * The send is best-effort: a Meta outage must never lose the coach's sheet
@@ -87,9 +86,12 @@ export const dynamic = "force-dynamic";
  * "Showed" or "+ Closed ₹" wrote into a payment column and overwrote its
  * header. Resolving by name (appending the column when absent) makes these
  * writes correct regardless of how the sheet has grown.
+ *
+ * Whether she joined her call is NOT written here (OPS-03). It has one record,
+ * the Calls sheet, written by /api/admin/call-outcome. The Leads sheet keeps
+ * its old attendance column and nothing writes it.
  */
 const HEADERS = {
-  showed: "Showed",
   closed: CLOSED_HEADER,
   meetlink: "Meet Link",
   msg1: "Msg1 Sent",
@@ -232,9 +234,6 @@ export async function POST(req: NextRequest) {
   const field = FIELDS.includes(body.field as Field) ? (body.field as Field) : null;
   if (!field) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
-  }
-  if (field === "showed" && value !== "Y" && value !== "N") {
-    return NextResponse.json({ error: "bad_value" }, { status: 400 });
   }
   // Two answers and no third. "unknown" is the blank cell, and a cell that can
   // hold free text is a column the rolling figure would have to guess about.

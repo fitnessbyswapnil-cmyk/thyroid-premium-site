@@ -877,7 +877,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
   const { pass: mediaPass, failed: mediaPassFailed } = useMediaPass(key ?? "");
   const [input, setInput] = useState("");
   const [authError, setAuthError] = useState("");
-  const [leads, setLeads] = useState<Lead[] | null>(null);
+  const [sheetLeads, setLeads] = useState<Lead[] | null>(null);
   const [loadError, setLoadError] = useState("");
   // The range is SHARED with Today and Pipeline — one window, one set of
   // numbers. Business figures below come from lib/metrics via useMetrics.
@@ -885,6 +885,14 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
   const range = days === 0 ? "all" : String(days);
   const metrics = useMetrics(key, days);
   const m = metrics.data?.summary;
+  // Whether she joined her call has ONE record, the Calls sheet (the tap on
+  // Today). Each row's `showed` is filled from it here (lib/metrics
+  // attendanceByRow); the dashboard feed sends that field blank.
+  const attendanceByRow = metrics.data?.attendance?.byRow;
+  const leads = useMemo(
+    () => sheetLeads && sheetLeads.map((l) => ({ ...l, showed: attendanceByRow?.[l.row] ?? "" })),
+    [sheetLeads, attendanceByRow],
+  );
   const hiddenAsTest = metrics.data?.hiddenAsTest;
   const [manualSpend, setManualSpend] = useState<number | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -1055,7 +1063,9 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
 
   // No "closed" here: a sale is entered in ONE place, her card on Today or
   // Pipeline ("Did she pay?"), where it carries the date she paid (DATA-01).
-  type MarkField = "showed" | "meetlink" | "msg1" | "msg2" | "msg3";
+  // No attendance here either: whether she joined is marked in ONE place, her
+  // card on Today ("Did she join?"), which writes the Calls sheet (OPS-03).
+  type MarkField = "meetlink" | "msg1" | "msg2" | "msg3";
 
   const mark = async (row: number, field: MarkField, value: string) => {
     if (!key) return;
@@ -1064,7 +1074,6 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
       prev
         ? prev.map((l) => {
             if (l.row !== row) return l;
-            if (field === "showed") return { ...l, showed: value };
             if (field === "meetlink") return { ...l, meetLink: value };
             return { ...l, [field]: value }; // msg1 / msg2 / msg3
           })
@@ -1642,7 +1651,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 // Cancellations are called out here rather than silently removed:
                 // "6 of 43" hides the fact that 2 of them walked away.
                 { label: "Booked", v: agg.total ? `${Math.round((agg.booked / agg.total) * 100)}%` : "–", sub: agg.cancelled > 0 ? `${agg.booked} live · ${agg.cancelled} cancelled` : `${agg.booked} of ${agg.total}` },
-                { label: "Showed", v: agg.showed + agg.noshow > 0 ? `${Math.round((agg.showed / (agg.showed + agg.noshow)) * 100)}%` : "–", sub: agg.showed + agg.noshow > 0 ? `${agg.showed} showed · ${agg.noshow} no-show` : "mark calls below" },
+                { label: "Showed", v: agg.showed + agg.noshow > 0 ? `${Math.round((agg.showed / (agg.showed + agg.noshow)) * 100)}%` : "–", sub: agg.showed + agg.noshow > 0 ? `${agg.showed} showed · ${agg.noshow} no-show` : "mark calls on Today" },
                 { label: "Closed", v: String(agg.closedN), sub: agg.revenue > 0 ? `₹${agg.revenue.toLocaleString("en-IN")}` : "mark wins below" },
                 { label: "Avg Score", v: agg.avgScore ? String(agg.avgScore) : "–", sub: "lead quality /100" },
               ].map((tile) => (
@@ -1914,7 +1923,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     Lead→Booked {ops.stageRates.lb}%{ops.stageRates.bs !== null ? ` · Booked→Showed ${ops.stageRates.bs}%` : ""}{ops.stageRates.sc !== null ? ` · Showed→Closed ${ops.stageRates.sc}%` : ""}
                   </p>
                 ) : (
-                  <p style={{ fontSize: 10, color: t.ink2, marginTop: 8 }}>Showed/Closed fill as you mark calls below</p>
+                  <p style={{ fontSize: 10, color: t.ink2, marginTop: 8 }}>Showed/Closed fill as you mark calls on Today</p>
                 )}
               </div>
               <div className="chart-card" style={card}>
@@ -1954,7 +1963,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     </>
                   ) : (
                     <p style={{ fontSize: 12, color: t.ink2 }}>
-                      Unlocks at {ops.INSIGHT_MIN} marked calls — {ops.outcomes}/{ops.INSIGHT_MIN} done. Keep tapping Showed / No-show after every session.
+                      Unlocks at {ops.INSIGHT_MIN} marked calls — {ops.outcomes}/{ops.INSIGHT_MIN} done. Keep marking every call on Today.
                     </p>
                   )}
                 </div>
@@ -2395,17 +2404,6 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                             <span style={{ color: t.teal }}>✓ showed</span>
                           ) : l.showed === "N" ? (
                             <span style={{ color: t.ink2 }}>✕ no-show</span>
-                          ) : l.booked ? (
-                            <>
-                              <button onClick={() => mark(l.row, "showed", "Y")}
-                                style={{ background: "transparent", border: `1px solid ${t.teal}`, color: t.teal, borderRadius: RADIUS.card, padding: "3px 8px", fontSize: 11, cursor: "pointer", marginRight: 5 }}>
-                                Showed
-                              </button>
-                              <button onClick={() => mark(l.row, "showed", "N")}
-                                style={{ background: "transparent", border: `1px solid ${t.hairline}`, color: t.ink2, borderRadius: RADIUS.card, padding: "3px 8px", fontSize: 11, cursor: "pointer" }}>
-                                No-show
-                              </button>
-                            </>
                           ) : (
                             <span style={{ color: t.ink2, fontSize: 11 }}>—</span>
                           )}
@@ -2419,7 +2417,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
           </>
         )}
       </div>
-      <CreativeOutcomes t={t} />
+      <CreativeOutcomes t={t} attendedByAd={metrics.data?.attendance?.byAd} />
     </main>
   );
 }

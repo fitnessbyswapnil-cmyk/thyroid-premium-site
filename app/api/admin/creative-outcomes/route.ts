@@ -7,6 +7,10 @@
  * middleware cookies on landing and the lead writer copies into the row. A
  * cheap booking that never closes is the most expensive click in the account —
  * this is where it shows.
+ *
+ * "Showed" is not counted here. Attendance has one record, the Calls sheet,
+ * and the screen fills that column from /api/admin/metrics (attendance.byAd,
+ * lib/metrics attendedByAd), matched on each row's `key`.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
@@ -15,7 +19,8 @@ import { isTestIdentity, isWonRow, PROGRAMME_MIN_AMOUNT } from "@/lib/metrics";
 
 export const dynamic = "force-dynamic";
 
-type Row = { creative: string; spend: number; leads: number; booked: number; showed: number; clients: number; revenue: number };
+/** `key` is the row's UTM Content exactly as the sheet holds it; "" when her rows name none, or for an ad with spend and no lead. */
+type Row = { creative: string; key: string; spend: number; leads: number; booked: number; clients: number; revenue: number };
 
 export async function GET(req: NextRequest) {
   if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -24,7 +29,7 @@ export async function GET(req: NextRequest) {
   const all = (r.data.values as string[][]) ?? [];
   const header = (all[0] ?? []).map((h) => String(h ?? "").trim().toLowerCase());
   const col = (n: string) => header.indexOf(n.toLowerCase());
-  const iUtm = col("UTM Content"), iBooked = col("Booking Status"), iShowed = col("Showed"), iClosed = col("Closed ₹"), iPaid = col("Paid Amount"), iName = col("Name");
+  const iUtm = col("UTM Content"), iBooked = col("Booking Status"), iClosed = col("Closed ₹"), iPaid = col("Paid Amount"), iName = col("Name");
   const iEmail = col("Email"), iPhone = col("Phone"), iProgramme = col("Programme Value");
   const byCreative = new Map<string, Row>();
   for (const row of all.slice(1)) {
@@ -32,10 +37,9 @@ export async function GET(req: NextRequest) {
     // The one test rule (lib/metrics): his emails, his phone, his name.
     if (isTestIdentity({ name: g(iName), email: g(iEmail), phone: g(iPhone) })) continue;
     const creative = g(iUtm) || "(no utm_content)";
-    const e = byCreative.get(creative) ?? { creative, spend: 0, leads: 0, booked: 0, showed: 0, clients: 0, revenue: 0 };
+    const e = byCreative.get(creative) ?? { creative, key: g(iUtm), spend: 0, leads: 0, booked: 0, clients: 0, revenue: 0 };
     e.leads++;
     if (g(iBooked) && !/cancel/i.test(g(iBooked))) e.booked++;
-    if (/^y$/i.test(g(iShowed))) e.showed++;
     const amt = (i: number) => { const n = parseFloat(g(i).replace(/[^\d.]/g, "")); return Number.isFinite(n) && n > 0 ? n : null; };
     const closed = amt(iClosed), paid = amt(iPaid), programme = amt(iProgramme);
     // A client is lib/metrics' win: a programme payment or a sale marked by hand.
@@ -56,7 +60,7 @@ export async function GET(req: NextRequest) {
       const key = id || name;
       const hit = [...byCreative.keys()].find((k) => k === key || k.toLowerCase() === name.toLowerCase());
       if (hit) { const e = byCreative.get(hit)!; e.spend += amt; if (e.creative === id && name) e.creative = `${name} (${id})`; }
-      else byCreative.set(key, { creative: name && id ? `${name} (${id})` : key, spend: amt, leads: 0, booked: 0, showed: 0, clients: 0, revenue: 0 });
+      else byCreative.set(key, { creative: name && id ? `${name} (${id})` : key, key: "", spend: amt, leads: 0, booked: 0, clients: 0, revenue: 0 });
     }
   } else {
     spendNote = "no ad spend cached yet — the hourly refresh fills it";

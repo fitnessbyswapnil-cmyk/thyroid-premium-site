@@ -5,6 +5,7 @@ import {
   isTestIdentity, personKey, windowFor, PROGRAMME_MIN_AMOUNT,
   callsWithoutOutcome, callsToMark, markWindow, MARK_WINDOW_DAYS, MARK_LIST_MAX, MARK_CATCHUP_MAX_DAYS,
   looksLikeTestData, testRuleOf, hiddenAsTestOf, TEST_RULE_LABEL, PLACEHOLDER_EMAIL,
+  attendanceByRow, attendedByAd,
   type Dataset, type LeadRecord, type BookingRecord, type CallRecord,
 } from "./metrics.ts";
 import { BUILT_IN_OWNER_PHONES } from "./owner-filter.ts";
@@ -401,4 +402,129 @@ test("Today shows the one count, in the guide's words, and does not work it out 
   assert.ok(screen.includes("`Calls without an outcome: ${d.callsWithoutOutcome}`"));
   assert.ok(screen.includes('"Every call has an outcome."'));
   assert.ok(screen.includes(">Show older calls to mark<"));
+});
+
+// ── OPS-03: one attendance record, the Calls sheet ───────────────────────────
+// Made-up women only. Each lead also carries what the Leads sheet's own
+// "Showed" column would have said, set to DISAGREE with the Calls sheet, to
+// show that nothing here reads it. LeadRecord has no such field, hence the cast.
+const AD_A = "ad-0001";
+const AD_B = "ad-0002";
+const sheetSaid = (o: Partial<LeadRecord> & { showed: string }): LeadRecord => lead(o as Partial<LeadRecord>);
+
+const ATTENDANCE: Dataset = {
+  leads: [
+    // Joined (Calls: Y). The Leads column says N. Two rows, the same ad.
+    sheetSaid({ row: 101, phone: "9000000401", adId: AD_A, showed: "N" }),
+    sheetSaid({ row: 102, phone: "9000000401", adId: AD_A, showed: "N" }),
+    // Joined. The Leads column is blank.
+    sheetSaid({ row: 103, phone: "9000000402", adId: AD_A, showed: "" }),
+    // Recorded as not joined (Calls: N). The Leads column says Y.
+    sheetSaid({ row: 104, phone: "9000000403", adId: AD_A, showed: "Y" }),
+    // Joined, the other ad. Her first row names no ad; the second does.
+    sheetSaid({ row: 105, phone: "9000000404", adId: "", showed: "" }),
+    sheetSaid({ row: 106, phone: "9000000404", adId: ` ${AD_B} `, showed: "" }),
+    // Joined, and no row of hers names an ad.
+    sheetSaid({ row: 107, phone: "9000000405", showed: "" }),
+    // Booked, slot passed, nobody marked it. The Leads column says Y.
+    sheetSaid({ row: 108, phone: "9000000406", adId: AD_B, showed: "Y" }),
+    // Her only booking was cancelled; a Calls row still names it.
+    sheetSaid({ row: 109, phone: "9000000407", adId: AD_B, showed: "Y" }),
+    // Never booked. The Leads column says Y.
+    sheetSaid({ row: 110, phone: "9000000408", adId: AD_B, showed: "Y" }),
+    // His own test, joined on the Calls sheet. Out of every number.
+    sheetSaid({ row: 111, phone: BUILT_IN_OWNER_PHONES[0], adId: AD_A, showed: "Y" }),
+  ],
+  bookings: [
+    booking({ uid: "att-1", phone: "9000000401", startAt: iso(3 * DAY) }),
+    booking({ uid: "att-2", phone: "9000000402", startAt: iso(3 * DAY) }),
+    booking({ uid: "att-3", phone: "9000000403", startAt: iso(3 * DAY) }),
+    booking({ uid: "att-4", phone: "9000000404", startAt: iso(3 * DAY) }),
+    booking({ uid: "att-5", phone: "9000000405", startAt: iso(3 * DAY) }),
+    booking({ uid: "att-6", phone: "9000000406", startAt: iso(3 * DAY) }),
+    booking({ uid: "att-7", phone: "9000000407", startAt: iso(3 * DAY), cancelled: true }),
+    booking({ uid: "att-own", phone: BUILT_IN_OWNER_PHONES[0], startAt: iso(3 * DAY) }),
+  ],
+  calls: [
+    { bookingUid: "att-1", occurredAt: iso(3 * DAY), attended: true, scorecard: null },
+    { bookingUid: "att-2", occurredAt: iso(3 * DAY), attended: true, scorecard: null },
+    { bookingUid: "att-3", occurredAt: iso(3 * DAY), attended: false, scorecard: null },
+    { bookingUid: "att-4", occurredAt: iso(3 * DAY), attended: true, scorecard: null },
+    { bookingUid: "att-5", occurredAt: iso(3 * DAY), attended: true, scorecard: null },
+    // A Calls row nobody judged is not an outcome.
+    { bookingUid: "att-6", occurredAt: iso(3 * DAY), attended: null, scorecard: null },
+    { bookingUid: "att-7", occurredAt: iso(3 * DAY), attended: true, scorecard: null },
+    { bookingUid: "att-own", occurredAt: iso(3 * DAY), attended: true, scorecard: null },
+  ],
+};
+
+test("the per-ad attended count is the Calls sheet's count, and ignores the Leads sheet's own column", () => {
+  const byAd = attendedByAd(ATTENDANCE);
+  // Counted: the two women under ad A, one under ad B, one with no ad.
+  assert.deepEqual([...byAd.entries()].sort(), [["", 1], [AD_A, 2], [AD_B, 1]]);
+  const total = [...byAd.values()].reduce((a, b) => a + b, 0);
+  assert.equal(total, summarize(ATTENDANCE, windowFor(0, NOW), NOW).attended, "the same number the Showed tile shows, all time");
+  assert.equal(total, 4);
+  // What the Leads column would have given, row by row: a different answer.
+  const sheet = new Map<string, number>();
+  for (const l of ATTENDANCE.leads) {
+    if ((l as LeadRecord & { showed: string }).showed === "Y") sheet.set(String(l.adId ?? "").trim(), (sheet.get(String(l.adId ?? "").trim()) ?? 0) + 1);
+  }
+  assert.deepEqual([...sheet.entries()].sort(), [[AD_A, 2], [AD_B, 3]], "the fixture's two records disagree");
+  // Not counted, each for its own reason.
+  const woman = (phone: string) =>
+    attendedByAd({
+      leads: ATTENDANCE.leads.filter((l) => l.phone === phone),
+      bookings: ATTENDANCE.bookings.filter((b) => b.phone === phone),
+      calls: ATTENDANCE.calls,
+    });
+  assert.equal(woman("9000000402").get(AD_A), 1, "the helper finds a woman who did join");
+  assert.equal(woman("9000000403").size, 0, "recorded as not joined");
+  assert.equal(woman("9000000406").size, 0, "a call nobody marked");
+  assert.equal(woman("9000000407").size, 0, "a cancelled booking");
+  assert.equal(woman("9000000408").size, 0, "never booked");
+  assert.equal(woman(BUILT_IN_OWNER_PHONES[0]).size, 0, "his own test");
+});
+
+test("a woman who joined counts once, under the first of her rows that names an ad", () => {
+  const byAd = attendedByAd(ATTENDANCE);
+  assert.equal(byAd.get(AD_A), 2, "two rows under one ad are one woman");
+  assert.equal(byAd.get(AD_B), 1, "a blank first row does not hide the ad on her second");
+  // Two calls, both joined: still one woman.
+  const twice: Dataset = {
+    leads: [lead({ row: 201, phone: "9000000411", adId: AD_A })],
+    bookings: [booking({ uid: "tw-1", phone: "9000000411" }), booking({ uid: "tw-2", phone: "9000000411" })],
+    calls: [
+      { bookingUid: "tw-1", occurredAt: iso(DAY), attended: true, scorecard: null },
+      { bookingUid: "tw-2", occurredAt: iso(DAY), attended: true, scorecard: null },
+    ],
+  };
+  assert.deepEqual([...attendedByAd(twice).entries()], [[AD_A, 1]]);
+});
+
+test("attendanceByRow: every row of hers carries the Calls sheet's answer, and an unmarked woman carries none", () => {
+  const byRow = attendanceByRow(ATTENDANCE);
+  assert.deepEqual(
+    [...byRow.entries()].sort((a, b) => a[0] - b[0]),
+    [[101, "Y"], [102, "Y"], [103, "Y"], [104, "N"], [105, "Y"], [106, "Y"], [107, "Y"]],
+  );
+  // No entry: unmarked, cancelled, never booked, and his own test.
+  for (const row of [108, 109, 110, 111]) assert.equal(byRow.has(row), false, `row ${row}`);
+});
+
+test("joined once outweighs a recorded no-show, whichever call came first", () => {
+  const mixed = (first: boolean, second: boolean): Dataset => ({
+    leads: [lead({ row: 301, phone: "9000000421" })],
+    bookings: [
+      booking({ uid: "mx-1", phone: "9000000421", startAt: iso(9 * DAY) }),
+      booking({ uid: "mx-2", phone: "9000000421", startAt: iso(2 * DAY) }),
+    ],
+    calls: [
+      { bookingUid: "mx-1", occurredAt: iso(9 * DAY), attended: first, scorecard: null },
+      { bookingUid: "mx-2", occurredAt: iso(2 * DAY), attended: second, scorecard: null },
+    ],
+  });
+  assert.equal(attendanceByRow(mixed(false, true)).get(301), "Y");
+  assert.equal(attendanceByRow(mixed(true, false)).get(301), "Y");
+  assert.equal(attendanceByRow(mixed(false, false)).get(301), "N");
 });

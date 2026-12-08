@@ -24,6 +24,13 @@ export type MetricsPayload = {
   hiddenAsTest: HiddenAsTest;
   month: { revenue: number; won: number };
   allTime: { won: number; attended: number; revenue: number };
+  /**
+   * Who joined a call, from the Calls sheet, all time. `byRow`: Leads-sheet
+   * row number to "Y" (joined) or "N" (recorded as not joined); a row with no
+   * entry has no recorded outcome. `byAd`: women who joined, counted once,
+   * by the UTM Content that brought them ("" when her rows name none).
+   */
+  attendance: { byRow: Record<string, "Y" | "N">; byAd: Record<string, number> };
   checklist: ChecklistSummary;
   /** Per woman: funnel by furthest stage, pipeline/nurture, the one action list. */
   journey: {

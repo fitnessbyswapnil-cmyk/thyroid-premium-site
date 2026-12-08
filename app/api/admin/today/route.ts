@@ -32,7 +32,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
 import { readMessages } from "@/lib/wa-messages";
 import { deliveryFromMessages, type TemplateDelivery } from "@/lib/wa-delivery";
-import { summarize, windowFor, checklistSummary, isTestIdentity, personKey, identityKeys, callsWithoutOutcome, callsToMark, markWindow } from "@/lib/metrics";
+import { summarize, windowFor, checklistSummary, isTestIdentity, personKey, identityKeys, callsWithoutOutcome, callsToMark, markWindow, attendanceByRow } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import { readCalls } from "@/lib/crm-calls";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
@@ -105,7 +105,6 @@ export async function GET(req: NextRequest) {
     paidAmount: col(header, "Paid Amount"),
     bookingStatus: col(header, "Booking Status"),
     sessionDate: col(header, "Session Date"),
-    showed: col(header, "Showed"),
     score: col(header, "Lead Score (/100)"),
     email: col(header, "Email"),
     programmeValue: col(header, "Programme Value"),
@@ -273,10 +272,13 @@ export async function GET(req: NextRequest) {
   // The scoreboard for the badges above. Of the consultations actually held in
   // the last fortnight, how many had the person who shares the decision on
   // them. A third today; the number worth reaching is seventy.
+  // "Held" is the Calls sheet's answer for her (lib/metrics attendanceByRow),
+  // the one attendance record. `rows` starts at sheet row 2.
+  const joinedByRow = attendanceByRow(metricsData);
   const presence = dmPresenceRate(
-    rows.map((r): PresenceRecord => ({
+    rows.map((r, i): PresenceRecord => ({
       sessionDate: cell(r, C.sessionDate),
-      showed: cell(r, C.showed),
+      showed: joinedByRow.get(i + 2) ?? "",
       dmPresent: cell(r, C.dmPresent),
     })),
     now,
