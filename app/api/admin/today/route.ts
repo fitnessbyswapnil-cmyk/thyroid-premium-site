@@ -42,6 +42,7 @@ import { dmPresenceRate, type PresenceRecord } from "@/lib/dm-presence";
 import { cachedSpend } from "@/lib/ads-cache";
 import { savedReportsForPhones } from "@/lib/report-save";
 import { readMarks } from "@/lib/journey-marks";
+import { readPrePaymentAccepted } from "@/lib/terms-agree-store";
 import {
   buildCard, cardCounts, dropOffFunnel, dropStepOf, factsOf, inboxStats, inDropBar, sameIstDay, sortCards,
   type Badge, type ClientCard, type InboxEvent, type PaidAsk,
@@ -494,8 +495,13 @@ export async function GET(req: NextRequest) {
   });
   const badges = new Map<string, Badge>();
   for (const c of callsToday) if (c.badge) badges.set(c.personId, c.badge);
+  // Who has replied I AGREE to the current Terms (LEG-04, lib/terms-agree-store).
+  // Asked only about the women whose next step is the payment link: one D1
+  // read, none when there is no such woman. A failed read counts nobody.
+  const termsAccepted = await readPrePaymentAccepted(J.journeys.filter((j) => j.agreedButUnpaid).map((j) => j.phone));
   const ctx = {
     now,
+    termsAccepted,
     marks,
     reports,
     inbox,

@@ -37,6 +37,7 @@
 import { createHash } from "node:crypto";
 import { buildUserData, type ActionSource, type EventData, type UserData } from "./server-tracking.ts";
 import { isStopInbound, STOP_REPLY_TEXT, type OptOutRecord } from "./wa-optout.ts";
+import { isAgreeInbound, queueTermsAgree, type RecordTermsAgree } from "./terms-agree-store.ts";
 import { sendWhatsAppText } from "./whatsapp.ts";
 import { istDayKey } from "./ist-day.ts";
 import type { StatusInput } from "./wa-status.ts";
@@ -266,6 +267,8 @@ export type WebhookDeps = {
   /** lib/wa-optout recordOptOut. Only "added" earns the STOP reply; a plain
    *  true (on the list, newness unknown) never does. */
   recordOptOut: (phone: string) => Promise<OptOutRecord | boolean>;
+  /** Her "I AGREE" to the Terms (LEG-04). Defaults to lib/terms-agree-store recordTermsAgree. */
+  recordTermsAgree?: RecordTermsAgree;
   /** Free-form text inside her window. Defaults to lib/whatsapp sendWhatsAppText. */
   sendText?: (to: string, text: string) => Promise<{ sent: boolean; messageId?: string; skipped?: string; error?: string }>;
   sendReportReceived: (phone: string, kind: string) => Promise<unknown>;
@@ -376,6 +379,20 @@ export async function processWebhook(
           } catch (err) {
             error(`[wa-webhook] opt-out store threw id=${id || "(none)"}: ${errText(err)}`);
           }
+        }
+      }
+
+      // ── "I AGREE" to the Terms, before her payment link (LEG-04) ──
+      // Trusted only, exactly like the STOP branch above: an unverified POST
+      // must never put an acceptance on someone's number. One row in D1
+      // (lib/terms-agree-store), written in after(), never as a bare promise.
+      // No reply is sent and nothing goes to Meta. Her message is still
+      // stored below, so the thread shows what she said.
+      if (isAgreeInbound(m)) {
+        if (!ctx.trusted) {
+          log(`[wa-webhook] terms agree not recorded for ***${phone.slice(-4)} id=${id || "(none)"}: signature not verified`);
+        } else {
+          queueTermsAgree({ phone, messageId: id, timestampS: m.timestamp }, { after: deps.after, record: deps.recordTermsAgree, log, error });
         }
       }
 

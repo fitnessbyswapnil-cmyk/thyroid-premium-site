@@ -35,6 +35,7 @@ import { coverageOf } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import type { ActionItem, FunnelStage, Reached } from "@/lib/journey";
 import { readMarks } from "@/lib/journey-marks";
+import { readPrePaymentAccepted } from "@/lib/terms-agree-store";
 import { savedReportsForPhones } from "@/lib/report-save";
 import { buildCard, factsOf, inboxStats, type CardContext, type ClientCard } from "@/lib/next-action";
 import { readFlags } from "@/lib/automation-flags";
@@ -179,8 +180,13 @@ export async function GET(req: NextRequest) {
     readFlags().catch(() => null),
     readPaymentLinks().catch(() => ({})),
   ]);
+  // Who has replied I AGREE to the current Terms (LEG-04, lib/terms-agree-store).
+  // Asked only about the women whose next step is the payment link: one D1
+  // read, none when there is no such woman. A failed read counts nobody.
+  const termsAccepted = await readPrePaymentAccepted(journeys.filter((j) => j.agreedButUnpaid).map((j) => j.phone));
   const cardCtx: CardContext = {
     now: nowMs,
+    termsAccepted,
     marks,
     reports,
     // The dataset's thread has no words, so Pipeline cannot see a failed

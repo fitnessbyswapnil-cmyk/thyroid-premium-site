@@ -431,7 +431,8 @@ test("follow-up words: plain, no exclamation marks, and only facts she was told"
 
 test("said yes, no payment: Send payment link now (it IS follow-up 1), then day 3 and 7", () => {
   const start = NOW - 3 * HOUR;
-  const base = pitchedOn(start, { agreedButUnpaid: true, action: item("agreed_unpaid"), payLink: LINK, marks: { summary_sent: { at: start + HOUR, url: "" } } });
+  // termsAccepted since LEG-04: the link is offered once her I AGREE is on record (lib/terms-agree-card.test.ts holds the ask).
+  const base = pitchedOn(start, { agreedButUnpaid: true, termsAccepted: true, action: item("agreed_unpaid"), payLink: LINK, marks: { summary_sent: { at: start + HOUR, url: "" } } });
   const c = buildCard(base, NOW);
   assert.equal(c.primary?.id, "pay_link");
   assert.equal(c.primary?.label, "Send payment link");

@@ -45,7 +45,8 @@ export type MarkKind =
   | "onboarded"
   | "followup_1"
   | "followup_2"
-  | "followup_3";
+  | "followup_3"
+  | "terms_ask";
 
 export const MARK_KINDS: readonly MarkKind[] = [
   "notes_made",
@@ -58,6 +59,7 @@ export const MARK_KINDS: readonly MarkKind[] = [
   "followup_1",
   "followup_2",
   "followup_3",
+  "terms_ask",
 ];
 
 export type Mark = { at: number; url: string };

@@ -131,7 +131,9 @@ test("a number that is not 10 digits, or a kind that is not a mark, is never sto
   assert.equal(rows(o.sqlite).length, 0);
   assert.equal(isMarkKind("followup_3"), true);
   assert.equal(isMarkKind("followup_4"), false);
-  assert.equal(MARK_KINDS.length, 10);
+  // 11 since LEG-04: terms_ask, his ask to accept the Terms before the payment link.
+  assert.equal(isMarkKind("terms_ask"), true);
+  assert.equal(MARK_KINDS.length, 11);
 });
 
 test("never throws: a broken database costs the mark, not the button", async () => {

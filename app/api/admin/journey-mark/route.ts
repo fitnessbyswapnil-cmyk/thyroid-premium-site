@@ -34,6 +34,7 @@ const BY_HIS_CLICK: ReadonlySet<string> = new Set<MarkKind>([
   "followup_3",
   "thank_you_sent",
   "summary_sent",
+  "terms_ask",
 ]);
 
 export async function POST(req: NextRequest) {

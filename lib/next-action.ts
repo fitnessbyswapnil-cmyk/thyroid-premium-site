@@ -54,6 +54,7 @@ import { STAGE_LABEL, type Stage, type Urgency } from "./crm-stage.ts";
 import type { Window } from "./metrics.ts";
 import { draftWaLink, firstName } from "./draft-message.ts";
 import type { Mark, MarkKind, Marks } from "./journey-marks.ts";
+import { TERMS_ASK_LABEL, termsAskNote, termsAskText } from "./terms-agree.ts";
 
 // ── Owner-confirmable rules. One place each. ────────────────────────────────
 
@@ -160,6 +161,8 @@ export type CardFacts = {
   draft: { text: string; wa: string } | null;
   /** payLinkFor(her quoted amount), or null when there is no link for it. */
   payLink: string | null;
+  /** She replied I AGREE to the current Terms on WhatsApp (lib/terms-agree). Absent: no record, so the ask comes first. */
+  termsAccepted?: boolean;
   templates: { followups: boolean; reminder: boolean };
   paidAsk: PaidAsk | null;
   badge: Badge | null;
@@ -175,6 +178,8 @@ export type CardContext = {
   queue?: Map<string, { item: ActionItem; index: number }>;
   drafts?: Map<string, { text: string; wa: string }>;
   payLink?: (amount: number) => string | null;
+  /** Last 10 digits of the women with an I AGREE on record for the current Terms (lib/terms-agree-store). */
+  termsAccepted?: Set<string>;
   templates?: { followups: boolean; reminder: boolean };
   paidAsk?: Map<string, PaidAsk>;
   badges?: Map<string, Badge>;
@@ -397,6 +402,7 @@ export function factsOf(j: Journey, ctx: CardContext): CardFacts {
     queueIndex: q ? q.index : -1,
     draft: ctx.drafts?.get(j.id) ?? null,
     payLink: quoted && ctx.payLink ? ctx.payLink(quoted) : null,
+    ...(phone.length === 10 && ctx.termsAccepted?.has(phone) ? { termsAccepted: true } : {}),
     templates: ctx.templates ?? { followups: false, reminder: false },
     paidAsk: ctx.paidAsk?.get(j.id) ?? null,
     badge: ctx.badges?.get(j.id) ?? null,
@@ -873,6 +879,24 @@ export const ACTIONS: readonly ActionDef[] = [
     id: "pay_link",
     build: (f, now) => {
       if (f.action?.kind !== "agreed_unpaid" || markFor(f, "followup_1", callStartOf(f))) return null;
+      // The Terms first (LEG-04, lib/terms-agree): with no I AGREE on record
+      // for the current version this step is the ask, never the link. Sent on
+      // his click like every message here. It records terms_ask, not
+      // followup_1, so the payment link is still the next step once she agrees.
+      if (!f.termsAccepted) {
+        const send = plan(f, now, termsAskText());
+        return {
+          id: "pay_link",
+          kind: "message",
+          label: TERMS_ASK_LABEL,
+          step: "paid",
+          reason: ACTION_LABEL.agreed_unpaid,
+          send,
+          mark: "terms_ask",
+          queueKind: "agreed_unpaid",
+          note: termsAskNote({ asked: !!markFor(f, "terms_ask", callStartOf(f)), windowOpen: send.windowOpen }),
+        };
+      }
       const note = noLinkNote(f);
       return {
         id: "pay_link",
