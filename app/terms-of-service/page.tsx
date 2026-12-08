@@ -21,6 +21,7 @@ export default function TermsOfServicePage() {
   return (
     <LegalDocument
       md={TERMS_V1_0_MD}
+      version={meta.version}
       seeAlso={{ href: refundMeta.path, label: refundMeta.title }}
     />
   );

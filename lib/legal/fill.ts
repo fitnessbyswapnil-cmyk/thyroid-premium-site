@@ -6,9 +6,11 @@
  * can reach across from one bracket to the next.
  *
  * The distinct brackets in the two v1.0 texts (6-Dec-2026), and what fills
- * each:
+ * each. The v1.1 texts carry the same brackets and no new one:
  *   [DD Month YYYY]                     effectiveDate (Effective Date, Last
- *                                       Updated and "v1.0 dated ...")
+ *                                       Updated and "v1.0 dated ..."). Each
+ *                                       version has its own date: a page
+ *                                       passes legalDetailsFor(its version)
  *   [UDYAM-MH-XX-XXXXXXX]               udyam
  *   [Full Address]                      address; null deletes it with its
  *                                       comma ("Mumbai, Maharashtra, India")

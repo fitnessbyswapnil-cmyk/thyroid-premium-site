@@ -23,6 +23,7 @@ export default function TermsOfServiceV1_0Page() {
   return (
     <LegalDocument
       md={TERMS_V1_0_MD}
+      version={meta.version}
       seeAlso={{ href: refundMeta.path, label: refundMeta.title }}
       archivedNote="Version 1.0 (archived copy)"
     />
