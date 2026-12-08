@@ -13,6 +13,7 @@ import RevealOnScroll from "./RevealOnScroll";
 import StuckLoop from "./StuckLoop";
 import LeanMethod from "./LeanMethod";
 import { programmePrice } from "@/lib/offer";
+import { PROMISE_SHORT } from "@/lib/legal/promise";
 
 /**
  * /decode — the FREE 1-1 consultation offer. Ad traffic only.
@@ -37,7 +38,7 @@ import { programmePrice } from "@/lib/offer";
  * that names the method, the video right under it, the button, then a lot of
  * proof before any argument:
  *   1 hero (cream) ...... who-it's-for pill, headline with the method's name,
- *                         the week-4 promise, the four things I fix, the
+ *                         the written promise (short form), how he works, the
  *                         owner's video, button, the 5-calls line, one-tap
  *                         start, stat tiles
  *   2 results (sand) .... every woman's before/after and messages + button
@@ -129,6 +130,11 @@ import { programmePrice } from "@/lib/offer";
  * (cost, online or gym, who sees her reports, family on the call) and the
  * price line switched on above the last button, as a measured test. The one
  * price comes from lib/offer.ts. Notes at FAQ and at SHOW_PROGRAMME_PRICE.
+ *
+ * WP-A11 (OFF-02). The line under the headline is the written promise, short
+ * form, read from lib/legal/promise.ts: the same promise as the Terms of
+ * Service v1.1 and the after-call summary. It replaced the week-4 line. The
+ * full promise is not on this page (the word budget); it is in the Terms.
  */
 
 // The proof blocks (7-Dec-2026, owner picked each look from three):
@@ -496,7 +502,7 @@ export default function DecodePage() {
 
       {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
       {/* Left-aligned copy since 6-Dec-2026 (phase 2): pill, headline,
-          the week-4 promise, the four things I fix, button, the 5-calls
+          the written promise (short form), how he works, button, the 5-calls
           line and trust line read down one left edge. The one-tap start and the video stay panels.
 
           7-Dec-2026 (Aakash order, owner approved): who it is for in a red
@@ -555,21 +561,33 @@ export default function DecodePage() {
               from woman to woman. The two figures are the owner's, from his
               client records; nobody else fills them in and no placeholder
               ships. The exact sentence and its place (between this headline
-              and the week-4 line) are pinned in lib/decode-landing.test.ts,
+              and the promise line) are pinned in lib/decode-landing.test.ts,
               beside a todo that says what to change when it goes in. Client
               results stay proof, never the promise. Do not give it the class
               hero-proof: that one is the stat tiles' (premium/hero-media.css). */}
 
-          {/* THE WEEK-4 PROMISE (owner approved, 7-Dec-2026). Until then this
-              line read "Or I'll keep coaching you free until you get there."
-              That promised an outcome (that she gets there), which clashes
-              with Terms 15.2 (lib/legal/terms-v1-0.ts: no guarantee of any
-              specific outcome). This one promises only what he controls, a
-              rebuilt plan at no extra cost, on a condition she controls. Same
-              element and style as the old line; the class keeps its old name
-              so the order test and premium/page.css still find it. */}
+          {/* THE WRITTEN PROMISE, SHORT FORM (WP-A11, OFF-02). One promise,
+              the same on this page, in the Terms of Service v1.1 (clause
+              15.4, lib/legal/terms-v1-1.ts) and on the after-call summary.
+              The words are not typed here: they come from
+              lib/legal/promise.ts, so the three cannot drift. The short form
+              says nothing the full promise does not. It promises more
+              coaching, which is his to give, on a condition she controls;
+              it does not promise a result (Terms 15.2 stands in v1.1). The
+              figure and the weeks in it are the condition of that remedy,
+              not a result promised: the COMPLIANCE FLOOR at the top of this
+              file still governs every other line of the hero.
+
+              History of this line. Until 7-Dec-2026: "Or I'll keep coaching
+              you free until you get there.", which promised an outcome. From
+              7-Dec-2026 (owner approved) until WP-A11: "Follow the plan, and
+              if your weight hasn't moved by week 4, I rebuild it with you at
+              no extra cost.", a promise that was on this page and nowhere in
+              the Terms. Same element and style throughout; the class keeps
+              its old name so the order test and premium/page.css still find
+              it. */}
           <p className="hero-guarantee mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
-            Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.
+            {PROMISE_SHORT}
           </p>
 
           {/* 8-Dec-2026 (WP-A2, OFF-04): three true sentences about how he

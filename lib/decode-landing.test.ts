@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { QUESTION_COUNT } from "../app/decode/first-question.ts";
 import { FIRST_VIEW, firstView } from "./decode-proof-cut.ts";
 import { programmePrice } from "./offer.ts";
+import { PROMISE, PROMISE_SHORT } from "./legal/promise.ts";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -76,6 +77,12 @@ const withCount = (line: string) => line.replace(COUNT_SLOT, String(QUESTION_COU
 const tapsComeFromTheList = (line: string) => /\{QUESTION_COUNT\}/.test(line) && !/\d+\s+quick taps/.test(line);
 /** The middot written as an entity or as the character reads the same. */
 const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
+
+/** How the page writes the written promise's short form: the constant from
+ *  lib/legal/promise.ts, in JSX. Never typed on the page (WP-A11). */
+const PROMISE_SLOT = /\{PROMISE_SHORT\}/g;
+/** A page source with the promise filled in, as she reads it. */
+const withPromise = (code: string) => code.replace(PROMISE_SLOT, PROMISE_SHORT);
 
 /** The hero section of a comment-stripped page source. */
 const heroOf = (code: string) =>
@@ -449,15 +456,18 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
     "the headline promises the work and names the method; what is blocking it is the one red phrase",
   );
   assert.equal((hero.match(/className="decode-gold"/g) ?? []).length, 1, "one red key phrase in the hero");
-  // The week-4 promise under the headline, word for word (7-Dec-2026; its
-  // own test below says why the old guarantee went).
+  // The written promise under the headline, short form, word for word
+  // (WP-A11; its own test below says where the words come from and why the
+  // week-4 line it replaced went). Until WP-A11 this pinned "Follow the
+  // plan, and if your weight hasn't moved by week 4, I rebuild it with you
+  // at no extra cost."
   assert.ok(
-    hero.includes(
-      "Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.",
+    withPromise(hero).includes(
+      "Follow the plan and log it. If you have not lost 5 kg in 12 weeks, I coach you 4 more weeks at no cost.",
     ),
   );
   // Three sentences, word for word and in this order, in the sub block
-  // under the week-4 line.
+  // under the promise line.
   assert.match(
     hero,
     /<p className="hero-sub[^"]*">\s*Thyroid only\. I coach you myself, every week\. I work alongside your doctor and never touch your medicine\.\s*<\/p>/,
@@ -489,8 +499,8 @@ const kgPromiseIsQualified = (hero: string) => {
 };
 
 test("the headline promises his work; a kilogram promise can only return with its qualifier", () => {
-  // 8-Dec-2026 (WP-A2, LEG-01; Terms 15.2 is pinned by the week-4 test
-  // below). One headline ships: no variant, no flag.
+  // 8-Dec-2026 (WP-A2, LEG-01; Terms 15.2 is pinned by the written-promise
+  // test below). One headline ships: no variant, no flag.
   const code = rendered("app/decode/page.tsx");
   const hero = heroOf(code);
   assert.doesNotMatch(code, KG_PROMISE, "no kilogram promise anywhere in what the page writes");
@@ -680,31 +690,71 @@ test("the page, the quiz and the result say what a coach does, in these words", 
   assert.deepEqual([typed(score), typed(quiz), typed(code)], [1, 0, 0], "typed once, in ScoreReport.tsx");
 });
 
-test("the old keep-coaching-free promise is gone from /decode, and the week-4 line sits where it was", () => {
-  // 7-Dec-2026 (owner approved). "Or I'll keep coaching you free until you
-  // get there." promised an outcome, and Terms 15.2 says the Company
-  // guarantees none. The week-4 line promises a rebuilt plan at no extra
-  // cost, which is his to give. Comments stripped: they quote the old line
-  // to explain why it went.
+test("the written promise sits under the headline, from one constant, and the two older promises are gone", () => {
+  // WP-A11 (OFF-02). One promise, the same on this page, in the Terms of
+  // Service v1.1 and on the after-call summary. The page reads the short form
+  // from lib/legal/promise.ts and types none of it.
+  //
+  // History, kept because each change had a reason:
+  //  - until 7-Dec-2026: "Or I'll keep coaching you free until you get
+  //    there." It promised an outcome, and Terms 15.2 says the Company
+  //    guarantees none.
+  //  - 7-Dec-2026 (owner approved) until WP-A11: "Follow the plan, and if
+  //    your weight hasn't moved by week 4, I rebuild it with you at no extra
+  //    cost." This test pinned it, against clause 15.2 of v1.0. It was a
+  //    promise on the page that the Terms did not carry.
+  // Comments are stripped before reading: they quote the old lines to
+  // explain why they went.
+  //
+  // The clauses this line answers to, in the version that carries the
+  // promise. If either changes, revisit the hero. Until WP-A11 this read
+  // clause 15.2 of lib/legal/terms-v1-0.ts.
+  const terms = read("lib/legal/terms-v1-1.ts");
   assert.match(
-    read("lib/legal/terms-v1-0.ts"),
+    terms,
     /15\.2 The Company does not guarantee any specific outcome/,
-    "the clause this line answers to; if it changes, revisit the hero",
+    "v1.1 still guarantees no result: the promise is more coaching, not an outcome",
+  );
+  assert.ok(
+    terms.includes(`15.4 The Company makes this promise to the Client: "${PROMISE}"`),
+    "the Terms carry the full promise the hero line is the short form of",
   );
   const files = ["app/decode", "app/decode/proof", "app/decode/quiz"].flatMap((dir) =>
     readdirSync(join(root, dir)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`),
   );
   assert.ok(files.includes("app/decode/page.tsx") && files.includes("app/decode/DecodeQuiz.tsx"));
   for (const f of files) {
-    assert.ok(!/keep coaching you free|until you get there/i.test(rendered(f)), `${f} still makes the old promise`);
+    const text = rendered(f);
+    assert.ok(!/keep coaching you free|until you get there/i.test(text), `${f} still makes the keep-coaching-free promise`);
+    assert.ok(!/by week 4|rebuild it with you|no extra cost/i.test(text), `${f} still makes the week-4 promise`);
   }
   const code = rendered("app/decode/page.tsx");
   assert.match(
     code,
-    /<p className="hero-guarantee[^"]*">\s*Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost\.\s*<\/p>/,
-    "same element and class as the old line",
+    /<p className="hero-guarantee[^"]*">\s*\{PROMISE_SHORT\}\s*<\/p>/,
+    "same element and class as the lines it replaced, and the words come from lib/legal/promise.ts",
   );
-  assert.equal((code.match(/no extra cost/g) ?? []).length, 1, "said once, in the hero");
+  assert.match(PAGE, /^import \{ PROMISE_SHORT \} from "@\/lib\/legal\/promise";$/m);
+  assert.equal((code.match(PROMISE_SLOT) ?? []).length, 1, "said once, in the hero");
+  // As she reads it: "no cost" once on the whole page, and no promise typed
+  // by hand beside the constant.
+  const asRead = withPromise(code);
+  assert.equal((asRead.match(/no cost/g) ?? []).length, 1, "said once, in the hero");
+  assert.equal((code.match(/Follow the plan/g) ?? []).length, 0, "the promise is not typed on the page");
+  // The full promise stays off this page (the word budget); the Terms and
+  // the summary carry it.
+  assert.doesNotMatch(code, /\{PROMISE\}/, "the full promise is not printed on /decode");
+  // Nothing on /decode offers what the Terms do not: no refundable token, no
+  // paying the rest on a result. Both ways.
+  const SPOKEN_ONLY = /refundable|pay the rest (only )?after|results gate/i;
+  for (const f of files) assert.doesNotMatch(read(f), SPOKEN_ONLY, f);
+  assert.match("a refundable token of 2,000", SPOKEN_ONLY);
+  assert.match("pay the rest only after 4-5 kg is gone", SPOKEN_ONLY);
+  assert.match("Pay the rest after week 6", SPOKEN_ONLY);
+  assert.match("offer the results gate", SPOKEN_ONLY);
+  assert.doesNotMatch(PROMISE, SPOKEN_ONLY);
+  assert.doesNotMatch(PROMISE_SHORT, SPOKEN_ONLY);
+  assert.doesNotMatch("The call is free, and you decide after it.", SPOKEN_ONLY);
 });
 
 test("the hero says he takes only 5 calls a week, once, quietly", () => {
@@ -936,9 +986,9 @@ test("the coach section says only what the owner said, and the hype stays off", 
   // one is benchmarked against. They are not his and never go on this page.
   // The keep-coaching-free guarantee USED to be banned by this same line; the
   // owner adopted it deliberately on 23-Sep as his own offer. On 7-Dec-2026 it
-  // became the week-4 rebuild promise, to match Terms 15.2 (see "the old
-  // keep-coaching-free promise is gone" below). The false-scale claims stay
-  // banned.
+  // became the week-4 rebuild promise, to match Terms 15.2, and with WP-A11
+  // the written promise (see "the written promise sits under the headline"
+  // above). The false-scale claims stay banned.
   assert.ok(!/50,000|S\.H\.A\.P\.E/i.test(COACH + PAGE), "never the reference page's claims");
 });
 
@@ -963,8 +1013,16 @@ test("the coach section says only what the owner said, and the hype stays off", 
 // not fixed and were here before are 122 words together, so (b) on its own
 // would mean cutting nearly all five. Do not raise either number again to
 // make room for new copy.
+//
+// WP-A11 (OFF-02): WORD_HOLD moved 736 -> 738, ON PURPOSE, and WORD_BUDGET
+// did not move. The line under the headline became the written promise's
+// short form, which is two words longer by this count than the week-4 line
+// it replaced (25 for 23). The words are fixed, the same as the Terms and
+// the summary, so there is nothing in that line to cut. 738 is the count
+// measured with it in: the hold test still fails on word 739. The owner's
+// choice above (a budget, or named cuts) now starts from 738.
 const WORD_BUDGET = 620;
-const WORD_HOLD = 736;
+const WORD_HOLD = 738;
 /** The words the page itself writes: JSX text and string constants, not the
  *  proof components, the imports, the metadata or the class names. */
 const pageWords = () => {
@@ -981,6 +1039,10 @@ const pageWords = () => {
     // {slot} is not matched below, so without this the whole price line
     // would go uncounted.
     .replace(PRICE_SLOT, programmePrice())
+    // WP-A11: the same for the written promise. The line under the headline
+    // reads its words from lib/legal/promise.ts, so fill them in here or the
+    // whole line would go uncounted.
+    .replace(PROMISE_SLOT, PROMISE_SHORT)
     .replace(/`([^`\n]*)`/g, '"$1"')
     .replace(/className="[^"]*"|style=\{\{[\s\S]*?\}\}|href="[^"]*"|aria-[a-z]+="[^"]*"|id="[^"]*"|key=\{[^}]*\}/g, " ");
   const text = [
@@ -993,7 +1055,7 @@ const pageWords = () => {
 
 test(
   "the page's own words are back under the 620-word budget",
-  { todo: "WP-A4 (LEG-03) took /decode to 626 words with the report's exact words; WP-A5's shorter line under the button brought it to 624; WP-A8 (LP-04) took it to 736 with the four FAQ answers the audit asks for and the short price line; the owner decides: a budget of 736, or named cuts (OWN-32)" },
+  { todo: "WP-A4 (LEG-03) took /decode to 626 words with the report's exact words; WP-A5's shorter line under the button brought it to 624; WP-A8 (LP-04) took it to 736 with the four FAQ answers the audit asks for and the short price line; WP-A11 (OFF-02) took it to 738 with the written promise's short form under the headline; the owner decides: a budget of 738, or named cuts (OWN-32)" },
   () => {
     const words = pageWords();
     assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}`);
@@ -1087,9 +1149,16 @@ test("the page's own words stay under budget", () => {
   //        the call (8 + 22) = 132.
   // The hold is that count exactly. The owner's choice between a higher
   // budget and named cuts is in the note above WORD_BUDGET.
+  //
+  // WP-A11 (736 -> 738, ceiling NOT raised, the hold MOVED on purpose): the
+  // written promise's short form under the headline is 25 words by this
+  // count, where the week-4 line was 23 ("hasn&rsquo;t" counted as three).
+  // The counter fills the promise in from lib/legal/promise.ts, the way it
+  // fills in the taps count and the price.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
   assert.equal(WORD_BUDGET, 620, "the budget is the owner's number: it moves only with his yes");
+  assert.equal(words.length, 738, "the count the hold was set from; if this moves, say why in the note above");
   assert.ok(
     words.length <= WORD_HOLD,
     `the page writes ${words.length} words of its own. It is already over its ${WORD_BUDGET}-word budget and held at ${WORD_HOLD}: cut, do not add`,
