@@ -16,7 +16,11 @@
  *  - "the four years this weight took to arrive" reads "the years …": the
  *    four was the sample's, and her answer is a band, not a number;
  *  - each A4 page is sized in millimetres, so a print is exactly two sheets;
- *  - a section whose source is empty is left out rather than shown blank.
+ *  - a section whose source is empty is left out rather than shown blank;
+ *  - page 2 carries the written promise, in full, between "What you get"
+ *    and the ask (WP-A11, OFF-02). The words are not typed here: they are
+ *    PROMISE from lib/legal/promise.ts, the same sentence as clause 15.4 of
+ *    the Terms of Service v1.1 and the long form of the line on /decode.
  *
  * EVERYTHING FROM HIS NOTES IS ESCAPED
  * Her words, his blockers and every cell he typed go through esc(). A "<" in a
@@ -33,6 +37,7 @@
  * 100%, which is the normal case.
  */
 import type { SummaryModel } from "./summary.ts";
+import { PROMISE } from "./legal/promise.ts";
 
 export function esc(s: string): string {
   return String(s ?? "")
@@ -181,6 +186,13 @@ const CSS = `
      on a page full enough to have no slack for margin-top:auto to give. */
   th:not(:last-child),td:not(:last-child){padding-right:12px}
   .gets{margin-bottom:18px}
+
+  /* ── the written promise: the same words as the Terms, never reworded ──
+     Its own bottom margin keeps the gap above the ask that .gets used to
+     give; margins do not collapse in this flex column, so it takes no top
+     margin of its own. */
+  .prm{margin-top:0;margin-bottom:16px}
+  .prm p{font-size:11px;line-height:1.4;color:var(--ink);font-weight:500}
 
   /* The bottom of page 1 is deliberately quiet: one line, a lot of air. */
   .bridge{margin-top:auto;padding-top:34px;text-align:center}
@@ -380,6 +392,11 @@ ${m.deliverables
   .map((d) => `      <div class="d"><i>${esc(d.mark)}</i><span><b>${esc(d.title)}</b>${esc(d.body)}<em>${esc(d.tag)}</em></span></div>`)
   .join("\n")}
     </div>
+  </div>
+
+  <div class="sec prm">
+    <div class="lbl">My promise, in writing</div>
+    <p>${esc(PROMISE)}</p>
   </div>
 
   <div class="ask${price ? "" : " solo"}">${price}

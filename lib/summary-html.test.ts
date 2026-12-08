@@ -6,10 +6,14 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { SPENT_COLUMNS, SYMPTOM_COLUMNS, type NotesContent, type NotesKey, type NotesPart } from "./drive.ts";
 import { buildSummary, type SummaryModel } from "./summary.ts";
 import { esc, stepHtml, summaryHtml } from "./summary-html.ts";
 import { PROGRAMME_PRICE, programmePrice, twoParts } from "./offer.ts";
+import { PROMISE, PROMISE_SHORT } from "./legal/promise.ts";
+import { TERMS_V1_1_MD } from "./legal/terms-v1-1.ts";
 
 type Parts = Partial<Record<NotesKey, Partial<NotesPart>>>;
 const notes = (p: Parts): Pick<NotesContent, "sections"> => ({
@@ -173,6 +177,65 @@ test("the PDF's fixed sentences carry none of the words kept out of it", () => {
     assert.doesNotMatch(text, /\b(heal|heals|cure|cures|reverse|reverses|reversal)\b/i);
     assert.ok(!text.includes("Hypothyroid fat loss gets"), "the old twelve-months sentence is gone");
   }
+});
+
+test("page 2 carries the written promise in full, word for word, from the one constant", () => {
+  // WP-A11 (OFF-02). The same sentence as clause 15.4 of the Terms of Service
+  // v1.1 and the long form of the line under the /decode headline. It is
+  // fixed copy: it prints on every summary, whatever the Doc holds.
+  for (const [label, html] of [
+    ["full", summaryHtml(model(FULL, { age: "38" }))],
+    ["sparse", summaryHtml(model(SPARSE))],
+    ["programme price", summaryHtml(model({ ...FULL, price: { text: String(PROGRAMME_PRICE) } }))],
+  ] as const) {
+    assert.equal(count(html, PROMISE), 1, `${label}: the full promise, exactly once`);
+    assert.ok(
+      html.includes(`<div class="sec prm">\n    <div class="lbl">My promise, in writing</div>\n    <p>${PROMISE}</p>\n  </div>`),
+      `${label}: under its own label, nothing added to it`,
+    );
+    const page2 = html.slice(html.lastIndexOf('<section class="page'));
+    const at = page2.indexOf(PROMISE);
+    assert.ok(at > page2.indexOf("What you get") && at < page2.indexOf('<div class="ask'), `${label}: between what she gets and the ask`);
+    assert.ok(at < page2.indexOf("Your next step"), `${label}: read before the next step`);
+    assert.ok(!html.includes(PROMISE_SHORT), `${label}: the summary carries the full promise, not the short form`);
+  }
+  // Escaping changes none of it, so "word for word" holds on the page.
+  assert.equal(esc(PROMISE), PROMISE);
+  // The words are read from lib/legal/promise.ts, never typed in the PDF's
+  // own files, and the Terms carry the same sentence.
+  const source = readFileSync(join(import.meta.dirname, "summary-html.ts"), "utf8");
+  assert.match(source, /^import \{ PROMISE \} from "\.\/legal\/promise\.ts";$/m);
+  assert.match(source, /<p>\$\{esc\(PROMISE\)\}<\/p>/);
+  for (const f of ["summary.ts", "summary-html.ts"]) {
+    const text = readFileSync(join(import.meta.dirname, f), "utf8");
+    assert.ok(!text.includes("Follow the plan"), `lib/${f} types the promise by hand`);
+    assert.doesNotMatch(text, /\d+ more weeks at no cost/, `lib/${f} types the promise by hand`);
+  }
+  assert.equal(count(TERMS_V1_1_MD, PROMISE), 1, "the Terms v1.1 carry the same sentence");
+});
+
+test("the summary offers nothing the Terms do not: no refundable token, no payment tied to a result", () => {
+  // WP-A11 (OFF-02). Both ways. Read off the files the PDF is built from,
+  // comments included, and off the finished HTML, full and sparse.
+  const SPOKEN_ONLY = /refundable|pay the rest (only )?after|results gate/i;
+  for (const f of ["summary.ts", "summary-html.ts", "summary-proof.ts"]) {
+    assert.doesNotMatch(readFileSync(join(import.meta.dirname, f), "utf8"), SPOKEN_ONLY, `lib/${f}`);
+  }
+  for (const html of [
+    summaryHtml(model(FULL, { age: "38" })),
+    summaryHtml(model(SPARSE)),
+    summaryHtml(model({ ...FULL, price: { text: String(PROGRAMME_PRICE) } })),
+  ]) {
+    assert.doesNotMatch(html, SPOKEN_ONLY);
+  }
+  // The guard itself.
+  assert.match("Token of 2,000, fully refundable", SPOKEN_ONLY);
+  assert.match("pay the rest only after 4-5 kg is gone", SPOKEN_ONLY);
+  assert.match("Pay the rest after the first review", SPOKEN_ONLY);
+  assert.match("Results gate: second part on a result", SPOKEN_ONLY);
+  assert.doesNotMatch(PROMISE, SPOKEN_ONLY);
+  assert.doesNotMatch(`Or two parts: ${twoParts()}`, SPOKEN_ONLY, "a second part due on a day is not tied to a result");
+  assert.doesNotMatch("Instalments available — ask me", SPOKEN_ONLY);
 });
 
 test("the proof card is the published one, and says it is one woman's outcome", () => {
