@@ -88,7 +88,8 @@ import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTrack
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
 import ScoreReport, { COACHING_LINE, NextSteps } from "./ScoreReport";
 import { useTurnstile, TurnstileBox, postWithBotCheck, leadCounted, loadTurnstile } from "@/app/components/TurnstileWidget";
-import { scoreLead } from "@/lib/lead-scoring";
+import { scoreLead, toLeadAnswers } from "@/lib/lead-scoring";
+import { countWord } from "@/lib/count-word";
 import {
   PARTNER_ON_CALL_OPTIONS,
   PARTNER_ON_CALL_QUESTION,
@@ -246,29 +247,9 @@ function markers(a: A): { label: string; hit: boolean }[] {
  *  result quotes this count in approved template text, so a test holds it. */
 const MARKER_COUNT = markers({}).length;
 
-/** Map the tap labels onto the labels lib/lead-scoring has always expected. */
-function toLeadAnswers(a: A) {
-  const diagnosis =
-    a.diagnosis?.startsWith("Yes") ? "Yes — hypothyroidism"
-    : a.diagnosis === "Not tested, but I think so" ? "Yes — not sure which type" : "No";
-  const duration =
-    a.stuck === "1 to 3 years" || a.stuck === "More than 3 years" ? "Over a year"
-    : a.stuck === "6 months to 1 year" ? "6–12 months" : "Under 6 months";
-  const challenge =
-    a.pattern === "I eat less, and the weight still goes up" || a.pattern === "A little comes off, then it stops"
-      ? "The weight won't move, no matter what I do" : a.pattern ?? "";
-  return {
-    investment: a.budget ?? "",
-    timing: a.timing ?? "",
-    diagnosis,
-    duration,
-    goal: "Lose the stubborn weight",
-    challenge,
-    tried: a.tried && a.tried !== "No, never" ? ["Paid coach or programme"] : [],
-    // Scored as metro or not (lib/lead-scoring ICP fit, lib/ideal-client).
-    city: a.city ?? "",
-  };
-}
+// The map from these tap labels onto the labels the lead score expects is
+// toLeadAnswers in lib/lead-scoring.ts (moved there 9-Dec-2026, QZ-05), where
+// a test runs it over every option in QUESTIONS above.
 
 /** Free help for a woman who cannot invest now: Kshama's story, looked up by
  *  id (never by position in the list), so a reorder of STORIES cannot swap it. */
@@ -1038,7 +1019,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       <Shell>
         <div className="pt-10 text-center">
           <p className="section-label">Start here</p>
-          <h2 className="section-title mx-auto text-balance">Twelve questions. About forty seconds.</h2>
+          {/* The number is the list's own length, written as a word (QZ-05). */}
+          <h2 className="section-title mx-auto text-balance">{countWord(N)} questions. About forty seconds.</h2>
           <p className="mx-auto mt-3 max-w-[540px] text-[length:var(--fs-xs)] leading-[var(--lh-body)] text-[var(--t2)]">
             No typing. Just tap. At the end you get your score, and I tell you what to do next.
           </p>

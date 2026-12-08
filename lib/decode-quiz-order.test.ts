@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scoreBooking } from "./lead-score.ts";
 import { QUESTION_COUNT } from "../app/decode/first-question.ts";
+import { countWord } from "./count-word.ts";
 import { BUDGET_LABELS } from "./budget-bands.ts";
 import { OTHER_PROGRAMME_OPTIONS, OTHER_PROGRAMME_QUESTION } from "./fit-route.ts";
 
@@ -210,6 +211,32 @@ test("the progress count is read off the list, never typed in", () => {
   // front of the booking card's "Step 1 of 3". The step model still starts at
   // the score; lib/free-consult-copy.test.ts holds the counts together.
   assert.doesNotMatch(QUIZ, /Step \{/);
+});
+
+test("the start screen's question count is read off the list too, as a word", () => {
+  // 9-Dec-2026 (QZ-05). The start screen (shown only where the quiz is not
+  // started for her, which /decode/quiz never does) opened with a typed
+  // "Twelve questions." It takes the number from the same N as the progress
+  // count and words it with countWord, so it reads the same today and
+  // follows the list when a question is added or dropped.
+  const code = QUIZ.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert.match(code, /\{countWord\(N\)\} questions\. About forty seconds\./);
+  assert.match(QUIZ, /import \{ countWord \} from "@\/lib\/count-word";/);
+  // What she reads today is what she read before.
+  assert.equal(`${countWord(questions().length)} questions. About forty seconds.`, "Twelve questions. About forty seconds.");
+  // No count is typed in front of "questions" or "taps" anywhere she can read it, as a word or as digits.
+  const typed = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen)\s+(?:quick\s+)?(?:questions|taps)\b/i;
+  assert.doesNotMatch(code, typed);
+  // The rule itself, both ways, on made-up lines.
+  assert.match("Twelve questions. About forty seconds.", typed);
+  assert.match("12 quick taps, then pick your call time", typed);
+  assert.doesNotMatch("{countWord(N)} questions. About forty seconds.", typed);
+  // countWord: a word while the list has one, digits past it, never blank.
+  assert.equal(countWord(11), "Eleven");
+  assert.equal(countWord(13), "Thirteen");
+  assert.equal(countWord(20), "Twenty");
+  assert.equal(countWord(21), "21");
+  assert.equal(countWord(QUESTION_COUNT), "Twelve");
 });
 
 test("each question is one clean screen: no coach bar, no thread", () => {
