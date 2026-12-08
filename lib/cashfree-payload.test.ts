@@ -96,7 +96,7 @@ test("gateway order SUCCESS still normalises exactly as before", () => {
       payment: { payment_status: "SUCCESS", payment_amount: 299 },
       customer_details: {
         customer_name: "Kavya Ravi",
-        customer_phone: "9998887776",
+        customer_phone: "9000000001",
         customer_email: "kavya@example.com",
       },
     },
