@@ -959,9 +959,10 @@ test("the coach section says only what the owner said, and the hype stays off", 
 // 736 is the count measured with them in, not room to grow: the hold test
 // below still fails on word 737. The budget stays the owner's number. He
 // picks (OWN-32): (a) a new budget of 736, or (b) cut named FAQ items to
-// make room. The five items that are not fixed and were here before are
-// 122 words together, so (b) alone cannot pay for all four new ones. Do not
-// raise either number again to make room for new copy.
+// make room. The page is 116 over the budget, and the five items that are
+// not fixed and were here before are 122 words together, so (b) on its own
+// would mean cutting nearly all five. Do not raise either number again to
+// make room for new copy.
 const WORD_BUDGET = 620;
 const WORD_HOLD = 736;
 /** The words the page itself writes: JSX text and string constants, not the
