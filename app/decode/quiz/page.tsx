@@ -14,8 +14,11 @@ import s from "../DecodeQuiz.module.css";
  * Ad traffic goes to /decode; this is only ever reached from a CTA there, so it
  * is noindex like the other funnel steps.
  */
+// 9-Dec-2026 (WP-A14, QZ-06): the title carries no step count. It said
+// "Step 1 of 2" while the booking card counted three; the one count in the
+// funnel is the booking card's own (BOOKING_CARD in ../DecodeQuiz.tsx).
 export const metadata: Metadata = {
-  title: "Book your consultation · Step 1 of 2 | Swapnil Umbarkar",
+  title: "Book your consultation | Swapnil Umbarkar",
   robots: { index: false, follow: false },
 };
 
