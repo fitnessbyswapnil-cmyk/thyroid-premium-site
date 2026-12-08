@@ -124,6 +124,11 @@ import { programmePrice } from "@/lib/offer";
  * tap away. Notes at BookButton, in DecodeStickyCta and in proof/CaseWall.
  * The hero's "I take only 5 calls a week." is unchanged here: it is the
  * owner's line, and whether it stays is his decision.
+ *
+ * 9-DEC-2026 (WP-A8: LP-04, experiment E3). Four more answers in the FAQ
+ * (cost, online or gym, who sees her reports, family on the call) and the
+ * price line switched on above the last button, as a measured test. The one
+ * price comes from lib/offer.ts. Notes at FAQ and at SHOW_PROGRAMME_PRICE.
  */
 
 // The proof blocks (7-Dec-2026, owner picked each look from three):
@@ -227,11 +232,34 @@ const NOT_FOR_YOU = [
 // 9-Dec-2026 (WP-A4, LEG-03): it no longer says it at all. He goes through
 // her report with her, in plain words, and tells her which tests are worth
 // asking her doctor about. lib/decode-landing.test.ts holds the words.
+// 9-Dec-2026 (WP-A8, LP-04): four questions women ask on the calls, straight
+// after the two fixed ones: what it costs, online or gym, who sees her
+// reports, whether her family can join. The words are the audit's, word for
+// word. The cost answer is the ONE answer that may state a price, and it
+// reads the figure from lib/offer.ts (never typed here); the test holds
+// both. "Who sees my reports?" is a promise: it has to stay true to the
+// privacy page and to what he really does with a report.
 const FAQ = [
   { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call. The 3-month coaching after it is paid." },
   {
     q: "Will you try to sell me something?",
     a: "If you are a good fit, at the end of the call I show you how my 3-month coaching works. If you are not, I tell you that honestly.",
+  },
+  {
+    q: "What does the programme cost?",
+    a: `The 3-month coaching is ${programmePrice()}, or two parts. The call is free, and you decide after it. There is no pressure on the call.`,
+  },
+  {
+    q: "Is it online? Do I need a gym?",
+    a: "Everything is online, from home. Calls are on Google Meet. Your plan is built around your kitchen and 30 to 40 minutes a day.",
+  },
+  {
+    q: "Who sees my reports?",
+    a: "Only me. I use them to prepare your call and your plan. I never share them, and I delete them if you do not join. You can ask me to delete them at any time.",
+  },
+  {
+    q: "Can my husband or family join the call?",
+    a: "Yes, please. If they are part of the decision, have them join the last 15 minutes. It saves you a second call.",
   },
   {
     q: "Tried diets and dietitians before. What is different?",
@@ -252,9 +280,26 @@ const FAQ = [
   { q: "I work long hours. Will this fit?", a: "Yes. 30 to 40 minutes of training, and your family's food." },
 ] as const;
 
-// Built and deliberately left OFF until 26-Sep-2026 (quiz gates first need two
-// clean weeks). Renders at the last button only.
-const SHOW_PROGRAMME_PRICE = false;
+// THE PRICE LINE, above the last button only. Built and deliberately left OFF
+// from Sep-2026 (the quiz gates first needed two clean weeks).
+//
+// ON since WP-A8 as EXPERIMENT E3 (LP-04): does a price line on the page
+// remove non-buyers without losing buyers? The line reads its figure from
+// lib/offer.ts. A price on the page is allowed; it never goes into an ad or
+// into the page's metadata description.
+//   DATE ON ...... not live yet. This was built on 9-Dec-2026, ahead of its
+//                  merge. The clock starts the day the line is live, ads are
+//                  funded, and the first-screen changes (WP-A2, WP-A5) have
+//                  been live for a few days. Write that date here.
+//   METRIC ....... cost per HELD call; second, the share of calls where
+//                  budget is the objection.
+//   READ ......... 4 weeks on, against the 4 weeks before. A before-and-after
+//                  read on small numbers, not a split test. No other page
+//                  change in those four weeks.
+//   STOP RULE .... if bookings fall by more than 40% and held calls do not
+//                  rise, remove the line.
+// To end the test: set this back to false (one line).
+const SHOW_PROGRAMME_PRICE = true;
 
 /**
  * WHY MY METHOD WORKS (7-Dec-2026, Aakash order, owner approved). The old
@@ -849,14 +894,17 @@ export default function DecodePage() {
             <SectionHead id="close-heading" label="Next step">
               Find your <span className="decode-gold">blocker</span>.
             </SectionHead>
-            <BookButton />
+            {/* Experiment E3 (WP-A8): the price line, ABOVE the last button
+                since 9-Dec-2026. Until then it sat under the button and read
+                "After the consultation, if the full 3-month programme is the
+                right next step, it is [price]. Saying so now so nobody's time
+                is wasted." The notes are at SHOW_PROGRAMME_PRICE. */}
             {SHOW_PROGRAMME_PRICE && (
-              <p className="mx-auto mt-4 max-w-[var(--measure-caption)] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
-                After the consultation, if the full 3-month programme is the
-                right next step, it is {programmePrice()}. Saying so now so
-                nobody&rsquo;s time is wasted.
+              <p className="mx-auto mb-4 max-w-[var(--measure-caption)] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
+                The 3-month coaching is {programmePrice()}. The call is free.
               </p>
             )}
+            <BookButton />
           </div>
         </section>
 

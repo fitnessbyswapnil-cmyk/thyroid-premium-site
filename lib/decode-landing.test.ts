@@ -20,6 +20,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { QUESTION_COUNT } from "../app/decode/first-question.ts";
 import { FIRST_VIEW, firstView } from "./decode-proof-cut.ts";
+import { programmePrice } from "./offer.ts";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -233,25 +234,75 @@ test("no transformation card carries an occupation nobody confirmed", () => {
   }
 });
 
-test("the programme price line stays off, and reads its figure from lib/offer.ts", () => {
-  // Not a style rule: shipped in the same window as the gates, neither change
-  // can be attributed. Flipping this is a deliberate act, so it must be seen.
+/** How the page writes the programme's price: the function from lib/offer.ts,
+ *  in JSX or inside a template string. Never a typed figure. */
+const PRICE_SLOT = /\$?\{programmePrice\(\)\}/g;
+/** A line with the price filled in, as she reads it. */
+const withPrice = (line: string) => line.replace(PRICE_SLOT, programmePrice());
+/** How many times a line reads the price from lib/offer.ts. */
+const priceSlots = (line: string) => (line.match(PRICE_SLOT) ?? []).length;
+/** A price typed by hand, or the word itself. The FAQ's own rule since
+ *  7-Dec-2026; WP-A8 gave it a name so the same rule reads every answer. */
+const TYPED_PRICE = /₹|&#8377;|\brs\.?\s*\d|\d{1,3},\d{3}|price/i;
+
+test("the programme price line is on above the last button as experiment E3, and reads its figure from lib/offer.ts", () => {
+  // Not a style rule: flipping this is a deliberate act, so it must be seen.
   //
-  // WP-A7 (one price): this accepted true or false until then. It is pinned
-  // to false now; WP-A8 turns the line on as a measured test and re-pins it.
-  // The line no longer types a figure: the range it used to state is gone and
-  // the one price comes from lib/offer.ts (lib/offer.test.ts guards the rest
-  // of the page against a typed price).
-  assert.match(PAGE, /const SHOW_PROGRAMME_PRICE = false;/);
+  // WP-A7 (one price): this accepted true or false until then, and WP-A7
+  // pinned it to false. The line no longer types a figure: the one price
+  // comes from lib/offer.ts (lib/offer.test.ts guards the rest of the page
+  // against a typed price).
+  //
+  // 9-Dec-2026 (WP-A8, LP-04, experiment E3): pinned to TRUE, on purpose. The
+  // line is the audit's exact sentence, and it moved from under the last
+  // button to above it. It read "After the consultation, if the full 3-month
+  // programme is the right next step, it is [price]. Saying so now so
+  // nobody's time is wasted." To end the test, set the switch to false and
+  // pin false here in the same change.
+  assert.match(PAGE, /const SHOW_PROGRAMME_PRICE = true;/);
   const code = rendered("app/decode/page.tsx");
   const from = code.indexOf("{SHOW_PROGRAMME_PRICE && (");
   assert.ok(from > 0, "the price line is still behind its switch");
   const line = code.slice(from, code.indexOf("</p>", from));
-  assert.match(line, /it is \{programmePrice\(\)\}\./, "the figure is read, not typed");
+  assert.match(
+    line,
+    /^\{SHOW_PROGRAMME_PRICE && \(\s*<p className="[^"]*">\s*The 3-month coaching is \{programmePrice\(\)\}\. The call is free\.\s*$/,
+    "the E3 sentence, word for word, with the figure read and not typed",
+  );
+  assert.equal(
+    withPrice("The 3-month coaching is {programmePrice()}. The call is free."),
+    `The 3-month coaching is ${programmePrice()}. The call is free.`,
+    "what she reads is the price from lib/offer.ts",
+  );
+  assert.equal(priceSlots(line), 1, "the price, once");
   assert.doesNotMatch(line, /₹|&#8377;|\d{1,3},\d{3}/, "no typed figure in the line");
   assert.equal(code.split("SHOW_PROGRAMME_PRICE").length - 1, 2, "one switch, one use");
   assert.match(PAGE, /import \{ programmePrice \} from "@\/lib\/offer";/);
   assert.doesNotMatch(PAGE, /@\/lib\/payment-links/, "the page must not pull the D1 code into its bundle");
+
+  // Above the LAST button: inside the closing section, before its button,
+  // and that button is the last one the page writes.
+  const closeAt = code.indexOf('aria-labelledby="close-heading"');
+  const closeEnd = code.indexOf("</section>", closeAt);
+  const lastButton = code.lastIndexOf("<BookButton />");
+  assert.ok(closeAt > -1 && closeAt < from && from < lastButton && lastButton < closeEnd, "heading, the price line, then the last button, in one section");
+
+  // The price is said on the page only: the line, and the FAQ's cost answer
+  // (its own test is below). Never in the description a link preview shows.
+  const meta = code.match(/export const metadata[\s\S]*?\};/)?.[0] ?? "";
+  assert.ok(meta.includes("description:"), "the metadata block must be found");
+  assert.equal(priceSlots(meta), 0, "no price in the metadata");
+  assert.doesNotMatch(meta, TYPED_PRICE, "no price in the metadata");
+  assert.equal(priceSlots(code), 2, "the price is read twice on the page: the line and the cost answer");
+
+  // The experiment's notes sit beside the switch (WP-A8): when it went on,
+  // what is measured, and when to stop. Read from the comment directly above
+  // the switch, which is the one place a note about it belongs.
+  const flagAt = PAGE.indexOf("const SHOW_PROGRAMME_PRICE = true;");
+  const notes = PAGE.slice(PAGE.lastIndexOf("\n\n", flagAt), flagAt);
+  for (const part of ["EXPERIMENT E3", "DATE ON", "METRIC", "STOP RULE", "more than 40%"]) {
+    assert.ok(notes.includes(part), `the note beside the switch must carry "${part}"`);
+  }
 });
 
 test("the page makes a risk-reversal promise, and never asks for money", () => {
@@ -730,19 +781,132 @@ test("the qualification list keeps the two excluded filters out", () => {
   assert.ok(!/you have (a |an )?(thyroid|hypothyroid|hashimoto)/i.test(list), "describe her day, never diagnose her");
 });
 
-test("the FAQ answers the sales fear right after the free question, with no price", () => {
+type Faq = { q: string; a: string };
+/** The FAQ as the page's source writes it, in order. An answer is a plain
+ *  string, or a template string when it reads the price (the slot is kept as
+ *  written, so a test can tell a read price from a typed one). */
+const faqItems = (source: string): Faq[] => {
+  const block = uncommented(source).match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+  return [...block.matchAll(/q: "([^"]+)",\s*a: (?:"([^"]+)"|`([^`]+)`)/g)].map((m) => ({ q: m[1], a: m[2] ?? m[3] }));
+};
+/** The one question whose answer may state a price (WP-A8, LP-04). */
+const COST_QUESTION = "What does the programme cost?";
+/** What is wrong with the prices in a FAQ. Empty when the rule holds: a price
+ *  appears only in the answer to the cost question, and there it is the
+ *  string from lib/offer.ts, read once and never typed. */
+const faqPriceProblems = (items: Faq[]): string[] => {
+  const problems: string[] = [];
+  const asked = items.filter((f) => f.q === COST_QUESTION).length;
+  if (asked !== 1) problems.push(`the cost question is asked ${asked} times`);
+  for (const f of items) {
+    if (f.q === COST_QUESTION) {
+      if (priceSlots(f.a) !== 1) problems.push("the cost answer must read the price from lib/offer.ts, once");
+      if (TYPED_PRICE.test(f.a.replace(PRICE_SLOT, ""))) problems.push("the cost answer types a figure of its own");
+    } else if (TYPED_PRICE.test(f.q) || TYPED_PRICE.test(f.a) || priceSlots(f.a) > 0) {
+      problems.push(`a price in "${f.q}"`);
+    }
+  }
+  return problems;
+};
+
+test("the FAQ answers the sales fear right after the free question, and a price appears only in the cost answer", () => {
   // 7-Dec-2026 (owner approved). A free call raises "is this a sales call?";
   // the answer is honest about the 3-month coaching and names no figure.
-  const faq = PAGE.match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
-  const qs = [...faq.matchAll(/q: "([^"]+)"/g)].map((m) => m[1]);
+  //
+  // 9-Dec-2026 (WP-A8, LP-04): this test said "no price in any answer". The
+  // rule is now: a price appears only in the answer to "What does the
+  // programme cost?", and it is the string from lib/offer.ts. The first two
+  // questions stay fixed, and the sales-fear answer still names no figure.
+  const faq = faqItems(PAGE);
+  const qs = faq.map((f) => f.q);
+  assert.equal(new Set(qs).size, qs.length, "no question twice");
+  assert.equal((uncommented(PAGE).match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1].match(/\bq: /g) ?? []).length, faq.length, "every item was read");
   assert.equal(qs[0], "Is it really free?");
   assert.equal(qs[1], "Will you try to sell me something?");
-  assert.ok(
-    faq.includes(
-      "If you are a good fit, at the end of the call I show you how my 3-month coaching works. If you are not, I tell you that honestly.",
-    ),
+  assert.equal(
+    faq[1].a,
+    "If you are a good fit, at the end of the call I show you how my 3-month coaching works. If you are not, I tell you that honestly.",
   );
-  assert.doesNotMatch(faq, /₹|\brs\.?\s*\d|\d{1,3},\d{3}|price/i, "no price in any answer");
+  assert.deepEqual(faqPriceProblems(faq), []);
+  const cost = faq.find((f) => f.q === COST_QUESTION)?.a ?? "";
+  assert.ok(withPrice(cost).includes(` ${programmePrice()},`), "she reads the price from lib/offer.ts");
+});
+
+test("the FAQ price rule catches a price anywhere else, and a typed one in the cost answer", () => {
+  // The rule itself, both ways, on made-up lists.
+  const free: Faq = { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call." };
+  const cost: Faq = { q: COST_QUESTION, a: "The 3-month coaching is ${programmePrice()}, or two parts." };
+  assert.deepEqual(faqPriceProblems([free, cost]), [], "the price, read once, in the cost answer only");
+
+  // A price in any other answer or question.
+  for (const a of [
+    "Yes. The coaching is ₹12,345 after it.",
+    "Yes. The coaching is Rs. 12345 after it.",
+    "Yes. The coaching is 12,345 after it.",
+    "Yes. Ask me the price on the call.",
+    "Yes. The coaching is ${programmePrice()} after it.",
+    "Yes. The coaching is &#8377;12,345 after it.",
+  ]) {
+    assert.deepEqual(faqPriceProblems([{ ...free, a }, cost]), ['a price in "Is it really free?"'], a);
+  }
+  assert.deepEqual(faqPriceProblems([{ q: "Is the price fixed?", a: "Yes." }, cost]), ['a price in "Is the price fixed?"']);
+
+  // The cost answer has to read the figure, exactly once, and type none.
+  assert.deepEqual(
+    faqPriceProblems([free, { q: COST_QUESTION, a: "The 3-month coaching is ₹12,345, or two parts." }]),
+    ["the cost answer must read the price from lib/offer.ts, once", "the cost answer types a figure of its own"],
+  );
+  assert.deepEqual(
+    faqPriceProblems([free, { q: COST_QUESTION, a: "The 3-month coaching is ${programmePrice()}, or ₹6,789 now." }]),
+    ["the cost answer types a figure of its own"],
+  );
+  assert.deepEqual(
+    faqPriceProblems([free, { q: COST_QUESTION, a: "It is ${programmePrice()}. Yes, ${programmePrice()}." }]),
+    ["the cost answer must read the price from lib/offer.ts, once"],
+  );
+  assert.deepEqual(faqPriceProblems([free, { q: COST_QUESTION, a: "Ask me on the call." }]), [
+    "the cost answer must read the price from lib/offer.ts, once",
+  ]);
+
+  // The cost question, once.
+  assert.deepEqual(faqPriceProblems([free]), ["the cost question is asked 0 times"]);
+  assert.deepEqual(faqPriceProblems([free, cost, cost]), ["the cost question is asked 2 times"]);
+
+  // And the reader that feeds the rule finds both kinds of answer.
+  const read = faqItems('const FAQ = [\n  { q: "One?", a: "Plain." },\n  // { q: "Old?", a: "Gone." },\n  {\n    q: "Two?",\n    a: `It is ${programmePrice()}.`,\n  },\n] as const;');
+  assert.deepEqual(read, [{ q: "One?", a: "Plain." }, { q: "Two?", a: "It is ${programmePrice()}." }]);
+});
+
+test("the four answers women ask for on the calls are in the FAQ, word for word, after the two fixed ones", () => {
+  // 9-Dec-2026 (WP-A8, LP-04). The audit's words. The cost answer's figure is
+  // whatever lib/offer.ts says: nothing here pins the number.
+  const faq = faqItems(PAGE).map((f) => ({ q: f.q, a: withPrice(f.a) }));
+  assert.deepEqual(faq.slice(2, 6), [
+    {
+      q: "What does the programme cost?",
+      a: `The 3-month coaching is ${programmePrice()}, or two parts. The call is free, and you decide after it. There is no pressure on the call.`,
+    },
+    {
+      q: "Is it online? Do I need a gym?",
+      a: "Everything is online, from home. Calls are on Google Meet. Your plan is built around your kitchen and 30 to 40 minutes a day.",
+    },
+    {
+      q: "Who sees my reports?",
+      a: "Only me. I use them to prepare your call and your plan. I never share them, and I delete them if you do not join. You can ask me to delete them at any time.",
+    },
+    {
+      q: "Can my husband or family join the call?",
+      a: "Yes, please. If they are part of the decision, have them join the last 15 minutes. It saves you a second call.",
+    },
+  ]);
+  // The five that were there before WP-A8 follow, in the order they had.
+  assert.deepEqual(faq.slice(6).map((f) => f.q), [
+    "Tried diets and dietitians before. What is different?",
+    "What happens on the call?",
+    "No blood report yet?",
+    "What about thyroid medicine?",
+    "I work long hours. Will this fit?",
+  ]);
 });
 
 test("the coach section says only what the owner said, and the hype stays off", () => {
@@ -788,8 +952,18 @@ test("the coach section says only what the owner said, and the hype stays off", 
 // anything further from slipping in behind it. When the count is back under
 // the budget: delete WORD_HOLD and the todo mark, and put the budget back in
 // "the page's own words stay under budget".
+//
+// 9-Dec-2026 (WP-A8, LP-04): WORD_HOLD moved 626 -> 736, ON PURPOSE, and
+// WORD_BUDGET did not move. The four answers the audit asks for are 132 words
+// by this count, and they cannot fit: the page was already over its budget.
+// 736 is the count measured with them in, not room to grow: the hold test
+// below still fails on word 737. The budget stays the owner's number. He
+// picks (OWN-32): (a) a new budget of 736, or (b) cut named FAQ items to
+// make room. The five items that are not fixed and were here before are
+// 122 words together, so (b) alone cannot pay for all four new ones. Do not
+// raise either number again to make room for new copy.
 const WORD_BUDGET = 620;
-const WORD_HOLD = 626;
+const WORD_HOLD = 736;
 /** The words the page itself writes: JSX text and string constants, not the
  *  proof components, the imports, the metadata or the class names. */
 const pageWords = () => {
@@ -801,6 +975,11 @@ const pageWords = () => {
     // Fill the number in and read the template as a plain string, so these
     // words are counted like any others and cannot slip past the budget.
     .replace(COUNT_SLOT, String(QUESTION_COUNT))
+    // 9-Dec-2026 (WP-A8): the same for the price. The price line and the
+    // FAQ's cost answer read it from lib/offer.ts, and text broken by a
+    // {slot} is not matched below, so without this the whole price line
+    // would go uncounted.
+    .replace(PRICE_SLOT, programmePrice())
     .replace(/`([^`\n]*)`/g, '"$1"')
     .replace(/className="[^"]*"|style=\{\{[\s\S]*?\}\}|href="[^"]*"|aria-[a-z]+="[^"]*"|id="[^"]*"|key=\{[^}]*\}/g, " ");
   const text = [
@@ -813,7 +992,7 @@ const pageWords = () => {
 
 test(
   "the page's own words are back under the 620-word budget",
-  { todo: "WP-A4 (LEG-03) took /decode to 626 words with the report's exact words; WP-A5's shorter line under the button brought it to 624; the owner decides: cut 4 more or raise the budget (OWN-32)" },
+  { todo: "WP-A4 (LEG-03) took /decode to 626 words with the report's exact words; WP-A5's shorter line under the button brought it to 624; WP-A8 (LP-04) took it to 736 with the four FAQ answers the audit asks for and the short price line; the owner decides: a budget of 736, or named cuts (OWN-32)" },
   () => {
     const words = pageWords();
     assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}`);
@@ -889,6 +1068,24 @@ test("the page's own words stay under budget", () => {
   // call myself, in the evening after work.", in place of "I take only 5
   // calls a week." It is three words longer, which would make 627, one over
   // the hold. It waits for the owner's yes on the words and on the budget.
+  //
+  // 9-Dec-2026 (WP-A8, 624 -> 736, ceiling NOT raised, the hold MOVED on
+  // purpose, 626 -> 736). Built on WP-A5 and WP-A7 together. Step by step,
+  // by this count:
+  //   624  the page after WP-A5.
+  //   621  after WP-A7: the parked price line states one figure where it
+  //        stated a range (-3). WP-A7 wrote the figure as a {slot}, and text
+  //        broken by a slot was not matched, so the counter read 593 and the
+  //        line's 28 words went uncounted. The counter fills the price in
+  //        now, the way it fills in the taps count.
+  //   604  the price line is the audit's short sentence (11 words for 28).
+  //        It is on now, so these are words she reads; until WP-A8 the
+  //        parked line was counted and never seen.
+  //   736  the four new FAQ items, question plus answer: cost (5 + 26),
+  //        online or gym (8 + 24), who sees her reports (4 + 35), family on
+  //        the call (8 + 22) = 132.
+  // The hold is that count exactly. The owner's choice between a higher
+  // budget and named cuts is in the note above WORD_BUDGET.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
   assert.equal(WORD_BUDGET, 620, "the budget is the owner's number: it moves only with his yes");
