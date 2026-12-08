@@ -34,10 +34,10 @@ import {
   // resolves ESM paths literally and cannot infer it. tsconfig has
   // allowImportingTsExtensions, and the bundler resolves the exact file.
 } from './server-tracking.ts'
+import { programCustomData } from './meta-custom-data.ts'
 
 /** The programme sale is the account's real Purchase. See header. */
 export const PROGRAM_EVENT_NAME = 'Purchase'
-export const PROGRAM_CONTENT_NAME = 'thyroid_3month_program'
 
 /** Meta rejects events whose event_time is more than 7 days old. */
 export const MAX_EVENT_AGE_SECONDS = 7 * 24 * 60 * 60
@@ -182,16 +182,10 @@ export async function sendProgramConversion(
     // The sale closes on the consultation call, not on a web page.
     actionSource: 'phone_call',
     eventTime,
-    customData: {
-      value: input.amount,
-      currency,
-      content_name: PROGRAM_CONTENT_NAME,
-      content_category: 'coaching_program',
-      // Meta's value models read predicted_ltv when present; for a fixed-term
-      // programme the paid amount IS the realised value.
-      predicted_ltv: input.amount,
-      num_items: 1,
-    },
+    // Built in lib/meta-custom-data.ts: value, currency, the content label,
+    // predicted_ltv and num_items. For a fixed-term programme the paid amount
+    // IS the realised value, so predicted_ltv is the same figure.
+    customData: programCustomData({ value: input.amount, currency, predictedLtv: input.amount }),
     ...(input.testCode ? { testCode: input.testCode } : {}),
   })
 

@@ -47,8 +47,7 @@ import {
   buildUserData,
   getCookieFromReq,
 } from '@/lib/server-tracking'
-import { FREE_CALL_VALUE } from '@/app/lib/pricing'
-import { qualifiedScheduleCustomData } from '@/lib/meta-custom-data'
+import { qualifiedScheduleCustomData, scheduleCustomData } from '@/lib/meta-custom-data'
 import { metaRoutingFor } from '@/lib/owner-filter'
 import { lookupSheetAnswers } from '@/lib/booking-lead-score-sheet'
 import { idealClientVerdict } from '@/lib/ideal-client'
@@ -325,7 +324,7 @@ export async function POST(req: NextRequest) {
       // booking earned Rs 299 that never existed — on the one event the ads
       // optimise for. Mirrors the browser leg's PRODUCT.value exactly, so both
       // legs of the dedup pair agree.
-      customData: { content_name: 'thyroid_strategy_call', value: FREE_CALL_VALUE, currency: 'INR' },
+      customData: scheduleCustomData(),
       testCode,
     })
 

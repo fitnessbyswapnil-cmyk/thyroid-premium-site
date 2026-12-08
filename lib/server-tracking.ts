@@ -29,6 +29,8 @@ import {
 // Same explicit-extension rule as ledger.ts above: tracking-host.ts imports
 // nothing, so it loads cleanly under the --experimental-strip-types test runner.
 import { isTrackingUrl, PRODUCTION_HOST } from './tracking-host.ts'
+// Same rule again: meta-custom-data.ts imports only app/lib/pricing.ts.
+import { withoutHealthWords } from './meta-custom-data.ts'
 
 // Placeholder email Cashfree requires when the customer gave none. It must
 // NEVER be sent to Meta CAPI — a uniform fake email hash across all buyers
@@ -197,13 +199,30 @@ export const IN_FLIGHT_RESULT: CAPIResult = {
   error: 'in_flight: another request is sending this event right now; nothing was sent here',
 }
 
+/**
+ * The health-word guard, run on every event at the one place all of them pass
+ * on their way out (live sends and the retry cron alike). A custom_data text
+ * value holding a word from HEALTH_WORDS (lib/meta-custom-data.ts) is left
+ * out and the KEY name is logged. Nothing else about the event changes: same
+ * name, same event_id, same event_time, same user_data, and it is still sent.
+ * A clean event is returned as the very object it came in as.
+ */
+export function withCleanCustomData(event: CAPIEvent): CAPIEvent {
+  if (!event.custom_data) return event
+  const { customData, dropped } = withoutHealthWords(event.custom_data)
+  if (dropped.length === 0) return event
+  // Key names only: never the value, never whose event it is.
+  console.warn(`[CAPI] ${event.event_name}: custom_data field(s) left out by the health-word guard: ${dropped.join(', ')}`)
+  return { ...event, custom_data: customData }
+}
+
 export async function sendToCAPI(
   events: CAPIEvent[],
   testEventCode?: string
 ): Promise<CAPIResult> {
   try {
     const body: Record<string, unknown> = {
-      data: events,
+      data: events.map(withCleanCustomData),
     }
     if (testEventCode) {
       body.test_event_code = testEventCode

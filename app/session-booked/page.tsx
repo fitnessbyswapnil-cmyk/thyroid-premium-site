@@ -11,6 +11,7 @@ import { persistUserIdentity } from "../components/tracking/UserIdentityTracker"
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig } from "@/lib/cal-metadata";
+import { recordingOkLabel } from "@/lib/consent-wording";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
 
@@ -92,11 +93,14 @@ function CalcomStep({
   prefillName = "",
   prefillEmail = "",
   prefillPhone = "",
+  recordingOk = "",
   leadId = "",
   orderId = "",
   qscore = "",
 }: {
   onBooked: (date: string, time: string, uid: string) => void;
+  /** Her answer to the recording question on the booking card: "yes", "no", or "" when unknown. */
+  recordingOk?: string;
   prefillName?: string;
   prefillEmail?: string;
   prefillPhone?: string;
@@ -297,6 +301,9 @@ function CalcomStep({
               fbc: adSignals.fbc,
               fbp: adSignals.fbp,
               visitor_id: adSignals.visitor_id,
+              // Her answer to the recording question, so it shows on the
+              // Cal.com booking before the call. Dropped when unknown.
+              recording_ok: recordingOk,
             }),
           }}
         />
@@ -315,6 +322,9 @@ export default function SessionBooked() {
   // holds the calendar back until /api/booking-access answers.
   const [access, setAccess] = useState<"checking" | "granted" | "denied">("checking");
   const [step1Data, setStep1Data] = useState<Step1Data | null>(null);
+  // Her answer to the recording question ("yes" / "no"), read from the booking
+  // card's stored state. "" when this device holds none.
+  const [recordingOk, setRecordingOk] = useState("");
   // leadId + orderId thread into the Cal.com embed as metadata so the
   // BOOKING_CREATED webhook can tie a booking back to the right lead/payment.
   const [leadId, setLeadId] = useState("");
@@ -340,6 +350,7 @@ export default function SessionBooked() {
       if (raw) {
         const stored = JSON.parse(raw) as { step1: Step1Data; startedAt: string; leadId?: string; orderId?: string; qscore?: number };
         if (stored.leadId) setLeadId(stored.leadId);
+        setRecordingOk(recordingOkLabel((stored as { recordingOk?: unknown }).recordingOk));
         if (stored.orderId) setOrderId(stored.orderId);
         if (typeof stored.qscore === "number") setQscore(String(stored.qscore));
         if (stored.step1) {
@@ -687,6 +698,7 @@ export default function SessionBooked() {
               prefillName={step1Data?.name || ""}
               prefillEmail={step1Data?.email || ""}
               prefillPhone={step1Data?.phone || ""}
+              recordingOk={recordingOk}
               leadId={leadId}
               orderId={orderId}
               qscore={qscore}
