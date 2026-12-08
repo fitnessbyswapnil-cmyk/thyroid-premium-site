@@ -4,12 +4,6 @@
  * Used by BOTH the actual charge (create-cashfree-order) and the reported Meta
  * value, so the charged amount and the value sent to Meta can never drift
  * apart. Change it here only.
- *
- * NOTE: the paid event is `MicroPurchase`, not `Purchase` — since 12-Sep-2026
- * `Purchase` means the real programme sale (lib/meta-conversion.ts), and this
- * Rs 299 fee is its own event so it cannot drown the revenue number. The
- * cashfree-webhook leg reports the real `payment.amount` (dynamic, itself
- * driven by this constant), so both legs stay in agreement.
  */
 export const SESSION_PRICE = 299;
 
@@ -49,6 +43,5 @@ export const CURRENCY = "INR";
  * does not exist, which is the exact mistake FREE_CALL_VALUE exists to undo.
  *
  * QuizComplete shares this: it is a lead-stage event on the same unpaid visitor.
- * When the Rs 299 is actually taken, MicroPurchase reports the real amount.
  */
 export const LEAD_VALUE = 0;
