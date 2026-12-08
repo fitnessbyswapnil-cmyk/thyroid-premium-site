@@ -98,6 +98,8 @@ import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
 import { rememberMoneyDecision } from "@/lib/booked-page-family";
+import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
+import { NUMBER_CHANGE_WINDOW_MINUTES, indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import s from "./DecodeQuiz.module.css";
 
@@ -299,6 +301,14 @@ function recallGateOutcome(leadId: string): GateOutcome | "" {
 const GRID = new Set(["city"]);
 
 const GATE_ASK = "Where should I send your score?";
+/** Shown when her number fails the rule in lib/phone-check.ts. */
+const PHONE_ERROR = "Please check the number. It should be your 10-digit WhatsApp number.";
+/** Under the gate's button. The privacy link is in the box above it, once. */
+const GATE_NOTE = "Your answers stay private and are used only to prepare your call.";
+/** The gate's one box: the sentence (lib/consent-wording.ts) cut around its link. */
+const GATE_AGREE = quizGateLabelParts();
+/** How long "Change it" stays under her score (lib/phone-check.ts). */
+const NUMBER_CHANGE_WINDOW_MS = NUMBER_CHANGE_WINDOW_MINUTES * 60_000;
 const READING_LINE = "Reading your answers";
 const SCORE_LINE = "Here is what your answers show.";
 /** A returning woman whose row holds no score: no gauge, no count, these
@@ -383,6 +393,22 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [gate, setGate] = useState<{ name: string; phone: string }>({ name: "", phone: "" });
   const [gateErr, setGateErr] = useState("");
   const [gateBusy, setGateBusy] = useState(false);
+  // The gate's one box (lib/consent-wording.ts, "quiz_gate"). It starts empty
+  // and only her own tap fills it; the button waits for it.
+  const [agreed, setAgreed] = useState(false);
+  // The number her result is going to, shown back under her score so a slip
+  // is caught while it can still be put right. Set only when the server saved
+  // and counted the submission, so the line is never drawn for a result that
+  // is not on its way. `changeOpen`: "Change it" is offered only while her
+  // result message has not gone out yet (NUMBER_CHANGE_WINDOW_MINUTES), so a
+  // corrected number always gets the one message and no number gets two.
+  const [sent, setSent] = useState<{ digits: string; at: number } | null>(null);
+  const [changeOpen, setChangeOpen] = useState(false);
+  useEffect(() => {
+    if (!sent) return;
+    const t = window.setTimeout(() => setChangeOpen(false), Math.max(0, sent.at + NUMBER_CHANGE_WINDOW_MS - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [sent]);
   const [leadId, setLeadId] = useState("");
   // The Lead event id minted for THIS lead, kept so a resubmit can reuse it
   // rather than mint a second Lead for the same woman.
@@ -490,7 +516,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const busy = useRef(false);
   const readyAt = useRef(0);
   const moved = useRef(false);
-  const focusNext = useRef<"option" | "back" | null>(null);
+  const focusNext = useRef<"option" | "back" | "phone" | null>(null);
 
   const pick = useCallback(
     (q: Q, value: string) => {
@@ -634,15 +660,24 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     <>You do not have a blood report yet, and that is fine. In the session I tell you <strong>exactly which tests to get</strong> and why, and we work from your answers until the results are in.</>
   );
 
-  const submitGate = useCallback(async () => {
+  // `ticked`: the gate's box, handed in by the form. Nothing below runs
+  // without it, and it is what the post reports as her consent.
+  const submitGate = useCallback(async (ticked: boolean) => {
     if (gateBusy) return;
-    const digits = gate.phone.replace(/\D/g, "");
-    const phone10 = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+    // Her number, read and checked by the one rule the server also applies
+    // (lib/phone-check.ts). For a number that passes, phone10 is the same ten
+    // digits this always posted.
+    const phone10 = indianMobileDigits(gate.phone);
     if (!gate.name.trim()) { setGateErr("Please enter your name"); return; }
-    if (phone10.length !== 10) { setGateErr("Enter a 10-digit WhatsApp number"); return; }
+    if (!isIndianMobile(phone10)) { setGateErr(PHONE_ERROR); return; }
+    if (!ticked) return;
     setGateErr(""); setGateBusy(true);
+    // Before the post: "Change it" is timed from here, so it always closes
+    // ahead of the clock the server starts when it saves her row.
+    const startedAt = Date.now();
     // She can reach this gate twice: the Back button on the score screen
-    // returns here. A second submit must CORRECT the lead she already has,
+    // returns here, and so does "Change it" under her score.
+    // A second submit must CORRECT the lead she already has,
     // never mint a second one. Reusing the id makes /api/quiz-lead merge her
     // existing row, and makes both QuizComplete (quiz_<leadId>) and Lead
     // reuse event ids the ledger has already marked sent, so the resend is
@@ -679,6 +714,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const utms = getUtmParams(); const fbclid = getFbclid(); const visitorId = getVisitorId();
     const fbcCookie = getFbc(); const fbpCookie = getFbp();
     let counted = true;
+    // Did the server take the submission? Read only for the "Sent to
+    // WhatsApp" line under her score; it decides nothing about Lead.
+    let saved = false;
     try {
       // With the bot check off this is the same single fetch, byte for byte.
       const res = await postWithBotCheck(bot, "/api/quiz-lead", {
@@ -694,7 +732,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         patternScore: scoreNow, markersHit: hitsNow, decidesAlone: a.decision === "Yes, I decide on my own",
         source: "decode_quiz",
         attribution: { ...utms, ...(fbclid && { fbclid }), ...(visitorId && { visitor_id: visitorId }), ...(fbcCookie && { fbc: fbcCookie }), ...(fbpCookie && { fbp: fbpCookie }) },
+        // The box she ticked, and the version of the words beside it.
+        consent: ticked, consentVersion: CONSENT_WORDING.quiz_gate.version,
       });
+      saved = res.ok;
       if (bot.enabled) counted = await leadCounted(res);
     } catch { /* score is shown regardless; the row write is best-effort */ }
     if (bot.enabled && counted && !resubmit) trackLead(leadUser, leadEventId);
@@ -708,6 +749,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     clarityTag("funnel_stage", "quiz_completed");
     const tierTag = leadTierTag(leadNow.tier);
     if (tierTag) clarityTag("lead_tier", tierTag);
+    // Her number, to show back under the score: only when the server saved
+    // the submission and counted it, which is when her result is on its way.
+    const onItsWay = saved && counted;
+    setSent(onItsWay ? { digits: phone10, at: startedAt } : null); setChangeOpen(onItsWay);
   }, [a, gate, gateBusy, bot, leadId]);
 
   // ── The look ────────────────────────────────────────────────────────────
@@ -827,12 +872,28 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   const onGateSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // The box is required: the button is off until she ticks it, and this
+    // covers any other way a form can be submitted.
+    if (!agreed) return;
     // The reading beat shows only once submitGate has moved her past the
     // gate; a name or number it rejects leaves her here with the message.
     if (!reduced) setReading(true);
     moved.current = true;
     setDir("first");
-    void submitGate();
+    void submitGate(agreed);
+  };
+
+  /** "Change it" under her score: back to the gate with her name and number
+   *  still in the fields. Submitting again corrects the lead she already has
+   *  (submitGate reuses her lead id and her Lead event id). Refused once the
+   *  window has passed, even if the timer that hides it has not fired yet. */
+  const changeNumber = () => {
+    if (!sent || Date.now() - sent.at > NUMBER_CHANGE_WINDOW_MS) { setChangeOpen(false); return; }
+    moved.current = true;
+    focusNext.current = "phone";
+    setReading(false);
+    setDir("back");
+    setI(QUESTIONS.length);
   };
 
   // Desktop: number keys 1 to 9 pick an option.
@@ -888,6 +949,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       backRef.current.focus({ preventScroll: true });
     } else if (want === "option") {
       turnRef.current?.querySelector<HTMLElement>("[data-opt], input")?.focus({ preventScroll: true });
+    } else if (want === "phone") {
+      // "Change it": the number is the field she came back to correct.
+      turnRef.current?.querySelector<HTMLElement>("#gate-phone")?.focus({ preventScroll: true });
     }
   }, [turnKey, phase, reduced]);
 
@@ -989,6 +1053,25 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         </Shell>
       );
     }
+    // Her number, shown back under the score (first two and last two digits
+    // only), with a way to correct it while her result has not gone out yet.
+    // Only on the visit she typed it: a return link carries no number, and
+    // the page never asks the server for one.
+    const sentTo = resumed ? "" : maskIndianMobile(sent?.digits ?? "");
+    const sentLine = sentTo ? (
+      <p className={s.sentTo}>
+        Sent to WhatsApp <span data-tabular>{sentTo}</span>.
+        {changeOpen && (
+          <>
+            {" "}Wrong number?{" "}
+            <button type="button" className={s.change} onClick={changeNumber}>
+              Change it
+            </button>
+            .
+          </>
+        )}
+      </p>
+    ) : null;
     // On a return visit her taps are gone, so the page cannot know whether she
     // has a report. One line that fits both sits above the booking instead.
     const resumeNote = resumed ? (
@@ -1037,6 +1120,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 : notNow ? { href: "#next-step", label: "Book my free session", sub: "No rush \u00b7 whenever it suits you" }
                 : undefined
             }
+            under={sentLine}
           />
         )}
 
@@ -1289,9 +1373,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               <h2 className={s.ask} data-ask>
                 {GATE_ASK}
               </h2>
-              {/* A form, so Enter submits. No privacy link here since
-                  5-Dec-2026 (owner's call): the policy stays in the /decode
-                  footer. */}
+              {/* A form, so Enter submits. The privacy link was taken out of
+                  here on 5-Dec-2026 (owner's call). It is back in ONE place,
+                  inside the box she ticks (QZ-04, LEG-04): she is agreeing to
+                  how her answers are used, so the policy has to be one tap
+                  away from the tick. The line under each Book button stays
+                  removed. */}
               <form className={s.form} onSubmit={onGateSubmit} noValidate data-gate>
                 <div className={s.field}>
                   <label className={s.label} htmlFor="gate-name">Your name</label>
@@ -1304,14 +1391,48 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                     <input id="gate-phone" className={s.input} value={gate.phone} onChange={(e) => setGate((g) => ({ ...g, phone: e.target.value }))} placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel" />
                   </div>
                 </div>
+                {/* The one box. Empty until she ticks it herself; the words
+                    and their version are in lib/consent-wording.ts, and the
+                    version she saw is stored with her tick. The link's colour
+                    and underline are inline because globals.css resets every
+                    link with a rule no utility class can beat; it opens in a
+                    new tab so her answers stay on this one. */}
+                <label className={s.agree} htmlFor="gate-agree">
+                  <input
+                    id="gate-agree"
+                    type="checkbox"
+                    className={s.agreeBox}
+                    checked={agreed}
+                    onChange={(e) => setAgreed(e.target.checked)}
+                    required
+                  />
+                  <span id="gate-agree-text">
+                    {GATE_AGREE.before}
+                    <a
+                      href={QUIZ_GATE_PRIVACY_LINK.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: "var(--clinic-red)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+                    >
+                      {GATE_AGREE.link}
+                    </a>
+                    {GATE_AGREE.after}
+                  </span>
+                </label>
                 {gateErr && <p className={s.err} role="alert">{gateErr}</p>}
                 <TurnstileBox bot={bot} hint="One quick check. Tap the box to see your score." hintColor="var(--t2)" />
-                <button type="submit" disabled={gateBusy} className={`cta-button w-full ${s.submit}`} style={{ opacity: gateBusy ? 0.7 : 1 }}>
+                <button
+                  type="submit"
+                  disabled={gateBusy || !agreed}
+                  aria-describedby="gate-agree-text"
+                  className={`cta-button w-full ${s.submit}`}
+                  style={{ opacity: gateBusy || !agreed ? 0.7 : 1, ...(!agreed && !gateBusy ? { cursor: "not-allowed" } : null) }}
+                >
                   {gateBusy ? "One moment…" : "Show my score"}
                 </button>
                 {/* Under the button, not inside it: two lines inside a pill
                     turned the button into an oval on phones. */}
-                <p className={s.gateNote}>I&rsquo;ll WhatsApp your score. No spam, reply stop any time.</p>
+                <p className={s.gateNote}>{GATE_NOTE}</p>
               </form>
             </>
           )}

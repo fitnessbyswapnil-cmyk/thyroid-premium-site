@@ -90,6 +90,7 @@ export default function ScoreReport({
   markers,
   meaning,
   next,
+  under,
 }: {
   name: string;
   score100: number;
@@ -102,6 +103,8 @@ export default function ScoreReport({
   meaning?: React.ReactNode;
   /** Shown under the card when the next step is booking. */
   next?: { href: string; label: string; sub: string };
+  /** One line directly under the score, inside the head. The quiz passes it; nothing else does. */
+  under?: React.ReactNode;
 }) {
   const band = bandFor(score100);
   const found = markers?.filter((m) => m.hit) ?? [];
@@ -146,6 +149,7 @@ export default function ScoreReport({
           <p className="score-report__summary">
             Your answers show <strong>{hits} of the {total} signs</strong> that keep thyroid weight stuck.
           </p>
+          {under}
         </div>
 
         {/* The light body: which signs, and why each one matters. */}
