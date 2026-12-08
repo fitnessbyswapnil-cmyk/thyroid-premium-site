@@ -36,6 +36,7 @@ import { waitLabel, type AgeTone, type ActionItem } from "@/lib/journey";
 import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
 import { canSaveToDrive } from "@/lib/admin-actions";
 import { SITE, rebookUrl, isProgrammePayer } from "@/lib/admin-drafts";
+import { retryThyrowell, thyrowellNote, type ThyrowellNote, type ThyrowellReply } from "@/lib/thyrowell-note";
 
 type WaMsg = { ts: string; phone: string; direction: "in" | "out"; text: string; name: string; read: boolean;
   // /api/admin/messages has always returned these; the type simply never
@@ -1050,6 +1051,17 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
 
   // Last programme-conversion result, shown as an inline note under the table.
   const [metaSend, setMetaSend] = useState<{ row: number; status: string; keys: number } | null>(null);
+  // Same for her ThyroWell account (opened by the same mark), shown under it.
+  const [twSend, setTwSend] = useState<({ row: number; busy?: boolean } & ThyrowellNote) | null>(null);
+  // "Retry" beside that line: asks ThyroWell again for this row and nothing
+  // else (no amount, dates or Meta), so a fixed email or a ThyroWell outage
+  // does not need the win re-marked.
+  const retryTw = async (row: number) => {
+    if (!key) return;
+    setTwSend((prev) => (prev && prev.row === row ? { ...prev, busy: true } : prev));
+    const n = await retryThyrowell(key, row);
+    setTwSend({ row, ...n });
+  };
 
   const mark = async (row: number, field: MarkField, value: string) => {
     if (!key) return;
@@ -1076,10 +1088,12 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     // learning who becomes a client and never knowing.
     if (field === "closed" && res) {
       const json = (await res.json().catch(() => null)) as
-        | { meta?: { status?: string; detail?: { matchKeys?: string[]; timestampAdjusted?: boolean } } }
+        | { meta?: { status?: string; detail?: { matchKeys?: string[]; timestampAdjusted?: boolean } }; thyrowell?: ThyrowellReply }
         | null;
       const m = json?.meta;
       if (m) setMetaSend({ row, status: m.status ?? "error", keys: m.detail?.matchKeys?.length ?? 0 });
+      const tw = thyrowellNote(json?.thyrowell);
+      setTwSend(tw ? { row, ...tw } : null);
     }
   };
 
@@ -2393,6 +2407,28 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                                     : metaSend.status === "in_flight"
                                     ? "→ Meta sending…"
                                     : "→ Meta failed"}
+                                </span>
+                              )}
+                              {twSend?.row === l.row && (
+                                <span
+                                  title={twSend.detail}
+                                  style={{
+                                    display: "block",
+                                    fontSize: 10,
+                                    marginTop: 2,
+                                    color: twSend.tone === "ok" ? t.teal : twSend.tone === "neutral" ? t.ink2 : t.clay,
+                                  }}
+                                >
+                                  → {twSend.text}
+                                  {twSend.retry && (
+                                    <button
+                                      onClick={() => void retryTw(l.row)}
+                                      disabled={twSend.busy}
+                                      style={{ background: "transparent", border: `1px solid ${t.hairline}`, color: t.ink2, borderRadius: RADIUS.card, padding: "1px 6px", fontSize: 10, cursor: twSend.busy ? "default" : "pointer", marginLeft: 6 }}
+                                    >
+                                      {twSend.busy ? "Retrying…" : "Retry"}
+                                    </button>
+                                  )}
                                 </span>
                               )}
                             </>

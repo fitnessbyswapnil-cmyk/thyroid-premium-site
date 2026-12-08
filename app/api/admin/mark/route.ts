@@ -8,6 +8,7 @@
  *   { row, field: "closed",   value: "<amount in ₹>", paidAt?: "<ISO date paid>" }
  *   { row, field: "meetlink", value: "<google meet / zoom URL>" }
  *   { row, field: "msg1" | "msg2" | "msg3", value: "Y" }   (sequence step sent)
+ *   { row, field: "thyrowell" }   (retry her ThyroWell account only; see below)
  *
  * Every column is found BY HEADER NAME (lib/leads-mark.ts), never by letter.
  * Row 1 is read once per request. A title the sheet has never had (on
@@ -25,6 +26,11 @@
  *
  * The send is best-effort: a Meta outage must never lose the coach's sheet
  * write. The result is returned so the dashboard can show what happened.
+ *
+ * MARKING A WIN ALSO OPENS HER THYROWELL ACCOUNT (lib/thyrowell-provision.ts).
+ * After the Meta send, never instead of it and never before it, so the Purchase
+ * keeps its timing. Best-effort the same way: once only (the "ThyroWell" guard
+ * column), and its status comes back as `thyrowell` beside `meta`.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
@@ -39,6 +45,7 @@ import {
   type LeadsColumns,
 } from "@/lib/leads-mark";
 import { metaRoutingFor } from "@/lib/owner-filter";
+import { provisionWinOnce, retryProvision, thyrowellConfig, type ThyrowellResult } from "@/lib/thyrowell-provision";
 
 export const dynamic = "force-dynamic";
 
@@ -179,6 +186,25 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // "Retry" beside the ThyroWell line (lib/thyrowell-note). Provisioning only:
+  // no amount, no Paid At / Programme Closed At, no Meta. Those were written
+  // when the win was marked, and re-posting "closed" would re-stamp the dates
+  // with today. Refused for a row that is not a paying client.
+  if (body.field === "thyrowell") {
+    try {
+      const { sheets, sheetId } = await getSheetsClient();
+      const cols = await openLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME });
+      const r = await retryProvision({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cols, config: thyrowellConfig() });
+      if ("refused" in r) {
+        return NextResponse.json({ error: "not_closed", hint: "this row has no closed amount; mark the win first" }, { status: 400 });
+      }
+      return NextResponse.json({ ok: true, thyrowell: r });
+    } catch (err) {
+      console.error("[admin/mark] thyrowell retry failed:", err instanceof Error ? err.message : String(err));
+      return NextResponse.json({ error: "sheet_read_failed", thyrowell: { status: "failed", reason: "error" } }, { status: 502 });
+    }
+  }
+
   const field = FIELDS.includes(body.field as Field) ? (body.field as Field) : null;
   if (!field) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
@@ -270,7 +296,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true, ...(meta ? { meta } : {}) });
+    // Her ThyroWell login, after Meta has been told. Only email, name and phone
+    // leave the sheet. Fail OPEN like Meta: the sheet write above must stand.
+    let thyrowell: ThyrowellResult | undefined;
+    if (field === "closed" && Number.isFinite(amount) && amount > 0) {
+      try {
+        thyrowell = await provisionWinOnce({
+          sheets,
+          spreadsheetId: sheetId,
+          sheetName: SHEET_NAME,
+          row,
+          cols,
+          config: thyrowellConfig(),
+        });
+      } catch (twErr) {
+        thyrowell = { status: "failed", reason: "error" };
+        console.error("[admin/mark] thyrowell provision threw (swallowed):", twErr instanceof Error ? twErr.message : String(twErr));
+      }
+    }
+
+    return NextResponse.json({ ok: true, ...(meta ? { meta } : {}), ...(thyrowell ? { thyrowell } : {}) });
   } catch (err) {
     console.error("[admin/mark]", err);
     return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });

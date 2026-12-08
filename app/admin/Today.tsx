@@ -41,7 +41,7 @@ import { useRange, RANGE_CHOICES, rangeLabel, pct } from "./useMetrics";
 import { LIGHT, DARK, FONT, RADIUS, type Tokens } from "./tokens";
 import { inkOf } from "./RowTools";
 import ConnectDrive from "./ConnectDrive";
-import JourneyCard, { type CardHooks } from "./JourneyCard";
+import JourneyCard, { type CardHooks, type NoticeAction } from "./JourneyCard";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { AutomationToggles } from "./AutomationToggles";
@@ -127,6 +127,23 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
+  // The notice's one button, when it has one (the ThyroWell "Retry" after a win).
+  const [noticeAction, setNoticeAction] = useState<NoticeAction | null>(null);
+  const [noticeBusy, setNoticeBusy] = useState(false);
+  const showNotice = useCallback((msg: string, action?: NoticeAction) => {
+    setNotice(msg);
+    setNoticeAction(action ?? null);
+  }, []);
+  const runNoticeAction = async () => {
+    if (!noticeAction) return;
+    setNoticeBusy(true);
+    try {
+      const next = await noticeAction.run();
+      showNotice(next.text, next.action);
+    } finally {
+      setNoticeBusy(false);
+    }
+  };
   const [showSettings, setShowSettings] = useState(false);
 
   const load = useCallback(async () => {
@@ -184,8 +201,8 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   }, []);
 
   const hooks: CardHooks = useMemo(
-    () => ({ adminKey, onChanged: scheduleReload, onNotice: setNotice, onBridgeResult }),
-    [adminKey, scheduleReload, onBridgeResult],
+    () => ({ adminKey, onChanged: scheduleReload, onNotice: showNotice, onBridgeResult }),
+    [adminKey, scheduleReload, onBridgeResult, showNotice],
   );
 
   // A funnel bar narrows the cards to the women in it.
@@ -256,7 +273,10 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         {notice && (
           <div style={{ ...box, borderColor: t.amber, color: t.amber, marginTop: 12, fontSize: 13, display: "flex", gap: 10, alignItems: "center" }}>
             <span style={{ flex: 1 }}>{notice}</span>
-            <Button t={t} variant="quiet" size="sm" ariaLabel="Dismiss" onClick={() => setNotice("")}>Close</Button>
+            {noticeAction ? (
+            <Button t={t} variant="secondary" size="sm" busy={noticeBusy} onClick={() => void runNoticeAction()}>{noticeBusy ? "Retrying…" : noticeAction.label}</Button>
+          ) : null}
+          <Button t={t} variant="quiet" size="sm" ariaLabel="Dismiss" onClick={() => showNotice("")}>Close</Button>
           </div>
         )}
 

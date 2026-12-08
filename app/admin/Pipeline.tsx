@@ -33,7 +33,7 @@ import { useMetrics, useRange, RANGE_CHOICES, rangeLabel, pct, rupees } from "./
 import { SCORECARD_LABEL } from "@/lib/scorecard";
 import { windowFor } from "@/lib/metrics";
 import { inJourneyBar, type ClientCard } from "@/lib/next-action";
-import JourneyCard, { type CardHooks } from "./JourneyCard";
+import JourneyCard, { type CardHooks, type NoticeAction } from "./JourneyCard";
 import { inkOf } from "./RowTools";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
@@ -526,6 +526,23 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
   // A funnel bar narrows the cards to the women it counts (lib/next-action inJourneyBar).
   const [bar, setBar] = useState<FunnelStage | null>(null);
   const [notice, setNotice] = useState("");
+  // The notice's one button, when it has one (the ThyroWell "Retry" after a win).
+  const [noticeAction, setNoticeAction] = useState<NoticeAction | null>(null);
+  const [noticeBusy, setNoticeBusy] = useState(false);
+  const showNotice = useCallback((msg: string, action?: NoticeAction) => {
+    setNotice(msg);
+    setNoticeAction(action ?? null);
+  }, []);
+  const runNoticeAction = async () => {
+    if (!noticeAction) return;
+    setNoticeBusy(true);
+    try {
+      const next = await noticeAction.run();
+      showNotice(next.text, next.action);
+    } finally {
+      setNoticeBusy(false);
+    }
+  };
   const ink = inkOf(dark);
   // The clock the cards count down against, ticked by state, never read in render.
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -575,9 +592,9 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
         if (reloadTimer.current) clearTimeout(reloadTimer.current);
         reloadTimer.current = setTimeout(() => { if (key) void load(key); }, 2500);
       },
-      onNotice: setNotice,
+      onNotice: showNotice,
     }),
-    [key, load],
+    [key, load, showNotice],
   );
 
   const openLead = useCallback(
@@ -690,7 +707,10 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
       {notice ? (
         <div style={{ background: t.amberTint, border: `1px solid ${t.amber}55`, borderRadius: RADIUS.card, padding: "10px 13px", fontFamily: FONT.sans, fontSize: 12.5, color: t.ink1, display: "flex", gap: 10, alignItems: "center" }}>
           <span style={{ flex: 1 }}>{notice}</span>
-          <Button t={t} variant="quiet" size="sm" onClick={() => setNotice("")}>Close</Button>
+          {noticeAction ? (
+            <Button t={t} variant="secondary" size="sm" busy={noticeBusy} onClick={() => void runNoticeAction()}>{noticeBusy ? "Retrying…" : noticeAction.label}</Button>
+          ) : null}
+          <Button t={t} variant="quiet" size="sm" onClick={() => showNotice("")}>Close</Button>
         </div>
       ) : null}
 

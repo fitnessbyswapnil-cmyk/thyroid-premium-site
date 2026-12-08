@@ -2,6 +2,13 @@
  * lib/ideal-client.ts: PURE. Who counts as the owner's ideal client, and
  * which cities count as metro.
  *
+ * THE OTHER COPY EXISTS. The CRM (swapnil-fitness-crm, src/fit.js) ports this
+ * rule, METRO_AREAS and lib/decision-maker's classifyDecisionRole to judge
+ * Meta Instant Form leads ("Good fit" / "Not a fit"). Change both together.
+ * lib/ideal-client.test.ts carries a SHARED FIT CASES table copied verbatim
+ * from the CRM's test/fit.test.js, so a rule changed in one repo shows up as
+ * a failing case in the other.
+ *
  * WHY (2-Dec-2026). QualifiedSchedule is the Meta event that is meant to tell
  * the ads which bookings came from buyers. It used to fire whenever the quiz
  * lead score reached 45, and 43 of the 49 real bookings since September

@@ -34,14 +34,23 @@ import { DriveStatus, useDriveTools, useOnce, type DriveTools, type Ink } from "
 import { inr, sameIstDay, sendPath, span, type CardAction, type ClientCard, type SendPlan } from "@/lib/next-action";
 import { draftWaLink, firstName } from "@/lib/draft-message";
 import { META_ATTRIBUTION_WINDOW_DAYS, paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
+import { retryThyrowell, thyrowellNote, type ThyrowellReply } from "@/lib/thyrowell-note";
 import { SCORECARD_KEYS, SCORECARD_LABEL, type ScorecardKey } from "@/lib/scorecard";
+
+/**
+ * A button on the screen's notice bar (Today, Pipeline). `run` returns the
+ * sentence that replaces the notice, and the next button if one still makes
+ * sense. Used for "Retry" on her ThyroWell account after a win is marked:
+ * by then her card has left the list, so the notice is the only place left.
+ */
+export type NoticeAction = { label: string; run: () => Promise<{ text: string; action?: NoticeAction }> };
 
 export type CardHooks = {
   adminKey: string;
   /** Her card changed on the server: reload the feed. */
   onChanged: () => void;
-  /** A sentence worth showing at the top of the screen. */
-  onNotice?: (m: string) => void;
+  /** A sentence worth showing at the top of the screen, with an optional button beside it. */
+  onNotice?: (m: string, action?: NoticeAction) => void;
   onBridgeResult?: (code: string) => void;
 };
 
@@ -402,11 +411,24 @@ function PaidControl({ t, card, hooks, nowMs }: { t: Tokens; card: ClientCard; h
         });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         // The server says what Meta did with the timestamp; a clamped event must not read as a clean one.
-        const body = (await r.json().catch(() => ({}))) as { meta?: { status?: string; tooOld?: boolean } };
+        const body = (await r.json().catch(() => ({}))) as { meta?: { status?: string; tooOld?: boolean }; thyrowell?: ThyrowellReply };
         const m = body.meta;
-        if (m?.tooOld) hooks.onNotice?.(`Saved. Meta had to move the event time forward: this sale is older than ${META_ATTRIBUTION_WINDOW_DAYS} days, so its attribution is unreliable.`);
-        else if (m?.status === "in_flight") hooks.onNotice?.("Saved. Meta is still receiving this sale from another request. If it does not show as sent in a minute, mark it again.");
-        else if (m && m.status !== "sent" && m.status !== "already_sent") hooks.onNotice?.(`Saved to the sheet, but Meta did not accept the sale (${m.status}).`);
+        // Her ThyroWell account rides on the same mark; its line follows Meta's.
+        const tw = thyrowellNote(body.thyrowell);
+        const twLine = tw ? ` ${tw.text}.` : "";
+        // Retry asks ThyroWell again for this row only (no amount, dates or Meta).
+        const retry = (): NoticeAction => ({
+          label: "Retry",
+          run: async () => {
+            const n = await retryThyrowell(hooks.adminKey, ask.row);
+            return { text: `${n.text}.`, ...(n.retry ? { action: retry() } : {}) };
+          },
+        });
+        const action = tw?.retry ? retry() : undefined;
+        if (m?.tooOld) hooks.onNotice?.(`Saved. Meta had to move the event time forward: this sale is older than ${META_ATTRIBUTION_WINDOW_DAYS} days, so its attribution is unreliable.${twLine}`, action);
+        else if (m?.status === "in_flight") hooks.onNotice?.(`Saved. Meta is still receiving this sale from another request. If it does not show as sent in a minute, mark it again.${twLine}`, action);
+        else if (m && m.status !== "sent" && m.status !== "already_sent") hooks.onNotice?.(`Saved to the sheet, but Meta did not accept the sale (${m.status}).${twLine}`, action);
+        else if (tw) hooks.onNotice?.(`Saved.${twLine}`, action);
         hooks.onChanged();
       } catch (e) {
         setErr(message(e));
