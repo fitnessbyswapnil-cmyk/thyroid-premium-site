@@ -173,6 +173,9 @@ test("one step model from the score to the calendar", () => {
   const titles = [...next.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]);
   // Five literals for three steps: step 2 and 3 have a report / no report pair.
   assert.deepEqual([titles[0], titles[1], titles.at(-1)], ["Pick your time", "Send your report", "Get your answer"]);
+  // Without a report, step 2 is a question for her doctor, not an order for
+  // tests: "Get the right tests" until 9-Dec-2026 (WP-A4, LEG-03).
+  assert.deepEqual(titles, ["Pick your time", "Send your report", "Ask for the right tests", "Get your answer", "Get your answer"]);
   const steps = (next.match(/\{ title: /g) ?? []).length - 2;
   assert.equal(steps, 3);
 

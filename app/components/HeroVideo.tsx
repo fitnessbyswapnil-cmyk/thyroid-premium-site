@@ -51,7 +51,7 @@ const CUTS = {
     // Rollbacks stay on the media domain: vsl-2026-12-07-720p.mp4 (21.9 MB) and vsl-2026-11-26.mp4 (the master).
     src: `${MEDIA_BASE}/videos/vsl-2026-12-07-lite.mp4`,
     poster: "/videos/posters/vsl-2026-11-10.jpg",
-    label: "Video: Swapnil Umbarkar, thyroid fat-loss specialist",
+    label: "Video: Swapnil Umbarkar, thyroid fat-loss coach",
   },
 } as const;
 export type VslCut = keyof typeof CUTS;

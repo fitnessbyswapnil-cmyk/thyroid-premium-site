@@ -36,6 +36,13 @@ test("every cut has a poster on disk and a label", () => {
   }
 });
 
+test("the decode cut names him a coach; the homepage's label is its own", () => {
+  // 9-Dec-2026 (WP-A4, LEG-03): "thyroid fat-loss specialist" until then. Only
+  // the decode cut changed; the homepage's label is not this page's to edit.
+  assert.equal(cut("decode").label, '"Video: Swapnil Umbarkar, thyroid fat-loss coach"');
+  assert.equal(cut("original").label, '"Video: Why your thyroid blocks fat loss"');
+});
+
 test("the decode cut is a file of its own on the media domain", () => {
   const src = cut("decode").src;
   assert.match(src, /^`\$\{MEDIA_BASE\}\/videos\/[a-z0-9-]+\.mp4`$/);
