@@ -2,8 +2,9 @@
 
 /**
  * One woman, one card (lib/next-action): her name and where she is, the
- * steps strip, ONE primary button for the next thing to do, and quiet links
- * for everything else. Today and Pipeline both render this, so the two tabs
+ * steps strip, ONE primary button for the next thing to do, and "More" for
+ * everything off the Confirm, Report, Call and Paid steps (lib/card-more).
+ * Today and Pipeline both render this, so the two tabs
  * can never offer her different buttons.
  *
  * What the card decides is decided in lib/next-action, where it is tested;
@@ -34,6 +35,7 @@ import { DriveStatus, useDriveTools, useOnce, type DriveTools, type Ink } from "
 import { ThyroWellInvite } from "./ThyroWellInvite";
 import { saleRecorded } from "@/lib/thyrowell-invite-words";
 import { inr, sameIstDay, sendPath, span, type CardAction, type ClientCard, type PaidAsk, type SendPlan } from "@/lib/next-action";
+import { MORE_WORD, splitForMore } from "@/lib/card-more";
 import { draftWaLink, firstName } from "@/lib/draft-message";
 import { paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
 import { markRequestBody } from "@/lib/mark-identity";
@@ -286,8 +288,10 @@ function OnboardAction({ t, card, action, hooks, variant, full }: { t: Tokens; c
 /**
  * "Did she join?" first; a yes opens the price he named and the ten checks.
  * Saving writes the Calls sheet through /api/admin/call-outcome, which is what
- * show-up rate and the checklist read. Nothing here reaches Meta: a sale is
- * still recorded with "Did she pay?".
+ * show-up rate and the checklist read. Since 2-Dec-2026 a yes also sends
+ * CallHeld to Meta from that route, once per booking and under the rules in
+ * lib/call-held; a no sends nothing. A sale is still recorded with "Did she
+ * pay?".
  */
 function MarkCallControl({ t, card, hooks }: { t: Tokens; card: ClientCard; hooks: CardHooks }) {
   const once = useOnce();
@@ -626,6 +630,11 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
   const postCall = ["attended", "pitched", "lost", "won", "unknown"].includes(card.stage) && !!card.callAt;
   const showNotes = !!card.callAt && !!card.phone && !hasJob("notes");
   const showSummary = postCall && card.phone.length === 10 && !hasJob("summary");
+  // OPS-03 (lib/card-more): her next thing, and what sits on the Confirm,
+  // Report, Call and Paid steps, stay in sight. The rest waits under "More".
+  const [more, setMore] = useState(false);
+  const tucked = splitForMore(card.secondary);
+  const hasMore = tucked.more.length > 0 || !!card.wa || !!card.phone || showNotes || showSummary;
 
   return (
     <article
@@ -685,9 +694,9 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
         </div>
       ) : null}
 
-      {card.secondary.length ? (
+      {tucked.shown.length ? (
         <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {card.secondary.map((a) => (
+          {tucked.shown.map((a) => (
             <ActionView key={`${a.id}:${a.label}`} t={t} card={card} action={a} hooks={hooks} tools={tools} nowMs={nowMs} role="secondary" />
           ))}
         </div>
@@ -710,8 +719,34 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
 
       <DriveStatus tools={tools} t={t} ink={ink} name={card.name} phone={card.phone} inlineSend={!hasJob("summary")} />
 
-      {/* Quiet links: everything that is not the next thing, one tap away. */}
-      <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, marginLeft: -6 }}>
+      {/* In sight: her report, and the one control that opens the rest. */}
+      {card.report?.url || hasMore ? (
+        <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, marginLeft: -6 }}>
+          {card.report?.url ? (
+            <Button t={t} variant="quiet" size="sm" href={card.report.url} target="_blank" title="The newest report she sent">
+              {card.report.count > 1 ? `Report (${card.report.count})` : "Report"}
+            </Button>
+          ) : null}
+          {hasMore ? (
+            <Button t={t} variant="quiet" size="sm" ariaExpanded={more} onClick={() => setMore((m) => !m)}>
+              {MORE_WORD}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Under "More". Shut, these are hidden, not unmounted: a send in flight
+          keeps its own guard against a second tap, and a "Sent" stays said. */}
+      {tucked.more.length ? (
+        <div style={{ marginTop: 8, display: more ? "flex" : "none", flexWrap: "wrap", gap: 8 }}>
+          {tucked.more.map((a) => (
+            <ActionView key={`${a.id}:${a.label}`} t={t} card={card} action={a} hooks={hooks} tools={tools} nowMs={nowMs} role="secondary" />
+          ))}
+        </div>
+      ) : null}
+
+      {/* Quiet links, under "More": everything that is not the next thing. */}
+      <div style={{ marginTop: 8, display: more ? "flex" : "none", flexWrap: "wrap", alignItems: "center", gap: 2, marginLeft: -6 }}>
         {card.wa ? (
           <Button t={t} variant="quiet" size="sm" href={card.wa} target="_blank" ariaLabel={`WhatsApp ${card.name || "her"}`}>
             WhatsApp
@@ -730,11 +765,6 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
         {showSummary ? (
           <Button t={t} variant="quiet" size="sm" busy={tools.busy.summary} title="Make her summary PDF again" onClick={() => void tools.makeSummary()}>
             Summary
-          </Button>
-        ) : null}
-        {card.report?.url ? (
-          <Button t={t} variant="quiet" size="sm" href={card.report.url} target="_blank" title="The newest report she sent">
-            {card.report.count > 1 ? `Report (${card.report.count})` : "Report"}
           </Button>
         ) : null}
       </div>

@@ -61,6 +61,8 @@ type Props = {
   target?: string;
   title?: string;
   ariaLabel?: string;
+  /** For a button that opens and shuts something: said as expanded or collapsed. */
+  ariaExpanded?: boolean;
   fullWidth?: boolean;
   children: React.ReactNode;
 };
@@ -139,6 +141,7 @@ export function Button({
   target,
   title,
   ariaLabel,
+  ariaExpanded,
   fullWidth = false,
   children,
 }: Props): JSX.Element {
@@ -267,6 +270,7 @@ export function Button({
         disabled={disabled}
         aria-disabled={blocked || undefined}
         aria-busy={busy || undefined}
+        aria-expanded={ariaExpanded}
         aria-label={label}
         title={title}
         onClick={press}
