@@ -48,6 +48,7 @@ import {
 import { parseIstSession } from "./unmarked-outcomes.ts";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 import type { UpcomingBooking } from "./precall-story.ts";
+import { DECIDES_SHARED_KIND, PARTNER_ASK_KIND, writePartnerOnCall } from "./partner-ask.ts";
 
 const root = join(import.meta.dirname, "..");
 const src = (rel: string) => readFileSync(join(root, rel), "utf8");
@@ -1400,4 +1401,156 @@ test("the booking page and the sheet writer name the same five UTM keys, with on
   const { CAL_UTM_KEYS, CAL_UTM_MAX_LENGTH } = await import("./cal-metadata.ts");
   assert.deepEqual(BOOKING_UTM_COLUMNS.map((c) => c.key), [...CAL_UTM_KEYS]);
   assert.equal(BOOKING_UTM_MAX_LENGTH, CAL_UTM_MAX_LENGTH);
+});
+
+// ── The "decides with someone" marker (lib/partner-ask, WA-08) ───────────────
+
+const DECISION = C("Decision Maker");
+const SHARED_ANSWER = "No, I need to discuss it with my spouse or family";
+const rowDeciding = (decision: string, o: Parameters<typeof leadRow>[0] = {}) => {
+  const r = leadRow(o);
+  r[DECISION] = decision;
+  return r;
+};
+const markersIn = (o: NonNullable<Awaited<ReturnType<typeof openDb>>>) =>
+  o.sqlite.prepare("SELECT uid, kind FROM booking_claims WHERE kind = ? ORDER BY uid").all(DECIDES_SHARED_KIND).map(plain);
+
+test("marker: a shared decider's booking is marked once when she books, and under the new uid when she moves it", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  assert.ok(DECISION > 0, "the fixture has a Decision Maker column");
+  const sheet = fakeLeads([rowDeciding(SHARED_ANSWER)]);
+  const a = deps(sheet, { db: o.db });
+  await runBookingState("BOOKING_CREATED", calPayload(), a.d);
+  assert.deepEqual(markersIn(o), [{ uid: "uid_test_1", kind: DECIDES_SHARED_KIND }]);
+  // The same delivery again: still one row, and still one confirmation.
+  await runBookingState("BOOKING_CREATED", calPayload(), a.d);
+  assert.deepEqual(markersIn(o), [{ uid: "uid_test_1", kind: DECIDES_SHARED_KIND }]);
+  assert.equal(a.sent.length, 1);
+  // Moved: Cal.com gives the booking a new uid, and that one is marked too.
+  await runBookingState("BOOKING_RESCHEDULED", calPayload({ uid: "uid_test_2", start: SLOT2, leadId: null }), a.d);
+  assert.deepEqual(markersIn(o).map((m) => m?.uid), ["uid_test_1", "uid_test_2"]);
+  // The marker is not the question: nothing is recorded as asked, and it holds the uid only.
+  assert.deepEqual(o.sqlite.prepare("SELECT uid FROM booking_claims WHERE kind = ?").all(PARTNER_ASK_KIND), []);
+  assert.ok(!JSON.stringify(o.sqlite.prepare("SELECT * FROM booking_claims").all().map(plain)).includes(PHONE));
+  // It costs no extra Sheets read: the same calls as a row without the answer.
+  const plainSheet = fakeLeads([leadRow()]);
+  await runBookingState("BOOKING_CREATED", calPayload(), deps(plainSheet, { db: o.db }).d);
+  const marked = fakeLeads([rowDeciding(SHARED_ANSWER)]);
+  await runBookingState("BOOKING_CREATED", calPayload({ uid: "uid_test_9" }), deps(marked, { db: o.db }).d);
+  assert.deepEqual(marked.ops.map((x) => x.kind), plainSheet.ops.map((x) => x.kind));
+});
+
+test("no marker: she decides alone, gave no answer, already said they will join, has no such column, or cancelled", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const cases: [string, string[][], string[]?][] = [
+    ["decides alone", [rowDeciding("Yes, I decide on my own")]],
+    ["no answer", [rowDeciding("")]],
+    ["an answer nobody can read", [rowDeciding("Maybe later")]],
+    ["shared, and the partner is already joining", [rowDeciding(SHARED_ANSWER, { partner: "yes" })]],
+    ["no row at all", []],
+  ];
+  for (const [what, rows] of cases) {
+    await runBookingState("BOOKING_CREATED", calPayload(), deps(fakeLeads(rows), { db: o.db }).d);
+    assert.deepEqual(markersIn(o), [], what);
+  }
+  // The column is missing from row 1: her answer cell is never read as shared.
+  const noColumn = LIVE_HEADER.map((h) => (h === "Decision Maker" ? "" : h));
+  await runBookingState("BOOKING_CREATED", calPayload(), deps(fakeLeads([rowDeciding(SHARED_ANSWER)], noColumn), { db: o.db }).d);
+  assert.deepEqual(markersIn(o), [], "no Decision Maker column");
+  // A cancel marks nothing.
+  const cells = istSlotCells(SLOT)!;
+  const cancelled = fakeLeads([rowDeciding(SHARED_ANSWER, { s: BOOKED, t: cells.date, u: cells.time })]);
+  await runBookingState("BOOKING_CANCELLED", calPayload(), deps(cancelled, { db: o.db }).d);
+  assert.deepEqual(markersIn(o), [], "cancelled");
+  // Shared with the partner unsure or not coming is still marked (the question is for them).
+  for (const [i, partner] of ["unsure", "no", ""].entries()) {
+    await runBookingState("BOOKING_CREATED", calPayload({ uid: `uid_mark_${i}` }), deps(fakeLeads([rowDeciding(SHARED_ANSWER, { partner })]), { db: o.db }).d);
+  }
+  assert.deepEqual(markersIn(o).map((m) => m?.uid), ["uid_mark_0", "uid_mark_1", "uid_mark_2"]);
+});
+
+test("marker: no ledger, or one that throws, never costs her the confirmation", async () => {
+  const sheet = fakeLeads([rowDeciding(SHARED_ANSWER)]);
+  const a = deps(sheet, { db: null });
+  const out = await runBookingState("BOOKING_CREATED", calPayload(), a.d);
+  assert.equal(a.sent.length, 1);
+  assert.equal(rowsOf(sheet)[0][S], BOOKED);
+  assert.ok(out.sheet);
+  const b = deps(fakeLeads([rowDeciding(SHARED_ANSWER)]));
+  b.d.db = async () => { throw new Error("D1 down"); };
+  await runBookingState("BOOKING_CREATED", calPayload(), b.d);
+  assert.equal(b.sent.length, 1);
+});
+
+// ── Her answer to the partner question, on her Leads row (lib/partner-ask) ───
+// Kept in this file because it needs the in-memory Leads tab above.
+
+const openOn = (sheet: ReturnType<typeof fakeLeads>) => async () => ({ sheets: sheet.sheets, sheetId: "sheet-id" });
+const dataWrites = (sheet: ReturnType<typeof fakeLeads>) => sheet.ops.filter((o) => o.kind === "batchUpdate");
+
+test("partner answer: ONE RAW cell, on the newest row with her number, in the column found by its header", async () => {
+  const sheet = fakeLeads([
+    rowDeciding(SHARED_ANSWER, { leadId: "dq_test_old", partner: "unsure" }),
+    leadRow({ leadId: "dq_test_other", phone: OTHER_PHONE, partner: "unsure" }),
+    rowDeciding(SHARED_ANSWER, { leadId: "dq_test_new", partner: "unsure" }),
+  ]);
+  const before = sheet.grid.map((r) => [...r]);
+  assert.equal(await writePartnerOnCall(openOn(sheet), `91${PHONE}`, "yes"), "written");
+  assert.deepEqual(dataWrites(sheet), [{ kind: "batchUpdate", option: "RAW", ranges: [`Leads!${colLetter(PARTNER)}4`] }]);
+  assert.deepEqual(headerWrites(sheet), [], "row 1 is not written when the column exists");
+  assert.equal(sheet.grid[3][PARTNER], "yes");
+  before[3][PARTNER] = "yes";
+  assert.deepEqual(sheet.grid, before, "nothing else on the tab changed");
+  // "Only me" writes no over it, the same single cell.
+  assert.equal(await writePartnerOnCall(openOn(sheet), `+91 ${PHONE}`, "no"), "written");
+  assert.equal(sheet.grid[3][PARTNER], "no");
+  assert.equal(sheet.grid[1][PARTNER], "unsure", "her older row is left as it was");
+  assert.equal(sheet.grid[2][PARTNER], "unsure", "another lead's row is left as it was");
+  // Three Sheets calls per answer: row 1, the phone column, the cell.
+  assert.deepEqual(sheet.ops.map((o) => o.kind), ["get", "batchGet", "batchUpdate", "get", "batchGet", "batchUpdate"]);
+});
+
+test("partner answer: no row with her number writes nothing", async () => {
+  const sheet = fakeLeads([leadRow({ phone: OTHER_PHONE })]);
+  const before = sheet.grid.map((r) => [...r]);
+  assert.equal(await writePartnerOnCall(openOn(sheet), `91${PHONE}`, "yes"), "no_row");
+  assert.deepEqual(dataWrites(sheet), []);
+  assert.deepEqual(headerWrites(sheet), []);
+  assert.deepEqual(sheet.grid, before);
+  assert.equal(await writePartnerOnCall(openOn(sheet), "", "yes"), "no_row", "no number at all");
+});
+
+test("partner answer: a tab that never had the column gets ONE header cell past the last one, then her cell", async () => {
+  const without = LIVE_HEADER.map((h) => (h === "Partner On Call" ? "" : h));
+  const sheet = fakeLeads([rowDeciding(SHARED_ANSWER)], without);
+  assert.equal(await writePartnerOnCall(openOn(sheet), `91${PHONE}`, "yes"), "written");
+  const added = without.length;
+  assert.deepEqual(headerWrites(sheet).map((o) => o.range), [`Leads!${colLetter(added)}1`]);
+  assert.equal(sheet.grid[0][added], "Partner On Call");
+  assert.deepEqual(sheet.grid[0].slice(0, added), without, "every existing header cell is as it was");
+  assert.equal(sheet.grid[1][added], "yes");
+  assert.deepEqual(dataWrites(sheet).map((o) => o.ranges), [[`Leads!${colLetter(added)}2`]]);
+});
+
+test("partner answer: a short read of row 1 adds no header and writes nothing; a Sheets failure is reported, not thrown", async () => {
+  const short = ["Timestamp", "Lead ID", "Name", "Phone", "Email"];
+  const sheet = fakeLeads([["2026-09-13T08:00:00.000Z", LEAD, "Test Priya", PHONE, ""]], short);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(await writePartnerOnCall(openOn(sheet), `91${PHONE}`, "yes"), "no_column");
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(headerWrites(sheet), []);
+  assert.deepEqual(dataWrites(sheet), []);
+  const error = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(await writePartnerOnCall(async () => { throw new Error("Missing Google Sheets env vars"); }, `91${PHONE}`, "yes"), "error");
+  } finally {
+    console.error = error;
+  }
 });

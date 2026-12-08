@@ -76,6 +76,7 @@ import { PLACEHOLDER_EMAIL } from "./server-tracking.ts";
 import { formatBookingWhen, partnerTemplateEnabled, v3SessionWhen, waTemplatesV3For, waTemplatesV3Mode } from "./whatsapp.ts";
 import { meetUrlOf, pickBooking, type RawCalBooking, type UpcomingBooking } from "./precall-story.ts";
 import { recordMessage, type MappedMessage } from "./wa-flow-state.ts";
+import { DECIDES_SHARED_KIND, rowDecidesShared } from "./partner-ask.ts";
 import type { D1Database } from "./ledger.ts";
 
 // ── Names and formats ───────────────────────────────────────────────────────
@@ -502,8 +503,10 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
 
 /** Never throws. */
 /** "confirm" for BOOKING_CREATED, "rescheduled" for the message after a
- *  reschedule, "cancelled" for the message after a cancel. */
-export type ClaimKind = "confirm" | "rescheduled" | "cancelled";
+ *  reschedule, "cancelled" for the message after a cancel. DECIDES_SHARED_KIND
+ *  is not a message: it notes that this booking's lead decides with someone
+ *  (lib/partner-ask). */
+export type ClaimKind = "confirm" | "rescheduled" | "cancelled" | typeof DECIDES_SHARED_KIND;
 
 export async function claimBooking(db: D1Database | null, uid: string, kind: ClaimKind, at: number): Promise<ClaimResult> {
   if (!db || !uid) return "unclaimed";
@@ -639,6 +642,9 @@ export async function runBookingState(
   // CANCELLED: her row already holds a DIFFERENT slot that is Booked and still
   // ahead (she moved or rebooked; this cancel is an older booking's).
   let rowHoldsLiveSlot = false;
+  // Her row says someone decides with her and has not said they will join
+  // (lib/partner-ask). Read from the row already in hand: no extra Sheets call.
+  let decidesWithSomeone = false;
 
   try {
     const { sheets, sheetId } = await deps.sheets();
@@ -673,6 +679,7 @@ export async function runBookingState(
       rowPhone10 = last10(row[MATCH_COLUMNS.phone] ?? "");
       if (rowPhone10.length !== 10) rowPhone10 = "";
       partnerOnCall = cols.partner >= 0 ? String(row[cols.partner] ?? "").trim() : "";
+      decidesWithSomeone = rowDecidesShared(header, row);
       if (trigger === "BOOKING_CANCELLED") {
         const cell = (i: number) => (i >= 0 ? String(row[i] ?? "").trim() : "");
         const held = sessionInstant(cell(cols.sessionDate), cell(cols.sessionTime));
@@ -715,6 +722,13 @@ export async function runBookingState(
   } catch (err) {
     outcome.sheet = "error";
     console.error(`[booking-state] ${trigger} uid=${booker.uid || "none"} sheet write failed:`, err instanceof Error ? err.message : String(err));
+  }
+
+  // A booking that is on (new, or moved to a new uid) for a lead who decides
+  // with someone: one marker row, so the reply to her first Confirm can ask
+  // about them without reading the sheet (lib/confirm-reply). It sends nothing.
+  if (decidesWithSomeone && booker.uid && trigger !== "BOOKING_CANCELLED") {
+    await claimBooking(await deps.db().catch(() => null), booker.uid, DECIDES_SHARED_KIND, now);
   }
 
   if (trigger === "BOOKING_RESCHEDULED") {
