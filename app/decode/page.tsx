@@ -390,7 +390,7 @@ function Arrow() {
 // says what happens next: the taps, then her call time. The number is the
 // quiz's own question count (QUESTION_COUNT), so it follows the quiz. That
 // the call is free is still said in the FAQ's first answer, and the 100+
-// count in the stat tiles and the coach section.
+// count in the coach section.
 function BookButton() {
   return (
     <div className="book-block">
