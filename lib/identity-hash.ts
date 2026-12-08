@@ -24,7 +24,8 @@
  * number of the text it was made from. A push is given a hash only when the
  * check number of its OWN value matches, so a push never carries the hash of a
  * value it does not carry itself (a corrected phone, a different first name on
- * the booking). Nothing here stores her email, phone or name.
+ * the booking). The last few values of each key are kept, newest first.
+ * Nothing here stores her email, phone or name.
  *
  * No import, no window, no document: the caller hands in the storage and the
  * hasher, so node:test can run it with fakes.
@@ -126,7 +127,15 @@ export type StorageLike = {
 };
 
 type Entry = { of: string; h: string };
-type Stored = Partial<Record<HashedKey, Entry>>;
+type Stored = Partial<Record<HashedKey, Entry[]>>;
+
+/**
+ * How many values are remembered per key, newest first. More than one because
+ * one visit gives the same field in more than one form: the calendar step
+ * stores her full name where the quiz stored her first name, and the booked
+ * page then asks for the first name again.
+ */
+export const KEPT_PER_KEY = 4;
 
 export type IdentityHasher = {
   /**
@@ -147,8 +156,8 @@ export function createIdentityHasher(deps: {
   // Memory is the copy used when the tab's storage cannot be read or written.
   let memory: Stored = {};
   let storageRefused = false;
-  // What is being hashed right now, per key: the text, and the work.
-  const pending = new Map<HashedKey, { text: string; work: Promise<void> }>();
+  // What is being hashed right now, so one text is never hashed twice at once.
+  const pending = new Map<string, Promise<void>>();
 
   function box(): StorageLike {
     const found = deps.storage();
@@ -183,23 +192,28 @@ export function createIdentityHasher(deps: {
     }
   }
 
+  function remember(key: HashedKey, entry: Entry): void {
+    const stored = load();
+    const others = (stored[key] ?? []).filter((kept) => kept.of !== entry.of);
+    save({ ...stored, [key]: [entry, ...others].slice(0, KEPT_PER_KEY) });
+  }
+
   function hashOne(key: HashedKey, text: string): Promise<void> {
-    const running = pending.get(key);
-    if (running && running.text === text) return running.work;
-    const stillWanted = () => pending.get(key)?.text === text;
+    const job = `${key}:${text}`;
+    const running = pending.get(job);
+    if (running) return running;
     const work = Promise.resolve()
       .then(() => sha256Hex(text, deps.subtle()))
       .then((h) => {
-        // A newer value for this key started after this one: drop this result.
-        if (!stillWanted()) return;
-        pending.delete(key);
-        if (!HEX_64.test(h)) return;
-        save({ ...load(), [key]: { of: checkNumber(text), h } });
+        if (HEX_64.test(h)) remember(key, { of: checkNumber(text), h });
       })
       .catch(() => {
-        if (stillWanted()) pending.delete(key);
+        /* no hash this time: the next prepare tries again */
+      })
+      .then(() => {
+        pending.delete(job);
       });
-    pending.set(key, { text, work });
+    pending.set(job, work);
     return work;
   }
 
@@ -211,7 +225,7 @@ export function createIdentityHasher(deps: {
         for (const field of FIELDS) {
           const text = field.normalize(identity?.[field.raw]);
           if (!text) continue;
-          if (stored[field.key]?.of === checkNumber(text)) continue; // ready
+          if (find(stored[field.key], text)) continue; // ready
           jobs.push(hashOne(field.key, text));
         }
         return Promise.all(jobs).then(() => undefined, () => undefined);
@@ -226,8 +240,8 @@ export function createIdentityHasher(deps: {
         const stored = load();
         for (const field of FIELDS) {
           const text = field.normalize(identity?.[field.raw]);
-          const entry = stored[field.key];
-          if (text && entry && entry.of === checkNumber(text)) out[field.key] = entry.h;
+          const entry = text ? find(stored[field.key], text) : undefined;
+          if (entry) out[field.key] = entry.h;
         }
       } catch {
         /* nothing ready */
@@ -237,16 +251,27 @@ export function createIdentityHasher(deps: {
   };
 }
 
+/** The entry made from exactly this text, if there is one. */
+function find(entries: Entry[] | undefined, text: string): Entry | undefined {
+  const of = checkNumber(text);
+  return entries?.find((entry) => entry.of === of);
+}
+
 /** Keeps only well-formed entries of whatever the storage held. */
 function clean(value: unknown): Stored {
   const out: Stored = {};
   if (!value || typeof value !== "object") return out;
   const record = value as Record<string, unknown>;
   for (const key of HASHED_KEYS) {
-    const entry = record[key] as Partial<Entry> | undefined;
-    if (entry && typeof entry.of === "string" && typeof entry.h === "string" && HEX_64.test(entry.h)) {
-      out[key] = { of: entry.of, h: entry.h };
+    const list = record[key];
+    if (!Array.isArray(list)) continue;
+    const kept: Entry[] = [];
+    for (const entry of list as Array<Partial<Entry> | null>) {
+      if (entry && typeof entry.of === "string" && typeof entry.h === "string" && HEX_64.test(entry.h)) {
+        kept.push({ of: entry.of, h: entry.h });
+      }
     }
+    if (kept.length > 0) out[key] = kept.slice(0, KEPT_PER_KEY);
   }
   return out;
 }

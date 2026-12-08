@@ -21,6 +21,7 @@ import {
   createIdentityHasher,
   HASHED_IDENTITY_STORE,
   HASHED_KEYS,
+  KEPT_PER_KEY,
   normalizeEmail,
   normalizeFirstName,
   normalizePhone,
@@ -122,12 +123,15 @@ test("what is stored: hashes and check numbers, nothing readable", async () => {
   assert.doesNotMatch(raw.replace(/[0-9a-f]{64}/g, ""), /\d{10}/, "no phone outside the digests");
   assert.doesNotMatch(raw, /meera|example/i, "no name, no email part");
   assert.doesNotMatch(raw, /9000000002/);
-  const stored = JSON.parse(raw) as Record<string, { of: string; h: string }>;
+  const stored = JSON.parse(raw) as Record<string, Array<{ of: string; h: string }>>;
   assert.deepEqual(Object.keys(stored).sort(), ["em_sha256", "fn_sha256", "ph_sha256"]);
-  for (const entry of Object.values(stored)) {
-    assert.deepEqual(Object.keys(entry).sort(), ["h", "of"]);
-    assert.match(entry.h, /^[0-9a-f]{64}$/);
-    assert.match(entry.of, /^[0-9a-z]{1,7}$/);
+  for (const entries of Object.values(stored)) {
+    assert.equal(entries.length, 1);
+    for (const entry of entries) {
+      assert.deepEqual(Object.keys(entry).sort(), ["h", "of"]);
+      assert.match(entry.h, /^[0-9a-f]{64}$/);
+      assert.match(entry.of, /^[0-9a-z]{1,7}$/);
+    }
   }
 });
 
@@ -188,19 +192,55 @@ test("the next page in the same tab reads the stored hashes without hashing agai
   assert.deepEqual(calls, [], "nothing re-hashed");
 });
 
-test("a corrected phone: the old hash is not given for the new number, then the new one replaces it", async () => {
-  const { box, data } = fakeStorage();
-  const hasher = hasherOver(box);
+test("a corrected phone: the old hash is not given for the new number; each number only ever gets its own", async () => {
+  const hasher = hasherOver(fakeStorage().box);
   await hasher.prepare({ phone: "9000000002" });
   const corrected = { phone: "9000000003" };
   assert.deepEqual(hasher.ready(corrected), {}, "the first number's hash never rides with the second number");
   await hasher.prepare(corrected);
   assert.equal(hasher.ready(corrected).ph_sha256, hashPhone("9000000003"));
-  assert.deepEqual(hasher.ready({ phone: "9000000002" }), {}, "one entry per key: the newest");
-  assert.equal(Object.keys(JSON.parse(data.get(HASHED_IDENTITY_STORE)!)).length, 1);
+  assert.equal(hasher.ready({ phone: "9000000002" }).ph_sha256, hashPhone("9000000002"));
+  assert.notEqual(hashPhone("9000000002"), hashPhone("9000000003"));
 });
 
-test("a slow digest for an older value cannot overwrite a newer one", async () => {
+test("one visit, one field in three forms: first name at the quiz, full name at the calendar step, first name again on the booked page", async () => {
+  const { calls, digest } = counting();
+  const hasher = hasherOver(fakeStorage().box, digest);
+  await hasher.prepare({ first_name: "Meera", phone: "9000000002" }); // the quiz gate
+  await hasher.prepare({ first_name: "Meera Example", phone: "9000000002" }); // the calendar step
+  // The booked page, in the same tick as its own persistUserIdentity: ready at once.
+  const work = hasher.prepare({ first_name: "Meera", phone: "9000000002" });
+  assert.deepEqual(hasher.ready({ first_name: "Meera", phone: "9000000002" }), {
+    ph_sha256: hashPhone("9000000002"),
+    fn_sha256: hashValue("Meera"),
+  });
+  await work;
+  assert.deepEqual(calls, ["919000000002", "meera", "meera example"], "each text hashed once");
+  assert.equal(hasher.ready({ first_name: "Meera Example" }).fn_sha256, hashValue("Meera Example"));
+});
+
+test(`at most ${KEPT_PER_KEY} values are kept per key, newest first; an older one is hashed again when it comes back`, async () => {
+  const { box, data } = fakeStorage();
+  const { calls, digest } = counting();
+  const hasher = hasherOver(box, digest);
+  const names = ["Asha", "Meera", "Kavya", "Diya", "Riya"];
+  assert.equal(names.length, KEPT_PER_KEY + 1);
+  for (const first_name of names) await hasher.prepare({ first_name });
+  const stored = JSON.parse(data.get(HASHED_IDENTITY_STORE)!) as Record<string, Array<{ h: string }>>;
+  assert.deepEqual(
+    stored.fn_sha256.map((entry) => entry.h),
+    names.slice(1).reverse().map((name) => hashValue(name)),
+  );
+  assert.deepEqual(hasher.ready({ first_name: names[0] }), {}, "the oldest fell off");
+  await hasher.prepare({ first_name: names[0] });
+  assert.equal(hasher.ready({ first_name: names[0] }).fn_sha256, hashValue(names[0]));
+  assert.equal(calls.length, names.length + 1);
+  // Giving the same value again does not grow the list.
+  await hasher.prepare({ first_name: names[0] });
+  assert.equal((JSON.parse(data.get(HASHED_IDENTITY_STORE)!) as typeof stored).fn_sha256.length, KEPT_PER_KEY);
+});
+
+test("two values for one key hashed at the same time: each ends up with its own hash, whichever finishes first", async () => {
   let releaseFirst!: () => void;
   const gate = new Promise<void>((resolve) => (releaseFirst = resolve));
   let n = 0;
@@ -214,10 +254,12 @@ test("a slow digest for an older value cannot overwrite a newer one", async () =
   const older = hasher.prepare({ phone: "9000000002" });
   const newer = hasher.prepare({ phone: "9000000003" });
   await newer;
+  assert.deepEqual(hasher.ready({ phone: "9000000002" }), {}, "still being hashed");
+  assert.equal(hasher.ready({ phone: "9000000003" }).ph_sha256, hashPhone("9000000003"));
   releaseFirst();
   await older;
   assert.equal(hasher.ready({ phone: "9000000003" }).ph_sha256, hashPhone("9000000003"));
-  assert.deepEqual(hasher.ready({ phone: "9000000002" }), {});
+  assert.equal(hasher.ready({ phone: "9000000002" }).ph_sha256, hashPhone("9000000002"));
 });
 
 // ── 3. The failures ─────────────────────────────────────────────────────────
@@ -307,9 +349,10 @@ test("anything else found in the storage entry is ignored, not trusted and not t
     "null",
     "[]",
     JSON.stringify({ ph_sha256: "abc" }),
-    JSON.stringify({ ph_sha256: { of: 5, h: "x" } }),
-    JSON.stringify({ ph_sha256: { of: "zzzz", h: "G".repeat(64) } }),
-    JSON.stringify({ other: { of: "a", h: "a".repeat(64) } }),
+    JSON.stringify({ ph_sha256: { of: "zzzz", h: "a".repeat(64) } }),
+    JSON.stringify({ ph_sha256: [null, 7, "x", { of: 5, h: "x" }] }),
+    JSON.stringify({ ph_sha256: [{ of: "zzzz", h: "G".repeat(64) }] }),
+    JSON.stringify({ other: [{ of: "a", h: "a".repeat(64) }] }),
   ]) {
     const { box } = fakeStorage({ [HASHED_IDENTITY_STORE]: junk });
     const hasher = hasherOver(box);
@@ -319,8 +362,13 @@ test("anything else found in the storage entry is ignored, not trusted and not t
   }
 });
 
-test("a well-formed entry for another value is kept in the store but not given out", () => {
-  const entry = { ph_sha256: { of: "notmine", h: "a".repeat(64) } };
-  const hasher = hasherOver(fakeStorage({ [HASHED_IDENTITY_STORE]: JSON.stringify(entry) }).box);
+test("a well-formed entry for another value is kept in the store but not given out", async () => {
+  const entry = { ph_sha256: [{ of: "notmine", h: "a".repeat(64) }] };
+  const { box, data } = fakeStorage({ [HASHED_IDENTITY_STORE]: JSON.stringify(entry) });
+  const hasher = hasherOver(box);
   assert.deepEqual(hasher.ready(HER), {});
+  await hasher.prepare({ phone: HER.phone });
+  assert.equal(hasher.ready(HER).ph_sha256, hashPhone(HER.phone));
+  const stored = JSON.parse(data.get(HASHED_IDENTITY_STORE)!) as Record<string, Array<{ of: string }>>;
+  assert.deepEqual(stored.ph_sha256.map((kept) => kept.of).slice(1), ["notmine"], "the newer one goes in front");
 });

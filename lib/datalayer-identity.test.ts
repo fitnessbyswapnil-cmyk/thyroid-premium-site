@@ -340,6 +340,25 @@ test("SENT: Schedule, initiate_checkout and purchase read the stored identity's 
   assert.deepEqual(hashedOf(last()), want);
 });
 
+test("the live path: quiz gate, booking form, calendar step with her full name, then the booked page's Schedule", async () => {
+  const email = "meera.example@example.org";
+  await A.prepareIdentityHashes({ first_name: "Meera", phone: "9000000002" }); // the quiz gate
+  await A.prepareIdentityHashes({ first_name: "Meera", phone: "9000000002", email }); // the booking form
+  await A.prepareIdentityHashes({ first_name: "Meera Example", phone: "9000000002", email }); // the calendar step
+  // The booked page: persistUserIdentity({ first_name }) and trackSchedule in the same tick.
+  const merged = { first_name: "Meera", phone: "9000000002", email };
+  local.set("meta_user_identity", JSON.stringify(merged));
+  const work = A.prepareIdentityHashes(merged);
+  A.trackSchedule("schedule_uid_hash_6", { first_name: "Meera" });
+  assert.equal(last().event_id, "schedule_uid_hash_6");
+  assert.deepEqual(hashedOf(last()), {
+    em_sha256: hashValue(email),
+    ph_sha256: hashPhone("9000000002"),
+    fn_sha256: hashValue("Meera"),
+  });
+  await work;
+});
+
 test("a push never carries the hash of a value it does not carry itself", async () => {
   local.set("meta_user_identity", JSON.stringify(HASHED));
   await A.prepareIdentityHashes(HASHED);
