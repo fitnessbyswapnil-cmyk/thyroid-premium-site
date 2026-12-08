@@ -103,6 +103,8 @@ export const INGEST_GRACE_MS = 86_400_000;
 /** One row of the Leads sheet, already read by header name. */
 export type LeadRecord = {
   row: number;
+  /** "Lead ID" as the row holds it. With `phone` it says whose row `row` is (lib/mark-identity). Optional so fixtures stay small. */
+  leadId?: string;
   createdAt: string;
   name: string;
   phone: string;

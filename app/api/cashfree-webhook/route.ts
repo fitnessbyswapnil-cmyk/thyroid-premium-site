@@ -254,7 +254,10 @@ async function recordPaymentInSheet(data: {
     await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId: sheetId,
       requestBody: {
-        valueInputOption: 'USER_ENTERED',
+        // RAW: the payer's details and every stamp are stored as the text
+        // sent (SEC-05). Readers take the amount and the reference in both
+        // the shape older rows hold and this one (lib/payment-row).
+        valueInputOption: 'RAW',
         data: cells.map((c) => ({
           range: `${LEADS_SHEET_NAME}!${colLetter(c.index)}${rowNumber}`,
           values: [[c.value]],
@@ -284,7 +287,7 @@ async function recordPaymentInSheet(data: {
   await sheets.spreadsheets.values.append({
     spreadsheetId: sheetId,
     range: `${LEADS_SHEET_NAME}!A1`,
-    valueInputOption: 'USER_ENTERED',
+    valueInputOption: 'RAW',
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [row] },
   })

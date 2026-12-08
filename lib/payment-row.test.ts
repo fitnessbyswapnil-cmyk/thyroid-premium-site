@@ -100,10 +100,12 @@ test("formatted amounts read the way lib/metrics-source reads them", () => {
 });
 
 test("a numeric reference is written as text and still matches its replay", () => {
-  assert.equal(refCellValue("5114915270123"), "'5114915270123");
+  // Written RAW since SEC-05: the reference is stored as the text sent, so it
+  // no longer needs the apostrophe that kept it text under USER_ENTERED.
+  assert.equal(refCellValue("5114915270123"), "5114915270123");
   assert.equal(refCellValue("CFPay_thyroid_test2"), "CFPay_thyroid_test2");
   assert.equal(refCellValue("5114915270123, CFPay_thyroid_test2"), "5114915270123, CFPay_thyroid_test2", "a list is already text");
-  // Read back with the apostrophe (a plain-text column keeps it) or without it.
+  // Read back with the apostrophe (the shape older rows hold) or without it (the shape written now).
   for (const cell of ["'5114915270123", "5114915270123"]) {
     assert.deepEqual(planPaidRow(paid({ ref: cell }), { refId: "5114915270123", amount: 15000 }, NOW), { action: "duplicate", reason: "same_ref" }, cell);
   }

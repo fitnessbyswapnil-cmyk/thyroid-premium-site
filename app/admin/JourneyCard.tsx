@@ -34,6 +34,7 @@ import { DriveStatus, useDriveTools, useOnce, type DriveTools, type Ink } from "
 import { inr, sameIstDay, sendPath, span, type CardAction, type ClientCard, type PaidAsk, type SendPlan } from "@/lib/next-action";
 import { draftWaLink, firstName } from "@/lib/draft-message";
 import { paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
+import { markRequestBody } from "@/lib/mark-identity";
 import { SALE_WORDS, saleRefusalText, saleSavedText } from "@/lib/sale-words";
 import { SCORECARD_KEYS, SCORECARD_LABEL, type ScorecardKey } from "@/lib/scorecard";
 
@@ -426,12 +427,12 @@ export function PaidControl({ t, ask, hooks, nowMs, callFacts = true }: { t: Tok
       setSaving(true);
       setErr("");
       try {
-        const r = await post(hooks.adminKey, "/api/admin/mark", {
-          row: ask.row, field: "closed", value: String(amount),
+        const r = await post(hooks.adminKey, "/api/admin/mark", markRequestBody(ask.row, ask, {
+          field: "closed", value: String(amount),
           paidAt: new Date(when.ms).toISOString(),
           ...(collected ? { collected } : {}),
           ...(recordOnly ? { recordOnly: true } : {}),
-        });
+        }));
         const body = (await r.json().catch(() => ({}))) as { error?: string; meta?: { status?: string } };
         // Refused: nothing was saved. Say why in his words, not as a status code.
         if (!r.ok) throw new Error(saleRefusalText(body.error) || `HTTP ${r.status}`);
@@ -451,8 +452,11 @@ export function PaidControl({ t, ask, hooks, nowMs, callFacts = true }: { t: Tok
       setDmBusy(true);
       setDm(present);
       try {
-        const r = await post(hooks.adminKey, "/api/admin/mark", { row: ask.row, field: "dmPresent", value: present });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const r = await post(hooks.adminKey, "/api/admin/mark", markRequestBody(ask.row, ask, { field: "dmPresent", value: present }));
+        if (!r.ok) {
+          const body = (await r.json().catch(() => ({}))) as { error?: string };
+          throw new Error(saleRefusalText(body.error) || `HTTP ${r.status}`);
+        }
       } catch (e) {
         // Put the answer back rather than leaving a tap that looks saved and is not.
         setDm("");

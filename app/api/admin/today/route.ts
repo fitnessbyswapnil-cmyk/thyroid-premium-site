@@ -54,6 +54,9 @@ import { payLinkFor, readPaymentLinks } from "@/lib/payment-links";
 import { IDEAL_CLIENT_AT_HEADER, IDEAL_CLIENT_HEADER, idealRowsOf, isFreshIdeal, laterIso } from "@/lib/ideal-client-stamp";
 import { getLedgerDb } from "@/lib/ledger";
 import { pollStatus, readPollHeartbeat } from "@/lib/poll-health";
+import { headerIndex } from "@/lib/leads-columns";
+import { IDENTITY_TITLES } from "@/lib/leads-mark";
+import { rowIdentity } from "@/lib/mark-identity";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -322,6 +325,8 @@ export async function GET(req: NextRequest) {
   // left unmarked is a lookalike seed thrown away.
   type Decide = {
     row: number; name: string; phone: string; email: string;
+    /** Who the row belongs to, from the row itself; a mark sends both back (lib/mark-identity). */
+    leadId: string; phoneLast4: string;
     pitched: number; objection: string; occurredAt: string; daysSince: number;
     /** "DM Present" as already marked — so the screen shows the answer back
      *  rather than offering the question again as if nothing happened. */
@@ -343,6 +348,8 @@ export async function GET(req: NextRequest) {
     const bookingByUid = new Map(bookingsRes.bookings.map((b) => [b.uid, b]));
 
     const closedCol = col(header, "Closed \u20b9");
+    // The two columns /api/admin/mark compares, found the way it finds them.
+    const identityAt = { leadId: headerIndex(header, IDENTITY_TITLES.leadId), phone: headerIndex(header, IDENTITY_TITLES.phone) };
     const leadByPhone = new Map<string, number>();
     const leadByEmail = new Map<string, number>();
     rows.forEach((r, i) => {
@@ -377,6 +384,7 @@ export async function GET(req: NextRequest) {
       const when = parseWhen(occurredAt);
       decide.push({
         row: idx + 2, name, phone: digits10(cell(r, C.phone)) || phone,
+        ...rowIdentity(cell(r, identityAt.leadId), cell(r, identityAt.phone)),
         email: cell(r, C.email) || email,
         pitched: num(String(c.pricePitched ?? "")),
         objection: String(c.objection ?? ""),
@@ -445,7 +453,7 @@ export async function GET(req: NextRequest) {
     if (!j) continue;
     shown.add(j.id);
     decideKey.set(p.row, j.id);
-    if (!paidAsk.has(j.id)) paidAsk.set(j.id, { row: p.row, pitched: p.pitched, objection: p.objection, daysSince: p.daysSince, dmPresent: p.dmPresent });
+    if (!paidAsk.has(j.id)) paidAsk.set(j.id, { row: p.row, leadId: p.leadId, phoneLast4: p.phoneLast4, pitched: p.pitched, objection: p.objection, daysSince: p.daysSince, dmPresent: p.dmPresent });
   }
   for (const j of J.journeys) {
     const start = Date.parse(j.booking?.startAt ?? "");

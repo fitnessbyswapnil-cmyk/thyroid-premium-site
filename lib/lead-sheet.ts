@@ -420,7 +420,8 @@ export async function writeLeadRow(fields: LeadFields): Promise<LeadWriteResult>
       await sheets.spreadsheets.values.batchUpdate({
         spreadsheetId,
         requestBody: {
-          valueInputOption: "USER_ENTERED",
+          // RAW: a value is stored as the text sent (SEC-05).
+          valueInputOption: "RAW",
           data: plan.updateCells.map((c) => ({
             range: `${SHEET_NAME}!${colLetter(c.index)}${plan.rowNumber}`,
             values: [[c.value]],
@@ -434,7 +435,7 @@ export async function writeLeadRow(fields: LeadFields): Promise<LeadWriteResult>
   await sheets.spreadsheets.values.append({
     spreadsheetId,
     range: `${SHEET_NAME}!A1`,
-    valueInputOption: "USER_ENTERED",
+    valueInputOption: "RAW",
     insertDataOption: "INSERT_ROWS",
     requestBody: { values: [plan.appendRow ?? []] },
   });

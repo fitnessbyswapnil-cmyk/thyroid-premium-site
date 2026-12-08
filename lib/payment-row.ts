@@ -68,19 +68,21 @@ export type PaidRowPlan =
 export const MAX_REFS_PER_ROW = 20;
 
 /** The references in a Payment Ref cell ("a, b" or a lone "a"). A leading
- *  apostrophe is the text marker refCellValue adds, never part of a ref. */
+ *  apostrophe is the text marker older rows carry (refCellValue wrote it
+ *  until the cell was written RAW), never part of a ref. */
 export function refsIn(cell: string): string[] {
   return String(cell ?? "").replace(/^'/, "").split(/[\s,]+/).filter(Boolean);
 }
 
 /**
- * The Payment Ref cell as written with USER_ENTERED. A reference that is all
- * digits (a Payment Form cf_payment_id) would be stored as a NUMBER and read
- * back formatted, so a replay of it would no longer match. The apostrophe
- * keeps it text, as it does when typed in the sheet.
+ * The Payment Ref cell as written. The cell is written RAW (SEC-05), which
+ * stores the reference as the text sent, so an all-digit reference (a Payment
+ * Form cf_payment_id) stays text and a replay of it still matches. Until then
+ * the cell was written USER_ENTERED and an all-digit reference carried a
+ * leading apostrophe to keep it text; refsIn reads both shapes.
  */
 export function refCellValue(refs: string): string {
-  return /^\d+$/.test(refs) ? `'${refs}` : refs;
+  return refs;
 }
 
 /** "₹15,000.00", "15,000", "15000" → 15000; blank or junk → null. Read the
