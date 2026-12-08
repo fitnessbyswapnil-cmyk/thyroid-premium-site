@@ -102,6 +102,48 @@ me" (`lib/send-modes.ts`: `confirm_text`, `partner_ask`).
   (`lib/partner-ask.ts`), and gets one line back. The Today badge reads that
   column already. Neither reply adds a Meta event or a cron job.
 
+**Four show-up messages around a booked call (Dec 2026, WA-02, BK-03, WA-09).**
+Four new templates to a lead, each with its own switch on the admin screen
+(`lib/send-modes.ts`) that starts on "Only me". None goes until Meta has
+approved its template: a refused template frees its claim, stops that stage for
+the run and logs one line.
+
+| Switch | Template | When | Parameters |
+|---|---|---|---|
+| `morning_of` | `call_morning_of_v1` | The poll, 08:30 to 10:00 IST on the day of her call, call two hours or more away, booking six hours or more old | first name, slot time; quick reply "Confirm my call" |
+| `starting_10m` | `call_starting_10m_v1` | The poll, more than 4 and at most 15 minutes before the call, only with a Google Meet link | first name, Meet link |
+| `waiting_nudge` | `call_waiting_v1` | His tap "She has not joined" on Today, from the slot's start to 30 minutes after | first name, Meet link; quick replies "Joining in 5 minutes", "I need a new time" |
+| `noshow_rebook` | `noshow_rebook_v1` | The poll, 2 to 24 hours after the slot of a call he marked "No, no-show", 09:00 to 21:00 IST | first name; URL button ending in her lead id |
+
+- The rules live in `lib/show-up.ts` (the three poll stages) and
+  `lib/waiting-nudge.ts` (his tap, `POST /api/admin/waiting-nudge`, and her
+  tap on its buttons in the WhatsApp webhook).
+- Once per booking: a row in D1 `booking_claims` (uid = the Cal.com booking
+  uid; kinds `morning_of`, `starting_10m`, `waiting`, `noshow_rebook`) is
+  claimed BEFORE the send. No ledger, no send. A send Meta refuses frees the
+  claim; an unknown outcome keeps it. Nothing is stamped in the Leads sheet.
+- The poll makes no extra Cal.com call for these: it plans from the bookings
+  it already read (`CalState.pollBookings`). All three poll stages ask the
+  run's send budget (`takeSend`); `MAX_SENDS_PER_RUN` is unchanged. Order:
+  10 minutes, 1 hour, morning-of, 24 hour, welcome, no-show, the rest.
+- "No, no-show" on Today stores a row of kind `noshow_marked` whose `at` is
+  the slot start (`app/api/admin/call-outcome`, after the response); "Yes"
+  removes it. The index for that read is `migrations/0029`, which the worker
+  also creates itself on first use.
+- Two rules for the reminders that already existed: a booking under six hours
+  old gets no 24-hour reminder yet, and a 1-hour reminder with under 20
+  minutes left is dropped when the 10-minute message will carry the link.
+- STOP: each template is treated as marketing by `lib/wa-optout.ts` until its
+  name is added to `UTILITY_TEMPLATES`, which is done once WhatsApp Manager
+  shows it approved as Utility. Either way a number that replied STOP gets
+  none of the four.
+- Her tap on "Joining in 5 minutes" alerts him (reason `joining_5m`); "I need
+  a new time" alerts him and gets one free-form line with a link to pick a new
+  time. Verified deliveries only, once per tapped message.
+- `GET /api/cron/payment-reminder?dryRun=1&at=<ISO>` prints the plan for
+  another moment. A live run ignores `at`. No Meta event, no cron trigger and
+  no sheet column were added.
+
 ---
 
 ## 2. Decisions already made — do not re-litigate without new information
