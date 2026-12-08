@@ -25,11 +25,12 @@
  * never throws, so every reply below is exactly what it was without it.
  */
 import { NextRequest, NextResponse, after } from "next/server";
-import { checkAdminKey } from "../_lib";
+import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
 import { writeCall, type CallFields } from "@/lib/crm-calls";
 import { SCORECARD_KEYS, type ScorecardKey } from "@/lib/scorecard";
 import { autoThankYou } from "@/lib/thank-you";
 import { sendCallHeld } from "@/lib/call-held";
+import { readLeadSignals } from "@/lib/click-ids";
 
 export const dynamic = "force-dynamic";
 
@@ -101,6 +102,11 @@ export async function POST(req: NextRequest) {
       // the same id (call_<booking uid>), so a recorded AND marked call counts
       // once. In after(), off the request path, and sendCallHeld never
       // throws: the outcome above is saved whatever Meta does.
+      // `signals` is her stored fbc, fbp and visitor id, read from her Leads
+      // row by her phone or email (lib/click-ids). sendCallHeld runs the
+      // lookup only when the event is going out, inside this same after(), so
+      // nothing is read before the response. No row, no columns or a failed
+      // read: the event goes as it did before.
       after(() =>
         sendCallHeld({
           attended: true,
@@ -109,6 +115,10 @@ export async function POST(req: NextRequest) {
           email: fields.email ?? "",
           phone: fields.phone ?? "",
           occurredAt: fields.occurredAt ?? "",
+          signals: () =>
+            getSheetsClient().then(({ sheets, sheetId }) =>
+              readLeadSignals({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, who: { phone: fields.phone, email: fields.email } }),
+            ),
         }),
       );
     }

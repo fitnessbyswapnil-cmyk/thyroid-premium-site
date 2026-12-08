@@ -1,31 +1,39 @@
 /**
- * CallHeld → Meta, from the owner's own "she attended" tap in the CRM.
+ * CallHeld → Meta. The ONE sender of this event (TRK-06).
  *
- * WHY THIS EXISTS (2-Dec-2026). CallHeld tells Meta which bookings turned into
- * a real conversation. Until now it fired only from Fathom: the webhook and
- * the backfill read the call transcript and sent CallHeld when she spoke.
- * Fathom recording has been off since 1-Oct-2026 by the owner's choice, so no
- * attended call has reached Meta since then. The owner already records every
- * outcome in the CRM card (JourneyCard → /api/admin/call-outcome); that tap is
- * now the second source of the same event.
+ * WHAT IT IS. CallHeld tells Meta which bookings turned into a real
+ * conversation. Three callers reach it, and all three go through sendCallHeld
+ * below, so one set of rules decides every send:
+ *  - the owner's "she attended" tap on the desk (/api/admin/call-outcome);
+ *  - a Fathom recording in which she spoke (/api/fathom-webhook);
+ *  - the Fathom history pull (/api/admin/fathom-backfill).
+ * Fathom recording has been off since 1-Oct-2026 by the owner's choice, so the
+ * desk tap is how attended calls reach Meta today. Each Fathom route used to
+ * carry its own copy of the send; both copies are gone.
  *
- * SAME EVENT AS FATHOM. The event id is `call_<Cal.com booking uid>`, exactly
- * what app/api/fathom-webhook and app/api/admin/fathom-backfill send, so a call
- * that is both recorded and marked reaches Meta once (the D1 ledger skips an id
- * already sent, and Meta deduplicates on the id). The user data is the same
- * set Fathom sends: hashed email, phone and first name, country "in", and
+ * ONE EVENT PER CALL. The event id is `call_<Cal.com booking uid>` for every
+ * caller, as it always was, so a call that is both recorded and marked reaches
+ * Meta once (the D1 ledger skips an id already sent, and Meta deduplicates on
+ * the id). The user data is hashed email, phone and first name, country "in",
  * action_source "phone_call", with the call time as event_time.
  *
- * NOTHING ABOUT HER HEALTH. No quiz answers, score, city or call notes go in
- * custom_data. The dataset is health-flagged and Meta's rules forbid it.
+ * HER STORED CLICK IDS (`signals`). When the caller hands them over, the fbc
+ * and fbp her browser held on the day of her quiz and her visitor id (as
+ * external_id) ride along, so Meta can tie the call to the ad she clicked.
+ * They come from her Leads row (lib/click-ids). No signals, an empty row or a
+ * failed lookup: the event goes exactly as it did before they existed.
  *
- * NEVER IN THE WAY OF THE MARK. The route records the outcome first and calls
- * sendCallHeld from after(); sendCallHeld never throws. A Meta outage, a
- * missing identity or an old call costs the event, never the outcome.
+ * NOTHING ABOUT HER HEALTH. No custom_data at all: no quiz answers, score,
+ * city, call notes, and no word on who else was on the call. The dataset is
+ * health-flagged and Meta's rules forbid it.
  *
- * WHAT IS NOT SENT:
+ * NEVER IN THE WAY OF THE MARK. The callers record the outcome first;
+ * sendCallHeld never throws. A Meta outage, a missing identity or an old call
+ * costs the event, never the outcome.
+ *
+ * WHAT IS NOT SENT (the same for every caller):
  *  - she did not attend (no-show, or "not attended" chosen);
- *  - no booking uid (the event id would not match Fathom's);
+ *  - no booking uid (there would be no id to deduplicate on);
  *  - no email and no phone (Meta could not match it to anyone);
  *  - the owner's own test identity with no Test Events code
  *    (lib/owner-filter metaRoutingFor; with a code it goes as a test event);
@@ -36,8 +44,9 @@
 import { buildUserData, sendCAPIEvent, type CAPIResult } from './server-tracking.ts'
 import { metaRoutingFor } from './owner-filter.ts'
 import { isTooOldForMeta } from './ledger.ts'
+import { cleanFbc, cleanFbp } from './booking-hints.ts'
 
-/** Shared with the Fathom routes: `call_<booking uid>`. */
+/** The one id every caller's CallHeld carries: `call_<booking uid>`. */
 export function callHeldEventId(bookingUid: string): string {
   return `call_${String(bookingUid ?? '').trim()}`
 }
@@ -50,7 +59,17 @@ export type CallHeldInput = {
   phone?: string
   /** When the call was (the CRM card's callAt). ISO; blank means "now". */
   occurredAt?: string
+  /**
+   * Her stored click ids (lib/click-ids). Either the values, or a lookup that
+   * is run only once the plan says the event goes out, so a no-show, an old
+   * call or the owner's own test never costs a sheet read. Optional: without
+   * it the event is exactly what it was before.
+   */
+  signals?: CallHeldSignals | (() => Promise<CallHeldSignals | null | undefined>)
 }
+
+/** fbc and fbp as her browser held them, and her visitor id (sent hashed, as external_id). */
+export type CallHeldSignals = { fbc?: string | null; fbp?: string | null; externalId?: string | null }
 
 export type CallHeldSkip = 'not_attended' | 'no_booking_uid' | 'no_identity' | 'owner_test' | 'too_old'
 
@@ -90,6 +109,37 @@ export function planCallHeld(input: CallHeldInput, nowMs: number, testCodeEnv?: 
 
 export type CallHeldOutcome = { plan: CallHeldPlan; result?: CAPIResult }
 
+/**
+ * The plan sendCallHeld would make at this moment, with nothing sent: what a
+ * dry run reports.
+ */
+export function previewCallHeld(input: CallHeldInput, nowMs: number = Date.now()): CallHeldPlan {
+  return planCallHeld(input, nowMs, process.env.META_TEST_EVENT_CODE)
+}
+
+/**
+ * The signals as they may go to Meta: fbc and fbp only in Meta's own cookie
+ * format, the visitor id only when it is there. A lookup that throws, or
+ * answers nothing, gives {} and the event goes as it did before. Never throws.
+ */
+async function usableSignals(given: CallHeldInput['signals']): Promise<{ fbc?: string; fbp?: string; externalId?: string }> {
+  let raw: CallHeldSignals | null | undefined
+  try {
+    raw = typeof given === 'function' ? await given() : given
+  } catch (e) {
+    console.error('[call-held] signal lookup failed, sending without (swallowed):', e instanceof Error ? e.message : String(e))
+    return {}
+  }
+  const out: { fbc?: string; fbp?: string; externalId?: string } = {}
+  const fbc = cleanFbc(raw?.fbc)
+  if (fbc) out.fbc = fbc
+  const fbp = cleanFbp(raw?.fbp)
+  if (fbp) out.fbp = fbp
+  const externalId = String(raw?.externalId ?? '').trim()
+  if (externalId) out.externalId = externalId
+  return out
+}
+
 type Deps = {
   send?: typeof sendCAPIEvent
   now?: () => number
@@ -118,6 +168,7 @@ export async function sendCallHeld(input: CallHeldInput, deps: Deps = {}): Promi
   }
   try {
     const name = String(input.name ?? '').trim()
+    const signals = await usableSignals(input.signals)
     const result = await send('CallHeld', {
       eventId: plan.eventId,
       userData: buildUserData({
@@ -125,13 +176,16 @@ export async function sendCallHeld(input: CallHeldInput, deps: Deps = {}): Promi
         phone: String(input.phone ?? '').trim(),
         firstName: name.split(/\s+/)[0] || '',
         country: 'in',
+        ...signals,
       }),
       actionSource: 'phone_call',
       eventTime: plan.eventTime,
       ...(plan.testCode ? { testCode: plan.testCode } : {}),
     })
+    // Which signals rode along, by name. Never their values.
+    const carried = [signals.fbc ? 'fbc' : '', signals.fbp ? 'fbp' : '', signals.externalId ? 'external_id' : ''].filter(Boolean).join('+') || 'none'
     console.log(
-      `[call-held] CallHeld ${plan.eventId}${plan.testCode ? ' [test]' : ''} result=${JSON.stringify(result).slice(0, 160)}`,
+      `[call-held] CallHeld ${plan.eventId}${plan.testCode ? ' [test]' : ''} signals=${carried} result=${JSON.stringify(result).slice(0, 160)}`,
     )
     return { plan, result }
   } catch (e) {

@@ -18,13 +18,14 @@
  * AI unconditionally, so with no key every call errored and nothing was
  * written — which is why only three calls had ever reached the Calls sheet.
  *
- * CallHeld is unchanged in shape and event id (call_<booking uid>, so a re-run
- * or the webhook cannot double count). One guard added: a call more than
- * seven days old is written to the sheet but NOT sent, because Meta rejects
- * events older than seven days — sending them only fills the logs with errors.
+ * CallHeld goes through the one sender, lib/call-held (TRK-06), under the same
+ * event id as ever (call_<booking uid>, so a re-run, the webhook or the desk
+ * tap cannot double count). Its rules decide what is sent: a call she did not
+ * attend, the owner's own test, a booking with no email and no phone, or a
+ * call more than seven days old is written to the sheet but NOT sent.
  *
- * ?dry=1 reports what would be written, and whether CallHeld would go, with
- * nothing written and nothing sent.
+ * ?dry=1 reports what would be written, and whether CallHeld would go (or why
+ * it would not), with nothing written and nothing sent.
  *
  * Rows already present are skipped unless force=1, and a row the coach has
  * marked Reviewed is never overwritten (enforced in lib/crm-calls).
@@ -33,8 +34,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
 import { listAllMeetings, fetchTranscript, matchBooking, type BookingCandidate } from "@/lib/fathom";
 import { fetchAllBookings } from "@/lib/cal-bookings";
-import { sendCAPIEvent, buildUserData } from "@/lib/server-tracking";
-import { isOwnerTest } from "@/lib/owner-filter";
+import { previewCallHeld, sendCallHeld, type CallHeldInput, type CallHeldSkip } from "@/lib/call-held";
 import { extractCall, failedCount, EXTRACT_MODEL } from "@/lib/call-extract";
 import { inferAttendance } from "@/lib/call-attendance";
 import { readCalls, writeCall, type CallFields } from "@/lib/crm-calls";
@@ -58,7 +58,8 @@ type Result = {
   uid?: string;
   detail?: string;
   attended?: boolean;
-  callHeld?: "sent" | "would_send" | "not_attended" | "too_old";
+  /** "sent" / "would_send", or the reason lib/call-held gave for not sending. */
+  callHeld?: "sent" | "would_send" | CallHeldSkip;
 };
 
 /**
@@ -76,36 +77,6 @@ type Result = {
  * 5 before the send claim, when the per-call count left out D1 and the AI call.
  */
 const MAX_BATCH = 2;
-
-/** Meta rejects server events older than this. */
-const META_MAX_EVENT_AGE_MS = 7 * 86_400_000;
-
-
-/**
- * CallHeld → Meta. The call is the richest signal in the business and Meta
- * never saw it. Fired only when the extractor says she attended, keyed to the
- * booking uid so a re-run cannot double count. `partner_present` is whether a
- * second non-owner attendee was on the recording — the number that will settle
- * whether the absent decision-maker is the leak it looks like.
- */
-async function fireCallHeld(args: { uid: string; name: string; email: string; phone: string; attended: boolean; emails: string[]; startedAt: string; partnerBySpeakers?: boolean }) {
-  if (!args.attended) return;
-  try {
-    const others = args.emails.filter((e) => e && e.toLowerCase() !== args.email.toLowerCase() && !isOwnerTest({ email: e }));
-    // Same rule as the webhook: a second invitee, or a second voice on the call.
-    const partnerPresent = others.length > 0 || !!args.partnerBySpeakers;
-    const r = await sendCAPIEvent("CallHeld", {
-      eventId: `call_${args.uid}`,
-      userData: buildUserData({ email: args.email, phone: args.phone, firstName: args.name.split(" ")[0] || "", country: "in" }),
-      customData: { partner_present: partnerPresent ? 1 : 0 },
-      actionSource: "phone_call",
-      ...(args.startedAt ? { eventTime: Math.floor(new Date(args.startedAt).getTime() / 1000) } : {}),
-    });
-    console.log(`[fathom] CallHeld uid=${args.uid} partner_present=${partnerPresent ? 1 : 0} result=${JSON.stringify(r).slice(0, 160)}`);
-  } catch (e) {
-    console.error("[fathom] CallHeld failed (swallowed):", e instanceof Error ? e.message : String(e));
-  }
-}
 
 async function backfill(limit: number, force: boolean, dry: boolean) {
   // Every page of meetings and every booking: a call from three weeks ago can
@@ -202,19 +173,22 @@ async function backfill(limit: number, force: boolean, dry: boolean) {
         }
       }
 
-      const ageMs = Date.now() - Date.parse(occurredAt);
-      const tooOld = Number.isFinite(ageMs) && ageMs > META_MAX_EVENT_AGE_MS;
-      const callHeld: Result["callHeld"] = !attended ? "not_attended" : tooOld ? "too_old" : dry ? "would_send" : "sent";
+      // CallHeld → Meta through the one sender (lib/call-held): it decides
+      // whether this call is sent, and the result names its reason when not.
+      const held: CallHeldInput = { attended, bookingUid: match.uid, occurredAt, name: fields.name ?? "", email: fields.email ?? "", phone: fields.phone ?? "" };
 
       if (dry) {
-        results.push({ recordingId: m.recordingId, title: m.title, uid: match.uid, status: "would_write", attended, callHeld, detail });
+        const would = previewCallHeld(held);
+        results.push({ recordingId: m.recordingId, title: m.title, uid: match.uid, status: "would_write", attended, callHeld: would.send ? "would_send" : would.reason, detail });
         done.add(match.uid);
         continue;
       }
 
       const plan = await writeCall(fields, { force });
-      if (plan.action !== "skip" && callHeld === "sent") {
-        await fireCallHeld({ uid: match.uid, name: fields.name ?? "", email: fields.email ?? "", phone: fields.phone ?? "", attended, emails: m.emails, startedAt: m.startedAt, partnerBySpeakers: heard.partnerPresent });
+      let callHeld: Result["callHeld"];
+      if (plan.action !== "skip") {
+        const out = await sendCallHeld(held);
+        callHeld = out.plan.send ? "sent" : out.plan.reason;
       }
       results.push({
         recordingId: m.recordingId,
@@ -222,7 +196,7 @@ async function backfill(limit: number, force: boolean, dry: boolean) {
         uid: match.uid,
         status: plan.action === "skip" ? "skipped" : "written",
         attended,
-        callHeld: plan.action === "skip" ? undefined : callHeld,
+        callHeld,
         detail: plan.skipReason ?? detail,
       });
       done.add(match.uid);

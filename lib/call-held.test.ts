@@ -138,11 +138,16 @@ const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "ut
 
 test("the event id is the one both Fathom routes send, so a recorded and marked call counts once", () => {
   assert.equal(callHeldEventId(" uid42 "), "call_uid42");
+  // Since TRK-06 neither route builds the event: both hand the booking uid to
+  // sendCallHeld, which is where call_<uid> and phone_call are set (the send
+  // tests above, and lib/one-callheld-sender.test.ts down to the request).
   for (const f of ["app/api/fathom-webhook/route.ts", "app/api/admin/fathom-backfill/route.ts"]) {
     const src = read(f);
-    assert.match(src, /sendCAPIEvent\("CallHeld",\s*\{\s*eventId: `call_\$\{args\.uid\}`/, `${f} still sends call_<uid>`);
-    assert.match(src, /actionSource: "phone_call"/, `${f} is a phone_call event too`);
+    assert.match(src, /sendCallHeld\(/, `${f} goes through the one sender`);
+    assert.match(src, /bookingUid: match\.uid,/, `${f} still sends call_<uid>`);
+    assert.doesNotMatch(src, /sendCAPIEvent\(/, `${f} has no send of its own`);
   }
+  assert.match(read("lib/call-held.ts"), /actionSource: 'phone_call',/, "one phone_call event for all three callers");
 });
 
 test("call-outcome sends it only after the outcome is saved, only when she attended, in after()", () => {
@@ -153,4 +158,193 @@ test("call-outcome sends it only after the outcome is saved, only when she atten
   assert.ok(write > 0 && skip > write && call > skip, "after the write and after the 409 for a reviewed row");
   assert.match(src.slice(src.lastIndexOf("if (body.attended) {", call), call), /after\(\(\) =>\s*$/);
   assert.match(src.slice(call, call + 300), /attended: true,\s*bookingUid: uid,/);
+});
+
+// ── Her stored click ids (TRK-07) ────────────────────────────────────────────
+
+const FBC = "fb.1.1765000000000.TESTclick0001";
+const FBP = "fb.1.1765000000000.1234567890";
+const VISITOR = "visitor-test-0001";
+const quiet = { now: () => NOW, testCodeEnv: undefined as string | undefined };
+
+test("signals present → fbc, fbp, external_id are in user data; signals absent → payload equals today's", async () => {
+  const without = recorder();
+  await sendCallHeld(WOMAN, { send: without.send, ...quiet });
+  const withThem = recorder();
+  await sendCallHeld({ ...WOMAN, signals: { fbc: FBC, fbp: FBP, externalId: VISITOR } }, { send: withThem.send, ...quiet });
+
+  const before = without.sent[0].opts;
+  const after = withThem.sent[0].opts;
+  assert.deepEqual(Object.keys(before.userData as object).sort(), ["country", "em", "fn", "ph"], "absent: today's four keys");
+  const ud = after.userData as Record<string, string>;
+  assert.equal(ud.fbc, FBC);
+  assert.equal(ud.fbp, FBP);
+  assert.match(ud.external_id, /^[a-f0-9]{64}$/, "the visitor id goes hashed");
+  const rest = Object.fromEntries(Object.entries(ud).filter(([k]) => !["fbc", "fbp", "external_id"].includes(k)));
+  assert.deepEqual({ ...after, userData: rest }, before, "everything else is the same send");
+});
+
+test("the lookup is run only for a call that is going out: never for a no-show, an old call, no identity or the owner's test", async () => {
+  let lookups = 0;
+  const signals = async () => {
+    lookups++;
+    return { fbc: FBC };
+  };
+  const { sent, send } = recorder();
+  await sendCallHeld({ ...WOMAN, attended: false, signals }, { send, ...quiet });
+  await sendCallHeld({ ...WOMAN, occurredAt: new Date(NOW - 8 * DAY).toISOString(), signals }, { send, ...quiet });
+  await sendCallHeld({ ...WOMAN, email: "", phone: "", signals }, { send, ...quiet });
+  await sendCallHeld({ ...WOMAN, email: "", phone: OWNER_PHONE, signals }, { send, ...quiet });
+  await sendCallHeld({ ...WOMAN, bookingUid: "", signals }, { send, ...quiet });
+  assert.equal(lookups, 0);
+  assert.equal(sent.length, 0);
+  await sendCallHeld({ ...WOMAN, signals }, { send, ...quiet });
+  assert.equal(lookups, 1, "once, for the one that is sent");
+  assert.equal((sent[0].opts.userData as Record<string, string>).fbc, FBC);
+});
+
+test("a lookup that throws, or finds nothing, still sends the event exactly as before", async () => {
+  const plain = recorder();
+  await sendCallHeld(WOMAN, { send: plain.send, ...quiet });
+  const lookups: NonNullable<CallHeldInput["signals"]>[] = [
+    async () => {
+      throw new Error("sheet unreadable");
+    },
+    async () => null,
+    async () => undefined,
+    async () => ({}),
+  ];
+  const realError = console.error;
+  console.error = () => {};
+  try {
+    for (const signals of lookups) {
+      const { sent, send } = recorder();
+      const out = await sendCallHeld({ ...WOMAN, signals }, { send, ...quiet });
+      assert.equal(sent.length, 1, "the event is not lost with the lookup");
+      assert.deepEqual(sent[0].opts, plain.sent[0].opts);
+      assert.equal(out.result?.success, true);
+    }
+  } finally {
+    console.error = realError;
+  }
+});
+
+test("only a value in Meta's own cookie format is passed on: anything else is dropped, never mended", async () => {
+  const { sent, send } = recorder();
+  await sendCallHeld(
+    { ...WOMAN, signals: { fbc: "IwAR-not-a-cookie", fbp: "fb.1.12.x y", externalId: "   " } },
+    { send, ...quiet },
+  );
+  assert.deepEqual(Object.keys(sent[0].opts.userData as object).sort(), ["country", "em", "fn", "ph"]);
+  // One good value beside a bad one: the good one goes, alone.
+  const mixed = recorder();
+  await sendCallHeld({ ...WOMAN, signals: { fbc: "fb.1.notanumber.abc", fbp: FBP } }, { send: mixed.send, ...quiet });
+  const ud = mixed.sent[0].opts.userData as Record<string, string>;
+  assert.equal(ud.fbp, FBP);
+  assert.equal("fbc" in ud, false);
+});
+
+test("the log line names which signals rode along and never carries a value", async () => {
+  const lines: string[] = [];
+  const real = console.log;
+  console.log = (...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  };
+  try {
+    const { send } = recorder();
+    await sendCallHeld({ ...WOMAN, signals: { fbc: FBC, fbp: FBP, externalId: VISITOR } }, { send, ...quiet });
+  } finally {
+    console.log = real;
+  }
+  const all = lines.join("\n");
+  assert.match(all, /signals=fbc\+fbp\+external_id/);
+  for (const secret of [FBC, FBP, VISITOR, "TESTclick0001", String(WOMAN.email), String(WOMAN.phone), "Meera"]) {
+    assert.ok(!all.includes(secret), `the log does not carry ${secret}`);
+  }
+});
+
+// ── The Fathom callers go through this sender (TRK-06) ───────────────────────
+//
+// What /api/fathom-webhook and /api/admin/fathom-backfill hand over: the
+// booking uid, whether she attended, the meeting's time, and who she is. No
+// signals. The same cases are run down to the request Meta would receive in
+// lib/one-callheld-sender.test.ts.
+
+const fathomInput = (over: Partial<CallHeldInput> = {}): CallHeldInput => ({
+  attended: true,
+  bookingUid: "TESTuidCallHeld0001",
+  occurredAt: new Date(NOW - DAY).toISOString(),
+  name: "Test Lead",
+  email: "lead@example.com",
+  phone: "9999900001",
+  ...over,
+});
+
+/** Runs `fn` with a made-up number on the owner's own test list, then puts the list back. */
+async function withOwnerTestPhone(phone: string, fn: () => Promise<void>) {
+  const saved = process.env.OWNER_TEST_PHONES;
+  process.env.OWNER_TEST_PHONES = phone;
+  try {
+    await fn();
+  } finally {
+    if (saved === undefined) delete process.env.OWNER_TEST_PHONES;
+    else process.env.OWNER_TEST_PHONES = saved;
+  }
+}
+
+test("Fathom input for an owner identity → not sent (owner_test)", async () => {
+  await withOwnerTestPhone("9999900009", async () => {
+    const { sent, send } = recorder();
+    const owner = fathomInput({ name: "Owner Test", email: "", phone: "9999900009" });
+    const out = await sendCallHeld(owner, { send, ...quiet });
+    assert.deepEqual(out.plan, { send: false, reason: "owner_test" });
+    assert.equal(sent.length, 0);
+    // The other way: with a Test Events code it goes there, and only there.
+    const coded = await sendCallHeld(owner, { send, now: () => NOW, testCodeEnv: "TEST00000" });
+    assert.equal(coded.plan.send, true);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].opts.testCode, "TEST00000");
+    // And a real lead is a real send under call_<uid>, code or no code.
+    const real = await sendCallHeld(fathomInput(), { send, now: () => NOW, testCodeEnv: "TEST00000" });
+    assert.equal(real.plan.send, true);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].opts.eventId, "call_TESTuidCallHeld0001");
+    assert.equal(sent[1].opts.testCode, undefined);
+  });
+});
+
+test("Fathom input for a call 8 days old → not sent (too_old)", async () => {
+  const { sent, send } = recorder();
+  const out = await sendCallHeld(fathomInput({ occurredAt: new Date(NOW - 8 * DAY).toISOString() }), { send, ...quiet });
+  assert.deepEqual(out.plan, { send: false, reason: "too_old" });
+  assert.equal(sent.length, 0);
+});
+
+test("a normal call 1 day old → sent once, id call_<uid>, no custom_data", async () => {
+  const { sent, send } = recorder();
+  const out = await sendCallHeld(fathomInput(), { send, ...quiet });
+  assert.equal(out.plan.send, true);
+  assert.equal(sent.length, 1, "once");
+  assert.equal(sent[0].name, "CallHeld");
+  assert.equal(sent[0].opts.eventId, "call_TESTuidCallHeld0001");
+  assert.equal(sent[0].opts.eventTime, Math.floor((NOW - DAY) / 1000), "the call's own time");
+  assert.equal(sent[0].opts.actionSource, "phone_call");
+  assert.equal("customData" in sent[0].opts, false, "no custom_data, so nothing about who else was on the call");
+  assert.deepEqual(Object.keys(sent[0].opts.userData as object).sort(), ["country", "em", "fn", "ph"]);
+});
+
+test("Fathom input for a call she did not attend → not sent (not_attended)", async () => {
+  const { sent, send } = recorder();
+  const out = await sendCallHeld(fathomInput({ attended: false }), { send, ...quiet });
+  assert.deepEqual(out.plan, { send: false, reason: "not_attended" });
+  assert.equal(sent.length, 0);
+});
+
+test('neither Fathom route contains sendCAPIEvent("CallHeld"', () => {
+  for (const f of ["app/api/fathom-webhook/route.ts", "app/api/admin/fathom-backfill/route.ts"]) {
+    const src = read(f);
+    assert.equal(src.includes('sendCAPIEvent("CallHeld"'), false, f);
+    assert.doesNotMatch(src, /sendCAPIEvent\(\s*['"]CallHeld['"]/, f);
+    assert.doesNotMatch(src, /fireCallHeld|partner_present/, f);
+  }
 });
