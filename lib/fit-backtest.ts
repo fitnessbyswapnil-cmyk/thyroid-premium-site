@@ -30,6 +30,16 @@
  * who had paid by 2-Dec-2026 took this quiz, so most payers are expected to
  * land there. A city alone does not count as an answer, because rows from
  * other entry points store one.
+ *
+ * THE LEAD SCORE TIERS (QZ-05, 9-Dec-2026). The same run also counts, for the
+ * people with answers, which tier each lands in before and after the tier
+ * cut-offs were re-based on the real top score (lib/lead-scoring.ts). Her
+ * answers are scored here, in memory, on today's table, and tiered twice:
+ * with the cut-offs used until that date and with today's. Beside that it
+ * counts the score stored on her row at the time, tiered as it was then.
+ * Nothing is written anywhere and no stored row is rescored: this is the
+ * table the owner picks TIER_SHARES from. Only counts are printed, never a
+ * person's score.
  */
 import { budgetBand, type BudgetBand } from "./budget-bands.ts";
 import { EXPLORING_ANSWER } from "./decode-gate.ts";
@@ -44,6 +54,15 @@ import {
   type IdealAnswers,
   type IdealReason,
 } from "./ideal-client.ts";
+import {
+  MAX_SCORE,
+  PREVIOUS_TIER_CUTOFFS,
+  TIER_CUTOFFS,
+  scoreLead,
+  tierFor,
+  toLeadAnswers,
+  type LeadTier,
+} from "./lead-scoring.ts";
 import { identityKeys, isTestIdentity, isWonRow } from "./metrics.ts";
 
 /** A small RFC 4180 reader: quoted cells, doubled quotes, commas and line breaks inside quotes, CRLF, a leading BOM. */
@@ -90,6 +109,48 @@ type TimingKey = (typeof TIMING_LABELS)[number] | "other";
 const TIMING_KEYS: readonly TimingKey[] = [...TIMING_LABELS, "other"];
 const BAND_KEYS: readonly BudgetBand[] = ["high", "mid", "low", "decide", "none", "unknown"];
 
+// ── The lead score tiers (QZ-05) ────────────────────────────────────────────
+
+const TIER_KEYS: readonly LeadTier[] = ["Best", "Average", "Worst"];
+/** A stored score's tier, or "none" when her rows hold no score. */
+type StoredTierKey = LeadTier | "none";
+const STORED_TIER_KEYS: readonly StoredTierKey[] = [...TIER_KEYS, "none"];
+const STORED_TIER_LABEL: Record<StoredTierKey, string> = {
+  Best: "Best", Average: "Average", Worst: "Worst", none: "no score stored",
+};
+
+/** The spread is counted in steps this wide, from 0 up to the top score. */
+const SPREAD_STEP = 5;
+/** One label per step, built from the top score, so the list follows the table. */
+export const SPREAD_KEYS: readonly string[] = Array.from({ length: Math.floor(MAX_SCORE / SPREAD_STEP) + 1 }, (_, i) => {
+  const from = i * SPREAD_STEP;
+  const to = Math.min(from + SPREAD_STEP - 1, MAX_SCORE);
+  return from === to ? String(from) : `${from} to ${to}`;
+});
+const spreadKey = (score: number): string => SPREAD_KEYS[Math.min(Math.floor(score / SPREAD_STEP), SPREAD_KEYS.length - 1)];
+
+/**
+ * The quiz answers the lead score reads beyond the fit rule's three, keyed by
+ * the quiz's question id (what toLeadAnswers expects), each under the header
+ * /api/quiz-lead writes it to.
+ */
+const SCORE_ANSWER_HEADERS = {
+  diagnosis: "Diagnosis",
+  stuck: "Struggle Duration",
+  pattern: "Biggest Challenge",
+  tried: "Tried Before",
+} as const;
+type ScoreAnswerKey = keyof typeof SCORE_ANSWER_HEADERS;
+const SCORE_ANSWER_KEYS = Object.keys(SCORE_ANSWER_HEADERS) as ScoreAnswerKey[];
+/** The score the quiz stored on her row when she took it. */
+const STORED_SCORE_HEADER = "Lead Score";
+
+/** A stored score is a whole positive number; anything else is no score. */
+const storedScore = (v: string): number | null => {
+  const n = Number.parseInt(v.trim(), 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
 export type GroupCounts = {
   people: number;
   /** No budget, timing, decision or partner answer on any of her rows. Not a fail. */
@@ -101,6 +162,14 @@ export type GroupCounts = {
   bands: Record<BudgetBand, number>;
   /** Of those with answers, by timing answer. */
   timing: Record<TimingKey, number>;
+  /** Of those with answers: her answers scored on today's table, tiered with the cut-offs used until QZ-05. */
+  tiersBefore: Record<LeadTier, number>;
+  /** The same scores, tiered with today's cut-offs. */
+  tiersAfter: Record<LeadTier, number>;
+  /** The same scores, in steps (SPREAD_KEYS). */
+  spread: Record<string, number>;
+  /** Of those with answers: the score stored on her row, tiered with the cut-offs used until QZ-05. */
+  storedTiers: Record<StoredTierKey, number>;
 };
 
 export type BacktestLine = {
@@ -141,6 +210,10 @@ const emptyCounts = (): GroupCounts => ({
   fit: Object.fromEntries(FIT_RULE_NAMES.map((r) => [r, 0])) as Record<FitRuleName, number>,
   bands: Object.fromEntries(BAND_KEYS.map((b) => [b, 0])) as Record<BudgetBand, number>,
   timing: Object.fromEntries(TIMING_KEYS.map((k) => [k, 0])) as Record<TimingKey, number>,
+  tiersBefore: Object.fromEntries(TIER_KEYS.map((k) => [k, 0])) as Record<LeadTier, number>,
+  tiersAfter: Object.fromEntries(TIER_KEYS.map((k) => [k, 0])) as Record<LeadTier, number>,
+  spread: Object.fromEntries(SPREAD_KEYS.map((k) => [k, 0])),
+  storedTiers: Object.fromEntries(STORED_TIER_KEYS.map((k) => [k, 0])) as Record<StoredTierKey, number>,
 });
 
 /** `table`: the parsed CSV, header row first. */
@@ -148,8 +221,13 @@ export function backtestFit(table: string[][]): BacktestResult {
   const header = (table[0] ?? []).map((h) => String(h ?? "").trim());
   // Rightmost occurrence: several headers exist twice from older layouts.
   const col = (title: string) => header.lastIndexOf(title);
-  const wanted = [...Object.values(IDENTITY_HEADERS), ...Object.values(IDEAL_ANSWER_HEADERS), ...Object.values(OUTCOME_HEADERS)];
+  const wanted = [
+    ...Object.values(IDENTITY_HEADERS), ...Object.values(IDEAL_ANSWER_HEADERS), ...Object.values(OUTCOME_HEADERS),
+    ...Object.values(SCORE_ANSWER_HEADERS), STORED_SCORE_HEADER,
+  ];
   const missingHeaders = wanted.filter((h) => col(h) < 0);
+  const scoreCols = Object.fromEntries(SCORE_ANSWER_KEYS.map((k) => [k, col(SCORE_ANSWER_HEADERS[k])])) as Record<ScoreAnswerKey, number>;
+  const storedScoreCol = col(STORED_SCORE_HEADER);
 
   const C = {
     name: col(IDENTITY_HEADERS.name), phone: col(IDENTITY_HEADERS.phone), email: col(IDENTITY_HEADERS.email),
@@ -160,7 +238,10 @@ export function backtestFit(table: string[][]): BacktestResult {
   };
   const cell = (r: string[], i: number) => (i >= 0 ? String(r[i] ?? "").trim() : "");
 
-  type Row = { order: number; keys: string[]; answers: IdealAnswers; won: boolean; showed: string };
+  type Row = {
+    order: number; keys: string[]; answers: IdealAnswers; won: boolean; showed: string;
+    scoreAnswers: Record<ScoreAnswerKey, string>; stored: number | null;
+  };
   const rows: Row[] = [];
   let dataRows = 0;
   let testRowsLeftOut = 0;
@@ -183,6 +264,8 @@ export function backtestFit(table: string[][]): BacktestResult {
         programmeValue: amount(cell(r, C.programmeValue)),
       }),
       showed: cell(r, C.showed).toUpperCase(),
+      scoreAnswers: Object.fromEntries(SCORE_ANSWER_KEYS.map((k) => [k, cell(r, scoreCols[k])])) as Record<ScoreAnswerKey, string>,
+      stored: storedScore(cell(r, storedScoreCol)),
     });
   }
 
@@ -244,6 +327,22 @@ export function backtestFit(table: string[][]): BacktestResult {
 
     const timing = answers.timing ?? "";
     const timingKey: TimingKey = (TIMING_LABELS as readonly string[]).includes(timing) ? (timing as TimingKey) : "other";
+
+    // Her lead score from her answers, on today's table. Worked out here and
+    // counted; never written back, and never printed for one person.
+    const newestScoreAnswer = (k: ScoreAnswerKey): string => {
+      for (let n = personRows.length - 1; n >= 0; n--) if (personRows[n].scoreAnswers[k]) return personRows[n].scoreAnswers[k];
+      return "";
+    };
+    const scoreToday = scoreLead(toLeadAnswers({
+      budget: answers.budget, timing: answers.timing, city: answers.city,
+      ...Object.fromEntries(SCORE_ANSWER_KEYS.map((k) => [k, newestScoreAnswer(k)])),
+    })).score;
+    // The newest score stored on her rows, as the quiz wrote it at the time.
+    let stored: number | null = null;
+    for (let n = personRows.length - 1; n >= 0 && stored === null; n--) stored = personRows[n].stored;
+    const storedKey: StoredTierKey = stored === null ? "none" : tierFor(stored, PREVIOUS_TIER_CUTOFFS);
+
     for (const counts of [groups[group], all]) {
       counts.people++;
       if (!hasAnswers) { counts.noAnswers++; continue; }
@@ -251,6 +350,10 @@ export function backtestFit(table: string[][]): BacktestResult {
       for (const rule of FIT_RULE_NAMES) if (verdicts[rule].fit) counts.fit[rule]++;
       counts.bands[budgetBand(answers.budget)]++;
       counts.timing[timingKey]++;
+      counts.tiersBefore[tierFor(scoreToday, PREVIOUS_TIER_CUTOFFS)]++;
+      counts.tiersAfter[tierFor(scoreToday, TIER_CUTOFFS)]++;
+      counts.spread[spreadKey(scoreToday)]++;
+      counts.storedTiers[storedKey]++;
     }
     lines.push({ lead: idx + 1, group, hasAnswers, verdicts });
   });
@@ -303,6 +406,21 @@ export function formatBacktest(result: BacktestResult, opts: { rows?: boolean } 
   };
   tally("Budget band", BAND_KEYS, (c) => c.bands);
   tally("Timing answer", TIMING_KEYS, (c) => c.timing);
+
+  // The lead score tiers (QZ-05): the before and after the owner picks from.
+  const triple = (read: (c: GroupCounts) => number): string => BACKTEST_GROUPS.map((g) => read(result.groups[g])).join(" / ");
+  const marks = (c: { best: number; average: number }): string => `Best from ${c.best}, Average from ${c.average}`;
+  out.push("");
+  out.push(`Lead score tiers (QZ-05). People with answers, each scored from her answers on today's table. The top score is ${MAX_SCORE}.`);
+  out.push("Each line: payers / known no-shows / everyone else. Nothing is written back to the sheet.");
+  out.push(`  Before (${marks(PREVIOUS_TIER_CUTOFFS)}):`);
+  for (const k of TIER_KEYS) out.push(`    ${k}: ${triple((c) => c.tiersBefore[k])}`);
+  out.push(`  After (${marks(TIER_CUTOFFS)}):`);
+  for (const k of TIER_KEYS) out.push(`    ${k}: ${triple((c) => c.tiersAfter[k])}`);
+  out.push(`  How those scores spread, in steps of ${SPREAD_STEP}:`);
+  for (const k of SPREAD_KEYS) out.push(`    ${k}: ${triple((c) => c.spread[k])}`);
+  out.push(`  The score stored on her row when she took the quiz, tiered as it was then (${marks(PREVIOUS_TIER_CUTOFFS)}):`);
+  for (const k of STORED_TIER_KEYS) out.push(`    ${STORED_TIER_LABEL[k]}: ${triple((c) => c.storedTiers[k])}`);
 
   if (opts.rows) {
     out.push("");

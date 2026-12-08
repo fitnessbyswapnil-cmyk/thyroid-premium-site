@@ -11,15 +11,21 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BACKTEST_GROUPS, FIT_RULE_NAMES, backtestFit, formatBacktest, parseCsv } from "./fit-backtest.ts";
+import { BACKTEST_GROUPS, FIT_RULE_NAMES, SPREAD_KEYS, backtestFit, formatBacktest, parseCsv } from "./fit-backtest.ts";
 import { ACTIVE_FIT_RULE, FIT_RULES } from "./ideal-client.ts";
+import { MAX_SCORE, PREVIOUS_TIER_CUTOFFS, TIER_CUTOFFS } from "./lead-scoring.ts";
 import { isTestIdentity } from "./metrics.ts";
 
 const SCRIPT = join(import.meta.dirname, "..", "scripts", "backtest-fit.mjs");
 
+// CHANGED ON PURPOSE, 9-Dec-2026 (QZ-05): the last five headers are new. The
+// run also reads the answers the lead score uses and the score stored on her
+// row. The made-up rows below stop at "Showed", so those cells read as blank
+// for them; the tier tests further down fill them in.
 const HEADER = [
   "Timestamp", "Lead ID", "Name", "Phone", "Email", "City", "Budget", "Timing",
   "Decision Maker", "Partner On Call", "Paid Amount", "Programme Value", "Closed ₹", "Showed",
+  "Diagnosis", "Struggle Duration", "Biggest Challenge", "Tried Before", "Lead Score",
 ];
 const ALONE = "Yes, I decide on my own";
 
@@ -163,9 +169,15 @@ test("columns are found by header name, the rightmost when a header appears twic
   ];
   const r = backtestFit(rows);
   assert.deepEqual(r.all.fit, { original: 1, bands: 1, bands_any_city: 1 }, "the right-hand City (a metro) was read");
-  assert.deepEqual(r.missingHeaders, ["Partner On Call", "Paid Amount", "Programme Value", "Closed ₹", "Showed"]);
+  // CHANGED ON PURPOSE, 9-Dec-2026 (QZ-05): the list grew by the five columns
+  // the lead score tiers read, which this older layout does not have either.
+  const missing = [
+    "Partner On Call", "Paid Amount", "Programme Value", "Closed ₹", "Showed",
+    "Diagnosis", "Struggle Duration", "Biggest Challenge", "Tried Before", "Lead Score",
+  ];
+  assert.deepEqual(r.missingHeaders, missing);
   const out = formatBacktest(r);
-  assert.ok(out.includes("Columns this file does not have (read as blank): Partner On Call, Paid Amount, Programme Value, Closed ₹, Showed."));
+  assert.ok(out.includes(`Columns this file does not have (read as blank): ${missing.join(", ")}.`));
   assert.equal(r.groups.everyone_else.people, 1);
 });
 
@@ -176,6 +188,94 @@ test("an empty file, a header alone and blank lines are counted as nothing, not 
   assert.equal(r.dataRows, 1);
   assert.equal(r.people, 1);
   assert.match(formatBacktest(backtestFit([HEADER])), /People: 0\./);
+});
+
+// ── The lead score tiers (QZ-05) ────────────────────────────────────────────
+
+/** A made-up quiz lead with every answer the lead score reads. `tail` is Diagnosis, Struggle Duration, Biggest Challenge, Tried Before, Lead Score. */
+const quizLead = (n: number, city: string, budget: string, timing: string, tail: string[], showed = "") => [
+  `2026-11-0${n}T10:00:00Z`, `dq_s${n}_ssssss`, `Tara${n} Fixture`, `999990010${n}`, "", city, budget, timing, ALONE, "", "", "", "", showed, ...tail,
+];
+const ON_TABLET = "Yes, hypothyroid and on medication";
+const LONG_STUCK = "More than 3 years";
+const EATS_LESS = "I eat less, and the weight still goes up";
+const PAID_BEFORE = "Yes, under ₹10,000";
+/** What the tier rows hold that must never be printed. */
+const ANSWER_TEXT = ["hypothyroid", "medication", "More than 3", "I eat less", "under ₹10,000", "No, never", "Tara"];
+
+const TIER_ROWS = [
+  HEADER,
+  // 30 + 20 + 15 + 6 + 4 = 75: Best by either pair of cut-offs. Stored at the time: 73.
+  quizLead(1, "Pune", "More than ₹30,000", "This week", [ON_TABLET, LONG_STUCK, EATS_LESS, PAID_BEFORE, "73"]),
+  // 30 + 12 + 15 + 6 + 4 = 67: Average before, Best after. Stored at the time: 56. A known no-show.
+  quizLead(2, "Pune", "₹20,000 to ₹30,000", "This month", [ON_TABLET, LONG_STUCK, EATS_LESS, PAID_BEFORE, "56"], "N"),
+  // 15 + 12 + 8 + 3 + 0 = 38: Worst before, Average after. No score stored.
+  quizLead(3, "Nagpur", "₹15,000 to ₹20,000", "This month", ["No", "Less than 6 months", "I lose motivation on my own", "No, never", ""]),
+  // 0 + 4 + 8 + 3 + 0 = 15: Worst by either. Stored at the time: 21.
+  quizLead(4, "Nagpur", "Not right now", "Just exploring for now", ["No", "Less than 6 months", "I lose motivation on my own", "No, never", "21"]),
+];
+
+test("the lead score tiers: her answers are scored on today's table and tiered with the cut-offs before and after", () => {
+  assert.deepEqual(PREVIOUS_TIER_CUTOFFS, { best: 70, average: 45 });
+  assert.deepEqual(TIER_CUTOFFS, { best: 53, average: 34 }, "the scores in TIER_ROWS were picked against these");
+  const r = backtestFit(TIER_ROWS);
+  assert.deepEqual(r.missingHeaders, []);
+  assert.equal(r.all.withAnswers, 4);
+  assert.deepEqual(r.all.tiersBefore, { Best: 1, Average: 1, Worst: 2 });
+  assert.deepEqual(r.all.tiersAfter, { Best: 2, Average: 1, Worst: 1 });
+  // By group: the no-show is the lead the re-base moves from Average to Best.
+  assert.deepEqual(r.groups.no_shows.tiersBefore, { Best: 0, Average: 1, Worst: 0 });
+  assert.deepEqual(r.groups.no_shows.tiersAfter, { Best: 1, Average: 0, Worst: 0 });
+  assert.deepEqual(r.groups.everyone_else.tiersAfter, { Best: 1, Average: 1, Worst: 1 });
+  // The spread: one count per person, in the step her score falls in.
+  assert.equal(Object.values(r.all.spread).reduce((s, n) => s + n, 0), r.all.withAnswers);
+  assert.equal(r.all.spread[String(MAX_SCORE)], 1, "the lead at the top score");
+  assert.equal(r.all.spread["65 to 69"], 1);
+  assert.equal(r.all.spread["35 to 39"], 1);
+  assert.equal(r.all.spread["15 to 19"], 1);
+  // The steps run from 0 to the top score and are built from it.
+  assert.equal(SPREAD_KEYS[0], "0 to 4");
+  assert.ok(SPREAD_KEYS.at(-1) === String(MAX_SCORE) || SPREAD_KEYS.at(-1)?.endsWith(` to ${MAX_SCORE}`));
+  assert.deepEqual(Object.keys(r.all.spread).sort(), [...SPREAD_KEYS].sort());
+  assert.equal(new Set(SPREAD_KEYS).size, SPREAD_KEYS.length);
+});
+
+test("the score stored on her row is tiered as it was then, and never changed; a blank is counted as no score", () => {
+  const r = backtestFit(TIER_ROWS);
+  // 73 was Best, 56 was Average, 21 was Worst, and one row holds no score.
+  assert.deepEqual(r.all.storedTiers, { Best: 1, Average: 1, Worst: 1, none: 1 });
+  // 56 would be Best with today's cut-offs. It is counted as the Average it was written as.
+  assert.equal(r.groups.no_shows.storedTiers.Average, 1);
+  assert.equal(r.groups.no_shows.storedTiers.Best, 0);
+  // Not a number, zero and a negative are no score, not a Worst.
+  for (const cell of ["", "0", "-4", "n/a"]) {
+    const rows = [HEADER, quizLead(5, "Pune", "More than ₹30,000", "This week", [ON_TABLET, LONG_STUCK, EATS_LESS, PAID_BEFORE, cell])];
+    assert.deepEqual(backtestFit(rows).all.storedTiers, { Best: 0, Average: 0, Worst: 0, none: 1 }, cell || "(blank)");
+  }
+  // A person with no quiz answers is in neither count, as with the fit rules.
+  const noAnswers = backtestFit(THREE_ROWS).groups.payers;
+  assert.equal(Object.values(noAnswers.tiersAfter).reduce((s, n) => s + n, 0), 0);
+  assert.equal(Object.values(noAnswers.storedTiers).reduce((s, n) => s + n, 0), 0);
+  // The table passed in is not touched.
+  const before = JSON.stringify(TIER_ROWS);
+  backtestFit(TIER_ROWS);
+  assert.equal(JSON.stringify(TIER_ROWS), before);
+});
+
+test("the tier section prints counts by group, the cut-offs it used, and none of her answers or her score", () => {
+  const out = formatBacktest(backtestFit(TIER_ROWS), { rows: true });
+  assert.ok(out.includes(`Lead score tiers (QZ-05). People with answers, each scored from her answers on today's table. The top score is ${MAX_SCORE}.`));
+  assert.ok(out.includes("  Before (Best from 70, Average from 45):\n    Best: 0 / 0 / 1\n    Average: 0 / 1 / 0\n    Worst: 0 / 0 / 2\n"));
+  assert.ok(out.includes("  After (Best from 53, Average from 34):\n    Best: 0 / 1 / 1\n    Average: 0 / 0 / 1\n    Worst: 0 / 0 / 1\n"));
+  assert.ok(out.includes("tiered as it was then (Best from 70, Average from 45):\n    Best: 0 / 0 / 1\n    Average: 0 / 1 / 0\n    Worst: 0 / 0 / 1\n    no score stored: 0 / 0 / 1\n"));
+  assert.ok(out.includes("    65 to 69: 0 / 1 / 0\n"));
+  assertNoSecrets(out, ANSWER_TEXT);
+  // The per-person lines say nothing about a score or a tier.
+  const people = out.split("\n").filter((line) => /^ {2}Lead \d+ \[/.test(line));
+  assert.equal(people.length, 4);
+  for (const line of people) assert.doesNotMatch(line, /Best|Average|Worst|score|\d{2}/i, line);
+  // Stored scores are counted, never echoed: none of the three figures appears as a score.
+  assert.doesNotMatch(out, /\b(73|56|21)\b/);
 });
 
 // ── Reading the file ────────────────────────────────────────────────────────

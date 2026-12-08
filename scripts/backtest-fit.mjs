@@ -17,6 +17,11 @@
  * you have your numbers.
  *
  * Then pick: ACTIVE_FIT_RULE in lib/ideal-client.ts is the one word to change.
+ *
+ * The same printout ends with the lead score tiers (QZ-05): how many people
+ * are Best, Average and Worst with the cut-offs used until 9-Dec-2026 and
+ * with today's, and how their scores spread. To move a cut-off, change its
+ * share in TIER_SHARES in lib/lead-scoring.ts and run this again.
  */
 import { readFileSync } from "node:fs";
 import { backtestFit, formatBacktest, parseCsv } from "../lib/fit-backtest.ts";
