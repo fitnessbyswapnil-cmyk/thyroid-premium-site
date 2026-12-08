@@ -186,5 +186,7 @@ test("the admin screen and its route know every mode, and the client imports typ
   assert.match(route, /if \(!isModeKey\(name\)\) return fail\(400, \{ error: "unknown_mode"/);
   assert.match(route, /if \(!isSendMode\(value\)\) return fail\(400, \{ error: "bad_value"/);
   assert.match(route, /ownerAlertPhone: ownerAlertPhoneStatus\(\)/, "the screen is told set or unset, never the number");
-  assert.doesNotMatch(route, /process\.env/, "the route reads no env value itself");
+  // The one env read is #265's switch modes, parsed to mode words in lib/env-switches.
+  assert.equal(route.split("process.env").length - 1, 1, "the route reads one env value: the switch modes");
+  assert.match(route, /const switches = envSwitchStatus\(process\.env\);/);
 });
