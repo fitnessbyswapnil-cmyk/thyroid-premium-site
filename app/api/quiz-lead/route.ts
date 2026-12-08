@@ -27,7 +27,8 @@ import { saveBookingHint } from "@/lib/booking-hints";
 import { pickClickIds } from "@/lib/click-ids";
 import { fbcFirstSeen, wholeClickId } from "@/lib/fbc";
 import { getLedgerDb } from "@/lib/ledger";
-import { recordAcceptance } from "@/lib/legal/acceptance";
+import { consentRow, recordConsent } from "@/lib/consent";
+import { isIndianMobile, indianMobileDigits, phoneProblem } from "@/lib/phone-check";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
 import { leadRowPayload, writeQuizLeadRow } from "@/lib/quiz-lead-row";
 import { markLeadWritten, queuedReply, saveQuizLead } from "@/lib/lead-outbox";
@@ -101,6 +102,15 @@ type QuizLeadPayload = {
   decidesAlone?: boolean;
   /** Cloudflare Turnstile token from the browser. Verified, never stored. */
   turnstileToken?: unknown;
+  /**
+   * The quiz gate's one box (lib/consent-wording.ts, kind "quiz_gate"): `true`
+   * when she ticked it, with the version of the words her page showed. Only a
+   * real `true` is recorded. A post without it is still saved as a lead (a
+   * page left open from before the box existed must not lose her); it simply
+   * leaves no consent row.
+   */
+  consent?: unknown;
+  consentVersion?: unknown;
   attribution?: {
     utm_source?: string;
     utm_medium?: string;
@@ -132,14 +142,11 @@ export async function POST(req: NextRequest) {
   } catch {
     /* unreadable cookies: the hint falls back to the page's values only */
   }
-  // Same reason again: her record of acceptance (lib/legal/acceptance.ts),
-  // written in after(). When she submitted, the page the form was on (the
-  // browser's Referer; the record keeps origin and path only) and the IP
-  // Cloudflare saw. cf-connecting-ip only: getClientIp falls back to
-  // x-forwarded-for, which the client can write itself.
+  // Same reason again: the record of the box she ticked at the quiz gate
+  // (lib/consent.ts), written in after(). When she submitted, and the page the
+  // form was on (the browser's Referer; the record keeps origin and path only).
   const submittedAt = Date.now();
   const submittedFrom = req.headers.get("referer");
-  const acceptanceIp = req.headers.get("cf-connecting-ip");
   let payload: QuizLeadPayload;
   try {
     payload = (await req.json()) as QuizLeadPayload;
@@ -154,6 +161,17 @@ export async function POST(req: NextRequest) {
   const emailOptional = str(payload.source) === "decode_quiz" || str(payload.source) === "schedule_page";
   if (!payload.name || !payload.phone || (!payload.email && !emailOptional)) {
     return NextResponse.json({ error: "missing_contact_fields" }, { status: 400 });
+  }
+
+  // Her number has to be one WhatsApp can reach: the same rule the quiz gate
+  // applies in the browser (lib/phone-check.ts), so the two cannot disagree.
+  // A number that fails it stops here: no bot check, no sheet row, no Meta
+  // event, no WhatsApp. This only READS the number. What is written to her row
+  // and hashed for Meta further down is payload.phone, exactly as before.
+  const phoneDigits = indianMobileDigits(payload.phone);
+  if (!isIndianMobile(phoneDigits)) {
+    console.warn(`[quiz-lead] number refused (${phoneProblem(phoneDigits)}) leadId=${str(payload.leadId) || "(none)"}: nothing written, nothing sent`);
+    return NextResponse.json({ error: "invalid_phone" }, { status: 400 });
   }
 
   // Her click id and her fbc, decided ONCE for this request (lib/fbc.ts,
@@ -247,25 +265,37 @@ export async function POST(req: NextRequest) {
     console.warn(`[quiz-lead] lead kept in D1, the timed run writes her row leadId=${str(payload.leadId) || "(none)"}`);
   }
 
-  // Her record of acceptance of the Terms of Service and the No-Refund Policy
-  // (developer instructions §6): terms version, accepted, the time in IST, the
-  // page and her IP, one row per saved submission in the D1 ledger, beside
-  // her Leads row by lead id. Here, after the sheet write, so a lead that was
-  // not saved leaves no record; for every saved lead, verified or not, because
-  // the row exists either way. In after() so it never delays her score, and
-  // recordAcceptance never throws. It reads nothing from Meta or WhatsApp and
-  // sends nothing.
-  after(async () => {
-    const recorded = await recordAcceptance(await getLedgerDb(), {
-      leadId: str(payload.leadId),
-      phone: str(payload.phone),
-      source: str(payload.source),
-      pageUrl: submittedFrom,
-      ip: acceptanceIp,
-      at: submittedAt,
+  // The record of the box she ticked at the quiz gate (lib/consent.ts, kind
+  // "quiz_gate"): the version of the words she saw, the time in IST and the
+  // page, one row in the D1 ledger, beside her Leads row by lead id; her
+  // number is kept only as the ledger's phone key. Written only when the post
+  // says she ticked it (a real `true`). The quiz shows her no Terms, so no
+  // Terms acceptance is written from here.
+  //
+  // Here, after the sheet write, so a lead that was not saved leaves no
+  // record; outside the bot-check fence, because the row exists either way.
+  // In after() so it never delays her score, and recordConsent never throws.
+  // It reads nothing from Meta or WhatsApp and sends nothing.
+  if (payload.consent === true) {
+    after(async () => {
+      const recorded = await recordConsent(
+        await getLedgerDb(),
+        await consentRow({
+          leadId: str(payload.leadId),
+          kind: "quiz_gate",
+          granted: true,
+          // The version her page showed. A post that names none stores
+          // nothing: a tick without the words it was given to proves nothing.
+          wordingVersion: payload.consentVersion ?? null,
+          phone: str(payload.phone),
+          now: submittedAt,
+          pageUrl: submittedFrom,
+          source: str(payload.source),
+        }),
+      );
+      if (!recorded) console.warn(`[quiz-lead] quiz gate consent NOT recorded leadId=${str(payload.leadId) || "(none)"}`);
     });
-    if (!recorded) console.warn(`[quiz-lead] terms acceptance NOT recorded leadId=${str(payload.leadId) || "(none)"}`);
-  });
+  }
 
   // Is this the owner testing his own quiz? Decided once, here, from the name,
   // email and phone on the submission (lib/owner-filter metaRoutingFor): his
