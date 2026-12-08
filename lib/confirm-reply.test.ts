@@ -13,6 +13,7 @@ import {
   CAL_BOOKING_PAGE,
   CONFIRM_REPLY_CLAIM_KIND,
   NO_BOOKING_TEXT,
+  REPORT_AI_LINE,
   REPORT_ANSWER_CLAIM_KIND,
   REPORT_ANSWER_TEXT,
   REPORT_BUTTONS,
@@ -50,6 +51,7 @@ import {
   BOOKING_V3_RESCHEDULE_BUTTON,
   RESCHEDULED_NO_MEET_LINK,
   WHATSAPP_BUTTON_TITLE_MAX,
+  WHATSAPP_INTERACTIVE_BODY_MAX,
   sendWhatsAppButtons,
   type ReplyButton,
 } from "./whatsapp.ts";
@@ -215,7 +217,8 @@ test("the replies, word for word", () => {
       "⏰ 7:00 pm IST\n" +
       `🔗 Google Meet: ${MEET}\n\n` +
       "One quick question before we talk:\n" +
-      "📄 Do you have a recent thyroid blood report (TSH, T3, T4)?",
+      "📄 Do you have a recent thyroid blood report (TSH, T3, T4)?\n\n" +
+      "I may use a private AI tool to read the numbers.",
   );
   assert.equal(
     laterTapText("Priya", WHEN_OLD, MEET, false),
@@ -250,6 +253,27 @@ test("the replies, word for word", () => {
   assert.equal(istClockTime(Date.parse("2026-12-10T12:30:00Z")), "6:00 pm IST");
   assert.equal(istClockTime(Date.parse("2026-12-10T06:35:00Z")), "12:05 pm IST");
   assert.equal(istClockTime(Date.parse("2026-12-09T18:40:00Z")), "12:10 am IST");
+});
+
+test("the report request says once that a private AI tool may read the numbers, and no other reply says it", () => {
+  const LINE = "I may use a private AI tool to read the numbers.";
+  assert.equal(REPORT_AI_LINE, LINE);
+  for (const [first, meet] of [["Priya", MEET], ["there", ""], ["", RESCHEDULED_NO_MEET_LINK]] as const) {
+    const t = firstTapText(first, WHEN_OLD, meet);
+    assert.equal(t.split(LINE).length - 1, 1, "exactly once");
+    assert.ok(t.endsWith(`(TSH, T3, T4)?\n\n${LINE}`), "after the question, as its own line");
+    assert.ok(t.length <= WHATSAPP_INTERACTIVE_BODY_MAX, "still fits a button message body");
+  }
+  // Only where the report is first asked for.
+  const others = [
+    laterTapText("Priya", WHEN_NEW, MEET, true),
+    NO_BOOKING_TEXT,
+    soonText("6:00 pm IST", MEET),
+    calDownText("Priya"),
+    ...Object.values(REPORT_ANSWER_TEXT),
+    reportAckText("Priya"),
+  ];
+  for (const t of others) assert.doesNotMatch(t, /\bAI\b/, t);
 });
 
 test("whenLines: split on the LAST ' at ' into a date and a time line, the hour's leading zero dropped", () => {

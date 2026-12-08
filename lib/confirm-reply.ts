@@ -157,6 +157,12 @@ function meetLine(meet: string): string {
   return `🔗 Google Meet: ${link}`;
 }
 
+/**
+ * The one sentence the report request carries about how her numbers may be
+ * read (WA-06). Said once, where the report is first asked for.
+ */
+export const REPORT_AI_LINE = "I may use a private AI tool to read the numbers.";
+
 /** B: her first Confirm tap. Sent with REPORT_BUTTONS. */
 export function firstTapText(first: string, when: string, meet: string): string {
   const name = realName(first);
@@ -166,7 +172,8 @@ export function firstTapText(first: string, when: string, meet: string): string 
     `${whenLines(when)}\n` +
     `${meetLine(meet)}\n\n` +
     "One quick question before we talk:\n" +
-    "📄 Do you have a recent thyroid blood report (TSH, T3, T4)?"
+    "📄 Do you have a recent thyroid blood report (TSH, T3, T4)?\n\n" +
+    REPORT_AI_LINE
   );
 }
 

@@ -25,11 +25,13 @@
  *    get none. It is not a general auto-reply (that
  *    auto-reply is OFF). The message is still stored, so the thread shows
  *    what she said.
- *  - REPORTS: a photo or document fires ReportReceived to Meta (only when the
- *    request is trusted: signature valid, or no secret set yet) and saves the
- *    file to her Drive folder. Both in after(): a bare promise dies when the
- *    invocation freezes. Once the save says saved, deps.afterReportSaved
- *    (lib/confirm-reply runReportAck) may thank her, in the same after().
+ *  - REPORTS: a photo or document is saved to her Drive folder, in after():
+ *    a bare promise dies when the invocation freezes. Once the save says
+ *    saved, deps.afterReportSaved (lib/confirm-reply runReportAck) may thank
+ *    her, in the same after(). ReportReceived to Meta is switched OFF
+ *    (REPORT_RECEIVED_TO_META, WA-06): nothing about her report goes to Meta.
+ *    With the switch on it fires only when the request is trusted (signature
+ *    valid, or no secret set yet), also in after().
  *
  * LOGS: her name and her words never reach Workers Logs. A line names the last
  * four digits and the message type, nothing more.
@@ -161,6 +163,15 @@ function queueStopReply(
 }
 
 // ── ReportReceived ───────────────────────────────────────────────────────────
+
+/**
+ * Whether her report photo or PDF also sends ReportReceived to Meta. OFF
+ * (WA-06): her report is saved and answered, and Meta is told nothing.
+ * processWebhook reads this unless its ctx says otherwise, which only the
+ * tests do. Rollback is this one word. Nothing is sent for the past either
+ * way.
+ */
+export const REPORT_RECEIVED_TO_META = false;
 
 /**
  * Where ReportReceived says it happened. business_messaging needs
@@ -299,8 +310,9 @@ const isoOf = (t: string | undefined) => (t && Number(t) > 0 ? new Date(Number(t
 export async function processWebhook(
   body: WaWebhook,
   deps: WebhookDeps,
-  ctx: { trusted: boolean },
+  ctx: { trusted: boolean; reportReceivedToMeta?: boolean },
 ): Promise<WebhookResult> {
+  const reportToMeta = ctx.reportReceivedToMeta ?? REPORT_RECEIVED_TO_META;
   const log = deps.log ?? ((l: string) => console.log(l));
   const error = deps.error ?? ((l: string) => console.error(l));
   const result: WebhookResult = { statuses: 0, inbound: 0, stored: 0, appendFailed: [], optOuts: 0, reportEvents: 0 };
@@ -400,10 +412,10 @@ export async function processWebhook(
 
       if (!found || (found.kind !== "image" && found.kind !== "document")) continue;
 
-      // ReportReceived → Meta. A woman who sends her report before the call is
-      // materially more likely to close. Only from a request that is trusted:
-      // a forged POST must never put a conversion on someone's number.
-      if (ctx.trusted) {
+      // ReportReceived → Meta: only while the switch is on (it is OFF, see
+      // REPORT_RECEIVED_TO_META), and then only from a request that is
+      // trusted: a forged POST must never put a conversion on someone's number.
+      if (reportToMeta && ctx.trusted) {
         result.reportEvents++;
         deps.after(async () => {
           try {
@@ -413,7 +425,7 @@ export async function processWebhook(
             error(`[wa-webhook] ReportReceived failed (swallowed): ${errText(e)}`);
           }
         });
-      } else {
+      } else if (reportToMeta) {
         log(`[wa-webhook] ReportReceived not sent for ***${phone.slice(-4)}: request signature not verified`);
       }
       // Her report into her Drive folder while Meta still has it (the id stops

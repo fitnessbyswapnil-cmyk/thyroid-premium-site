@@ -1,8 +1,9 @@
 /**
  * /api/whatsapp-webhook, item by item, against fakes: statuses all kept, one
  * failed Sheets append losing nothing else, STOP recorded without a reply,
- * ReportReceived only from a trusted request with a hashed IST-day id, and
- * her name and words never in a log line.
+ * ReportReceived to Meta switched off (REPORT_RECEIVED_TO_META, proved both
+ * ways: off sends nothing, on sends exactly what it sent before), and her
+ * name and words never in a log line.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,6 +16,8 @@ import {
   reportReceivedSend,
   failureLine,
   REPORT_RECEIVED_ACTION_SOURCE,
+  REPORT_RECEIVED_TO_META,
+  type ReportReceivedSend,
   type WaWebhook,
   type WebhookDeps,
   type AppendInput,
@@ -124,9 +127,15 @@ test("one failed append loses nothing else: later messages are stored, and its r
   assert.deepEqual(r.appendFailed, ["wamid.1"]);
   assert.equal(r.stored, 2);
   await f.runAfter();
-  assert.deepEqual(f.calls.reports, [["919800000001", "document"]], "ReportReceived still fires for the failed one");
-  assert.deepEqual(f.calls.saved, ["wamid.1"], "and its Drive save still runs");
+  assert.deepEqual(f.calls.saved, ["wamid.1"], "the failed one's Drive save still runs");
+  assert.deepEqual(f.calls.reports, [], "and nothing goes to Meta: the switch is off");
   assert.ok(f.calls.logs.some((l) => l.includes("could not store inbound id=wamid.1")), "the failure is logged by id");
+  // With the switch on, the failed one's ReportReceived is not lost either.
+  const on = fake({ failAppendFor: ["wamid.1"] });
+  await processWebhook(body({ messages: [msg("wamid.1", doc), msg("wamid.2")] }), on.deps, { trusted: true, reportReceivedToMeta: true });
+  await on.runAfter();
+  assert.deepEqual(on.calls.reports, [["919800000001", "document"]], "ReportReceived still fires for the failed one");
+  assert.deepEqual(on.calls.saved, ["wamid.1"]);
 });
 
 test("logs carry the last four digits and the type, never her name or her words", async () => {
@@ -184,22 +193,95 @@ test("Meta's 'Stop promotions' button opts her out; a ThyroWell tap labelled Sto
   assert.deepEqual(f.calls.optOuts, ["919800000001"]);
 });
 
-test("ReportReceived only from a trusted request; the Drive save happens either way", async () => {
+test("with the switch on, ReportReceived only from a trusted request; the Drive save happens either way", async () => {
   const image = { type: "image", text: undefined, image: { id: "MEDIA2", mime_type: "image/jpeg" } };
   const untrusted = fake();
-  const r = await processWebhook(body({ messages: [msg("wamid.IMG", image)] }), untrusted.deps, { trusted: false });
+  const r = await processWebhook(body({ messages: [msg("wamid.IMG", image)] }), untrusted.deps, { trusted: false, reportReceivedToMeta: true });
   await untrusted.runAfter();
   assert.equal(r.reportEvents, 0);
   assert.deepEqual(untrusted.calls.reports, []);
   assert.deepEqual(untrusted.calls.saved, ["wamid.IMG"]);
+  assert.ok(untrusted.calls.logs.some((l) => l.includes("ReportReceived not sent for ***0001: request signature not verified")));
   const trusted = fake();
-  await processWebhook(body({ messages: [msg("wamid.IMG", image)] }), trusted.deps, { trusted: true });
+  await processWebhook(body({ messages: [msg("wamid.IMG", image)] }), trusted.deps, { trusted: true, reportReceivedToMeta: true });
   await trusted.runAfter();
   assert.deepEqual(trusted.calls.reports, [["919800000001", "image"]]);
   // Audio is not a report.
   const audio = fake();
-  await processWebhook(body({ messages: [msg("wamid.AUD", { type: "audio", text: undefined, audio: { id: "M3" } })] }), audio.deps, { trusted: true });
+  await processWebhook(body({ messages: [msg("wamid.AUD", { type: "audio", text: undefined, audio: { id: "M3" } })] }), audio.deps, { trusted: true, reportReceivedToMeta: true });
   assert.equal(audio.calls.after.length, 0);
+});
+
+// ── The ReportReceived switch, both ways (WA-06) ─────────────────────────────
+//
+// reportHarness binds the sender the way the route does: the payload comes
+// from reportReceivedSend, which this change does not touch. The clock is
+// fixed so the id's day is known.
+
+const REPORT_NOW = Date.parse("2026-12-09T10:00:00Z");
+const REPORT_IMAGE = { type: "image", text: undefined, image: { id: "MEDIA9", mime_type: "image/jpeg" } };
+const REPORT_PDF = { type: "document", text: undefined, document: { id: "MEDIA8", mime_type: "application/pdf", filename: "report.pdf" } };
+
+function reportHarness() {
+  const f = fake();
+  const metaCalls: ReportReceivedSend[] = [];
+  const thanked: string[] = [];
+  f.deps.sendReportReceived = async (phone, kind) => {
+    metaCalls.push(reportReceivedSend(phone, kind, REPORT_NOW));
+    return { success: true };
+  };
+  f.deps.afterReportSaved = async (saved) => {
+    thanked.push(`${saved.messageId}:${saved.kind}`);
+  };
+  return { ...f, metaCalls, thanked };
+}
+
+test("REPORT_RECEIVED_TO_META false: a trusted report photo or PDF is stored, saved and answered, and Meta is called zero times", async () => {
+  assert.equal(REPORT_RECEIVED_TO_META, false, "the switch ships off");
+  // No override first (what the route passes, so the constant decides), then an explicit false.
+  for (const ctx of [{ trusted: true }, { trusted: true, reportReceivedToMeta: false }]) {
+    const h = reportHarness();
+    const r = await processWebhook(body({ messages: [msg("wamid.IMG", REPORT_IMAGE), msg("wamid.PDF", REPORT_PDF)] }), h.deps, ctx);
+    assert.equal(h.calls.after.length, 2, "one deferred job per report: the Drive save, and no Meta job");
+    await h.runAfter();
+    assert.deepEqual(h.metaCalls, [], "zero Meta calls");
+    assert.equal(r.reportEvents, 0);
+    assert.deepEqual(
+      h.calls.appended.map((m) => [m.messageId, m.direction, m.mediaId, m.mediaType]),
+      [["wamid.IMG", "in", "MEDIA9", "image"], ["wamid.PDF", "in", "MEDIA8", "document"]],
+      "both are in her thread",
+    );
+    assert.equal(r.stored, 2);
+    assert.deepEqual(h.calls.saved, ["wamid.IMG", "wamid.PDF"], "both are saved to Drive");
+    assert.deepEqual(h.thanked, ["wamid.IMG:image", "wamid.PDF:document"], "and the reply to her still runs");
+    assert.ok(!h.calls.logs.some((l) => l.includes("ReportReceived")), "no log line claims an event");
+  }
+});
+
+test("REPORT_RECEIVED_TO_META true: a trusted report photo calls Meta exactly once, with the same payload as before", async () => {
+  const h = reportHarness();
+  const r = await processWebhook(body({ messages: [msg("wamid.IMG", REPORT_IMAGE)] }), h.deps, { trusted: true, reportReceivedToMeta: true });
+  assert.equal(h.calls.after.length, 2, "the Meta job and the Drive save");
+  await h.runAfter();
+  assert.equal(h.metaCalls.length, 1, "exactly one");
+  assert.equal(r.reportEvents, 1);
+  // Byte for byte what this sender built before the switch existed: the same
+  // id shape and day, the same two hashed fields, the same content_type,
+  // action source and channel. Nothing added, nothing renamed.
+  assert.deepEqual(h.metaCalls[0], {
+    eventId: "report_mgkfdaafhdoinmpc_20261209",
+    userData: {
+      ph: "604fdaaf1d82769c1ce23a8d883f423591a89ca4aeb880186f1f791df59acaf2",
+      country: "582967534d0f909d196b97f9e6921342777aea87b46fa52df165389db1fb8ccf",
+    },
+    customData: { content_type: "image" },
+    actionSource: "business_messaging",
+    messagingChannel: "whatsapp",
+  });
+  // Everything else is as with the switch off.
+  assert.deepEqual(h.calls.appended.map((m) => m.messageId), ["wamid.IMG"]);
+  assert.deepEqual(h.calls.saved, ["wamid.IMG"]);
+  assert.deepEqual(h.thanked, ["wamid.IMG:image"]);
 });
 
 test("garbage bodies are survived, not thrown", async () => {
@@ -298,6 +380,27 @@ test("the route signs over the raw body, refuses a bad signature, and hands ever
   assert.match(ROUTE, /requireLead: true/);
   // The 200 contract for everything that passes the gate.
   assert.match(ROUTE, /return NextResponse\.json\(\{ ok: true \}\);\n\}\s*$/);
+});
+
+test("the route leaves the ReportReceived switch to the constant, and its sender binding is word for word what it was", () => {
+  assert.doesNotMatch(ROUTE, /reportReceivedToMeta/, "only a test may override the switch");
+  assert.ok(
+    ROUTE.includes(
+      [
+        "        sendReportReceived: (phone, kind) => {",
+        "          const e = reportReceivedSend(phone, kind, Date.now());",
+        '          return sendCAPIEvent("ReportReceived", {',
+        "            eventId: e.eventId,",
+        "            userData: e.userData,",
+        "            customData: e.customData,",
+        "            actionSource: e.actionSource,",
+        "            messagingChannel: e.messagingChannel,",
+        "          });",
+        "        },",
+      ].join("\n"),
+    ),
+    "the binding is untouched: with the switch on, the same five fields go out",
+  );
 });
 
 test("the route logs no name and no message text, and no longer mints a phone-number event id", () => {

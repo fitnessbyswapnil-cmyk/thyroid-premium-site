@@ -27,7 +27,12 @@ Thank you, Priya 😊
 
 One quick question before we talk:
 📄 Do you have a recent thyroid blood report (TSH, T3, T4)?
+
+I may use a private AI tool to read the numbers.
 ```
+
+The last line was added on 9 Dec 2026 (WA-06). It is the only wording change
+since 7 Dec.
 
 **Later tap** (`moved`: the second line is "Your call was moved. Here is the new time:")
 
