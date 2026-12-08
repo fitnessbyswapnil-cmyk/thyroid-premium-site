@@ -86,6 +86,7 @@ export default function ScoreReport({
   name,
   score100,
   hits,
+  total,
   markers,
   meaning,
   next,
@@ -93,6 +94,8 @@ export default function ScoreReport({
   name: string;
   score100: number;
   hits: number;
+  /** How many signs there are in all: the length of the quiz's marker list. */
+  total: number;
   /** null when she came back from the WhatsApp link: the score survives, her taps do not. */
   markers: Marker[] | null;
   /** The one line under the signs that says what this means for her. */
@@ -141,7 +144,7 @@ export default function ScoreReport({
           </div>
 
           <p className="score-report__summary">
-            Your answers show <strong>{hits} of the 7 signs</strong> that keep thyroid weight stuck.
+            Your answers show <strong>{hits} of the {total} signs</strong> that keep thyroid weight stuck.
           </p>
         </div>
 
@@ -151,7 +154,7 @@ export default function ScoreReport({
             <>
               <div className="score-report__subhead">
                 <p className="score-report__kicker">Found in your answers</p>
-                <span className="score-report__count" data-tabular>{found.length} of 7</span>
+                <span className="score-report__count" data-tabular>{found.length} of {total}</span>
               </div>
               {found.length > 0 ? (
                 <ul className="score-report__found">

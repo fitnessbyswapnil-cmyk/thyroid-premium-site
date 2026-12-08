@@ -96,6 +96,7 @@ import {
 } from "@/lib/decode-gate";
 import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
+import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
 import { rememberMoneyDecision } from "@/lib/booked-page-family";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import s from "./DecodeQuiz.module.css";
@@ -222,6 +223,10 @@ function markers(a: A): { label: string; hit: boolean }[] {
   ];
 }
 
+/** How many markers there are, counted off the list itself. Her WhatsApp
+ *  result quotes this count in approved template text, so a test holds it. */
+const MARKER_COUNT = markers({}).length;
+
 /** Map the tap labels onto the labels lib/lead-scoring has always expected. */
 function toLeadAnswers(a: A) {
   const diagnosis =
@@ -296,6 +301,14 @@ const GRID = new Set(["city"]);
 const GATE_ASK = "Where should I send your score?";
 const READING_LINE = "Reading your answers";
 const SCORE_LINE = "Here is what your answers show.";
+/** A returning woman whose row holds no score: no gauge, no count, these
+ *  words instead. The last sentence is said only when a booking follows. */
+const welcomeBackLine = (name: string, canBook: boolean) =>
+  `${name ? `Welcome back, ${name}.` : "Welcome back."} Your result is saved.${canBook ? " Pick a time for your call." : ""}`;
+/** Shown above the booking on a return visit. Her taps are gone by then, so
+ *  the page cannot know whether she has a report and must not say either way. */
+const RESUME_NOTE =
+  "I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp.";
 
 /**
  * Timings (normal motion):
@@ -375,6 +388,14 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // rather than mint a second Lead for the same woman.
   const leadEventIdRef = useRef("");
   const [resumeScore, setResumeScore] = useState<number | null>(null);
+  // How many signs her row holds, when it holds a count. null = work it out
+  // from the score.
+  const [resumeHits, setResumeHits] = useState<number | null>(null);
+  // `resumed`: she came in on a link with a lead id, so there are no taps on
+  // this device. `statusLoaded`: her row has answered (or failed to), so the
+  // page knows whether there is a score to show. Until then no number is drawn.
+  const [resumed, setResumed] = useState(false);
+  const [statusLoaded, setStatusLoaded] = useState(false);
   // First name only: /api/leads/[leadId] hands out nothing else, so a resume
   // link never carries her number or email to whoever holds it. She retypes
   // her number on the booking step.
@@ -390,16 +411,18 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // same thing from her answers (a.budget, a.timing).
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
 
-  // Resume link from WhatsApp: /decode/quiz?leadId=<id>&s=<score> reopens the
-  // checkout prefilled with the score shown — nothing asked twice.
+  // Resume link from WhatsApp: /decode/quiz?leadId=<id> reopens her result
+  // and the booking, nothing asked twice. The link carries her lead id only;
+  // the score she saw is read from her row (lib/decode-resume.ts).
   useEffect(() => {
     try {
       const q = new URLSearchParams(window.location.search);
       const id = q.get("leadId") || q.get("lead") || "";
       if (!id) return;
-      const sc = Number(q.get("s"));
+      const urlScore = parseResumeScore(q.get("s"));
       setLeadId(id);
-      if (Number.isFinite(sc) && sc >= 0 && sc <= 100) setResumeScore(sc);
+      setResumed(true);
+      if (urlScore !== null) setResumeScore(urlScore);
       fetch(`/api/leads/${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((d: { firstName?: string } | null) => { if (d?.firstName) setResumeInit({ name: d.firstName }); })
@@ -409,8 +432,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       // normal booking rather than telling her something wrong.
       fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { booked?: boolean; sessionDate?: string; gate?: string } | null) => {
+        .then((d: { booked?: boolean; sessionDate?: string; gate?: string; patternScore?: number | null; markersHit?: number | null } | null) => {
           if (d?.booked) setAlready({ sessionDate: d.sessionDate ?? "" });
+          // Her own number, from her row. No score there and none in the
+          // address leaves it null, and null is never drawn as a number.
+          setResumeScore(pickResumeScore(urlScore, typeof d?.patternScore === "number" ? d.patternScore : null));
+          if (typeof d?.markersHit === "number") setResumeHits(d.markersHit);
           // The sheet outranks this device: a resume link opened on another
           // phone must show her the screen she was given. Nothing here can
           // turn a gated woman back into eligible, only the other way, and
@@ -421,14 +448,17 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             rememberGateOutcome(id, strictestGateOutcome(recallGateOutcome(id), fromSheet));
           }
         })
-        .catch(() => {});
-      setA((prev) => ({ ...prev, report: "Yes, from the last 6 months" }));
+        .catch(() => {})
+        .finally(() => setStatusLoaded(true));
       // Her answers are gone on a fresh load, so a.timing cannot be consulted.
       // Without this the resume link would show the "book now" framing to
       // exactly the woman who said she is not starting yet.
       setRemembered(recallGateOutcome(id));
       setI(QUESTIONS.length + 1);
-    } catch { /* no window */ }
+    } catch {
+      // No window, or the lookup could not even start: stop waiting for it.
+      setStatusLoaded(true);
+    }
   }, []);
   useEffect(() => {
     if (autostart) {
@@ -574,21 +604,29 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const hasReport = a.report?.startsWith("Yes");
   const ms = done ? markers(a) : [];
   const hits = ms.filter((m) => m.hit).length;
-  // Out of 100, as asked. Seven equally-weighted markers; the list under the
+  // Out of 100, as asked. Equally-weighted markers; the list under the
   // number shows exactly which taps produced it, so it never reads as a
   // black box.
-  const score100 = resumeScore ?? Math.round((hits / 7) * 100);
+  const score100 = resumeScore ?? Math.round((hits / MARKER_COUNT) * 100);
   const lead = done ? scoreLead(toLeadAnswers(a)) : null;
   // Back from the WhatsApp link she has her score but not her taps, so the
-  // count is read back off the score (seven equal markers) rather than shown
-  // as "0 of 7" under a number that says otherwise.
-  const shownHits = resumeScore != null ? Math.round((resumeScore / 100) * 7) : hits;
+  // count comes from her row, or is read back off the score (equal markers)
+  // when the row holds no count.
+  const shownHits =
+    resumeScore == null ? hits
+    : resumeHits != null && resumeHits <= MARKER_COUNT ? resumeHits
+    : Math.round((resumeScore / 100) * MARKER_COUNT);
+  // A return visit, split three ways: her row has not answered yet (draw no
+  // number), it answered with no score (the welcome-back line, no gauge), or
+  // the score is known (the report, as on the day).
+  const resumeLoading = resumed && !statusLoaded;
+  const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
   // "Not now": the same booking, offered without the push (D7).
   const notNow = done && !already && gatedOut;
   const meaning = notNow ? (
     <>You said you are starting a little further out, and that is fine. The session is free whenever you book it. If you would like to know what is behind these signs before you start, the booking is right below.</>
-  ) : !booking ? undefined : hasReport ? (
+  ) : !booking ? undefined : resumed ? undefined : hasReport ? (
     score100 >= 57
       ? <>Most women who score this high have the answer sitting in a report that was read as &ldquo;normal&rdquo;. In 60 minutes I read yours line by line and tell you <strong>which</strong> of these signs are real, and <strong>what to change first</strong>.</>
       : <>Your report will show which of these are real and which are not. That is the whole job of the session. And if the answer is that you do not need me, you will hear that too.</>
@@ -613,7 +651,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const id = leadId || `dq_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const firstName = gate.name.trim().split(/\s+/)[0] || "";
     const msNow = markers(a); const hitsNow = msNow.filter((m) => m.hit).length;
-    const scoreNow = Math.round((hitsNow / 7) * 100);
+    const scoreNow = Math.round((hitsNow / MARKER_COUNT) * 100);
     const leadNow = scoreLead(toLeadAnswers(a));
     // Decided here, once, from the answers she actually gave, and remembered on
     // the device before anything else can fail. A gated lead still posts,
@@ -651,7 +689,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         goal: a.goal ?? "", budget: a.budget ?? "", timing: a.timing ?? "", decisionMaker: a.decision ?? "",
         partnerOnCall: partnerOnCallValue(a.decision, a.partner),
         gateOutcome: outcome,
-        symptoms: `Report: ${a.report ?? "—"} | Work: ${a.profession ?? "—"} | Pattern score: ${scoreNow}/100 (${hitsNow}/7)`,
+        symptoms: `Report: ${a.report ?? "—"} | Work: ${a.profession ?? "—"} | Pattern score: ${scoreNow}/100 (${hitsNow}/${MARKER_COUNT})`,
         leadScore: leadNow.score, leadTier: leadNow.tier,
         patternScore: scoreNow, markersHit: hitsNow, decidesAlone: a.decision === "Yes, I decide on my own",
         source: "decode_quiz",
@@ -709,9 +747,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       ? turn.line
       : phase === "gate"
         ? GATE_ASK
-        : phase === "reading"
+        : phase === "reading" || resumeLoading
           ? READING_LINE
-          : SCORE_LINE;
+          : noScore
+            ? welcomeBackLine(resumeInit?.name ?? "", booking || notNow)
+            : SCORE_LINE;
 
   /** The screen she is leaving, copied and slid out over the new one so the
    *  two pass each other. A still copy: inert, hidden from screen readers,
@@ -935,6 +975,27 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         </Shell>
       );
     }
+    if (resumeLoading) {
+      // A return visit, and her row has not answered yet. One quiet line and
+      // no number, so the first thing she sees is never a score that is not
+      // hers.
+      return (
+        <Shell announce={announce}>
+          <div ref={stageRef} className={`${s.stage} ${s.plain}`}>
+            <h2 className={s.ask} data-ask>
+              {READING_LINE}
+            </h2>
+          </div>
+        </Shell>
+      );
+    }
+    // On a return visit her taps are gone, so the page cannot know whether she
+    // has a report. One line that fits both sits above the booking instead.
+    const resumeNote = resumed ? (
+      <p className="mx-auto mt-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+        {RESUME_NOTE}
+      </p>
+    ) : null;
     // Every booking on this screen, eligible or "not now", carries the same
     // answers into the same sheet columns.
     const bookingAnswers = {
@@ -951,7 +1012,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       decisionMaker: a.decision ?? "",
       city: a.city ?? "",
       // No Profession column in the sheet; it rides with the report answer.
-      symptoms: `Report: ${a.report ?? "—"} | Work: ${a.profession ?? "—"} | Pattern score: ${score100}/100 (${hits}/7)`,
+      symptoms: `Report: ${a.report ?? "—"} | Work: ${a.profession ?? "—"} | Pattern score: ${score100}/100 (${hits}/${MARKER_COUNT})`,
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
@@ -959,21 +1020,25 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       <Shell announce={announce}>
         <div ref={stageRef} className={`${s.stage} ${s.plain} ${s.scoreLine}`}>
           <h2 className={s.ask} data-ask>
-            {SCORE_LINE}
+            {noScore ? welcomeBackLine(resumeInit?.name ?? "", booking || notNow) : SCORE_LINE}
           </h2>
         </div>
-        <ScoreReport
-          name={resumeInit?.name || gate.name}
-          score100={score100}
-          hits={shownHits}
-          markers={resumeScore == null ? ms : null}
-          meaning={meaning}
-          next={
-            booking ? { href: "#next-step", label: "Book my free session", sub: "Your next step \u00b7 about a minute" }
-              : notNow ? { href: "#next-step", label: "Book my free session", sub: "No rush \u00b7 whenever it suits you" }
-              : undefined
-          }
-        />
+        {/* No stored score on a return visit: no gauge and no count at all. */}
+        {!noScore && (
+          <ScoreReport
+            name={resumeInit?.name || gate.name}
+            score100={score100}
+            hits={shownHits}
+            total={MARKER_COUNT}
+            markers={resumed ? null : ms}
+            meaning={meaning}
+            next={
+              booking ? { href: "#next-step", label: "Book my free session", sub: "Your next step \u00b7 about a minute" }
+                : notNow ? { href: "#next-step", label: "Book my free session", sub: "No rush \u00b7 whenever it suits you" }
+                : undefined
+            }
+          />
+        )}
 
         {already ? (
           // Already booked (her resume link, after she booked). No link to
@@ -1066,6 +1131,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // and nothing on this screen links to it.
           <>
             <NextSteps hasReport={!!hasReport} noRush />
+            {resumeNote}
             <div className="mt-6 text-left">
               <ScheduleClient
                 wrapper="div"
@@ -1128,6 +1194,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         ) : (
           <>
             <NextSteps hasReport={false} />
+            {resumeNote}
             <div className="mt-6 text-left">
               <ScheduleClient
                 wrapper="div"
