@@ -3,7 +3,7 @@
 `/api/admin/wa-migrate` was retired in Nov-2026 (code kept in
 `retired/2026-11/app/api/admin/wa-migrate`). It was the only code that could
 make the two Graph calls below. Inbound messages (the admin inbox, reports
-saved to Drive, ReportReceived) depend on the first one, so here they are by hand.
+saved to Drive, the "got it" reply) depend on the first one, so here they are by hand.
 Run them only when something is actually broken.
 
 ## Values you need
