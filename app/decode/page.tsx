@@ -8,6 +8,7 @@ import CoachIntro from "./CoachIntro";
 import HashimotoProof from "@/app/components/HashimotoProof";
 import { COACH_IMAGE } from "@/app/lib/authority";
 import { FIRST_QUESTION } from "./first-question";
+import OneTapForm from "./OneTapForm";
 import { HERO_FACES } from "./hero-faces";
 import RevealOnScroll from "./RevealOnScroll";
 import StuckLoop from "./StuckLoop";
@@ -622,9 +623,11 @@ export default function DecodePage() {
 
           {/* ONE-TAP START (26-Nov). The quiz's own first question, so her
               first act is a tap about herself, not "book a consultation". A
-              GET form, not links: each option lands on /decode/quiz?stuck=…,
-              which records it exactly like a tap inside the quiz. */}
-          <form action="/decode/quiz" method="get" className="one-tap-form mx-auto w-full max-w-[560px] text-center">
+              form, not links: OneTapForm keeps her tap in the tab's storage
+              and opens /decode/quiz with a bare address (QZ-07), and the quiz
+              records it exactly like a tap inside the quiz. Without script it
+              is still a plain GET form. */}
+          <OneTapForm questionId={FIRST_QUESTION.id} className="one-tap-form mx-auto w-full max-w-[560px] text-center">
             <p className="one-tap-kicker m-0 text-[length:var(--fs-xs)] leading-[var(--lh-tight)]">
               Or start with one tap
             </p>
@@ -644,7 +647,7 @@ export default function DecodePage() {
                 </button>
               ))}
             </div>
-          </form>
+          </OneTapForm>
 
           {/* The stat tiles close the hero since 7-Dec-2026 (they sat above
               the button until then). The results still that followed the
