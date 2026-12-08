@@ -264,7 +264,104 @@ test("the privacy policy names today's processors, not the retired ones, and no 
   for (const gone of ["Vercel", "Make", "Stape", "AiSensy", "pay for a consultation"]) {
     assert.ok(!p.includes(gone), `privacy still says "${gone}"`);
   }
-  for (const kept of ["Cloudflare", "Microsoft Clarity", "Google Analytics", "Cal.com", "Cashfree", "Fathom", "WhatsApp"]) {
+  for (const kept of ["Cloudflare", "Microsoft Clarity", "Google Analytics", "Cal.com", "Cashfree", "Fathom", "WhatsApp", "Anthropic"]) {
     assert.ok(p.includes(kept), `privacy does not name ${kept}`);
   }
+});
+
+// The page says what Anthropic is sent: a report he asks Claude to read
+// (lib/ai-jobs) and a call transcript when call analysis is on
+// (lib/call-extract). A third file that reaches Anthropic means the sentence
+// on the page has to be read again before this list grows.
+test("Anthropic is reached from exactly the two places the privacy policy describes", () => {
+  const reach = SOURCES
+    .filter((f) => !f.endsWith(".test.ts"))
+    .filter((f) => /api\.anthropic\.com|@anthropic-ai\/sdk/.test(read(f)))
+    .sort();
+  assert.deepEqual(reach, ["lib/ai-jobs.ts", "lib/call-extract.ts"]);
+  const p = read("app/privacy/page.tsx").replace(/\s+/g, " ");
+  assert.ok(p.includes("receives a blood report you have sent me, only when I ask it to read the lab values"));
+  assert.ok(p.includes("the transcript of a recorded call, only when I have switched call analysis on"));
+});
+
+test("the privacy policy lists every kind of data with why it is collected and where it is kept", () => {
+  const p = read("app/privacy/page.tsx").replace(/\s+/g, " ");
+  assert.ok(p.includes("What I collect and why"));
+  for (const column of ["Why", "Where it is kept"]) {
+    assert.ok(p.includes(`>${column}</th>`), `the table has no "${column}" column`);
+  }
+  for (const row of [
+    "Assessment answers",
+    "Name and WhatsApp number",
+    "Email address",
+    "Messages, blood reports and photos",
+    "Call recordings and notes",
+    "Payment details",
+    "Page analytics",
+  ]) {
+    assert.ok(p.includes(`what: "${row}"`), `no row for ${row}`);
+  }
+  const rows = p.match(/what: "/g) ?? [];
+  assert.equal((p.match(/why: "/g) ?? []).length, rows.length, "every row says why");
+  assert.equal((p.match(/where: ?"/g) ?? []).length, rows.length, "every row says where it is kept");
+});
+
+test("the privacy policy names the grievance contact from lib/legal/details, the 48-hour reply, deletion on request and the 18+ line", () => {
+  const p = read("app/privacy/page.tsx").replace(/\s+/g, " ");
+  assert.ok(p.includes("Questions or complaints: {LEGAL_DETAILS.grievanceOfficer},"));
+  assert.ok(p.includes(". I reply within 48 hours."));
+  assert.ok(p.includes("You can ask me to delete your data at any time."));
+  assert.ok(p.includes("This service is for adults aged 18 or older."));
+  // The same name and address the Terms print, never a second copy typed here.
+  assert.ok(p.includes("mailto:${LEGAL_DETAILS.email}"));
+  assert.ok(!/[\w.+-]+@[\w-]+\.[a-z]{2,}/i.test(p), "an email address is typed into the page instead of read from lib/legal/details");
+});
+
+// The retention sentences are published together, once the owner has
+// confirmed the routine behind them: never one without the other, and never
+// beside the older general wording.
+test("the privacy policy's retention wording is switched as a whole, never by half", () => {
+  const p = read("app/privacy/page.tsx").replace(/\s+/g, " ");
+  const specific = ["I remove your health answers after 12 months.", "I delete your call recording within 30 days."];
+  const present = specific.filter((s) => p.includes(s));
+  if (present.length === 0) {
+    assert.ok(p.includes("as long as needed"), "the page says nothing about retention");
+  } else {
+    assert.deepEqual(present, specific, "one retention sentence is on the page without the other");
+    assert.ok(!p.includes("as long as needed"), "the general wording is still beside the specific rules");
+  }
+});
+
+/** WCAG relative luminance of a #rrggbb colour. */
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("every link on the privacy policy carries its colour inline, at 4.5:1 or better on the page ground", () => {
+  const src = read("app/privacy/page.tsx");
+  // globals.css resets `a` outside any layer, so a Tailwind colour class on a
+  // link does nothing and the link takes the body colour, with no underline.
+  assert.ok(!src.includes("text-emerald-400"), "the old link class is back");
+  const anchors = src.match(/<a\b[^>]*>/g) ?? [];
+  assert.ok(anchors.length >= 2, "the page has lost its contact links");
+  for (const a of anchors) {
+    assert.ok(a.includes("style={LINK}"), `a link without the inline style: ${a}`);
+    assert.ok(!/className=/.test(a), `a link styled by class: ${a}`);
+  }
+  const link = /const LINK: CSSProperties = \{\s*color: "(#[0-9a-f]{6})",\s*textDecoration: "underline"/.exec(src);
+  assert.ok(link, "LINK must set a solid #rrggbb colour and an underline");
+  const ground = /<main className="[^"]*bg-\[(#[0-9a-f]{6})\]/.exec(src);
+  assert.ok(ground, "the page ground must be a solid #rrggbb colour");
+  const ratio = contrast(link![1], ground![1]);
+  assert.ok(ratio >= 4.5, `link contrast is ${ratio.toFixed(2)}:1`);
+  // The check itself, both ways: the colour this page used to ask for fails it.
+  assert.ok(contrast("#34d399", ground![1]) < 4.5);
 });
