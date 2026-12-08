@@ -37,6 +37,12 @@ const nextConfig: NextConfig = {
       { source: "/refunds", destination: "/refund-policy", statusCode: 301 },
       { source: "/refund", destination: "/refund-policy", statusCode: 301 },
       { source: "/cancellation-policy", destination: "/refund-policy", statusCode: 301 },
+      // /crm was a second screen for the Pipeline tab of /admin (OPS-03). It
+      // has no page of its own now: an old bookmark or home-screen icon lands
+      // on that tab. Temporary (307), so a browser never remembers it. /crm
+      // stays in lib/tracking-host INTERNAL_PATHS and in the desk sign-in
+      // paths (lib/desk-session), so it is still never tracked.
+      { source: "/crm", destination: "/admin#pipeline", permanent: false },
       // /payment-success is NOT redirected, on purpose. It was the return page
       // of the Rs 299 Cashfree checkout, and that checkout is retired
       // (30-Nov-2026). Whether the two kept Cashfree programme forms (Rs 5,000

@@ -41,8 +41,32 @@ test("isInternalPath and the inline guard agree on every path", () => {
   assert.equal(isInternalPath(undefined), false);
 });
 
-test("every operator path is a real page, so a rename cannot leave one tracked", () => {
-  for (const path of INTERNAL_PATHS) assert.ok(existsSync(join(root, "app", path, "page.tsx")), `app${path}/page.tsx`);
+// /crm has no page of its own since OPS-03: next.config.ts sends it to the
+// Pipeline tab of /admin. It is still an operator path, so it stays on the
+// list and stays untracked (the OPERATOR cases above run it).
+const REDIRECTED_OPERATOR_PATHS: Record<string, string> = { "/crm": "/admin#pipeline" };
+
+test("every operator path is a real page or a redirect to one, so a rename cannot leave one tracked", () => {
+  const config = readFileSync(join(root, "next.config.ts"), "utf8");
+  for (const path of INTERNAL_PATHS) {
+    const to = REDIRECTED_OPERATOR_PATHS[path];
+    if (!to) {
+      assert.ok(existsSync(join(root, "app", path, "page.tsx")), `app${path}/page.tsx`);
+      continue;
+    }
+    assert.ok(config.includes(`{ source: "${path}", destination: "${to}", permanent: false }`), `${path} redirects to ${to}`);
+    assert.equal(existsSync(join(root, "app", path)), false, `app${path} holds no screen of its own`);
+    assert.equal(isInternalPath(to.split("#")[0]), true, `${path} lands on an operator page`);
+    assert.ok(existsSync(join(root, "app", to.split("#")[0], "page.tsx")), `${to} is a real page`);
+  }
+});
+
+test("/crm is still an operator path: on the list, and untracked with or without a sub-path", () => {
+  assert.ok((INTERNAL_PATHS as readonly string[]).includes("/crm"));
+  for (const pathname of ["/crm", "/crm/x"]) {
+    assert.equal(isInternalPath(pathname), true, pathname);
+    assert.equal(passes({ hostname: PRODUCTION_HOST, pathname }), false, pathname);
+  }
 });
 
 // The GTM snippets, read out of GTM.tsx and filled in the way React fills them.

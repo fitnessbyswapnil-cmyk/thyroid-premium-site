@@ -72,7 +72,9 @@ test("SOURCE: no route reads a key from the address", () => {
 });
 
 test("SOURCE: no desk screen puts the key into an address", () => {
-  const screens = [...walk("app/admin", (n) => /\.tsx?$/.test(n)), ...walk("app/inbox", (n) => /\.tsx?$/.test(n)), ...walk("app/crm", (n) => /\.tsx?$/.test(n))];
+  // /crm has no screen of its own since OPS-03 (a redirect to /admin).
+  assert.equal(existsSync(join(root, "app/crm")), false, "app/crm holds no screen");
+  const screens = [...walk("app/admin", (n) => /\.tsx?$/.test(n)), ...walk("app/inbox", (n) => /\.tsx?$/.test(n))];
   assert.ok(screens.length >= 20);
   for (const f of screens) {
     assert.doesNotMatch(code(f), /[?&]k=/, `${f} builds no ?k= address`);
@@ -89,10 +91,14 @@ test("SOURCE: every desk route still checks the key itself: the sign-in is in fr
 
 test("BEHAVIOUR: every desk route and desk page is behind the sign-in", () => {
   for (const f of ADMIN_ROUTES) assert.equal(behindDeskSignIn(addressOf(f)), true, addressOf(f));
-  for (const page of ["/admin", "/crm", "/inbox"]) {
+  for (const page of ["/admin", "/inbox"]) {
     assert.ok(existsSync(join(root, `app${page}/page.tsx`)), `${page} is a real page`);
     assert.equal(behindDeskSignIn(page), true, page);
   }
+  // /crm is a redirect to /admin now (next.config.ts, OPS-03). The address is
+  // still a desk address, so it stays behind the sign-in.
+  assert.equal(behindDeskSignIn("/crm"), true, "/crm");
+  assert.match(read("next.config.ts"), /\{ source: "\/crm", destination: "\/admin#pipeline", permanent: false \}/);
 });
 
 test("BEHAVIOUR: no other API route is behind the sign-in", () => {
@@ -103,7 +109,7 @@ test("BEHAVIOUR: no other API route is behind the sign-in", () => {
 test("BEHAVIOUR: no public page is behind the sign-in", () => {
   const pages = walk("app", (n) => n === "page.tsx").map((f) => f.replace(/^app/, "").replace(/\/page\.tsx$/, "") || "/");
   const desk = pages.filter(behindDeskSignIn);
-  assert.deepEqual(desk, ["/admin", "/crm", "/inbox"], "the three desk pages and no other");
+  assert.deepEqual(desk, ["/admin", "/inbox"], "the two desk pages and no other (/crm is a redirect to /admin)");
   for (const p of ["/", "/decode", "/session-booked", "/booking-confirmed", "/privacy"]) {
     assert.ok(pages.includes(p), `${p} is a real page`);
     assert.equal(behindDeskSignIn(p), false, p);
@@ -228,7 +234,6 @@ test("SOURCE: nothing that runs on the server asks for a desk address over the p
 
 test("SOURCE: the ended-sign-in watcher is mounted once on each desk page, ahead of the screen", () => {
   assert.match(read("app/admin/layout.tsx"), /<DeskSignInWatch \/>\s*\{children\}/);
-  assert.match(read("app/crm/layout.tsx"), /<DeskSignInWatch \/>\s*\{children\}/);
   assert.match(read("app/inbox/page.tsx"), /<DeskSignInWatch \/>\s*<InboxClient \/>/);
 });
 
