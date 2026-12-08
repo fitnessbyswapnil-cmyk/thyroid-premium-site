@@ -103,14 +103,15 @@ export type LeadRow = {
 
 // ── Cal.com live booking sync ────────────────────────────────────────────────
 // Used by /api/admin/dashboard (and by the 08:00 digest until Nov-2026) to see which
-// calls are actually still happening. v2 API first (dedicated meetingUrl field
-// and a status filter), v1 as fallback. Every outcome is summarized in a
-// CalStatus the dashboard header displays, so a failed sync is visible and
-// diagnosable from a screenshot instead of being a silent empty link.
+// calls are actually still happening, from the Cal.com v2 API (dedicated
+// meetingUrl field and a status filter). The key travels in the Authorization
+// header only. Every outcome is summarized in a CalStatus the dashboard header
+// displays, so a failed sync is visible and diagnosable from a screenshot
+// instead of being a silent empty link.
 
 export type CalStatus = {
   keySet: boolean;
-  source: "v2" | "v1" | "none";
+  source: "v2" | "none";
   fetched: number; // bookings seen
   matched: number; // email→link pairs extracted
   cancelled: number; // emails whose booking is cancelled and not rebooked
@@ -301,11 +302,11 @@ export async function fetchCalBookingState(
   };
   const status: CalStatus = { keySet: !!apiKey, source: "none", fetched: 0, matched: 0, cancelled: 0, error: "", sample: [] };
   if (!apiKey) {
-    status.error = "CAL_API_KEY not set (add it in Vercel, then redeploy)";
+    status.error = "CAL_API_KEY not set (add it on the Cloudflare worker)";
     return { state, status };
   }
 
-  // ── v2 first: dedicated meetingUrl/location fields ──
+  // ── v2: dedicated meetingUrl/location fields ──
   try {
     const now = Date.now();
     const recentFrom = new Date(now - FREE_NUDGE_RECENT_BOOKING_DAYS * 24 * 3600_000).toISOString();
@@ -337,39 +338,12 @@ export async function fetchCalBookingState(
       }
       return { state, status };
     }
-    console.warn("[admin/cal] Cal.com v2 API rejected the request — trying v1");
+    // v2 answered, but not with a list we can use.
+    status.error = "Cal.com v2 lookup failed this refresh";
+    console.warn("[admin/cal] Cal.com v2 API rejected the request");
   } catch (err) {
-    console.warn("[admin/cal] Cal.com v2 lookup failed — trying v1", err);
-  }
-
-  // ── v1 fallback: returns every booking with its status, so one call covers both ──
-  try {
-    const res = await timedFetch(`https://api.cal.com/v1/bookings?apiKey=${encodeURIComponent(apiKey)}`, {});
-    if (!res.ok) {
-      // Cal.com decommissioned API v1 — it answers 410 to every request now, so
-      // this fallback can never succeed. Reporting "check CAL_API_KEY" for that
-      // sends you chasing a key that was never the problem.
-      status.error =
-        res.status === 410
-          ? "Cal.com v1 is decommissioned (HTTP 410) and the v2 lookup above failed — check the v2 error, not the key"
-          : `Cal.com API rejected the key (HTTP ${res.status}) — check CAL_API_KEY`;
-      return { state, status };
-    }
-    const json = (await res.json()) as { bookings?: CalBooking[] };
-    const list = json.bookings ?? [];
-    if (list.length > 0) status.sample = Object.keys(list[0]).slice(0, 20);
-    status.fetched = collect(list, state);
-    for (const email of state.active) state.cancelled.delete(email);
-    for (const phone of state.activePhones) state.cancelledPhones.delete(phone);
-    status.matched = state.meetLinks.size;
-    status.cancelled = state.cancelled.size;
-    status.source = "v1";
-    if (status.fetched > 0 && status.matched === 0 && state.active.size === 0 && status.cancelled === 0) {
-      status.error = "bookings found but no meeting URL/email extracted";
-    }
-  } catch (err) {
-    status.error = "Cal.com unreachable this refresh";
-    console.warn("[admin/cal] Cal.com v1 lookup failed", err);
+    status.error = "Cal.com v2 lookup failed this refresh";
+    console.warn("[admin/cal] Cal.com v2 lookup failed", err);
   }
   return { state, status };
 }
