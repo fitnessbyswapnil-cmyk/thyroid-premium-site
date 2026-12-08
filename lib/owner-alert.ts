@@ -2,7 +2,8 @@
  * lib/owner-alert.ts — SERVER ONLY. Short alerts to the coach's OWN WhatsApp
  * number when something needs him: a booked lead wrote, an ideal client
  * booked, a call was cancelled or moved, she asked to reschedule, a call
- * started a while ago and is still unmarked.
+ * started a while ago and is still unmarked, she tapped "Joining in 5
+ * minutes".
  *
  * WHO IT CAN REACH: one number, the one in the env var OWNER_ALERT_PHONE. It
  * is the only recipient this file ever passes to a sender. No lead, client or
@@ -101,6 +102,7 @@ export const ALERT_REASONS = [
   "moved",
   "delete_request",
   "did_she_join",
+  "joining_5m",
 ] as const;
 export type AlertReason = (typeof ALERT_REASONS)[number];
 
@@ -147,6 +149,9 @@ export function alertText(reason: AlertReason, first: string | null | undefined,
       return `Delete request (${name})`;
     case "did_she_join":
       return at ? `Did she join? ${name}, ${at}. Mark it on Today` : `Did she join? ${name}. Mark it on Today`;
+    // Her tap on the "She has not joined" message (lib/waiting-nudge).
+    case "joining_5m":
+      return `She is joining in 5 minutes (${name})`;
   }
 }
 

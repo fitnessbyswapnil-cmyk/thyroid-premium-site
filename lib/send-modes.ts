@@ -41,14 +41,26 @@ export const SEND_MODES: readonly SendMode[] = ["off", "owner", "on"];
  *  - partner_ask: after that first reply, a woman who decides with someone
  *    at home is asked once whether they will join, and her answer is noted
  *    (lib/partner-ask).
- * The last two reach a lead, so they start at "owner": only his own test
- * identities, until he has seen them on his own phone.
+ *  - morning_of: on the morning of a same-day call, one message with her
+ *    slot time and a "Confirm my call" button (lib/show-up).
+ *  - starting_10m: ten minutes before her call, one message with the Google
+ *    Meet link (lib/show-up).
+ *  - waiting_nudge: his "She has not joined" tap on Today sends her one
+ *    message with the link and two buttons (lib/waiting-nudge).
+ *  - noshow_rebook: two hours after a call he marked as not joined, one
+ *    message with a button to pick a new time (lib/show-up).
+ * Every one after the first two reaches a lead, so it starts at "owner": only
+ * his own test identities, until he has seen it on his own phone.
  */
 export const MODE_DEFAULTS = {
   owner_alerts: "off",
   nightly_summary: "off",
   confirm_text: "owner",
   partner_ask: "owner",
+  morning_of: "owner",
+  starting_10m: "owner",
+  waiting_nudge: "owner",
+  noshow_rebook: "owner",
 } as const satisfies Record<string, SendMode>;
 
 export type ModeKey = keyof typeof MODE_DEFAULTS;

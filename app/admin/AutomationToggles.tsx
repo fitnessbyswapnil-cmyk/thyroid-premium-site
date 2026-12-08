@@ -17,7 +17,7 @@
  *
  * Below them, the modes in lib/send-modes, each off / only me / on: first the
  * messages to HIS OWN WhatsApp, with a line saying whether his alert number is
- * set (never the number), then the replies to a booked lead (rows marked
+ * set (never the number), then the messages to a booked lead (rows marked
  * to: "lead"), which start at "Only me". MODE_ROWS is keyed by ModeKey for the
  * same reason.
  *
@@ -64,6 +64,30 @@ const MODE_ROWS: Record<ModeKey, ModeRow> = {
   partner_ask: {
     label: "Ask if her partner will join",
     help: "After her first confirm reply, a woman who decides with someone at home is asked once whether they will join the last 15 minutes. Her answer shows on the Today badge. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  morning_of: {
+    label: "Morning-of message",
+    help: "Between 8:30 and 10 am on the day of her call, one message with her slot time and a Confirm my call button. Not sent for a booking made in the last 6 hours. Needs the template call_morning_of_v1 approved. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  starting_10m: {
+    label: "10 minutes before",
+    help: "About 10 minutes before her call, one message with the Google Meet link. Needs the template call_starting_10m_v1 approved. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  waiting_nudge: {
+    label: "She has not joined",
+    help: "Your tap on Today, in the first 30 minutes of her call, sends her one message with the Meet link and two buttons. Her tap comes back to you as an alert. Needs the template call_waiting_v1 approved. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  noshow_rebook: {
+    label: "No-show rebook",
+    help: "Two hours after a call you marked as not joined, one message with a button to pick a new time, between 9 am and 9 pm only. Marking the call as joined before then cancels it. Needs the template noshow_rebook_v1 approved. Only me: just for your own test bookings.",
     choices: ["off", "owner", "on"],
     to: "lead",
   },
@@ -403,7 +427,7 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
           )}
           {LEAD_MODES.length > 0 && (
             <>
-              {modeHeading("Replies to a booked lead", false)}
+              {modeHeading("Messages to a booked lead", false)}
               <div style={{ fontSize: 12.5, lineHeight: 1.45, color: t.ink2, marginTop: 6 }}>
                 These start on Only me: nothing goes to a lead until you choose On.
               </div>

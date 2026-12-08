@@ -55,7 +55,7 @@ import {
   type AlertReason,
   type AlertWho,
 } from "./owner-alert.ts";
-import type { Modes, SendMode } from "./send-modes.ts";
+import { allModesOff, type Modes, type SendMode } from "./send-modes.ts";
 import { confirmCallWhatsAppHref } from "./business-whatsapp.ts";
 import type { UpcomingBooking } from "./precall-story.ts";
 import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
@@ -121,10 +121,9 @@ function fakeD1(opts: { failWrites?: boolean } = {}) {
 }
 
 const modesOf = (owner_alerts: SendMode, nightly_summary: SendMode = "off"): Modes => ({
+  ...allModesOff(),
   owner_alerts,
   nightly_summary,
-  confirm_text: "off",
-  partner_ask: "off",
 });
 
 type Sent = { to: string; template: string; params: string[] };
@@ -185,8 +184,10 @@ test("no number is written into the new files: it can only come from the env var
 
 // ── The words ────────────────────────────────────────────────────────────────
 
-test("alertText: the seven reasons, in the agreed words", () => {
-  assert.deepEqual([...ALERT_REASONS], ["reply", "ideal_booked", "cancelled", "reschedule_asked", "moved", "delete_request", "did_she_join"]);
+test("alertText: the eight reasons, in the agreed words", () => {
+  assert.deepEqual([...ALERT_REASONS], ["reply", "ideal_booked", "cancelled", "reschedule_asked", "moved", "delete_request", "did_she_join", "joining_5m"]);
+  assert.equal(alertText("joining_5m", "Test Lead"), "She is joining in 5 minutes (Test)");
+  assert.equal(alertText("joining_5m", "Test Lead", "7 pm"), "She is joining in 5 minutes (Test)", "no time is printed for this one");
   assert.equal(alertText("reply", "Test Lead"), "Reply from a booked lead (Test)");
   assert.equal(alertText("ideal_booked", "Test Lead", "7 pm"), "Ideal client booked for 7 pm");
   assert.equal(alertText("ideal_booked", "Test Lead", "Fri 7 pm"), "Ideal client booked for Fri 7 pm");

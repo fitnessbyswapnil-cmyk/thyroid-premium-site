@@ -64,14 +64,25 @@ const OWNER_EMAILS = ["owner@example.com"];
 const OWNER = { name: "Test Owner", email: "owner@example.com", phone: "9999900009" };
 const LEAD = { name: "Test Lead", email: "lead@example.com", phone: "9999900001" };
 
-test("the switches: the two to the owner's number start off, the two to a lead start on only-me, none starts on", () => {
-  assert.deepEqual([...MODE_KEYS], ["owner_alerts", "nightly_summary", "confirm_text", "partner_ask"]);
-  assert.deepEqual(defaultModes(), { owner_alerts: "off", nightly_summary: "off", confirm_text: "owner", partner_ask: "owner" });
+const LEAD_MODES = ["confirm_text", "partner_ask", "morning_of", "starting_10m", "waiting_nudge", "noshow_rebook"] as const;
+
+test("the switches: the two to the owner's number start off, the six to a lead start on only-me, none starts on", () => {
+  assert.deepEqual([...MODE_KEYS], ["owner_alerts", "nightly_summary", ...LEAD_MODES]);
+  assert.deepEqual(defaultModes(), {
+    owner_alerts: "off",
+    nightly_summary: "off",
+    confirm_text: "owner",
+    partner_ask: "owner",
+    morning_of: "owner",
+    starting_10m: "owner",
+    waiting_nudge: "owner",
+    noshow_rebook: "owner",
+  });
   for (const k of ["owner_alerts", "nightly_summary"] as const) assert.equal(MODE_DEFAULTS[k], "off", `${k} must ship off`);
-  for (const k of ["confirm_text", "partner_ask"] as const) assert.equal(MODE_DEFAULTS[k], "owner", `${k} must ship on only-me`);
+  for (const k of LEAD_MODES) assert.equal(MODE_DEFAULTS[k], "owner", `${k} must ship on only-me`);
   for (const k of MODE_KEYS) assert.notEqual(MODE_DEFAULTS[k], "on", `${k} must not ship on`);
   // Only-me reaches the owner's test identity and nobody else.
-  for (const k of ["confirm_text", "partner_ask"] as const) {
+  for (const k of LEAD_MODES) {
     assert.equal(modeCovers(MODE_DEFAULTS[k], LEAD, OWNER_EMAILS), false, `${k} must not reach a lead as shipped`);
     assert.equal(modeCovers(MODE_DEFAULTS[k], OWNER, OWNER_EMAILS), true, `${k} reaches the owner's test identity as shipped`);
   }
