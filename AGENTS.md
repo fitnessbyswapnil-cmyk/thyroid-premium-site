@@ -66,3 +66,13 @@ Two things from it that bite hardest:
 - Before changing any Meta tracking, read `docs/tracking-cutover-plan.md`.
   `NEXT_PUBLIC_DIRECT_PIXEL` must stay off until the GTM change in its §4-B is
   made in the same window, or every PageView is counted twice.
+
+# Commits and pull requests
+
+- Turn the secret check on once per clone: `git config core.hooksPath .githooks`.
+  From then on `.githooks/pre-commit` runs `scripts/check-secrets.mjs --staged`
+  before every commit, and stops the commit if the check finds something or
+  cannot run. `npm test` ends with the same check over every tracked file. It
+  prints the file, the line and the kind of match, never the text. A test
+  fixture that trips it is replaced with an obvious fake (one repeated letter),
+  not excused.

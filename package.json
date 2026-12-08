@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "node scripts/check-typography.mjs && next build",
     "lint": "eslint",
-    "test": "node --test --experimental-strip-types \"lib/**/*.test.ts\" && node scripts/check-typography.mjs",
+    "test": "node --test --experimental-strip-types \"lib/**/*.test.ts\" && node scripts/check-typography.mjs && node scripts/check-secrets.mjs",
     "cf:build": "opennextjs-cloudflare build",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
