@@ -20,7 +20,9 @@ import { default as handler } from "./.open-next/worker.js";
  * be an array of routes) or swaps one, never adds a fifth.
  */
 const CRON_ROUTES = {
-  "30 2 * * *": "/api/cron/journey", // 08:00 IST: pipeline housekeeping (stages, nurture)
+  // 08:00 IST. First the pipeline housekeeping (stages, nurture). Then the
+  // weekly copy of the sheet, which returns at once unless it is Monday.
+  "30 2 * * *": ["/api/cron/journey", "/api/cron/sheet-export"],
   // The timed WhatsApp messages, every five minutes, on the worker's own
   // schedule. It replaced the once-a-day "52 23 * * *" run of the same route.
   // Two callers can no longer both send: the route claims a run lock in D1
