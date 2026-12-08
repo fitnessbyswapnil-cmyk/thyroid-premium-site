@@ -10,7 +10,7 @@
  * lib/legal/legal.test.ts fails while any value is still TODO, so nothing
  * with a bracket left in it can be deployed.
  */
-export const LEGAL_VERSION = "1.0";
+export const LEGAL_VERSION = "1.1";
 
 /**
  * The Effective Date of each published version, keyed by its version number.
@@ -23,6 +23,11 @@ export const LEGAL_VERSION = "1.0";
  */
 export const LEGAL_EFFECTIVE_DATES = {
   "1.0": "1 January 2025",
+  // PROVISIONAL (WP-A11, LEG-08). This must be the day version 1.1 goes live.
+  // It holds the day the text was prepared; set it to the real day in the
+  // commit that is merged, and not before the lawyer has read the text.
+  // lib/legal/legal.test.ts keeps a todo open until that is done.
+  "1.1": "9 December 2026",
 } as const;
 
 export type LegalVersion = keyof typeof LEGAL_EFFECTIVE_DATES;

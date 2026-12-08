@@ -241,7 +241,8 @@ test("(d) versions, paths and the frozen v1.0 texts", () => {
     assert.equal(v.refundMeta.path, "/refund-policy");
   }
   // The current version is one of them, so the pages and the acceptance
-  // record name a text that exists.
+  // record name a text that exists. 1.1 since WP-A11 ("1.0" until then).
+  assert.equal(LEGAL_VERSION, "1.1");
   assert.ok(VERSIONS[LEGAL_VERSION], `LEGAL_VERSION ${LEGAL_VERSION} has no text`);
   assert.equal(LEGAL_DETAILS.effectiveDate, LEGAL_EFFECTIVE_DATES[LEGAL_VERSION as LegalVersion], "LEGAL_DETAILS carries the current version's date");
   // Each text links the other at the path its page is served on.
@@ -331,6 +332,20 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
   assert.ok(v10.includes("**Version:** 1.0\n**Effective Date:** 1 January 2025\n**Last Updated:** 1 January 2025\n"));
   assert.ok(v10.includes("(v1.0 dated 1 January 2025)"));
   assert.ok(fillLegal(REFUND_V1_0_MD, legalDetailsFor("1.0")).includes("**Effective Date:** 1 January 2025\n**Last Updated:** 1 January 2025\n"));
+  // Version 1.1 is filled with its own date, in the same places, and names
+  // itself in the acceptance clause.
+  const date11 = LEGAL_EFFECTIVE_DATES["1.1"];
+  const v11 = fillLegal(TERMS_V1_1_MD, legalDetailsFor("1.1"));
+  assert.ok(v11.includes(`**Version:** 1.1\n**Effective Date:** ${date11}\n**Last Updated:** ${date11}\n`));
+  assert.ok(v11.includes(`(v1.1 dated ${date11})`));
+  assert.ok(!v11.includes("1 January 2025"), "v1.1 never carries v1.0's date");
+  assert.ok(fillLegal(REFUND_V1_1_MD, legalDetailsFor("1.1")).includes(`**Version:** 1.1\n**Effective Date:** ${date11}\n**Last Updated:** ${date11}\n`));
+  // A later version takes effect later. It can never be dated before the
+  // day its text was prepared (9 December 2026).
+  const day = (d: string) => Date.parse(`${d} UTC`);
+  assert.ok(Number.isFinite(day(date11)), `"${date11}" does not read as a date`);
+  assert.ok(day(date11) > day(LEGAL_EFFECTIVE_DATES["1.0"]), "v1.1 takes effect after v1.0");
+  assert.ok(day(date11) >= day("9 December 2026"), "v1.1 cannot take effect before its text existed");
   // legalDetailsFor changes the date and nothing else.
   for (const version of Object.keys(LEGAL_EFFECTIVE_DATES) as LegalVersion[]) {
     assert.deepEqual(legalDetailsFor(version), { ...LEGAL_DETAILS, effectiveDate: LEGAL_EFFECTIVE_DATES[version] });
@@ -342,11 +357,14 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
   assert.match(doc, /fillLegal\(md, legalDetailsFor\(version\)\)/);
   assert.doesNotMatch(doc, /fillLegal\(md\)/, "never the default (current) date");
   const current = slugOf(LEGAL_VERSION);
+  assert.equal(current, "v1-1");
   const pages: [string, "terms" | "refund", string][] = [
     ["app/terms-of-service/page.tsx", "terms", current],
     ["app/refund-policy/page.tsx", "refund", current],
     ["app/terms-of-service/v1-0/page.tsx", "terms", "v1-0"],
     ["app/refund-policy/v1-0/page.tsx", "refund", "v1-0"],
+    ["app/terms-of-service/v1-1/page.tsx", "terms", "v1-1"],
+    ["app/refund-policy/v1-1/page.tsx", "refund", "v1-1"],
   ];
   for (const [file, kind, slug] of pages) {
     const src = readSource(file);
@@ -360,3 +378,65 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
     assert.equal((src.match(/_MD\b/g) ?? []).length, 2, `${file} names one text only`);
   }
 });
+
+test("(g) version 1.0 stays readable: its own address, its own date, linked from the current page", () => {
+  // WP-A11. Clients who accepted v1.0 are bound by v1.0. Their text stays at
+  // /terms-of-service/v1-0 and /refund-policy/v1-0, and the page the footer
+  // links to shows the way there.
+  for (const [main, other, title, otherTitle] of [
+    ["terms-of-service", "refund-policy", "Terms of Service", "No-Refund Policy"],
+    ["refund-policy", "terms-of-service", "No-Refund Policy", "Terms of Service"],
+  ] as const) {
+    const cur = readSource(`app/${main}/page.tsx`);
+    const old = readSource(`app/${main}/v1-0/page.tsx`);
+    const copy = readSource(`app/${main}/v1-1/page.tsx`);
+
+    // The current page: canonical is itself, and it links the earlier version.
+    assert.match(cur, /canonicalPath: meta\.path,/, `${main}: canonical is the main URL`);
+    assert.ok(
+      cur.includes('otherVersion={{ lead: "Earlier version:", href: `${meta.path}/v1-0`, label: "Version 1.0 (archived copy)" }}'),
+      `${main}: links its v1.0 copy`,
+    );
+    assert.ok(!cur.includes("archivedNote"), `${main}: the current page is not marked archived`);
+
+    // The v1.0 copy: now a different text from the main URL, so its canonical
+    // is its own path; it points to the same version of the other policy,
+    // and back to the current page.
+    assert.match(old, /canonicalPath: `\$\{meta\.path\}\/v1-0`,/, `${main}/v1-0: canonical is its own path`);
+    assert.ok(old.includes('archivedNote="Version 1.0 (archived copy)"'), `${main}/v1-0: says what it is`);
+    assert.match(old, /seeAlso=\{\{ href: `\$\{(?:terms|refund)Meta\.path\}\/v1-0`, label: `\$\{(?:terms|refund)Meta\.title\} \(Version 1\.0\)` \}\}/, `${main}/v1-0: see also the v1.0 ${otherTitle}`);
+    assert.ok(
+      old.includes('otherVersion={{ lead: "Current version:", href: meta.path, label: meta.title }}'),
+      `${main}/v1-0: links the current ${title}`,
+    );
+    assert.ok(old.includes(`@/lib/legal/${other === "refund-policy" ? "refund" : "terms"}-v1-0`), `${main}/v1-0: reads only v1.0 files`);
+    assert.ok(!/v1-1/.test(old.replace(/^\s*\/\/.*$/gm, "")), `${main}/v1-0: nothing of v1.1 in it`);
+
+    // The v1.1 copy: the same text as the main page while v1.1 is current,
+    // so its canonical is the main URL.
+    assert.match(copy, /canonicalPath: meta\.path,/, `${main}/v1-1: canonical is the main URL while current`);
+    assert.match(copy, /seeAlso=\{\{ href: `\$\{(?:terms|refund)Meta\.path\}\/v1-1`,/, `${main}/v1-1: see also the v1.1 ${otherTitle}`);
+    assert.ok(!/v1-0/.test(copy.replace(/^\s*\/\/.*$/gm, "")), `${main}/v1-1: nothing of v1.0 in it`);
+
+    // All static: the text never changes per request.
+    for (const src of [cur, old, copy]) {
+      assert.match(src, /export const dynamic = "force-static";/);
+      assert.doesNotMatch(src, /revalidate\s*=/, "no ISR on the Workers free plan");
+    }
+  }
+  // The reading component draws the extra line only when it is given one.
+  const doc = readSource("app/components/legal/LegalDocument.tsx");
+  assert.match(doc, /\{otherVersion \? \(\s*<p className="legal-doc__see-also">\s*\{otherVersion\.lead\} <a href=\{otherVersion\.href\}>\{otherVersion\.label\}<\/a>\s*<\/p>\s*\) : null\}/);
+  // Every version with a date has its own address.
+  for (const version of Object.keys(LEGAL_EFFECTIVE_DATES)) {
+    for (const main of ["terms-of-service", "refund-policy"]) {
+      assert.ok(readSource(`app/${main}/${slugOf(version)}/page.tsx`).length > 0, `app/${main}/${slugOf(version)}/page.tsx`);
+    }
+  }
+});
+
+// Shown on every run until it is done. LEGAL_EFFECTIVE_DATES["1.1"] in
+// lib/legal/details.ts holds the day the v1.1 text was prepared. In the commit
+// that is merged, after the lawyer has read v1.1: set it to the day v1.1 goes
+// live, and delete this todo.
+test.todo("the v1.1 Effective Date is the day v1.1 goes live, and the lawyer has read the v1.1 text (WP-A11, LEG-08, OWN-60)");
