@@ -198,7 +198,7 @@ export function buildMetaUserData(
 // WHO GETS HER EMAIL AND PHONE (since 30-Nov-2026): only the four conversion
 // pushes — lead, initiate_checkout, purchase and schedule — and only because
 // the caller says so with `conversion: true`. Every other push (page_view,
-// view_content, cta_click, symptom_pattern_reached, video_*) is anonymous:
+// view_content, cta_click, video_*) is anonymous:
 // external_id, fbc and fbp, never email, phone or name.
 //
 // Before this, every push fell back to the identity stored on the device, so
@@ -494,26 +494,9 @@ export function trackSchedule(
   return eventId;
 }
 
-// She ticked three symptoms — the point where the checklist stops being a
-// widget and becomes self-identification. The strongest intent signal the
-// landing page produces, and until now it pushed a bare event with no
-// event_id and no user signals, so Meta could neither match nor dedupe it.
-//
-// Custom event, no server leg. It does NOT count toward the Schedule
-// learning phase — Meta optimises one event per ad set — but it enriches the
-// dataset and can seed a warm audience of people who self-identified.
-export function trackSymptomPattern(count: number) {
-  const event_id = generateEventId("symptom_pattern");
-  pushDL(
-    withUserSignals({
-      event: "symptom_pattern_reached",
-      event_id,
-      symptom_count: count,
-      page_type: "landing",
-    }),
-  );
-  return event_id;
-}
+// The homepage checklist pushes no event (TRK-04). A count of the lines she
+// ticked is worked out from what she says about her health, so it stays on
+// the page and is never put in the dataLayer.
 
 // Cal.com booker became visible and interactive.
 //

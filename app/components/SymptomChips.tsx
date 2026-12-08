@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import SectionCta from "./SectionCta";
-import { trackSymptomPattern } from "@/app/lib/analytics";
 
 // Symptom recognition, built to the supplied design.
 //
@@ -91,11 +90,6 @@ export default function SymptomChips({
       /* storage unavailable — the section still works, it just does not carry forward */
     }
   }, [count, picked]);
-
-  // One dataLayer event where the pattern becomes meaningful, not per tap.
-  useEffect(() => {
-    if (count === 3) trackSymptomPattern(3);
-  }, [count]);
 
   return (
     <section className="relative bg-[var(--bg-page)] px-4 pb-10 pt-5 md:px-6 md:pb-14 md:pt-7" aria-labelledby="symptoms-heading">

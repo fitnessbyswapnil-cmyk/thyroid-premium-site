@@ -83,13 +83,14 @@ test("page_view carries no email, phone or name even when her identity is stored
   assertAnonymous(p, "page_view");
 });
 
-test("view_content, cta_click, symptom_pattern_reached and video_* are anonymous too", () => {
+test("view_content, cta_click and video_* are anonymous too", () => {
   A.trackViewContent();
   assertAnonymous(last(), "view_content");
   A.trackCtaClick("hero", "Start");
   assertAnonymous(last(), "cta_click");
-  A.trackSymptomPattern(3);
-  assertAnonymous(last(), "symptom_pattern_reached");
+  // The homepage checklist event that sat here was removed (TRK-04); what
+  // holds it out is in lib/health-derived-leaks.test.ts.
+  assert.equal((A as Record<string, unknown>).trackSymptomPattern, undefined);
   A.trackVideoEvent("video_progress_50", 30, 60);
   assertAnonymous(last(), "video_progress_50");
 });
