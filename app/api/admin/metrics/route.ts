@@ -13,7 +13,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
-import { summarize, checklistSummary, windowFor } from "@/lib/metrics";
+import { summarize, checklistSummary, windowFor, hiddenAsTestOf } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import { funnelOf, OVERDUE_AFTER_MIN, NURTURE_AFTER_DAYS } from "@/lib/journey";
 
@@ -35,6 +35,9 @@ export async function GET(req: NextRequest) {
     monthStart.setHours(0, 0, 0, 0);
     const month = summarize(data, { from: monthStart.getTime(), to: now + 1 }, now);
     const allTime = summarize(data, windowFor(0, now), now);
+    // What the test rule leaves out of every number above, row by row, so a
+    // real woman caught by it can be seen (OPS-04). All time, not the window.
+    const hidden = hiddenAsTestOf(data);
     return NextResponse.json({
       days,
       summary: {
@@ -43,6 +46,14 @@ export async function GET(req: NextRequest) {
           leads: summary.excludedTestRows.leads,
           bookings: summary.excludedTestRows.bookings + sources.ownerTestBookingsDroppedAtSource,
         },
+      },
+      hiddenAsTest: {
+        leads: hidden.leads,
+        // His own bookings that lib/cal-bookings removes while reading Cal.com
+        // are counted here too. They never reach `data`, so they have no line
+        // in `rows`.
+        bookings: hidden.bookings + sources.ownerTestBookingsDroppedAtSource,
+        rows: hidden.rows,
       },
       month: { revenue: month.revenue, won: month.won },
       allTime: { won: allTime.won, attended: allTime.attended, revenue: allTime.revenue },

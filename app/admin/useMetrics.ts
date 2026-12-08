@@ -10,12 +10,18 @@
  * half of why the same business looked like two different ones.
  */
 import { useCallback, useEffect, useState } from "react";
-import type { Summary, ChecklistSummary } from "@/lib/metrics";
+import type { Summary, ChecklistSummary, HiddenAsTest } from "@/lib/metrics";
 import type { FunnelStep, NeedsAction, PipelineCounts } from "@/lib/journey";
 
 export type MetricsPayload = {
   days: number;
   summary: Summary;
+  /**
+   * Everything the test rule leaves out of every number, all time. `bookings`
+   * can be larger than the booking lines in `rows`: his own bookings removed
+   * while Cal.com is read are counted and cannot be listed.
+   */
+  hiddenAsTest: HiddenAsTest;
   month: { revenue: number; won: number };
   allTime: { won: number; attended: number; revenue: number };
   checklist: ChecklistSummary;

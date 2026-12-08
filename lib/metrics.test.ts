@@ -4,6 +4,7 @@ import {
   summarize, paymentKind, isWonRow, attendanceOf, checklistSummary, headlineTiles,
   isTestIdentity, personKey, windowFor, PROGRAMME_MIN_AMOUNT,
   callsWithoutOutcome, callsToMark, markWindow, MARK_WINDOW_DAYS, MARK_LIST_MAX, MARK_CATCHUP_MAX_DAYS,
+  looksLikeTestData, testRuleOf, hiddenAsTestOf, TEST_RULE_LABEL, PLACEHOLDER_EMAIL,
   type Dataset, type LeadRecord, type BookingRecord, type CallRecord,
 } from "./metrics.ts";
 import { BUILT_IN_OWNER_PHONES } from "./owner-filter.ts";
@@ -103,6 +104,107 @@ test("his test data is excluded from every number, three ways", () => {
   assert.ok(isTestIdentity({ name: "A", email: "a@gmail.com", phone: "8888888888" }));
   // A real-looking lead is untouched.
   assert.ok(!isTestIdentity({ name: "Anita Rao", email: "anita.rao@gmail.com", phone: "9820012345" }));
+});
+
+// ── OPS-04: the test rule, both ways ─────────────────────────────────────────
+// Made-up people only. ".invalid" is a reserved ending no real inbox can have.
+const REAL_PHONE = "9000000050";
+// His own domain, read from the shared no-email placeholder rather than typed.
+const PLACEHOLDER_HOST = PLACEHOLDER_EMAIL.split("@")[1];
+
+test("the word test hides a row only as a whole word in the NAME", () => {
+  // Hidden: the word on its own, any case, anywhere in the name.
+  for (const name of ["Test User", "test", "GTMVerify Test", "Asha (TEST)", "test-lead"]) {
+    assert.equal(isTestIdentity({ name, phone: REAL_PHONE }), true, name);
+    assert.equal(testRuleOf({ name, phone: REAL_PHONE }), "name_word", name);
+  }
+  // Not hidden: the four letters inside a longer word.
+  for (const name of ["Contessa", "Contessa Rao", "Attestha", "Protesta Devi"]) {
+    assert.equal(isTestIdentity({ name, phone: REAL_PHONE }), false, name);
+    assert.equal(testRuleOf({ name, phone: REAL_PHONE }), null, name);
+  }
+});
+
+test("the word test in an EMAIL no longer hides her; a placeholder domain still does", () => {
+  // These were hidden before OPS-04, by the four letters in the address alone.
+  for (const email of ["latest@inbox.invalid", "latest.asha@inbox.invalid", "contest.winner@inbox.invalid", "asha.test@inbox.invalid"]) {
+    assert.equal(isTestIdentity({ name: "Asha Example", email, phone: REAL_PHONE }), false, email);
+    assert.equal(looksLikeTestData({ name: "Asha Example", email, phone: REAL_PHONE }), false, email);
+  }
+  for (const email of ["asha@example.com", "asha@test.com", "asha@mail.example.org", "ASHA@EXAMPLE.IN"]) {
+    assert.equal(isTestIdentity({ name: "Asha Example", email, phone: REAL_PHONE }), true, email);
+    assert.equal(testRuleOf({ name: "Asha Example", email, phone: REAL_PHONE }), "placeholder_domain", email);
+  }
+});
+
+test("a dummy phone and his own identity are hidden exactly as before", () => {
+  for (const phone of ["9999999999", "8888888888", "9876543210", "+91 98765 43210", "1234567890"]) {
+    assert.equal(testRuleOf({ name: "Asha Example", phone }), "dummy_phone", phone);
+  }
+  assert.equal(testRuleOf({ name: "Asha Example", phone: REAL_PHONE }), null, "an ordinary number is nobody's test");
+  // His own identity: his phone (read from lib/owner-filter, never typed here),
+  // his name as a word, and an address on his own domain.
+  const ownPhone = BUILT_IN_OWNER_PHONES[0];
+  assert.equal(testRuleOf({ name: "Asha Example", phone: ownPhone }), "own_identity");
+  assert.equal(testRuleOf({ name: "Asha Example", phone: `+91${ownPhone}` }), "own_identity");
+  assert.equal(testRuleOf({ name: "swapnil", phone: REAL_PHONE }), "own_identity");
+  assert.equal(testRuleOf({ name: "Asha Example", email: `anyone@${PLACEHOLDER_HOST}`, phone: REAL_PHONE }), "own_identity");
+  // The shared no-email placeholder is on that domain and is NOT him.
+  assert.equal(testRuleOf({ name: "Asha Example", email: `noreply@${PLACEHOLDER_HOST}`, phone: REAL_PHONE }), null);
+  // His own identity wins the label when two rules match.
+  assert.equal(testRuleOf({ name: "Swapnil Test", phone: "9999999999" }), "own_identity");
+});
+
+test("every rule has the words the Analytics list prints", () => {
+  assert.deepEqual(TEST_RULE_LABEL, {
+    own_identity: "your own identity",
+    name_word: "name contains the word test",
+    placeholder_domain: "placeholder email domain",
+    dummy_phone: "dummy phone",
+  });
+});
+
+test("hiddenAsTest counts and lists exactly the rows the test rule leaves out", () => {
+  const h = hiddenAsTestOf(FIXTURE);
+  const s = summarize(FIXTURE, W14, NOW);
+  assert.deepEqual({ leads: h.leads, bookings: h.bookings }, s.excludedTestRows, "the same two counts summarize() makes");
+  assert.equal(h.leads, FIXTURE.leads.filter((r) => isTestIdentity(r)).length);
+  assert.equal(h.bookings, FIXTURE.bookings.filter((b) => isTestIdentity(b)).length);
+  assert.equal(h.rows.length, h.leads + h.bookings, "one list line per hidden record");
+  assert.deepEqual(
+    h.rows.filter((r) => r.kind === "lead").map((r) => r.row),
+    FIXTURE.leads.filter((r) => isTestIdentity(r)).map((r) => r.row),
+    "each hidden lead keeps its sheet row number",
+  );
+  assert.ok(h.rows.filter((r) => r.kind === "booking").every((r) => r.row === null), "a booking has no sheet row");
+  assert.ok(h.rows.every((r) => r.rule === "own_identity" && r.why === "your own identity"));
+
+  // One of each rule, between two real women who must not be listed.
+  const mixed = {
+    leads: [
+      lead({ row: 11, name: "Contessa Rao", phone: "9000000051", email: "latest@inbox.invalid" }),
+      lead({ row: 12, name: "Test User", phone: "9000000052" }),
+      lead({ row: 13, name: "Asha Example", phone: "9000000053", email: "asha@example.com" }),
+      lead({ row: 14, name: "Meena Example", phone: "9999999999" }),
+      lead({ row: 15, name: "", phone: BUILT_IN_OWNER_PHONES[0] }),
+      lead({ row: 16, name: "Kavya Example", phone: "9000000054" }),
+    ],
+    bookings: [
+      booking({ uid: "real", name: "Contessa Rao", phone: "9000000051" }),
+      booking({ uid: "t1", name: "Test Booking", phone: "9000000055" }),
+    ],
+  };
+  const m = hiddenAsTestOf(mixed);
+  assert.deepEqual({ leads: m.leads, bookings: m.bookings }, { leads: 4, bookings: 1 });
+  assert.deepEqual(m.rows, [
+    { kind: "lead", row: 12, firstName: "Test", rule: "name_word", why: "name contains the word test" },
+    { kind: "lead", row: 13, firstName: "Asha", rule: "placeholder_domain", why: "placeholder email domain" },
+    { kind: "lead", row: 14, firstName: "Meena", rule: "dummy_phone", why: "dummy phone" },
+    { kind: "lead", row: 15, firstName: "", rule: "own_identity", why: "your own identity" },
+    { kind: "booking", row: null, firstName: "Test", rule: "name_word", why: "name contains the word test" },
+  ]);
+  // Only a first name leaves this function: no surname, phone or email.
+  assert.ok(!JSON.stringify(m).includes("Example") && !/\d{10}/.test(JSON.stringify(m)) && !JSON.stringify(m).includes("@"));
 });
 
 test("attendance: unknown is never a no-show, cancelled is neither", () => {

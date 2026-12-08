@@ -880,6 +880,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
   const range = days === 0 ? "all" : String(days);
   const metrics = useMetrics(key, days);
   const m = metrics.data?.summary;
+  const hiddenAsTest = metrics.data?.hiddenAsTest;
   const [manualSpend, setManualSpend] = useState<number | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [calStatus, setCalStatus] = useState<{
@@ -1480,6 +1481,32 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 )}
               </p>
             )}
+            {/* What the test rule leaves out of every number, so a real woman
+                caught by it can be seen. The count and each line come from
+                lib/metrics (hiddenAsTestOf); nothing is decided here. */}
+            {hiddenAsTest && (() => {
+              const total = hiddenAsTest.leads + hiddenAsTest.bookings;
+              if (total === 0) return <p style={{ fontSize: 10.5, color: t.ink2 }}>Hidden as test: 0</p>;
+              const unlisted = total - hiddenAsTest.rows.length;
+              return (
+                <details style={{ fontSize: 10.5, color: t.ink2 }}>
+                  <summary style={{ cursor: "pointer", padding: "3px 0" }}>Hidden as test: {total}</summary>
+                  <div style={{ ...row, marginTop: 4, padding: "8px 10px", maxWidth: 460, maxHeight: 260, overflowY: "auto" }}>
+                    <p style={{ fontSize: 11.5, color: t.ink1, marginBottom: 6 }}>
+                      These rows are left out of every number. If one is a real woman, tell Claude Code which rule caught her.
+                    </p>
+                    <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 2, fontSize: 11.5 }}>
+                      {hiddenAsTest.rows.map((h, i) => (
+                        <li key={`${h.kind}-${h.row ?? i}-${i}`}>
+                          {h.row !== null ? `Row ${h.row}` : "Booking"} · {h.firstName || "(no name)"} · {h.why}
+                        </li>
+                      ))}
+                      {unlisted > 0 && <li>{unlisted} more bookings · your own identity · removed when Cal.com is read</li>}
+                    </ul>
+                  </div>
+                </details>
+              );
+            })()}
             {adsData && (
               <p style={{ fontSize: 10.5, color: adsData.status.ok && !adsData.status.error ? t.ink2 : t.clay }}>
                 Ads data:{" "}

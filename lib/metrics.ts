@@ -185,21 +185,40 @@ export const phoneKey = (p: string): string => String(p ?? "").replace(/\D/g, ""
  * of the programme"). Rows like "GTMVerify Test" at gtmverify@test.com and
  * "Test User" on 9876543210 were sitting in the Today queue as "Paid, no slot
  * chosen".
- *  - "test" anywhere in the name or the email;
+ *  - the WORD "test" in her name ("Test User", "GTMVerify Test"). A whole word,
+ *    and the name only (OPS-04): matched anywhere, and in the email as well, it
+ *    also caught any name or address that merely contains those four letters;
  *  - a placeholder domain: example.com / test.com and their .org/.net/.in;
  *  - a dummy phone: one digit repeated (9999999999), or 9876543210 / 1234567890.
  * CRM-side only. Meta tracking does not use this rule and is unchanged.
  */
-const TEST_KEYWORD = /test/i;
+const TEST_WORD = /\btest\b/i;
 const PLACEHOLDER_DOMAIN = /@(?:[\w-]+\.)*(?:example|test)\.(?:com|org|net|in)$/i;
 const DUMMY_PHONES = new Set(["9876543210", "1234567890", "0123456789"]);
 
-export function looksLikeTestData(who: { name?: string; email?: string; phone?: string }): boolean {
-  const email = String(who.email ?? "").trim();
-  if (TEST_KEYWORD.test(who.name ?? "") || TEST_KEYWORD.test(email)) return true;
-  if (PLACEHOLDER_DOMAIN.test(email)) return true;
+/** Why a record is left out of every number. */
+export type TestRule = "own_identity" | "name_word" | "placeholder_domain" | "dummy_phone";
+
+/** The words the Analytics list shows beside each hidden row. */
+export const TEST_RULE_LABEL: Record<TestRule, string> = {
+  own_identity: "your own identity",
+  name_word: "name contains the word test",
+  placeholder_domain: "placeholder email domain",
+  dummy_phone: "dummy phone",
+};
+
+type Who = { name?: string; email?: string; phone?: string };
+
+/** The placeholder-data rule that matches, or null. Never his own identity. */
+function testDataRuleOf(who: Who): Exclude<TestRule, "own_identity"> | null {
+  if (TEST_WORD.test(who.name ?? "")) return "name_word";
+  if (PLACEHOLDER_DOMAIN.test(String(who.email ?? "").trim())) return "placeholder_domain";
   const p = phoneKey(who.phone ?? "");
-  return p.length === 10 && (/^(\d)\1{9}$/.test(p) || DUMMY_PHONES.has(p));
+  return p.length === 10 && (/^(\d)\1{9}$/.test(p) || DUMMY_PHONES.has(p)) ? "dummy_phone" : null;
+}
+
+export function looksLikeTestData(who: Who): boolean {
+  return testDataRuleOf(who) !== null;
 }
 
 /**
@@ -214,11 +233,60 @@ const realEmail = (e: string | undefined): string => {
   return v.toLowerCase() === PLACEHOLDER_EMAIL ? "" : v;
 };
 
+/**
+ * WHICH rule calls this record a test, or null for a real woman. The order is
+ * the order the rules have always been tried in: his own name or address, then
+ * the placeholder-data rules, then his own phone.
+ */
+export function testRuleOf(who: Who): TestRule | null {
+  if (isOwnerTest({ name: who.name ?? "", email: realEmail(who.email) })) return "own_identity";
+  const data = testDataRuleOf(who);
+  if (data) return data;
+  return isOwnerPhone(who.phone) ? "own_identity" : null;
+}
+
 /** The one test rule. Every metric, every tab, the queue. */
-export function isTestIdentity(who: { name?: string; email?: string; phone?: string }): boolean {
-  if (isOwnerTest({ name: who.name ?? "", email: realEmail(who.email) })) return true;
-  if (looksLikeTestData(who)) return true;
-  return isOwnerPhone(who.phone);
+export function isTestIdentity(who: Who): boolean {
+  return testRuleOf(who) !== null;
+}
+
+/** One record the test rule left out, with enough to recognise a mistake. */
+export type HiddenTestRow = {
+  kind: "lead" | "booking";
+  /** Leads-sheet row number; null for a Cal.com booking, which has none. */
+  row: number | null;
+  /** First word of the name only. "" when the record has no name. */
+  firstName: string;
+  rule: TestRule;
+  /** TEST_RULE_LABEL[rule], so the screen prints it and decides nothing. */
+  why: string;
+};
+
+export type HiddenAsTest = { leads: number; bookings: number; rows: HiddenTestRow[] };
+
+/**
+ * Everything the test rule hides, whatever the date range: the two counts are
+ * the ones summarize() reports as excludedTestRows, and `rows` is the same
+ * records one by one, so a real woman caught by a rule can be seen and named.
+ */
+export function hiddenAsTestOf(data: Pick<Dataset, "leads" | "bookings">): HiddenAsTest {
+  const rows: HiddenTestRow[] = [];
+  const first = (name: string) => String(name ?? "").trim().split(/\s+/)[0] ?? "";
+  let leads = 0;
+  let bookings = 0;
+  for (const r of data.leads) {
+    const rule = testRuleOf(r);
+    if (!rule) continue;
+    leads++;
+    rows.push({ kind: "lead", row: r.row, firstName: first(r.name), rule, why: TEST_RULE_LABEL[rule] });
+  }
+  for (const b of data.bookings) {
+    const rule = testRuleOf(b);
+    if (!rule) continue;
+    bookings++;
+    rows.push({ kind: "booking", row: null, firstName: first(b.name), rule, why: TEST_RULE_LABEL[rule] });
+  }
+  return { leads, bookings, rows };
 }
 
 /** Who a row or booking belongs to: phone first, then email. "" if neither. */

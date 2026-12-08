@@ -223,6 +223,16 @@ test("test data is refused, his own number is let through", () => {
   }
 });
 
+test("the test-data guard, both ways: the word test in a name still blocks; four letters inside a name or an email do not", () => {
+  // Still refused.
+  assert.equal(blockedAsTest({ name: "Test User", phone10: PHONE }), true, "the word test in her name");
+  assert.equal(blockedAsTest({ name: "Meera", email: "meera@example.com", phone10: PHONE }), true, "a placeholder email domain");
+  assert.equal(blockedAsTest({ name: "Meera", phone10: "9876543210" }), true, "a dummy phone");
+  // Let through: a real woman whose name or address only contains the letters.
+  assert.equal(blockedAsTest({ name: "Contessa Rao", phone10: PHONE }), false);
+  assert.equal(blockedAsTest({ name: "Meera Sharma", email: "latest.meera@inbox.invalid", phone10: PHONE }), false);
+});
+
 test("a mark belongs to this call from six hours before its start; with no start, every mark counts", () => {
   assert.equal(markForThisCall(undefined, CALL_MS), false);
   assert.equal(markForThisCall({ at: CALL_MS + 5 * 60_000 }, CALL_MS), true);
