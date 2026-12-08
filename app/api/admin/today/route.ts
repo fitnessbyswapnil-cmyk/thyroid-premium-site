@@ -56,6 +56,9 @@ import { pollStatus, readPollHeartbeat } from "@/lib/poll-health";
 import { headerIndex } from "@/lib/leads-columns";
 import { IDENTITY_TITLES, saleStatusColumn } from "@/lib/leads-mark";
 import { payAsks, paymentsToConfirm, saleLeads, type PayAsk, type PayAsksDebug, type PayColumns } from "@/lib/pay-asks";
+import { readTemplateMoves } from "@/lib/wa-template-moves";
+import { templateMoveLines } from "@/lib/wa-template-category";
+import { UTILITY_TEMPLATES } from "@/lib/wa-optout";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -522,8 +525,14 @@ export async function GET(req: NextRequest) {
   // one D1 read. Stale past 20 minutes, or when no run has ever reported. A
   // read that failed is "unknown" and sends null, so the screen stays quiet
   // rather than claim the job stopped.
+  // Started first so it runs alongside: the templates Meta moved to another
+  // category (WA-10, lib/wa-template-moves), one more D1 read. A line stays
+  // while the code's Utility list still disagrees with Meta. Unreadable, or
+  // none stored: no line. readTemplateMoves never throws.
+  const templateMovesP = getLedgerDb().then(readTemplateMoves);
   const beat = await readPollHeartbeat(await getLedgerDb());
   const poll = beat === undefined ? null : pollStatus(beat?.at ?? null, Date.now());
+  const templateNotices = templateMoveLines(await templateMovesP, (name) => UTILITY_TEMPLATES.has(name), Date.now());
 
   return NextResponse.json({
     generatedAt: new Date(now).toISOString(),
@@ -545,6 +554,7 @@ export async function GET(req: NextRequest) {
     // The shared action list, whole — its count is the count on every tab.
     drive,
     poll,
+    templateNotices,
     queue: queue.map((q, i) => ({ ...q, report: reportOf(q.phone), card: cardOf.get(J.needsAction.items[i]?.personId ?? "") ?? null })),
     needsAction: { count: J.needsAction.count, overdue: J.needsAction.overdue },
     callsToday: callsToday.map((c) => ({ ...c, report: reportOf(c.phone), card: cardOf.get(c.personId) ?? null })),

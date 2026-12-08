@@ -92,6 +92,7 @@ import {
 } from "@/lib/reminder-plan";
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
+import { CAP_HOLD_ERROR, readCapHold, splitByCap } from "@/lib/wa-cap";
 import { getLedgerDb, type D1Database } from "@/lib/ledger";
 import { readFlowStates, claimReportNudge } from "@/lib/wa-flow-state";
 import { appendMessage } from "@/lib/wa-messages";
@@ -473,6 +474,28 @@ export async function GET(req: NextRequest) {
       console.warn(`[payment-reminder] opt-out list unreadable: free nudges held this run (stage1=${nudge1Opt.held} stage2=${nudge2Opt.held}), call reminders sent`);
     }
 
+    // The 24-hour hold after Meta's per-user limit on marketing templates
+    // (#131049, lib/wa-cap.ts, WA-10). ONE D1 read, and only on a run where a
+    // marketing template could go: both free nudges, and a welcome with no
+    // score to send (its only template is the marketing one). A held woman
+    // leaves the list here, so she is not sent, not stamped and takes nothing
+    // from the send budget; a later run picks her up once the 24 hours have
+    // passed and her own window still allows. The call reminders and her
+    // utility result are never held. Unreadable: nobody is held.
+    const welcomeNeedsMarketing = (c: WelcomeCandidate) => !c.resultOnly && !(c.leadId && c.score && c.markers);
+    const capHold = await readCapHold(
+      [...welcomePlan.candidates.filter(welcomeNeedsMarketing), ...freeNudgePlan.candidates, ...freeNudge2Plan.candidates].map((c) => c.phone),
+      { now: () => runAt },
+    );
+    const welcomeCap = splitByCap(welcomePlan.candidates.filter(welcomeNeedsMarketing), capHold);
+    const nudge1Cap = splitByCap(freeNudgePlan.candidates, capHold);
+    const nudge2Cap = splitByCap(freeNudge2Plan.candidates, capHold);
+    welcomePlan.candidates = welcomePlan.candidates.filter((c) => !welcomeCap.held.includes(c));
+    freeNudgePlan.candidates = nudge1Cap.keep;
+    freeNudge2Plan.candidates = nudge2Cap.keep;
+    // Counts only. `welcome` also counts a marketing fallback held at send time.
+    const heldForCap = { welcome: welcomeCap.held.length, stage1: nudge1Cap.held.length, stage2: nudge2Cap.held.length };
+
     // WA_TEMPLATES_V3 (lib/whatsapp): which template each 1h reminder tries.
     // Unset: today's call_reminder_1h for everyone and NO extra read. Set and
     // covering at least one candidate: ONE more Cal.com read (the upcoming
@@ -593,6 +616,9 @@ export async function GET(req: NextRequest) {
       // Women skipped because they replied STOP, per job, and nudges held
       // because the list could not be read. Counts only.
       optOut,
+      // Marketing templates held because Meta blocked one to that number in
+      // the last 24 hours (#131049). Not sent, not stamped. Counts only.
+      heldForCap,
       call24SameDaySkipped: sameDay24,
       // WA_TEMPLATES_V3: "off" means today's templates. Counts only.
       templatesV3,
@@ -993,6 +1019,12 @@ export async function GET(req: NextRequest) {
         c.phone, c.name, c.leadId, { score: c.score, markers: c.markers }, c.createdAt,
         { resultOnly: c.resultOnly },
       );
+      // Her utility result could not go and the marketing fallback is held
+      // for 24 hours (lib/wa-cap.ts): the row stays due, as after any failure.
+      if (r.error === CAP_HOLD_ERROR) {
+        heldForCap.welcome++;
+        continue;
+      }
       results.push({
         job: "welcome", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
         sent: r.sent, template, detail: r.error || r.skipped,

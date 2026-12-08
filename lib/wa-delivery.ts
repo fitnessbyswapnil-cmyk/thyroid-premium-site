@@ -1,6 +1,7 @@
 /**
- * lib/wa-delivery.ts — PURE. Which template a delivery outcome belongs to, and
- * the counts per template that answer "did it actually arrive?".
+ * lib/wa-delivery.ts — PURE but for cappedKeys. Which template a delivery
+ * outcome belongs to, and the counts per template that answer "did it
+ * actually arrive?".
  *
  * THE JOIN
  * Every template the site sends is mirrored into the Messages tab as
@@ -16,9 +17,66 @@
  * arrived". Nothing retries a capped send (re-sending into the cap only costs
  * money and quality), so the count is the only place it shows. Moving a
  * template to Utility wording, or accepting the cap, is the owner's decision.
+ *
+ * THE 24-HOUR HOLD (WA-10)
+ * Meta asks a business to wait at least 24 hours before sending that person
+ * another marketing template. cappedKeys reads who was capped in the last 24
+ * hours (the one function here that is not pure: it is handed the database)
+ * and holdForCap is the rule every sender applies. lib/wa-cap.ts turns the
+ * two into what the poll and the admin routes call.
  */
+import type { D1Database } from "./ledger.ts";
 
 export const MARKETING_CAP_CODE = 131049;
+
+/** How long a marketing template to a capped number is held back. */
+export const CAP_HOLD_MS = 24 * 3_600_000;
+
+const CAP_READ_TIMEOUT_MS = 2500;
+
+/**
+ * The hashed numbers (wa_status.phone_key) that had a #131049 failure in the
+ * 24 hours up to `now`. ONE D1 read, on the status_at index. An older
+ * failure, or one with another code, is not in the set.
+ *
+ * FAILS OPEN: no database, a table that is not there yet, a read that threw
+ * or did not answer in time all give an empty set and one log line, so every
+ * sender behaves exactly as it did before the hold existed. Never throws.
+ */
+export async function cappedKeys(db: D1Database | null | undefined, now: number): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!db) return out;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const read = db
+      .prepare("SELECT DISTINCT phone_key FROM wa_status WHERE status = 'failed' AND error_code = ?1 AND status_at >= ?2")
+      .bind(MARKETING_CAP_CODE, Math.trunc(now - CAP_HOLD_MS))
+      .all<{ phone_key: string }>();
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer in ${CAP_READ_TIMEOUT_MS} ms`)), CAP_READ_TIMEOUT_MS);
+    });
+    const res = await Promise.race([read, late]);
+    for (const r of res.results ?? []) {
+      const key = String(r?.phone_key ?? "");
+      if (key) out.add(key);
+    }
+    return out;
+  } catch (err) {
+    console.error("[wa-delivery] capped list unreadable, nothing held:", err instanceof Error ? err.message : String(err));
+    return new Set<string>();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * PURE. Hold this send? Only a MARKETING template, and only to a number whose
+ * hashed key is in the capped set. A utility template (a booking confirmation,
+ * a call reminder, her result) is never held, whatever the set says.
+ */
+export function holdForCap(isMarketing: boolean, phoneKey: string, capped: ReadonlySet<string>): boolean {
+  return isMarketing === true && !!phoneKey && capped.has(phoneKey);
+}
 
 const TEMPLATE_LINE = /^\[([a-z0-9_]+)\]/i;
 const FAILED_LINE = /^\[delivery failed\]/i;

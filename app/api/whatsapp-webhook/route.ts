@@ -9,7 +9,7 @@
  * META SETUP (developers.facebook.com → app → WhatsApp → Configuration):
  *   Callback URL:  https://www.swapnilumbarkarfitness.in/api/whatsapp-webhook
  *   Verify token:  the WHATSAPP_VERIFY_TOKEN env var, verbatim
- *   Subscribe to:  messages
+ *   Subscribe to:  messages, template_category_update
  *
  * SIGNATURE (lib/wa-signature): with WHATSAPP_APP_SECRET set (the App Secret
  * of the SAME Meta app that holds this subscription, App settings → Basic),
@@ -27,6 +27,11 @@
  * no matter what, because Meta retries failures and can disable a webhook that
  * keeps erroring — losing every future conversation to protect one bad row is
  * a terrible trade. What happens to each item is lib/wa-webhook.
+ *
+ * TEMPLATE CATEGORY NOTICES (lib/wa-template-moves, WA-10): when Meta moves a
+ * template to another category, a trusted delivery stores one settings row
+ * and, while the "Owner alerts" switch is on, sends one alert to the owner's
+ * own number (OWNER_ALERT_PHONE). In after(). Never a message to a lead.
  *
  * PRE-CALL STORY (lib/precall-story, 7-Dec-2026): when PRECALL_STORY_AUTOSEND
  * is exactly "on" (or "owner": his own test identities only), a woman with an
@@ -60,6 +65,7 @@ import { isOptedOut, recordOptOut } from "@/lib/wa-optout";
 import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-signature";
 import { processWebhook, type WaWebhook } from "@/lib/wa-webhook";
 import { getLedgerDb } from "@/lib/ledger";
+import { recordTemplateMove } from "@/lib/wa-template-moves";
 import { sendWhatsAppButtons, sendWhatsAppText, sendWhatsAppVideo, waTemplatesV3Mode } from "@/lib/whatsapp";
 import {
   PRECALL_STORY_ENV,
@@ -159,6 +165,7 @@ export async function POST(req: NextRequest) {
         recordStatuses: (items) => recordStatuses(items),
         recordOptOut: (phone) => recordOptOut(phone),
         saveReport: (input) => saveReportFromWhatsApp({ ...input, requireLead: true }),
+        onTemplateCategory: (u) => recordTemplateMove(u),
         ...(reportAckMode !== "off"
           ? { afterReportSaved: (saved) => runReportAck(saved, reportAckCtx, reportAckDeps) }
           : {}),

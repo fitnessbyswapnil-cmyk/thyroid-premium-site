@@ -32,6 +32,12 @@
  *    ReportReceived event was switched off (WA-06) and then removed (TRK-06),
  *    and this file holds no Meta sender. Never send one to make up for the
  *    past.
+ *  - TEMPLATE CATEGORY NOTICES (WA-10): a change under the field
+ *    `template_category_update` (lib/wa-template-category) carries no message
+ *    and no status. On a trusted delivery each one is handed to
+ *    deps.onTemplateCategory in after() (lib/wa-template-moves: one settings
+ *    row, one alert to the owner's own number). Untrusted: nothing. Nothing
+ *    is stored in the Messages tab either way.
  *
  * LOGS: her name and her words never reach Workers Logs. A line names the last
  * four digits and the message type, nothing more.
@@ -39,6 +45,7 @@
 import { isStopInbound, STOP_REPLY_TEXT, type OptOutRecord } from "./wa-optout.ts";
 import { sendWhatsAppText } from "./whatsapp.ts";
 import type { StatusInput } from "./wa-status.ts";
+import { categoryUpdatesOf, type TemplateCategoryUpdate } from "./wa-template-category.ts";
 
 export type WaMedia = { id?: string; mime_type?: string; filename?: string; caption?: string };
 
@@ -213,6 +220,12 @@ export type WebhookDeps = {
    * WA_TEMPLATES_V3). Omit and nothing happens.
    */
   afterReportSaved?: (r: ReportSavedInput) => Promise<unknown>;
+  /**
+   * Meta changed a template's category (lib/wa-template-moves
+   * recordTemplateMove). Called in after(), for a trusted delivery only.
+   * Omit and a notice is ignored.
+   */
+  onTemplateCategory?: (u: TemplateCategoryUpdate) => Promise<unknown>;
   /** next/server after() in the route. */
   after: (work: () => Promise<void>) => void;
   log?: (line: string) => void;
@@ -226,6 +239,8 @@ export type WebhookResult = {
   /** Message ids whose Sheets append failed. Never her words. */
   appendFailed: string[];
   optOuts: number;
+  /** Template category notices handed on (trusted deliveries only). */
+  templateNotices: number;
 };
 
 const digitsOf = (s: string | undefined) => String(s ?? "").replace(/\D/g, "");
@@ -239,7 +254,7 @@ export async function processWebhook(
 ): Promise<WebhookResult> {
   const log = deps.log ?? ((l: string) => console.log(l));
   const error = deps.error ?? ((l: string) => console.error(l));
-  const result: WebhookResult = { statuses: 0, inbound: 0, stored: 0, appendFailed: [], optOuts: 0 };
+  const result: WebhookResult = { statuses: 0, inbound: 0, stored: 0, appendFailed: [], optOuts: 0, templateNotices: 0 };
   const values = (Array.isArray(body?.entry) ? body.entry : [])
     .flatMap((e) => (Array.isArray(e?.changes) ? e.changes : []))
     .map((c) => c?.value)
@@ -278,6 +293,31 @@ export async function processWebhook(
       await deps.appendMessage({ ts: isoOf(s.timestamp), phone, direction: "out", text: line, messageId: s.id ?? "", name: "" });
     } catch (err) {
       error(`[wa-webhook] could not record failure id=${s.id ?? "(none)"}: ${errText(err)}`);
+    }
+  }
+
+  // ── Template category notices (WA-10) ──
+  // Trusted only, like STOP: a forged notice must never reach his phone or the
+  // Today screen. Each one runs in after(), so it outlives the response.
+  const onTemplateCategory = deps.onTemplateCategory;
+  if (onTemplateCategory) {
+    const notices = categoryUpdatesOf(body);
+    if (notices.seen && !ctx.trusted) {
+      log(`[wa-webhook] ${notices.seen} template category notice(s) ignored: signature not verified`);
+    } else if (notices.seen) {
+      for (const keys of notices.unreadableKeys) {
+        error(`[wa-webhook] template category notice not readable, keys: ${keys.join(", ") || "(none)"}`);
+      }
+      for (const u of notices.updates) {
+        result.templateNotices++;
+        deps.after(async () => {
+          try {
+            await onTemplateCategory(u);
+          } catch (err) {
+            error(`[wa-webhook] template category notice threw (swallowed): ${errText(err)}`);
+          }
+        });
+      }
     }
   }
 

@@ -8,8 +8,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { deliveryFromMessages, outcomesByTemplate, templateById, failureCodeOf, UNKNOWN_TEMPLATE, type MessageLike } from "./wa-delivery.ts";
+import {
+  deliveryFromMessages, outcomesByTemplate, templateById, failureCodeOf, UNKNOWN_TEMPLATE, type MessageLike,
+  cappedKeys, holdForCap, CAP_HOLD_MS, MARKETING_CAP_CODE,
+} from "./wa-delivery.ts";
 import { missingMediaHeaderCells, HEADER, MEDIA_HEADERS } from "./wa-messages.ts";
+import { recordStatuses } from "./wa-status.ts";
+import { hashKey } from "./journey-store.ts";
+import { isMarketingTemplate } from "./wa-optout.ts";
+import { sqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const NOW = Date.parse("2026-11-30T10:00:00Z");
 const ago = (d: number) => new Date(NOW - d * 86400000).toISOString();
@@ -129,4 +136,72 @@ test("a short or empty read writes nothing, and A-G are never written", () => {
   for (const w of missingMediaHeaderCells(["Timestamp"])) assert.match(w.range, /^Messages![H-K]1$/);
   const src = readFileSync(join(import.meta.dirname, "wa-messages.ts"), "utf8");
   assert.doesNotMatch(src, /range: `\$\{MESSAGES_SHEET\}!1:1`/, "row 1 is never rewritten wholesale");
+});
+
+// ── The 24-hour hold after a per-user block (WA-10) ──────────────────────────
+// Made-up numbers. wa_status is the real migration on SQLite, filled through
+// the real recordStatuses, so the hash and the timestamp are the ones the
+// webhook writes.
+
+const HOUR = 3_600_000;
+const CAPPED = "919999900001";
+const OTHER_CODE = "919999900002";
+const OLD_CAP = "919999900003";
+const DELIVERED = "919999900004";
+const keyOf = (phone: string) => hashKey(`p:${phone.slice(-10)}`);
+const statusDb = (opts: { failReads?: boolean } = {}) =>
+  sqliteD1({ schema: [readFileSync(join(import.meta.dirname, "../migrations/0009_wa_status.sql"), "utf8")], ...opts });
+/** A status as the webhook stores it: Meta's time is in seconds. */
+const failedAt = (id: string, phone: string, atMs: number, code: number) =>
+  ({ messageId: id, status: "failed", timestamp: String(Math.floor(atMs / 1000)), errorCode: code, phone });
+
+test("holdForCap, both ways: a marketing template to a capped number is held, everything else is sent", async () => {
+  const capped = new Set([await keyOf(CAPPED)]);
+  // Held: marketing AND capped.
+  assert.equal(holdForCap(isMarketingTemplate("free_booking_nudge_day3_v1"), await keyOf(CAPPED), capped), true);
+  // Sent: a utility template to the same capped number (a call reminder is never held).
+  assert.equal(holdForCap(isMarketingTemplate("call_reminder_1h_v3"), await keyOf(CAPPED), capped), false);
+  assert.equal(holdForCap(isMarketingTemplate("assessment_result_v2"), await keyOf(CAPPED), capped), false);
+  // Sent: marketing to a number that is not capped.
+  assert.equal(holdForCap(true, await keyOf(DELIVERED), capped), false);
+  // Sent: no key for her, or nobody capped at all.
+  assert.equal(holdForCap(true, "", capped), false);
+  assert.equal(holdForCap(true, await keyOf(CAPPED), new Set()), false);
+});
+
+test("cappedKeys: a #131049 in the last 24 hours counts; one 25 hours old, another error code and a delivered message do not", async () => {
+  const o = statusDb();
+  await recordStatuses(
+    [
+      failedAt("wamid.cap", CAPPED, NOW - 2 * HOUR, MARKETING_CAP_CODE),
+      failedAt("wamid.other", OTHER_CODE, NOW - 2 * HOUR, 131026),
+      failedAt("wamid.old", OLD_CAP, NOW - 25 * HOUR, MARKETING_CAP_CODE),
+      { messageId: "wamid.ok", status: "delivered", timestamp: String(Math.floor((NOW - HOUR) / 1000)), phone: DELIVERED },
+    ],
+    { db: async () => o.db, now: () => NOW },
+  );
+  const before = o.reads();
+  const capped = await cappedKeys(o.db, NOW);
+  assert.equal(o.reads() - before, 1, "one D1 read");
+  assert.deepEqual([...capped], [await keyOf(CAPPED)]);
+  assert.ok(![...capped].some((k) => k.includes(CAPPED.slice(-10))), "hashes only, never a number");
+  // Exactly at 24 hours she is still held: Meta says to wait at least 24.
+  assert.equal((await cappedKeys(o.db, NOW - 2 * HOUR + CAP_HOLD_MS)).size, 1);
+  // One hour past the 24: no longer in the set.
+  assert.equal((await cappedKeys(o.db, NOW - 2 * HOUR + CAP_HOLD_MS + HOUR)).size, 0);
+});
+
+test("cappedKeys fails open: no database, or a read that throws, is an empty set, logged once", async () => {
+  assert.equal((await cappedKeys(null, NOW)).size, 0);
+  assert.equal((await cappedKeys(undefined, NOW)).size, 0);
+  const o = statusDb({ failReads: true });
+  const errors: unknown[][] = [];
+  const saved = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a); };
+  try {
+    assert.equal((await cappedKeys(o.db, NOW)).size, 0);
+  } finally {
+    console.error = saved;
+  }
+  assert.equal(errors.length, 1, "logged once");
 });

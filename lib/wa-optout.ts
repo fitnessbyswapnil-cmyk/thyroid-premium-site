@@ -159,6 +159,12 @@ export function optOutBlocks(kind: SendKind, keepBooking: boolean = OPTED_OUT_GE
  * read 28-Nov-2026). Every other name counts as marketing, including drafts
  * whose category is not known yet (call_thank_you_v1, followup_day*_v1):
  * an unknown template to an opted-out number is refused, not guessed at.
+ *
+ * A template Meta has moved to Marketing must be taken off this list in the
+ * next pull request (the Today screen and the owner alert say when that
+ * happens, lib/wa-template-moves). The list is never changed at run time.
+ * The 24-hour hold after a #131049 block (lib/wa-cap) reads this list too:
+ * it holds marketing templates and never a Utility one.
  */
 export const UTILITY_TEMPLATES: ReadonlySet<string> = new Set([
   "booking_confirmed_free_v4", // approved as Utility in WhatsApp Manager, 7-Dec-2026 (premium copy)

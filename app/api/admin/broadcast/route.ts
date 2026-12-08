@@ -19,6 +19,12 @@
  * the send timestamp — a new template name is a new campaign with its own
  * guarantee, and re-running the same one is always safe.
  *
+ * THE 24-HOUR HOLD (lib/wa-cap, WA-10): for a template that is not on the
+ * approved-Utility list, a woman Meta's per-user limit (#131049) blocked a
+ * marketing message to in the last 24 hours is left out and left unstamped,
+ * so a run tomorrow reaches her. The count is skipped.heldForCap. When every
+ * woman left on the list is held, a live run answers 409 capped_24h.
+ *
  * Auth: x-admin-key (dashboard/curl) or Bearer CRON_SECRET.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -27,7 +33,8 @@ import { googleClientOptions } from "@/lib/google-fetch";
 import { checkAdminKey } from "../_lib";
 import { colLetter, RESERVED_INDEXES, ensureGridColumns } from "@/lib/lead-sheet";
 import { sendWhatsAppTemplate, isWhatsAppConfigured } from "@/lib/whatsapp";
-import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
+import { optedOutSet, applyOptOut, isMarketingTemplate } from "@/lib/wa-optout";
+import { CAP_HOLD_ERROR, CAP_HOLD_HINT, readCapHold, splitByCap } from "@/lib/wa-cap";
 import {
   planBroadcast,
   firstNameOf,
@@ -190,6 +197,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // The 24-hour hold (lib/wa-cap): one D1 read, for a marketing template
+    // only. A held woman is not sent to and not stamped.
+    const capHold = isMarketingTemplate(template)
+      ? await readCapHold(plan.candidates.map((c) => c.phone))
+      : new Set<string>();
+    const cap = splitByCap(plan.candidates, capHold);
+    plan.candidates = cap.keep;
+
     const summary = {
       dryRun,
       template,
@@ -197,7 +212,7 @@ export async function POST(req: NextRequest) {
       language: language ?? process.env.WHATSAPP_TEMPLATE_LANG ?? "en",
       scanned: plan.scanned,
       eligible: plan.candidates.length,
-      skipped: { ...plan.skipped, optedOut: opt.optedOut, optOutUnknown: opt.held },
+      skipped: { ...plan.skipped, optedOut: opt.optedOut, optOutUnknown: opt.held, heldForCap: cap.held.length },
       whatsappConfigured: isWhatsAppConfigured(),
     };
 
@@ -220,6 +235,9 @@ export async function POST(req: NextRequest) {
     }
 
     if (!plan.candidates.length) {
+      if (cap.held.length) {
+        return NextResponse.json({ error: CAP_HOLD_ERROR, hint: CAP_HOLD_HINT, ...summary, sent: 0, failed: 0, results: [] }, { status: 409 });
+      }
       return NextResponse.json({ ...summary, sent: 0, failed: 0, results: [] });
     }
 

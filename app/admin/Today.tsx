@@ -59,6 +59,8 @@ type Data = {
   drive?: DriveStatus | null;
   /** When the timed messages last ran; null when that could not be read. */
   poll?: PollStatus | null;
+  /** One sentence per template Meta moved to another category (lib/wa-template-category). */
+  templateNotices?: string[];
   window: { days: number };
   acquisition: {
     spend: number | null;
@@ -278,6 +280,9 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         {pollBanner && (
           <div role="alert" style={{ ...box, borderColor: t.clay, color: t.clay, marginTop: 12, fontWeight: 600 }}>{pollBanner}</div>
         )}
+        {(d?.templateNotices ?? []).map((line) => (
+          <div key={line} role="status" style={{ ...box, borderColor: t.amber, color: t.amber, marginTop: 12, fontSize: 13 }}>{line}</div>
+        ))}
         {notice && (
           <div style={{ ...box, borderColor: t.amber, color: t.amber, marginTop: 12, fontSize: 13, display: "flex", gap: 10, alignItems: "center" }}>
             <span style={{ flex: 1 }}>{notice}</span>

@@ -22,12 +22,18 @@
  * included), with 409 opted_out. A Utility template still goes on his click,
  * and the answer says optedOut: true so the screen can show it.
  *
+ * THE 24-HOUR HOLD (lib/wa-cap, WA-10): a template that is not on the
+ * approved-Utility list is refused with 409 capped_24h while Meta's per-user
+ * limit (#131049) blocked a marketing message to her in the last 24 hours. A
+ * Utility template is never held. One D1 read, for a marketing template only.
+ *
  * Auth: x-admin-key.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
 import { sendWhatsAppTemplate, toWhatsAppNumber } from "@/lib/whatsapp";
 import { isOptedOut, isMarketingTemplate } from "@/lib/wa-optout";
+import { CAP_HOLD_ERROR, CAP_HOLD_HINT, isCappedNow } from "@/lib/wa-cap";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +77,13 @@ export async function POST(req: NextRequest) {
         ? { error: "opted_out", hint: "She replied STOP. Only a Utility template (booking confirmation, call reminder) can go to her.", template, phone: `***${phone.slice(-4)}` }
         : { error: "opt_out_list_unreadable", hint: "The STOP list could not be read, so this marketing template was not sent. Try again in a minute.", template },
       { status: optedOut ? 409 : 503 },
+    );
+  }
+
+  if (isMarketingTemplate(template) && (await isCappedNow(phone))) {
+    return NextResponse.json(
+      { error: CAP_HOLD_ERROR, hint: CAP_HOLD_HINT, template, phone: `***${phone.slice(-4)}` },
+      { status: 409 },
     );
   }
 
