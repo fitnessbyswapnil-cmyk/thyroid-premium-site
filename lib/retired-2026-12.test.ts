@@ -112,6 +112,28 @@ test("GONE: the report reader is out of the app, button and routes together, and
   assert.ok(existsSync(join(root, "migrations/0007_ai_jobs.sql")));
 });
 
+test("GONE: the two 410 stubs are out; the three addresses beside them that are still called are not", () => {
+  for (const f of ["app/api/lead/route.ts", "app/api/leads/route.ts"]) {
+    assert.equal(existsSync(join(root, f)), false, `${f} is retired`);
+    assert.ok(existsSync(join(root, `retired/2026-12/${f}`)));
+  }
+  for (const f of LIVE_SOURCES) {
+    assert.doesNotMatch(code(f), /fetch\(\s*["'`]\/api\/leads?["'`]/, `${f} posts to a retired address`);
+  }
+  // Each of these has a caller on a live page, so each stays.
+  const stays: [string, string, RegExp][] = [
+    ["app/api/leads/[leadId]/route.ts", "app/decode/DecodeQuiz.tsx", /\/api\/leads\/\$\{/],
+    ["app/api/booking-activity/route.ts", "app/components/BookingActivity.tsx", /fetch\("\/api\/booking-activity"\)/],
+  ];
+  for (const [route, caller, call] of stays) {
+    assert.ok(existsSync(join(root, route)), `${route} still answers`);
+    assert.match(read(caller), call, `${caller} still calls it`);
+  }
+  // /api/booking is a no-op that the booked page still posts to. It stays for
+  // as long as that post does, so an open tab never meets a missing address.
+  assert.ok(existsSync(join(root, "app/api/booking/route.ts")), "/api/booking still answers");
+});
+
 test("GONE: the tsconfig and the test run still leave retired/ out", () => {
   assert.match(read("tsconfig.json"), /"exclude":\s*\[[^\]]*"retired"/);
   assert.match(read("package.json"), /"test":\s*"node --test --experimental-strip-types \\"lib\/\*\*\/\*\.test\.ts\\"/);

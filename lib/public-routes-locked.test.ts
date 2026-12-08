@@ -5,7 +5,9 @@
  * the narrower answer it now gets. /api/events has its own file,
  * lib/pageview-relay.test.ts.
  *
- *  - POST /api/lead and POST /api/leads: retired to 410. No live page calls them.
+ *  - POST /api/lead and POST /api/leads: retired to 410 on 30-Nov-2026, and the
+ *    410 stubs themselves retired on 9-Dec-2026 (OPS-03). No route answers, and
+ *    no live page calls them.
  *  - GET /api/leads/[leadId]: her first name only.
  *  - GET /api/lead-status: found, booked, sessionDate, gate, score, and the two
  *    numbers on her own result screen (patternScore, markersHit). No name, no Paid.
@@ -31,19 +33,18 @@ const code = (p: string) =>
     .replace(/^\s*\/\/.*$/gm, "")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
 
-// ── POST /api/lead and POST /api/leads: 410, nothing written ────────────────
+// ── POST /api/lead and POST /api/leads: no route, nothing written ───────────
 
-for (const [path, retiredPath] of [
-  ["app/api/lead/route.ts", "retired/2026-11/app/api/lead/route.ts"],
-  ["app/api/leads/route.ts", "retired/2026-11/app/api/leads/route.ts"],
+for (const [path, retiredPath, stubPath] of [
+  ["app/api/lead/route.ts", "retired/2026-11/app/api/lead/route.ts", "retired/2026-12/app/api/lead/route.ts"],
+  ["app/api/leads/route.ts", "retired/2026-11/app/api/leads/route.ts", "retired/2026-12/app/api/leads/route.ts"],
 ] as const) {
-  test(`${path} answers 410 and writes nothing`, async () => {
-    const src = code(path);
-    assert.doesNotMatch(src, /\bimport\b/, "the stub must import nothing (no Sheets client, no lead writer)");
-    assert.doesNotMatch(src, /writeLeadRow|googleapis|spreadsheets|sendCAPIEvent/);
-    const mod = (await import(root(path))) as { POST: () => Response };
-    const res = mod.POST();
-    assert.equal(res.status, 410);
+  test(`${path} is gone: nothing answers there, so nothing is written`, () => {
+    assert.equal(existsSync(root(path)), false, `${path} must not come back`);
+    // The 410 stub that stood here is kept beside the December retirements.
+    const stub = code(stubPath);
+    assert.doesNotMatch(stub, /\bimport\b/);
+    assert.match(stub, /status: 410/);
   });
 
   test(`${path}: the original handler is kept in retired/, not deleted`, () => {
@@ -51,6 +52,10 @@ for (const [path, retiredPath] of [
     assert.match(read(retiredPath), /export async function POST/);
   });
 }
+
+test("the lead lookup beside the retired writer is still there", () => {
+  assert.ok(existsSync(root("app/api/leads/[leadId]/route.ts")), "GET /api/leads/[leadId] still answers");
+});
 
 /** Every .ts/.tsx file under a folder. */
 function sources(dir: string): string[] {
