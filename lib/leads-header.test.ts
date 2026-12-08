@@ -33,6 +33,7 @@ import { RECORD_ONLY_MARK, planSaleWrite } from "./record-only-sale.ts";
 import { IN_FLIGHT_RESULT } from "./server-tracking.ts";
 import { BOOKING_STATUS_HEADER, SESSION_DATE_HEADER } from "./booking-state.ts";
 import { headerIndex, readLeadsColumns } from "./leads-columns.ts";
+import { LEADS_REQUIRED_TITLES, headerProblems, sheetHeadersLine } from "./leads-table.ts";
 import { BOT_CHECK_HEADER } from "./turnstile.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { GATE_OUTCOME_HEADER } from "./decode-gate.ts";
@@ -782,4 +783,52 @@ test("no Leads writer in app/ or lib/ rewrites row 1 wholesale", () => {
     for (const hit of wholeRowOneWrites(readFileSync(file, "utf8"))) offenders.push(`${rel}: ${hit}`);
   }
   assert.deepEqual(offenders, []);
+});
+
+// ── Row 1 health: one title, one column (SEC-05) ────────────────────────────
+
+test("headerProblems finds a duplicate and a missing title, and returns empty lists for a clean row", () => {
+  const clean = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Status", "Booking Status", "Session Date", "Paid"];
+  assert.deepEqual(headerProblems(clean), { duplicated: [], missing: [] });
+  assert.deepEqual(headerProblems(clean, LEADS_REQUIRED_TITLES), { duplicated: [], missing: [] });
+
+  // A title on two columns, whatever its case or outer spaces; blanks are not a title.
+  const twice = [...clean, "", " paid ", ""];
+  assert.deepEqual(headerProblems(twice), { duplicated: ["Paid"], missing: [] });
+
+  // A required title on no column.
+  const without = clean.filter((t) => t !== "Lead ID" && t !== "Session Date");
+  assert.deepEqual(headerProblems(without), { duplicated: [], missing: ["Lead ID", "Session Date"] });
+
+  // Both at once, and a caller's own list of required titles.
+  assert.deepEqual(headerProblems(["Name", "name", "Phone"], ["Name", "Showed"]), { duplicated: ["Name"], missing: ["Showed"] });
+  // An empty read is every required title missing, not a throw.
+  assert.deepEqual(headerProblems([]), { duplicated: [], missing: [...LEADS_REQUIRED_TITLES] });
+});
+
+test("every required title is one the code looks up by exactly that name", () => {
+  assert.equal(new Set(LEADS_REQUIRED_TITLES.map((t) => t.toLowerCase())).size, LEADS_REQUIRED_TITLES.length, "no title listed twice");
+  for (const t of [BOOKING_STATUS_HEADER, SESSION_DATE_HEADER, "Timestamp", "Lead ID", "Name", "Phone"]) {
+    assert.ok((LEADS_REQUIRED_TITLES as readonly string[]).includes(t), t);
+  }
+});
+
+test("the nightly line is the agreed words: OK, or the title that needs him", () => {
+  assert.equal(sheetHeadersLine({ duplicated: [], missing: [] }), "Sheet headers: OK");
+  assert.equal(sheetHeadersLine({ duplicated: ["Paid"], missing: [] }), 'Sheet headers: "Paid" appears twice');
+  assert.equal(sheetHeadersLine({ duplicated: [], missing: ["Lead ID"] }), 'Sheet headers: "Lead ID" is missing');
+  // One line, one title: a doubled title is named before a missing one.
+  assert.equal(sheetHeadersLine({ duplicated: ["Paid", "Name"], missing: ["Lead ID"] }), 'Sheet headers: "Paid" appears twice');
+});
+
+test("every title /api/quiz-lead looks up is a title of the live sheet, so no answer depends on a position", () => {
+  const src = readFileSync(join(root, "app/api/quiz-lead/route.ts"), "utf8");
+  const titles = [...new Set([...src.matchAll(/\bset\("([^"]+)"/g)].map((m) => m[1]))];
+  assert.ok(titles.length >= 25, `the route's lookups were not found (${titles.length})`);
+  assert.ok(titles.includes("Timestamp") && titles.includes("Lead ID"));
+  // The 28-Nov header above, with A1 as it has read since 2-Dec.
+  const live = ["Timestamp", ...LIVE_HEADER.slice(1)];
+  for (const t of titles) assert.ok(headerIndex(live, t) >= 0, `"${t}" is not a title of the live sheet`);
+  for (const t of LEADS_REQUIRED_TITLES) assert.ok(headerIndex(live, t) >= 0, `required title "${t}"`);
+  assert.deepEqual(headerProblems(live), { duplicated: [], missing: [] });
 });

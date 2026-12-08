@@ -12,6 +12,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../_lib";
 import { readAdsCache } from "@/lib/ads-cache";
 import { isTestIdentity, isWonRow, PROGRAMME_MIN_AMOUNT } from "@/lib/metrics";
+import { readLeads } from "@/lib/leads-read";
+import { cellAt } from "@/lib/leads-table";
 
 export const dynamic = "force-dynamic";
 
@@ -20,15 +22,15 @@ type Row = { creative: string; spend: number; leads: number; booked: number; sho
 export async function GET(req: NextRequest) {
   if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { sheets, sheetId } = await getSheetsClient();
-  const r = await sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: `${SHEET_NAME}!A1:ZZ` });
-  const all = (r.data.values as string[][]) ?? [];
-  const header = (all[0] ?? []).map((h) => String(h ?? "").trim().toLowerCase());
-  const col = (n: string) => header.indexOf(n.toLowerCase());
+  // The one reader (lib/leads-read.ts): A1:DZ, every column by its title,
+  // the rightmost when a title appears twice, as the writers place them.
+  const table = await readLeads({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME });
+  const col = table.col;
   const iUtm = col("UTM Content"), iBooked = col("Booking Status"), iShowed = col("Showed"), iClosed = col("Closed ₹"), iPaid = col("Paid Amount"), iName = col("Name");
   const iEmail = col("Email"), iPhone = col("Phone"), iProgramme = col("Programme Value");
   const byCreative = new Map<string, Row>();
-  for (const row of all.slice(1)) {
-    const g = (i: number) => (i >= 0 ? String(row[i] ?? "").trim() : "");
+  for (const { cells } of table.rows) {
+    const g = (i: number) => cellAt(cells, i);
     // The one test rule (lib/metrics): his emails, his phone, his name.
     if (isTestIdentity({ name: g(iName), email: g(iEmail), phone: g(iPhone) })) continue;
     const creative = g(iUtm) || "(no utm_content)";

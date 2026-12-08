@@ -19,6 +19,7 @@
  */
 import { mergeLeadRows } from "./lead-row-merge.ts";
 import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "./decode-gate.ts";
+import { leadsTable, type LeadsTable } from "./leads-table.ts";
 
 /**
  * Every lead id the funnel has ever minted fits this: dq_<ms>_<rand>,
@@ -46,9 +47,6 @@ export function leadFirstName(rows: (string[] | undefined)[], leadId: string): s
   return null;
 }
 
-/** The Lead ID column (B), pinned by the quiz when it creates the row. */
-const LEAD_ID_COL = 1;
-
 export type LeadStatus = {
   found: boolean;
   booked: boolean;
@@ -60,18 +58,26 @@ export type LeadStatus = {
 /**
  * Her booking and gate state, assembled from every row carrying her lead id
  * (see lib/lead-row-merge.ts for why it is never just the newest row).
- * `all` is the Leads tab read from A1, header first. Columns are found by
- * header name, so an inserted column moves nothing.
+ * `all` is the Leads tab read from A1, header first. Every column, the Lead
+ * ID included, is found by its title (lib/leads-table.ts), so an inserted
+ * column moves nothing.
  *
  * There is deliberately no `paid` and no `firstName` here. No caller read the
  * name, and the consultation is free (intended-flow D1), so Paid can only mean
  * "programme client", which a lead id must not reveal.
  */
 export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): LeadStatus {
-  const header = (all[0] ?? []).map((h) => String(h ?? "").trim());
-  const col = (title: string) => header.lastIndexOf(title);
+  return leadStatusFromTable(leadsTable(all), leadId);
+}
 
-  const merged = mergeLeadRows(all, leadId, LEAD_ID_COL);
+/** The same answer from the table lib/leads-read.ts readLeads returns. */
+export function leadStatusFromTable(table: LeadsTable, leadId: string): LeadStatus {
+  const col = table.col;
+  // No "Lead ID" title in row 1: no row can be hers.
+  if (col("Lead ID") < 0) return { found: false, booked: false };
+  const all = [table.header, ...table.rows.map((r) => r.cells as string[])];
+
+  const merged = mergeLeadRows(all, leadId, col("Lead ID"));
   if (!merged) return { found: false, booked: false };
   const row = merged.cells;
   const cell = (i: number) => (i >= 0 ? String(row[i] ?? "").trim() : "");

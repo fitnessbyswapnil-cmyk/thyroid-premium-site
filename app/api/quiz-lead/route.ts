@@ -6,12 +6,12 @@
  * so the admin dashboard, WhatsApp sequences, and lead scoring all keep
  * working unchanged. Public route (no admin key) — visitors call this.
  *
- * Column positions are resolved by HEADER NAME against the live sheet
- * (same lastIndexOf pattern as /api/admin/dashboard), falling back to the
- * proven positions already used in production. This keeps writer and
- * reader (the admin dashboard) permanently in sync — if a header name
- * isn't found and has no known fallback, that field is simply skipped
- * rather than guessed, so nothing ever gets written to the wrong column.
+ * Every column, the Timestamp and the Lead ID included, is found by its TITLE
+ * in row 1 of the live sheet (lib/leads-columns headerIndex, the rightmost
+ * when a title appears twice): the one rule the readers use too. A title row
+ * 1 does not have is logged and that one value is skipped; nothing is written
+ * to a position. A row-1 read narrower than the tab is known to be is treated
+ * as a failed read and nothing is written at all.
  */
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent, getCookieFromReq } from "@/lib/server-tracking";
@@ -30,7 +30,8 @@ import { getLedgerDb } from "@/lib/ledger";
 import { recordAcceptance } from "@/lib/legal/acceptance";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
 import { findLeadRow, writeQuizLead } from "@/lib/quiz-lead-write";
-import { LEAD_ID_COLUMN } from "@/lib/lead-row-merge";
+import { headerIndex } from "@/lib/leads-columns";
+import { LEADS_MIN_WIDTH } from "@/lib/header-cells";
 
 export const dynamic = "force-dynamic";
 // after() work runs inside the route's budget, so give the WhatsApp + Meta
@@ -114,18 +115,6 @@ type QuizLeadPayload = {
   };
 };
 
-// Proven positions from the live sheet (same block /api/admin/dashboard
-// reads) — used only when the header name isn't found in the live row.
-const FALLBACK: Record<string, number> = {
-  Name: 2, Phone: 3, Email: 4, Age: 5, "Thyroid Condition": 6,
-  "Weight Struggles": 7, "Main Goal": 10,
-  "UTM Source": 11, "UTM Medium": 12, "UTM Campaign": 13, FBclid: 14, "Visitor ID": 15,
-  Status: 16, "Lead Tier": 36, City: 37, Goal: 38, "Biggest Challenge": 39,
-  Diagnosis: 40, "On Medication": 41, "Struggle Duration": 42, "Tried Before": 44,
-  "Amount Spent": 45, "Commitment (1-10)": 46, Timing: 47, "UTM Content": 50,
-  "UTM Term": 51, "Lead Score": 52,
-};
-
 const str = (v?: string) => (v ?? "").toString().trim().slice(0, 500);
 
 export async function POST(req: NextRequest) {
@@ -203,10 +192,23 @@ export async function POST(req: NextRequest) {
     // sheet that runs to CS. Budget is in BD, so it always looked missing, and
     // "adding" it rewrote the whole of row 1 on almost every completed quiz.
     const hdr = await readHeaderRow(sheets, sheetId, SHEET_NAME);
+    // The tab has been at least LEADS_MIN_WIDTH columns wide since September.
+    // A narrower row 1 is a bad read, not a narrower sheet, and every title
+    // lookup below would come back empty: fail the write as any Sheets error.
+    if (hdr.length < LEADS_MIN_WIDTH) {
+      throw new Error(`row 1 read back ${hdr.length} columns wide; the tab has at least ${LEADS_MIN_WIDTH}`);
+    }
+    // One way to find a column: its title. No title, no write of that value,
+    // and the title is named in the log once per request.
+    const reported = new Set<string>();
     const idx = (name: string): number | null => {
-      const i = hdr.lastIndexOf(name);
+      const i = headerIndex(hdr, name);
       if (i >= 0) return i;
-      return name in FALLBACK ? FALLBACK[name] : null;
+      if (!reported.has(name)) {
+        reported.add(name);
+        console.error(`[quiz-lead] row 1 has no "${name}" column; that value is not written, lead saved`);
+      }
+      return null;
     };
 
     // Find a column by HEADER NAME. If the sheet has never had it, add the
@@ -216,10 +218,10 @@ export async function POST(req: NextRequest) {
     // header cell is ever written. Returns -1 when the header cannot be added.
     const placeColumn = columnPlacer({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, header: hdr });
 
-    // "Budget" and "Decision Maker" have no FALLBACK position, so idx() would
-    // return null if either column were missing and set() would silently drop
-    // the answer. Placing them adds the header instead. A header that cannot
-    // be written loses that one answer, never the lead.
+    // "Budget" and "Decision Maker" are placed, not just looked up: if either
+    // column were missing, placing adds the header instead of dropping the
+    // answer. A header that cannot be written loses that one answer, never
+    // the lead.
     let budgetIdx = -1;
     if (str(payload.budget)) {
       budgetIdx = await placeColumn("Budget");
@@ -238,9 +240,8 @@ export async function POST(req: NextRequest) {
       if (i !== null) cells.set(i, value);
     };
 
-    // Fixed positions (not header-name-dependent, matches /api/leads convention)
-    cells.set(0, new Date().toISOString()); // Timestamp
-    cells.set(1, str(payload.leadId)); // Lead ID
+    set("Timestamp", new Date().toISOString());
+    set("Lead ID", str(payload.leadId));
 
     set("Name", str(payload.name));
     set("Phone", str(payload.phone));
@@ -275,8 +276,7 @@ export async function POST(req: NextRequest) {
     // answers flagged. Both existed only inside the Weight Struggles sentence
     // and in the Meta payload, so nothing could read them back as numbers,
     // which is why her follow-up message could not quote her own score.
-    // Neither header exists on the live sheet and neither has a FALLBACK, so
-    // set() used to drop both values silently. Placing them adds the headers.
+    // Both are placed, so a sheet that has never had the header gets it.
     if (typeof payload.patternScore === "number") {
       const scoreIdx = await placeColumn(THYROID_SCORE_HEADER);
       if (scoreIdx >= 0) cells.set(scoreIdx, String(payload.patternScore));
@@ -355,7 +355,7 @@ export async function POST(req: NextRequest) {
     let targetRow = 0;
     if (leadId) {
       try {
-        targetRow = await findLeadRow({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, leadIdColumn: LEAD_ID_COLUMN, leadId });
+        targetRow = await findLeadRow({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, leadIdColumn: headerIndex(hdr, "Lead ID"), leadId });
       } catch (lookupErr) {
         console.error("[quiz-lead] lead lookup failed, appending:", lookupErr instanceof Error ? lookupErr.message : String(lookupErr));
       }

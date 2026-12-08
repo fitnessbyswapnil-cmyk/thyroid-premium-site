@@ -178,8 +178,10 @@ test("the Today feed emits the booked-call fields Today reads, from lib/metrics"
 
 test("the dashboard feed sends each lead's id from the Lead ID column", () => {
   const route = read(DASH_FEED);
-  assert.ok(/import \{ LEAD_ID_COLUMN \} from "@\/lib\/lead-row-merge";/.test(route));
-  assert.ok(/\n\s+leadId: cell\(r, LEAD_ID_COLUMN\),\n\s+name: cell\(r, C\.name\),/.test(route),
+  // The column is found by its title, like every other the feed reads (SEC-05).
+  assert.ok(/\n\s+leadId: col\("Lead ID"\),/.test(route));
+  assert.ok(!/LEAD_ID_COLUMN/.test(route), "the lead id is not read by position");
+  assert.ok(/\n\s+leadId: cell\(r, C\.leadId\),\n\s+name: cell\(r, C\.name\),/.test(route),
     "every LeadRow carries her lead id");
   assert.ok(!/cell\(r, 1\)/.test(route), "no hardcoded column index for the lead id");
   assert.ok(/\n\s+leadId: string;/.test(read(LEAD_ROW)), "LeadRow declares leadId");

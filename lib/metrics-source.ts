@@ -2,9 +2,9 @@
  * SERVER ONLY. Loads the one dataset lib/metrics computes from.
  *
  * Three sources, read the same way for every tab:
- *  - the Leads sheet, by header NAME and wide enough to reach every column —
- *    the Analytics route read A:BC, and "Paid At" / "Programme Closed At" live
- *    past BC, so it could never date a payment;
+ *  - the Leads sheet, through the one reader (lib/leads-read.ts readLeads):
+ *    A1:DZ, every column by its title, rightmost when a title appears twice.
+ *    The records are built in lib/metrics-leads.ts;
  *  - EVERY Cal.com booking (fetchAllBookings), not a 50- or 100-row slice;
  *  - the Calls sheet (Fathom ingest + hand-ticked checklists);
  *  - the WhatsApp log, reduced to who was messaged when (lib/journey's action
@@ -18,6 +18,8 @@ import { fetchAllBookings } from "@/lib/cal-bookings";
 import { readCalls } from "@/lib/crm-calls";
 import { readMessages } from "@/lib/wa-messages";
 import type { CallRecord, Dataset, LeadRecord, MessageEvent } from "./metrics.ts";
+import { readLeads } from "./leads-read.ts";
+import { amountOf as num, leadRecordsFrom } from "./metrics-leads.ts";
 
 export type LoadedDataset = {
   data: Dataset;
@@ -34,13 +36,6 @@ export type LoadedDataset = {
 
 const TTL_MS = 60_000;
 let cache: { at: number; value: LoadedDataset } | null = null;
-
-const num = (v: string): number | null => {
-  const cleaned = String(v ?? "").replace(/[^\d.]/g, "");
-  if (!cleaned) return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : null;
-};
 
 function parseScorecard(raw: string): Record<string, boolean> | null {
   if (!raw) return null;
@@ -59,47 +54,8 @@ function parseScorecard(raw: string): Record<string, boolean> | null {
 
 async function loadLeads(): Promise<LeadRecord[]> {
   const { sheets, sheetId } = await getSheetsClient();
-  const res = await sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: `${SHEET_NAME}!A1:ZZ` });
-  const rows = (res.data.values as string[][]) ?? [];
-  if (rows.length < 2) return [];
-  const hdr = rows[0].map((h) => String(h ?? "").trim());
-  // Rightmost occurrence: several headers exist twice from older layouts.
-  const col = (name: string) => hdr.lastIndexOf(name);
-  const C = {
-    leadId: col("Lead ID"),
-    name: col("Name"), phone: col("Phone"), email: col("Email"),
-    paid: col("Paid"), paidAmount: col("Paid Amount"), paidAt: col("Paid At"),
-    closedAmt: col("Closed ₹"), closedAt: col("Programme Closed At"),
-    programmeValue: col("Programme Value"), programmeCollected: col("Programme Collected"),
-    city: col("City"),
-    // The quiz score the Today queue has always used; the plain header is newer.
-    score: col("Lead Score (/100)") >= 0 ? col("Lead Score (/100)") : col("Lead Score"),
-  };
-  const cell = (r: string[], i: number) => (i >= 0 ? String(r[i] ?? "").trim() : "");
-  const out: LeadRecord[] = [];
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i] ?? [];
-    const createdAt = cell(r, 0);
-    if (!createdAt && !cell(r, C.phone) && !cell(r, C.email)) continue;
-    out.push({
-      row: i + 1,
-      leadId: cell(r, C.leadId),
-      createdAt,
-      name: cell(r, C.name),
-      phone: cell(r, C.phone),
-      email: cell(r, C.email),
-      paid: /^y(es)?$/i.test(cell(r, C.paid)),
-      paidAmount: num(cell(r, C.paidAmount)),
-      paidAt: cell(r, C.paidAt),
-      closedAmt: num(cell(r, C.closedAmt)),
-      closedAt: cell(r, C.closedAt),
-      programmeValue: num(cell(r, C.programmeValue)),
-      programmeCollected: num(cell(r, C.programmeCollected)),
-      city: cell(r, C.city),
-      leadScore: num(cell(r, C.score)),
-    });
-  }
-  return out;
+  // One read of the tab, every column by its title (lib/leads-read.ts).
+  return leadRecordsFrom(await readLeads({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME }));
 }
 
 export async function loadMetricsDataset(force = false): Promise<LoadedDataset> {

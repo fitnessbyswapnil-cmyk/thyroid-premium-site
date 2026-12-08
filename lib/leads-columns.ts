@@ -15,12 +15,15 @@
  */
 import { readHeaderRow } from "./leads-header.ts";
 import { colLetter, type SheetsClient } from "./lead-sheet.ts";
+import { columnOf } from "./leads-table.ts";
 
-const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
-
-/** Rightmost column whose header is `title`, ignoring case and spaces at the ends. -1 when none is. */
+/**
+ * Rightmost column whose header is `title`, ignoring case and spaces at the
+ * ends. -1 when none is. The rule itself is lib/leads-table.ts columnOf, a
+ * file with no imports, so pure and client-safe modules share the same one.
+ */
 export function headerIndex(header: readonly unknown[], title: string): number {
-  return header.map(norm).lastIndexOf(norm(title));
+  return columnOf(header, title);
 }
 
 export type LeadsColumnsRead = {

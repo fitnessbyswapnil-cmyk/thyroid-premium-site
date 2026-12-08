@@ -25,7 +25,8 @@ import { readMessages } from "@/lib/wa-messages";
 import { isTestIdentity, isWonRow } from "@/lib/metrics";
 import { QUIZ_TIER_HEADER, codeWrittenTier } from "@/lib/lead-scoring";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
-import { LEAD_ID_COLUMN } from "@/lib/lead-row-merge";
+import { readLeads } from "@/lib/leads-read";
+import { cellAt } from "@/lib/leads-table";
 import { phoneLast4Of } from "@/lib/mark-identity";
 
 export type { CalStatus } from "../_lib";
@@ -43,12 +44,9 @@ export async function GET(req: NextRequest) {
   }
   try {
     const { sheets, sheetId } = await getSheetsClient();
-    const [sheetRes, cal] = await Promise.all([
-      sheets.spreadsheets.values.get({
-        spreadsheetId: sheetId,
-        // ZZ, not BC: Closed ₹, Programme Value and Paid At all sit past BC.
-        range: `${SHEET_NAME}!A1:ZZ`,
-      }),
+    const [table, cal] = await Promise.all([
+      // The one reader (lib/leads-read.ts): A1:DZ, every column by its title.
+      readLeads({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME }),
       fetchCalBookingState(),
     ]);
     // The WhatsApp log, once, grouped by number — how the follow-up queue knows
@@ -65,68 +63,63 @@ export async function GET(req: NextRequest) {
       console.error("[admin/dashboard] message log unavailable:", msgErr instanceof Error ? msgErr.message : String(msgErr));
     }
     const calMeetLinks = cal.state.meetLinks;
-    const rows: string[][] = (sheetRes.data.values as string[][]) ?? [];
-    if (rows.length < 2) return NextResponse.json({ leads: [], calStatus: cal.status });
+    if (table.rows.length === 0) return NextResponse.json({ leads: [], calStatus: cal.status });
 
-    const hdr = rows[0].map((h) => (h ?? "").trim());
-    // lastIndexOf: the sheet has both "Lead Score (/100)" (legacy) and
-    // "Lead Score" (current) — always prefer the rightmost occurrence.
-    const col = (name: string, fallback: number) => {
-      const i = hdr.lastIndexOf(name);
-      return i >= 0 ? i : fallback;
-    };
+    // Every column by its title, the rightmost when a title appears twice
+    // (lib/leads-table.ts). A title row 1 does not have is -1, which reads as
+    // a blank cell: no column is ever read by a typed position.
+    const col = table.col;
     const C = {
-      ts: 0,
-      name: col("Name", 2),
-      phone: col("Phone", 3),
-      email: col("Email", 4),
-      source: col("UTM Source", 11),
-      adId: col("UTM Content", 50),
-      bookingStatus: col("Booking Status", 18),
-      sessionDate: col("Session Date", 19),
+      ts: col("Timestamp"),
+      leadId: col("Lead ID"),
+      name: col("Name"),
+      phone: col("Phone"),
+      email: col("Email"),
+      source: col("UTM Source"),
+      adId: col("UTM Content"),
+      bookingStatus: col("Booking Status"),
+      sessionDate: col("Session Date"),
       // Two columns, on purpose: "Quiz Tier" is the quality tier and only the
       // quiz writes it. "Lead Tier" (AK) also holds what a sheet formula put
       // there in June (buildLeadScoring_v1: "⏳ Awaiting ₹299" when AJ is
       // blank, "🟢 GREEN — Hot" and so on), on rows the quiz never wrote. Make
       // never wrote AK. Prefer the clean column; fall back to AK only when it
       // holds a tier the quiz wrote (codeWrittenTier).
-      quizTier: col(QUIZ_TIER_HEADER, -1),
-      tier: col("Lead Tier", 36),
-      city: col("City", 37),
-      goal: col("Main Goal", -1),
+      quizTier: col(QUIZ_TIER_HEADER),
+      tier: col("Lead Tier"),
+      city: col("City"),
+      goal: col("Main Goal"),
       // The score SHE saw on screen, out of 100 — not the intent score.
-      patternScore: col("Thyroid Score", -1),
-      blockers: col("Blockers", -1),
+      patternScore: col("Thyroid Score"),
+      blockers: col("Blockers"),
       // Rows written before those columns carry both inside the Weight
       // Struggles sentence: "... | Pattern score: 86/100 (6/7)".
-      struggles: col("Weight Struggles", 7),
-      challenge: col("Biggest Challenge", 39),
-      triedBefore: col("Tried Before", 44),
+      struggles: col("Weight Struggles"),
+      challenge: col("Biggest Challenge"),
+      triedBefore: col("Tried Before"),
       // Quiz answers the draft message is built from. -1 when the sheet
       // predates the column, which draftMessage degrades around.
-      diagnosis: col("Diagnosis", -1),
-      medication: col("On Medication", -1),
-      duration: col("Struggle Duration", -1),
-      amountSpent: col("Amount Spent", 45),
-      commitment: col("Commitment (1-10)", 46),
-      budget: col("Budget", -1),
-      paid: col("Paid", -1),
-      paidAmount: col("Paid Amount", -1),
-      programmeValue: col("Programme Value", -1),
-      score: col("Lead Score", 52),
-      // Outcome columns have NO positional fallback. Their old slots (BB–BG)
-      // now hold Paid / Paid Amount / Budget / Paid At…, so falling back there
-      // showed every ₹299 payer as "showed, closed ₹299" before her call.
+      diagnosis: col("Diagnosis"),
+      medication: col("On Medication"),
+      duration: col("Struggle Duration"),
+      amountSpent: col("Amount Spent"),
+      commitment: col("Commitment (1-10)"),
+      budget: col("Budget"),
+      paid: col("Paid"),
+      paidAmount: col("Paid Amount"),
+      programmeValue: col("Programme Value"),
+      // "Lead Score" (current), not the legacy "Lead Score (/100)": two titles.
+      score: col("Lead Score"),
       // Absent header → -1 → blank, which is the truth.
-      showed: col("Showed", -1),
-      closedAmt: col("Closed ₹", -1),
-      meetLink: col("Meet Link", -1),
-      msg1: col("Msg1 Sent", -1),
-      msg2: col("Msg2 Sent", -1),
-      msg3: col("Msg3 Sent", -1),
+      showed: col("Showed"),
+      closedAmt: col("Closed ₹"),
+      meetLink: col("Meet Link"),
+      msg1: col("Msg1 Sent"),
+      msg2: col("Msg2 Sent"),
+      msg3: col("Msg3 Sent"),
     };
 
-    const cell = (r: string[], i: number) => (r[i] ?? "").toString().trim();
+    const cell = (r: readonly unknown[], i: number) => cellAt(r, i);
 
     /**
      * Compose her first follow-up, but only for women who have not paid.
@@ -134,7 +127,7 @@ export async function GET(req: NextRequest) {
      * in front of someone who already said yes.
      */
     const draftFor = (
-      r: string[],
+      r: readonly unknown[],
       cols: typeof C,
       phone: string,
     ): { draftMessage: string; draftWa: string } => {
@@ -142,7 +135,7 @@ export async function GET(req: NextRequest) {
       if (alreadyPaid) return { draftMessage: "", draftWa: "" };
       const message = draftMessage({
         name: cell(r, cols.name),
-        leadId: cell(r, LEAD_ID_COLUMN),
+        leadId: cell(r, C.leadId),
         score: (() => {
           const direct = cols.patternScore >= 0 ? Number(cell(r, cols.patternScore)) : NaN;
           if (Number.isFinite(direct) && direct > 0) return direct;
@@ -172,8 +165,7 @@ export async function GET(req: NextRequest) {
     };
 
     const leads: LeadRow[] = [];
-    for (let i = 1; i < rows.length; i++) {
-      const r = rows[i];
+    for (const { row, cells: r } of table.rows) {
       const ts = cell(r, C.ts);
       // Only ISO-timestamped rows are real funnel leads (skips blank/legacy rows)
       if (!/^\d{4}-\d{2}-\d{2}T/.test(ts)) continue;
@@ -196,9 +188,9 @@ export async function GET(req: NextRequest) {
       const intent = calAnswers ? scoreBooking(calAnswers) : null;
       const sheetScore = num(cell(r, C.score));
       leads.push({
-        row: i + 1,
+        row,
         ts,
-        leadId: cell(r, LEAD_ID_COLUMN),
+        leadId: cell(r, C.leadId),
         name: cell(r, C.name),
         phone: cleanPhone(cell(r, C.phone)),
         phoneLast4: phoneLast4Of(cell(r, C.phone)),

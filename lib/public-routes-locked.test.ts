@@ -144,8 +144,11 @@ test("lead-status: a cancelled slot is not booked, and an unknown lead is not fo
 
 test("/api/lead-status reads A1:DZ, checks the id first, and answers through leadStatusFrom", () => {
   const src = code("app/api/lead-status/route.ts");
-  assert.match(src, /!A1:DZ`/);
-  assert.match(src, /NextResponse\.json\(leadStatusFrom\(/);
+  // The read is the shared one (lib/leads-read readLeads), whose range is A1:DZ.
+  assert.match(src, /await readLeads\(\{ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME \}\)/);
+  assert.match(code("lib/leads-read.ts"), /!A1:DZ`/);
+  assert.match(src, /NextResponse\.json\(leadStatusFromTable\(/);
+  assert.match(code("lib/lead-lookup.ts"), /export function leadStatusFrom\(.*\): LeadStatus \{\s*return leadStatusFromTable\(leadsTable\(all\), leadId\);/);
   assert.doesNotMatch(src, /firstName|paid/);
   assert.ok(src.indexOf("isLeadIdShape(") > 0 && src.indexOf("isLeadIdShape(") < src.indexOf("getSheetsClient()"));
 });
