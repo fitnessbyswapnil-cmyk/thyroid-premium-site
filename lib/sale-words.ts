@@ -12,6 +12,7 @@
  * server-only and must stay out of the dashboard bundle;
  * lib/record-only-sale.test.ts holds the two copies together.
  */
+import { ROW_CHANGED_ERROR, ROW_CHANGED_WORDS } from "./mark-identity.ts";
 
 export const SALE_WORDS = {
   /** The tick under the date field. */
@@ -48,6 +49,8 @@ export function saleRefusalText(error: string | undefined): string {
   if (error === "name_required") return SALE_WORDS.oldSaleName;
   if (error === "amount_invalid") return SALE_WORDS.oldSaleAmount;
   if (error === "sale_already_recorded") return SALE_WORDS.oldSaleExists;
+  // The row is not the one the desk read (lib/mark-identity). Nothing was saved.
+  if (error === ROW_CHANGED_ERROR) return ROW_CHANGED_WORDS;
   return "";
 }
 

@@ -26,6 +26,7 @@ import { isTestIdentity, isWonRow } from "@/lib/metrics";
 import { QUIZ_TIER_HEADER, codeWrittenTier } from "@/lib/lead-scoring";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
 import { LEAD_ID_COLUMN } from "@/lib/lead-row-merge";
+import { phoneLast4Of } from "@/lib/mark-identity";
 
 export type { CalStatus } from "../_lib";
 
@@ -200,6 +201,7 @@ export async function GET(req: NextRequest) {
         leadId: cell(r, LEAD_ID_COLUMN),
         name: cell(r, C.name),
         phone: cleanPhone(cell(r, C.phone)),
+        phoneLast4: phoneLast4Of(cell(r, C.phone)),
         email,
         source: cell(r, C.source).toLowerCase(),
         adId: cell(r, C.adId),

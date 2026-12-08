@@ -39,6 +39,7 @@ import { savedReportsForPhones } from "@/lib/report-save";
 import { buildCard, factsOf, inboxStats, type CardContext, type ClientCard } from "@/lib/next-action";
 import { readFlags } from "@/lib/automation-flags";
 import { payLinkFor, readPaymentLinks } from "@/lib/payment-links";
+import { rowIdentity, type RowIdentity } from "@/lib/mark-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -87,6 +88,8 @@ export type CrmRecord = {
    * she has no row or already has a sale. Pipeline shows the sale control on it.
    */
   saleRow: number | null;
+  /** Who `saleRow` belongs to, from that row itself; a mark sends it back with the row (lib/mark-identity). */
+  saleIdent: RowIdentity | null;
   /** How many milestones genuinely need action. */
   missing: number;
   /** Whether she falls inside the 3-day board window. */
@@ -260,6 +263,7 @@ export async function GET(req: NextRequest) {
       milestones: ms,
       card: buildCard(factsOf(j, cardCtx), nowMs),
       saleRow: !j.won && j.person.rows.length ? j.person.rows[0].row : null,
+      saleIdent: !j.won && j.person.rows.length ? rowIdentity(j.person.rows[0].leadId, j.person.rows[0].phone) : null,
       missing: missingCount(ms),
       recent: withinDays({ sessionStart: b?.startAt || null, events, now }, 3),
       call: c

@@ -205,11 +205,16 @@ test("the sale route refuses before it opens the sheet, and a record-only sale r
   order(
     "const refused = saleRefusal({ paidAtMs, nowMs, recordOnly });",
     "const cols = await openLeadsColumns(",
+    // SEC-05: whose row it is, checked before a header is added or a cell is written.
+    "const who = await checkRowIdentity({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, header: cols.header, sent });",
+    "if (!who.ok) return identityRefused(who);",
+    "const col = await cols.resolve(HEADERS[field]);",
     "const plan = planSaleWrite({",
     "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells });",
     "if (!plan.sendToMeta) {",
     "return NextResponse.json({ ok: true, meta: { status: RECORD_ONLY_STATUS } });",
-    "meta = await sendWinToMeta(sheets, sheetId, cols, row, amount, plan.closedAtMs, nowMs);",
+    // The same call as before, with who the desk says the row is as its last argument.
+    "meta = await sendWinToMeta(sheets, sheetId, cols, row, amount, plan.closedAtMs, nowMs, sent);",
   );
   // The sale and its programme cells go in one write: there is no second write between the plan and the send.
   const salePath = POST.slice(POST.indexOf("const plan = planSaleWrite({"));

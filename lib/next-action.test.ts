@@ -475,7 +475,7 @@ test("call held, no price recorded: lib/journey's send_price, after the summary"
 
 test("Did she pay? is the button only when nothing else is owed", () => {
   const start = NOW - 10 * DAY;
-  const ask = { row: 7, pitched: 20000, objection: "", daysSince: 10, dmPresent: "" };
+  const ask = { row: 7, leadId: "dq_test_ask", phoneLast4: "0001", pitched: 20000, objection: "", daysSince: 10, dmPresent: "" };
   const c = buildCard(facts({ stage: "lost", booking: booking(start), call: heldCall(start, { pricePitched: 20000 }), paidAsk: ask, marks: { followup_3: { at: NOW - DAY, url: "" } } }), NOW);
   assert.equal(c.primary?.kind, "paid");
   assert.equal(c.rank, 5);

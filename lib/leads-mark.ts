@@ -36,6 +36,7 @@ import { columnPlacer, readHeaderRow } from "./leads-header.ts";
 import { headerIndex } from "./leads-columns.ts";
 import { LEADS_MIN_WIDTH, headerAppendRefusal } from "./header-cells.ts";
 import { RESERVED_INDEXES, colLetter, headerCellRange, type SheetsClient } from "./lead-sheet.ts";
+import { rowMatches, type RowIdentity } from "./mark-identity.ts";
 
 export type ColumnLookup =
   | { ok: true; index: number }
@@ -150,6 +151,47 @@ export async function writeRowCells(opts: {
   });
 }
 
+// ── Whose row is it: the identity check (SEC-05) ────────────────────────────
+
+/** The two titles a row's identity is read from. Found by name, never by position. */
+export const IDENTITY_TITLES = { leadId: "Lead ID", phone: "Phone" } as const;
+
+export type RowIdentityCheck =
+  /** The row is the one the desk meant. `values` is the row as read, for callers that need more of it. */
+  | { ok: true; values: string[] }
+  /**
+   * row_changed:       the row's Lead ID or phone digits are not the ones sent.
+   * identity_columns:  row 1 has no "Lead ID" or no "Phone" title, so the row cannot be checked.
+   */
+  | { ok: false; reason: "row_changed" | "identity_columns" };
+
+/** PURE. The check, on a header and a row already read. */
+export function rowIdentityVerdict(header: readonly unknown[], values: readonly unknown[], sent: RowIdentity): RowIdentityCheck {
+  const idAt = headerIndex(header, IDENTITY_TITLES.leadId);
+  const phoneAt = headerIndex(header, IDENTITY_TITLES.phone);
+  if (idAt < 0 || phoneAt < 0) return { ok: false, reason: "identity_columns" };
+  const row = values.map((c) => String(c ?? "").trim());
+  const same = rowMatches({ rowLeadId: row[idAt], rowPhone: row[phoneAt], leadId: sent.leadId, phoneLast4: sent.phoneLast4 });
+  return same ? { ok: true, values: row } : { ok: false, reason: "row_changed" };
+}
+
+/**
+ * Reads ONE row and compares it with who the desk says it is. `header` is row
+ * 1 as the request already read it. Writes nothing, and logs neither value.
+ */
+export async function checkRowIdentity(opts: {
+  sheets: SheetsClient;
+  spreadsheetId: string;
+  sheetName: string;
+  row: number;
+  header: readonly unknown[];
+  sent: RowIdentity;
+}): Promise<RowIdentityCheck> {
+  const { sheets, spreadsheetId, sheetName, row, header, sent } = opts;
+  const got = await sheets.spreadsheets.values.get({ spreadsheetId, range: `${sheetName}!${row}:${row}` });
+  return rowIdentityVerdict(header, (got.data.values?.[0] ?? []) as unknown[], sent);
+}
+
 /**
  * PURE. What a recorded programme win stamps, title → value, in write order.
  *
@@ -192,6 +234,9 @@ export const CLOSED_HEADER = "Closed ₹";
  */
 export const TOO_OLD_SKIP = "too_old";
 export const TOO_OLD_STATUS = "too_old_not_sent";
+
+/** sendWinOnce's status when `identity` was given and the row it read is not hers. Nothing was sent. */
+export const ROW_CHANGED_STATUS = "row_changed";
 
 /** Who she is, as the sheet row has it, for the conversion. */
 export type WinLead = {
@@ -249,9 +294,15 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
   row: number;
   amount: number;
   cols: LeadsColumns;
+  /**
+   * Who the desk says this row is. Compared with the row as THIS read finds
+   * it, the read the event is built from. A row that is not hers answers
+   * row_changed: nothing is sent and nothing is stamped.
+   */
+  identity?: RowIdentity;
   send: (lead: WinLead) => Promise<R | SendSkipped>;
 }): Promise<{ status: string; tooOld?: boolean; detail?: R }> {
-  const { sheets, spreadsheetId, sheetName, row, amount, cols, send } = opts;
+  const { sheets, spreadsheetId, sheetName, row, amount, cols, identity, send } = opts;
   const res = await sheets.spreadsheets.values.batchGet({
     spreadsheetId,
     ranges: [`${sheetName}!1:1`, `${sheetName}!${row}:${row}`],
@@ -259,6 +310,7 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
   const header = ((res.data.valueRanges?.[0]?.values?.[0] ?? []) as unknown[]).map((c) => String(c ?? ""));
   const values = ((res.data.valueRanges?.[1]?.values?.[0] ?? []) as unknown[]).map((c) => String(c ?? ""));
   if (values.length === 0) return { status: "row_empty" };
+  if (identity && !rowIdentityVerdict(header, values, identity).ok) return { status: ROW_CHANGED_STATUS };
 
   if (cell(values, headerIndex(header, META_SENT_HEADER))) return { status: "already_sent" };
 

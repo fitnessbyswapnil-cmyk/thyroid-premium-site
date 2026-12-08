@@ -66,6 +66,7 @@ async function loadLeads(): Promise<LeadRecord[]> {
   // Rightmost occurrence: several headers exist twice from older layouts.
   const col = (name: string) => hdr.lastIndexOf(name);
   const C = {
+    leadId: col("Lead ID"),
     name: col("Name"), phone: col("Phone"), email: col("Email"),
     paid: col("Paid"), paidAmount: col("Paid Amount"), paidAt: col("Paid At"),
     closedAmt: col("Closed ₹"), closedAt: col("Programme Closed At"),
@@ -82,6 +83,7 @@ async function loadLeads(): Promise<LeadRecord[]> {
     if (!createdAt && !cell(r, C.phone) && !cell(r, C.email)) continue;
     out.push({
       row: i + 1,
+      leadId: cell(r, C.leadId),
       createdAt,
       name: cell(r, C.name),
       phone: cell(r, C.phone),

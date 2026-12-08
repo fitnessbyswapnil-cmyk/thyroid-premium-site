@@ -48,6 +48,8 @@ export type LeadRow = {
   leadId: string;
   name: string;
   phone: string;
+  /** The last 4 digits of the row's phone cell as read; with `leadId`, sent back with every mark on `row` (lib/mark-identity). */
+  phoneLast4: string;
   email: string;
   source: string;
   adId: string;

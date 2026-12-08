@@ -127,8 +127,12 @@ export type InboxEvent = {
   template?: string;
 };
 
-/** Today's "Did she pay?" entry for her: the sheet row /api/admin/mark writes. */
-export type PaidAsk = { row: number; pitched: number; objection: string; daysSince: number; dmPresent: string };
+/**
+ * Today's "Did she pay?" entry for her: the sheet row /api/admin/mark writes,
+ * and who that row belongs to (its Lead ID and last 4 phone digits, from
+ * lib/mark-identity rowIdentity), which the mark sends back with the row.
+ */
+export type PaidAsk = { row: number; leadId: string; phoneLast4: string; pitched: number; objection: string; daysSince: number; dmPresent: string };
 export type Badge = { label: string; tone: string; prompt?: string };
 
 export type CardFacts = {

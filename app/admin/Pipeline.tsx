@@ -104,6 +104,8 @@ export type Rec = {
   card: ClientCard;
   /** The Leads row a sale for her is written to; null when she has no row or already has a sale. */
   saleRow?: number | null;
+  /** Who that row belongs to (lib/mark-identity); sent back with every mark on it. */
+  saleIdent?: { leadId: string; phoneLast4: string } | null;
   missing: number;
   recent: boolean;
   call: {
@@ -886,6 +888,8 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
                       callFacts={!!r.call?.attended}
                       ask={{
                         row: r.saleRow,
+                        leadId: r.saleIdent?.leadId ?? "",
+                        phoneLast4: r.saleIdent?.phoneLast4 ?? "",
                         pitched: r.call?.pricePitched ?? 0,
                         objection: r.call?.objection ?? "",
                         daysSince: Math.max(0, Math.floor((nowMs - (Date.parse(r.call?.occurredAt || r.sessionStart) || nowMs)) / 86_400_000)),

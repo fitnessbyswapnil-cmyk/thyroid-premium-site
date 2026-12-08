@@ -36,6 +36,7 @@ import { waitLabel, type AgeTone, type ActionItem } from "@/lib/journey";
 import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
 import { canSaveToDrive } from "@/lib/admin-actions";
 import { SITE, rebookUrl, isProgrammePayer } from "@/lib/admin-drafts";
+import { ROW_CHANGED_ERROR, ROW_CHANGED_WORDS, markRequestBody } from "@/lib/mark-identity";
 
 type WaMsg = { ts: string; phone: string; direction: "in" | "out"; text: string; name: string; read: boolean;
   // /api/admin/messages has always returned these; the type simply never
@@ -189,6 +190,9 @@ type Lead = {
   leadId: string;
   name: string;
   phone: string;
+  /** Last 4 digits of the row's phone as the sheet has it. With leadId it is
+   *  sent back with every mark on this row (lib/mark-identity). */
+  phoneLast4: string;
   email: string;
   source: string;
   adId: string;
@@ -1063,11 +1067,18 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
           })
         : prev,
     );
-    await fetch("/api/admin/mark", {
+    // The row goes with who it belonged to when this screen read it; the
+    // server compares before it writes (lib/mark-identity).
+    const who = leads?.find((l) => l.row === row) ?? null;
+    const res = await fetch("/api/admin/mark", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-admin-key": key },
-      body: JSON.stringify({ row, field, value }),
+      body: JSON.stringify(markRequestBody(row, who, { field, value })),
     }).catch(() => null);
+    if (res && res.status === 409) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (body.error === ROW_CHANGED_ERROR) setLoadError(ROW_CHANGED_WORDS);
+    }
   };
 
   // Lead rows in range, for the CHARTS only (per day, source, ad, city).
