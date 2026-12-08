@@ -329,7 +329,7 @@ ${m.spent.map((r) => `      <tr><td>${esc(r.what)}</td><td class="num">${esc(r.t
     ? `
     <div>
       <div class="amt">${esc(m.price.amount)}</div>
-      <div class="sub">Three months, 1-to-1${m.price.comparison ? ` &middot; ${esc(m.price.comparison)}` : ""}<br>Instalments available &mdash; ask me</div>
+      <div class="sub">Three months, 1-to-1${m.price.comparison ? ` &middot; ${esc(m.price.comparison)}` : ""}<br>${m.price.parts ? `Or two parts: ${esc(m.price.parts)}` : "Instalments available &mdash; ask me"}</div>
     </div>`
     : "";
 

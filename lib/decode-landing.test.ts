@@ -233,10 +233,25 @@ test("no transformation card carries an occupation nobody confirmed", () => {
   }
 });
 
-test("the ₹15,000-₹30,000 line stays off until the quiz gates are measured", () => {
+test("the programme price line stays off, and reads its figure from lib/offer.ts", () => {
   // Not a style rule: shipped in the same window as the gates, neither change
   // can be attributed. Flipping this is a deliberate act, so it must be seen.
-  assert.match(PAGE, /const SHOW_PROGRAMME_PRICE = (true|false);/);
+  //
+  // WP-A7 (one price): this accepted true or false until then. It is pinned
+  // to false now; WP-A8 turns the line on as a measured test and re-pins it.
+  // The line no longer types a figure: the range it used to state is gone and
+  // the one price comes from lib/offer.ts (lib/offer.test.ts guards the rest
+  // of the page against a typed price).
+  assert.match(PAGE, /const SHOW_PROGRAMME_PRICE = false;/);
+  const code = rendered("app/decode/page.tsx");
+  const from = code.indexOf("{SHOW_PROGRAMME_PRICE && (");
+  assert.ok(from > 0, "the price line is still behind its switch");
+  const line = code.slice(from, code.indexOf("</p>", from));
+  assert.match(line, /it is \{programmePrice\(\)\}\./, "the figure is read, not typed");
+  assert.doesNotMatch(line, /₹|&#8377;|\d{1,3},\d{3}/, "no typed figure in the line");
+  assert.equal(code.split("SHOW_PROGRAMME_PRICE").length - 1, 2, "one switch, one use");
+  assert.match(PAGE, /import \{ programmePrice \} from "@\/lib\/offer";/);
+  assert.doesNotMatch(PAGE, /@\/lib\/payment-links/, "the page must not pull the D1 code into its bundle");
 });
 
 test("the page makes a risk-reversal promise, and never asks for money", () => {

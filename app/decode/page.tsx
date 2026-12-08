@@ -12,6 +12,7 @@ import { HERO_FACES } from "./hero-faces";
 import RevealOnScroll from "./RevealOnScroll";
 import StuckLoop from "./StuckLoop";
 import LeanMethod from "./LeanMethod";
+import { programmePrice } from "@/lib/offer";
 
 /**
  * /decode — the FREE 1-1 consultation offer. Ad traffic only.
@@ -852,7 +853,7 @@ export default function DecodePage() {
             {SHOW_PROGRAMME_PRICE && (
               <p className="mx-auto mt-4 max-w-[var(--measure-caption)] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
                 After the consultation, if the full 3-month programme is the
-                right next step, it is ₹15,000&ndash;₹30,000. Saying so now so
+                right next step, it is {programmePrice()}. Saying so now so
                 nobody&rsquo;s time is wasted.
               </p>
             )}

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { D1Database } from "./ledger.ts";
 import {
-  PAYLINK_PREFIX, PRICE_TIERS, PaymentLinkError, isPriceTier, loadPaymentLinks, payLinkFor, paymentLinkProblem,
+  OFFERED_TIERS, PAYLINK_PREFIX, PRICE_TIERS, PaymentLinkError, isPriceTier, loadPaymentLinks, payLinkFor, paymentLinkProblem,
   readPaymentLinks, setPaymentLink, tierLabel, type PriceTier,
 } from "./payment-links.ts";
 import { readFlags, setFlag } from "./automation-flags.ts";
@@ -46,10 +46,16 @@ function fakeD1(opts: { failReads?: boolean } = {}) {
 const LINK_20 = "https://payments.cashfree.com/links/o1a2b3c4d5";
 const SHORT_25 = "https://cfre.in/AbC123";
 
-test("the four prices, and nothing else is a price", () => {
-  assert.deepEqual([...PRICE_TIERS], [15000, 20000, 25000, 30000]);
+test("the four earlier prices and the offered ones, and nothing else is a price", () => {
+  // Until WP-A7 this pinned exactly [15000, 20000, 25000, 30000]. The four
+  // stay (a link saved for one may already be in her chat); the price and its
+  // two parts from lib/offer.ts join them, so the list follows the one price.
+  const want = [...new Set([15000, 20000, 25000, 30000, ...OFFERED_TIERS])].sort((a, b) => a - b);
+  assert.deepEqual([...PRICE_TIERS], want);
+  for (const n of [15000, 20000, 25000, 30000]) assert.ok(PRICE_TIERS.includes(n as PriceTier), `${n} was dropped`);
   for (const n of PRICE_TIERS) assert.ok(isPriceTier(n));
-  for (const bad of [0, 299, 19999, 20000.5, 35000, Number.NaN, "20000", null]) assert.equal(isPriceTier(bad), false, String(bad));
+  const never = [0, 299, 19999, 20000.5, 35000, Number.NaN, "20000", null].filter((v) => !(OFFERED_TIERS as readonly unknown[]).includes(v));
+  for (const bad of never) assert.equal(isPriceTier(bad), false, String(bad));
   assert.equal(tierLabel(20000), "₹20,000");
 });
 

@@ -15,6 +15,7 @@ import {
   summaryFileName, timeLabel, timePhrase, weekdayAfter, MAX_BLOCKERS, MAX_SPENT, MAX_SYMPTOMS, QUOTE_MAX,
   type LeadFacts,
 } from "./summary.ts";
+import { PART_ONE, PART_TWO, PROGRAMME_PRICE, programmePrice, twoParts } from "./offer.ts";
 
 type Parts = Partial<Record<NotesKey, Partial<NotesPart>>>;
 const notes = (p: Parts): Pick<NotesContent, "sections"> => ({
@@ -348,6 +349,25 @@ test("the price he said, in rupees, and the comparison only from 1.5x her spend"
   assert.equal(fractionWord(80000, 20000), "one-fourth");
   assert.equal(fractionWord(100000, 20000), "one-fifth");
   assert.equal(fractionWord(625000, 20000), "less than one-tenth");
+});
+
+test("the programme price carries the two-part wording from lib/offer.ts", () => {
+  // However he types it in the Doc, the one price reads the same on the PDF.
+  for (const text of [String(PROGRAMME_PRICE), programmePrice(), `Quoted ${programmePrice()} for three months`]) {
+    const price = build({ ...SAMPLE, price: { text } }).model!.price!;
+    assert.equal(price.amount, programmePrice(), text);
+    assert.equal(price.parts, twoParts(), text);
+  }
+});
+
+test("a figure he typed for one client is shown as before, with no two-part wording", () => {
+  // The other way round: every price that is not the programme price keeps
+  // the model it had, without a `parts` key at all (the PDF then keeps its
+  // open instalments line). The two parts on their own are not the price.
+  for (const n of [PROGRAMME_PRICE - 2500, PROGRAMME_PRICE + 5000, PART_ONE, PART_TWO, 20]) {
+    const price = build({ ...SAMPLE, price: { text: String(n) } }).model!.price!;
+    assert.deepEqual(Object.keys(price).sort(), ["amount", "comparison"], String(n));
+  }
 });
 
 test("money only (no total time) compares against what she spent, not a period", () => {

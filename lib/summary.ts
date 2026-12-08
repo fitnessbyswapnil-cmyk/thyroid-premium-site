@@ -37,6 +37,7 @@
  */
 import { SPENT_COLUMNS, SYMPTOM_COLUMNS, clientName, digits10, istDate, type NotesContent, type NotesPart } from "./drive.ts";
 import { pickProof, type ProofCard } from "./summary-proof.ts";
+import { PROGRAMME_PRICE, twoParts } from "./offer.ts";
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 
@@ -88,8 +89,13 @@ export type SummaryModel = {
   nextYear: string;
   proof: ProofCard;
   deliverables: Deliverable[];
-  /** Null when he never quoted a price: no price block at all. */
-  price: { amount: string; comparison: string } | null;
+  /**
+   * Null when he never quoted a price: no price block at all. `parts` is set
+   * only when the price he quoted is the programme price (lib/offer.ts): the
+   * two-part wording. Any other figure he typed for one client carries no
+   * `parts`, and the PDF keeps its open instalments line.
+   */
+  price: { amount: string; comparison: string; parts?: string } | null;
   nextStep: string;
 };
 
@@ -700,12 +706,14 @@ export function buildSummary(input: {
   if (priceNum === null) {
     warnings.push(priceText ? "“Price quoted” has no number in it, so page 2 shows no price." : "“Price quoted” is empty, so page 2 shows no price.");
   } else {
-    if (priceNum < 1000) warnings.push(`“Price quoted” reads as ${rupees(priceNum)}. Write it in full, like 20000.`);
+    if (priceNum < 1000) warnings.push(`“Price quoted” reads as ${rupees(priceNum)}. Write it in full, like ${PROGRAMME_PRICE}.`);
     const fraction = spentMoney !== null ? fractionWord(spentMoney, priceNum) : "";
     const comparison = fraction
       ? `${fraction} of what ${spentMonths !== null ? `${timePhrase(spentMonths)} cost` : "you have already spent"}`
       : "";
-    price = { amount: rupees(priceNum), comparison };
+    price = priceNum === PROGRAMME_PRICE
+      ? { amount: rupees(priceNum), comparison, parts: twoParts() }
+      : { amount: rupees(priceNum), comparison };
   }
 
   // Next step: his words, or a plain default with no scarcity claim in it.
