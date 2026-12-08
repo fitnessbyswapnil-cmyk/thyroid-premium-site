@@ -37,6 +37,7 @@ import { readAdminKey, saveAdminKey, clearAdminKey, markOwnerDevice, ADMIN_KEY_E
 import { canSaveToDrive } from "@/lib/admin-actions";
 import { SITE, rebookUrl, isProgrammePayer } from "@/lib/admin-drafts";
 import { ROW_CHANGED_ERROR, ROW_CHANGED_WORDS, markRequestBody } from "@/lib/mark-identity";
+import { judgeAd, namesAd } from "@/lib/ad-outcomes";
 
 type WaMsg = { ts: string; phone: string; direction: "in" | "out"; text: string; name: string; read: boolean;
   // /api/admin/messages has always returned these; the type simply never
@@ -893,6 +894,9 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     () => sheetLeads && sheetLeads.map((l) => ({ ...l, showed: attendanceByRow?.[l.row] ?? "" })),
     [sheetLeads, attendanceByRow],
   );
+  // What each ad brought in the last 14 days (lib/metrics outcomesByAd), for
+  // the per-ad verdict table, whose spend covers the same 14 days.
+  const adOutcomes14 = metrics.data?.adOutcomes?.["14"];
   const hiddenAsTest = metrics.data?.hiddenAsTest;
   const [manualSpend, setManualSpend] = useState<number | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -1220,42 +1224,44 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     const cur = window7(last7);
     const prev = window7(prev7);
 
-    // Per-ad decision table: Meta delivery × sheet lead quality by ad id.
-    const leadsByAd = new Map<string, { n: number; scoreSum: number; scoreN: number; booked: number }>();
+    // Per-ad decision table: Meta delivery beside what the ad brought in the
+    // same 14 days. Leads, bookings, held calls and the verdict are
+    // lib/ad-outcomes judgeAd over the metrics reply's adOutcomes (lib/metrics,
+    // lib/ad-verdict): this screen prints them and decides nothing. Only the
+    // average quiz score still comes from the lead feed, matched to the ad the
+    // same way (its id, or its name).
+    const scoreByAd = new Map<string, { scoreSum: number; scoreN: number }>();
     leads.forEach((l) => {
-      if (!l.adId) return;
-      const e = leadsByAd.get(l.adId) ?? { n: 0, scoreSum: 0, scoreN: 0, booked: 0 };
-      e.n++;
-      if (l.score !== null) { e.scoreSum += l.score; e.scoreN++; }
-      if (l.booked) e.booked++;
-      leadsByAd.set(l.adId, e);
+      if (!l.adId || l.score === null) return;
+      const e = scoreByAd.get(l.adId) ?? { scoreSum: 0, scoreN: 0 };
+      e.scoreSum += l.score;
+      e.scoreN++;
+      scoreByAd.set(l.adId, e);
     });
+    // SCALE is the one verdict that moves money forward (teal); KILL is the
+    // one where calls should have come and didn't (clay). WATCH and LEARNING
+    // are judgements, not alarms — neutral, told apart by weight.
+    const verdictColor = { SCALE: t.teal, KILL: t.clay, WATCH: t.ink1, LEARNING: t.ink2 } as const;
     const adRows = adsData.ads.map((a) => {
-      const j = leadsByAd.get(a.adId) ?? { n: 0, scoreSum: 0, scoreN: 0, booked: 0 };
-      const ctr = a.impressions > 0 ? (a.linkClicks / a.impressions) * 100 : 0;
-      const cpl = j.n > 0 ? a.spend / j.n : null;
-      const cpb = j.booked > 0 ? a.spend / j.booked : null;
-      // SCALE is the one verdict that moves money forward (teal); KILL is the
-      // one where bookings should have come and didn't (clay). WATCH and
-      // LEARNING are judgements, not alarms — neutral, told apart by weight.
-      let verdict: { label: string; color: string; why: string };
-      if (a.spend < 500) verdict = { label: "LEARNING", color: t.ink2, why: "under Rs500 spent - too early to judge" };
-      else if (j.booked > 0 && cpb !== null && cpb <= 1200) verdict = { label: "SCALE", color: t.teal, why: `booking calls at Rs${Math.round(cpb)} - raise budget 20-30%` };
-      else if (j.booked === 0 && a.spend > 1500) verdict = { label: "KILL", color: t.clay, why: `Rs${Math.round(a.spend)} spent, zero bookings` };
-      else if (ctr < 0.8) verdict = { label: "WATCH", color: t.ink1, why: `weak CTR ${ctr.toFixed(2)}% - creative not hooking` };
-      else if (a.frequency > 3) verdict = { label: "WATCH", color: t.ink1, why: `frequency ${a.frequency.toFixed(1)} - fatigue, rotate creative` };
-      else verdict = { label: "WATCH", color: t.ink1, why: "delivering - needs bookings to earn SCALE" };
+      // Until the metrics reply is in there is nothing to judge an ad on.
+      const j = adOutcomes14 ? judgeAd(a, adOutcomes14) : null;
+      let scoreSum = 0, scoreN = 0;
+      scoreByAd.forEach((e, key) => { if (namesAd(key, a)) { scoreSum += e.scoreSum; scoreN += e.scoreN; } });
       return {
-        ...a, ctr, cpl, cpb,
-        leads: j.n,
-        avgScore: j.scoreN ? Math.round(j.scoreSum / j.scoreN) : null,
-        booked: j.booked,
-        verdict,
+        ...a,
+        ctr: j?.ctr ?? 0,
+        cpl: j?.costPerLead ?? null,
+        cpb: j?.costPerBooking ?? null,
+        leads: j ? j.leads : null,
+        avgScore: scoreN ? Math.round(scoreSum / scoreN) : null,
+        booked: j ? j.booked : null,
+        held: j ? j.held : null,
+        verdict: j ? { label: j.verdict.label, color: verdictColor[j.verdict.label], why: j.verdict.why } : { label: "–", color: t.ink2, why: "" },
       };
     });
 
     return { cplSeries, cur, prev, adRows };
-  }, [adsData, leads, t]);
+  }, [adsData, leads, adOutcomes14, t]);
 
   // ── Operator layer: action queue, speed-to-touch, money, insights ──
   const ops = useMemo(() => {
@@ -2021,7 +2027,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5, minWidth: 460 }}>
                         <thead>
                           <tr style={{ color: t.ink2, textAlign: "left" }}>
-                            {["Ad", "Spend", "Leads", "CPL", "Score", "Bkd", "₹/Bkd", "Verdict"].map((h) => (
+                            {["Ad", "Spend", "Leads", "CPL", "Score", "Bkd", "₹/Bkd", "Held", "Verdict"].map((h) => (
                               <th key={h} style={{ padding: "5px 6px", fontWeight: 600, fontSize: 9.5, letterSpacing: "0.06em", textTransform: "uppercase", borderBottom: `1px solid ${t.hairline}` }}>{h}</th>
                             ))}
                           </tr>
@@ -2033,11 +2039,12 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                                 {a.adName || `…${a.adId.slice(-5)}`}
                               </td>
                               <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>₹{Math.round(a.spend).toLocaleString("en-IN")}</td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.leads}</td>
+                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.leads ?? "–"}</td>
                               <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.cpl !== null ? `₹${Math.round(a.cpl)}` : "–"}</td>
                               <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.avgScore ?? "–"}</td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.booked}</td>
+                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.booked ?? "–"}</td>
                               <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.cpb !== null ? `₹${Math.round(a.cpb)}` : "–"}</td>
+                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.held ?? "–"}</td>
                               <td style={{ padding: "6px" }}>
                                 <span style={{ color: a.verdict.color, fontWeight: 800, fontSize: 10.5, letterSpacing: "0.06em" }}>{a.verdict.label}</span>
                               </td>
@@ -2417,7 +2424,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
           </>
         )}
       </div>
-      <CreativeOutcomes t={t} attendedByAd={metrics.data?.attendance?.byAd} />
+      <CreativeOutcomes t={t} outcomes={metrics.data?.adOutcomes} />
     </main>
   );
 }

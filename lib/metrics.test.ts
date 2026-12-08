@@ -5,7 +5,7 @@ import {
   isTestIdentity, personKey, windowFor, PROGRAMME_MIN_AMOUNT,
   callsWithoutOutcome, callsToMark, markWindow, MARK_WINDOW_DAYS, MARK_LIST_MAX, MARK_CATCHUP_MAX_DAYS,
   looksLikeTestData, testRuleOf, hiddenAsTestOf, TEST_RULE_LABEL, PLACEHOLDER_EMAIL,
-  attendanceByRow, attendedByAd,
+  attendanceByRow, outcomesByAd,
   type Dataset, type LeadRecord, type BookingRecord, type CallRecord,
 } from "./metrics.ts";
 import { BUILT_IN_OWNER_PHONES } from "./owner-filter.ts";
@@ -458,12 +458,21 @@ const ATTENDANCE: Dataset = {
   ],
 };
 
-test("the per-ad attended count is the Calls sheet's count, and ignores the Leads sheet's own column", () => {
-  const byAd = attendedByAd(ATTENDANCE);
+// WP-C13 (DATA-02): the per-ad count is now outcomesByAd, in a window, and
+// `held` counts CALLS as the Showed tile does (it was women, all time, in
+// attendedByAd). These two tests were written for attendedByAd and are kept
+// against its successor: same fixture, same reasons a call does not count.
+const ALL_TIME = windowFor(0, NOW);
+/** Held calls by ad, all time: the shape attendedByAd returned. */
+const heldByAd = (data: Dataset) =>
+  new Map(outcomesByAd(data, [ALL_TIME], NOW)[0].filter((o) => o.held > 0).map((o) => [o.key, o.held]));
+
+test("the per-ad held count is the Calls sheet's count, and ignores the Leads sheet's own column", () => {
+  const byAd = heldByAd(ATTENDANCE);
   // Counted: the two women under ad A, one under ad B, one with no ad.
   assert.deepEqual([...byAd.entries()].sort(), [["", 1], [AD_A, 2], [AD_B, 1]]);
   const total = [...byAd.values()].reduce((a, b) => a + b, 0);
-  assert.equal(total, summarize(ATTENDANCE, windowFor(0, NOW), NOW).attended, "the same number the Showed tile shows, all time");
+  assert.equal(total, summarize(ATTENDANCE, ALL_TIME, NOW).attended, "the same number the Showed tile shows, all time");
   assert.equal(total, 4);
   // What the Leads column would have given, row by row: a different answer.
   const sheet = new Map<string, number>();
@@ -473,7 +482,7 @@ test("the per-ad attended count is the Calls sheet's count, and ignores the Lead
   assert.deepEqual([...sheet.entries()].sort(), [[AD_A, 2], [AD_B, 3]], "the fixture's two records disagree");
   // Not counted, each for its own reason.
   const woman = (phone: string) =>
-    attendedByAd({
+    heldByAd({
       leads: ATTENDANCE.leads.filter((l) => l.phone === phone),
       bookings: ATTENDANCE.bookings.filter((b) => b.phone === phone),
       calls: ATTENDANCE.calls,
@@ -486,11 +495,12 @@ test("the per-ad attended count is the Calls sheet's count, and ignores the Lead
   assert.equal(woman(BUILT_IN_OWNER_PHONES[0]).size, 0, "his own test");
 });
 
-test("a woman who joined counts once, under the first of her rows that names an ad", () => {
-  const byAd = attendedByAd(ATTENDANCE);
-  assert.equal(byAd.get(AD_A), 2, "two rows under one ad are one woman");
+test("a woman's calls count under the first of her rows that names an ad, and she is one lead", () => {
+  const byAd = heldByAd(ATTENDANCE);
+  assert.equal(byAd.get(AD_A), 2, "two rows under one ad are one woman, one held call");
   assert.equal(byAd.get(AD_B), 1, "a blank first row does not hide the ad on her second");
-  // Two calls, both joined: still one woman.
+  // Two calls, both joined: one woman, one lead, and TWO held calls, which is
+  // what the Showed tile counts too. (attendedByAd counted her once.)
   const twice: Dataset = {
     leads: [lead({ row: 201, phone: "9000000411", adId: AD_A })],
     bookings: [booking({ uid: "tw-1", phone: "9000000411" }), booking({ uid: "tw-2", phone: "9000000411" })],
@@ -499,7 +509,103 @@ test("a woman who joined counts once, under the first of her rows that names an 
       { bookingUid: "tw-2", occurredAt: iso(DAY), attended: true, scorecard: null },
     ],
   };
-  assert.deepEqual([...attendedByAd(twice).entries()], [[AD_A, 1]]);
+  assert.deepEqual(outcomesByAd(twice, [ALL_TIME], NOW)[0], [
+    { key: AD_A, leads: 1, booked: 2, held: 2, pastCalls: 2, markedCalls: 2, clients: 0, revenue: 0 },
+  ]);
+  assert.equal(summarize(twice, ALL_TIME, NOW).attended, 2);
+});
+
+// ── DATA-02: what each ad brought, from one source and one window ────────────
+
+const sumOf = (rows: ReturnType<typeof outcomesByAd>[number], f: "leads" | "booked" | "held" | "clients" | "revenue") =>
+  rows.reduce((n, o) => n + o[f], 0);
+
+test("by-ad outcomes add up to the tiles, in every window, on both fixtures", () => {
+  for (const [name, data] of [["FIXTURE", FIXTURE], ["ATTENDANCE", ATTENDANCE]] as const) {
+    const windows = [7, 14, 90, 0].map((d) => windowFor(d, NOW));
+    const lists = outcomesByAd(data, windows, NOW);
+    assert.equal(lists.length, windows.length, "one list per window, in the order asked");
+    windows.forEach((w, i) => {
+      const s = summarize(data, w, NOW);
+      const why = `${name}, window ${i}`;
+      assert.equal(sumOf(lists[i], "leads"), s.leads, `${why}: leads`);
+      assert.equal(sumOf(lists[i], "booked"), s.booked, `${why}: booked`);
+      assert.equal(sumOf(lists[i], "held"), s.attended, `${why}: held`);
+      assert.equal(sumOf(lists[i], "clients"), s.won, `${why}: clients`);
+      assert.equal(sumOf(lists[i], "revenue"), s.revenue, `${why}: revenue`);
+    });
+  }
+});
+
+test("each ad's row: leads, bookings, held calls, and how many past calls have an outcome", () => {
+  const [all] = outcomesByAd(ATTENDANCE, [ALL_TIME], NOW);
+  assert.deepEqual(all, [
+    // No ad on any row of hers: one woman, joined.
+    { key: "", leads: 1, booked: 1, held: 1, pastCalls: 1, markedCalls: 1, clients: 0, revenue: 0 },
+    // Ad A: three women (one on two rows). Two joined, one recorded as not.
+    { key: AD_A, leads: 3, booked: 3, held: 2, pastCalls: 3, markedCalls: 3, clients: 0, revenue: 0 },
+    // Ad B: four women. One joined; one call nobody marked (past, unmarked);
+    // one cancelled (a booking made, never a call); one never booked.
+    { key: AD_B, leads: 4, booked: 3, held: 1, pastCalls: 2, markedCalls: 1, clients: 0, revenue: 0 },
+  ]);
+  // His own test identity is in none of it, though the Calls sheet says he joined.
+  assert.equal(sumOf(all, "leads"), 8);
+});
+
+test("a call still ahead is neither past nor marked; one marked early is both", () => {
+  const data: Dataset = {
+    leads: [lead({ row: 401, phone: "9000000431", adId: AD_A }), lead({ row: 402, phone: "9000000432", adId: AD_A })],
+    bookings: [
+      booking({ uid: "ahead", phone: "9000000431", startAt: new Date(NOW + DAY).toISOString() }),
+      // Its slot began 30 minutes ago: inside the grace, so not yet past...
+      booking({ uid: "grace", phone: "9000000432", startAt: iso(30 * 60000) }),
+    ],
+    calls: [],
+  };
+  const w = { from: null, to: NOW + 2 * DAY };
+  assert.deepEqual(outcomesByAd(data, [w], NOW)[0], [
+    { key: AD_A, leads: 2, booked: 2, held: 0, pastCalls: 0, markedCalls: 0, clients: 0, revenue: 0 },
+  ]);
+  // ...unless he has already marked it.
+  const marked = { ...data, calls: [{ bookingUid: "grace", occurredAt: iso(30 * 60000), attended: true, scorecard: null }] };
+  assert.deepEqual(outcomesByAd(marked, [w], NOW)[0], [
+    { key: AD_A, leads: 2, booked: 2, held: 1, pastCalls: 1, markedCalls: 1, clients: 0, revenue: 0 },
+  ]);
+});
+
+test("clients and revenue go to her ad by the payment date, and the window is the same for everything", () => {
+  const data: Dataset = {
+    leads: [
+      // Signed up 40 days ago under ad A, call 30 days ago, paid 5 days ago.
+      lead({ row: 501, phone: "9000000441", adId: AD_A, createdAt: iso(40 * DAY), closedAmt: 30000, programmeValue: 30000, programmeCollected: 20000, closedAt: iso(5 * DAY) }),
+      // Signed up 3 days ago under ad B, paid a fee-sized amount: not a client.
+      lead({ row: 502, phone: "9000000442", adId: AD_B, createdAt: iso(3 * DAY), paid: true, paidAmount: 299, paidAt: iso(2 * DAY) }),
+    ],
+    bookings: [booking({ uid: "old-call", phone: "9000000441", createdAt: iso(35 * DAY), startAt: iso(30 * DAY) })],
+    calls: [{ bookingUid: "old-call", occurredAt: iso(30 * DAY), attended: true, scorecard: null }],
+  };
+  const [d14, d90] = outcomesByAd(data, [windowFor(14, NOW), windowFor(90, NOW)], NOW);
+  // 14 days: her money is in the window; her sign-up, booking and call are not.
+  assert.deepEqual(d14, [
+    { key: AD_A, leads: 0, booked: 0, held: 0, pastCalls: 0, markedCalls: 0, clients: 1, revenue: 20000 },
+    { key: AD_B, leads: 1, booked: 0, held: 0, pastCalls: 0, markedCalls: 0, clients: 0, revenue: 0 },
+  ]);
+  // 90 days: all of it, and still the COLLECTED amount, never the contract.
+  assert.deepEqual(d90, [
+    { key: AD_A, leads: 1, booked: 1, held: 1, pastCalls: 1, markedCalls: 1, clients: 1, revenue: 20000 },
+    { key: AD_B, leads: 1, booked: 0, held: 0, pastCalls: 0, markedCalls: 0, clients: 0, revenue: 0 },
+  ]);
+});
+
+test("a booking with no sheet row of her own sits under no ad, and is still counted", () => {
+  const data: Dataset = {
+    leads: [],
+    bookings: [booking({ uid: "no-row", phone: "9000000451", startAt: iso(2 * DAY) })],
+    calls: [{ bookingUid: "no-row", occurredAt: iso(2 * DAY), attended: true, scorecard: null }],
+  };
+  assert.deepEqual(outcomesByAd(data, [ALL_TIME], NOW)[0], [
+    { key: "", leads: 0, booked: 1, held: 1, pastCalls: 1, markedCalls: 1, clients: 0, revenue: 0 },
+  ]);
 });
 
 test("attendanceByRow: every row of hers carries the Calls sheet's answer, and an unmarked woman carries none", () => {
