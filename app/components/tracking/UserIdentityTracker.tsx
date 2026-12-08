@@ -9,6 +9,8 @@ import {
   buildMetaUserData,
   normalizeEmail,
   normalizePhone,
+  prepareIdentityHashes,
+  readyIdentityHashes,
 } from "../../lib/analytics";
 
 const STORAGE_KEY = "meta_user_identity";
@@ -30,6 +32,10 @@ declare global {
 // Custom Event trigger ("metaUserDataReady") that fires the GA4 "meta_userdata"
 // tag. Carries nested user_data, flat top-level fields, AND the metaUserData
 // object the tag reads — all with real, normalized values, never "undefined".
+//
+// Since 9-Dec-2026 (TRK-03, PR 1 of 2) it also carries em_sha256, ph_sha256 and
+// fn_sha256 where their hashes are ready (lib/identity-hash.ts). Added beside
+// the keys above; nothing is taken away here.
 function buildIdentityPayload(identity: UserIdentity): Record<string, unknown> {
   const event_id = generateEventId("meta_userdata");
   const payload: Record<string, unknown> = {
@@ -48,6 +54,7 @@ function buildIdentityPayload(identity: UserIdentity): Record<string, unknown> {
   if (fbc) payload.fbc = fbc;
   if (fbp) payload.fbp = fbp;
   payload.metaUserData = buildMetaUserData(identity, event_id);
+  Object.assign(payload, readyIdentityHashes(identity));
   return payload;
 }
 
@@ -76,6 +83,10 @@ export function persistUserIdentity(data: Partial<UserIdentity>) {
     const merged: UserIdentity = { ...existing, ...data };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
     window.user_identity = merged;
+    // Start hashing what she just gave, before anything is pushed, so the
+    // conversion push that follows can read the hashes once they are ready.
+    // Asynchronous: this call returns at once and never throws.
+    void prepareIdentityHashes(merged);
     pushIdentityReady(buildIdentityPayload(merged));
   } catch {
     // non-critical

@@ -11,6 +11,12 @@ import {
 } from "../components/tracking/pixel-core.ts";
 import { isOwnerDevice, markOwnerDevice as writeOwnerDeviceMarker } from "../../lib/pageview-beacon.ts";
 import { browserFbc } from "../../lib/fbc.ts";
+import {
+  createIdentityHasher,
+  normalizeEmail,
+  normalizePhone,
+  type HashedIdentity,
+} from "../../lib/identity-hash.ts";
 
 // Default OFF. When ON, app/components/tracking/MetaPixel.tsx initialises the
 // pixel from <head> and this file sends the pixel's PageViews itself. Must be
@@ -218,18 +224,41 @@ function getStoredIdentity(): UserData | undefined {
 // ── Meta normalization helpers ──────────────────────────────────────────────────
 // Meta hashes/matches normalized values. Email → lowercase + trimmed.
 // Phone → digits only, with country code (no '+', no leading zeros). India default.
+// Both live in lib/identity-hash.ts since 9-Dec-2026, unchanged, so the readable
+// keys below and the hashed keys are made from the same text.
+export { normalizeEmail, normalizePhone };
 
-export function normalizeEmail(email?: string): string {
-  return email ? email.trim().toLowerCase() : "";
+// ── Hashed identity (TRK-03, PR 1 of 2) ───────────────────────────────────────
+// Beside the readable keys, the pushes that carry her identity now carry
+// em_sha256, ph_sha256 and fn_sha256: the SHA-256 the server legs send for the
+// same person (lib/identity-hash.ts). Hashing is asynchronous and the track
+// functions are not, so persistUserIdentity starts it (prepareIdentityHashes)
+// and each push reads what is ready (readyIdentityHashes). Not ready yet: the
+// push goes out as it always did, without those keys, same event id.
+//
+// Additive only. No readable key, no event name and no event id changes here;
+// the readable keys come out in PR 2, after the GTM tags read the hashed ones.
+const identityHasher = createIdentityHasher({
+  storage: () => (typeof window === "undefined" ? undefined : window.sessionStorage),
+  subtle: () => globalThis.crypto?.subtle,
+});
+
+/**
+ * Starts hashing her identity. Called by persistUserIdentity, the moment she
+ * gives her details. Resolves when the hashes are stored; never rejects.
+ */
+export function prepareIdentityHashes(identity: UserData | undefined): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  return identityHasher.prepare(identity);
 }
 
-export function normalizePhone(phone?: string): string {
-  if (!phone) return "";
-  let digits = phone.replace(/\D/g, "").replace(/^0+/, "");
-  if (!digits) return "";
-  // 10-digit Indian mobile → prepend country code 91 → E.164 digits
-  if (digits.length === 10) digits = `91${digits}`;
-  return digits;
+/**
+ * The hashed keys that are ready for exactly this identity: only the ones whose
+ * own value is in `identity`, and only once their hash exists. Empty until then.
+ */
+export function readyIdentityHashes(identity: UserData | undefined): HashedIdentity {
+  if (typeof window === "undefined") return {};
+  return identityHasher.ready(identity);
 }
 
 // Builds the `metaUserData` object the GA4 "meta_userdata" tag reads.
@@ -318,6 +347,9 @@ function withUserSignals(payload: DLPayload, opts?: SignalOptions): DLPayload {
     if (identity.phone) payload.phone = normalizePhone(identity.phone);
     if (identity.first_name) payload.first_name = identity.first_name;
     if (identity.last_name) payload.last_name = identity.last_name;
+    // em_sha256 / ph_sha256 / fn_sha256, where ready (see "Hashed identity").
+    // Inside this block on purpose: a push without her identity gets none.
+    Object.assign(payload, readyIdentityHashes(identity));
   }
   if (external_id) payload.external_id = external_id;
   if (fbc) payload.fbc = fbc;
