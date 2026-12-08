@@ -45,12 +45,7 @@ const API_ROUTES = walk("app/api", (n) => n === "route.ts");
 const ADMIN_ROUTES = API_ROUTES.filter((f) => f.startsWith("app/api/admin/"));
 const OTHER_ROUTES = API_ROUTES.filter((f) => !f.startsWith("app/api/admin/"));
 
-const CRON_ROUTES = [
-  "/api/cron/journey",
-  "/api/cron/payment-reminder",
-  "/api/cron/meta-retry",
-  "/api/cron/ads-refresh",
-];
+const CRON_ROUTES = ["/api/cron/journey", "/api/cron/payment-reminder", "/api/cron/meta-retry", "/api/cron/ads-refresh", "/api/cron/owner-summary", "/api/cron/thyrowell-invites"];
 const WEBHOOKS = ["/api/cal-webhook", "/api/whatsapp-webhook", "/api/fathom-webhook", "/api/cashfree-webhook"];
 const routeFile = (address: string) => `app${address}/route.ts`;
 
@@ -177,13 +172,13 @@ test("SOURCE: no webhook asks for the desk key or a browser session", () => {
 
 test("SOURCE, both ways: each webhook still runs its own signature check, refusing a mismatch with 401 and going on otherwise", () => {
   const cal = code(routeFile("/api/cal-webhook"));
-  assert.match(cal, /const sig = verifyCalSignature\(rawBody, signature\)/, "Cal.com: the raw body is checked against x-cal-signature-256");
+  assert.match(cal, /const sig = verifyCalSignature\(rawBody, signature, process\.env\.CAL_WEBHOOK_SECRET\)/, "Cal.com: the raw body is checked against x-cal-signature-256");
   assert.match(cal, /if \(sig === 'mismatch'\) \{[\s\S]{0,300}?\{ status: 401 \}/, "Cal.com: a mismatch is refused");
-  assert.match(cal, /\? 'valid' : 'mismatch'/, "Cal.com: a matching signature is valid");
+  assert.match(code("lib/cal-signature.ts"), /\? "valid" : "mismatch"/, "Cal.com: a matching signature is valid");
 
   const wa = code(routeFile("/api/whatsapp-webhook"));
   assert.match(wa, /const verdict = verifyMetaSignature\(raw, req\.headers\.get\("x-hub-signature-256"\), process\.env\.WHATSAPP_APP_SECRET\);/);
-  assert.match(wa, /if \(gate\.reject\) return NextResponse\.json\(\{ ok: false, error: "bad signature" \}, \{ status: 401 \}\);/, "WhatsApp: a refused signature is a 401");
+  assert.match(wa, /if \(gate\.reject\) \{[\s\S]{0,300}?return NextResponse\.json\(\{ ok: false, error: "bad signature" \}, \{ status: 401 \}\);/, "WhatsApp: a refused signature is a 401");
   assert.match(wa, /hub\.verify_token/, "WhatsApp: the GET handshake is still answered");
 
   const fathom = code(routeFile("/api/fathom-webhook"));
@@ -191,8 +186,9 @@ test("SOURCE, both ways: each webhook still runs its own signature check, refusi
   assert.match(fathom, /if \(sig === "mismatch"\) \{[\s\S]{0,300}?\{ status: 401 \}/, "Fathom: a mismatch is refused");
 
   const cashfree = code(routeFile("/api/cashfree-webhook"));
-  assert.match(cashfree, /if \(!verifyCashfreeSignature\(rawBody, timestamp, signature\)\) \{[\s\S]{0,300}?\{ status: 401 \}/, "Cashfree: a bad signature is refused");
-  assert.match(cashfree, /function verifyCashfreeSignature\(rawBody: string, timestamp: string, signature: string\): boolean \{/, "Cashfree: a matching signature goes on");
+  assert.match(cashfree, /const sig = verifyCashfreeSignature\(rawBody, timestamp, signature,/, "Cashfree: the raw body is checked");
+  assert.match(cashfree, /if \(sig === 'mismatch'\) \{[\s\S]{0,300}?\{ status: 401 \}/, "Cashfree: a bad signature is refused");
+  assert.match(code("lib/cashfree-signature.ts"), /export function verifyCashfreeSignature\(/, "Cashfree: a matching signature goes on");
 });
 
 // ── /api/health: public, no key, no session ──────────────────────────────────
