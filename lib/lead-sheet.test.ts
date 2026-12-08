@@ -57,7 +57,7 @@ function sampleFields(email = "asha@example.com"): LeadFields {
     timestamp: "2026-06-20T10:00:00.000Z",
     leadId: "lead_123",
     name: "Asha",
-    phone: "+919812345678",
+    phone: "+919000000041",
     email,
     city: "Mumbai",
     age: "",
@@ -177,13 +177,13 @@ test("colLetter maps indexes to A1 letters", () => {
 // paying customer and made "who actually paid" unanswerable.
 
 const LEAD_IDS = ["Lead ID", "quiz_1_a", "quiz_2_b", "quiz_3_c"];
-const PHONES = ["Phone", "9876543210.0", "9998887776", ""];
+const PHONES = ["Phone", "9000000042.0", "9000000043", ""];
 const EMAILS = ["Email", "meenal@example.com", "noreply@swapnilumbarkarfitness.in", "kavya@example.com"];
 
 test("findLeadRowNumber matches on Lead ID first", () => {
   const row = findLeadRowNumber({
     leadIds: LEAD_IDS, phones: PHONES, emails: EMAILS,
-    leadId: "quiz_2_b", phone: "9876543210", email: "meenal@example.com",
+    leadId: "quiz_2_b", phone: "9000000042", email: "meenal@example.com",
   });
   // Lead ID must win over the phone/email that point at a different row
   assert.equal(row, 3);
@@ -192,9 +192,9 @@ test("findLeadRowNumber matches on Lead ID first", () => {
 test("findLeadRowNumber falls back to phone, ignoring sheet float formatting", () => {
   const row = findLeadRowNumber({
     leadIds: LEAD_IDS, phones: PHONES, emails: EMAILS,
-    leadId: "", phone: "+91 98765 43210",
+    leadId: "", phone: "+91 90000 00042",
   });
-  assert.equal(row, 2, "9876543210.0 in the sheet must match +91 98765 43210");
+  assert.equal(row, 2, "9000000042.0 in the sheet must match +91 90000 00042");
 });
 
 test("findLeadRowNumber falls back to email last", () => {
@@ -219,17 +219,17 @@ test("findLeadRowNumber picks the NEWEST row when a phone repeats", () => {
   // she just created, not the one from her first visit — marking the old one
   // leaves the new row unpaid and the reminder cron chases a paying customer.
   const leadIds = ["Lead ID", "dq_old", "dq_new"];
-  const phones = ["Phone", "9104393630", "9104393630"];
+  const phones = ["Phone", "9000000044", "9000000044"];
   const emails = ["Email", "a@b.com", "a@b.com"];
-  assert.equal(findLeadRowNumber({ leadIds, phones, emails, phone: "9104393630" }), 3);
+  assert.equal(findLeadRowNumber({ leadIds, phones, emails, phone: "9000000044" }), 3);
   assert.equal(findLeadRowNumber({ leadIds, phones, emails, email: "a@b.com" }), 3);
   // An exact Lead ID still wins over the phone fallback.
-  assert.equal(findLeadRowNumber({ leadIds, phones, emails, leadId: "dq_old", phone: "9104393630" }), 2);
+  assert.equal(findLeadRowNumber({ leadIds, phones, emails, leadId: "dq_old", phone: "9000000044" }), 2);
 });
 
 test("findLeadRowNumber returns undefined when nothing matches", () => {
   assert.equal(
-    findLeadRowNumber({ leadIds: LEAD_IDS, phones: PHONES, emails: EMAILS, leadId: "nope", phone: "1112223334" }),
+    findLeadRowNumber({ leadIds: LEAD_IDS, phones: PHONES, emails: EMAILS, leadId: "nope", phone: "9000000099" }),
     undefined,
   );
 });
