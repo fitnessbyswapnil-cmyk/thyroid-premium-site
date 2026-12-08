@@ -53,6 +53,7 @@ import {
 } from "./lead-outbox.ts";
 import { OUTBOX_CALLS_PER_ROW, runLeadOutbox } from "./lead-outbox-run.ts";
 import { COUNT_LEAD_ON_SERVER_ERROR, POST_RETRY_WAITS_MS, leadCountedFrom, postJsonWithBotCheck } from "./bot-check-post.ts";
+import { timedCache } from "./timed-cache.ts";
 
 const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 
@@ -1289,4 +1290,74 @@ test("postWithBotCheck with the bot check on: a fresh token per try, and the one
   const refused = fakeFetch([403]);
   assert.equal((await postJsonWithBotCheck(fakeBot(true).bot, "/api/quiz-lead", BODY, refused.io)).status, 403);
   assert.equal(refused.bodies.length, 2, "a second refusal is final");
+});
+
+// ── /api/lead-status: one sheet read a minute ───────────────────────────────
+
+test("lead-status cache: two calls inside 60 seconds make one sheet read; a call after 61 seconds makes a second", async () => {
+  let clock = NOW;
+  let reads = 0;
+  const cache = timedCache<string[][]>(60_000, () => clock);
+  const load = async () => {
+    reads++;
+    return [["Timestamp", "Lead ID"], [AT, `${LEAD}_${reads}`]];
+  };
+  const first = await cache.get(load);
+  clock = NOW + 59_000;
+  const second = await cache.get(load);
+  assert.equal(reads, 1);
+  assert.equal(second, first, "the held copy, not a new read");
+  clock = NOW + 61_000;
+  const third = await cache.get(load);
+  assert.equal(reads, 2);
+  assert.equal(third[1][1], `${LEAD}_2`);
+  // The minute is counted from the read that filled it.
+  clock = NOW + 61_000 + 59_000;
+  await cache.get(load);
+  assert.equal(reads, 2);
+});
+
+test("lead-status cache: a failed read is not kept, calls in flight share one read, and a clock set back is not trusted", async () => {
+  let clock = NOW;
+  let reads = 0;
+  const cache = timedCache<number>(60_000, () => clock);
+  await assert.rejects(cache.get(async () => {
+    reads++;
+    throw new Error("the sheet did not answer");
+  }));
+  assert.equal(await cache.get(async () => ++reads), 2, "the next call reads again");
+
+  const shared = timedCache<number>(60_000, () => clock);
+  let slow = 0;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const load = async () => {
+    slow++;
+    await held;
+    return slow;
+  };
+  const both = Promise.all([shared.get(load), shared.get(load)]);
+  release();
+  assert.deepEqual(await both, [1, 1]);
+  assert.equal(slow, 1);
+
+  clock = NOW - 5_000;
+  assert.equal(await shared.get(async () => 7), 7, "a clock that went backwards reads again");
+  shared.clear();
+  assert.equal(await shared.get(async () => 9), 9);
+});
+
+test("/api/lead-status reuses its sheet read for 60 seconds, in memory only, and its answer is unchanged", () => {
+  const route = src("app/api/lead-status/route.ts");
+  assert.match(route, /const SHEET_REUSE_MS = 60_000;/);
+  assert.match(route, /const leadsRows = timedCache<string\[\]\[\]>\(SHEET_REUSE_MS\);/);
+  assert.match(route, /const all = await leadsRows\.get\(async \(\) => \{/);
+  assert.match(route, /return NextResponse\.json\(leadStatusFrom\(all, leadId\)\);/);
+  assert.match(route, /!A1:DZ`/);
+  assert.doesNotMatch(route, /export const revalidate/);
+  assert.match(route, /export const dynamic = "force-dynamic";/);
+  // The id is still refused before anything is read, cached or not.
+  assert.ok(route.indexOf("isLeadIdShape(") < route.indexOf("leadsRows.get("));
+  // The read fails inside the route's own try: an error still answers "unknown".
+  assert.ok(route.indexOf("try {") < route.indexOf("leadsRows.get(") && route.indexOf("leadsRows.get(") < route.indexOf("} catch (err) {"));
 });
