@@ -29,6 +29,7 @@
 
 import { appendMessage } from './wa-messages.ts'
 import { optOutSkip } from './wa-optout.ts'
+import { CAP_HOLD_ERROR, isCappedNow } from './wa-cap.ts'
 import { formatQuizDate } from './welcome-plan.ts'
 import { isOwnerTestIdentity } from './owner-filter.ts'
 
@@ -423,6 +424,14 @@ export async function sendAssessmentResult(
  * which shows her no booking. (2) and (3) are marketing and ask for the call,
  * so where they would have been the fallback she gets nothing, returned as
  * `skipped` so the poll settles her row instead of retrying it.
+ *
+ * THE 24-HOUR HOLD (WA-10, lib/wa-cap.ts): (2) and (3) are marketing, so
+ * neither goes to a number Meta's per-user limit (#131049) blocked in the last
+ * 24 hours. It is asked once, at the moment a marketing template would
+ * otherwise be sent, and never for (1): her utility result is not held. A
+ * held send comes back as `error: 'capped_24h'`, not `skipped`, so the poll
+ * leaves her row due and tries again on a later run. `cap.capped` is for the
+ * tests; the default reads D1 (one read, on this path only).
  */
 export async function sendQuizResult(
   phone: string,
@@ -431,10 +440,13 @@ export async function sendQuizResult(
   personal: { score: string; markers: string },
   completedAtMs: number,
   opts: { resultOnly?: boolean } = {},
+  cap: { capped?: (phone: string) => Promise<boolean> } = {},
 ): Promise<{ result: WhatsAppResult; template: string }> {
   const resultOnly = opts.resultOnly === true
+  const heldForCap = (): Promise<boolean> => (cap.capped ?? isCappedNow)(phone).catch(() => false)
   if (!(leadId && personal.score && personal.markers)) {
     if (resultOnly) return { result: { sent: false, skipped: 'result only: no score to send' }, template: 'none (result only)' }
+    if (await heldForCap()) return { result: { sent: false, error: CAP_HOLD_ERROR }, template: 'welcome_lead_v2 (held)' }
     return { result: await sendWelcomeLead(phone, fullName), template: 'welcome_lead_v2' }
   }
   const completedOn = formatQuizDate(completedAtMs)
@@ -447,6 +459,11 @@ export async function sendQuizResult(
       result: { sent: false, skipped: `result only: ${r.error ?? 'utility template not sendable'}`.slice(0, 120) },
       template: `${ASSESSMENT_RESULT_TEMPLATE} (result only, no fallback)`,
     }
+  }
+
+  // Marketing from here on: not inside 24 hours of a per-user block.
+  if (await heldForCap()) {
+    return { result: { sent: false, error: CAP_HOLD_ERROR }, template: 'welcome_lead_score_v2 (fallback, held)' }
   }
 
   r = await sendTryingLanguages((language) => sendWelcomeLeadWithLink(phone, fullName, leadId, personal, language))
