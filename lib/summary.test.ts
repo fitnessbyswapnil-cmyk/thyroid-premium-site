@@ -96,10 +96,14 @@ test("pillar and deliverable text is his, verbatim", () => {
 
 test("the support and community rows follow the Terms, and the old words stay out", () => {
   // The clauses the two rows answer to. If one changes, revisit the rows.
-  const terms = readFileSync(join(import.meta.dirname, "legal/terms-v1-0.ts"), "utf8");
-  assert.match(terms, /11\.1 WhatsApp support is available Monday to Saturday/);
-  assert.match(terms, /11\.2 The Company shall respond to messages received within the Support Window within one \(1\) Working Day/);
-  assert.match(terms, /\| Client community access \| During the Program Term \|/);
+  // Read in v1.0, which the rows were written against, and in v1.1, the
+  // current version since WP-A11: the three clauses are the same in both.
+  for (const file of ["legal/terms-v1-0.ts", "legal/terms-v1-1.ts"]) {
+    const terms = readFileSync(join(import.meta.dirname, file), "utf8");
+    assert.match(terms, /11\.1 WhatsApp support is available Monday to Saturday/, file);
+    assert.match(terms, /11\.2 The Company shall respond to messages received within the Support Window within one \(1\) Working Day/, file);
+    assert.match(terms, /\| Client community access \| During the Program Term \|/, file);
+  }
   // Everything the list can print: titles, bodies, both kinds of tag.
   const printed = [...deliverablesFor([]), ...build().model!.deliverables]
     .map((d) => `${d.title} ${d.body} ${d.tag}`)
