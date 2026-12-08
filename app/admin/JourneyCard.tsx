@@ -31,6 +31,8 @@ import { StatusPill } from "./ui/StatusPill";
 import { JourneySteps } from "./ui/JourneySteps";
 import { PrecallTools } from "./PrecallTools";
 import { DriveStatus, useDriveTools, useOnce, type DriveTools, type Ink } from "./RowTools";
+import { ThyroWellInvite } from "./ThyroWellInvite";
+import { saleRecorded } from "@/lib/thyrowell-invite-words";
 import { inr, sameIstDay, sendPath, span, type CardAction, type ClientCard, type PaidAsk, type SendPlan } from "@/lib/next-action";
 import { draftWaLink, firstName } from "@/lib/draft-message";
 import { paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
@@ -690,6 +692,13 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
         <div style={{ marginTop: 10 }}>
           <PrecallTools t={t} name={card.name} phone={card.phone} when={card.callAt} apiKey={hooks.adminKey} mediaId={card.report?.mediaId} />
         </div>
+      ) : null}
+
+      {/* Her ThyroWell invite: its own button, only once a programme sale is
+          recorded, and never part of "Did she pay?". Nothing renders until
+          THYROWELL_INVITE is switched on (./ThyroWellInvite). */}
+      {saleRecorded(card) && card.phone ? (
+        <ThyroWellInvite t={t} adminKey={hooks.adminKey} phone={card.phone} email={card.email} nowMs={nowMs} />
       ) : null}
 
       <DriveStatus tools={tools} t={t} ink={ink} name={card.name} phone={card.phone} inlineSend={!hasJob("summary")} />

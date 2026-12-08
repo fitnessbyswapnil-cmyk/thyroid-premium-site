@@ -51,6 +51,7 @@ import { AutomationToggles } from "./AutomationToggles";
 import { PaymentLinksCard } from "./PaymentLinksCard";
 import { RetentionCard } from "./RetentionCard";
 import { markOwnerDevice } from "./adminKey";
+import { ThyroWellInviteTest } from "./ThyroWellInvite";
 
 type Data = {
   generatedAt: string;
@@ -569,6 +570,8 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             <div style={box}><AutomationToggles t={t} apiKey={adminKey} /></div>
             <div style={box}><PaymentLinksCard t={t} apiKey={adminKey} /></div>
             <div style={box}><RetentionCard t={t} apiKey={adminKey} /></div>
+            {/* Shows only while THYROWELL_INVITE is "owner": his own test of the invite. */}
+            <ThyroWellInviteTest t={t} adminKey={adminKey} nowMs={nowMs} box={box} />
           </div>
         ) : (
           <Button t={t} variant="secondary" size="md" onClick={() => setShowSettings(true)}>
