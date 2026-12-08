@@ -55,6 +55,14 @@
  * story never goes on typed text. Women the switch does not cover keep the
  * story path above exactly as it was. Every path shares one Cal.com read per
  * request, and all of it runs in after().
+ *
+ * BOOKED-PAGE SENTENCE AND PARTNER QUESTION (lib/send-modes confirm_text and
+ * partner_ask, both "owner" until he turns them on, 9-Dec-2026): the typed
+ * "Confirming I will be there." from /booking-confirmed gets the Confirm
+ * reply, and a woman who decides with someone is asked once whether they will
+ * join; her tap is noted on her Leads row and answered with one line
+ * (lib/confirm-reply, lib/partner-ask). Inside the WA_TEMPLATES_V3 block, in
+ * after(), with the two switches read at most once per request.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -79,11 +87,16 @@ import {
 } from "@/lib/precall-story";
 import {
   confirmTapsOf,
+  partnerAnswerTapsOf,
   reportAnswerTapsOf,
   runConfirmReplies,
+  runPartnerAnswers,
   runReportAck,
   runReportAnswers,
 } from "@/lib/confirm-reply";
+import { readModes, type Modes } from "@/lib/send-modes";
+import { writePartnerOnCall } from "@/lib/partner-ask";
+import { getSheetsClient } from "@/app/api/admin/_lib";
 import {
   bookingAlertKey,
   ownerAlertPhone,
@@ -138,6 +151,12 @@ export async function POST(req: NextRequest) {
   // one of the after() jobs below actually asks.
   let upcoming: Promise<UpcomingBooking[] | null> | null = null;
   const readUpcoming = () => (upcoming ??= readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }));
+
+  // The switches confirm_text and partner_ask (lib/send-modes): one D1 read
+  // per request at most, made inside an after() job below and only when that
+  // job needs it. readModes never throws; unreadable reads as off.
+  let modesRead: Promise<Modes> | null = null;
+  const sendModes = () => (modesRead ??= readModes());
 
   // Her saved report gets "Got it" (lib/confirm-reply), only while the
   // WA_TEMPLATES_V3 switch is not off: otherwise nothing is even passed. It
@@ -244,13 +263,14 @@ export async function POST(req: NextRequest) {
       console.error("[reschedule-reply] not scheduled:", err instanceof Error ? err.message : String(err));
     }
 
-    // "Confirm my call": one reply per tap, the story after the first.
+    // "Confirm my call": one reply per tap, the story after the first. The
+    // booked page's typed sentence counts too, while confirm_text covers her.
     try {
       const confirms = confirmTapsOf(body);
       if (confirms.length) {
         after(async () => {
           try {
-            await runConfirmReplies(confirms, { mode: v3Mode, storyMode, trusted: gate.trusted }, {
+            await runConfirmReplies(confirms, { mode: v3Mode, storyMode, trusted: gate.trusted, modes: sendModes }, {
               readBookings: readUpcoming,
               isOptedOut: (phone) => isOptedOut(phone),
               db: getLedgerDb,
@@ -288,6 +308,30 @@ export async function POST(req: NextRequest) {
       }
     } catch (err) {
       console.error("[report-answer] not scheduled:", err instanceof Error ? err.message : String(err));
+    }
+
+    // Her answer to the partner question (interactive button reply), behind
+    // the switch partner_ask: noted on her Leads row, one line back.
+    try {
+      const partnerAnswers = partnerAnswerTapsOf(body);
+      if (partnerAnswers.length) {
+        after(async () => {
+          try {
+            await runPartnerAnswers(partnerAnswers, { mode: v3Mode, trusted: gate.trusted, modes: sendModes }, {
+              readBookings: readUpcoming,
+              isOptedOut: (phone) => isOptedOut(phone),
+              db: getLedgerDb,
+              sendText: sendWhatsAppText,
+              appendMessage,
+              writePartnerOnCall: (phone, answer) => writePartnerOnCall(getSheetsClient, phone, answer),
+            });
+          } catch (err) {
+            console.error("[partner-answer] threw (swallowed):", err instanceof Error ? err.message : String(err));
+          }
+        });
+      }
+    } catch (err) {
+      console.error("[partner-answer] not scheduled:", err instanceof Error ? err.message : String(err));
     }
   }
 
