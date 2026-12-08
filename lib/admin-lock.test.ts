@@ -60,7 +60,8 @@ test("SOURCE: checkAdminKey is the header against ADMIN_DASH_KEY through the one
 });
 
 test("SOURCE: no route reads a key from the address", () => {
-  assert.ok(API_ROUTES.length >= 50, `found ${API_ROUTES.length} routes: the walk is looking in the right place`);
+  // 47 since OPS-03 retired the unused desk routes and the report reader's; it was 62.
+  assert.ok(API_ROUTES.length >= 40, `found ${API_ROUTES.length} routes: the walk is looking in the right place`);
   for (const f of API_ROUTES) {
     assert.doesNotMatch(code(f), /searchParams\s*\.get\(\s*["'`](k|key|admin_key|adminKey)["'`]\s*\)/, `${f} takes no key from the address`);
   }
@@ -83,7 +84,7 @@ test("SOURCE: no desk screen puts the key into an address", () => {
 });
 
 test("SOURCE: every desk route still checks the key itself: the sign-in is in front of the key, not instead of it", () => {
-  // 29 since ten unused desk routes were retired (OPS-03); it was 39.
+  // 28 since the unused desk routes were retired (OPS-03); it was 39.
   assert.ok(ADMIN_ROUTES.length >= 25, `found ${ADMIN_ROUTES.length} desk routes`);
   for (const f of ADMIN_ROUTES) assert.match(code(f), /checkAdminKey\(/, `${f} checks the key`);
 });
@@ -103,7 +104,8 @@ test("BEHAVIOUR: every desk route and desk page is behind the sign-in", () => {
 });
 
 test("BEHAVIOUR: no other API route is behind the sign-in", () => {
-  assert.ok(OTHER_ROUTES.length >= 20, `found ${OTHER_ROUTES.length} routes outside the desk`);
+  // 19 since the report reader's four routes were retired (OPS-03); it was 23.
+  assert.ok(OTHER_ROUTES.length >= 15, `found ${OTHER_ROUTES.length} routes outside the desk`);
   for (const f of OTHER_ROUTES) assert.equal(behindDeskSignIn(addressOf(f)), false, addressOf(f));
 });
 

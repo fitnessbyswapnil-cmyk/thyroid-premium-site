@@ -21,9 +21,9 @@
  *
  * WHERE THE MARKERS COME FROM, THIS FILE DOES NOT CARE
  * The composer takes MarkerRow[] from anywhere: typed rows first, her notes
- * Doc otherwise (pickMarkers). Claude reading her report (a Claude Code
- * routine, whose <ReadReportWithClaude> component mounts in the slot on the
- * card, app/admin/PrecallTools) plugs in BEFORE this file, not inside it: it
+ * Doc otherwise (pickMarkers). A report reader (the slot on the card,
+ * app/admin/PrecallTools; the Claude routine that filled it was retired on
+ * 9-Dec-2026) plugs in BEFORE this file, not inside it: it
  * pre-fills the editable rows through mergeReadRows, he checks them against
  * the report, and they arrive here as typed rows. So a value read off the
  * report never reaches a PDF he did not look at, and nothing it reads ever

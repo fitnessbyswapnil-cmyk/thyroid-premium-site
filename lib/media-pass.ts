@@ -14,9 +14,9 @@
  * is not the key, it opens no other admin route, and it cannot be stretched,
  * because no pass is accepted for longer than MEDIA_PASS_TTL_S.
  *
- * One more reader takes the same pass: the Claude routine's report address
- * (app/api/ai-runner/jobs/[id]/report), and there only together with the id
- * of a job that is still open.
+ * One more reader took the same pass until 9-Dec-2026: the Claude routine's
+ * report address, retired with the routine's other routes (OPS-03,
+ * retired/2026-12/). The desk's own media route is the only reader now.
  *
  * Imports only node:crypto (nodejs_compat is on), like lib/turnstile.ts, so the
  * tests can load it under `node --test`.

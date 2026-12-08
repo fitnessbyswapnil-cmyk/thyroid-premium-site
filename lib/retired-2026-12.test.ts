@@ -39,6 +39,20 @@ const RETIRED_SENDERS = ["replay-schedule", "fathom-backfill", "capi-test", "bro
 const RETIRED_READERS = ["templates", "lead", "ledger", "reports", "wa-account", "wa-token-check"];
 const RETIRED_ADMIN = [...RETIRED_SENDERS, ...RETIRED_READERS];
 
+/** "Read report with Claude": the button, its hook, its desk route, the routine's four routes, its module and its guide. */
+const RETIRED_REPORT_READER = [
+  "app/admin/ReadReportWithClaude.tsx",
+  "app/admin/useAiJob.ts",
+  "app/api/admin/ai-jobs/route.ts",
+  "app/api/ai-runner/jobs/[id]/route.ts",
+  "app/api/ai-runner/jobs/[id]/result/route.ts",
+  "app/api/ai-runner/jobs/[id]/fail/route.ts",
+  "app/api/ai-runner/jobs/[id]/report/route.ts",
+  "lib/ai-jobs.ts",
+  "lib/ai-jobs.test.ts",
+  "docs/ai-runner.md",
+];
+
 /** Everything that is built into the worker, or configures it. */
 const LIVE_SOURCES = [
   ...walk("app", (n) => /\.(ts|tsx)$/.test(n)),
@@ -75,6 +89,27 @@ test("GONE: nothing that is built calls a retired route, and nothing imports fro
   assert.match("`/api/admin/lead?leadId=${id}`", address);
   assert.doesNotMatch('fetch("/api/admin/lead-status")', address);
   assert.doesNotMatch('fetch("/api/admin/send-template")', address);
+});
+
+test("GONE: the report reader is out of the app, button and routes together, and kept in retired/2026-12/", () => {
+  for (const f of RETIRED_REPORT_READER) {
+    assert.equal(existsSync(join(root, f)), false, `${f} is retired`);
+    assert.ok(existsSync(join(root, `retired/2026-12/${f}`)), `retired/2026-12/${f} is there to bring back`);
+  }
+  assert.equal(existsSync(join(root, "app/api/ai-runner")), false, "no address is left for the routine to call");
+  // Nothing that is built starts a job, follows one, or names the routine's secret.
+  for (const f of LIVE_SOURCES) {
+    const src = code(f);
+    assert.doesNotMatch(src, /\/api\/(?:ai-runner|admin\/ai-jobs)\b/, `${f} still calls the report reader`);
+    assert.doesNotMatch(src, /ReadReportWithClaude|useAiJob|lib\/ai-jobs|CLAUDE_ROUTINE_/, `${f} still reaches for the report reader`);
+  }
+  // The card still takes her markers by hand: the slot is there, and empty.
+  const card = read("app/admin/PrecallTools.tsx");
+  assert.match(card, /function ReportReaderSlot\(props: ReportReaderProps & \{ apiKey\?: string \}\): JSX\.Element \| null \{\s*\/\/[^\n]*\n\s*void props;\s*return null;\s*\}/);
+  assert.match(card, /<ReportReaderSlot t=\{t\} phone=\{phone\} mediaId=\{mediaId\}/, "the slot keeps its place on the card");
+  assert.match(card, /Her report markers/, "manual entry is untouched");
+  // The table the jobs lived in is left alone: no migration drops it.
+  assert.ok(existsSync(join(root, "migrations/0007_ai_jobs.sql")));
 });
 
 test("GONE: the tsconfig and the test run still leave retired/ out", () => {

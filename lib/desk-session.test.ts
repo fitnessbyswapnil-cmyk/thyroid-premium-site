@@ -135,7 +135,7 @@ test("a sign-in page where data was expected: said once, answered as 503 JSON, a
   assert.equal(h.ended(), 1);
   assert.equal(h.calls.length, 1);
 
-  for (const url of ["/api/admin/messages", "/api/admin/today", "/api/admin/ai-jobs?id=1"]) {
+  for (const url of ["/api/admin/messages", "/api/admin/today", "/api/admin/metrics?from=2026-12-01"]) {
     const res = await h.watched(url, { headers: { "x-admin-key": "test-only-desk-key-7f3a" } });
     assert.equal(res.status, SIGN_IN_ENDED_STATUS);
     assert.match(res.headers.get("content-type") ?? "", /application\/json/);
