@@ -112,6 +112,9 @@ import LeanMethod from "./LeanMethod";
  * inside Meta's rule — the standard bans the promise "without disclaimers or
  * qualifiers". The personal-attributes rule above is NOT overridden: no
  * sentence here tells the reader she has a thyroid condition.
+ *
+ * 8-DEC-2026 (WP-A2): the override ended. The headline promises his work and
+ * carries no kilogram figure; see the notes at the h1.
  */
 
 // The proof blocks (7-Dec-2026, owner picked each look from three):
@@ -461,13 +464,31 @@ export default function DecodePage() {
                 therefore stated as what coaching can honestly move — metabolism,
                 energy, strength — and the guarantee carries the weight the
                 kilogram figure used to. */}
-            {/* The key number is red, like the ad's (6-Dec-2026). It stays
-                the ONE red phrase in the headline: the method's name is
-                set in ink (7-Dec-2026), so the section system's one-key-word
-                rule holds here too. Until 7-Dec the promise read "lose 10+ kg,
-                improve your metabolism & energy levels in 90 days". */}
-            I&rsquo;ll help you lose <span className="decode-gold">10+&nbsp;kg</span> and get your energy back in 90&nbsp;days with my Thyroid L.E.A.N.&nbsp;Method
+            {/* ONE red phrase in the headline, as since 6-Dec-2026: the
+                method's name is set in ink (7-Dec-2026), so the section
+                system's one-key-word rule holds here too.
+
+                8-Dec-2026 (WP-A2, LEG-01): the headline promises his work,
+                what he finds and the plan he builds, and carries no kilogram
+                figure, so it lines up with Terms 15.2. The red phrase moved
+                from the figure to "what is blocking it". From 7-Dec until
+                then it read "I'll help you lose 10+ kg and get your energy
+                back in 90 days with my Thyroid L.E.A.N. Method". One headline
+                ships: the old one is not kept as a variant. "90-day" is
+                kept on one line: a wide screen broke it after the hyphen. */}
+            Thyroid weight stuck? I&rsquo;ll find <span className="decode-gold">what is blocking it</span> and build your <span className="whitespace-nowrap">90-day</span> plan with my Thyroid L.E.A.N.&nbsp;Method.
           </h1>
+
+          {/* THE PROOF SENTENCE GOES HERE, directly under the headline, and
+              is NOT on the page yet (8-Dec-2026, WP-A2). It states the range
+              of kilos his clients lost in 90 days, then that results differ
+              from woman to woman. The two figures are the owner's, from his
+              client records; nobody else fills them in and no placeholder
+              ships. The exact sentence and its place (between this headline
+              and the week-4 line) are pinned in lib/decode-landing.test.ts,
+              beside a todo that says what to change when it goes in. Client
+              results stay proof, never the promise. Do not give it the class
+              hero-proof: that one is the stat tiles' (premium/hero-media.css). */}
 
           {/* THE WEEK-4 PROMISE (owner approved, 7-Dec-2026). Until then this
               line read "Or I'll keep coaching you free until you get there."
@@ -481,11 +502,16 @@ export default function DecodePage() {
             Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.
           </p>
 
-          {/* 7-Dec-2026 (Aakash order): the "doing everything right" half of
-              the old qualifier, then the four things the method works on,
-              by their L.E.A.N. names. */}
+          {/* 8-Dec-2026 (WP-A2, OFF-04): three true sentences about how he
+              works. They replaced "L.E.A.N. works on 4 things: Labs Decoded,
+              Eat for Hormones, Activate Metabolism and Nourish Recovery."
+              (7-Dec-2026); the four names are still on the page, in the
+              method block (LeanMethod). Set as one paragraph on purpose: on
+              a 390px phone it is three lines, the same height as the line
+              it replaced, so the video and the button do not move down for
+              it. One sentence to a line costs one more line (28px). */}
           <p className="hero-sub mb-0 mt-3 text-[length:var(--fs-base)] leading-[var(--lh-body)] text-[var(--t2)]">
-            L.E.A.N. works on 4 things: Labs Decoded, Eat for Hormones, Activate Metabolism and Nourish Recovery.
+            Thyroid only. I coach you myself, every week. I work alongside your doctor and never touch your medicine.
           </p>
 
           {/* THE META QUALIFIER WAS REMOVED HERE ON 08-NOV-2026, on the owner's
@@ -496,12 +522,20 @@ export default function DecodePage() {
 
                 Meta's Health and Wellness standard prohibits promises of a
                 specific outcome within a set timeframe "without disclaimers or
-                qualifiers". The h1 above is exactly such a promise — "10+ kg
+                qualifiers". The h1 that stood above until 8-Dec-2026 was
+                exactly such a promise — "10+ kg
                 … In 90 Days", the owner's decision of 23-Sep. The line that
                 sat here, "Individual results vary with your starting point,
                 consistency and medical history", is what kept it inside the
                 rule. It belonged directly under the claim, visible, never in a
                 footer.
+
+              8-DEC-2026 (WP-A2): the kilogram figure left the headline, so
+              the headline no longer needs this line. The rule below still
+              stands for any later headline, and lib/decode-landing.test.ts
+              now holds it: a kilogram figure in the hero without "Results
+              differ from person to person. This is coaching, not medical
+              treatment." directly under it fails the suite.
 
               So: REMOVE THE KILOGRAM FIGURE OR PUT THE LINE BACK. If the ad
               account is ever restricted under Health and Wellness, this is the

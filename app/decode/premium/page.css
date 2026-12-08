@@ -144,8 +144,9 @@
   color: var(--dp-ink);
   font-weight: 700;
 }
-/* The four things I fix (7-Dec-2026): a muted line under the week-4 promise
-   (.hero-guarantee, the old class name kept), the hero's one sub line. */
+/* How he works, three short sentences (8-Dec-2026; the four things I fix
+   until then): a muted line under the week-4 promise (.hero-guarantee, the
+   old class name kept), the hero's one sub line. */
 .theme-clinic.decode-premium .hero-sub {
   max-width: 44ch;
   font-weight: 500;

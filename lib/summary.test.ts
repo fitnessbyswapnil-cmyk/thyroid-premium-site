@@ -5,6 +5,8 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { SPENT_COLUMNS, SYMPTOM_COLUMNS, type NotesContent, type NotesKey, type NotesPart } from "./drive.ts";
 import {
   ageLabel, buildSummary, callDateLabel, cityLabel, clampText, conditionLabel, deliverableFor, deliverablesFor,
@@ -64,31 +66,61 @@ const NOW = Date.parse("2026-11-10T06:00:00Z");
 const build = (p: Parts = SAMPLE, facts: Partial<LeadFacts> = FACTS, call = CALL) =>
   buildSummary({ notes: notes(p), facts, call, now: NOW });
 
+/** Words the summary may not use: Terms 8.1, 11.1 and 11.2 set what support and access are. */
+const OVER_PROMISE = /\bunlimited\b|\blifetime\b|\bforever\b/i;
+
 // ── The approved sample ──────────────────────────────────────────────────────
 
 test("the approved sample's tags come out exactly as he approved them", () => {
   const m = build().model!;
   assert.deepEqual(
     m.deliverables.map((d) => d.tag),
-    ["Blockers 1–3", "Blockers 4 & 6 · Pillar 2", "Pillar 3", "Blocker 5", "Every week", "Yours to keep"],
+    ["Blockers 1–3", "Blockers 4 & 6 · Pillar 2", "Pillar 3", "Blocker 5", "Monday to Saturday", "While it runs"],
   );
 });
 
 test("pillar and deliverable text is his, verbatim", () => {
+  // 8-Dec-2026 (WP-A2, LEG-02): rows 5 and + were reworded to follow Terms v1.0. The
+  // old words and their tags are kept out by the test below.
   const m = build().model!;
   assert.deepEqual(m.deliverables.map((d) => `${d.mark} ${d.title}: ${d.body}`), [
     "1 Thyroid & Lifestyle Consultation: 60 minutes. Reports, lifestyle, symptoms → root cause.",
     "2 Custom Indian Nutrition Plan: Meals you already eat. PDF and app.",
     "3 Low-Impact Training Plan: Home or gym. Demo videos. Joint-friendly.",
     "4 Weekly Check-Ins, Biweekly Reviews: Weight, energy, mood, sleep, training.",
-    "5 Unlimited WhatsApp Support: Direct access to me. Never stuck.",
-    "+ Bonus — Private Client Community: Lifetime access, after the programme ends.",
+    "5 WhatsApp Support: WhatsApp support, Monday to Saturday, with a reply within one working day.",
+    "+ Bonus — Private Client Community: Access to the community for as long as it runs.",
   ]);
+});
+
+test("the support and community rows follow the Terms, and the old words stay out", () => {
+  // The clauses the two rows answer to. If one changes, revisit the rows.
+  const terms = readFileSync(join(import.meta.dirname, "legal/terms-v1-0.ts"), "utf8");
+  assert.match(terms, /11\.1 WhatsApp support is available Monday to Saturday/);
+  assert.match(terms, /11\.2 The Company shall respond to messages received within the Support Window within one \(1\) Working Day/);
+  assert.match(terms, /\| Client community access \| During the Program Term \|/);
+  // Everything the list can print: titles, bodies, both kinds of tag.
+  const printed = [...deliverablesFor([]), ...build().model!.deliverables]
+    .map((d) => `${d.title} ${d.body} ${d.tag}`)
+    .join(" ");
+  assert.doesNotMatch(printed, OVER_PROMISE);
+  for (const gone of ["Never stuck", "Yours to keep"]) {
+    assert.ok(!printed.includes(gone), `"${gone}" left the summary on 8-Dec-2026`);
+  }
+  // And nowhere in the two files the PDF is built from, comments included.
+  for (const f of ["summary.ts", "summary-html.ts"]) {
+    assert.doesNotMatch(readFileSync(join(import.meta.dirname, f), "utf8"), OVER_PROMISE, `lib/${f}`);
+  }
+  // The guard itself, both ways.
+  assert.match("Unlimited WhatsApp Support", OVER_PROMISE);
+  assert.match("Lifetime access, after the programme ends.", OVER_PROMISE);
+  assert.match("yours forever", OVER_PROMISE);
+  assert.doesNotMatch("WhatsApp support, Monday to Saturday, with a reply within one working day.", OVER_PROMISE);
 });
 
 test("with no blocker matching a deliverable, each falls back to its fixed tag", () => {
   const tags = deliverablesFor(["Says she has no time at all"]).map((d) => d.tag);
-  assert.deepEqual(tags, ["Root cause", "Pillar 2", "Pillar 3", "Every two weeks", "Every week", "Yours to keep"]);
+  assert.deepEqual(tags, ["Root cause", "Pillar 2", "Pillar 3", "Every two weeks", "Monday to Saturday", "While it runs"]);
 });
 
 test("a blocker belongs to the deliverable whose word comes first in it", () => {
