@@ -74,7 +74,7 @@ import {
   type FormEvent,
 } from "react";
 import { generateEventId, pushDL, trackLead } from "@/app/lib/analytics";
-import { clarityTag, leadTierTag } from "@/app/lib/clarity";
+import { clarityTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
 import ScoreReport, { NextSteps } from "./ScoreReport";
@@ -703,11 +703,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // (lib/booked-page-family). Display only; never sent anywhere.
     rememberMoneyDecision(a.decision);
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
-    // Clarity session tags (app/lib/clarity): the stage and the quality tier
-    // only, never her answers, so recordings can be filtered to ideal clients.
+    // Clarity session tag (app/lib/clarity): the stage only. Nothing worked
+    // out from her answers is ever tagged (TRK-04).
     clarityTag("funnel_stage", "quiz_completed");
-    const tierTag = leadTierTag(leadNow.tier);
-    if (tierTag) clarityTag("lead_tier", tierTag);
   }, [a, gate, gateBusy, bot, leadId]);
 
   // ── The look ────────────────────────────────────────────────────────────
@@ -1326,7 +1324,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
  *  white block. `announce` is the polite live region for screen readers. */
 function Shell({ children, announce }: { children: React.ReactNode; announce?: string }) {
   return (
-    <section id="quiz" className={s.root} style={{ scrollMarginTop: 12 }}>
+    // data-clarity-mask: session recordings show this whole section as masked
+    // blocks, whatever the project's own masking mode is (TRK-04).
+    <section id="quiz" className={s.root} style={{ scrollMarginTop: 12 }} data-clarity-mask="true">
       {announce !== undefined && (
         <p className="sr-only" aria-live="polite">
           {announce}

@@ -109,7 +109,9 @@ export default function ScoreReport({
   const first = name.trim().split(/\s+/)[0];
 
   return (
-    <div className="mx-auto mt-2 w-full max-w-[560px] text-left">
+    // data-clarity-mask: her number and her signs are masked in session
+    // recordings wherever this card is rendered (TRK-04).
+    <div className="mx-auto mt-2 w-full max-w-[560px] text-left" data-clarity-mask="true">
       {/* 6-Dec-2026 premium look: a night head with champagne gold, then a
           white sheet, one 18px card with no outline or shadow. Every colour,
           size and space is in app/decode/premium/score-sticky.css; the words,

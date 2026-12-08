@@ -1,18 +1,19 @@
 /**
  * app/lib/clarity.ts — Microsoft Clarity custom tags for the funnel.
  *
- * WHY (2-Dec-2026). Clarity records public-page sessions (GTM tag 121, strict
- * masking), but the owner could not filter the recordings by how far a woman
- * got or how good a lead she was, so watching where IDEAL clients drop off
- * meant scrolling through every session. Two session tags fix that:
+ * WHY (2-Dec-2026). Clarity records public-page sessions (GTM tag 121), but
+ * the owner could not filter the recordings by how far a woman got, so
+ * finding where visitors drop off meant scrolling through every session. One
+ * session tag fixes that:
  *
  *   funnel_stage  quiz_started | quiz_completed | booked
- *   lead_tier     best | average | low   (lib/lead-scoring tier: Best/Average/Worst)
  *
  * NOTHING ELSE. Clarity tags are visible to anyone with access to the project,
- * so no name, phone, email, city, budget, answer, score number or health
- * detail is ever sent. Both keys accept only the fixed values above; anything
- * else is dropped at runtime, not just at compile time.
+ * so no name, phone, email, city, budget, answer, score number, tier or
+ * health detail is ever sent. A stage says how far she got and nothing about
+ * what she answered. The key accepts only the fixed values above; anything
+ * else is dropped at runtime, not just at compile time. A second tag, a tier
+ * worked out from her answers, was removed on 9-Dec-2026 (TRK-04).
  *
  * Clarity is loaded by GTM, so it may not exist yet when the quiz starts. A
  * tag set before it loads is queued and flushed once `window.clarity` appears
@@ -27,23 +28,12 @@
 import { isInternalPath, isTrackingHost } from "../../lib/tracking-host.ts";
 
 export const FUNNEL_STAGES = ["quiz_started", "quiz_completed", "booked"] as const;
-export const LEAD_TIER_TAGS = ["best", "average", "low"] as const;
 export type FunnelStage = (typeof FUNNEL_STAGES)[number];
-export type LeadTierTag = (typeof LEAD_TIER_TAGS)[number];
-type TagMap = { funnel_stage: FunnelStage; lead_tier: LeadTierTag };
+type TagMap = { funnel_stage: FunnelStage };
 
 const ALLOWED: { [K in keyof TagMap]: readonly string[] } = {
   funnel_stage: FUNNEL_STAGES,
-  lead_tier: LEAD_TIER_TAGS,
 };
-
-/** The quiz's lead tier (lib/lead-scoring LeadTier) as a Clarity tag value. */
-export function leadTierTag(tier: string | null | undefined): LeadTierTag | null {
-  if (tier === "Best") return "best";
-  if (tier === "Average") return "average";
-  if (tier === "Worst") return "low";
-  return null;
-}
 
 export const CLARITY_POLL_MS = 500;
 export const CLARITY_WAIT_MS = 10_000;
