@@ -110,7 +110,7 @@ test("a sparse Doc leaves its empty sections out instead of printing them blank"
   assert.ok(!html.includes("&#8377;") && !html.includes("₹"), "a rupee figure appeared from nowhere");
   assert.match(html, /<div class="ask solo">/);
   // With neither number, only the fixed sentence.
-  assert.match(html, /<p>Hypothyroid fat loss gets <strong>slower<\/strong> each year/);
+  assert.match(html, /<p>Most women tell me this gets harder each year they wait\.<\/p>/);
 });
 
 test("the full Doc fills every section", () => {
@@ -119,7 +119,7 @@ test("the full Doc fills every section", () => {
   assert.match(html, /Why your weight is not moving &mdash; both/);
   assert.match(html, /You now know both\. What to fix/);
   assert.match(html, /<span class="v">₹60,000 · 1 year<\/span>/);
-  assert.match(html, /Roughly ₹60,000 more spent the same way, and you will be 39 instead of 38\. Hypothyroid fat loss/);
+  assert.match(html, /Roughly ₹60,000 more spent the same way, and you will be 39 instead of 38\. Most women tell me this gets harder each year they wait\.<\/p>/);
   assert.match(html, /<div class="amt">₹20,000<\/div>/);
   assert.match(html, /Three months, 1-to-1 &middot; one-third of what the last year cost<br>Instalments available &mdash; ask me/);
   assert.match(html, /Reply <strong>START<\/strong> on WhatsApp by Friday 8pm\./);
@@ -133,12 +133,27 @@ test("his fixed wording is verbatim", () => {
     "Home-cooked roti-sabzi meals built for thyroid health. No cutting out Indian food, no starving.",
     "Joint-friendly, 30&ndash;40 minutes, fits a meetings-till-8pm day. Plus sleep and daily rhythm.",
     "<b>Thyroid &amp; Lifestyle Consultation</b>60 minutes. Reports, lifestyle, symptoms → root cause.",
-    "<b>Bonus — Private Client Community</b>Lifetime access, after the programme ends.<em>Yours to keep</em>",
+    // 8-Dec-2026 (WP-A2, LEG-02): these two rows were reworded to follow Terms v1.0.
+    "<b>WhatsApp Support</b>WhatsApp support, Monday to Saturday, with a reply within one working day.<em>Monday to Saturday</em>",
+    "<b>Bonus — Private Client Community</b>Access to the community for as long as it runs.<em>While it runs</em>",
     "Not medical advice. Results vary.",
     "Prepared for Meera K. by Swapnil Umbarkar",
     "Thyroid<br>Root-Cause Review",
   ]) {
     assert.ok(html.includes(fixed), `missing: ${fixed}`);
+  }
+});
+
+test("the PDF's fixed sentences carry none of the words kept out of it", () => {
+  // 8-Dec-2026 (WP-A2: LEG-02, ADS-07). Read off the finished HTML, full and
+  // sparse, so a word arriving from any fixed sentence is caught. Her own
+  // words and his notes are typed per call and are not fixed copy; the
+  // fixtures here carry none of these words.
+  for (const html of [summaryHtml(model(FULL, { age: "38" })), summaryHtml(model(SPARSE))]) {
+    const text = html.replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>/g, " ");
+    assert.doesNotMatch(text, /\bunlimited\b|\blifetime\b|\bforever\b/i);
+    assert.doesNotMatch(text, /\b(heal|heals|cure|cures|reverse|reverses|reversal)\b/i);
+    assert.ok(!text.includes("Hypothyroid fat loss gets"), "the old twelve-months sentence is gone");
   }
 });
 

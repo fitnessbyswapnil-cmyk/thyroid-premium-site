@@ -468,13 +468,16 @@ export const DELIVERABLES = [
     match: rx(["sleep", "stress", "cortisol", "routine", "consisten"]),
     pillar: "", fallback: "Every two weeks",
   },
+  // Rows 5 and + were reworded on 8-Dec-2026 to follow Terms v1.0 (8.1, 11.1,
+  // 11.2; WP-A2, LEG-02). lib/summary.test.ts pins the words and keeps the
+  // old ones out; change them only with the Terms open beside them.
   {
-    mark: "5", title: "Unlimited WhatsApp Support", body: "Direct access to me. Never stuck.",
-    match: null, pillar: "", fallback: "Every week",
+    mark: "5", title: "WhatsApp Support", body: "WhatsApp support, Monday to Saturday, with a reply within one working day.",
+    match: null, pillar: "", fallback: "Monday to Saturday",
   },
   {
-    mark: "+", title: "Bonus — Private Client Community", body: "Lifetime access, after the programme ends.",
-    match: null, pillar: "", fallback: "Yours to keep",
+    mark: "+", title: "Bonus — Private Client Community", body: "Access to the community for as long as it runs.",
+    match: null, pillar: "", fallback: "While it runs",
   },
 ] as const;
 

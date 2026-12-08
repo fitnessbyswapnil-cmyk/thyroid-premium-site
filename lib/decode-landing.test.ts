@@ -25,13 +25,14 @@ const read = (p: string) => readFileSync(join(root, p), "utf8");
 /** Source with comments removed. Every "this string is gone" check needs it:
  *  the comments are where the removed string is quoted and explained, and a
  *  test that forbids explaining a decision is a test that deletes the reason. */
-const rendered = (p: string) =>
-  read(p)
+const uncommented = (source: string) =>
+  source
     // JSX comments FIRST — stripping /* */ first would leave a bare {} behind
     // and break any assertion that reads across it.
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
+const rendered = (p: string) => uncommented(read(p));
 
 const PAGE = read("app/decode/page.tsx");
 const COACH = read("app/decode/CoachIntro.tsx");
@@ -49,6 +50,10 @@ const CTA_LABEL = "Book my 1-1 Thyroid Consultation";
 const CTA_SUB = "Free &middot; 60-min call &middot; 100+ thyroid women coached";
 /** The middot written as an entity or as the character reads the same. */
 const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
+
+/** The hero section of a comment-stripped page source. */
+const heroOf = (code: string) =>
+  code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
 
 test("every /decode CTA carries the ad's own label", () => {
   // Since 6-Dec-2026 (phase 2) every Book button on the page is BookButton,
@@ -221,7 +226,8 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["who it's for, as a pill", 'className="hero-for"'],
     ["the headline", 'className="hero-h1'],
     ["the guarantee", 'className="hero-guarantee'],
-    ["the four things I fix", 'className="hero-sub'],
+    // "The four things I fix" until 8-Dec-2026; the class kept its name.
+    ["how he works, in three sentences", 'className="hero-sub'],
     // The video sat below the button from 22-Sep (a Clarity finding, see the
     // FOLD ORDER note in page.tsx) until the owner chose this order.
     ["the owner's video", '<HeroVideo cut="decode" />'],
@@ -288,14 +294,21 @@ test("the page keeps its order, and the long argument stays off it", () => {
 test("the hero reads like the ad: who it is for, the promise, the method's name, the video, the button", () => {
   // 7-Dec-2026 (owner approved). Read with comments stripped: the old words
   // are quoted in comments, and a pin a comment can satisfy pins nothing.
+  //
+  // 8-Dec-2026 (WP-A2: LEG-01, OFF-04). The headline promises his work, not a
+  // kilogram figure: it was "I'll help you lose 10+ kg and get your energy
+  // back in 90 days with my Thyroid L.E.A.N. Method". The one red phrase
+  // moved from the figure to "what is blocking it". The sub line "L.E.A.N.
+  // works on 4 things: ..." became three sentences about how he works; the
+  // four names stay in the method block, which has its own test below.
   const code = rendered("app/decode/page.tsx");
-  const hero = code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
+  const hero = heroOf(code);
   assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
   assert.ok(
     hero.includes(
-      'I&rsquo;ll help you lose <span className="decode-gold">10+&nbsp;kg</span> and get your energy back in 90&nbsp;days with my Thyroid L.E.A.N.&nbsp;Method',
+      'Thyroid weight stuck? I&rsquo;ll find <span className="decode-gold">what is blocking it</span> and build your <span className="whitespace-nowrap">90-day</span> plan with my Thyroid L.E.A.N.&nbsp;Method.',
     ),
-    "the headline names the method; 10+ kg stays the one red phrase",
+    "the headline promises the work and names the method; what is blocking it is the one red phrase",
   );
   assert.equal((hero.match(/className="decode-gold"/g) ?? []).length, 1, "one red key phrase in the hero");
   // The week-4 promise under the headline, word for word (7-Dec-2026; its
@@ -305,11 +318,13 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
       "Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.",
     ),
   );
-  assert.ok(
-    hero.includes(
-      "L.E.A.N. works on 4 things: Labs Decoded, Eat for Hormones, Activate Metabolism and Nourish Recovery.",
-    ),
+  // Three sentences, word for word and in this order, in the sub block
+  // under the week-4 line.
+  assert.match(
+    hero,
+    /<p className="hero-sub[^"]*">\s*Thyroid only\. I coach you myself, every week\. I work alongside your doctor and never touch your medicine\.\s*<\/p>/,
   );
+  assert.ok(!code.includes("works on 4 things"), "the old sub line is gone");
   // The video is 6:02 and plays only on a tap: never autoplay.
   assert.ok(hero.includes("Watch this before you book &middot; 6 min"));
   assert.doesNotMatch(code, /autoPlay|autoplay/, "the video never starts by itself");
@@ -319,6 +334,107 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
   // no sentence tells her she has a thyroid condition.
   assert.doesNotMatch(code, /you have (a |an )?(thyroid|hypothyroid|hashimoto)/i);
   assert.doesNotMatch(code, /your thyroid (condition|disease|problem)/i);
+});
+
+// A kilogram figure in a promise ("10+ kg", "10 kg"), as the headline carried
+// until 8-Dec-2026, and the sentence that has to sit directly under such a
+// headline if one ever comes back.
+const KG_PROMISE = /10\+|10&nbsp;kg/;
+const KG_QUALIFIER = "Results differ from person to person. This is coaching, not medical treatment.";
+/** True when a hero makes no kilogram promise, or makes one with the
+ *  qualifier directly under the headline, in body size. */
+const kgPromiseIsQualified = (hero: string) => {
+  if (!KG_PROMISE.test(hero)) return true;
+  const afterH1 = hero.slice(hero.indexOf("</h1>") + "</h1>".length).trimStart();
+  const next = afterH1.match(/^<p className="([^"]*)">\s*([^<]*?)\s*<\/p>/);
+  return !!next && next[2] === KG_QUALIFIER && !/fs-xs|fs-sm|caption/.test(next[1]);
+};
+
+test("the headline promises his work; a kilogram promise can only return with its qualifier", () => {
+  // 8-Dec-2026 (WP-A2, LEG-01; Terms 15.2 is pinned by the week-4 test
+  // below). One headline ships: no variant, no flag.
+  const code = rendered("app/decode/page.tsx");
+  const hero = heroOf(code);
+  assert.doesNotMatch(code, KG_PROMISE, "no kilogram promise anywhere in what the page writes");
+  assert.ok(kgPromiseIsQualified(hero));
+  const h1 = hero.slice(hero.indexOf("<h1"), hero.indexOf("</h1>"));
+  assert.doesNotMatch(h1, /\bkg\b|kilo/i, "no kilogram figure in the headline");
+  assert.equal((code.match(/<h1\b/g) ?? []).length, 1, "one headline, not two behind a switch");
+  // The rule itself, both ways, on made-up heroes.
+  const made = (h1Text: string, under: string) =>
+    `<h1 className="hero-h1">${h1Text}</h1>\n${under}<p className="hero-guarantee">x</p>`;
+  assert.ok(kgPromiseIsQualified(made("I find what is blocking it", "")), "no figure, nothing needed");
+  assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg in 90 days", "")), "a figure alone fails");
+  assert.ok(!kgPromiseIsQualified(made("Lose 10&nbsp;kg in 90 days", "")), "written either way");
+  assert.ok(
+    kgPromiseIsQualified(made("Lose 10+ kg in 90 days", `<p className="hero-qualifier text-[length:var(--fs-base)]">${KG_QUALIFIER}</p>\n`)),
+    "a figure with the qualifier directly under it passes",
+  );
+  assert.ok(
+    !kgPromiseIsQualified(made("Lose 10+ kg in 90 days", `<p className="hero-qualifier text-[length:var(--fs-xs)]">${KG_QUALIFIER}</p>\n`)),
+    "caption size is not enough",
+  );
+  assert.ok(
+    !kgPromiseIsQualified(`<h1>Lose 10+ kg in 90 days</h1><p className="hero-guarantee">x</p><p className="q">${KG_QUALIFIER}</p>`),
+    "further down is not directly under",
+  );
+});
+
+// The proof sentence under the headline: client results as proof, with the
+// two figures from the owner's client records.
+const PROOF_SENTENCE = /My clients have lost \d+ to \d+ kg in 90(?: |&nbsp;)days\. Results differ from woman to woman\./;
+
+test("no placeholder ships on /decode, and a proof sentence is whole or absent", () => {
+  // Raw source, comments included: a placeholder is wrong anywhere in this file.
+  assert.ok(!PAGE.includes("[X") && !/\bX to Y\b/.test(PAGE), "a placeholder figure is in app/decode/page.tsx");
+  const code = rendered("app/decode/page.tsx");
+  // Half a sentence, or a sentence somewhere else, never ships. The sentence
+  // is not on the page until the owner gives the two figures from his client
+  // records (see the todo under this test).
+  const said = (code.match(/My clients have lost/g) ?? []).length;
+  assert.ok(said <= 1, "said once at most");
+  if (said === 1) {
+    const hero = heroOf(code);
+    const underH1 = hero.slice(hero.indexOf("</h1>"), hero.indexOf('className="hero-guarantee'));
+    assert.match(underH1, PROOF_SENTENCE, "the whole sentence, with two figures, directly under the headline");
+  }
+  // The pattern, both ways.
+  assert.match("My clients have lost 4 to 9 kg in 90 days. Results differ from woman to woman.", PROOF_SENTENCE);
+  assert.doesNotMatch("My clients have lost [X to Y] kg in 90 days. Results differ from woman to woman.", PROOF_SENTENCE);
+  assert.doesNotMatch("My clients have lost 4 to 9 kg in 90 days.", PROOF_SENTENCE);
+});
+
+// Shown on every run until it is done. In the commit that adds the sentence:
+// delete this line, and make the test above demand the sentence (`said <= 1`
+// and the `if` become `assert.equal(said, 1)`), so it can never drop off.
+test.todo("the proof sentence is on /decode under the headline, with the owner's two figures (WP-A2, OWN-8)");
+
+// Words Meta's health standard keeps out of ad copy and the page behind it.
+const CURE_WORDS = /\b(heal|heals|cure|cures|reverse|reverses|reversal)\b/i;
+/** The first such word in what a file writes, or "" when it is clean.
+ *  Comments are stripped (they quote old lines); the Instagram handle is his
+ *  account's name, not copy. */
+const cureWordIn = (source: string) =>
+  uncommented(source).replace(/(?:https?:\/\/)?(?:www\.)?instagram\.com\/[\w.]+/gi, " ").match(CURE_WORDS)?.[0] ?? "";
+
+test("no cure word in what /decode or the after-call PDF writes", () => {
+  // 8-Dec-2026 (WP-A2, ADS-07).
+  const tsxUnder = (dir: string): string[] =>
+    readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? tsxUnder(`${dir}/${e.name}`) : e.name.endsWith(".tsx") ? [`${dir}/${e.name}`] : [],
+    );
+  const files = [...tsxUnder("app/decode"), "lib/summary.ts", "lib/summary-html.ts"];
+  for (const must of ["app/decode/page.tsx", "app/decode/DecodeQuiz.tsx", "app/decode/proof/CaseWall.tsx", "app/decode/quiz/page.tsx"]) {
+    assert.ok(files.includes(must), `${must} must be read`);
+  }
+  for (const f of files) assert.equal(cureWordIn(read(f)), "", `${f} writes a cure word`);
+  // The guard itself, both ways.
+  assert.equal(cureWordIn("<p>I heal your metabolism</p>"), "heal");
+  assert.equal(cureWordIn('const A = "A thyroid reversal programme";'), "reversal");
+  assert.equal(cureWordIn("will not Reverse on their own"), "Reverse");
+  assert.equal(cureWordIn("<p>Healthy meals, cured of nothing, in reversed order</p>"), "");
+  assert.equal(cureWordIn("{/* the risk-reversal sentence */}\n// heal\n<p>Plain</p>"), "");
+  assert.equal(cureWordIn('href="https://www.instagram.com/heal.example"'), "");
 });
 
 test("the old keep-coaching-free promise is gone from /decode, and the week-4 line sits where it was", () => {
@@ -510,6 +626,13 @@ test("the page's own words stay under budget", () => {
   // went under the hero button (+7) and the steps' sub line became the call's
   // length and format (+2). Paid for by cutting ", read line by line," from
   // the "Tried diets" FAQ answer (-4); the page says it three more times.
+  //
+  // 8-Dec-2026 (WP-A2, 620 -> 619, ceiling NOT raised): the headline that
+  // promises his work (-1 by this count) and three sentences about how he
+  // works in place of the four L.E.A.N. names (the same count). The proof
+  // sentence under the headline is not on the page yet and is 17 words by
+  // this count, which would make 636: when it goes in, cut 16 elsewhere in
+  // the hero or get the owner's yes first.
   const code = rendered("app/decode/page.tsx")
     .replace(/^import[\s\S]*?;$/gm, "")
     .replace(/export const metadata[\s\S]*?\};/, "")

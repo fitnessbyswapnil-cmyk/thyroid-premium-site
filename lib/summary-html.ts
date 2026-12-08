@@ -345,7 +345,7 @@ ${spent}
   <div class="sec">
     <div class="warn">
       <div class="h">Another twelve months of the same</div>
-      <p>${lead}Hypothyroid fat loss gets <strong>slower</strong> each year, not faster &mdash; the years this weight took to arrive will not reverse on their own.</p>
+      <p>${lead}Most women tell me this gets harder each year they wait.</p>
     </div>
   </div>
 
