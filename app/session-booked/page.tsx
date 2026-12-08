@@ -15,11 +15,13 @@ import { recordingOkLabel } from "@/lib/consent-wording";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
 
-// One step model, end to end. The score screen on /decode/quiz lists the same
-// three steps (NextSteps in app/decode/ScoreReport.tsx) and its booking card
-// says "Step 1 of 3"; this calendar is still step 1, picking her time. Until
-// 30-Nov this page showed a four-step bar (profile, details, time, confirmed)
-// left over from the paid flow, with her on step 3.
+// The same three steps the score screen on /decode/quiz lists (NextSteps in
+// app/decode/ScoreReport.tsx): this calendar is the first of them, picking her
+// time. Until 30-Nov this page showed a four-step bar (profile, details, time,
+// confirmed) left over from the paid flow, with her on step 3.
+// 9-Dec-2026 (WP-A14): the booking card's own line now counts the funnel
+// instead ("Step 2 of 3 · Pick your time": questions, time, confirmation).
+// This bar and the list it mirrors are unchanged.
 const STEPS = [
   { id: 1, label: "Pick your time" },
   { id: 2, label: "Send your report" },
@@ -356,7 +358,11 @@ export default function SessionBooked() {
         if (stored.step1) {
           setStep1Data(stored.step1);
           foundInStorage = true;
-          persistUserIdentity({ first_name: stored.step1.name, phone: stored.step1.phone });
+          // Her number only when the booking card stored one. A woman who
+          // came back on her link is not asked for it again (9-Dec-2026,
+          // WP-A14), and an empty value here would overwrite a number this
+          // device already holds from her quiz.
+          persistUserIdentity({ first_name: stored.step1.name, ...(stored.step1.phone && { phone: stored.step1.phone }) });
         }
       }
     } catch { /* non-critical */ }
