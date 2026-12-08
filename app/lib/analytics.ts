@@ -56,9 +56,13 @@ export function generateEventId(eventName: string): string {
   return `${eventName}_${ts}_${rand}`;
 }
 
+// Neutral labels: which product the push is about, nothing about her.
+// content_name matches CALL_CONTENT_NAME in lib/meta-custom-data.ts, the label
+// the server Schedule carries. Both keys stay (renamed, never removed): a GTM
+// variable reading a missing key would send the text "undefined".
 const PRODUCT = {
-  content_name: "Private Thyroid Strategy Session",
-  content_category: "thyroid_coaching",
+  content_name: "strategy_call",
+  content_category: "coaching",
   // The consultation is free. See FREE_CALL_VALUE in app/lib/pricing.
   value: FREE_CALL_VALUE,
   currency: "INR",
