@@ -68,9 +68,15 @@ test("tracking imports are unchanged", () => {
   }
 });
 
-test("the PII scrub still runs in the first render", () => {
+// 9-Dec-2026 (TRK-02), changed on purpose with the page: the booking now comes
+// from the hand-off (lib/booking-handoff), not from the page address, and the
+// Schedule block asks scheduleDecision for the id. lib/booking-handoff.test.ts
+// runs that block both ways. The id is still schedule_<uid>.
+test("an old link's query is still stripped in the first render, and the booking comes from the hand-off", () => {
   assert.ok(PAGE.includes('      history.replaceState(null, "", window.location.pathname);'));
-  assert.ok(PAGE.includes("  const [{ uid, name, date, time }] = useState(captureAndScrubParams);"));
+  assert.ok(PAGE.includes("  const [handoff] = useState(readBookingHandoff);"));
+  assert.ok(PAGE.includes("  const { uid, name, date, time } = handoff ?? NO_BOOKING;"));
+  assert.ok(!PAGE.includes("captureAndScrubParams"), "the address is no longer read");
 });
 
 test("the Schedule-on-load block is byte-identical", () => {
@@ -84,19 +90,19 @@ test("the Schedule-on-load block is byte-identical", () => {
     '    if (uid) clarityTag("funnel_stage", "booked");',
     "",
     "    // ── Schedule on load ──────────────────────────────────────────────────────",
+    "    // Only for a booking the calendar page handed over (uid is empty without",
+    "    // a hand-off), and only once per booking: the claim is durable across tabs",
+    "    // and restarts. The id is schedule_<uid>, built by scheduleDecision",
+    "    // (lib/booking-handoff).",
     "    if (!scheduleFiredRef.current && uid) {",
-    "      // Durable across tabs and restarts, and shared with /confirm-session so",
-    "      // one booking cannot fire Schedule from both pages.",
-    "      if (claimScheduleOnce(uid)) {",
-    "        scheduleFiredRef.current = true;",
-    "",
+    "      scheduleFiredRef.current = true;",
+    "      const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });",
+    "      if (decision.fire) {",
     "        trackSchedule(",
     "          { name, date, time },",
-    "          `schedule_${uid}`,",
+    "          decision.eventId,",
     '          name ? { first_name: name.split(" ")[0] } : undefined,',
     "        );",
-    "      } else {",
-    "        scheduleFiredRef.current = true;",
     "      }",
     "    }",
   ].join("\n");

@@ -346,6 +346,8 @@ test("the quiz gate marks the device from the server's answer BEFORE the Lead it
 });
 
 test("the booked page still claims before it tracks", () => {
-  const claim = BOOKED.indexOf("if (claimScheduleOnce(uid)) {");
+  // Since TRK-02 the claim's answer goes to scheduleDecision (lib/booking-handoff),
+  // on the line before the track call. Same order: claim, then track.
+  const claim = BOOKED.indexOf("const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });");
   assert.ok(claim > 0 && claim < BOOKED.indexOf("trackSchedule("));
 });

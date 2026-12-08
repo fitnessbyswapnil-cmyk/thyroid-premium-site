@@ -448,7 +448,10 @@ test("B4 every dedup id is exactly what it was", () => {
   assert.match(replay, /\.\.\.\(plan\.testCode \? \{ testCode: plan\.testCode \} : \{\}\),/, "the replay's only test code is the plan's");
   assert.equal([...replay.matchAll(/testCode/g)].length, 3, "and that one line is the only mention of a code in the send");
   assert.doesNotMatch(REPLAY_ROUTE, /process\.env\.META_TEST_EVENT_CODE/, "the replay never reads the env code itself");
-  assert.match(BOOKED_PAGE, /`schedule_\$\{uid\}`/);
+  // Since TRK-02 the browser leg's id is built by scheduleDecision
+  // (lib/booking-handoff) from the booking uid, and the page passes it on.
+  assert.match(read("lib/booking-handoff.ts"), /eventId: `schedule_\$\{uid\}`/);
+  assert.match(BOOKED_PAGE, /trackSchedule\(\s*\{ name, date, time \},\s*decision\.eventId,/);
 
   // qsched_<uid>
   assert.match(sendBlock(CAL_ROUTE, "QualifiedSchedule"), /eventId: `qsched_\$\{uid\}`,/);

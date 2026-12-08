@@ -11,6 +11,7 @@ import { persistUserIdentity } from "../components/tracking/UserIdentityTracker"
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig } from "@/lib/cal-metadata";
+import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
 
@@ -169,10 +170,10 @@ function CalcomStep({
           let dateStr = "";
           let timeStr = "";
           // Formatted in India time, not the device's own zone. These strings
-          // are shown on /booking-confirmed under "India Standard Time", turned
-          // into the Google Calendar link there (pinned to Asia/Kolkata), and
-          // posted to /api/booking as bookingDate / bookingTime. A phone set to
-          // another zone used to get all three in its own local time.
+          // are shown on /booking-confirmed under "India Standard Time" and
+          // turned into the Google Calendar link there (pinned to
+          // Asia/Kolkata). A phone set to another zone used to get them in its
+          // own local time.
           if (startTime) {
             const dt = new Date(startTime);
             if (!isNaN(dt.getTime())) {
@@ -192,9 +193,9 @@ function CalcomStep({
             }
           }
 
-          // Hand off to the parent — which writes the booking and redirects to
-          // /booking-confirmed (where Schedule fires on page load). Schedule is
-          // NOT fired here.
+          // Hand off to the parent, which stores the booking for the booked
+          // page (lib/booking-handoff) and opens /booking-confirmed (where
+          // Schedule fires on page load). Schedule is NOT fired here.
           onBooked(dateStr, timeStr, uid);
         },
       });
@@ -368,13 +369,8 @@ export default function SessionBooked() {
         .catch(() => { /* non-critical */ });
     }
 
-    // Capture any identity params passed in the URL
-    try {
-      const email = p.get("email") || p.get("customer_email") || "";
-      const phone = p.get("phone") || p.get("customer_phone") || p.get("mobile") || "";
-      const first_name = p.get("name") || p.get("customer_name") || p.get("first_name") || "";
-      if (email || phone || first_name) persistUserIdentity({ ...(email && { email }), ...(phone && { phone }), ...(first_name && { first_name }) });
-    } catch { /* non-critical */ }
+    // Her identity comes from what the quiz stored on this device (above),
+    // never from the page address (TRK-02).
 
     return () => clearTimeout(t);
   }, []);
@@ -427,7 +423,16 @@ export default function SessionBooked() {
   // a kept Cashfree programme form or payment link returns there, which has
   // NOT been checked (owner check, audit INVENTORY #810). If one does, this
   // fires a second Purchase beside the programme sale the owner marks in Today.
-  // What happens to this block waits on that check. As built: guarded so
+  // What happens to this block waits on that check.
+  //
+  // NOT TOUCHED BY THE BOOKING HAND-OFF CHANGE (9-Dec-2026, BK-04 step 7): this
+  // block, every order-id read on this page, trackPurchase in
+  // app/lib/analytics.ts, app/payment-success/page.tsx and
+  // app/api/verify-payment/route.ts are all exactly as they were. Retiring
+  // them is one later commit of its own, made only after the owner has read
+  // the return URL of every Cashfree payment link and form (OWN-21).
+  //
+  // As built: guarded so
   // Purchase fires AT MOST once per order, even on refresh / back-forward
   // navigation:
   //   • purchaseFiredRef       → once per mount
@@ -491,9 +496,12 @@ export default function SessionBooked() {
     // carrying the real charged amount under the same Purchase_<orderId> id.
   }, [step1Data]);
 
-  // On a confirmed Cal.com booking: persist the booking server-side, then
-  // redirect to /booking-confirmed (which fires Schedule on load). Schedule is
-  // NOT fired here.
+  // On a confirmed Cal.com booking: store the booking for the booked page
+  // (this tab's sessionStorage, lib/booking-handoff), then open
+  // /booking-confirmed with a bare address. Schedule fires there on load, keyed
+  // schedule_<uid> so it dedupes with the Cal.com webhook CAPI. Schedule is NOT
+  // fired here. Her row and her confirmation message are /api/cal-webhook's
+  // job, so nothing is posted from this page.
   const handleBooked = useCallback((date: string, time: string, uid: string) => {
     if (submittedRef.current) return;
     submittedRef.current = true;
@@ -501,46 +509,16 @@ export default function SessionBooked() {
     const storedRaw = localStorage.getItem(NATIVE_BOOKING_KEY);
     const stored = storedRaw ? JSON.parse(storedRaw) as {
       step1?: Step1Data;
-      startedAt?: string;
-      leadId?: string;
-      orderId?: string;
-      attribution?: Record<string, string>;
     } : null;
-
-    const resolvedOrderId = stored?.orderId || orderId || "";
-
-    // Persist the unified booking payload — keepalive so it survives the
-    // imminent navigation.
-    try {
-      fetch("/api/booking", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          step1: stored?.step1 || step1Data,
-          step3: { bookingDate: date, bookingTime: time, bookingStatus: "booked" },
-          leadId: stored?.leadId || leadId,
-          attribution: stored?.attribution,
-          submittedAt: new Date().toISOString(),
-        }),
-        keepalive: true,
-      }).catch(() => {});
-    } catch { /* non-critical */ }
 
     // Clear localStorage now that the booking is captured.
     try { localStorage.removeItem(NATIVE_BOOKING_KEY); } catch { /* non-critical */ }
 
-    // Redirect to the confirmation page — Schedule fires there on load,
-    // keyed schedule_<uid> so it dedupes with the Cal.com webhook CAPI.
-    const params = new URLSearchParams();
-    if (uid) params.set("uid", uid);
-    if (resolvedOrderId) params.set("orderId", resolvedOrderId);
-    if (date) params.set("date", date);
-    if (time) params.set("time", time);
     const name = (stored?.step1?.name || step1Data?.name || "");
-    if (name) params.set("name", name);
+    writeHandoff(handoffStore(), { uid, name, date, time }, Date.now());
 
-    window.location.href = `/booking-confirmed?${params.toString()}`;
-  }, [step1Data, leadId, orderId]);
+    window.location.href = "/booking-confirmed";
+  }, [step1Data]);
 
   return (
     <main
