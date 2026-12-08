@@ -20,11 +20,15 @@ import { join } from "node:path";
 import {
   BUILT_IN_OWNER_PHONES,
   PLACEHOLDER_EMAIL,
+  isOwnerRouting,
   isOwnerTestIdentity,
   metaRoutingFor,
   metaRoutingForDevice,
   metaTestRouting,
+  ownerTestListCounts,
 } from "./owner-filter.ts";
+import { quizLeadAnswer } from "./quiz-lead-answer.ts";
+import { planScheduleReplay } from "./replay-plan.ts";
 import { PLACEHOLDER_EMAIL as METRICS_PLACEHOLDER, isTestIdentity } from "./metrics.ts";
 
 const OWNER_PHONE = BUILT_IN_OWNER_PHONES[0];
@@ -189,7 +193,8 @@ const MARK = read("app/api/admin/mark/route.ts");
 const CONVERSION = read("lib/meta-conversion.ts");
 
 test("no sender reads META_TEST_EVENT_CODE directly any more", () => {
-  for (const [f, src] of Object.entries({ QUIZ, CAL, EVENTS, MARK, CONVERSION })) {
+  const REPLAY = read("app/api/admin/replay-schedule/route.ts");
+  for (const [f, src] of Object.entries({ QUIZ, CAL, EVENTS, MARK, CONVERSION, REPLAY })) {
     assert.doesNotMatch(src, /process\.env\.META_TEST_EVENT_CODE/, `${f} must ask metaRoutingFor, not read the env`);
   }
 });
@@ -253,4 +258,214 @@ test("admin/mark skips the owner's own sale without stamping, and passes the cod
   assert.ok(MARK.lastIndexOf("send: async (lead) => {", skip) > 0, "inside sendWinOnce's send, so the stamp never runs for it");
   assert.match(MARK, /metaRoutingFor\(\{\s*name: lead\.name,\s*phone: normalizeSheetPhone\(lead\.phone\) \|\| lead\.phone,\s*email: lead\.email,/);
   assert.match(MARK, /\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),/);
+});
+
+// ── TRK-05: the server tells the browser, and the replay asks the same question ──
+//
+// The owner in these tests is MADE UP and reaches the code the way a real one
+// will: through the two Worker settings. Nothing typed into lib/owner-filter.ts
+// is used or needed here.
+const TEST_OWNER_PHONE = "9999900001";
+const TEST_OWNER_EMAIL = "owner.test@example.com";
+const TEST_OWNER = { name: "Test Owner", email: TEST_OWNER_EMAIL, phone: TEST_OWNER_PHONE };
+
+/** Runs fn with the two settings holding the made-up owner, then restores them. */
+function withOwnerList<T>(fn: () => T, env: { emails?: string; phones?: string } = { emails: TEST_OWNER_EMAIL, phones: TEST_OWNER_PHONE }): T {
+  const saved = { e: process.env.OWNER_TEST_EMAILS, p: process.env.OWNER_TEST_PHONES };
+  const put = (k: "OWNER_TEST_EMAILS" | "OWNER_TEST_PHONES", v: string | undefined) => {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  };
+  try {
+    put("OWNER_TEST_EMAILS", env.emails);
+    put("OWNER_TEST_PHONES", env.phones);
+    return fn();
+  } finally {
+    put("OWNER_TEST_EMAILS", saved.e);
+    put("OWNER_TEST_PHONES", saved.p);
+  }
+}
+
+test("isOwnerRouting: true for both owner answers, never for a real woman", () => {
+  assert.equal(isOwnerRouting({ send: true }), false, "a real send");
+  assert.equal(isOwnerRouting({ send: true, testCode: "TEST12345" }), true, "the owner, to Test Events");
+  assert.equal(isOwnerRouting({ send: false, reason: "owner_test" }), true, "the owner, not sent");
+  assert.equal(isOwnerRouting(metaRoutingFor(WOMAN, "TEST12345")), false);
+  assert.equal(isOwnerRouting(metaRoutingFor(WOMAN, undefined)), false);
+});
+
+test("the quiz-lead answer carries ownerTest: true for the owner, with or without a test code", () => {
+  withOwnerList(() => {
+    for (const code of ["TEST12345", "", "LIVE1"]) {
+      for (const who of [TEST_OWNER, { name: "Anyone", phone: TEST_OWNER_PHONE }, { name: "Anyone", email: TEST_OWNER_EMAIL, phone: "9000000002" }]) {
+        const body = quizLeadAnswer({ ownerTest: isOwnerRouting(metaRoutingFor(who, code)) });
+        assert.deepEqual(body, { ok: true, ownerTest: true }, `code=${code || "(none)"}`);
+      }
+    }
+    // The bot check's mark is kept beside it.
+    assert.deepEqual(quizLeadAnswer({ botCheck: "unverified", ownerTest: true }), { ok: true, botCheck: "unverified", ownerTest: true });
+  });
+});
+
+test("the quiz-lead answer for anyone else is byte for byte what it was: no ownerTest key at all", () => {
+  withOwnerList(() => {
+    for (const code of ["TEST12345", "", undefined]) {
+      for (const who of [WOMAN, { name: "Asha", phone: "9000000002", email: "" }, { name: "Priya Swapnil Example", phone: "9000000003" }]) {
+        const body = quizLeadAnswer({ ownerTest: isOwnerRouting(metaRoutingFor(who, code)) });
+        assert.equal(JSON.stringify(body), '{"ok":true}');
+        assert.ok(!("ownerTest" in body), "the key does not exist, rather than being false");
+        const unverified = quizLeadAnswer({ botCheck: "unverified", ownerTest: isOwnerRouting(metaRoutingFor(who, code)) });
+        assert.equal(JSON.stringify(unverified), '{"ok":true,"botCheck":"unverified"}');
+      }
+    }
+  });
+});
+
+test("/api/quiz-lead answers through quizLeadAnswer, with the routing it already decided", () => {
+  assert.match(
+    QUIZ,
+    /return NextResponse\.json\(\s*quizLeadAnswer\(\{ botCheck: unverified \? UNVERIFIED : undefined, ownerTest: isOwnerRouting\(metaRouting\) \}\),\s*\);/,
+  );
+  assert.ok(QUIZ.indexOf("const metaRouting = metaRoutingFor({") < QUIZ.indexOf("quizLeadAnswer({"), "decided before it answers");
+  assert.equal([...QUIZ.matchAll(/metaRoutingFor\(/g)].length, 1, "one decision per submission, shared by the sends and the answer");
+});
+
+test("replay BLOCKED: the owner's own booking goes to Test Events, or is not sent, under schedule_<uid>", () => {
+  withOwnerList(() => {
+    assert.deepEqual(planScheduleReplay("uid_test_1", TEST_OWNER, "TEST12345"), {
+      action: "send",
+      eventId: "schedule_uid_test_1",
+      testCode: "TEST12345",
+    });
+    for (const code of ["", "LIVE1", "TEST"]) {
+      assert.deepEqual(
+        planScheduleReplay("uid_test_1", TEST_OWNER, code),
+        { action: "skip", eventId: "schedule_uid_test_1", reason: "owner_test" },
+        `code=${code || "(none)"}`,
+      );
+    }
+    // Phone alone, as Cal.com gives it, is enough.
+    assert.equal(planScheduleReplay("uid_test_2", { name: "Anyone", phone: `+91 ${TEST_OWNER_PHONE}` }, "").action, "skip");
+  });
+});
+
+test("replay SENT: a real booking is a real send with schedule_<uid> and never a test code", () => {
+  withOwnerList(() => {
+    for (const code of ["TEST12345", "", "LIVE1"]) {
+      const plan = planScheduleReplay("uid_test_1", WOMAN, code);
+      assert.deepEqual(plan, { action: "send", eventId: "schedule_uid_test_1" }, `code=${code || "(none)"}`);
+      assert.ok(!("testCode" in plan), "a configured code never reaches a real booking");
+    }
+  });
+});
+
+test("the replay planner reads META_TEST_EVENT_CODE itself when no code is passed, as the route calls it", () => {
+  const saved = process.env.META_TEST_EVENT_CODE;
+  try {
+    withOwnerList(() => {
+      process.env.META_TEST_EVENT_CODE = "TEST4242";
+      assert.deepEqual(planScheduleReplay("uid_test_1", TEST_OWNER), { action: "send", eventId: "schedule_uid_test_1", testCode: "TEST4242" });
+      assert.deepEqual(planScheduleReplay("uid_test_1", WOMAN), { action: "send", eventId: "schedule_uid_test_1" });
+      delete process.env.META_TEST_EVENT_CODE;
+      assert.deepEqual(planScheduleReplay("uid_test_1", TEST_OWNER), { action: "skip", eventId: "schedule_uid_test_1", reason: "owner_test" });
+      assert.deepEqual(planScheduleReplay("uid_test_1", WOMAN), { action: "send", eventId: "schedule_uid_test_1" });
+    });
+  } finally {
+    if (saved === undefined) delete process.env.META_TEST_EVENT_CODE;
+    else process.env.META_TEST_EVENT_CODE = saved;
+  }
+});
+
+test("replay, over the wire: owner + code carries test_event_code; a real booking does not; owner + no code fetches nothing", async () => {
+  /** The route's own order: plan, skip or send. */
+  async function replayAs(who: Parameters<typeof planScheduleReplay>[1], code: string) {
+    const plan = planScheduleReplay("uid_test_7", who, code);
+    if (plan.action === "skip") return "skipped";
+    await sendCAPIEvent("Schedule", {
+      eventId: plan.eventId,
+      sourceUrl: "https://www.swapnilumbarkarfitness.in/book-session",
+      userData: {},
+      customData: { value: 0, currency: "INR" },
+      ...(plan.testCode ? { testCode: plan.testCode } : {}),
+    });
+    return "sent";
+  }
+  const savedEmails = process.env.OWNER_TEST_EMAILS;
+  const savedPhones = process.env.OWNER_TEST_PHONES;
+  process.env.OWNER_TEST_EMAILS = TEST_OWNER_EMAIL;
+  process.env.OWNER_TEST_PHONES = TEST_OWNER_PHONE;
+  try {
+    posted.length = 0;
+    assert.equal(await replayAs(TEST_OWNER, "TEST777"), "sent");
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].test_event_code, "TEST777");
+    assert.equal(posted[0].data[0].event_id, "schedule_uid_test_7");
+
+    posted.length = 0;
+    assert.equal(await replayAs(WOMAN, "TEST777"), "sent");
+    assert.equal(posted.length, 1);
+    assert.ok(!("test_event_code" in posted[0]));
+    assert.equal(posted[0].data[0].event_id, "schedule_uid_test_7", "the same id either way");
+
+    posted.length = 0;
+    assert.equal(await replayAs(TEST_OWNER, ""), "skipped");
+    assert.equal(posted.length, 0);
+  } finally {
+    if (savedEmails === undefined) delete process.env.OWNER_TEST_EMAILS;
+    else process.env.OWNER_TEST_EMAILS = savedEmails;
+    if (savedPhones === undefined) delete process.env.OWNER_TEST_PHONES;
+    else process.env.OWNER_TEST_PHONES = savedPhones;
+  }
+});
+
+test("/api/admin/replay-schedule plans before it sends, skips the owner, and never reads the code itself", () => {
+  const REPLAY = read("app/api/admin/replay-schedule/route.ts");
+  const plan = REPLAY.indexOf("const plan = planScheduleReplay(uid, { name, email, phone });");
+  const skip = REPLAY.indexOf('if (plan.action === "skip") {', plan);
+  const send = REPLAY.indexOf('sendCAPIEvent("Schedule"');
+  assert.ok(plan > 0 && skip > plan && send > skip, "planned, and the owner skipped, before the Schedule send");
+  assert.match(REPLAY.slice(skip, send), /return \{\s*status: 200,/, "a skip is answered, not sent");
+  const call = REPLAY.slice(send, REPLAY.indexOf("});", send));
+  assert.match(call, /eventId: `schedule_\$\{uid\}`,/, "the id is unchanged");
+  assert.match(call, /\.\.\.\(plan\.testCode \? \{ testCode: plan\.testCode \} : \{\}\),/, "only the plan's code");
+  assert.doesNotMatch(REPLAY, /process\.env\.META_TEST_EVENT_CODE/, "the route asks the planner, not the env");
+  assert.equal([...REPLAY.matchAll(/sendCAPIEvent\(/g)].length, 1, "still one send, of one event");
+});
+
+// ── The desk line: counts only ───────────────────────────────────────────────
+
+test("ownerTestListCounts counts what the two settings hold, and only that", () => {
+  assert.deepEqual(ownerTestListCounts({}), { emails: 0, phones: 0 }, "nothing set: zero, whatever is typed into the file");
+  assert.deepEqual(ownerTestListCounts({ OWNER_TEST_EMAILS: "", OWNER_TEST_PHONES: " , " }), { emails: 0, phones: 0 });
+  assert.deepEqual(
+    ownerTestListCounts({ OWNER_TEST_EMAILS: "owner.test@example.com, second.test@example.com", OWNER_TEST_PHONES: "9999900001" }),
+    { emails: 2, phones: 1 },
+  );
+  // Repeats count once; a phone needs ten digits; a country code is fine.
+  assert.deepEqual(
+    ownerTestListCounts({
+      OWNER_TEST_EMAILS: "Owner.Test@Example.com,owner.test@example.com,",
+      OWNER_TEST_PHONES: "9999900001, +91 99999 00001, 12345, 9999900002",
+    }),
+    { emails: 1, phones: 2 },
+  );
+  // Read from the Worker's own settings when called with no argument, as the route calls it.
+  withOwnerList(() => assert.deepEqual(ownerTestListCounts(), { emails: 1, phones: 1 }));
+  withOwnerList(() => assert.deepEqual(ownerTestListCounts(), { emails: 0, phones: 0 }), {});
+});
+
+test("the count never carries a value: two numbers, nothing else", () => {
+  const counts = ownerTestListCounts({ OWNER_TEST_EMAILS: TEST_OWNER_EMAIL, OWNER_TEST_PHONES: TEST_OWNER_PHONE });
+  assert.deepEqual(Object.keys(counts).sort(), ["emails", "phones"]);
+  for (const v of Object.values(counts)) assert.equal(typeof v, "number");
+  const out = JSON.stringify(counts);
+  assert.ok(!out.includes(TEST_OWNER_PHONE) && !out.includes("example.com"));
+});
+
+test("the desk shows the count line, in the agreed words, from the automation route", () => {
+  const ROUTE = read("app/api/admin/automation/route.ts");
+  assert.match(ROUTE, /const ownerTestList = ownerTestListCounts\(\);/);
+  assert.doesNotMatch(ROUTE, /process\.env\.OWNER_TEST_/, "the route never reads the settings itself, only the counts");
+  const ui = read("app/admin/AutomationToggles.tsx");
+  assert.match(ui, /Owner test list: \{ownerTestList\.emails\} emails, \{ownerTestList\.phones\} phones/);
 });

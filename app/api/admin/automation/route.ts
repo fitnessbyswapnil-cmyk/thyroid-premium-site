@@ -1,7 +1,9 @@
 /**
  * /api/admin/automation — the switches in lib/automation-flags.
  *
- *   GET            -> 200 { flags, stored }      stored:false = no D1 here (every switch off)
+ *   GET            -> 200 { flags, stored, ownerTestList }   stored:false = no D1 here (every switch off)
+ *                     ownerTestList = { emails, phones }: how many entries the Worker settings
+ *                     OWNER_TEST_EMAILS and OWNER_TEST_PHONES hold. Counts only, never a value.
  *   POST { key, on } -> 200 { flags, stored: true }
  *
  *   400 { error: "bad_json" | "unknown_flag" | "bad_value", hint }
@@ -18,6 +20,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
 import { COMING_LATER, NO_DATABASE_HINT, defaultFlags, isFlagKey, loadFlags, setFlag } from "@/lib/automation-flags";
 import { getLedgerDb } from "@/lib/ledger";
+import { ownerTestListCounts } from "@/lib/owner-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +31,8 @@ export async function GET(req: NextRequest) {
   if (!checkAdminKey(req)) return fail(401, { error: "unauthorized", hint: "The admin key is missing or wrong." });
   try {
     const { flags, stored } = await loadFlags();
-    return NextResponse.json(stored ? { flags, stored } : { flags, stored, hint: NO_DATABASE_HINT });
+    const ownerTestList = ownerTestListCounts();
+    return NextResponse.json(stored ? { flags, stored, ownerTestList } : { flags, stored, ownerTestList, hint: NO_DATABASE_HINT });
   } catch (err) {
     console.error("[admin/automation] read failed:", errText(err));
     return fail(503, { error: "read_failed", flags: defaultFlags(), hint: "The switches could not be read just now. Reload in a moment." });

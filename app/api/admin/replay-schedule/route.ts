@@ -17,13 +17,17 @@
  * the replay registers; if the original somehow did count, Meta deduplicates
  * on the id and the replay is a no-op. It can never double-count.
  *
- * NEVER attaches a test code, by construction — this endpoint exists to undo
- * exactly that mistake.
+ * A real booking NEVER gets a test code here, whatever META_TEST_EVENT_CODE
+ * holds — this endpoint exists to undo exactly that mistake. The owner's own
+ * test booking is the one exception, and it is treated as /api/cal-webhook
+ * treats it: sent under the test code when one is set, not sent when none is
+ * (lib/replay-plan.ts). The id is schedule_<uid> either way.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
 import { buildUserData, sendCAPIEvent } from "@/lib/server-tracking";
 import { scheduleCustomData } from "@/lib/meta-custom-data";
+import { planScheduleReplay } from "@/lib/replay-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +80,24 @@ async function replay(uid: string) {
     return { status: 422, body: { error: "too_old_for_capi", createdAt: b.createdAt } };
   }
 
+  // Whose booking is it? Decided from the booker's own details, before
+  // anything is sent. The owner's own test never goes out as a real Schedule.
+  const plan = planScheduleReplay(uid, { name, email, phone });
+  if (plan.action === "skip") {
+    console.log(`[replay-schedule] uid=${uid} owner test, not sent event_id=${plan.eventId}`);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        skipped: plan.reason,
+        hint: "This booking is your own test and no test event code is set, so nothing was sent.",
+        uid,
+        event_id: plan.eventId,
+        booking_status: b.status ?? "",
+      },
+    };
+  }
+
   // No clientIp / userAgent / fbc / fbp: none of hers exist server-side after
   // the fact, and fabricating them (or sending ours) would poison matching.
   // em + ph are the two heaviest match keys and both are present.
@@ -95,11 +117,14 @@ async function replay(uid: string) {
     sourceUrl: "https://www.swapnilumbarkarfitness.in/book-session",
     userData,
     customData: scheduleCustomData(),
+    // Set only for the owner's own booking. A real booking has none.
+    ...(plan.testCode ? { testCode: plan.testCode } : {}),
   });
 
   console.log(
     `[replay-schedule] uid=${uid} event_time=${new Date(createdAt).toISOString()} ` +
-      `keys=[${Object.keys(userData).join(",")}] success=${result.success} events_received=${result.events_received ?? 0}`,
+      `keys=[${Object.keys(userData).join(",")}] success=${result.success} events_received=${result.events_received ?? 0}` +
+      (plan.testCode ? " [owner test, sent to Test Events]" : ""),
   );
 
   return {
@@ -109,6 +134,7 @@ async function replay(uid: string) {
     body: {
       ok: result.success,
       ...(result.inFlight ? { hint: "in_flight: another request is sending this Schedule right now. Nothing was sent here; check again in a minute." } : {}),
+      ...(plan.testCode ? { owner_test: true, hint: "This booking is your own test, so it was sent to Test Events and is not counted." } : {}),
       uid,
       event_id: `schedule_${uid}`,
       event_time: new Date(createdAt).toISOString(),

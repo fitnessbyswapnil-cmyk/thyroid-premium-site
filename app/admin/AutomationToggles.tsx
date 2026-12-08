@@ -64,6 +64,8 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
   const [flags, setFlags] = useState<Flags | null>(null);
   const [stored, setStored] = useState(true);
   const [note, setNote] = useState("");
+  // How many entries the two owner-test settings hold. Counts only, from the server.
+  const [ownerTestList, setOwnerTestList] = useState<{ emails: number; phones: number } | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<FlagKey | null>(null);
@@ -79,9 +81,18 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
     setLoadError("");
     try {
       const r = await fetch("/api/admin/automation", { headers: { "x-admin-key": key() }, cache: "no-store" });
-      const j = (await r.json().catch(() => ({}))) as { flags?: Flags; stored?: boolean; hint?: string; error?: string };
+      const j = (await r.json().catch(() => ({}))) as {
+        flags?: Flags; stored?: boolean; hint?: string; error?: string;
+        ownerTestList?: { emails?: unknown; phones?: unknown };
+      };
       if (!r.ok || !j.flags) throw new Error(j.hint || j.error || `HTTP ${r.status}`);
       setFlags(j.flags);
+      const list = j.ownerTestList;
+      setOwnerTestList(
+        list && typeof list.emails === "number" && typeof list.phones === "number"
+          ? { emails: list.emails, phones: list.phones }
+          : null,
+      );
       setStored(j.stored !== false);
       setNote(j.stored === false ? j.hint ?? "" : "");
     } catch (e) {
@@ -233,6 +244,12 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
             );
           })}
         </ul>
+      )}
+
+      {ownerTestList && (
+        <div style={{ borderTop: `1px solid ${t.hairline}`, marginTop: flags ? 0 : 12, paddingTop: 10, fontSize: 12.5, lineHeight: 1.45, color: t.ink2 }}>
+          Owner test list: {ownerTestList.emails} emails, {ownerTestList.phones} phones
+        </div>
       )}
     </section>
   );
