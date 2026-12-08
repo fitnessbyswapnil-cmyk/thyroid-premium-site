@@ -27,7 +27,10 @@ const CRON_ROUTES = {
   // before it reads anything (lib/poll-health.ts), and writes a heartbeat that
   // GET /api/health reports on.
   "*/5 * * * *": "/api/cron/payment-reminder",
-  "*/15 * * * *": "/api/cron/meta-retry", // resend failed Meta CAPI events recorded in the D1 ledger
+  // Two routes on one trigger, in this order: resend failed Meta CAPI events
+  // recorded in the D1 ledger, then send the ThyroWell invites whose 15 minutes
+  // are up (it does nothing until THYROWELL_INVITE is switched on).
+  "*/15 * * * *": ["/api/cron/meta-retry", "/api/cron/thyrowell-invites"],
   "7 * * * *": "/api/cron/ads-refresh", // cache Windsor ad spend in D1 — pages never call Windsor
 };
 
