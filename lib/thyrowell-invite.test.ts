@@ -1101,7 +1101,7 @@ test("the button is on a card only when her programme sale is recorded: the same
   assert.ok(won.steps.some((s) => s.key === SALE_STEP_KEY));
   // Not won: a new lead, and a woman being asked "Did she pay?".
   assert.equal(saleRecorded(buildCard(facts(), NOW)), false);
-  const asked = buildCard(facts({ stage: "pitched", paidAsk: { row: 7, pitched: 20000, objection: "", daysSince: 1, dmPresent: "" } }), NOW);
+  const asked = buildCard(facts({ stage: "pitched", paidAsk: { row: 7, leadId: "dq_test_asked", phoneLast4: "0001", pitched: 20000, objection: "", daysSince: 1, dmPresent: "" } }), NOW);
   assert.equal(asked.primary?.kind, "paid");
   assert.equal(saleRecorded(asked), false, "the invite is not offered while the desk is still asking whether she paid");
 });
