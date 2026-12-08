@@ -34,6 +34,12 @@ export type CalBookingRecord = {
   cancelled: boolean;
   /** Her qualifying answers — these exist ONLY in Cal.com. */
   answers: Record<string, unknown>;
+  /**
+   * The booking this one replaced, when Cal.com says so (read the way
+   * lib/precall-story does). Present only on a reschedule. lib/meta-health
+   * uses it: a reschedule is not a new booking and has no Schedule of its own.
+   */
+  rescheduledFromUid?: string;
 };
 
 const CANCELLED = new Set(["cancelled", "canceled", "rejected"]);
@@ -48,6 +54,8 @@ type RawBooking = {
   attendees?: { name?: string; email?: string; phoneNumber?: string }[];
   responses?: Record<string, unknown>;
   bookingFieldsResponses?: Record<string, unknown>;
+  rescheduledFromUid?: string;
+  fromReschedule?: string;
 };
 
 const str = (v: unknown): string => {
@@ -66,6 +74,7 @@ export function normaliseBooking(b: RawBooking): CalBookingRecord | null {
   const merged: Record<string, unknown> = { ...(b.responses ?? {}), ...(b.bookingFieldsResponses ?? {}) };
   const a = b.attendees?.[0] ?? {};
   const status = (b.status ?? "").toLowerCase();
+  const rescheduledFromUid = String(b.rescheduledFromUid ?? b.fromReschedule ?? "").trim();
 
   return {
     uid,
@@ -77,6 +86,7 @@ export function normaliseBooking(b: RawBooking): CalBookingRecord | null {
     status,
     cancelled: CANCELLED.has(status),
     answers: merged,
+    ...(rescheduledFromUid ? { rescheduledFromUid } : {}),
   };
 }
 
