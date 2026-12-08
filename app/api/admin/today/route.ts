@@ -35,7 +35,6 @@ import { deliveryFromMessages, type TemplateDelivery } from "@/lib/wa-delivery";
 import { summarize, windowFor, checklistSummary, isTestIdentity, personKey, identityKeys, callsWithoutOutcome, callsToMark, markWindow } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import { readCalls } from "@/lib/crm-calls";
-import { fetchBookings } from "@/lib/cal-bookings";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
 import { decisionBadge, findColumn } from "@/lib/decision-maker";
 import { dmPresenceRate, type PresenceRecord } from "@/lib/dm-presence";
@@ -56,7 +55,7 @@ import { getLedgerDb } from "@/lib/ledger";
 import { pollStatus, readPollHeartbeat } from "@/lib/poll-health";
 import { headerIndex } from "@/lib/leads-columns";
 import { IDENTITY_TITLES } from "@/lib/leads-mark";
-import { rowIdentity } from "@/lib/mark-identity";
+import { payAsks, paymentsToConfirm, saleLeads, type PayAsk, type PayAsksDebug, type PayColumns } from "@/lib/pay-asks";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -66,13 +65,6 @@ const CEILING = 7; // clients a month, one coach, no team
 const col = (h: string[], t: string) => h.lastIndexOf(t);
 const cell = (r: string[], i: number) => (i >= 0 ? String(r?.[i] ?? "").trim() : "");
 const digits10 = (s: string) => s.replace(/\D/g, "").slice(-10);
-const num = (s: string) => Number(String(s).replace(/[^\d.]/g, "")) || 0;
-
-function parseWhen(s: string): number | null {
-  if (!s) return null;
-  const t = Date.parse(s);
-  return Number.isFinite(t) ? t : null;
-}
 
 export async function GET(req: NextRequest) {
   if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -323,77 +315,36 @@ export async function GET(req: NextRequest) {
   // Marking it stamps the programme columns AND sends the Purchase to Meta,
   // which is what teaches the algorithm who an actual buyer looks like. A close
   // left unmarked is a lookalike seed thrown away.
-  type Decide = {
-    row: number; name: string; phone: string; email: string;
-    /** Who the row belongs to, from the row itself; a mark sends both back (lib/mark-identity). */
-    leadId: string; phoneLast4: string;
-    pitched: number; objection: string; occurredAt: string; daysSince: number;
-    /** "DM Present" as already marked — so the screen shows the answer back
-     *  rather than offering the question again as if nothing happened. */
-    dmPresent: string;
-  };
-  const decide: Decide[] = [];
+  //
+  // Who is asked is lib/pay-asks (DATA-01, OPS-02): every booking whose slot
+  // has ended in the "Calls to mark" window, whether or not the call has been
+  // marked, and every call marked "joined". The bookings are the ones already
+  // loaded for the tabs' numbers; the Calls sheet is read here as it was.
+  let decide: PayAsk[] = [];
   // Counts at each hop, returned as decideDebug. A join that silently produces
   // nothing is indistinguishable from "nothing to do", and this one already
   // failed twice that way.
-  const dbg = { calls: 0, attended: 0, bookings: 0, uidHit: 0, leadHit: 0, settled: 0, ownerTest: 0, error: "" };
+  let dbg: PayAsksDebug & { error: string } = {
+    calls: 0, attended: 0, bookings: 0, uidHit: 0, leadHit: 0, settled: 0, ownerTest: 0, unmarked: 0, noRow: 0, didNotJoin: 0, error: "",
+  };
+  const closedCol = col(header, "Closed \u20b9");
+  // The two columns /api/admin/mark compares, found the way it finds them.
+  const identityAt = { leadId: headerIndex(header, IDENTITY_TITLES.leadId), phone: headerIndex(header, IDENTITY_TITLES.phone) };
+  const payColumns: PayColumns = {
+    name: C.name, phone: C.phone, email: C.email,
+    closed: closedCol, programmeValue: C.programmeValue, dmPresent: C.dmPresent,
+    identity: identityAt,
+  };
   try {
     // The Calls tab carries a bookingUid and no contact details, so the join
     // runs uid -> Cal.com booking -> attendee email/phone -> lead row. Matching
     // on name instead would be one collision away from recording a Rs 25,000
     // payment against the wrong woman.
-    const [calls, bookingsRes] = await Promise.all([readCalls(), fetchBookings(100)]);
-    dbg.calls = calls.length; dbg.bookings = bookingsRes.bookings.length;
-    if (bookingsRes.error) dbg.error = String(bookingsRes.error).slice(0, 120);
-    const bookingByUid = new Map(bookingsRes.bookings.map((b) => [b.uid, b]));
-
-    const closedCol = col(header, "Closed \u20b9");
-    // The two columns /api/admin/mark compares, found the way it finds them.
-    const identityAt = { leadId: headerIndex(header, IDENTITY_TITLES.leadId), phone: headerIndex(header, IDENTITY_TITLES.phone) };
-    const leadByPhone = new Map<string, number>();
-    const leadByEmail = new Map<string, number>();
-    rows.forEach((r, i) => {
-      const p = digits10(cell(r, C.phone));
-      const e = cell(r, C.email).toLowerCase();
-      if (p.length === 10 && !leadByPhone.has(p)) leadByPhone.set(p, i);
-      if (e && !leadByEmail.has(e)) leadByEmail.set(e, i);
+    const listed = payAsks({
+      calls: await readCalls(), bookings: metricsData.bookings, leadRows: rows, columns: payColumns, now, days: markView.days,
     });
-
-    const truthy = (v: unknown) => /^(1|y|yes|true)$/i.test(String(v ?? "").trim());
-
-    for (const c of calls) {
-      if (!truthy(c.attended)) continue;
-      dbg.attended++;
-      const uid = String(c.bookingUid ?? "").trim();
-      const b = uid ? bookingByUid.get(uid) : undefined;
-      if (b) dbg.uidHit++;
-      const email = String(b?.email ?? c.email ?? "").trim().toLowerCase();
-      const phone = digits10(String(b?.phone ?? c.phone ?? ""));
-      const idx = (phone.length === 10 ? leadByPhone.get(phone) : undefined)
-        ?? (email ? leadByEmail.get(email) : undefined);
-      if (idx === undefined) continue;
-      dbg.leadHit++;
-
-      const r = rows[idx] ?? [];
-      const name = cell(r, C.name) || String(b?.name ?? c.name ?? "");
-      if (isTestIdentity({ name, email: cell(r, C.email), phone: cell(r, C.phone) })) { dbg.ownerTest++; continue; }
-      // Already settled — money recorded either way.
-      if (num(cell(r, closedCol)) > 0 || num(cell(r, C.programmeValue)) > 0) { dbg.settled++; continue; }
-
-      const occurredAt = String(c.occurredAt ?? b?.startIso ?? "");
-      const when = parseWhen(occurredAt);
-      decide.push({
-        row: idx + 2, name, phone: digits10(cell(r, C.phone)) || phone,
-        ...rowIdentity(cell(r, identityAt.leadId), cell(r, identityAt.phone)),
-        email: cell(r, C.email) || email,
-        pitched: num(String(c.pricePitched ?? "")),
-        objection: String(c.objection ?? ""),
-        dmPresent: cell(r, C.dmPresent),
-        occurredAt,
-        daysSince: when === null ? 0 : Math.floor((now - when) / 86400000),
-      });
-    }
-    decide.sort((a, b2) => a.daysSince - b2.daysSince);
+    decide = listed.asks;
+    dbg = { ...listed.debug, error: String(J.loaded.sources.bookingsError ?? "").slice(0, 120) };
   } catch (e) {
     dbg.error = e instanceof Error ? e.message : String(e);
     console.error("[today] decide list failed (swallowed):", dbg.error);
@@ -447,13 +398,18 @@ export async function GET(req: NextRequest) {
     if (markView.catchUp && j.booking?.uid === t.bookingUid) markAsk.add(j.id);
   }
   const paidAsk = new Map<string, PaidAsk>();
-  const decideKey = new Map<number, string>();
+  const decideKey = new Map<PayAsk, string>();
   for (const p of decide) {
-    const j = identityKeys({ phone: p.phone, email: p.email }).map((k) => byKey.get(k)).find(Boolean);
+    const j = (p.bookingUid ? byUid.get(p.bookingUid) : undefined)
+      ?? identityKeys({ phone: p.phone, email: p.email }).map((k) => byKey.get(k)).find(Boolean);
     if (!j) continue;
+    // A call nobody has marked is asked about on the card of that same booking
+    // only, the rule "Did she join?" follows above: never on a card about a
+    // newer booking of hers.
+    if (p.unmarked && j.booking?.uid !== p.bookingUid) continue;
     shown.add(j.id);
-    decideKey.set(p.row, j.id);
-    if (!paidAsk.has(j.id)) paidAsk.set(j.id, { row: p.row, leadId: p.leadId, phoneLast4: p.phoneLast4, pitched: p.pitched, objection: p.objection, daysSince: p.daysSince, dmPresent: p.dmPresent });
+    decideKey.set(p, j.id);
+    if (!paidAsk.has(j.id)) paidAsk.set(j.id, { row: p.row, leadId: p.leadId, phoneLast4: p.phoneLast4, pitched: p.pitched, objection: p.objection, daysSince: p.daysSince, dmPresent: p.dmPresent, ...(p.unmarked ? { unmarked: true } : {}) });
   }
   for (const j of J.journeys) {
     const start = Date.parse(j.booking?.startAt ?? "");
@@ -477,7 +433,7 @@ export async function GET(req: NextRequest) {
   const phones = [
     ...new Set([...cardIds, ...cohort.map((j) => j.id)].map((id) => digits10(byId.get(id)?.phone ?? "")).filter((p) => p.length === 10)),
   ];
-  const [marks, reports, flags, links] = await Promise.all([
+  const [marks, reports, flags, links, confirmSales] = await Promise.all([
     readMarks(phones),
     savedReportsForPhones(phones).catch((e) => {
       console.error("[today] saved reports lookup failed (swallowed):", e instanceof Error ? e.message : String(e));
@@ -487,6 +443,13 @@ export async function GET(req: NextRequest) {
     // falls back to "Send from your phone", never to an unapproved template.
     readFlags().catch(() => null),
     readPaymentLinks().catch(() => ({})),
+    // "Confirm this sale" (lib/pay-asks): Cashfree payments of a programme
+    // amount that he has not answered. ONE D1 statement and no sheet read: the
+    // Leads rows are the ones already in memory, and they are only walked when
+    // a payment is waiting. Null (no database, or no answer) shows no card.
+    getLedgerDb()
+      .then((db) => paymentsToConfirm(db, () => saleLeads(rows, payColumns), now))
+      .catch(() => null),
   ]);
   const msgRows = await messagesP;
   const inbox = inboxStats(
@@ -583,8 +546,10 @@ export async function GET(req: NextRequest) {
     needsAction: { count: J.needsAction.count, overdue: J.needsAction.overdue },
     callsToday: callsToday.map((c) => ({ ...c, report: reportOf(c.phone), card: cardOf.get(c.personId) ?? null })),
     dmPresence: presence,
-    decide: decide.slice(0, 20).map((p) => ({ ...p, cardKey: decideKey.get(p.row) ?? "" })),
+    decide: decide.slice(0, 20).map((p) => ({ ...p, cardKey: decideKey.get(p) ?? "" })),
     decideDebug: dbg,
+    // One "Confirm this sale" card per waiting payment, newest first.
+    confirmSales: confirmSales ?? [],
     health: { sent24, failed24, byTemplate: health, templates30d },
     capacity: { closed: monthCloses, ceiling: CEILING },
     // The journey view (lib/next-action): one card per woman, sorted by

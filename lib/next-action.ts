@@ -53,6 +53,7 @@ import {
 import { STAGE_LABEL, type Stage, type Urgency } from "./crm-stage.ts";
 import type { Window } from "./metrics.ts";
 import { draftWaLink, firstName } from "./draft-message.ts";
+import { CONFIRM_SALE_WORDS } from "./confirm-sale.ts";
 import type { Mark, MarkKind, Marks } from "./journey-marks.ts";
 
 // ── Owner-confirmable rules. One place each. ────────────────────────────────
@@ -131,8 +132,11 @@ export type InboxEvent = {
  * Today's "Did she pay?" entry for her: the sheet row /api/admin/mark writes,
  * and who that row belongs to (its Lead ID and last 4 phone digits, from
  * lib/mark-identity rowIdentity), which the mark sends back with the row.
+ * `row` is null for a booking with no Leads row: the card then shows a note
+ * and no amount fields. `unmarked`: nobody has said whether she joined the
+ * call this is about (lib/pay-asks).
  */
-export type PaidAsk = { row: number; leadId: string; phoneLast4: string; pitched: number; objection: string; daysSince: number; dmPresent: string };
+export type PaidAsk = { row: number | null; leadId: string; phoneLast4: string; pitched: number; objection: string; daysSince: number; dmPresent: string; unmarked?: boolean };
 export type Badge = { label: string; tone: string; prompt?: string };
 
 export type CardFacts = {
@@ -999,9 +1003,19 @@ export const ACTIONS: readonly ActionDef[] = [
   },
   {
     id: "paid_ask",
+    // After mark_call in this list on purpose: on a card whose call nobody has
+    // marked, "Did she join?" stays the first button and this is the second.
     build: (f) =>
       f.paidAsk && !f.won
-        ? { id: "paid_ask", kind: "paid", label: "Did she pay?", step: "paid", reason: "No programme payment is recorded since her call. If it came by UPI or bank transfer, mark it here." }
+        ? {
+            id: "paid_ask",
+            kind: "paid",
+            label: "Did she pay?",
+            step: "paid",
+            reason: f.paidAsk.unmarked
+              ? CONFIRM_SALE_WORDS.unmarkedReason
+              : "No programme payment is recorded since her call. If it came by UPI or bank transfer, mark it here.",
+          }
         : null,
   },
   {
