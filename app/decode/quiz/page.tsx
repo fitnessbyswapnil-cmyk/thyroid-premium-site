@@ -17,9 +17,12 @@ import s from "../DecodeQuiz.module.css";
 // 9-Dec-2026 (WP-A5, LP-02): the call has one name in the whole /decode
 // funnel, "Thyroid Root Cause Call". The title said "Book your consultation"
 // and the header below "Thyroid Root Cause Session". The step count in the
-// title is left as it was; it is a separate change.
+// title was left as it was then.
+// 9-Dec-2026 (WP-A14, QZ-06): the title carries no step count. It said
+// "Step 1 of 2" while the booking card counted three; the one count in the
+// funnel is the booking card's own (BOOKING_CARD in ../DecodeQuiz.tsx).
 export const metadata: Metadata = {
-  title: "Book your Thyroid Root Cause Call · Step 1 of 2 | Swapnil Umbarkar",
+  title: "Book your Thyroid Root Cause Call | Swapnil Umbarkar",
   robots: { index: false, follow: false },
 };
 

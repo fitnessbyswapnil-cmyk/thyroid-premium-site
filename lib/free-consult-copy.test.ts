@@ -13,12 +13,19 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const exists = (p: string) => existsSync(join(ROOT, p));
+/** Every source file under a folder, sub-folders included, as repo paths. */
+const filesUnder = (dir: string): string[] =>
+  readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+    const p = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return filesUnder(p);
+    return /\.(tsx?|css)$/.test(entry.name) ? [p] : [];
+  });
 
 /** Code and copy only. Block comments (JSX ones too) and // line comments go;
  *  the `[^:]` guard keeps the "//" of a URL from being read as a comment. */
@@ -184,20 +191,51 @@ test("one step model from the score to the calendar", () => {
   assert.match(nextSteps, /<h2 className="[^"]*">Book your free Thyroid Root Cause Call<\/h2>/);
   assert.doesNotMatch(nextSteps, /Root Cause Session/);
 
-  // The booking card on every result screen: step 1 of the same three.
-  const quiz = read("app/decode/DecodeQuiz.tsx");
-  const eyebrows = [...quiz.matchAll(/eyebrow="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(eyebrows.length, (quiz.match(/<ScheduleClient\b/g) ?? []).length);
-  for (const e of eyebrows) assert.equal(e, `Step 1 of ${steps}`);
-  // And no second count in front of it: the only "Step N of M" left in the
-  // quiz is those eyebrows. The question screens said "Step 1 of 2" until 30-Nov.
-  assert.equal(
-    (code(quiz).match(/Step \d+ of \d+/g) ?? []).length,
-    eyebrows.length,
-    "the quiz header counts no steps of its own",
-  );
+  // The booking card on every result screen: one counter, the same words on
+  // each. Since 9-Dec-2026 (WP-A14, QZ-06) it counts the funnel: the questions
+  // were step 1, picking her time is step 2, the confirmation is step 3. It
+  // said "Step 1 of 3" until then, under a tab title that said "Step 1 of 2".
+  const quiz = code(read("app/decode/DecodeQuiz.tsx"));
+  const uses = (quiz.match(/<ScheduleClient\b/g) ?? []).length;
+  assert.ok(uses >= 3, "the three result screens each carry a booking card");
+  // Every card takes its shared words from the one object, and none sets a
+  // counter of its own, so the counter cannot differ between results.
+  assert.equal((quiz.match(/<ScheduleClient\s+\{\.\.\.BOOKING_CARD\}/g) ?? []).length, uses);
+  assert.doesNotMatch(quiz, /\beyebrow=/, "no booking card passes its own eyebrow");
+  const cardAt = quiz.indexOf("const BOOKING_CARD = {");
+  assert.ok(cardAt > -1, "BOOKING_CARD was not found; rewrite this test, do not delete it");
+  const card = quiz.slice(cardAt, quiz.indexOf("} as const;", cardAt));
+  assert.match(card, /\n  eyebrow: "Step 2 of 3 · Pick your time",\n/);
+  assert.match(card, /\n  heading: "Pick your time",\n/);
+  assert.match(card, /\n  ctaLabel: "Book my free session",\n/);
+  // And no second count anywhere in the quiz: that line is the only
+  // "Step N of M". The question screens said "Step 1 of 2" until 30-Nov.
+  assert.deepEqual(quiz.match(/Step \d+ of \d+/g), ["Step 2 of 3"], "the quiz header counts no steps of its own");
+  // The tab title carries no count at all.
+  const quizPage = code(read("app/decode/quiz/page.tsx"));
+  assert.match(quizPage, /title: "Book your Thyroid Root Cause Call \| Swapnil Umbarkar",/);
+  assert.doesNotMatch(quizPage, /Step \d/);
+  // No file in the quiz or the booking card counts "of 2", and the only count
+  // any of them carries is the booking card's.
+  const counted = [...filesUnder("app/decode"), ...filesUnder("app/schedule")];
+  for (const must of ["app/decode/page.tsx", "app/decode/quiz/page.tsx", "app/decode/DecodeQuiz.tsx", "app/decode/ScoreReport.tsx", "app/schedule/ScheduleClient.tsx"]) {
+    assert.ok(counted.includes(must), `${must} must be read`);
+  }
+  for (const f of counted) {
+    const live = code(read(f));
+    assert.doesNotMatch(live, /\bsteps?\s*\d+\s*(?:of|\/)\s*2\b/i, `${f}: a step counter that says "of 2"`);
+    assert.deepEqual(
+      live.match(/\bStep \d+ of \d+/gi) ?? [],
+      f === "app/decode/DecodeQuiz.tsx" ? ["Step 2 of 3"] : [],
+      `${f}: the booking card's line is the funnel's one step counter`,
+    );
+  }
+  // The booking card's own default (never shown: the quiz always passes the
+  // line above) carries no count either.
+  assert.doesNotMatch(code(read("app/schedule/ScheduleClient.tsx")), /Step \d/);
 
-  // /session-booked: the same three, still on step 1.
+  // /session-booked: the result screen's list of three, on its first, as
+  // before. This bar mirrors NextSteps above and is unchanged by WP-A14.
   const sb = read("app/session-booked/page.tsx");
   const block = sb.slice(sb.indexOf("const STEPS = ["), sb.indexOf("];", sb.indexOf("const STEPS = [")));
   const labels = [...block.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);

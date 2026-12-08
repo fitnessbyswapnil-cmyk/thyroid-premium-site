@@ -1185,7 +1185,10 @@ test("the call has one name in the /decode funnel: Thyroid Root Cause Call", () 
   assert.ok(page.includes(`title: "Book your ${CALL_NAME} | Swapnil Umbarkar",`), "the /decode tab title");
   assert.ok(page.includes(`"Book a free ${CALL_NAME}. I go through your own blood report with you, in plain words, to find what is blocking your weight."`));
   const quizPage = rendered("app/decode/quiz/page.tsx");
-  assert.ok(quizPage.includes(`title: "Book your ${CALL_NAME} · Step 1 of 2 | Swapnil Umbarkar",`), "the quiz tab title; its step count is unchanged");
+  // The quiz tab title. It ended " · Step 1 of 2" until 9-Dec-2026 (WP-A14,
+  // QZ-06); the funnel's one step count is the booking card's own line, held
+  // in lib/free-consult-copy.test.ts.
+  assert.ok(quizPage.includes(`title: "Book your ${CALL_NAME} | Swapnil Umbarkar",`), "the quiz tab title, with no step count");
   assert.match(quizPage, new RegExp(`<p className="[^"]*">\\s*Your free ${CALL_NAME}\\s*</p>`), "the quiz header");
   assert.ok(
     rendered("app/decode/ScoreReport.tsx").includes(`>Book your free ${CALL_NAME}</h2>`),
