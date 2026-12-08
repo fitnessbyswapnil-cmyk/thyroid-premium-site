@@ -439,6 +439,34 @@
 .root .phone .input:focus-visible {
   outline: none;
 }
+/* The one box she ticks before the button works. The whole row is the tap
+   target (44px or more); the box itself is 24px so a thumb can see it. */
+.root .agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  margin: 18px 0 0;
+  color: var(--ink);
+  font-family: var(--face);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: var(--lh-body);
+  letter-spacing: var(--ls-body);
+  cursor: pointer;
+}
+.root .agreeBox {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--red);
+  cursor: pointer;
+}
+.root .agreeBox:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
 .root .err {
   margin: 12px 0 0;
   color: var(--red);
@@ -527,6 +555,39 @@
 /* The report, the steps and the booking are the live components, unchanged. */
 .root .scoreLine {
   margin-bottom: 20px;
+}
+/* Her number, shown back under the score in the report's head, and the way
+   to correct it. */
+.root .sentTo {
+  max-width: 420px;
+  margin: 12px auto 0;
+  color: var(--muted);
+  font-family: var(--face);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  line-height: var(--lh-body);
+  letter-spacing: var(--ls-body);
+  text-align: center;
+}
+/* A text button inside the sentence. The padding makes the tap target 44px
+   tall without moving the line; the negative margin gives the space back. */
+.root .change {
+  margin: -12px -6px;
+  padding: 12px 6px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: var(--ls-body);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.root .change:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: -8px;
+  border-radius: 6px;
 }
 
 /* ── Motion ──────────────────────────────────────────────────────────── */
