@@ -47,6 +47,7 @@ import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { AutomationToggles } from "./AutomationToggles";
 import { PaymentLinksCard } from "./PaymentLinksCard";
+import { RetentionCard } from "./RetentionCard";
 
 type Data = {
   generatedAt: string;
@@ -558,6 +559,7 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
           <div id="payment-links" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12 }}>
             <div style={box}><AutomationToggles t={t} apiKey={adminKey} /></div>
             <div style={box}><PaymentLinksCard t={t} apiKey={adminKey} /></div>
+            <div style={box}><RetentionCard t={t} apiKey={adminKey} /></div>
           </div>
         ) : (
           <Button t={t} variant="secondary" size="md" onClick={() => setShowSettings(true)}>
