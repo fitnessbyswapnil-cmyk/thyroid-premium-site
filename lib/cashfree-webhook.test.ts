@@ -50,8 +50,11 @@ test("there is no amount test: a ₹1, ₹299, ₹5,000 or ₹20,000 payment tak
 // ── What stays ────────────────────────────────────────────────────────────────
 
 test("signature verification still rejects a bad signature with 401", () => {
-  assert.match(CODE, /if \(!verifyCashfreeSignature\(rawBody, timestamp, signature\)\) \{/);
-  assert.match(CODE, /\{ error: 'Invalid signature' \}, \{ status: 401 \}/);
+  // WP-B3 (WA-07): the check moved to lib/cashfree-signature (behaviour in
+  // cashfree-signature.test.ts) and returns a verdict; a mismatch is still 401.
+  assert.match(IMPORTS, /import \{ verifyCashfreeSignature \} from '@\/lib\/cashfree-signature'/);
+  assert.match(CODE, /const sig = verifyCashfreeSignature\(rawBody, timestamp, signature, \{/);
+  assert.match(CODE, /if \(sig === 'mismatch'\) \{\s*console\.error\([^)]*\)\s*return NextResponse\.json\(\{ error: 'Invalid signature' \}, \{ status: 401 \}\)/);
 });
 
 test("a replayed payment is still caught: in memory, then by the sheet's Paid + Payment Ref", () => {

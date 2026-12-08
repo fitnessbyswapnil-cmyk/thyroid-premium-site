@@ -14,14 +14,16 @@
  * SIGNATURE (lib/wa-signature): with WHATSAPP_APP_SECRET set (the App Secret
  * of the SAME Meta app that holds this subscription, App settings → Basic),
  * a POST whose X-Hub-Signature-256 does not match the raw body is refused
- * with 401 and nothing is stored or sent to Meta. With it unset the request
- * is processed as before and one line says the check was skipped.
+ * with 401 and nothing is stored or sent to Meta. With it unset every POST is
+ * answered 503 and nothing is stored, sent or registered with after(): Meta
+ * retries, so the deliveries land once the secret is on the worker (WA-07).
  * WHATSAPP_SIGNATURE_MODE=report makes a mismatch log-only (stored, but never
  * trusted to fire a Meta event or record a STOP), for proving the secret on
  * one real message.
  *
- * DELIVERY CONTRACT: the GET handshake and a POST with a bad signature are the
- * only non-200 answers. Every signed (or unchecked) POST is acknowledged 200
+ * DELIVERY CONTRACT: the GET handshake, a POST with a bad signature (401) and
+ * a POST while the secret is unset (503) are the only non-200 answers. Every
+ * POST that passes the signature gate is acknowledged 200
  * no matter what, because Meta retries failures and can disable a webhook that
  * keeps erroring — losing every future conversation to protect one bad row is
  * a terrible trade. What happens to each item is lib/wa-webhook.
@@ -107,7 +109,11 @@ export async function POST(req: NextRequest) {
   const verdict = verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), process.env.WHATSAPP_APP_SECRET);
   const gate = signatureGate(verdict, signatureModeOf(process.env.WHATSAPP_SIGNATURE_MODE));
   if (gate.log) (gate.reject ? console.warn : console.log)(gate.log);
-  if (gate.reject) return NextResponse.json({ ok: false, error: "bad signature" }, { status: 401 });
+  if (gate.reject) {
+    // 503 while the worker has no App Secret (lib/webhook-gate): Meta retries, so nothing is lost once it is set.
+    if (gate.status === 503) return NextResponse.json({ ok: false, error: "not configured" }, { status: gate.status });
+    return NextResponse.json({ ok: false, error: "bad signature" }, { status: 401 });
+  }
 
   let body: WaWebhook;
   try {

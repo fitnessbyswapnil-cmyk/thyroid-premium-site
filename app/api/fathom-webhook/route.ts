@@ -17,7 +17,8 @@
  *     read.
  *
  * DELIVERY CONTRACT — same shape as /api/cal-webhook, for the same reason:
- * the ONLY non-2xx this route returns is 401 on a genuine signature mismatch.
+ * the ONLY non-2xx this route returns are 401 on a genuine signature mismatch
+ * and 503 while FATHOM_WEBHOOK_SECRET is not set on the worker (lib/webhook-gate).
  * Once a request is accepted we always 200, even if Fathom's payload is
  * unrecognisable, the booking cannot be matched, or Claude fails. A provider
  * that sees a 5xx retries forever and eventually disables the webhook, and an
@@ -49,6 +50,7 @@ import { extractCall, failedCount, EXTRACT_MODEL } from "@/lib/call-extract";
 import { inferAttendance } from "@/lib/call-attendance";
 import { writeCall, type CallFields } from "@/lib/crm-calls";
 import { autoThankYou } from "@/lib/thank-you";
+import { refusalStatus } from "@/lib/webhook-gate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -76,7 +78,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "invalid signature" }, { status: 401 });
   }
   if (sig === "unconfigured") {
-    console.warn("[fathom-webhook] FATHOM_WEBHOOK_SECRET unset — accepting UNVERIFIED. Set it as a secret on the Cloudflare worker.");
+    // Set it as a secret on the Cloudflare worker. Nothing is written and no CallHeld is sent.
+    console.warn("[fathom-webhook] refused: FATHOM_WEBHOOK_SECRET is not set");
+    return NextResponse.json({ error: "not configured" }, { status: refusalStatus(sig) });
   }
 
   let payload: unknown;
