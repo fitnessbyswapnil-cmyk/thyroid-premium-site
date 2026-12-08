@@ -538,12 +538,14 @@ export function claimScheduleOnce(uid: string): boolean {
 // shared with the /api/cal-webhook server leg so Meta collapses the pair.
 // eventId is therefore REQUIRED; a Schedule with a random/timestamp id can
 // never dedupe, so if there is no uid we don't fire at all.
+//
+// WHAT THE PUSH CARRIES (since 9-Dec-2026, TRK-02): the event id, the product
+// labels and the user signals. Her name, the date and the time of her slot
+// used to ride along as top-level `name`, `date` and `time` keys. The Schedule
+// tag matches on the event id and metaUserData, so they are no longer pushed.
+// Her first name still reaches the match keys through userData
+// (metaUserData.fn), as before.
 export function trackSchedule(
-  details: {
-    name?: string;
-    date?: string;
-    time?: string;
-  },
   eventId: string,
   userData?: UserData,
 ) {
@@ -563,7 +565,6 @@ export function trackSchedule(
       event: "schedule",
       event_id: eventId,
       ...PRODUCT,
-      ...(details ?? {}),
     },
     // Merged, not either-or: /booking-confirmed passes only her first name,
     // and the email and phone she gave earlier (stored by persistUserIdentity)

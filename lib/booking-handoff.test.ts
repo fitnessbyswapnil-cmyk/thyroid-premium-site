@@ -177,12 +177,11 @@ function calendarPageBooked(booking: typeof BOOKING, nowMs: number) {
 /** What /booking-confirmed does on load (the lines the source test below pins). */
 function bookedPageLoad(nowMs: number) {
   const handoff = readHandoff(sessionStore, nowMs);
-  const { uid, name, date, time } = handoff ?? { uid: "", name: "", date: "", time: "" };
+  const { uid, name } = handoff ?? { uid: "", name: "" };
   if (uid) {
     const decision = scheduleDecision({ handoff, alreadyClaimed: !A.claimScheduleOnce(uid) });
     if (decision.fire) {
       A.trackSchedule(
-        { name, date, time },
         decision.eventId,
         name ? { first_name: name.split(" ")[0] } : undefined,
       );
@@ -200,6 +199,10 @@ test("SENT: a booking handed over fires exactly one schedule, with the id it alw
   assert.equal(p.event_id, `schedule_${UID}`, "schedule_<uid>, the id /api/cal-webhook sends");
   assert.equal((p.metaUserData as Record<string, string>).event_id, `schedule_${UID}`);
   assert.equal((p.metaUserData as Record<string, string>).fn, "test");
+  // Her slot is shown on the page; it is not in the push.
+  for (const key of ["name", "date", "time"]) assert.ok(!(key in p), `the schedule push carries no ${key}`);
+  const pushed = JSON.stringify(p);
+  for (const slot of [BOOKING.date, BOOKING.time, BOOKING.name]) assert.ok(!pushed.includes(slot), `"${slot}" is not in the push`);
 });
 
 test("SENT once: a reload, a second tab and a later visit fire nothing more for the same booking", () => {
@@ -293,7 +296,6 @@ test("the booked page's Schedule block is the one tested above", () => {
     "      const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });",
     "      if (decision.fire) {",
     "        trackSchedule(",
-    "          { name, date, time },",
     "          decision.eventId,",
     '          name ? { first_name: name.split(" ")[0] } : undefined,',
     "        );",

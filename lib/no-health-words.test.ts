@@ -147,7 +147,7 @@ test("A3 no dataLayer push holds a health word", () => {
   clean(last(), "lead");
   A.trackInitiateCheckout();
   clean(last(), "initiate_checkout");
-  A.trackSchedule({ name: "Asha", date: "2026-12-10", time: "19:00" }, "schedule_uid_test_1", { first_name: "Asha" });
+  A.trackSchedule("schedule_uid_test_1", { first_name: "Asha" });
   clean(last(), "schedule");
   A.trackPurchase(undefined, "Purchase_order_test_1", "order_test_1", 1);
   clean(last(), "purchase");
@@ -374,7 +374,7 @@ test("B3 SENT: the browser pushes keep their event names, ids and values; both l
   assert.equal(p.value, 0);
   assert.equal(p.currency, "INR");
 
-  const schedId = A.trackSchedule({ name: "Asha" }, "schedule_uid_test_1", { first_name: "Asha" });
+  const schedId = A.trackSchedule("schedule_uid_test_1", { first_name: "Asha" });
   p = last();
   assert.equal(schedId, "schedule_uid_test_1");
   assert.equal(p.event, "schedule");
@@ -451,7 +451,7 @@ test("B4 every dedup id is exactly what it was", () => {
   // Since TRK-02 the browser leg's id is built by scheduleDecision
   // (lib/booking-handoff) from the booking uid, and the page passes it on.
   assert.match(read("lib/booking-handoff.ts"), /eventId: `schedule_\$\{uid\}`/);
-  assert.match(BOOKED_PAGE, /trackSchedule\(\s*\{ name, date, time \},\s*decision\.eventId,/);
+  assert.match(BOOKED_PAGE, /trackSchedule\(\s*decision\.eventId,/);
 
   // qsched_<uid>
   assert.match(sendBlock(CAL_ROUTE, "QualifiedSchedule"), /eventId: `qsched_\$\{uid\}`,/);

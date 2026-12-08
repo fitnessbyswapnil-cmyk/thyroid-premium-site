@@ -99,7 +99,6 @@ test("the Schedule-on-load block is byte-identical", () => {
     "      const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });",
     "      if (decision.fire) {",
     "        trackSchedule(",
-    "          { name, date, time },",
     "          decision.eventId,",
     '          name ? { first_name: name.split(" ")[0] } : undefined,',
     "        );",
