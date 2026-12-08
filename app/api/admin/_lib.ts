@@ -211,6 +211,13 @@ export type CalState = {
    * was not asked for.
    */
   startedCalls: UpcomingBooking[] | null;
+  /**
+   * The raw bookings of those same two reads (the upcoming page, then the
+   * recent window), for the show-up messages (lib/show-up): a booking's uid,
+   * Meet link and age without another Cal.com call. Null when it was not
+   * asked for (`recentPast: true`) or Cal.com could not be read.
+   */
+  pollBookings: readonly unknown[] | null;
 };
 
 /**
@@ -310,6 +317,7 @@ export async function fetchCalBookingState(
     activeStarts: new Map(),
     recentPhones: null,
     startedCalls: null,
+    pollBookings: null,
   };
   const status: CalStatus = { keySet: !!apiKey, source: "none", fetched: 0, matched: 0, cancelled: 0, error: "", sample: [] };
   if (!apiKey) {
@@ -338,10 +346,8 @@ export async function fetchCalBookingState(
         const r = recentPhonesFromWindow(recent, now);
         state.recentPhones = r.phones;
         status.recent = r.note;
-        state.startedCalls = startedCallsOf(
-          [...upcoming, ...(recent && "bookings" in recent ? recent.bookings : [])],
-          now,
-        );
+        state.pollBookings = [...upcoming, ...(recent && "bookings" in recent ? recent.bookings : [])];
+        state.startedCalls = startedCallsOf(state.pollBookings, now);
       }
       for (const email of state.active) state.cancelled.delete(email); // rebooked wins
       for (const phone of state.activePhones) state.cancelledPhones.delete(phone);
