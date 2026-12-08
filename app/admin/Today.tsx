@@ -37,6 +37,7 @@ import type { Summary, ChecklistSummary } from "@/lib/metrics";
 import { showConnectCard, type DriveStatus, type SavedReport } from "@/lib/admin-actions";
 import { inDropBar, type ClientCard, type DropKey, type FunnelBar } from "@/lib/next-action";
 import { isFreshIdeal } from "@/lib/ideal-client-fresh";
+import { pollBannerText, type PollStatus } from "@/lib/poll-health";
 import { useRange, RANGE_CHOICES, rangeLabel, pct } from "./useMetrics";
 import { LIGHT, DARK, FONT, RADIUS, type Tokens } from "./tokens";
 import { inkOf } from "./RowTools";
@@ -51,6 +52,8 @@ type Data = {
   generatedAt: string;
   /** Drive bridge status, folded into the feed; null when it could not be read. */
   drive?: DriveStatus | null;
+  /** When the timed messages last ran; null when that could not be read. */
+  poll?: PollStatus | null;
   window: { days: number };
   acquisition: {
     spend: number | null;
@@ -215,6 +218,8 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
 
   const a = d?.acquisition;
   const dmp = d?.dmPresence;
+  // The red line when the timed messages have stopped (lib/poll-health).
+  const pollBanner = pollBannerText(d?.poll);
 
   const card = (c: ClientCard) => (
     <JourneyCard key={c.key} t={t} ink={N} card={c} hooks={hooks} nowMs={nowMs} missedMost={checksMissed} />
@@ -253,6 +258,9 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         </header>
 
         {err && <div style={{ ...box, borderColor: t.clay, color: t.clay, marginTop: 12 }}>Could not load: {err}</div>}
+        {pollBanner && (
+          <div role="alert" style={{ ...box, borderColor: t.clay, color: t.clay, marginTop: 12, fontWeight: 600 }}>{pollBanner}</div>
+        )}
         {notice && (
           <div style={{ ...box, borderColor: t.amber, color: t.amber, marginTop: 12, fontSize: 13, display: "flex", gap: 10, alignItems: "center" }}>
             <span style={{ flex: 1 }}>{notice}</span>

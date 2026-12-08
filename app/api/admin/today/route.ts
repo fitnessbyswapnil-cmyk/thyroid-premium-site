@@ -52,6 +52,8 @@ import { liveBridgeConfig } from "@/lib/bridge-settings";
 import { DRIVE_BRIDGE_VERSION } from "@/lib/drive-bridge-source";
 import { payLinkFor, readPaymentLinks } from "@/lib/payment-links";
 import { IDEAL_CLIENT_AT_HEADER, IDEAL_CLIENT_HEADER, idealRowsOf, isFreshIdeal, laterIso } from "@/lib/ideal-client-stamp";
+import { getLedgerDb } from "@/lib/ledger";
+import { pollStatus, readPollHeartbeat } from "@/lib/poll-health";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -537,6 +539,13 @@ export async function GET(req: NextRequest) {
     ? { connected: bridge.source !== "none", source: bridge.source, folderConfigured: Boolean(bridge.folderId), version: DRIVE_BRIDGE_VERSION }
     : null;
 
+  // When the five-minute job last reported a finished run (lib/poll-health):
+  // one D1 read. Stale past 20 minutes, or when no run has ever reported. A
+  // read that failed is "unknown" and sends null, so the screen stays quiet
+  // rather than claim the job stopped.
+  const beat = await readPollHeartbeat(await getLedgerDb());
+  const poll = beat === undefined ? null : pollStatus(beat?.at ?? null, Date.now());
+
   return NextResponse.json({
     generatedAt: new Date(now).toISOString(),
     window: { days, since: new Date(since).toISOString() },
@@ -553,6 +562,7 @@ export async function GET(req: NextRequest) {
     },
     // The shared action list, whole — its count is the count on every tab.
     drive,
+    poll,
     queue: queue.map((q, i) => ({ ...q, report: reportOf(q.phone), card: cardOf.get(J.needsAction.items[i]?.personId ?? "") ?? null })),
     needsAction: { count: J.needsAction.count, overdue: J.needsAction.overdue },
     callsToday: callsToday.map((c) => ({ ...c, report: reportOf(c.phone), card: cardOf.get(c.personId) ?? null })),

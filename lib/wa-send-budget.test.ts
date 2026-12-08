@@ -65,11 +65,24 @@ test("the response says how many were left for the next poll", () => {
   assert.match(CRON, /deferredForBudget, results \}\)/);
 });
 
-test("the daily safety-net run is off the 5-minute grid cron-job.org polls on", () => {
-  const worker = WORKER.match(/"(\d+) 23 \* \* \*": "\/api\/cron\/payment-reminder"/);
-  assert.ok(worker, "the worker still runs the poll once a day");
-  assert.notEqual(Number(worker![1]) % 5, 0, "a minute that is not a multiple of 5");
-  assert.ok(WRANGLER.includes(`"${worker![1]} 23 * * *"`), "wrangler.jsonc triggers match CRON_ROUTES");
+// Until 8-Dec-2026 this test held the worker's once-a-day run to a minute off
+// the 5-minute grid an outside caller polled on (23:52), because two runs at
+// once could both send a reminder falling due in that minute. The worker now
+// runs the poll every five minutes itself, so an off-grid minute no longer
+// exists to hold. What it protected is held the other way: the route claims a
+// run lock before it reads the sheet, so a second caller inside four minutes
+// sends nothing (lib/poll-health.test.ts runs the lock both ways).
+test("the worker runs the poll every 5 minutes, and two runs at once cannot both send", () => {
+  assert.match(WORKER, /"\*\/5 \* \* \* \*": "\/api\/cron\/payment-reminder"/, "the worker runs the poll on its own schedule");
+  assert.ok(WRANGLER.includes(`"*/5 * * * *"`), "wrangler.jsonc triggers match CRON_ROUTES");
+  assert.doesNotMatch(WORKER, /"\d+ \d+ \* \* \*": "\/api\/cron\/payment-reminder"/, "no second, once-a-day run beside it");
+  const get = CRON.indexOf("export async function GET");
+  const lock = CRON.indexOf("if (!dryRun && !lockAllowsRun(await claimPollLock(pollDb, Date.now()))) {", get);
+  const locked = CRON.indexOf('return NextResponse.json({ ok: true, skipped: "locked" });', lock);
+  const firstRead = CRON.indexOf("getSheets()", get);
+  const firstSend = CRON.search(/await (sendTryingLanguages|sendQuizResult|sendTemplateAttempts|sendReportNudge)\(/);
+  assert.ok(lock > get, "the run lock is claimed in the handler");
+  assert.ok(locked > lock && locked < firstRead && firstRead < firstSend, "a locked run returns before the sheet is read or anything is sent");
 });
 
 test("quiz-lead's retired calcom_pay_at_end branch sends no WhatsApp", () => {

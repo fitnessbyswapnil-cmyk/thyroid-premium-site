@@ -101,6 +101,17 @@ export function isTemplateConfigError(error: string | undefined): boolean {
 }
 
 /**
+ * A send refused over the access token: Graph error code 190, or HTTP 401
+ * when Meta gave no code. Every sender here reports a refusal as
+ * "<code or HTTP status>: <message>", so the number is read from the start of
+ * the text only; a 190 or 401 further in is part of a message, not a code.
+ * Read by the five-minute poll for its heartbeat (lib/poll-health.ts).
+ */
+export function isTokenError(error: string | undefined): boolean {
+  return /^\s*(190|401):/.test(error ?? '')
+}
+
+/**
  * Run a send, retrying under Meta's other English variants if it comes back
  * "template missing".
  *

@@ -15,14 +15,18 @@ import { default as handler } from "./.open-next/worker.js";
 
 /**
  * Cron expression (UTC) → route, or routes run one after another. Must match
- * `triggers.crons` in wrangler.jsonc. Sharing a trigger keeps the fifth (last
- * free-plan) slot spare.
+ * `triggers.crons` in wrangler.jsonc. The site uses 4 triggers and the account
+ * limit is 5, shared with sf-crm: a new job shares a trigger here (a value may
+ * be an array of routes) or swaps one, never adds a fifth.
  */
 const CRON_ROUTES = {
   "30 2 * * *": "/api/cron/journey", // 08:00 IST: pipeline housekeeping (stages, nurture)
-  // 23:52, not 23:50: cron-job.org polls this route every 5 minutes (:50, :55), and
-  // two runs at once could both send a reminder that falls due in that minute.
-  "52 23 * * *": "/api/cron/payment-reminder", // daily safety net; cron-job.org polls every 5 min
+  // The timed WhatsApp messages, every five minutes, on the worker's own
+  // schedule. It replaced the once-a-day "52 23 * * *" run of the same route.
+  // Two callers can no longer both send: the route claims a run lock in D1
+  // before it reads anything (lib/poll-health.ts), and writes a heartbeat that
+  // GET /api/health reports on.
+  "*/5 * * * *": "/api/cron/payment-reminder",
   "*/15 * * * *": "/api/cron/meta-retry", // resend failed Meta CAPI events recorded in the D1 ledger
   "7 * * * *": "/api/cron/ads-refresh", // cache Windsor ad spend in D1 — pages never call Windsor
 };
