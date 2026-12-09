@@ -15,9 +15,11 @@
  * ROWS is keyed by FlagKey, so a switch added to lib/automation-flags without
  * a row here fails the type check rather than quietly not appearing.
  *
- * Below them, the modes in lib/send-modes: messages to HIS OWN WhatsApp, each
- * off / only me / on. MODE_ROWS is keyed by ModeKey for the same reason. A
- * line under them says whether his alert number is set (never the number).
+ * Below them, the modes in lib/send-modes, each off / only me / on: first the
+ * messages to HIS OWN WhatsApp, with a line saying whether his alert number is
+ * set (never the number), then the replies to a booked lead (rows marked
+ * to: "lead"), which start at "Only me". MODE_ROWS is keyed by ModeKey for the
+ * same reason.
  *
  * Imports only TYPES from lib/automation-flags and lib/send-modes: those
  * modules reach the D1 binding, which must never be bundled for the browser.
@@ -39,8 +41,8 @@ import { DARK, type Tokens } from "./tokens";
 
 type Row = { kind: "switch" | "approval" | "later"; label: string; help: string; template?: string };
 
-/** `choices` are the modes that mean something for this message, in order. */
-type ModeRow = { label: string; help: string; choices: readonly SendMode[] };
+/** `choices` are the modes that mean something for this message, in order. `to` "lead": it reaches a booked lead, not his own number. */
+type ModeRow = { label: string; help: string; choices: readonly SendMode[]; to?: "lead" };
 
 const MODE_ROWS: Record<ModeKey, ModeRow> = {
   owner_alerts: {
@@ -53,9 +55,23 @@ const MODE_ROWS: Record<ModeKey, ModeRow> = {
     help: "One WhatsApp to your own number each night, at about 9:30 pm, with the day's numbers.",
     choices: ["off", "on"],
   },
+  confirm_text: {
+    label: "Reply to the booked-page message",
+    help: "When she sends the ready-typed message from the booked page's Confirm on WhatsApp button, she gets the same reply as a Confirm my call tap. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  partner_ask: {
+    label: "Ask if her partner will join",
+    help: "After her first confirm reply, a woman who decides with someone at home is asked once whether they will join the last 15 minutes. Her answer shows on the Today badge. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
 };
 
 const MODE_ORDER = Object.keys(MODE_ROWS) as ModeKey[];
+const OWN_MODES = MODE_ORDER.filter((k) => MODE_ROWS[k].to !== "lead");
+const LEAD_MODES = MODE_ORDER.filter((k) => MODE_ROWS[k].to === "lead");
 const MODE_WORD: Record<SendMode, string> = { off: "Off", owner: "Only me", on: "On" };
 
 const ROWS: Record<FlagKey, Row> = {
@@ -279,6 +295,29 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
     );
   };
 
+  const modeItem = (k: ModeKey): React.ReactNode => {
+    const row = MODE_ROWS[k];
+    return (
+      <li key={k} style={{ padding: "10px 0" }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: t.ink1 }}>{row.label}</div>
+            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: t.ink2, marginTop: 2 }}>{row.help}</div>
+          </div>
+          <div style={{ flex: "none" }}>{modeControl(k)}</div>
+        </div>
+        {rowError[k] && <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.5, color: t.clay }}>{rowError[k]}</div>}
+      </li>
+    );
+  };
+
+  const modeHeading = (text: string, first: boolean): React.ReactNode => (
+    <div style={{ borderTop: `1px solid ${t.hairline}`, paddingTop: 12, marginTop: first ? 2 : 12, fontSize: 11, letterSpacing: ".07em",
+      textTransform: "uppercase", color: t.ink2 }}>
+      {text}
+    </div>
+  );
+
   return (
     <section aria-label="Automation" aria-busy={loading}
       style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: 14, padding: 16, marginTop: 14 }}>
@@ -353,33 +392,23 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
 
       {flags && modes && (
         <>
-          <div style={{ borderTop: `1px solid ${t.hairline}`, paddingTop: 12, marginTop: 2, fontSize: 11, letterSpacing: ".07em",
-            textTransform: "uppercase", color: t.ink2 }}>
-            To your own WhatsApp
-          </div>
-          <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0 }}>
-            {MODE_ORDER.map((k) => {
-              const row = MODE_ROWS[k];
-              return (
-                <li key={k} style={{ padding: "10px 0" }}>
-                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-                    <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-                      <div style={{ fontSize: 14, fontWeight: 600, color: t.ink1 }}>{row.label}</div>
-                      <div style={{ fontSize: 12.5, lineHeight: 1.45, color: t.ink2, marginTop: 2 }}>{row.help}</div>
-                    </div>
-                    <div style={{ flex: "none" }}>{modeControl(k)}</div>
-                  </div>
-                  {rowError[k] && <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.5, color: t.clay }}>{rowError[k]}</div>}
-                </li>
-              );
-            })}
-          </ul>
+          {modeHeading("To your own WhatsApp", true)}
+          <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0 }}>{OWN_MODES.map(modeItem)}</ul>
           {alertPhone && (
             <div style={{ fontSize: 12.5, lineHeight: 1.5, color: alertPhone === "set" ? t.ink2 : t.amber }}>
               {alertPhone === "set"
                 ? "Your alert number: set."
                 : "Your alert number is not set yet (OWNER_ALERT_PHONE), so none of these can send."}
             </div>
+          )}
+          {LEAD_MODES.length > 0 && (
+            <>
+              {modeHeading("Replies to a booked lead", false)}
+              <div style={{ fontSize: 12.5, lineHeight: 1.45, color: t.ink2, marginTop: 6 }}>
+                These start on Only me: nothing goes to a lead until you choose On.
+              </div>
+              <ul style={{ listStyle: "none", margin: "2px 0 0", padding: 0 }}>{LEAD_MODES.map(modeItem)}</ul>
+            </>
           )}
         </>
       )}

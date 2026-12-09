@@ -43,6 +43,21 @@
  *    (at most once a day; no ledger sends nothing). After her FIRST report the
  *    pre-call story may follow, by the same rules as after B.
  *
+ * SINCE 9-DEC-2026, two additions, each behind a switch in lib/send-modes
+ * that starts at "owner" (his own test identities only):
+ *
+ *   confirm_text  The booked page's "Confirm on WhatsApp" button pre-types a
+ *                 sentence (lib/business-whatsapp). That typed sentence now
+ *                 takes path 1 exactly as a tap does: the same reply, the
+ *                 same once-per-message claim, the same story rule. Off, or
+ *                 a woman it does not cover: nothing is claimed or sent.
+ *   partner_ask   After reply B, a woman whose booking carries the "decides
+ *                 with someone" marker (lib/partner-ask, written when she
+ *                 booked) gets one question with two buttons, once per
+ *                 booking. Her tap comes back like a report answer and is
+ *                 handled by runPartnerAnswers: "Partner On Call" on her
+ *                 Leads row, and one line back.
+ *
  * ONCE ONLY. Meta can deliver the same inbound message twice. Paths 1 and 2
  *   claim the inbound message id in D1 booking_claims (CONFIRM_REPLY_CLAIM_KIND,
  *   REPORT_ANSWER_CLAIM_KIND) before replying; a duplicate is not answered.
@@ -101,6 +116,20 @@ import {
   type MappedMessage,
   type ReportAnswer,
 } from "./wa-flow-state.ts";
+import { isConfirmSentence } from "./business-whatsapp.ts";
+import { allModesOff, modeCovers, type Modes, type SendMode } from "./send-modes.ts";
+import {
+  DECIDES_SHARED_KIND,
+  PARTNER_ANSWER_CLAIM_KIND,
+  PARTNER_ANSWER_TEXT,
+  PARTNER_ASK_KIND,
+  PARTNER_ASK_TEXT,
+  PARTNER_BUTTONS,
+  hasClaim,
+  partnerAnswerOf,
+  type PartnerAnswer,
+  type PartnerWrite,
+} from "./partner-ask.ts";
 import type { D1Database } from "./ledger.ts";
 import type { ReportSavedInput, WaInbound, WaWebhook } from "./wa-webhook.ts";
 
@@ -360,9 +389,28 @@ function tapsOf(body: WaWebhook | null | undefined, keep: (m: WaInbound) => bool
   return out;
 }
 
-/** Every "Confirm my call" tap in one delivery. */
+/**
+ * The booked page's "Confirm on WhatsApp" message: plain typed text that
+ * carries the page's confirm sentence (lib/business-whatsapp). A button tap
+ * is never this, whatever its label.
+ */
+export function isTypedConfirm(m: WaInbound | null | undefined): boolean {
+  if (!m || m.button || m.interactive) return false;
+  return String(m.type ?? "").toLowerCase() === "text" && isConfirmSentence(m.text?.body);
+}
+
+/**
+ * Every confirmation in one delivery: a "Confirm my call" tap, or the booked
+ * page's typed sentence. Whether a typed one is answered is the switch
+ * confirm_text's call, made in runConfirmReplies (it needs her booking).
+ */
 export function confirmTapsOf(body: WaWebhook | null | undefined): WebhookTap[] {
-  return tapsOf(body, (m) => quickReplyOf(m) === "confirm");
+  return tapsOf(body, (m) => quickReplyOf(m) === "confirm" || isTypedConfirm(m));
+}
+
+/** Every answer to the partner question in one delivery. */
+export function partnerAnswerTapsOf(body: WaWebhook | null | undefined): WebhookTap[] {
+  return tapsOf(body, (m) => partnerAnswerOf(m) !== null);
 }
 
 /** Which report button this is, or null. Read from interactive.button_reply.id only. */
@@ -461,7 +509,26 @@ export type ConfirmSkip =
   | "window_closed"
   | "opted_out"
   | "not_covered"
+  /** A typed confirm sentence while the switch confirm_text is off or unreadable. */
+  | "text_switch_off"
+  /** A typed confirm sentence, the switch is "owner", and she is not his test identity. */
+  | "text_not_covered"
   | "already_replied";
+
+/** What became of the partner question after her first Confirm reply. */
+export type PartnerAskResult =
+  | "sent"
+  /** Her booking carries no "decides with someone" marker. */
+  | "no_marker"
+  /** No ledger, or it did not answer: nothing is sent. */
+  | "marker_unknown"
+  | "switch_off"
+  | "not_covered"
+  | "already_asked"
+  | "over_cap"
+  | "send_failed"
+  /** A timeout: Meta may have delivered it, so the booking stays marked as asked. */
+  | "send_unknown";
 
 export type ConfirmResult =
   | "sent_first"
@@ -475,18 +542,81 @@ export type ConfirmResult =
   | "over_cap"
   | ConfirmSkip;
 
-export type ConfirmOutcome = { phone4: string; uid?: string; result: ConfirmResult; story?: PrecallOutcome["result"] };
+export type ConfirmOutcome = {
+  phone4: string;
+  uid?: string;
+  result: ConfirmResult;
+  /** Set only after a first-tap reply that went. */
+  partner?: PartnerAskResult;
+  story?: PrecallOutcome["result"];
+};
 
-export type ConfirmReplyCtx = { mode: WaTemplatesV3Mode; storyMode: PrecallStoryMode; trusted: boolean };
+export type ConfirmReplyCtx = {
+  mode: WaTemplatesV3Mode;
+  storyMode: PrecallStoryMode;
+  trusted: boolean;
+  /**
+   * The switches confirm_text and partner_ask (lib/send-modes), read at most
+   * once and only when a typed sentence or a shared decider needs them.
+   * Omitted, or a read that throws: both are off.
+   */
+  modes?: () => Promise<Modes>;
+};
 
 /** The checks that need no lookup. Null = carry on. */
 export function confirmEarlySkip(mode: WaTemplatesV3Mode, trusted: boolean, tap: PrecallInbound, now: number): ConfirmSkip | null {
   if (mode === "off") return "switch_off";
   if (!trusted) return "untrusted";
   if (!phoneKey(tap.phone)) return "no_phone";
-  if (quickReplyOf(tap.message) !== "confirm") return "not_confirm_tap";
+  if (quickReplyOf(tap.message) !== "confirm" && !isTypedConfirm(tap.message)) return "not_confirm_tap";
   if (isStale(tap.timestampS, now)) return "window_closed";
   return null;
+}
+
+/**
+ * The partner question (lib/partner-ask), right after the reply to her first
+ * Confirm: only when her booking carries the "decides with someone" marker,
+ * the switch partner_ask covers her, and this booking has not been asked. One
+ * button message. A send Meta refuses frees the booking to be asked on a
+ * later first reply; a timeout keeps it asked. Never throws.
+ */
+async function askPartnerOnce(
+  tap: WebhookTap,
+  booking: UpcomingBooking,
+  ledger: D1Database | null,
+  modes: () => Promise<Modes>,
+  deps: ConfirmReplyDeps,
+  now: number,
+): Promise<PartnerAskResult> {
+  try {
+    const marked = await hasClaim(ledger, booking.uid, DECIDES_SHARED_KIND);
+    if (marked === null) return "marker_unknown";
+    if (!marked) return "no_marker";
+    const mode: SendMode = (await modes()).partner_ask;
+    if (mode === "off") return "switch_off";
+    if (!modeCovers(mode, { name: booking.name, email: booking.email, phone: tap.phone })) return "not_covered";
+
+    const claim = await claimKind(ledger, booking.uid, PARTNER_ASK_KIND, now);
+    if (claim === "duplicate") return "already_asked";
+    if (claim !== "claimed") return "marker_unknown";
+
+    const buttons = PARTNER_BUTTONS.map(({ id, title }) => ({ id, title }));
+    const r = await safeSend(() => deps.sendButtons(tap.phone, PARTNER_ASK_TEXT, buttons));
+    if (!r.sent) {
+      (deps.error ?? console.error)(`[partner-ask] ***${tap.phone.slice(-4)} not sent: ${r.skipped ?? r.error ?? "unknown"}`);
+      if (r.rejected || r.skipped) {
+        await releaseKind(ledger, booking.uid, PARTNER_ASK_KIND);
+        return "send_failed";
+      }
+      return "send_unknown";
+    }
+    const shown = `${PARTNER_ASK_TEXT}\n[buttons] ${buttons.map((b) => b.title).join(" | ")}`;
+    await mirror(deps, tap.phone, now, `[partner ask] ${shown}`, r.messageId ?? "", "partner-ask");
+    return "sent";
+  } catch (err) {
+    (deps.error ?? console.error)(`[partner-ask] ***${tap.phone.slice(-4)} threw (swallowed): ${errText(err)}`);
+    return "send_failed";
+  }
 }
 
 const SENT_RESULT: Record<Exclude<ConfirmPlan["kind"], "confirm">, ConfirmResult> = {
@@ -498,6 +628,13 @@ const SENT_RESULT: Record<Exclude<ConfirmPlan["kind"], "confirm">, ConfirmResult
 /**
  * One reply per "Confirm my call" tap in one webhook delivery, then the
  * pre-call story after the first one. Cal.com is read at most once. Never throws.
+ *
+ * The booked page's typed sentence (isTypedConfirm) is answered exactly like
+ * a tap, but only while the switch confirm_text covers her; otherwise nothing
+ * is claimed or sent for it. After the reply to a first confirmation, a woman
+ * who decides with someone gets the partner question once (askPartnerOnce,
+ * switch partner_ask). That question takes a place of its own in
+ * MAX_PER_REQUEST, and only a place no tap in this delivery needs.
  */
 export async function runConfirmReplies(
   taps: WebhookTap[],
@@ -512,6 +649,8 @@ export async function runConfirmReplies(
 
   const bookings = once(() => deps.readBookings(), null);
   const db = once(() => deps.db(), null);
+  const modes = once(() => (ctx.modes ? ctx.modes() : Promise.resolve(allModesOff())), allModesOff());
+  let partnerAsks = 0;
 
   for (const [i, tap] of taps.entries()) {
     const phone4 = tap.phone.slice(-4);
@@ -530,6 +669,14 @@ export async function runConfirmReplies(
         note({ phone4, result: early });
         continue;
       }
+      // The booked page's typed sentence: only while confirm_text is not off.
+      // A button tap never reads the switch.
+      const typed = quickReplyOf(tap.message) !== "confirm";
+      const textMode: SendMode = typed ? (await modes()).confirm_text : "on";
+      if (textMode === "off") {
+        note({ phone4, result: "text_switch_off" });
+        continue;
+      }
       const optedOut = await deps.isOptedOut(tap.phone).catch(() => null);
       if (optedOut === true && optOutBlocks("booking")) {
         note({ phone4, result: "opted_out" });
@@ -543,6 +690,11 @@ export async function runConfirmReplies(
       if (!v3CoversHer(ctx.mode, tap.phone, plan.booking)) {
         // Today's behaviour for her: no reply here; the story path sees her tap.
         note({ phone4, uid, result: "not_covered" });
+        continue;
+      }
+      // "owner": a typed sentence is answered only for his own test identities.
+      if (typed && !modeCovers(textMode, { name: plan.booking?.name, email: plan.booking?.email, phone: tap.phone })) {
+        note({ phone4, uid, result: "text_not_covered" });
         continue;
       }
 
@@ -599,6 +751,19 @@ export async function runConfirmReplies(
       }
       const outcome = note({ phone4, uid, result });
       await mirror(deps, tap.phone, now, `[confirm reply] ${text}`, r.messageId ?? "", "confirm-reply");
+
+      // The partner question: after the reply to her first tap, before the
+      // story. Not after the plain-text fallback: Meta has just refused a
+      // button message, and her next tap is a first tap again.
+      if (firstTap && plan.kind === "confirm" && result === "sent_first") {
+        if (taps.length + partnerAsks >= MAX_PER_REQUEST) {
+          outcome.partner = "over_cap";
+        } else {
+          outcome.partner = await askPartnerOnce(tap, plan.booking, ledger, modes, deps, now);
+          if (outcome.partner === "sent" || outcome.partner === "send_failed" || outcome.partner === "send_unknown") partnerAsks++;
+        }
+        if (outcome.partner !== "no_marker") log(`[partner-ask] ***${phone4} ${outcome.partner} uid=${plan.booking.uid}`);
+      }
 
       // The pre-call story: only after the reply to her first tap.
       if (firstTap && ctx.storyMode !== "off") {
@@ -720,6 +885,131 @@ export async function runReportAnswers(
       await mirror(deps, tap.phone, now, `[report answer reply] ${text}`, r.messageId ?? "", "report-answer");
     } catch (err) {
       error(`[report-answer] ***${phone4} threw (swallowed): ${errText(err)}`);
+    }
+  }
+  return out;
+}
+
+// ── 2b. Her answer to the partner question ───────────────────────────────────
+
+export type PartnerAnswerDeps = ReplyDeps & {
+  /** Write "Partner On Call" on her Leads row (lib/partner-ask writePartnerOnCall). */
+  writePartnerOnCall: (phone: string, answer: PartnerAnswer) => Promise<PartnerWrite>;
+};
+
+export type PartnerAnswerSkip =
+  | "switch_off"
+  | "untrusted"
+  | "no_phone"
+  | "not_partner_answer"
+  | "window_closed"
+  | "not_covered"
+  | "opted_out"
+  | "already_replied";
+
+export type PartnerAnswerOutcome = {
+  phone4: string;
+  answer?: PartnerAnswer;
+  /** What became of the sheet cell, when a write was attempted. */
+  write?: PartnerWrite;
+  /** recorded: her answer was noted and PARTNER_ANSWER_TEXT has no line for it. */
+  result: "sent_yes" | "sent_no" | "recorded" | "send_failed" | "over_cap" | PartnerAnswerSkip;
+};
+
+/** The checks that need no lookup. Null = carry on. */
+export function partnerAnswerEarlySkip(trusted: boolean, tap: PrecallInbound, now: number): PartnerAnswerSkip | null {
+  if (!trusted) return "untrusted";
+  if (!phoneKey(tap.phone)) return "no_phone";
+  if (!partnerAnswerOf(tap.message)) return "not_partner_answer";
+  if (isStale(tap.timestampS, now)) return "window_closed";
+  return null;
+}
+
+/**
+ * For each tap on a partner button in one webhook delivery: note her answer
+ * on her Leads row and send the one line back, once per tapped message. Only
+ * for a trusted delivery, only while WA_TEMPLATES_V3 and the switch
+ * partner_ask both cover her (her phone, else her booking's name and email).
+ * A sheet problem never costs her the reply. Never throws.
+ */
+export async function runPartnerAnswers(
+  taps: WebhookTap[],
+  ctx: { mode: WaTemplatesV3Mode; trusted: boolean; modes?: () => Promise<Modes> },
+  deps: PartnerAnswerDeps,
+): Promise<PartnerAnswerOutcome[]> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const error = deps.error ?? ((l: string) => console.error(l));
+  const now = (deps.now ?? Date.now)();
+  const out: PartnerAnswerOutcome[] = [];
+  if (ctx.mode === "off") return taps.map((t) => ({ phone4: t.phone.slice(-4), result: "switch_off" as const }));
+
+  const bookings = once(() => deps.readBookings(), null);
+  const db = once(() => deps.db(), null);
+  const modes = once(() => (ctx.modes ? ctx.modes() : Promise.resolve(allModesOff())), allModesOff());
+
+  for (const [i, tap] of taps.entries()) {
+    const phone4 = tap.phone.slice(-4);
+    const answer = partnerAnswerOf(tap.message) ?? undefined;
+    const note = (o: PartnerAnswerOutcome) => {
+      out.push(o);
+      log(`[partner-answer] ***${phone4} ${o.result}${o.write ? ` sheet=${o.write}` : ""}`);
+    };
+    try {
+      if (i >= MAX_PER_REQUEST) {
+        note({ phone4, answer, result: "over_cap" });
+        continue;
+      }
+      const early = partnerAnswerEarlySkip(ctx.trusted, tap, now);
+      if (early || !answer) {
+        note({ phone4, answer, result: early ?? "not_partner_answer" });
+        continue;
+      }
+      const askMode: SendMode = (await modes()).partner_ask;
+      if (askMode === "off") {
+        note({ phone4, answer, result: "switch_off" });
+        continue;
+      }
+      // Covered by her phone alone ("on" covers everyone): no Cal.com read.
+      const byPhone = v3CoversHer(ctx.mode, tap.phone, null) && modeCovers(askMode, { phone: tap.phone });
+      const booking = byPhone ? null : currentBookingOf((await bookings()) ?? [], tap.phone, null, now).booking;
+      const who = { name: booking?.name, email: booking?.email, phone: tap.phone };
+      if (!byPhone && !(v3CoversHer(ctx.mode, tap.phone, booking) && modeCovers(askMode, who))) {
+        note({ phone4, answer, result: "not_covered" });
+        continue;
+      }
+      const optedOut = await deps.isOptedOut(tap.phone).catch(() => null);
+      if (optedOut === true && optOutBlocks("booking")) {
+        note({ phone4, answer, result: "opted_out" });
+        continue;
+      }
+
+      // Once per tapped message. No ledger: note it and reply anyway (the
+      // write is the same cell either way).
+      const ledger = await db();
+      const claim = await claimKind(ledger, tap.messageId, PARTNER_ANSWER_CLAIM_KIND, now);
+      if (claim === "duplicate") {
+        note({ phone4, answer, result: "already_replied" });
+        continue;
+      }
+      const write = await deps.writePartnerOnCall(tap.phone, answer).catch((): PartnerWrite => "error");
+
+      const text = PARTNER_ANSWER_TEXT[answer];
+      if (!text) {
+        note({ phone4, answer, write, result: "recorded" });
+        continue;
+      }
+      const r = await safeSend(() => deps.sendText(tap.phone, text));
+      if (!r.sent) {
+        error(`[partner-answer] ***${phone4} not sent: ${r.skipped ?? r.error ?? "unknown"}`);
+        // Free the tap's marker so a redelivery of it can try again.
+        if (claim === "claimed") await releaseKind(ledger, tap.messageId, PARTNER_ANSWER_CLAIM_KIND);
+        note({ phone4, answer, write, result: "send_failed" });
+        continue;
+      }
+      note({ phone4, answer, write, result: `sent_${answer}` });
+      await mirror(deps, tap.phone, now, `[partner answer reply] ${text}`, r.messageId ?? "", "partner-answer");
+    } catch (err) {
+      error(`[partner-answer] ***${phone4} threw (swallowed): ${errText(err)}`);
     }
   }
   return out;

@@ -35,6 +35,7 @@
  */
 import { getLedgerDb, type D1Database } from "./ledger.ts";
 import { SETTINGS_TABLE_SQL } from "./bridge-settings.ts";
+import { isConfirmSentence } from "./business-whatsapp.ts";
 import { hashKey } from "./journey-store.ts";
 import { istDayKey } from "./ist-day.ts";
 import { isOwnerPhone, isOwnerTestIdentity } from "./owner-filter.ts";
@@ -393,8 +394,10 @@ export type ReplyCandidate = { phone: string; messageId: string };
 /**
  * PURE. The messages in one delivery that could earn a "reply" alert, one per
  * sender (her first eligible one): typed text or media, not a button tap, not
- * STOP / START / DELETE, and not from his alert number or one of his own test
- * phones. Whether she has a booking is decided later, by runOwnerAlerts.
+ * STOP / START / DELETE, not the booked page's confirm sentence
+ * (lib/business-whatsapp isConfirmSentence), and not from his alert number or
+ * one of his own test phones. Whether she has a booking is decided later, by
+ * runOwnerAlerts.
  */
 export function replyAlertCandidatesOf(body: WaWebhook | null | undefined, ownerPhone: string): ReplyCandidate[] {
   const ownerKey = phoneKey(ownerPhone);
@@ -411,6 +414,8 @@ export function replyAlertCandidatesOf(body: WaWebhook | null | undefined, owner
         if (!REPLY_TYPES.has(String(m?.type ?? "").toLowerCase())) continue;
         if (m.button || m.interactive || quickReplyOf(m)) continue;
         if (isStopInbound(m) || isCommandWord(m.text?.body)) continue;
+        // The booked page's pre-typed sentence is a confirmation, not a note for him.
+        if (isConfirmSentence(m.text?.body)) continue;
         bySender.set(key, { phone, messageId: String(m.id ?? "").trim() });
       }
     }

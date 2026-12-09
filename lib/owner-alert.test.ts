@@ -56,6 +56,7 @@ import {
   type AlertWho,
 } from "./owner-alert.ts";
 import type { Modes, SendMode } from "./send-modes.ts";
+import { confirmCallWhatsAppHref } from "./business-whatsapp.ts";
 import type { UpcomingBooking } from "./precall-story.ts";
 import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
 import type { WhatsAppResult } from "./whatsapp.ts";
@@ -119,7 +120,12 @@ function fakeD1(opts: { failWrites?: boolean } = {}) {
   return { db: db as unknown as D1Database, sql, claims, setting, calls: () => calls };
 }
 
-const modesOf = (owner_alerts: SendMode, nightly_summary: SendMode = "off"): Modes => ({ owner_alerts, nightly_summary });
+const modesOf = (owner_alerts: SendMode, nightly_summary: SendMode = "off"): Modes => ({
+  owner_alerts,
+  nightly_summary,
+  confirm_text: "off",
+  partner_ask: "off",
+});
 
 type Sent = { to: string; template: string; params: string[] };
 
@@ -561,6 +567,35 @@ test("reply: STOP, START and DELETE give nothing; an ordinary sentence with thos
   const out = await runOwnerAlerts(delivery(text(HER, "When do we start? Please do not delete my slot")), { trusted: true }, r.deps);
   assert.deepEqual(out, [{ result: "sent" }]);
   assert.equal(r.calls.length, 1);
+});
+
+test("reply: the booked page's confirm sentence gives nothing; any other typed message from her still does", async () => {
+  const sentence = (name: string, date: string, time: string) =>
+    decodeURIComponent(confirmCallWhatsAppHref(name, date, time, "").split("?text=")[1]);
+  const r = replyRig();
+  // Blocked: the page's own words, with or without the optional parts, and with a line of her own added.
+  for (const body of [
+    sentence("Test Lead", "Saturday, 12 December 2026", "10:00 am"),
+    sentence("", "", ""),
+    `${sentence("Test Lead", "", "")} See you then.`,
+    "confirming  i will be there.",
+  ]) {
+    assert.deepEqual(replyAlertCandidatesOf(delivery(text(HER, body)), OWNER_TO), [], body);
+    assert.deepEqual(await runOwnerAlerts(delivery(text(HER, body)), { trusted: true }, r.deps), [], body);
+  }
+  assert.equal(r.calls.length, 0);
+  assert.deepEqual(r.reads, { bookings: 0, modes: 0 }, "nothing is read for the confirm sentence");
+
+  // Passes: words that only look like it.
+  for (const body of ["I booked my call", "Hi Swapnil, I booked my call for Saturday.", "I will be there"]) {
+    assert.equal(replyAlertCandidatesOf(delivery(text(HER, body)), OWNER_TO).length, 1, body);
+  }
+  assert.deepEqual(await runOwnerAlerts(delivery(text(HER, "I booked my call")), { trusted: true }, r.deps), [{ result: "sent" }]);
+  assert.equal(r.calls.length, 1);
+
+  // The sentence and then a real message in one delivery: the real one is the candidate.
+  const both = delivery(text(HER, sentence("Test Lead", "", ""), "wamid.c1"), text(HER, BODY, "wamid.c2"));
+  assert.deepEqual(replyAlertCandidatesOf(both, OWNER_TO).map((c) => c.messageId), ["wamid.c2"]);
 });
 
 test("reply: free text from a woman with no upcoming booking gives nothing", async () => {

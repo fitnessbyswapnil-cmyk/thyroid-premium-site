@@ -36,10 +36,19 @@ export const SEND_MODES: readonly SendMode[] = ["off", "owner", "on"];
  *  - owner_alerts: the alerts to his own WhatsApp (lib/owner-alert).
  *  - nightly_summary: the one message a night with the day's numbers
  *    (lib/owner-summary). It is about nobody, so only "on" sends it.
+ *  - confirm_text: the booked page's typed "Confirming I will be there."
+ *    sentence gets the reply a "Confirm my call" tap gets (lib/confirm-reply).
+ *  - partner_ask: after that first reply, a woman who decides with someone
+ *    at home is asked once whether they will join, and her answer is noted
+ *    (lib/partner-ask).
+ * The last two reach a lead, so they start at "owner": only his own test
+ * identities, until he has seen them on his own phone.
  */
 export const MODE_DEFAULTS = {
   owner_alerts: "off",
   nightly_summary: "off",
+  confirm_text: "owner",
+  partner_ask: "owner",
 } as const satisfies Record<string, SendMode>;
 
 export type ModeKey = keyof typeof MODE_DEFAULTS;

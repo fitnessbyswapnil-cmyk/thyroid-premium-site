@@ -21,18 +21,22 @@ import {
   confirmTapsOf,
   currentBookingOf,
   firstTapText,
+  isTypedConfirm,
   istClockTime,
   laterTapText,
+  partnerAnswerTapsOf,
   reportAckText,
   reportAnswerOf,
   reportAnswerTapsOf,
   runConfirmReplies,
+  runPartnerAnswers,
   runReportAck,
   runReportAnswers,
   soonText,
   whenLines,
   type ConfirmReplyCtx,
   type ConfirmReplyDeps,
+  type PartnerAnswerDeps,
   type ReportAckDeps,
   type WebhookTap,
 } from "./confirm-reply.ts";
@@ -42,6 +46,7 @@ import {
   STORY_CAPTION,
   STORY_CLAIM_KIND,
   STORY_VIDEO_URL,
+  claimKind,
   type StorySendResult,
   type UpcomingBooking,
 } from "./precall-story.ts";
@@ -57,6 +62,18 @@ import {
 } from "./whatsapp.ts";
 import { processWebhook, type WaInbound, type WaWebhook, type WebhookDeps, type ReportSavedInput } from "./wa-webhook.ts";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
+import { CONFIRM_TEXT_MARKER, confirmCallWhatsAppHref } from "./business-whatsapp.ts";
+import { allModesOff, defaultModes, type Modes } from "./send-modes.ts";
+import {
+  DECIDES_SHARED_KIND,
+  PARTNER_ANSWER_CLAIM_KIND,
+  PARTNER_ANSWER_TEXT,
+  PARTNER_ASK_KIND,
+  PARTNER_ASK_TEXT,
+  PARTNER_BUTTONS,
+  type PartnerAnswer,
+  type PartnerWrite,
+} from "./partner-ask.ts";
 
 const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 
@@ -876,15 +893,16 @@ const ROUTE = src("app/api/whatsapp-webhook/route.ts");
 test("route: the Confirm reply and the report answers run only in after(), only when WA_TEMPLATES_V3 is not off", () => {
   const gate = ROUTE.indexOf('if (v3Mode !== "off")');
   for (const [extract, run] of [
-    ["const confirms = confirmTapsOf(body);", "await runConfirmReplies(confirms, { mode: v3Mode, storyMode, trusted: gate.trusted }, {"],
+    ["const confirms = confirmTapsOf(body);", "await runConfirmReplies(confirms, { mode: v3Mode, storyMode, trusted: gate.trusted, modes: sendModes }, {"],
     ["const answers = reportAnswerTapsOf(body);", "await runReportAnswers(answers, { mode: v3Mode, trusted: gate.trusted }, {"],
+    ["const partnerAnswers = partnerAnswerTapsOf(body);", "await runPartnerAnswers(partnerAnswers, { mode: v3Mode, trusted: gate.trusted, modes: sendModes }, {"],
   ]) {
     const at = ROUTE.indexOf(extract);
     const afterCall = ROUTE.indexOf("after(async () => {", at);
     const call = ROUTE.indexOf(run, afterCall);
     assert.ok(gate > 0 && at > gate && afterCall > at && call > afterCall, `gate → extract → after() → run: ${run}`);
   }
-  assert.doesNotMatch(ROUTE, /\n\s*run(ConfirmReplies|ReportAnswers|ReportAck)\(/, "never a bare promise");
+  assert.doesNotMatch(ROUTE, /\n\s*run(ConfirmReplies|ReportAnswers|ReportAck|PartnerAnswers)\(/, "never a bare promise");
   assert.ok(ROUTE.indexOf("await processWebhook(") < gate, "her tap is stored first");
   // The story path leaves covered women to this flow.
   assert.match(ROUTE, /await runPrecallStory\(inbounds, \{ mode: storyMode, trusted: gate\.trusted, v3Mode \}/);
@@ -895,8 +913,12 @@ test("route: the Confirm reply and the report answers run only in after(), only 
   assert.match(ROUTE, /sendButtons: sendWhatsAppButtons/);
   // Still one Cal.com read per request, shared by every path.
   assert.equal(ROUTE.split("readUpcomingCalBookings({").length - 1, 1);
-  // Five reply paths and the owner's reply alert (lib/owner-alert) share it.
-  assert.equal(ROUTE.split("readBookings: readUpcoming").length - 1, 6);
+  // Six reply paths and the owner's reply alert (lib/owner-alert) share it.
+  assert.equal(ROUTE.split("readBookings: readUpcoming").length - 1, 7);
+  // The two switches (lib/send-modes) are read at most once per request, lazily.
+  assert.match(ROUTE, /let modesRead: Promise<Modes> \| null = null;\n\s*const sendModes = \(\) => \(modesRead \?\?= readModes\(\)\);/);
+  assert.equal(ROUTE.split("readModes(").length - 1, 1, "one read site");
+  assert.match(ROUTE, /writePartnerOnCall: \(phone, answer\) => writePartnerOnCall\(getSheetsClient, phone, answer\)/);
   assert.match(ROUTE, /return NextResponse\.json\(\{ ok: true \}\);\n\}\s*$/);
 });
 
@@ -948,4 +970,550 @@ test("answers: a reply that did not go gives back the tap and the answer, so her
   assert.deepEqual(results(await run(up, answerMsg("f2", "report_yes"))), ["sent_yes"], "the same answer, tapped again, is answered");
   assert.deepEqual(results(await run(up, answerMsg("f1", "report_yes"))), ["same_answer"], "and a late redelivery of the first tap sends nothing");
   assert.equal(up.sent.length, 1);
+});
+
+// ── 4. The booked page's typed sentence (switch confirm_text, BK-01) ─────────
+
+/** The two switches as the route hands them over: one counted read. */
+function modesOf(over: Partial<Modes> = {}) {
+  let reads = 0;
+  const read = async (): Promise<Modes> => {
+    reads++;
+    return { ...allModesOff(), ...over };
+  };
+  return Object.assign(read, { reads: () => reads });
+}
+const withModes = (over: Partial<Modes>, base: ConfirmReplyCtx = ON): ConfirmReplyCtx => ({ ...base, modes: modesOf(over) });
+const readsOf = (ctx: { modes?: unknown }) => (ctx.modes as ReturnType<typeof modesOf>).reads();
+
+/** Exactly what the "Confirm on WhatsApp" button pre-types. */
+const SENTENCE = decodeURIComponent(confirmCallWhatsAppHref("Priya Testname", "Wednesday, 9 December 2026", "7:00 pm", "").split("?text=")[1]);
+
+const typedMsg = (over: Partial<WaInbound> = {}): WaInbound => ({
+  from: HER,
+  id: "wamid.typed1",
+  timestamp: String(Math.floor((NOW - MIN) / 1000)),
+  type: "text",
+  text: { body: SENTENCE },
+  ...over,
+});
+
+test("typed sentence: plain text carrying the page's marker counts as a confirmation; nothing else typed does", () => {
+  assert.ok(SENTENCE.includes(CONFIRM_TEXT_MARKER));
+  assert.equal(isTypedConfirm(typedMsg()), true);
+  assert.equal(isTypedConfirm(typedMsg({ text: { body: `${SENTENCE} See you then.` } })), true, "she added a line");
+  assert.equal(isTypedConfirm(typedMsg({ text: { body: "Confirm my call" } })), false, "the button's label, typed");
+  assert.equal(isTypedConfirm(typedMsg({ text: { body: "I booked my call" } })), false);
+  assert.equal(isTypedConfirm(typedMsg({ text: { body: "" } })), false);
+  assert.equal(isTypedConfirm(typedMsg({ type: "image" })), false, "only a text message");
+  assert.equal(isTypedConfirm(tapMsg({ button: { text: SENTENCE, payload: SENTENCE } })), false, "a button is never the typed sentence");
+  assert.equal(isTypedConfirm({ type: "interactive", interactive: { button_reply: { id: "x", title: SENTENCE } } }), false);
+  assert.equal(isTypedConfirm(null), false);
+
+  const taps = tapsFrom(typedMsg(), typedMsg(), typedMsg({ id: "wamid.typed2", text: { body: "hi" } }), tapMsg());
+  assert.deepEqual(taps.map((t) => t.messageId), ["wamid.typed1", "wamid.tap1"], "once per message id, beside a real tap");
+  assert.equal(taps[0].contextId, "", "a typed message quotes none of ours");
+});
+
+test("confirm_text OFF: a typed sentence gets no reply, no claim and no Cal.com read", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = harness(opened.db, { readBookings: async () => assert.fail("no Cal.com read"), isOptedOut: async () => assert.fail("no opt-out read") });
+  const typed = tapsFrom(typedMsg());
+  // Switched off, not handed over at all, and unreadable: all three are off.
+  const unreadable: ConfirmReplyCtx = { ...ON, modes: async () => { throw new Error("D1 down"); } };
+  for (const ctx of [withModes({ confirm_text: "off" }), ON, unreadable]) {
+    assert.deepEqual(results(await runConfirmReplies(typed, ctx, h.deps)), ["text_switch_off"]);
+  }
+  assert.equal(h.sent.length, 0);
+  assert.equal(h.mirrored.length, 0);
+  assert.deepEqual(opened.claims(), [], "nothing claimed, so turning the switch on later can still answer a redelivery");
+  assert.equal((await readFlowState(opened.db, HER))?.reportAskedAt ?? null, null, "the report question is not spent");
+});
+
+test("confirm_text ON: a typed sentence gets exactly ONE reply, the one a tap gets; the same message delivered again gets none", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = harness(opened.db);
+  const ctx = withModes({ confirm_text: "on" });
+  const out = await runConfirmReplies(tapsFrom(typedMsg()), ctx, h.deps);
+  assert.deepEqual(results(out), ["sent_first"]);
+  assert.equal(out[0].uid, "bk_1");
+  assert.equal(out[0].story, "sent_video", "the same story rule as a tap");
+  assert.equal(out[0].partner, "no_marker");
+  assert.deepEqual(h.sent[0], {
+    kind: "buttons",
+    to: HER,
+    body: firstTapText("Priya", WHEN_OLD, MEET),
+    buttons: REPORT_BUTTONS.map(({ id, title }) => ({ id, title })),
+  });
+  assert.deepEqual(h.sent.map((s) => s.kind), ["buttons", "video"]);
+  assert.deepEqual(opened.claims(CONFIRM_REPLY_CLAIM_KIND), [{ uid: "wamid.typed1", kind: CONFIRM_REPLY_CLAIM_KIND }], "the same claim per message id");
+
+  // Meta delivers the same message again, in turn and at the same moment.
+  assert.deepEqual(results(await runConfirmReplies(tapsFrom(typedMsg()), ctx, h.deps)), ["already_replied"]);
+  const both = await Promise.all([
+    runConfirmReplies(tapsFrom(typedMsg()), withModes({ confirm_text: "on" }), h.deps),
+    runConfirmReplies(tapsFrom(typedMsg()), withModes({ confirm_text: "on" }), h.deps),
+  ]);
+  assert.deepEqual(both.flatMap(results), ["already_replied", "already_replied"]);
+  assert.equal(h.sent.filter((s) => s.kind !== "video").length, 1, "one reply in all");
+
+  // She sends it again later (a new message id): the later reply, no second question.
+  const again = await runConfirmReplies(tapsFrom(typedMsg({ id: "wamid.typed2" })), ctx, h.deps);
+  assert.deepEqual(results(again), ["sent_again"]);
+  assert.equal(h.sent.at(-1)?.body, laterTapText("Priya", WHEN_OLD, MEET, false));
+  const one = withModes({ confirm_text: "on" });
+  await runConfirmReplies(tapsFrom(typedMsg({ id: "wamid.typed3" }), typedMsg({ id: "wamid.typed4" })), one, h.deps);
+  assert.equal(readsOf(one), 1, "the switches are read once per delivery, however many sentences it holds");
+});
+
+test("confirm_text ON, no live booking: the designed no-booking line, once", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = harness(opened.db, { bookings: [] });
+  const ctx = withModes({ confirm_text: "on" });
+  assert.deepEqual(results(await runConfirmReplies(tapsFrom(typedMsg()), ctx, h.deps)), ["sent_no_booking"]);
+  assert.deepEqual(results(await runConfirmReplies(tapsFrom(typedMsg()), ctx, h.deps)), ["already_replied"]);
+  assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: NO_BOOKING_TEXT }]);
+});
+
+test("confirm_text as shipped (only me): a client's typed sentence gets nothing; his own test number gets the reply", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  assert.equal(defaultModes().confirm_text, "owner", "this is the shipped setting");
+  const ctx = () => withModes({ confirm_text: defaultModes().confirm_text });
+  const her = harness(opened.db);
+  const out = await runConfirmReplies(tapsFrom(typedMsg()), ctx(), her.deps);
+  assert.deepEqual(results(out), ["text_not_covered"]);
+  assert.equal(her.sent.length, 0);
+  assert.deepEqual(opened.claims(), []);
+  assert.equal((await readFlowState(opened.db, HER))?.reportAskedAt ?? null, null);
+  // No booking for her number either: still nothing, not even the no-booking line.
+  const stranger = harness(opened.db, { bookings: [] });
+  assert.deepEqual(results(await runConfirmReplies(tapsFrom(typedMsg()), ctx(), stranger.deps)), ["text_not_covered"]);
+  assert.equal(stranger.sent.length, 0);
+
+  const him = harness(opened.db, { bookings: [booking({ phones: [OWNER.slice(-10)], name: "Test Lead" })] });
+  const mine = await runConfirmReplies(tapsFrom(typedMsg({ from: OWNER })), ctx(), him.deps);
+  assert.deepEqual(results(mine), ["sent_first"]);
+  assert.equal(him.sent[0].to, OWNER);
+  assert.equal(him.sent.filter((s) => s.kind !== "video").length, 1);
+});
+
+test("a Confirm BUTTON tap is answered the same whatever confirm_text says, and never reads the switch", async (t) => {
+  for (const mode of ["off", "owner", "on"] as const) {
+    const opened = await openDb();
+    if (!opened) return t.skip("node:sqlite unavailable");
+    await mapConfirmation(opened.db);
+    const h = harness(opened.db);
+    const ctx = withModes({ confirm_text: mode });
+    const out = await runConfirmReplies(tapsFrom(tapMsg()), ctx, h.deps);
+    assert.deepEqual(results(out), ["sent_first"], mode);
+    assert.equal(h.sent[0].body, firstTapText("Priya", WHEN_OLD, MEET), mode);
+    assert.deepEqual(h.sent.map((s) => s.kind), ["buttons", "video"], mode);
+    assert.equal(readsOf(ctx), 0, `${mode}: a tap with no marker needs no switch`);
+    assert.deepEqual(results(await runConfirmReplies(tapsFrom(tapMsg()), ctx, h.deps)), ["already_replied"], mode);
+  }
+});
+
+test("typed sentence, who: WA_TEMPLATES_V3 off or not covering her, untrusted, stale and opted out get nothing, as for a tap", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const on = () => withModes({ confirm_text: "on" });
+  const h = harness(opened.db);
+  const typed = tapsFrom(typedMsg());
+  assert.deepEqual(results(await runConfirmReplies(typed, { ...on(), mode: "off" }, h.deps)), ["switch_off"]);
+  assert.deepEqual(results(await runConfirmReplies(typed, { ...on(), trusted: false }, h.deps)), ["untrusted"]);
+  const stale = tapsFrom(typedMsg({ timestamp: String(Math.floor((NOW - 30 * HOUR) / 1000)) }));
+  assert.deepEqual(results(await runConfirmReplies(stale, on(), h.deps)), ["window_closed"]);
+  assert.deepEqual(results(await runConfirmReplies(typed, { ...on(), mode: "owner" }, h.deps)), ["not_covered"]);
+  const optedOut = harness(opened.db, { isOptedOut: async () => true });
+  assert.deepEqual(results(await runConfirmReplies(typed, on(), optedOut.deps)), ["opted_out"]);
+  assert.equal(h.sent.length + optedOut.sent.length, 0);
+  assert.deepEqual(opened.claims(), []);
+});
+
+// ── 5. The partner question (switch partner_ask, WA-08) ──────────────────────
+
+const PARTNER_SENT_BUTTONS = [
+  { id: "partner_yes", title: "They will join" },
+  { id: "partner_no", title: "Only me" },
+];
+const markShared = (db: D1Database, uid = "bk_1") => claimKind(db, uid, DECIDES_SHARED_KIND, NOW - HOUR);
+const partnerSends = (h: { sent: Sent[] }) => h.sent.filter((s) => s.body === PARTNER_ASK_TEXT);
+
+test("partner ask, marker ABSENT: no question, and the switch is not even read", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = harness(opened.db);
+  const ctx = withModes({ partner_ask: "on" });
+  const out = await runConfirmReplies(tapsFrom(tapMsg()), ctx, h.deps);
+  assert.deepEqual(results(out), ["sent_first"]);
+  assert.equal(out[0].partner, "no_marker");
+  assert.deepEqual(h.sent.map((s) => s.kind), ["buttons", "video"]);
+  assert.equal(partnerSends(h).length, 0);
+  assert.deepEqual(opened.claims(PARTNER_ASK_KIND), []);
+  assert.equal(readsOf(ctx), 0);
+});
+
+test("partner ask, marker present and the switch ON: exactly ONE question, after the reply and before the story; none on a second Confirm", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  assert.equal(await markShared(opened.db), "claimed");
+  const h = harness(opened.db);
+  const ctx = withModes({ partner_ask: "on" });
+  const out = await runConfirmReplies(tapsFrom(tapMsg()), ctx, h.deps);
+  assert.deepEqual(results(out), ["sent_first"]);
+  assert.equal(out[0].partner, "sent");
+  assert.equal(out[0].story, "sent_video");
+  assert.deepEqual(h.sent.map((s) => s.kind), ["buttons", "buttons", "video"]);
+  assert.deepEqual(h.sent[1], { kind: "buttons", to: HER, body: PARTNER_ASK_TEXT, buttons: PARTNER_SENT_BUTTONS });
+  assert.deepEqual(PARTNER_BUTTONS.map(({ id, title }) => ({ id, title })), PARTNER_SENT_BUTTONS);
+  assert.equal(h.mirrored[1], `out|${HER}|[partner ask] ${PARTNER_ASK_TEXT}\n[buttons] They will join | Only me`);
+  assert.deepEqual(opened.claims(PARTNER_ASK_KIND), [{ uid: "bk_1", kind: PARTNER_ASK_KIND }], "once per booking, by its uid");
+  assert.equal(readsOf(ctx), 1);
+
+  // The same tap delivered again, then a second Confirm tap: no second question.
+  assert.deepEqual(results(await runConfirmReplies(tapsFrom(tapMsg()), ctx, h.deps)), ["already_replied"]);
+  const again = await runConfirmReplies(tapsFrom(tapMsg({ id: "wamid.tap2" })), ctx, h.deps);
+  assert.deepEqual(results(again), ["sent_again"]);
+  assert.equal(again[0].partner, undefined);
+  assert.equal(partnerSends(h).length, 1);
+});
+
+test("partner ask is once per booking even when another first reply comes (the booking was already asked)", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  await markShared(opened.db);
+  await claimKind(opened.db, "bk_1", PARTNER_ASK_KIND, NOW - HOUR);
+  const h = harness(opened.db);
+  const out = await runConfirmReplies(tapsFrom(tapMsg()), withModes({ partner_ask: "on" }), h.deps);
+  assert.deepEqual(results(out), ["sent_first"]);
+  assert.equal(out[0].partner, "already_asked");
+  assert.equal(partnerSends(h).length, 0);
+});
+
+test("partner ask, the switch OFF: no question and nothing claimed, so turning it on later still asks", async (t) => {
+  const unreadable: ConfirmReplyCtx = { ...ON, modes: async () => { throw new Error("D1 down"); } };
+  for (const ctx of [withModes({ partner_ask: "off" }), ON, unreadable]) {
+    const opened = await openDb();
+    if (!opened) return t.skip("node:sqlite unavailable");
+    await markShared(opened.db);
+    const h = harness(opened.db);
+    const out = await runConfirmReplies(tapsFrom(tapMsg()), ctx, h.deps);
+    assert.deepEqual(results(out), ["sent_first"], "her reply is untouched");
+    assert.equal(out[0].partner, "switch_off");
+    assert.deepEqual(h.sent.map((s) => s.kind), ["buttons", "video"]);
+    assert.equal(partnerSends(h).length, 0);
+    assert.deepEqual(opened.claims(PARTNER_ASK_KIND), []);
+  }
+});
+
+test("partner ask as shipped (only me): a client is not asked; his own test number is", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  assert.equal(defaultModes().partner_ask, "owner", "this is the shipped setting");
+  await markShared(opened.db);
+  await markShared(opened.db, "bk_own");
+  const her = harness(opened.db);
+  const out = await runConfirmReplies(tapsFrom(tapMsg()), withModes({ partner_ask: "owner" }), her.deps);
+  assert.deepEqual(results(out), ["sent_first"]);
+  assert.equal(out[0].partner, "not_covered");
+  assert.equal(partnerSends(her).length, 0);
+  assert.deepEqual(opened.claims(PARTNER_ASK_KIND), []);
+
+  const him = harness(opened.db, { bookings: [booking({ uid: "bk_own", phones: [OWNER.slice(-10)], name: "Test Lead" })] });
+  const mine = await runConfirmReplies(tapsFrom(tapMsg({ from: OWNER, id: "wamid.own1", context: undefined })), withModes({ partner_ask: "owner" }), him.deps);
+  assert.deepEqual(results(mine), ["sent_first"]);
+  assert.equal(mine[0].partner, "sent");
+  assert.deepEqual(partnerSends(him).map((s) => s.to), [OWNER]);
+  assert.deepEqual(opened.claims(PARTNER_ASK_KIND), [{ uid: "bk_own", kind: PARTNER_ASK_KIND }]);
+});
+
+test("partner ask: a refused send frees the booking; a timeout keeps it asked; an unreadable marker asks nobody", async (t) => {
+  const failing = (result: StorySendResult) => {
+    const asked: string[] = [];
+    const sendButtons: ConfirmReplyDeps["sendButtons"] = async (_to, body) => {
+      if (body !== PARTNER_ASK_TEXT) return { sent: true, messageId: "wamid.b" };
+      asked.push(body);
+      return result;
+    };
+    return { asked, sendButtons };
+  };
+
+  const refusedDb = await openDb();
+  if (!refusedDb) return t.skip("node:sqlite unavailable");
+  await markShared(refusedDb.db);
+  const refused = failing({ sent: false, rejected: true, error: "131009: bad parameter" });
+  const a = harness(refusedDb.db, { sendButtons: refused.sendButtons });
+  const first = await runConfirmReplies(tapsFrom(tapMsg()), withModes({ partner_ask: "on" }), a.deps);
+  assert.deepEqual(results(first), ["sent_first"], "her reply stands");
+  assert.equal(first[0].partner, "send_failed");
+  assert.equal(refused.asked.length, 1);
+  assert.deepEqual(refusedDb.claims(PARTNER_ASK_KIND), [], "given back");
+  assert.ok(!a.mirrored.some((m) => m.includes("[partner ask]")), "nothing mirrored that did not go");
+
+  const timeoutDb = await openDb();
+  if (!timeoutDb) return;
+  await markShared(timeoutDb.db);
+  const timedOut = failing({ sent: false, error: "The operation was aborted due to timeout" });
+  const b = harness(timeoutDb.db, { sendButtons: timedOut.sendButtons });
+  const second = await runConfirmReplies(tapsFrom(tapMsg()), withModes({ partner_ask: "on" }), b.deps);
+  assert.equal(second[0].partner, "send_unknown");
+  assert.deepEqual(timeoutDb.claims(PARTNER_ASK_KIND), [{ uid: "bk_1", kind: PARTNER_ASK_KIND }], "Meta may have delivered it");
+
+  // The marker cannot be read: this optional question is not sent.
+  const blindDb = await openDb();
+  if (!blindDb) return;
+  await markShared(blindDb.db);
+  const blind = {
+    ...blindDb.db,
+    prepare: (sql: string) => {
+      if (/SELECT 1 AS found FROM booking_claims/.test(sql)) throw new Error("D1_ERROR: boom");
+      return blindDb.db.prepare(sql);
+    },
+  } as unknown as D1Database;
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const c = harness(blind);
+    const third = await runConfirmReplies(tapsFrom(tapMsg()), withModes({ partner_ask: "on" }), c.deps);
+    assert.deepEqual(results(third), ["sent_first"]);
+    assert.equal(third[0].partner, "marker_unknown");
+    assert.equal(partnerSends(c).length, 0);
+  } finally {
+    console.error = original;
+  }
+
+  // Meta refused the report buttons: the plain reply goes and the question waits for her next tap.
+  const plainDb = await openDb();
+  if (!plainDb) return;
+  await markShared(plainDb.db);
+  const d = harness(plainDb.db, { buttons: { sent: false, rejected: true, error: "131009: bad parameter" } });
+  const fourth = await runConfirmReplies(tapsFrom(tapMsg()), withModes({ partner_ask: "on" }), d.deps);
+  assert.deepEqual(results(fourth), ["sent_first_as_text"]);
+  assert.equal(fourth[0].partner, undefined);
+  assert.equal(partnerSends(d).length, 0);
+  assert.deepEqual(plainDb.claims(PARTNER_ASK_KIND), []);
+});
+
+test("partner ask takes a place in MAX_PER_REQUEST: a delivery already full of taps does not add it", async (t) => {
+  const full = await openDb();
+  if (!full) return t.skip("node:sqlite unavailable");
+  await markShared(full.db);
+  const a = harness(full.db);
+  const many = Array.from({ length: MAX_PER_REQUEST }, (_, i) => tapMsg({ id: `wamid.full${i}` }));
+  const out = await runConfirmReplies(tapsFrom(...many), withModes({ partner_ask: "on" }), a.deps);
+  assert.equal(out[0].result, "sent_first");
+  assert.equal(out[0].partner, "over_cap");
+  assert.equal(partnerSends(a).length, 0);
+  assert.deepEqual(full.claims(PARTNER_ASK_KIND), [], "not spent: it can go after a later first reply");
+
+  const room = await openDb();
+  if (!room) return;
+  await markShared(room.db);
+  const b = harness(room.db);
+  const fewer = Array.from({ length: MAX_PER_REQUEST - 1 }, (_, i) => tapMsg({ id: `wamid.room${i}` }));
+  const out2 = await runConfirmReplies(tapsFrom(...fewer), withModes({ partner_ask: "on" }), b.deps);
+  assert.equal(out2[0].partner, "sent");
+  assert.equal(partnerSends(b).length, 1);
+});
+
+test("both switches on: the typed sentence gets the reply, the question and the story, with one read of the switches", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  await markShared(opened.db);
+  const h = harness(opened.db);
+  const ctx = withModes({ confirm_text: "on", partner_ask: "on" });
+  const out = await runConfirmReplies(tapsFrom(typedMsg()), ctx, h.deps);
+  assert.deepEqual(results(out), ["sent_first"]);
+  assert.equal(out[0].partner, "sent");
+  assert.deepEqual(h.sent.map((s) => s.kind), ["buttons", "buttons", "video"]);
+  assert.equal(readsOf(ctx), 1);
+  assert.equal(h.calls.cal, 1, "still one Cal.com read");
+});
+
+// ── 6. Her answer to the partner question ────────────────────────────────────
+
+const partnerMsg = (id: string, buttonId: string, over: Partial<WaInbound> = {}): WaInbound => ({
+  from: HER,
+  id,
+  timestamp: String(Math.floor((NOW - MIN) / 1000)),
+  type: "interactive",
+  interactive: { button_reply: { id: buttonId, title: PARTNER_BUTTONS.find((b) => b.id === buttonId)?.title ?? "x" } },
+  context: { id: "wamid.out2" },
+  ...over,
+});
+const partnerTaps = (...m: WaInbound[]) => partnerAnswerTapsOf(delivery(m));
+
+type FakeWrite = PartnerWrite | (() => Promise<PartnerWrite>);
+
+function answerHarness(db: D1Database | null, over: Parameters<typeof harness>[1] = {}, write: FakeWrite = "written") {
+  const h = harness(db, over);
+  const writes: { phone: string; answer: PartnerAnswer }[] = [];
+  const deps: PartnerAnswerDeps = {
+    ...h.deps,
+    writePartnerOnCall: async (phone, answer) => {
+      writes.push({ phone, answer });
+      return typeof write === "function" ? write() : write;
+    },
+  };
+  return { ...h, deps, writes };
+}
+type AnswerCtx = Parameters<typeof runPartnerAnswers>[1];
+const answerCtx = (over: Partial<Modes> = { partner_ask: "on" }, mode: AnswerCtx["mode"] = "on", trusted = true): AnswerCtx => ({
+  mode,
+  trusted,
+  modes: modesOf(over),
+});
+
+test("partner taps: only an interactive reply with one of our two ids; the route's other paths never take it", () => {
+  const taps = partnerTaps(
+    partnerMsg("p1", "partner_yes"),
+    partnerMsg("p1", "partner_yes"),
+    partnerMsg("p2", "partner_no"),
+    partnerMsg("p3", "partner_maybe"),
+    answerMsg("a1", "report_yes"),
+    tapMsg(),
+    typedMsg(),
+    { from: HER, id: "wamid.t", type: "text", text: { body: "They will join" } },
+  );
+  assert.deepEqual(taps.map((t) => t.messageId), ["p1", "p2"]);
+  assert.deepEqual(answersFrom(partnerMsg("p1", "partner_yes")), [], "not a report answer");
+  assert.deepEqual(tapsFrom(partnerMsg("p1", "partner_yes")), [], "not a Confirm");
+});
+
+test("answers: partner_yes writes yes, partner_no writes no; each gets its one line, once per tapped message", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = answerHarness(opened.db, { readBookings: async () => assert.fail("'on' covers her without a Cal.com read") });
+  const run = (m: WaInbound) => runPartnerAnswers(partnerTaps(m), answerCtx(), h.deps);
+  assert.deepEqual(await run(partnerMsg("p1", "partner_yes")), [{ phone4: "0001", answer: "yes", write: "written", result: "sent_yes" }]);
+  assert.deepEqual(h.writes, [{ phone: HER, answer: "yes" }]);
+  assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: "Thank you. I will keep the last 15 minutes for them." }]);
+  // The same message delivered again: no second write, no second line.
+  assert.deepEqual((await run(partnerMsg("p1", "partner_yes"))).map((o) => o.result), ["already_replied"]);
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.sent.length, 1);
+  // She changes her mind with the other button.
+  assert.deepEqual(await run(partnerMsg("p2", "partner_no")), [{ phone4: "0001", answer: "no", write: "written", result: "sent_no" }]);
+  assert.deepEqual(h.writes[1], { phone: HER, answer: "no" });
+  assert.deepEqual(h.sent[1], { kind: "text", to: HER, body: "No problem. See you on the call." });
+  assert.deepEqual(h.sent.map((s) => s.body), [PARTNER_ANSWER_TEXT.yes, PARTNER_ANSWER_TEXT.no]);
+  assert.deepEqual(h.mirrored, [
+    `out|${HER}|[partner answer reply] ${PARTNER_ANSWER_TEXT.yes}`,
+    `out|${HER}|[partner answer reply] ${PARTNER_ANSWER_TEXT.no}`,
+  ]);
+  assert.equal(opened.claims(PARTNER_ANSWER_CLAIM_KIND).length, 2);
+});
+
+test("answers: an untrusted delivery, an unknown id, a stale tap, either switch off and an opted-out number write NOTHING and send nothing", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const quiet = answerHarness(opened.db, { readBookings: async () => assert.fail("no Cal.com read") });
+  const yes = partnerTaps(partnerMsg("p1", "partner_yes"));
+  const res = async (taps: WebhookTap[], ctx: AnswerCtx) => (await runPartnerAnswers(taps, ctx, quiet.deps)).map((o) => o.result);
+
+  assert.deepEqual(await res(yes, answerCtx({ partner_ask: "on" }, "on", false)), ["untrusted"]);
+  // An id that is not ours never reaches the handler from the route, and is refused if it does.
+  assert.deepEqual(partnerTaps(partnerMsg("p9", "partner_maybe")), []);
+  assert.deepEqual(await res([{ ...yes[0], message: partnerMsg("p9", "partner_maybe") }], answerCtx()), ["not_partner_answer"]);
+  assert.deepEqual(await res([{ ...yes[0], message: answerMsg("p9", "report_yes") }], answerCtx()), ["not_partner_answer"]);
+  const stale = partnerTaps(partnerMsg("p1", "partner_yes", { timestamp: String(Math.floor((NOW - 30 * HOUR) / 1000)) }));
+  assert.deepEqual(await res(stale, answerCtx()), ["window_closed"]);
+  assert.deepEqual(await res(yes, answerCtx({ partner_ask: "on" }, "off")), ["switch_off"], "WA_TEMPLATES_V3 off");
+  assert.deepEqual(await res(yes, answerCtx({ partner_ask: "off" })), ["switch_off"], "partner_ask off");
+  assert.deepEqual(await res(yes, { mode: "on", trusted: true }), ["switch_off"], "no switches handed over");
+  const optedOut = answerHarness(opened.db, { isOptedOut: async () => true });
+  assert.deepEqual((await runPartnerAnswers(yes, answerCtx(), optedOut.deps)).map((o) => o.result), ["opted_out"]);
+
+  assert.deepEqual(quiet.writes, []);
+  assert.deepEqual(optedOut.writes, []);
+  assert.equal(quiet.sent.length + optedOut.sent.length, 0);
+  assert.deepEqual(opened.claims(), [], "nothing claimed either");
+});
+
+test("answers as shipped (only me): a client's tap writes nothing; his own test number is written and answered", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const her = answerHarness(opened.db);
+  const out = await runPartnerAnswers(partnerTaps(partnerMsg("p1", "partner_yes")), answerCtx({ partner_ask: "owner" }), her.deps);
+  assert.deepEqual(out.map((o) => o.result), ["not_covered"]);
+  assert.deepEqual(her.writes, []);
+  assert.equal(her.sent.length, 0);
+  // WA_TEMPLATES_V3 at only-me is the same wall, whatever partner_ask says.
+  const v3 = await runPartnerAnswers(partnerTaps(partnerMsg("p1", "partner_yes")), answerCtx({ partner_ask: "on" }, "owner"), her.deps);
+  assert.deepEqual(v3.map((o) => o.result), ["not_covered"]);
+  assert.deepEqual(her.writes, []);
+  assert.deepEqual(opened.claims(), []);
+
+  const him = answerHarness(opened.db, { readBookings: async () => assert.fail("his number alone covers him") });
+  const mine = await runPartnerAnswers(partnerTaps(partnerMsg("p2", "partner_no", { from: OWNER })), answerCtx({ partner_ask: "owner" }, "owner"), him.deps);
+  assert.deepEqual(mine.map((o) => o.result), ["sent_no"]);
+  assert.deepEqual(him.writes, [{ phone: OWNER, answer: "no" }]);
+  assert.deepEqual(him.sent.map((s) => s.to), [OWNER]);
+});
+
+test("answers: a sheet problem never costs her the line; a line that did not go frees the tap for a redelivery", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const problems: [FakeWrite, PartnerWrite][] = [
+    ["error", "error"],
+    ["no_row", "no_row"],
+    ["no_column", "no_column"],
+    [async () => { throw new Error("Sheets down"); }, "error"],
+  ];
+  for (const [i, [write, shown]] of problems.entries()) {
+    const h = answerHarness(opened.db, {}, write);
+    const out = await runPartnerAnswers(partnerTaps(partnerMsg(`s${i}`, "partner_yes")), answerCtx(), h.deps);
+    assert.equal(out[0].result, "sent_yes");
+    assert.equal(out[0].write, shown);
+    assert.equal(h.sent.length, 1);
+  }
+
+  const down = answerHarness(opened.db, { text: { sent: false, rejected: true, error: "131000: boom" } });
+  const failed = await runPartnerAnswers(partnerTaps(partnerMsg("f1", "partner_no")), answerCtx(), down.deps);
+  assert.deepEqual(failed.map((o) => o.result), ["send_failed"]);
+  assert.ok(!opened.claims(PARTNER_ANSWER_CLAIM_KIND).some((c) => c?.uid === "f1"), "the tap's marker is given back");
+  assert.equal(down.mirrored.length, 0);
+  const up = answerHarness(opened.db);
+  assert.deepEqual((await runPartnerAnswers(partnerTaps(partnerMsg("f1", "partner_no")), answerCtx(), up.deps)).map((o) => o.result), ["sent_no"]);
+});
+
+test("answers: no ledger still notes and answers; more than MAX_PER_REQUEST taps wait", async () => {
+  const h = answerHarness(null);
+  const out = await runPartnerAnswers(partnerTaps(partnerMsg("n1", "partner_yes")), answerCtx(), h.deps);
+  assert.deepEqual(out.map((o) => o.result), ["sent_yes"]);
+  assert.deepEqual(h.writes, [{ phone: HER, answer: "yes" }]);
+
+  const many = Array.from({ length: MAX_PER_REQUEST + 2 }, (_, i) => partnerMsg(`cap${i}`, "partner_yes"));
+  const capped = await runPartnerAnswers(partnerTaps(...many), answerCtx(), answerHarness(null).deps);
+  assert.equal(capped.filter((o) => o.result === "over_cap").length, 2);
+});
+
+test("answers: an answer with no line set is noted on her row and sends nothing (the owner may choose that)", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const lines = PARTNER_ANSWER_TEXT as Record<PartnerAnswer, string>;
+  const saved = lines.no;
+  lines.no = "";
+  try {
+    const h = answerHarness(opened.db);
+    const out = await runPartnerAnswers(partnerTaps(partnerMsg("q1", "partner_no")), answerCtx(), h.deps);
+    assert.deepEqual(out, [{ phone4: "0001", answer: "no", write: "written", result: "recorded" }]);
+    assert.deepEqual(h.writes, [{ phone: HER, answer: "no" }]);
+    assert.equal(h.sent.length, 0);
+    assert.deepEqual((await runPartnerAnswers(partnerTaps(partnerMsg("q1", "partner_no")), answerCtx(), h.deps)).map((o) => o.result), ["already_replied"]);
+    assert.equal(h.writes.length, 1);
+  } finally {
+    lines.no = saved;
+  }
+});
+
+test("neither new path reaches Meta's Conversions API or adds a template", () => {
+  const lib = src("lib/confirm-reply.ts");
+  assert.doesNotMatch(lib, /from\s+"\.\/(server-tracking|meta-[\w-]+|capi[\w-]*)\.ts"/);
+  assert.doesNotMatch(lib, /sendWhatsAppTemplate|sendTemplate\(/, "free-form replies only: her own message opened the window");
+  assert.match(lib, /askPartnerOnce\(tap, plan\.booking, ledger, modes, deps, now\)/);
 });

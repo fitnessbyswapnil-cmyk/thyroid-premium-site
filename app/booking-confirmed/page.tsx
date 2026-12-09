@@ -119,7 +119,7 @@ function gcalHref(dateStr: string, timeStr: string): string {
     action: "TEMPLATE",
     text: "Private Thyroid Root-Cause Session with Swapnil",
     details:
-      "Your Google Meet link is in your confirmation email. Keep your thyroid reports handy.",
+      "Your Google Meet link is in your confirmation email, and it reaches you on WhatsApp 1 hour before the call. Keep your reports handy.",
     ctz: "Asia/Kolkata",
   });
   const dates = gcalDates(dateStr, timeStr);
@@ -293,6 +293,14 @@ function BookingConfirmedInner() {
 
             <p className="mx-auto mt-3 max-w-[40ch] text-[0.78rem] leading-relaxed text-[#6b6157]">
               This also lets me send you your prep before the call.
+            </p>
+
+            {/* Where the join link comes, and what to tell him (BK-01). */}
+            <p className="mx-auto mt-3 max-w-[40ch] text-[0.78rem] leading-relaxed text-[#6b6157]">
+              Your Google Meet link will reach you on WhatsApp 1 hour before the call. It is also in your email now.
+            </p>
+            <p className="mx-auto mt-2 max-w-[40ch] text-[0.78rem] leading-relaxed text-[#6b6157]">
+              When you message me, tell me the one thing you most want fixed. I will start the call there.
             </p>
           </div>
 

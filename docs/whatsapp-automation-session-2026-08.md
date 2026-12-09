@@ -82,6 +82,26 @@ cron trigger (`/api/cron/owner-summary`); no trigger was added. It goes out on
 `owner_alert_v1` too: a separate five-number summary template was never
 submitted, because Meta would only take it as Marketing.
 
+**Two more replies inside her open window (Dec 2026, BK-01 and WA-08).** Both
+are plain replies, never templates, sent only after her own message, and both
+live in `lib/confirm-reply.ts` inside the `WA_TEMPLATES_V3` block of the
+WhatsApp webhook. Each has a switch on the admin screen that starts on "Only
+me" (`lib/send-modes.ts`: `confirm_text`, `partner_ask`).
+- `confirm_text`: the booked page's "Confirm on WhatsApp" button pre-types a
+  sentence (`lib/business-whatsapp.ts`). A typed message that still contains
+  "Confirming I will be there." now gets the same reply as a "Confirm my call"
+  tap, with the same once-per-message claim and the same story rule. The owner
+  alert for a lead's reply skips that sentence.
+- `partner_ask`: when she books, `lib/booking-state.ts` reads "Decision Maker"
+  on her Leads row and, for a shared decider whose partner is not already
+  joining, stores one marker row in D1 `booking_claims` (kind
+  `decides_shared`, the booking uid only). After the reply to her first
+  Confirm, that marker earns ONE question with two buttons, once per booking
+  (kind `partner_ask`). Her tap (`partner_yes` / `partner_no`) writes yes or no
+  into the one "Partner On Call" cell on her row, found by header
+  (`lib/partner-ask.ts`), and gets one line back. The Today badge reads that
+  column already. Neither reply adds a Meta event or a cron job.
+
 ---
 
 ## 2. Decisions already made — do not re-litigate without new information

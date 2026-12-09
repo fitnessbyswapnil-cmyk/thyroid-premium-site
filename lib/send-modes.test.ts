@@ -64,10 +64,17 @@ const OWNER_EMAILS = ["owner@example.com"];
 const OWNER = { name: "Test Owner", email: "owner@example.com", phone: "9999900009" };
 const LEAD = { name: "Test Lead", email: "lead@example.com", phone: "9999900001" };
 
-test("the switches this package adds, and both start off", () => {
-  assert.deepEqual([...MODE_KEYS], ["owner_alerts", "nightly_summary"]);
-  assert.deepEqual(defaultModes(), { owner_alerts: "off", nightly_summary: "off" });
-  for (const k of MODE_KEYS) assert.equal(MODE_DEFAULTS[k], "off", `${k} must ship off`);
+test("the switches: the two to the owner's number start off, the two to a lead start on only-me, none starts on", () => {
+  assert.deepEqual([...MODE_KEYS], ["owner_alerts", "nightly_summary", "confirm_text", "partner_ask"]);
+  assert.deepEqual(defaultModes(), { owner_alerts: "off", nightly_summary: "off", confirm_text: "owner", partner_ask: "owner" });
+  for (const k of ["owner_alerts", "nightly_summary"] as const) assert.equal(MODE_DEFAULTS[k], "off", `${k} must ship off`);
+  for (const k of ["confirm_text", "partner_ask"] as const) assert.equal(MODE_DEFAULTS[k], "owner", `${k} must ship on only-me`);
+  for (const k of MODE_KEYS) assert.notEqual(MODE_DEFAULTS[k], "on", `${k} must not ship on`);
+  // Only-me reaches the owner's test identity and nobody else.
+  for (const k of ["confirm_text", "partner_ask"] as const) {
+    assert.equal(modeCovers(MODE_DEFAULTS[k], LEAD, OWNER_EMAILS), false, `${k} must not reach a lead as shipped`);
+    assert.equal(modeCovers(MODE_DEFAULTS[k], OWNER, OWNER_EMAILS), true, `${k} reaches the owner's test identity as shipped`);
+  }
   assert.deepEqual([...SEND_MODES], ["off", "owner", "on"]);
   for (const k of MODE_KEYS) assert.ok(isModeKey(k));
   for (const bad of ["", "mode:owner_alerts", "OWNER_ALERTS", "thank_you_auto", null, 1, undefined]) assert.equal(isModeKey(bad), false);
@@ -81,7 +88,7 @@ test("a missing row gives the default", async () => {
   assert.deepEqual(await loadModes(fresh.db), { modes: defaultModes(), stored: true });
   // One set, one left alone: the untouched one still reads its default.
   await setMode("owner_alerts", "on", fresh.db);
-  assert.deepEqual(await readModes(fresh.db), { owner_alerts: "on", nightly_summary: MODE_DEFAULTS.nightly_summary });
+  assert.deepEqual(await readModes(fresh.db), { ...defaultModes(), owner_alerts: "on" });
 });
 
 test("an unknown stored value gives the default, and an unknown key is ignored", async () => {
@@ -107,7 +114,7 @@ test("a failed read: every switch is off, even one that was stored on; the admin
   const good = fakeD1();
   await setMode("owner_alerts", "on", good.db);
   await setMode("nightly_summary", "on", good.db);
-  assert.deepEqual(await readModes(good.db), { owner_alerts: "on", nightly_summary: "on" }, "the healthy read sees both on");
+  assert.deepEqual(await readModes(good.db), { ...defaultModes(), owner_alerts: "on", nightly_summary: "on" }, "the healthy read sees both on");
 
   const broken = fakeD1({ failReads: true });
   await setMode("owner_alerts", "on", broken.db);
@@ -172,7 +179,7 @@ test("the modes and the on/off switches share the settings table without touchin
   const flags = await loadFlags(d.db);
   assert.deepEqual(Object.keys(flags.flags).sort(), [...FLAG_KEYS].sort(), "no mode leaked into the flags");
   assert.equal(flags.flags.thank_you_auto, true);
-  assert.deepEqual(await readModes(d.db), { owner_alerts: "on", nightly_summary: "off" });
+  assert.deepEqual(await readModes(d.db), { ...defaultModes(), owner_alerts: "on" });
 });
 
 test("the admin screen and its route know every mode, and the client imports types only", () => {
