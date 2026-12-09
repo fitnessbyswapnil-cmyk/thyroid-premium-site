@@ -23,10 +23,8 @@ export const LEGAL_VERSION = "1.1";
  */
 export const LEGAL_EFFECTIVE_DATES = {
   "1.0": "1 January 2025",
-  // PROVISIONAL (WP-A11, LEG-08). This must be the day version 1.1 goes live.
-  // It holds the day the text was prepared; set it to the real day in the
-  // commit that is merged, and not before the lawyer has read the text.
-  // lib/legal/legal.test.ts keeps a todo open until that is done.
+  // Version 1.1 takes effect on 9 December 2026 (owner decision, LEG-08).
+  // The lawyer has read and approved the v1.1 text. lib/legal/legal.test.ts pins it.
   "1.1": "9 December 2026",
 } as const;
 

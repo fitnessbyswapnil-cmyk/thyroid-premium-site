@@ -256,9 +256,8 @@ test("(d) versions, paths and the frozen v1.0 texts", () => {
   const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
   assert.equal(sha(TERMS_V1_0_MD), "44be2c66ee2b95ba35e6ec85ad0ac37b5ea1c182d7ef9df5e5ae7cf738ab7434", "Terms v1.0 text changed");
   assert.equal(sha(REFUND_V1_0_MD), "31d3d456cb8bda202180ba2f6889107b983b9e136bd7c5ff7892d5091d2e0856", "Refund v1.0 text changed");
-  // Version 1.1 (WP-A11), as built for the lawyer to read. When the lawyer's
-  // wording goes in, these two values and test (e) change in that same
-  // commit, on purpose; after v1.1 is live they never change again.
+  // Version 1.1 (WP-A11), the text the lawyer approved. Once v1.1 is live these
+  // two values never change again.
   assert.equal(sha(TERMS_V1_1_MD), "3355f3de99aaa820abecbbc065b53ef6ed8d83dc18c163ceab8f82f79b9c3c97", "Terms v1.1 text changed");
   assert.equal(sha(REFUND_V1_1_MD), "3f26c1b2b777fc1418b941c8c47cf6d9b1fa995b1512fa00ab63b08bbc0a7b32", "Refund v1.1 text changed");
 });
@@ -435,8 +434,10 @@ test("(g) version 1.0 stays readable: its own address, its own date, linked from
   }
 });
 
-// Shown on every run until it is done. LEGAL_EFFECTIVE_DATES["1.1"] in
-// lib/legal/details.ts holds the day the v1.1 text was prepared. In the commit
-// that is merged, after the lawyer has read v1.1: set it to the day v1.1 goes
-// live, and delete this todo.
-test.todo("the v1.1 Effective Date is the day v1.1 goes live, and the lawyer has read the v1.1 text (WP-A11, LEG-08, OWN-60)");
+// The v1.1 Effective Date is the day the owner chose, 9 December 2026
+// (LEG-08), and the lawyer has read and approved the v1.1 text. This replaces
+// the todo that stood here while both were open.
+test("the v1.1 Effective Date is 9 December 2026, and v1.0 keeps its own (LEG-08)", () => {
+  assert.equal(LEGAL_EFFECTIVE_DATES["1.1"], "9 December 2026");
+  assert.equal(LEGAL_EFFECTIVE_DATES["1.0"], "1 January 2025");
+});
