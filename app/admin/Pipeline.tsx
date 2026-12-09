@@ -22,8 +22,8 @@
  * funnel at the top is lib/journey's, for the shared range, and a bar filters
  * the cards to exactly the women it counts.
  *
- * Rendered by app/admin/page.tsx and by /crm — one implementation, so the phone
- * and the desk can never drift.
+ * Rendered by app/admin/page.tsx only. /crm, which rendered it a second time,
+ * is a redirect to this tab (next.config.ts).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

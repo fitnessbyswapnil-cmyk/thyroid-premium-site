@@ -5,9 +5,9 @@
  * answers and your report show". The journey card mounts it before her call.
  *
  * One button opens a small form: her report's markers, one row each (marker,
- * value, range, flag), typed by him, or pre-filled by Claude reading her
- * report through the report-reader slot (ReportReaderSlot, below). Either way
- * he checks the rows; the PDF is built only from what is in the form when he
+ * value, range, flag), typed by him. (The report-reader slot below,
+ * ReportReaderSlot, could pre-fill them; it has been empty since 9-Dec-2026.)
+ * He checks the rows; the PDF is built only from what is in the form when he
  * presses Generate, or, when he leaves every row empty, from the marker table
  * in her notes Doc. Generate opens the PDF in a tab made inside the tap, as
  * Notes and Summary do (./RowTools pendingTab), so no popup blocker eats it.
@@ -34,7 +34,6 @@ import { Button } from "./ui/Button";
 import { StatusPill } from "./ui/StatusPill";
 import { pendingTab } from "./RowTools";
 import { readAdminKey } from "./adminKey";
-import { ReadReportWithClaude } from "./ReadReportWithClaude";
 import { istClock } from "@/lib/admin-actions";
 import { draftWaLink } from "@/lib/draft-message";
 import {
@@ -55,7 +54,7 @@ const plain = (rows: Row[]): MarkerRow[] => rows.map(({ marker, value, range, fl
 const filled = (r: Row) => Boolean(r.marker.trim() || r.value.trim() || r.range.trim() || r.flag.trim());
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Exactly what <ReadReportWithClaude> takes, so mounting it in the slot is a one-line swap. */
+/** Exactly what a report reader takes, so mounting one in the slot is a one-line swap. */
 export type ReportReaderProps = {
   t: Tokens;
   phone: string;
@@ -66,25 +65,19 @@ export type ReportReaderProps = {
 };
 
 /**
- * ── SLOT: <ReadReportWithClaude t phone mediaId onMarkers /> ──────────────
- * Claude reads her report through a Claude Code routine on the owner's own
- * plan (#189, no API key). With no saved report the slot renders nothing and
- * the card works on manual entry alone. Its rows arrive
+ * ── SLOT: a report reader, <Reader t phone mediaId onMarkers /> ───────────
+ * EMPTY since 9-Dec-2026 (OPS-03). The reader that mounted here, the "Read
+ * report with Claude" button, was retired with its routes
+ * (retired/2026-12/app/admin/ReadReportWithClaude.tsx), so the slot renders
+ * nothing and the card works on manual entry alone. A reader's rows arrive
  * through onMarkers, which is the card's own setRows path (mergeReadRows), so
  * they only pre-fill the boxes, never overwrite a value he typed, and reach a
  * PDF only after he has checked them and pressed Generate.
  */
-function ReportReaderSlot(p: ReportReaderProps & { apiKey?: string }): JSX.Element | null {
-  // Nothing to read without her report, and no way to ask without the key.
-  if (!p.mediaId || !p.apiKey) return null;
-  return (
-    <ReadReportWithClaude
-      t={p.t}
-      apiKey={p.apiKey}
-      mediaId={p.mediaId}
-      onMarkers={p.onMarkers}
-    />
-  );
+function ReportReaderSlot(props: ReportReaderProps & { apiKey?: string }): JSX.Element | null {
+  // No reader is mounted. The props stay, so putting one back is one line.
+  void props;
+  return null;
 }
 
 export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
@@ -275,7 +268,7 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
             <div style={{ fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: t.ink2, fontWeight: 700 }}>
               Her report markers
             </div>
-            {/* SLOT, beside the manual rows: <ReadReportWithClaude> mounts here (see ReportReaderSlot above). */}
+            {/* SLOT, beside the manual rows: a report reader mounts here (see ReportReaderSlot above). */}
             <ReportReaderSlot t={t} phone={phone} mediaId={mediaId} apiKey={apiKey || readAdminKey()} onMarkers={prefillFromReport} />
           </div>
           {prefilled && (

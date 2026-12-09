@@ -13,7 +13,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
-import { summarize, checklistSummary, windowFor, hiddenAsTestOf } from "@/lib/metrics";
+import { summarize, checklistSummary, windowFor, hiddenAsTestOf, attendanceByRow, attendedByAd } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import { funnelOf, OVERDUE_AFTER_MIN, NURTURE_AFTER_DAYS } from "@/lib/journey";
 
@@ -57,6 +57,13 @@ export async function GET(req: NextRequest) {
       },
       month: { revenue: month.revenue, won: month.won },
       allTime: { won: allTime.won, attended: allTime.attended, revenue: allTime.revenue },
+      // Who joined a call, from the Calls sheet, all time: by Leads-sheet row
+      // for the Analytics lead table, and by ad for the creative table. The
+      // one attendance record (lib/metrics attendanceByRow, attendedByAd).
+      attendance: {
+        byRow: Object.fromEntries(attendanceByRow(data)),
+        byAd: Object.fromEntries(attendedByAd(data)),
+      },
       checklist: checklistSummary(data.calls),
       journey: {
         funnel: funnelOf(j.journeys, windowFor(days, now)),

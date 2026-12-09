@@ -118,7 +118,6 @@ export async function GET(req: NextRequest) {
       // now hold Paid / Paid Amount / Budget / Paid At…, so falling back there
       // showed every ₹299 payer as "showed, closed ₹299" before her call.
       // Absent header → -1 → blank, which is the truth.
-      showed: col("Showed", -1),
       closedAmt: col("Closed ₹", -1),
       meetLink: col("Meet Link", -1),
       msg1: col("Msg1 Sent", -1),
@@ -222,7 +221,10 @@ export async function GET(req: NextRequest) {
         score: intent?.score ?? sheetScore,
         scoreBasis: intent?.score != null ? "intent" : sheetScore != null ? "severity" : null,
         scoreAnswered: intent?.answered ?? 0,
-        showed: cell(r, C.showed).toUpperCase(),
+        // Always blank from here. Whether she joined has one record, the
+        // Calls sheet: the Analytics screen fills this from
+        // /api/admin/metrics (attendance.byRow, lib/metrics attendanceByRow).
+        showed: "",
         closedAmt: num(cell(r, C.closedAmt)),
         // Manual sheet value always wins; Cal.com only fills an empty slot.
         // A cancelled call has no live room to join, so no link is offered.

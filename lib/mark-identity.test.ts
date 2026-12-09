@@ -76,8 +76,8 @@ test("the identity a desk API hands out for a row is the one that row matches", 
 
 test("a mark request carries the row, its lead id, its last 4 digits and the mark's own fields", () => {
   assert.deepEqual(
-    markRequestBody(7, { leadId: "dq_test_1", phoneLast4: "0001" }, { field: "showed", value: "Y" }),
-    { field: "showed", value: "Y", row: 7, leadId: "dq_test_1", phoneLast4: "0001" },
+    markRequestBody(7, { leadId: "dq_test_1", phoneLast4: "0001" }, { field: "msg1", value: "Y" }),
+    { field: "msg1", value: "Y", row: 7, leadId: "dq_test_1", phoneLast4: "0001" },
   );
   // A sale keeps every field it had: the date, the tick, the collected amount.
   assert.deepEqual(
@@ -88,7 +88,7 @@ test("a mark request carries the row, its lead id, its last 4 digits and the mar
   const ask = { row: 7, leadId: "dq_test_1", phoneLast4: "0001", pitched: 20000, objection: "", daysSince: 1, dmPresent: "" };
   assert.deepEqual(Object.keys(markRequestBody(ask.row, ask, { field: "dmPresent", value: "yes" })).sort(), ["field", "leadId", "phoneLast4", "row", "value"]);
   // No identity known: both are sent empty, which the route refuses.
-  assert.deepEqual(markRequestBody(7, null, { field: "showed", value: "N" }), { field: "showed", value: "N", row: 7, leadId: "", phoneLast4: "" });
+  assert.deepEqual(markRequestBody(7, null, { field: "msg1", value: "Y" }), { field: "msg1", value: "Y", row: 7, leadId: "", phoneLast4: "" });
   // A field named row can never replace the row.
   assert.equal(markRequestBody(7, null, { row: 9 } as Record<string, unknown>).row, 7);
 });

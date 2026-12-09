@@ -11,9 +11,9 @@
  * WHAT STAYS OUTSIDE, ON PURPOSE
  * Everything that runs with no browser: /api/cron/*, the four webhooks
  * (/api/cal-webhook, /api/whatsapp-webhook, /api/cashfree-webhook,
- * /api/fathom-webhook), /api/health, the routine's /api/ai-runner/*, and the
- * funnel's own APIs. Each keeps its own check (a bearer secret, a signature, a
- * job token) and none of them reads a browser session. lib/admin-lock.test.ts
+ * /api/fathom-webhook), /api/health, and the
+ * funnel's own APIs. Each keeps its own check (a bearer secret, a signature)
+ * and none of them reads a browser session. lib/admin-lock.test.ts
  * holds that line.
  *
  * WHAT A SCREEN SEES WHEN THE SIGN-IN HAS ENDED

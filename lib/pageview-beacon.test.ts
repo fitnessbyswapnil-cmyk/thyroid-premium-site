@@ -342,13 +342,14 @@ test("the desk sets the marker on key save and on each screen's load, and Log ou
   assert.doesNotMatch(clear, /OWNER_DEVICE_MARKER|owner_device|markOwnerDevice|writeOwnerDeviceMarker/, "Log out never touches the marker");
   assert.doesNotMatch(keyFile, /removeItem\((?!ADMIN_KEY_STORE\))/, "the only thing this file ever removes is the key");
 
-  // /admin (Today and Analytics), /crm (Pipeline, shared with /admin) and /inbox:
-  // each marks the device once its own data has loaded.
+  // /admin (Today, Pipeline and Analytics) and /inbox: each marks the device
+  // once its own data has loaded. /crm is a redirect to /admin (OPS-03).
   const today = code("app/admin/Today.tsx");
   assert.match(today, /if \(!r\.ok\) throw new Error\(`HTTP \$\{r\.status\}`\);\s*markOwnerDevice\(\);/);
   const pipeline = code("app/admin/Pipeline.tsx");
   assert.match(pipeline, /if \(res\.ok\) markOwnerDevice\(\);/);
-  assert.match(code("app/crm/page.tsx"), /<Pipeline dark=\{dark\} \/>/, "/crm renders the same Pipeline");
+  assert.match(code("app/admin/page.tsx"), /<Pipeline dark=\{dark\} \/>/, "the Pipeline tab renders the one Pipeline");
+  assert.match(read("next.config.ts"), /\{ source: "\/crm", destination: "\/admin#pipeline", permanent: false \}/, "/crm lands on that tab");
   const analytics = code("app/admin/AnalyticsDashboard.tsx");
   assert.match(analytics, /const json = await res\.json\(\);\s*markOwnerDevice\(\);/);
   const inbox = code("app/inbox/InboxClient.tsx");

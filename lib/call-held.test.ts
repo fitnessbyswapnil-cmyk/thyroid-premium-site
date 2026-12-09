@@ -136,18 +136,19 @@ test("Meta failing or the sender throwing never throws out of sendCallHeld", asy
 
 const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 
-test("the event id is the one both Fathom routes send, so a recorded and marked call counts once", () => {
+test("the event id is the one the Fathom route sends, so a recorded and marked call counts once", () => {
   assert.equal(callHeldEventId(" uid42 "), "call_uid42");
-  // Since TRK-06 neither route builds the event: both hand the booking uid to
+  // Since TRK-06 the route does not build the event: it hands the booking uid to
   // sendCallHeld, which is where call_<uid> and phone_call are set (the send
   // tests above, and lib/one-callheld-sender.test.ts down to the request).
-  for (const f of ["app/api/fathom-webhook/route.ts", "app/api/admin/fathom-backfill/route.ts"]) {
+  // The Fathom history pull was retired on 9-Dec-2026 (OPS-03).
+  for (const f of ["app/api/fathom-webhook/route.ts"]) {
     const src = read(f);
     assert.match(src, /sendCallHeld\(/, `${f} goes through the one sender`);
     assert.match(src, /bookingUid: match\.uid,/, `${f} still sends call_<uid>`);
     assert.doesNotMatch(src, /sendCAPIEvent\(/, `${f} has no send of its own`);
   }
-  assert.match(read("lib/call-held.ts"), /actionSource: 'phone_call',/, "one phone_call event for all three callers");
+  assert.match(read("lib/call-held.ts"), /actionSource: 'phone_call',/, "one phone_call event for every caller");
 });
 
 test("call-outcome sends it only after the outcome is saved, only when she attended, in after()", () => {
@@ -265,7 +266,7 @@ test("the log line names which signals rode along and never carries a value", as
 
 // ── The Fathom callers go through this sender (TRK-06) ───────────────────────
 //
-// What /api/fathom-webhook and /api/admin/fathom-backfill hand over: the
+// What /api/fathom-webhook hands over: the
 // booking uid, whether she attended, the meeting's time, and who she is. No
 // signals. The same cases are run down to the request Meta would receive in
 // lib/one-callheld-sender.test.ts.
@@ -340,8 +341,8 @@ test("Fathom input for a call she did not attend → not sent (not_attended)", a
   assert.equal(sent.length, 0);
 });
 
-test('neither Fathom route contains sendCAPIEvent("CallHeld"', () => {
-  for (const f of ["app/api/fathom-webhook/route.ts", "app/api/admin/fathom-backfill/route.ts"]) {
+test('the Fathom route does not contain sendCAPIEvent("CallHeld")', () => {
+  for (const f of ["app/api/fathom-webhook/route.ts"]) {
     const src = read(f);
     assert.equal(src.includes('sendCAPIEvent("CallHeld"'), false, f);
     assert.doesNotMatch(src, /sendCAPIEvent\(\s*['"]CallHeld['"]/, f);

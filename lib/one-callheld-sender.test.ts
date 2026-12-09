@@ -19,7 +19,7 @@
  */
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 import type { CallHeldInput } from "./call-held.ts";
@@ -55,7 +55,7 @@ const UID = "TESTuidCallHeld0001";
 const LEAD = { name: "Test Lead", email: "lead@example.com", phone: "9999900001" };
 const AT = (agoMs: number) => new Date(NOW - agoMs).toISOString();
 
-/** What /api/fathom-webhook and /api/admin/fathom-backfill hand the sender: no signals. */
+/** What /api/fathom-webhook hands the sender: no signals. */
 const fathomInput = (over: Partial<CallHeldInput> = {}): CallHeldInput => ({
   attended: true,
   bookingUid: UID,
@@ -313,13 +313,15 @@ test("ONCE: the other order too: marked on the desk first, the recording second 
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
-// The code: one sender, three callers
+// The code: one sender, two callers
 // ═════════════════════════════════════════════════════════════════════════════
 
 const read = (p: string) => readFileSync(root(p), "utf8");
-const FATHOM_ROUTES = ["app/api/fathom-webhook/route.ts", "app/api/admin/fathom-backfill/route.ts"];
+// The Fathom history pull (/api/admin/fathom-backfill) was the third caller. It
+// was retired on 9-Dec-2026 (OPS-03, retired/2026-12/).
+const FATHOM_ROUTES = ["app/api/fathom-webhook/route.ts"];
 
-test('neither Fathom route contains sendCAPIEvent("CallHeld": both hand the call to sendCallHeld under the booking uid', () => {
+test('the Fathom route does not contain sendCAPIEvent("CallHeld"): it hands the call to sendCallHeld under the booking uid', () => {
   for (const f of FATHOM_ROUTES) {
     const src = read(f);
     assert.doesNotMatch(src, /sendCAPIEvent\(\s*["']CallHeld["']/, `${f} has no send of its own`);
@@ -331,15 +333,13 @@ test('neither Fathom route contains sendCAPIEvent("CallHeld": both hand the call
     assert.match(src, /bookingUid: match\.uid,/, `${f} keys it to the booking uid, so the id stays call_<uid>`);
     assert.equal(src.match(/\bsendCallHeld\(/g)?.length, 1, `${f} calls it once`);
   }
-  // The webhook passes the meeting's own time and no signals; the pull sends only on a real run.
+  // The webhook passes the meeting's own time and no signals.
   assert.ok(
     read(FATHOM_ROUTES[0]).includes(
       'await sendCallHeld({ attended, bookingUid: match.uid, occurredAt: fields.occurredAt ?? "", name: fields.name ?? "", email: fields.email ?? "", phone: fields.phone ?? "" });',
     ),
   );
-  const pull = read(FATHOM_ROUTES[1]);
-  assert.match(pull, /if \(dry\) \{\s*const would = previewCallHeld\(held\);/, "a dry run only previews");
-  assert.doesNotMatch(pull, /signals/, "the pull reads no sheet for click ids");
+  assert.equal(existsSync(root("app/api/admin/fathom-backfill/route.ts")), false, "the history pull is retired");
 });
 
 test("in the whole app, CallHeld is sent from lib/call-held and nowhere else", () => {

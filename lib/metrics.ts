@@ -125,6 +125,8 @@ export type LeadRecord = {
   city?: string;
   /** "Lead Score" — quiz score, used for the abandoned-checkout nudge. */
   leadScore?: number | null;
+  /** "UTM Content" — the ad that brought her, as the row holds it. Read only by attendedByAd. */
+  adId?: string;
 };
 
 export type BookingRecord = {
@@ -486,6 +488,71 @@ export function coverageOf(calls: CallRecord[]): Coverage {
   return Number.isFinite(min)
     ? { since: new Date(min).toISOString(), until: new Date(max).toISOString() }
     : { since: null, until: null };
+}
+
+// ── Attendance by sheet row, and by ad ──────────────────────────────────────
+
+/** "Y" she joined a call. "N" a call of hers was recorded as not joined, and none as joined. */
+export type RowAttendance = "Y" | "N";
+
+/**
+ * ONE ATTENDANCE RECORD: the Calls sheet (OPS-03). Whether a woman joined is
+ * what her Calls rows say (the tap on Today, or a recording), found by booking
+ * uid and tied to her sheet rows by clusterPeople, the one join. The Leads
+ * sheet's "Showed" column was a second record that could disagree with this
+ * one. Nothing writes it any more and nothing here reads it.
+ *
+ * The same bookings summarize() counts: a cancelled booking is left out.
+ * Only a RECORDED outcome counts. A call nobody marked gives no answer, even
+ * where summarize() would guess a no-show from the recording coverage: that
+ * guess is a number on a tile, never a word against one woman.
+ */
+function attendanceOfPeople(data: Pick<Dataset, "leads" | "bookings" | "calls">): { person: Person; outcome: RowAttendance }[] {
+  const callByUid = new Map(data.calls.map((c) => [c.bookingUid, c]));
+  const out: { person: Person; outcome: RowAttendance }[] = [];
+  for (const person of clusterPeople(data)) {
+    let outcome: RowAttendance | null = null;
+    for (const b of person.bookings) {
+      const call = b.cancelled ? undefined : callByUid.get(b.uid);
+      if (!call || call.attended === null) continue;
+      if (call.attended) {
+        outcome = "Y";
+        break;
+      }
+      outcome = "N";
+    }
+    if (outcome) out.push({ person, outcome });
+  }
+  return out;
+}
+
+/**
+ * Her answer on EVERY Leads-sheet row she has, by row number. What the
+ * Analytics lead table and Today's decision-maker figure show as "showed".
+ * A row with no entry belongs to a woman with no recorded outcome.
+ */
+export function attendanceByRow(data: Pick<Dataset, "leads" | "bookings" | "calls">): Map<number, RowAttendance> {
+  const out = new Map<number, RowAttendance>();
+  for (const { person, outcome } of attendanceOfPeople(data)) {
+    for (const r of person.rows) out.set(r.row, outcome);
+  }
+  return out;
+}
+
+/**
+ * How many women who joined a call each ad brought. A woman counts ONCE,
+ * under the ad on the first of her rows that names one ("" when none does),
+ * however many rows or calls she has. So the counts add up to the women who
+ * joined, and never to more than the calls recorded as attended.
+ */
+export function attendedByAd(data: Pick<Dataset, "leads" | "bookings" | "calls">): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const { person, outcome } of attendanceOfPeople(data)) {
+    if (outcome !== "Y") continue;
+    const ad = person.rows.map((r) => String(r.adId ?? "").trim()).find((a) => a !== "") ?? "";
+    out.set(ad, (out.get(ad) ?? 0) + 1);
+  }
+  return out;
 }
 
 // ── Calls without an outcome ────────────────────────────────────────────────

@@ -2,17 +2,18 @@
  * lib/marker-rows.ts — the pre-call screen's row shape, and the conversion from
  * what the Claude routine reads off a report.
  *
- * Pure and dependency-free on purpose. Client components import it
- * (ReadReportWithClaude), and lib/ai-jobs.ts, which imports node:crypto and
- * zod, must never reach the browser bundle. A value import of toMarkerRows
- * from lib/ai-jobs pulled node:crypto into the client, and the webpack dev
- * build of /admin failed outright.
+ * Pure and dependency-free on purpose. Client components import it, and the
+ * routine's own module, which imports node:crypto and zod, must never reach
+ * the browser bundle. A value import of toMarkerRows from that module pulled
+ * node:crypto into the client, and the webpack dev build of /admin failed
+ * outright. (The routine, its button and that module were retired on
+ * 9-Dec-2026, OPS-03: retired/2026-12/lib/ai-jobs.ts.)
  */
 
 /** Verbatim from lib/precall.ts (MarkerRow). */
 export type MarkerRow = { marker: string; value: string; range?: string; flag?: string };
 
-/** One value as the routine returns it (lib/ai-jobs.ts MarkersResultSchema). */
+/** One value as a report reader returns it. */
 export type ReadMarker = { name: string; value: string; unit?: string; refRange?: string; flag?: string };
 
 /** The unit rides inside the value ("5.8 µIU/mL"); an empty range or flag is left out. */

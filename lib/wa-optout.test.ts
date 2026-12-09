@@ -238,10 +238,9 @@ test("the reminder cron filters every job once per run, before anything is sent"
   }
 });
 
-test("broadcast filters its list; send-template refuses marketing to an opted-out number", () => {
-  const b = src("app/api/admin/broadcast/route.ts");
-  assert.ok(b.indexOf('applyOptOut(plan.candidates, optedOut, "marketing")') > 0);
-  assert.ok(b.indexOf("plan.candidates = opt.keep") < b.indexOf("for (const c of plan.candidates)"));
+test("send-template refuses marketing to an opted-out number", () => {
+  // The bulk sender, the other marketing path this test covered, was retired
+  // on 9-Dec-2026 (OPS-03): send-template is the desk's only template send.
   const s = src("app/api/admin/send-template/route.ts");
   const check = s.indexOf("isMarketingTemplate(template)");
   assert.ok(check > 0 && check < s.indexOf("await sendWhatsAppTemplate("), "checked before the send");

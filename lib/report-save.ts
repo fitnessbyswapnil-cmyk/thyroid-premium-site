@@ -598,7 +598,7 @@ const PERMANENT = new Set(["media_expired", "too_large"]);
 const HINTS: Record<string, string> = {
   bad_input: "A WhatsApp media id and her 10-digit number are needed.",
   whatsapp_not_configured: "WHATSAPP_TOKEN is not set on the worker, so the file cannot be fetched from WhatsApp.",
-  token_rejected: "WhatsApp refused the access token. Check it at /api/admin/wa-token-check.",
+  token_rejected: "WhatsApp refused the access token.",
   media_expired: "WhatsApp no longer has this file. It keeps them for about 30 days, so ask her to send it again.",
   media_lookup_failed: "WhatsApp would not look the file up. Press it again.",
   media_download_failed: "The file did not download from WhatsApp. Press it again.",
@@ -820,7 +820,7 @@ export type NewestReport = { mediaId: string; url: string; savedAt: number; coun
 /**
  * Her newest saved report, by the time it was saved, with the media id it came
  * from: the pre-call card hands that id to the report reader
- * (<ReadReportWithClaude mediaId>, app/admin/PrecallTools), since the bridge
+ * slot (app/admin/PrecallTools; empty since 9-Dec-2026), since the bridge
  * only ever writes to his Drive and the media id is how the file is fetched.
  * `count` is how many she has saved, so the card can say this was the newest.
  * Null when she has none, or off Cloudflare. A D1 failure THROWS, unlike the

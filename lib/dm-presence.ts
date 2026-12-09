@@ -29,7 +29,7 @@ export const DM_PRESENCE_TARGET_PCT = 70
 export type PresenceRecord = {
   /** "Session Date" exactly as the sheet holds it: IST wall clock, no zone. */
   sessionDate: string
-  /** "Showed" — Y once the call was held. */
+  /** Y once her call was held: the Calls sheet's answer (lib/metrics attendanceByRow). */
   showed: string
   /** "DM Present" — yes / no, blank until the coach marks it. */
   dmPresent: string

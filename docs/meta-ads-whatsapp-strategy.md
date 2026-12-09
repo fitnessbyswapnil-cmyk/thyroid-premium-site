@@ -153,9 +153,9 @@ For historical context, the original four were: `welcome_lead` on quiz completio
 unpaid leads aged 45min–24h; and `booking_confirmation` reused as a nudge for
 paid-but-unbooked leads aged 20h–7d.
 
-Manual, non-automatic routes (still current): `/api/admin/send-template` for a
-one-off template to a single number, and `/api/admin/broadcast` for a bulk
-template to a filtered list, capped at 50/run. Free-form replies (typed by
+Manual, non-automatic route (still current): `/api/admin/send-template` for a
+one-off template to a single number. (`/api/admin/broadcast`, the bulk sender
+to a filtered list, was retired on 9-Dec-2026, OPS-03.) Free-form replies (typed by
 hand in the admin inbox; the auto-reply is off and `lib/wa-autoreply.ts` was
 moved to `retired/2026-11/` on 30-Nov-2026) work only inside the 24-hour
 service window a customer opens by messaging first — a Meta platform rule, not

@@ -168,8 +168,8 @@ test("every GoogleAuth still passes clientOptions: googleClientOptions (AGENTS.m
   // The floor only proves the regex still finds the clients. It was 12 on
   // 01c5d72; #220 retired two of them (the /api/booking-access Cashfree/Sheets
   // check and the /api/leads appender) and #223 a third (/api/booking is a
-  // no-op now), which leaves 9.
-  assert.ok(n >= 9, `expected the 9 GoogleAuth clients, found ${n}`);
+  // no-op now), which left 9. OPS-03 retired the bulk sender, which leaves 8.
+  assert.ok(n >= 8, `expected the 8 GoogleAuth clients, found ${n}`);
 });
 
 test("the slim google object is the real Sheets client and auth classes", async () => {
@@ -278,7 +278,7 @@ test("Anthropic is reached from exactly the two places the privacy policy descri
     .filter((f) => !f.endsWith(".test.ts"))
     .filter((f) => /api\.anthropic\.com|@anthropic-ai\/sdk/.test(read(f)))
     .sort();
-  assert.deepEqual(reach, ["lib/ai-jobs.ts", "lib/call-extract.ts"]);
+  assert.deepEqual(reach, ["lib/call-extract.ts"]);
   const p = read("app/privacy/page.tsx").replace(/\s+/g, " ");
   assert.ok(p.includes("receives a blood report you have sent me, only when I ask it to read the lab values"));
   assert.ok(p.includes("the transcript of a recorded call, only when I have switched call analysis on"));

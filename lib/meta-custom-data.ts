@@ -54,7 +54,7 @@ export const PROGRAM_CONTENT_CATEGORY = "coaching_program";
 export type ScheduleCustomData = { content_name: string; value: number; currency: string };
 
 /**
- * Schedule (schedule_<uid>): /api/cal-webhook and /api/admin/replay-schedule.
+ * Schedule (schedule_<uid>): /api/cal-webhook.
  * The call is free, so value is zero; see FREE_CALL_VALUE in app/lib/pricing.
  */
 export function scheduleCustomData(): ScheduleCustomData {

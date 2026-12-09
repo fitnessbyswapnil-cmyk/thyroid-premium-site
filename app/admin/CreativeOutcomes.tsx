@@ -12,10 +12,15 @@ import { useEffect, useState } from "react";
 import { readAdminKey } from "./adminKey";
 import { FONT, type Tokens } from "./tokens";
 
-type Row = { creative: string; spend: number; leads: number; booked: number; showed: number; clients: number; revenue: number; costPerBooking: number | null; costPerClient: number | null };
+type Row = { creative: string; key: string; spend: number; leads: number; booked: number; clients: number; revenue: number; costPerBooking: number | null; costPerClient: number | null };
 const rupee = (n: number | null) => (n == null ? "—" : `₹${Math.round(n).toLocaleString("en-IN")}`);
 
-export default function CreativeOutcomes({ t }: { t: Tokens }) {
+/**
+ * `attendedByAd` is /api/admin/metrics' attendance.byAd: women who joined a
+ * call, from the Calls sheet, by the UTM Content that brought them. The
+ * "Showed" column is that number and nothing else; a dash until it has loaded.
+ */
+export default function CreativeOutcomes({ t, attendedByAd }: { t: Tokens; attendedByAd?: Record<string, number> }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [note, setNote] = useState("");
   useEffect(() => {
@@ -46,7 +51,7 @@ export default function CreativeOutcomes({ t }: { t: Tokens }) {
           <tbody>{rows.map((r) => (
             <tr key={r.creative}>
               <td style={{ padding: "6px 8px", borderBottom: `1px solid ${t.hairline}` }}>{r.creative}</td>
-              {[rupee(r.spend), r.leads, r.booked, r.showed, r.clients, rupee(r.revenue), rupee(r.costPerBooking), rupee(r.costPerClient)].map((v, i) => (
+              {[rupee(r.spend), r.leads, r.booked, attendedByAd ? (r.leads > 0 ? attendedByAd[r.key] ?? 0 : 0) : "—", r.clients, rupee(r.revenue), rupee(r.costPerBooking), rupee(r.costPerClient)].map((v, i) => (
                 <td key={i} style={{ textAlign: "right", padding: "6px 8px", borderBottom: `1px solid ${t.hairline}`, fontVariantNumeric: "tabular-nums", fontWeight: i === 7 ? 600 : 400 }}>{v}</td>))}
             </tr>))}</tbody>
         </table>
