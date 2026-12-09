@@ -139,7 +139,7 @@ test("every push on one page carries the same fbc: page_view, lead and schedule"
   A.trackLead({ first_name: "Test", phone: "9999900001", email: "" }, "lead_1765000030_test");
   seen.push(String(win.dataLayer.at(-1)!.fbc), md(win.dataLayer.at(-1)!).fbc);
   now += 120_000;
-  A.trackSchedule({ name: "Test" }, "schedule_uid_test_1", { first_name: "Test" });
+  A.trackSchedule("schedule_uid_test_1", { first_name: "Test" });
   seen.push(String(win.dataLayer.at(-1)!.fbc), md(win.dataLayer.at(-1)!).fbc);
   assert.deepEqual([...new Set(seen)], [`fb.1.${SEEN}.${CLICK}`], "one click, one string, in every push");
   // The ids of those pushes are untouched by this.
