@@ -1048,7 +1048,8 @@ test("for a kept lead the route sends the same Lead and QuizComplete, with the s
     route,
     /return NextResponse\.json\(\s*queuedReply\(quizLeadAnswer\(\{ botCheck: unverified \? UNVERIFIED : undefined, ownerTest: isOwnerRouting\(metaRouting\) \}\), kept\),\s*\);/,
   );
-  assert.equal(route.match(/NextResponse\.json\(/g)?.length, 5, "bad_json, missing fields, bot check, lost, and the one answer");
+  // Six since QZ-04: the number check adds one early refusal (invalid_phone).
+  assert.equal(route.match(/NextResponse\.json\(/g)?.length, 6, "bad_json, missing fields, invalid phone, bot check, lost, and the one answer");
   // The D1 row is settled after her answer has gone.
   assert.match(route, /after\(async \(\) => \{\s*await markLeadWritten\(await getLedgerDb\(\), outboxId, Date\.now\(\)\);\s*\}\);/);
 });

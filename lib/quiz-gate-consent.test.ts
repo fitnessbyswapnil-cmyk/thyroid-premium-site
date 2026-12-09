@@ -26,6 +26,8 @@ const code = (src: string) =>
 
 const QUIZ = code(read("app/decode/DecodeQuiz.tsx"));
 const ROUTE = code(read("app/api/quiz-lead/route.ts"));
+/** The row writer (the route hands it the payload as posted). */
+const ROW = code(read("lib/quiz-lead-row.ts"));
 
 /** The gate's submit handler, from its first line to its dependency list. */
 const GATE = QUIZ.slice(QUIZ.indexOf("const submitGate = useCallback("), QUIZ.indexOf("}, [a, gate, gateBusy, bot, leadId]);"));
@@ -67,8 +69,8 @@ test("an invalid number: no lead write and no send, in the browser or on the ser
   for (const later of [
     "await checkTurnstile(",
     "await getSheetsClient()",
-    "sheets.spreadsheets.values.update(",
-    "sheets.spreadsheets.values.append(",
+    "await saveQuizLead(",
+    "writeQuizLeadRow(",
     "after(",
     "await recordConsent(",
     "await saveBookingHint(",
@@ -140,7 +142,8 @@ test("a valid number: the same lead write and the same Lead id as before", () =>
 
   // Server: her row gets the number exactly as posted, and the check above
   // changes nothing it is given.
-  assert.equal([...ROUTE.matchAll(/set\("Phone", str\(payload\.phone\)\);/g)].length, 1);
+  assert.equal([...ROW.matchAll(/set\("Phone", str\(payload\.phone\)\);/g)].length, 1);
+  assert.doesNotMatch(ROW, /payload\.phone\s*=[^=]/, "the row writer never rewrites the posted number");
   assert.doesNotMatch(ROUTE, /payload\.phone\s*=[^=]/, "the posted number is never rewritten");
   assert.doesNotMatch(ROUTE.slice(GUARD_FROM, GUARD_TO), /payload\.\w+\s*=[^=]/);
   // The Lead send: only when handed the browser's id, with that id, inside the
@@ -156,7 +159,8 @@ test("a valid number: the same lead write and the same Lead id as before", () =>
   // Exactly the two sends there were, and no other event name.
   assert.deepEqual([...ROUTE.matchAll(/sendCAPIEvent\("([^"]+)"/g)].map((m) => m[1]), ["QuizComplete", "Lead"]);
   // An accepted submission gets the reply it always got.
-  assert.match(ROUTE, /return NextResponse\.json\(unverified \? \{ ok: true, botCheck: UNVERIFIED \} : \{ ok: true \}\);/);
+  // (Built by lib/quiz-lead-answer.ts since TRK-05; queued added only for a kept lead.)
+  assert.match(ROUTE, /queuedReply\(quizLeadAnswer\(\{ botCheck: unverified \? UNVERIFIED : undefined, ownerTest: isOwnerRouting\(metaRouting\) \}\), kept\)/);
 });
 
 // ── The one box ─────────────────────────────────────────────────────────────
