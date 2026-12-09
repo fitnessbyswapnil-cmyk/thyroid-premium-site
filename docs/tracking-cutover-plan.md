@@ -166,6 +166,29 @@ is written or read and every event goes as before. `CallHeld` (desk) and the
 programme `Purchase` read them at send time; `Purchase` uses a stored FBC as it
 is and builds one from "FBclid" only when there is none.
 
+**One fbc** (TRK-07): every fbc value is made in `lib/fbc.ts`, under three
+rules. A value that already exists (her `_fbc` cookie, the "FBC" cell, the D1
+booking hint) is used as it is. One is built only from a click id and the time
+that click was first seen, with the click id character for character. Anything
+else gives no fbc: a click id that does not fit Meta's cookie format
+(`cleanFbc`, 256 characters at most) is dropped whole, never cut, and no
+first-seen time means no value. Nothing in that file reads the clock.
+
+- The middleware keeps the `_fbc` cookie when the address carries the click id
+  the cookie already holds, and writes a new one only for a new click id.
+- The browser (`getFbc` in `app/lib/analytics.ts`) returns the cookie first.
+  Without one it builds a value once per click id and caches it whole.
+- `/api/quiz-lead` decides one value per request (the cookie on her request,
+  then the value her page read, then one built with the time of that request)
+  and uses it for the booking hint, `QuizComplete`, `Lead` and the "FBC" cell.
+  The "FBclid" cell holds the click id whole (up to 1,000 characters) or not at
+  all.
+- The programme `Purchase` builds from "FBclid" with the lead's own time. A row
+  with a bare click id and no usable lead time carries no fbc. The sale is sent
+  either way.
+
+Event names, counts and ids are unchanged by this.
+
 **ReportReceived**: retired. Switched off on 9-Dec-2026 and its sender removed
 the same day; nothing in the app sends it. Her report is still stored, saved to
 Drive and answered on WhatsApp exactly as before. Never send anything to Meta

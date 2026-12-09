@@ -27,8 +27,13 @@
  *
  * Since TRK-06 the sheet can also hold the cookies themselves, in the "FBC"
  * and "FBP" columns (lib/click-ids). A stored FBC is sent as it is and takes
- * the place of the rebuilt one; a stored FBP rides along. A row without them
- * is sent exactly as before.
+ * the place of the rebuilt one; a stored FBP rides along.
+ *
+ * Since TRK-07 the rebuilt one is made by lib/fbc fbcForSend, like every other
+ * fbc on the site: from the bare click id and the time her lead was created,
+ * and never from the clock at the moment of sending. A row with a bare click
+ * id and no usable lead time carries no fbc at all. The sale itself is sent
+ * either way, once, under the same id.
  */
 import {
   buildUserData,
@@ -42,6 +47,7 @@ import {
 import { programCustomData } from './meta-custom-data.ts'
 import { isStaleForMeta } from './payment-date.ts'
 import { cleanFbc, cleanFbp } from './booking-hints.ts'
+import { fbcForSend } from './fbc.ts'
 
 /** The programme sale is the account's real Purchase. See header. */
 export const PROGRAM_EVENT_NAME = 'Purchase'
@@ -64,16 +70,15 @@ export function normalizeSheetPhone(raw: string): string {
 
 /**
  * Meta matches an ad click on the _fbc cookie, formatted
- * `fb.1.<clickUnixMs>.<fbclid>`. The sheet sometimes holds a full fbc (the quiz
- * captured the cookie) and sometimes a bare fbclid (captured from the URL).
- * Accept either; build the cookie form when only the raw id is present.
+ * `fb.1.<clickUnixMs>.<fbclid>`. The sheet's "FBclid" cell sometimes holds a
+ * full fbc (the quiz captured the cookie) and sometimes a bare fbclid
+ * (captured from the URL). Accept either, through lib/fbc fbcForSend: a real
+ * cookie value comes back as it is; a bare id is built with `clickTimeMs`,
+ * the time her lead was created. With no usable time, or an id that does not
+ * make a real value, the answer is '' (no fbc). It never reads the clock.
  */
 export function deriveFbc(stored: string, clickTimeMs: number): string {
-  const v = String(stored ?? '').trim()
-  if (!v) return ''
-  if (/^fb\.\d\.\d+\..+/.test(v)) return v // already in cookie form
-  const ts = Number.isFinite(clickTimeMs) && clickTimeMs > 0 ? Math.floor(clickTimeMs) : Date.now()
-  return `fb.1.${ts}.${v}`
+  return fbcForSend({ storedFbc: stored, fbclid: stored, firstSeenMs: clickTimeMs }) ?? ''
 }
 
 export function splitName(full: string): { firstName: string; lastName: string } {
@@ -134,7 +139,10 @@ export type ProgramConversionInput = {
   /** Her `_fbp` cookie from the same moment (the "FBP" column). Sent only in Meta's cookie format. */
   fbp?: string
   visitorId?: string
-  /** When she first clicked the ad — used to build fbc. Lead timestamp is fine. */
+  /**
+   * When her click was first seen: the lead's own timestamp. Used to build fbc
+   * from a bare `fbclid`. Without it a bare click id gives no fbc.
+   */
   leadCreatedAtMs?: number
   /** When the sale actually closed. Defaults to now. */
   closedAtMs?: number
@@ -182,7 +190,7 @@ export async function sendProgramConversion(
     input.email && input.email.trim().toLowerCase() !== PLACEHOLDER_EMAIL ? input.email.trim() : undefined
   // The click id: the cookie stored with her row when there is one, exactly as
   // stored. Only without it is one built from the bare click id and the time
-  // her lead was created, as it was before the column existed.
+  // her lead was created. No lead time: no fbc (deriveFbc, lib/fbc).
   const fbc = cleanFbc(input.fbc) ?? deriveFbc(input.fbclid ?? '', input.leadCreatedAtMs ?? 0)
 
   const userData = buildUserData({

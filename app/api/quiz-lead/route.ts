@@ -28,6 +28,7 @@ import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
 import { WELCOME_HEADER, WELCOME_DUE, WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
 import { saveBookingHint } from "@/lib/booking-hints";
 import { clickIdCells } from "@/lib/click-ids";
+import { fbcFirstSeen, wholeClickId } from "@/lib/fbc";
 import { getLedgerDb } from "@/lib/ledger";
 import { recordAcceptance } from "@/lib/legal/acceptance";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
@@ -170,6 +171,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "missing_contact_fields" }, { status: 400 });
   }
 
+  // Her click id and her fbc, decided ONCE for this request (lib/fbc.ts,
+  // TRK-07). The click id is kept whole or not at all: str() would cut a long
+  // one, and a shortened click id is a different click id. The fbc is the
+  // `_fbc` cookie on her request, else the value her page read, else one built
+  // from the click id and the time this request arrived, which is the first
+  // time the server sees that click. This one string is what the "FBC" cell,
+  // the booking hint, QuizComplete and Lead all carry. "" means none.
+  const clickId = wholeClickId(payload.attribution?.fbclid);
+  const fbc =
+    fbcFirstSeen({ cookieFbc, pageFbc: payload.attribution?.fbc, fbclid: clickId, firstSeenMs: submittedAt }) ?? "";
+
   // Bot check (Cloudflare Turnstile); the policy lives in lib/turnstile.ts.
   // Off until both keys are set. Then: a refused token writes and sends
   // nothing; a MISSING token still saves her (the widget may not have loaded
@@ -254,7 +266,7 @@ export async function POST(req: NextRequest) {
     set("UTM Source", str(payload.attribution?.utm_source));
     set("UTM Medium", str(payload.attribution?.utm_medium));
     set("UTM Campaign", str(payload.attribution?.utm_campaign));
-    set("FBclid", str(payload.attribution?.fbclid));
+    set("FBclid", clickId);
     set("Visitor ID", str(payload.attribution?.visitor_id));
     set("Status", "lead_captured");
     set("Lead Tier", str(payload.leadTier));
@@ -346,12 +358,13 @@ export async function POST(req: NextRequest) {
       else console.error("[quiz-lead] could not place the Welcome column; welcome sent straight away instead");
     }
 
-    // Her Meta click id and browser id, as her browser held them: the value
-    // the page sent, else the cookie on this request (lib/click-ids, TRK-06).
+    // Her Meta click id and browser id (lib/click-ids, TRK-06). The click id
+    // is the one fbc decided at the top of POST; the browser id is the value
+    // the page sent, else the cookie on this request.
     // Written only when the sheet HAS an "FBC" / "FBP" column, found by name;
-    // nothing here adds a header. No column or no cookie: no cell.
+    // nothing here adds a header. No column or no value: no cell.
     const clickCells = clickIdCells(hdr, {
-      fbc: [payload.attribution?.fbc, cookieFbc],
+      fbc: [fbc],
       fbp: [payload.attribution?.fbp, cookieFbp],
     });
     for (const c of clickCells) cells.set(c.index, c.value);
@@ -465,14 +478,14 @@ export async function POST(req: NextRequest) {
         // (lib/booking-hints.ts). Verified submissions only: this block never
         // runs for a bot-check failure. Never throws, gives up after 2 s.
         // Her fbc/fbp ride along as a FALLBACK for bookings that reach Cal.com
-        // without them: same order as QuizComplete below (the page's value,
-        // else the cookie read at the top of POST, else fbc built from fbclid).
+        // without them. fbc is the one value decided at the top of POST, the
+        // same string QuizComplete and Lead carry below; fbp is the page's
+        // value, else the cookie read at the top of POST.
         // Nothing here touches the request: after() runs once it has gone.
         if (leadId) {
           const hintAt = payload.attribution ?? {};
-          const hintFbc = hintAt.fbc || cookieFbc || (hintAt.fbclid ? `fb.1.${Date.now()}.${hintAt.fbclid}` : "");
           const hintFbp = hintAt.fbp || cookieFbp;
-          await saveBookingHint(await getLedgerDb(), { leadId, ip: clientIp, ua: userAgent, fbc: hintFbc, fbp: hintFbp, at: Date.now() });
+          await saveBookingHint(await getLedgerDb(), { leadId, ip: clientIp, ua: userAgent, fbc, fbp: hintFbp, at: Date.now() });
         }
 
         // QuizComplete → Meta, server-side: she finished the /decode quiz.
@@ -486,9 +499,7 @@ export async function POST(req: NextRequest) {
           try {
             if (metaRouting.send) {
               const at = payload.attribution ?? {};
-              // Prefer the real cookie the middleware wrote on landing; only
-              // synthesise from fbclid when the cookie never made it here.
-              const fbc = at.fbc || (at.fbclid ? `fb.1.${Date.now()}.${at.fbclid}` : undefined);
+              // fbc: the one value decided at the top of POST (lib/fbc.ts).
               const r = await sendCAPIEvent("QuizComplete", {
                 eventId: `quiz_${leadId}`,
                 sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
@@ -533,7 +544,7 @@ export async function POST(req: NextRequest) {
           try {
             if (metaRouting.send) {
               const at = payload.attribution ?? {};
-              const fbc = at.fbc || (at.fbclid ? `fb.1.${Date.now()}.${at.fbclid}` : undefined);
+              // fbc: the same one value QuizComplete and the booking hint carry.
               const r = await sendCAPIEvent("Lead", {
                 eventId: leadEventId,
                 sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",

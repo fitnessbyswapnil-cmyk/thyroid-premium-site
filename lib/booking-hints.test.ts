@@ -348,9 +348,12 @@ test("quiz-lead saves the hint only inside the verified after() block, from her 
   const save = QUIZ.indexOf("await saveBookingHint(");
   assert.ok(fence > 0 && afterAt > fence && save > afterAt, "inside the bot-check fence and inside after()");
   assert.equal(QUIZ.split("saveBookingHint(").length - 1, 1, "saved in exactly one place");
-  assert.match(QUIZ, /saveBookingHint\(await getLedgerDb\(\), \{ leadId, ip: clientIp, ua: userAgent, fbc: hintFbc, fbp: hintFbp, at: Date\.now\(\) \}\)/);
-  // fbc in the same order QuizComplete uses: the page's value, the cookie, then built from fbclid.
-  assert.match(QUIZ, /const hintFbc = hintAt\.fbc \|\| cookieFbc \|\| \(hintAt\.fbclid \? `fb\.1\.\$\{Date\.now\(\)\}\.\$\{hintAt\.fbclid\}` : ""\);/);
+  // fbc is the ONE value the route decides at the top of POST (lib/fbc.ts
+  // fbcFirstSeen, TRK-07): the same string QuizComplete, Lead and the "FBC"
+  // cell carry. The hint no longer builds its own (lib/fbc.test.ts holds the
+  // rules; this pins only that the hint uses that value).
+  assert.match(QUIZ, /saveBookingHint\(await getLedgerDb\(\), \{ leadId, ip: clientIp, ua: userAgent, fbc, fbp: hintFbp, at: Date\.now\(\) \}\)/);
+  assert.doesNotMatch(QUIZ, /hintFbc/, "no second fbc is built for the hint");
   assert.match(QUIZ, /const hintFbp = hintAt\.fbp \|\| cookieFbp;/);
 });
 

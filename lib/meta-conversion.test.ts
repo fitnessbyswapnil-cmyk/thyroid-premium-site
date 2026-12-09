@@ -47,9 +47,24 @@ test("deriveFbc returns empty when there is no click id", () => {
   assert.equal(deriveFbc("   ", 123), "");
 });
 
-test("deriveFbc falls back to now when the click time is unusable", () => {
-  const out = deriveFbc("abc", 0);
-  assert.match(out, /^fb\.1\.\d{13}\.abc$/);
+// Changed with TRK-07. This test used to pin a fallback to the clock at the
+// moment of sending. A bare click id with no usable time now gives no fbc.
+test("deriveFbc gives nothing when the click time is unusable, and never reads the clock", (t) => {
+  t.mock.method(Date, "now", () => {
+    throw new Error("deriveFbc must not read the clock");
+  });
+  for (const bad of [0, -1, NaN, Infinity, undefined as unknown as number]) {
+    assert.equal(deriveFbc("abc", bad), "", String(bad));
+  }
+  // With a time it is built from that time, every time the same.
+  assert.equal(deriveFbc("abc", 1786447192996), "fb.1.1786447192996.abc");
+  assert.equal(deriveFbc("abc", 1786447192996), deriveFbc("abc", 1786447192996));
+});
+
+test("deriveFbc never shortens or repairs a click id: one that does not fit gives nothing", () => {
+  assert.equal(deriveFbc("a".repeat(300), 1786447192996), "", "too long is dropped whole");
+  assert.equal(deriveFbc("abc def", 1786447192996), "", "a character outside Meta's set");
+  assert.equal(deriveFbc("MiXeD_case-Id", 1786447192996), "fb.1.1786447192996.MiXeD_case-Id", "case is kept");
 });
 
 // ── splitName ─────────────────────────────────────────────────────────────────
@@ -231,6 +246,37 @@ test("no stored FBC → derived from FBclid and the lead's own time, never from 
     assert.ok(!userDataOf(i).fbc.includes(String(NOW)), "not the time of the sale");
     const stamp = Number(userDataOf(i).fbc.split(".")[2]);
     assert.ok(Math.abs(Date.now() - stamp) > DAY_MS, "and not the clock at the moment of sending");
+  }
+});
+
+// TRK-07, the other way round from the test above: no lead time, no fbc. The
+// sale itself is not held back, and its id and count are what they were.
+test("a bare FBclid and no lead time → no fbc at all, and the sale is still sent once under program_<seed>", async () => {
+  posted.length = 0;
+  for (const leadCreatedAtMs of [undefined, 0, NaN]) {
+    const r = await sendProgramConversion({ ...ROW, leadCreatedAtMs, fbc: "" }, NOW);
+    assert.ok(!("skipped" in r), "the sale is sent");
+    assert.equal(r.eventId, "program_lead_test_77");
+    assert.ok(!r.matchKeys.includes("fbc"));
+  }
+  assert.equal(posted.length, 3, "one request per sale, none extra");
+  for (let i = 0; i < 3; i++) {
+    assert.equal(posted[i].data.length, 1, "one event in it");
+    assert.equal(posted[i].data[0].event_name, "Purchase");
+    assert.equal(posted[i].data[0].event_id, "program_lead_test_77", "the id is what it was");
+    assert.equal("fbc" in userDataOf(i), false, "no fbc built from the clock");
+    assert.deepEqual(Object.keys(userDataOf(i)).sort(), ["country", "external_id", "fn", "ln", "ph"], "nothing else is lost with it");
+  }
+});
+
+test("a bare FBclid that does not fit Meta's format is dropped whole, never cut; the sale still goes", async () => {
+  posted.length = 0;
+  await sendProgramConversion({ ...ROW, fbclid: "T".repeat(500) }, NOW);
+  await sendProgramConversion({ ...ROW, fbclid: "TESTbare click" }, NOW);
+  assert.equal(posted.length, 2);
+  for (let i = 0; i < 2; i++) {
+    assert.equal("fbc" in userDataOf(i), false);
+    assert.equal(posted[i].data[0].event_id, "program_lead_test_77");
   }
 });
 

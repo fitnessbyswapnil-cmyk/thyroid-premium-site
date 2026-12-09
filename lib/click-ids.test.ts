@@ -252,13 +252,15 @@ test("/api/quiz-lead places FBC and FBP by name only: it never asks for either h
     QUIZ.includes(
       [
         "    const clickCells = clickIdCells(hdr, {",
-        "      fbc: [payload.attribution?.fbc, cookieFbc],",
+        "      fbc: [fbc],",
         "      fbp: [payload.attribution?.fbp, cookieFbp],",
         "    });",
         "    for (const c of clickCells) cells.set(c.index, c.value);",
       ].join("\n"),
     ),
-    "the page's value first, then the request's cookie",
+    // Since TRK-07 the FBC cell holds the one fbc the route decides at the top
+    // of POST (lib/fbc.ts), the same string its events carry. FBP is as it was.
+    "fbc: the one value decided for this request; fbp: the page's value first, then the request's cookie",
   );
   assert.doesNotMatch(QUIZ, /placeColumn\(\s*(FBC_HEADER|FBP_HEADER|["']FBC["']|["']FBP["'])/);
   assert.doesNotMatch(QUIZ, /FBC_HEADER|FBP_HEADER/, "the route does not name the headers itself");
