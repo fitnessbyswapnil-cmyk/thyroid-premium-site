@@ -1,8 +1,8 @@
 /**
- * The values that fill the [square-bracket] placeholders in the two policy
- * texts (Terms of Service v1.0 and the No-Refund Policy v1.0) and in the
- * legal footer. Supplied by the owner on 6-Dec-2026; the policy wording
- * itself is never edited, only these blanks are filled.
+ * The values that fill the [square-bracket] placeholders in the policy texts
+ * (Terms of Service and the No-Refund Policy, every version) and in the legal
+ * footer. Supplied by the owner on 6-Dec-2026; the policy wording itself is
+ * never edited, only these blanks are filled.
  *
  * A value of `null` means "delete this bracket and its text": the developer
  * instructions allow that for the optional ones.
@@ -10,11 +10,29 @@
  * lib/legal/legal.test.ts fails while any value is still TODO, so nothing
  * with a bracket left in it can be deployed.
  */
-export const LEGAL_VERSION = "1.0";
+export const LEGAL_VERSION = "1.1";
+
+/**
+ * The Effective Date of each published version, keyed by its version number.
+ *
+ * A version's date never changes once that version is live: a client accepted
+ * "v1.0 dated 1 January 2025", and her archived copy must go on saying so
+ * after a newer version is current. So the date belongs to the version, not
+ * to the site, and each page fills its text with its own version's date
+ * (legalDetailsFor below). A new version adds a line here; it never edits one.
+ */
+export const LEGAL_EFFECTIVE_DATES = {
+  "1.0": "1 January 2025",
+  // Version 1.1 takes effect on 9 December 2026 (owner decision, LEG-08).
+  // The lawyer has read and approved the v1.1 text. lib/legal/legal.test.ts pins it.
+  "1.1": "9 December 2026",
+} as const;
+
+export type LegalVersion = keyof typeof LEGAL_EFFECTIVE_DATES;
 
 export const LEGAL_DETAILS = {
-  /** [DD Month YYYY]: Effective Date and Last Updated. */
-  effectiveDate: "1 January 2025",
+  /** [DD Month YYYY]: Effective Date and Last Updated, of the CURRENT version. */
+  effectiveDate: LEGAL_EFFECTIVE_DATES[LEGAL_VERSION] as string,
   /** [UDYAM-MH-XX-XXXXXXX] */
   udyam: "UDYAM-MH-07-0124667",
   /** [Full Address]: the text before ", Mumbai, Maharashtra, India". null = no street address (owner, 6-Dec). */
@@ -40,3 +58,12 @@ export const LEGAL_DETAILS = {
   /** [YYYY]: copyright year in the footer. */
   copyrightYear: "2026",
 };
+
+/**
+ * The details to fill one version's text with: everything above, with that
+ * version's own Effective Date. Every policy page passes its text's version,
+ * so an archived copy keeps the date it was accepted under.
+ */
+export function legalDetailsFor(version: LegalVersion) {
+  return { ...LEGAL_DETAILS, effectiveDate: LEGAL_EFFECTIVE_DATES[version] as string };
+}

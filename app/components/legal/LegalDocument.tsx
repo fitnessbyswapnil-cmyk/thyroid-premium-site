@@ -2,16 +2,22 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { markdownToHtml } from "@/lib/legal/markdown";
 import { fillLegal } from "@/lib/legal/fill";
+import { legalDetailsFor, type LegalVersion } from "@/lib/legal/details";
 import "./legal-document.css";
 
 /**
  * One published policy as a reading page: /terms-of-service, /refund-policy
- * and their archived /v1-0 copies (developer instructions §1, 6-Dec-2026).
+ * and their per-version copies, /v1-0 and /v1-1 (developer instructions §1,
+ * 6-Dec-2026).
  *
  * The policy text is published EXACTLY as supplied. Only its [square-bracket]
  * placeholders are filled (lib/legal/fill.ts, from lib/legal/details.ts), then
  * it is rendered to HTML (lib/legal/markdown.ts). That HTML is our own text,
  * never user input, so it goes in with dangerouslySetInnerHTML.
+ *
+ * The Effective Date filled in is the date of THIS text's version (`version`,
+ * required), never the current version's: an archived copy keeps the date it
+ * was accepted under.
  *
  * Version and Effective Date are not added here: they are already the first
  * lines of the text, so they show at the top exactly as written.
@@ -24,17 +30,28 @@ import "./legal-document.css";
  */
 export default function LegalDocument({
   md,
+  version,
   seeAlso,
   archivedNote,
+  otherVersion,
 }: {
   /** The policy's Markdown, exactly as supplied, placeholders unfilled. */
   md: string;
+  /** The version of that text (its meta.version): which Effective Date fills it. */
+  version: LegalVersion;
   /** The other policy, linked near the top. */
   seeAlso: { href: string; label: string };
   /** Shown in a small line above the text on an archived version's page. */
   archivedNote?: string;
+  /**
+   * One more small line with a link to another version of the same policy:
+   * the earlier version from the current page, the current page from an
+   * earlier version. A client who accepted an earlier version must be able
+   * to find it from the page the footer links to.
+   */
+  otherVersion?: { lead: string; href: string; label: string };
 }) {
-  const html = wrapTables(markdownToHtml(fillLegal(md)));
+  const html = wrapTables(markdownToHtml(fillLegal(md, legalDetailsFor(version))));
 
   return (
     <>
@@ -49,6 +66,11 @@ export default function LegalDocument({
           <p className="legal-doc__see-also">
             See also: <a href={seeAlso.href}>{seeAlso.label}</a>
           </p>
+          {otherVersion ? (
+            <p className="legal-doc__see-also">
+              {otherVersion.lead} <a href={otherVersion.href}>{otherVersion.label}</a>
+            </p>
+          ) : null}
           <div className="legal-doc__body" dangerouslySetInnerHTML={{ __html: html }} />
         </article>
       </main>
@@ -71,9 +93,11 @@ function wrapTables(html: string): string {
 }
 
 /**
- * Metadata shared by a policy's main page and its archived copies. The
- * canonical is always the main URL: while a version is current, its /v1-0
- * copy is the same text, and search should list the main page only.
+ * Metadata shared by a policy's main page and its per-version copies. While a
+ * version is current, its copy (/v1-1 today) is the same text as the main
+ * page, so its canonical is the main URL and search lists the main page only.
+ * A copy of an earlier version (/v1-0) is a different text: its canonical is
+ * its own path.
  */
 export function legalMetadata({
   title,
@@ -83,7 +107,7 @@ export function legalMetadata({
   /** The whole <title>, e.g. "Terms of Service | Heal Thyroid with Swapnil". */
   title: string;
   description: string;
-  /** The policy's main URL path, e.g. "/terms-of-service". */
+  /** The canonical URL path: "/terms-of-service", or an earlier version's own "/terms-of-service/v1-0". */
   canonicalPath: string;
 }): Metadata {
   return {
