@@ -67,6 +67,7 @@ import {
   type SendOutcome,
 } from "./reminder-plan.ts";
 import { modeCovers, type Modes, type SendMode } from "./send-modes.ts";
+import { splitByCap } from "./wa-cap.ts";
 import { applyOptOut, isMarketingTemplate, type SendKind } from "./wa-optout.ts";
 
 // ── Names the owner submits to Meta (English, Utility) ───────────────────────
@@ -431,6 +432,8 @@ type StageCounts = {
   optedOut: number;
   /** The opt-out list could not be read, and the template is not on the Utility list yet. */
   held: number;
+  /** A #131049 block in the last 24 hours (lib/wa-cap), marketing templates only. */
+  capHeld: number;
 };
 
 export type ShowUpSummary = {
@@ -455,7 +458,7 @@ export type ShowUpRun = {
   summary: ShowUpSummary;
 };
 
-const stageCounts = (): StageCounts => ({ toSend: 0, modeOff: 0, ownerNumber: 0, alreadySent: 0, optedOut: 0, held: 0 });
+const stageCounts = (): StageCounts => ({ toSend: 0, modeOff: 0, ownerNumber: 0, alreadySent: 0, optedOut: 0, held: 0, capHeld: 0 });
 
 function emptyRun(call24: CallReminderCandidate[], call1: CallReminderCandidate[]): ShowUpRun {
   return {
@@ -725,6 +728,35 @@ export function settleShowUpOptOut(run: ShowUpRun, optedOut: ReadonlySet<string>
     const r = applyOptOut(list, optedOut, showUpSendKind(SHOW_UP_STAGES[stage].template));
     counts.optedOut = r.optedOut;
     counts.held = r.held;
+    return r.keep;
+  };
+  run.starting10m = settle(run.starting10m, "starting_10m", run.summary.starting10m);
+  run.morningOf = settle(run.morningOf, "morning_of", run.summary.morningOf);
+  run.noShow = settle(run.noShow, "noshow_rebook", run.summary.noShow);
+  countToSend(run);
+  return run;
+}
+
+/** Last-ten-digit numbers of the planned sends whose template is marketing: who the poll's one hold read must cover. */
+export function showUpMarketingPhones(run: ShowUpRun): string[] {
+  return (["starting_10m", "morning_of", "noshow_rebook"] as const).flatMap((stage) => {
+    if (showUpSendKind(SHOW_UP_STAGES[stage].template) !== "marketing") return [];
+    const list = stage === "starting_10m" ? run.starting10m : stage === "morning_of" ? run.morningOf : run.noShow;
+    return list.map((s) => s.phone);
+  });
+}
+
+/**
+ * The 24-hour hold after a #131049 block (lib/wa-cap, WA-10). `held` is the
+ * set from the poll's one readCapHold. A stage whose template is on the
+ * Utility list is never held; a held send is dropped (not claimed, not sent,
+ * no budget) and counted, and comes back on a later run. Changes `run` in place.
+ */
+export function settleShowUpCap(run: ShowUpRun, held: ReadonlySet<string>): ShowUpRun {
+  const settle = (list: ShowUpSend[], stage: ShowUpStage, counts: StageCounts): ShowUpSend[] => {
+    if (showUpSendKind(SHOW_UP_STAGES[stage].template) !== "marketing") return list;
+    const r = splitByCap(list, held);
+    counts.capHeld = r.held.length;
     return r.keep;
   };
   run.starting10m = settle(run.starting10m, "starting_10m", run.summary.starting10m);
