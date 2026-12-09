@@ -54,6 +54,8 @@ import { PaymentLinksCard } from "./PaymentLinksCard";
 import { RetentionCard } from "./RetentionCard";
 import { markOwnerDevice } from "./adminKey";
 import { ThyroWellInviteTest } from "./ThyroWellInvite";
+import { Count, DayProgress, DailyLine, MonthStrip, NextCallChip, SaleMoment, useDayProgress } from "./Momentum";
+import { dailyLine, istDayKey, saleJump } from "@/lib/desk-momentum";
 
 type Data = {
   generatedAt: string;
@@ -151,6 +153,13 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   const [showSettings, setShowSettings] = useState(false);
   // 0 = the ordinary 14 days. The catch-up link sets it, to finish older calls in one sitting.
   const [markDays, setMarkDays] = useState(0);
+  // The sale moment: revenue this week as last seen in this visit, and the rise to celebrate.
+  const lastRevenue = useRef<number | null>(null);
+  const [sale, setSale] = useState<number | null>(null);
+  const endSale = useCallback(() => setSale(null), []);
+  // Cards that left the list since the last load fold away with a tick.
+  const lastCards = useRef<Map<string, string> | null>(null);
+  const [leaving, setLeaving] = useState<{ key: string; name: string }[]>([]);
 
   const load = useCallback(async () => {
     setBusy(true); setErr("");
@@ -158,7 +167,20 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
       const r = await fetch(`/api/admin/today?days=${days}${markDays ? `&markDays=${markDays}` : ""}`, { headers: { "x-admin-key": adminKey }, cache: "no-store" });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       markOwnerDevice();
-      setD((await r.json()) as Data);
+      const next = (await r.json()) as Data;
+      const rise = saleJump(lastRevenue.current, next.week?.revenue);
+      lastRevenue.current = typeof next.week?.revenue === "number" ? next.week.revenue : lastRevenue.current;
+      if (rise) setSale(rise);
+      const keys = new Map((next.cards ?? []).filter((c) => c.primary || c.secondary.length).map((c) => [c.key, c.name] as const));
+      if (lastCards.current) {
+        const gone = [...lastCards.current].filter(([k]) => !keys.has(k)).map(([key, name]) => ({ key, name: name.split(" ")[0] || name }));
+        if (gone.length) {
+          setLeaving(gone);
+          setTimeout(() => setLeaving([]), 2600);
+        }
+      }
+      lastCards.current = keys;
+      setD(next);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
@@ -281,11 +303,13 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   // payment waiting to be confirmed.
   const needsYou = cards.filter((c) => !!c.primary || c.secondary.length > 0 || (!!c.ideal && isFreshIdeal(c.ideal.at, generated))).length
     + (d?.confirmSales?.length ?? 0);
+  const progress = useDayProgress(d ? needsYou : null, nowMs);
+  const allClear = !!d && needsYou === 0;
 
   return (
     <div style={page}>
       <div style={inner}>
-        <header className="desk-rise desk-rise-1" style={{ padding: "32px 0 0" }}>
+        <header className="desk-rise desk-rise-1 desk-sweep" style={{ padding: "32px 0 4px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
               <div style={{ ...heading, fontSize: FS.lg }}>Today</div>
@@ -297,11 +321,18 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
               {busy ? "Syncing…" : "Refresh"}
             </Button>
           </div>
-          <p style={{ ...heading, margin: "14px 0 0", fontSize: `clamp(${FS.x3}px, 4.6vw, ${FS.x4}px)`, letterSpacing: "-0.02em", lineHeight: 1.15 }}>
+          <p className={allClear ? "desk-clear" : undefined} style={{ ...heading, margin: "14px 0 0", fontSize: `clamp(${FS.x3}px, 4.6vw, ${FS.x4}px)`, letterSpacing: "-0.02em", lineHeight: 1.15, color: allClear ? t.won : t.ink1 }}>
             {!d ? "…" : needsYou > 0 ? (
-              <><span className="desk-mark">{needsYou}</span> {needsYou === 1 ? "thing needs" : "things need"} you today</>
-            ) : "Nothing needs you right now"}
+              <><span className="desk-mark"><Count value={needsYou} /></span> {needsYou === 1 ? "thing needs" : "things need"} you today</>
+            ) : progress && progress.total > 0 ? "All clear. Nothing needs you right now." : "Nothing needs you right now"}
           </p>
+          {d ? (
+            <div style={{ marginTop: 16 }}>
+              <NextCallChip t={t} calls={d.callsToday} />
+            </div>
+          ) : null}
+          {progress ? <DayProgress t={t} done={progress.done} total={progress.total} /> : null}
+          <DailyLine t={t} line={dailyLine(istDayKey(nowMs))} />
         </header>
 
         {/* 1 — Four tiles. Counts of the cards below, and lib/metrics' wins. */}
@@ -309,11 +340,17 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
           {tiles.map((x) => (
             <div key={x.label} style={figure(150, x.tone === t.clay ? t.clayTint : t.card)}>
               <div style={kicker}>{x.label}</div>
-              <div style={{ ...heading, fontSize: FS.x3, letterSpacing: "-0.02em", marginTop: 6, color: x.tone ?? t.ink1 }}>{x.value}</div>
+              <div style={{ ...heading, fontSize: FS.x3, letterSpacing: "-0.02em", marginTop: 6, color: x.tone ?? t.ink1 }}>{/^\d+$/.test(x.value) ? <Count value={Number(x.value)} /> : x.value}</div>
               <div style={{ fontSize: FS.xs, color: t.ink2, marginTop: 4, lineHeight: 1.4 }}>{x.sub}</div>
             </div>
           ))}
         </div>
+
+        {d ? (
+          <MonthStrip t={t} closed={d.capacity.closed} ceiling={d.capacity.ceiling}
+            month={new Date(nowMs).toLocaleDateString("en-IN", { month: "long" })}
+            weekRevenue={d.week ? d.week.revenue : null} />
+        ) : null}
 
         {err && <div style={{ ...box, ...alarm, marginTop: 16, fontSize: FS.md }}>Could not load: {err}</div>}
         {pollBanner && (
@@ -397,6 +434,19 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
           {d && doNow.length === 0 && overdue.length === 0 && idealNow.length === 0 && (
             <div style={{ ...box, color: t.ink2, fontSize: FS.md }}>{bar ? "Nobody in that bar needs you right now." : "Nothing waiting on you. Rare — enjoy it."}</div>
           )}
+          {leaving.length > 0 ? (
+            <div style={{ ...stack, marginBottom: 16 }}>
+              {leaving.map((x) => (
+                <div key={x.key} className="desk-fold" role="status" style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 20px", borderRadius: RADIUS.card, background: t.card, border: `1px solid ${t.won}`, color: t.won, fontSize: FS.md, fontWeight: 600 }}>
+                  <svg viewBox="0 0 24 24" width={22} height={22} aria-hidden="true" style={{ flex: "none" }}>
+                    <circle cx="12" cy="12" r="11" fill="currentColor" />
+                    <path className="desk-draw" d="M7 12.5l3.2 3.2L17 9" fill="none" stroke={t.card} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <span>{x.name} · done</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <div style={stack}>{doNow.map(card)}</div>
 
           {waiting.length > 0 && (
@@ -577,26 +627,6 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
           )}
         </div>
 
-        {/* Capacity */}
-        <div style={h6}>Capacity · {new Date(nowMs).toLocaleDateString("en-IN", { month: "long" })}</div>
-        <div style={box}>
-          <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-            {Array.from({ length: d?.capacity.ceiling ?? 7 }, (_, i) => (
-              <span key={i} style={{ width: 30, height: 30, borderRadius: RADIUS.cell,
-                background: i < (d?.capacity.closed ?? 0) ? t.won : t.sunk,
-                border: `1px solid ${i < (d?.capacity.closed ?? 0) ? t.won : t.hairline}` }} />
-            ))}
-          </div>
-          <div style={{ fontSize: FS.md, fontWeight: 600 }}>
-            {d?.capacity.closed ?? 0} of {d?.capacity.ceiling ?? 7} clients this month
-          </div>
-          <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 4 }}>
-            {(d?.capacity.closed ?? 0) >= (d?.capacity.ceiling ?? 7)
-              ? "Sold out. More spend buys a waitlist, not revenue."
-              : `${(d?.capacity.ceiling ?? 7) - (d?.capacity.closed ?? 0)} places left`}
-          </div>
-        </div>
-
         {/* The switches: what may go by itself, and the links the follow-ups carry. */}
         <div style={h6}>Settings</div>
         {/* Mounted on demand: each card reads its own settings, and two more
@@ -623,6 +653,7 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
           </div>
         ) : null}
       </div>
+      {sale !== null ? <SaleMoment t={t} amount={sale} onDone={endSale} /> : null}
     </div>
   );
 }
