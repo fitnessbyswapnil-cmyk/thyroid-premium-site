@@ -32,7 +32,7 @@ import {
   callsToMark, callsWithoutOutcome, markWindow, summarize,
   type BookingRecord, type Dataset, type LeadRecord,
 } from "./metrics.ts";
-import type { Modes, SendMode } from "./send-modes.ts";
+import { allModesOff, type Modes, type SendMode } from "./send-modes.ts";
 import type { WhatsAppResult } from "./whatsapp.ts";
 
 const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
@@ -99,7 +99,7 @@ function rig(over: {
     ownerPhone: () => ownerAlertPhone(over.phone ?? "9999900009"),
     modes: async (): Promise<Modes> => {
       count.modes++;
-      return { owner_alerts: "off", nightly_summary: state.mode, confirm_text: "off", partner_ask: "off" };
+      return { ...allModesOff(), nightly_summary: state.mode };
     },
     claim: async (dayKey, now) => {
       count.claim++;

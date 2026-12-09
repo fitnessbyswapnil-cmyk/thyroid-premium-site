@@ -55,10 +55,16 @@ test("each job's stamps are written straight after that job, never in one batch 
   assert.ok(welcomeLoop < welcomeWrite && welcomeWrite < nudgeWrite, "welcome stamps land before the nudges start");
 });
 
-test("the 1h reminder gets the budget first", () => {
-  assert.ok(
-    CRON.indexOf("for (const c of call1Plan.candidates)") < CRON.indexOf("for (const c of call24Plan.candidates)"),
-  );
+test("the 10-minute message gets the budget first, then the 1h reminder, then the 24h one", () => {
+  const starting = CRON.indexOf("await sendShowUp(showUp.starting10m);");
+  const call1 = CRON.indexOf("for (const c of call1Plan.candidates)");
+  assert.ok(starting > 0 && starting < call1, "the 10-minute message is asked before the 1h loop");
+  assert.ok(call1 < CRON.indexOf("for (const c of call24Plan.candidates)"));
+});
+
+test("the show-up stages draw on the same budget as every other send", () => {
+  assert.match(CRON, /await runShowUpStage\(sends, \{\s*takeSend,/);
+  assert.equal([...CRON.matchAll(/await sendShowUp\(showUp\.(starting10m|morningOf|noShow)\);/g)].length, 3);
 });
 
 test("the response says how many were left for the next poll", () => {

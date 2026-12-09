@@ -97,6 +97,14 @@ const DAY = 24 * HOUR;
 const WINDOW_MS = 24 * HOUR;
 const IST_OFFSET_MS = 330 * MIN;
 
+/**
+ * "She has not joined" (WA-09): the button is on her card from 2 minutes after
+ * the slot starts until 30 minutes after, the same end as the window the send
+ * itself keeps (lib/waiting-nudge WAITING_WINDOW_MS; a test holds the two equal).
+ */
+export const WAITING_BUTTON_FROM_MIN = 2;
+export const WAITING_BUTTON_TO_MIN = 30;
+
 // ── Types the kit renders (structurally the kit's own) ──────────────────────
 
 export type StepState = "done" | "current" | "todo" | "missed";
@@ -213,7 +221,7 @@ export type SendPlan = {
 };
 export type SendPath = "session" | "template" | "phone";
 
-export type CardActionKind = "message" | "mark_call" | "notes" | "summary" | "precall" | "thanks" | "paid" | "onboard" | "link";
+export type CardActionKind = "message" | "mark_call" | "waiting_nudge" | "notes" | "summary" | "precall" | "thanks" | "paid" | "onboard" | "link";
 
 export type CardAction = {
   /** Stable: which ACTIONS entry made it. */
@@ -833,6 +841,24 @@ export const ACTIONS: readonly ActionDef[] = [
         send: plan(f, now, ""),
         mark: "summary_sent",
         ...(r.overdue ? { danger: true } : {}),
+      };
+    },
+  },
+  {
+    // One tap away during the call, never in front of "Open notes".
+    id: "waiting_nudge",
+    secondaryOnly: true,
+    build: (f, now) => {
+      if (!f.booking || f.booking.cancelled || !f.booking.uid) return null;
+      if (f.call?.attended != null) return null;
+      const start = callStartOf(f);
+      if (!finite(start) || now < start + WAITING_BUTTON_FROM_MIN * MIN || now > start + WAITING_BUTTON_TO_MIN * MIN) return null;
+      return {
+        id: "waiting_nudge",
+        kind: "waiting_nudge",
+        label: "She has not joined",
+        step: "call",
+        reason: "Her call has started and she is not on it. One tap sends her the Meet link again.",
       };
     },
   },

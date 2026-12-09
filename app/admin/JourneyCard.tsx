@@ -256,6 +256,44 @@ function ThanksAction({ t, card, action, hooks, variant, full }: { t: Tokens; ca
   );
 }
 
+// ── She has not joined: the Meet link again, once per booking ───────────────
+
+/**
+ * One tap sends her the "I am on the call" message through
+ * /api/admin/waiting-nudge. The route decides everything (the switch, the
+ * window, once per booking); a refusal comes back as a sentence to show him.
+ */
+function WaitingNudgeAction({ t, card, action, hooks, variant, full }: { t: Tokens; card: ClientCard; action: CardAction; hooks: CardHooks; variant: ButtonVariant; full: boolean }) {
+  const once = useOnce();
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [err, setErr] = useState("");
+  const press = () =>
+    once("waiting", async () => {
+      if (sent) return;
+      setBusy(true);
+      setErr("");
+      try {
+        const r = await post(hooks.adminKey, "/api/admin/waiting-nudge", { bookingUid: card.bookingUid });
+        const j = (await r.json().catch(() => ({}))) as { ok?: boolean; reason?: string; hint?: string; error?: string };
+        if (j.ok || j.reason === "already_sent") setSent(true);
+        else throw new Error(j.hint || j.error || `HTTP ${r.status}`);
+      } catch (e) {
+        setErr(message(e));
+      } finally {
+        setBusy(false);
+      }
+    });
+  return (
+    <div>
+      <Button t={t} variant={variant} fullWidth={full} busy={busy} status={sent ? "sent" : undefined} onClick={() => void press()}>
+        {busy ? "Sending…" : sent ? "Sent. Waiting for her." : action.label}
+      </Button>
+      {err ? <Note t={t} tone="bad">{err}</Note> : null}
+    </div>
+  );
+}
+
 // ── Onboarding: his record that she has started ─────────────────────────────
 
 function OnboardAction({ t, card, action, hooks, variant, full }: { t: Tokens; card: ClientCard; action: CardAction; hooks: CardHooks; variant: ButtonVariant; full: boolean }) {
@@ -582,6 +620,8 @@ function ActionView({ t, card, action, hooks, tools, nowMs, role }: {
       );
     case "mark_call":
       return card.bookingUid ? <MarkCallControl t={t} card={card} hooks={hooks} /> : null;
+    case "waiting_nudge":
+      return card.bookingUid ? <WaitingNudgeAction t={t} card={card} action={action} hooks={hooks} variant={variant} full={full} /> : null;
     case "paid":
       // A call nobody has marked has no price and no decision-maker answer yet.
       // As the second button its reason is not the card's line, so it is said here.

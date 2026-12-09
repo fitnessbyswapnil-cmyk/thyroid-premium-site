@@ -242,6 +242,8 @@ export type UpcomingBooking = {
   rescheduledFromUid: string;
   /** Its Google Meet link, only when Cal.com gave one (isGoogleMeetUrl). */
   meetUrl?: string;
+  /** When she made the booking (epoch ms), only when Cal.com said so (lib/show-up isFreshBooking). */
+  createdMs?: number;
 };
 
 export type RawCalBooking = {
@@ -255,6 +257,9 @@ export type RawCalBooking = {
   bookingFieldsResponses?: Record<string, unknown>;
   rescheduledFromUid?: string;
   fromReschedule?: string;
+  // When the booking was made, read as lib/cal-bookings reads it.
+  createdAt?: string;
+  created_at?: string;
   // Where Cal.com puts the video link, read the way app/api/admin/_lib.ts
   // extractMeetingUrl reads it (v2 meetingUrl/location, v1 references and
   // metadata.videoCallUrl).
@@ -285,6 +290,7 @@ export function normaliseUpcoming(b: RawCalBooking | null | undefined): Upcoming
         ? String((v as { value: string }).value).trim()
         : "";
   const meetUrl = meetUrlOf(b);
+  const createdMs = new Date(b.createdAt ?? b.created_at ?? "").getTime();
   return {
     uid,
     startMs: new Date(b.start ?? b.startTime ?? "").getTime(),
@@ -295,6 +301,7 @@ export function normaliseUpcoming(b: RawCalBooking | null | undefined): Upcoming
     email: (String(a.email ?? "") || text(fields.email)).toLowerCase(),
     rescheduledFromUid: String(b.rescheduledFromUid ?? b.fromReschedule ?? "").trim(),
     ...(meetUrl ? { meetUrl } : {}),
+    ...(Number.isFinite(createdMs) ? { createdMs } : {}),
   };
 }
 
