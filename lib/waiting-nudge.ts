@@ -15,6 +15,8 @@
  *   5. she has not replied STOP (lib/wa-optout; while the template is not on
  *      the Utility list, an unreadable opt-out list also refuses);
  *   6. the booking has a Google Meet link;
+ *      (WA-10) while the template is not on the Utility list, a number with a
+ *      #131049 block in the last 24 hours is held: no send, no claim;
  *   7. the once-only claim is won (D1 booking_claims, uid = the booking uid,
  *      kind "waiting"). A second tap, or a second isolate, sends nothing.
  * A send Meta refuses frees the claim; an unknown outcome keeps it.
@@ -47,6 +49,7 @@ import {
 import { firstNameOf, isGoogleMeetUrl, phoneKey, type SendOutcome } from "./reminder-plan.ts";
 import { modeCovers, type Modes, type SendMode } from "./send-modes.ts";
 import { sendDidNotGo, showUpSendKind } from "./show-up.ts";
+import { CAP_HOLD_HINT, isCappedNow } from "./wa-cap.ts";
 import { isStopInbound, optOutBlocks } from "./wa-optout.ts";
 import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
 
@@ -168,6 +171,8 @@ export type WaitingRefusal =
   /** The opt-out list could not be read and the template is not on the Utility list yet. */
   | "optout_unknown"
   | "no_meet_link"
+  /** A #131049 block in the last 24 hours and the template is marketing (lib/wa-cap). */
+  | "capped"
   | "no_ledger"
   | "already_sent"
   /** Meta has not approved the template, or its parameters do not fit. */
@@ -228,6 +233,7 @@ export const WAITING_REFUSALS: Readonly<Record<WaitingRefusal, { status: number;
   opted_out: { status: 409, hint: "She replied STOP, so no message goes to her." },
   optout_unknown: { status: 409, hint: "The STOP list could not be read, so nothing was sent. Try once more." },
   no_meet_link: { status: 409, hint: "This booking has no Google Meet link. Send her the link yourself." },
+  capped: { status: 409, hint: CAP_HOLD_HINT },
   no_ledger: { status: 502, hint: "The message could not be recorded, so it was not sent. Try once more." },
   already_sent: { status: 409, hint: "This message already went for this call." },
   template_not_ready: { status: 409, hint: "WhatsApp has not approved the template call_waiting_v1 yet." },
@@ -241,6 +247,8 @@ export type WaitingNudgeDeps = {
   readModes: () => Promise<Modes>;
   readBooking: (uid: string) => Promise<UpcomingBooking | "not_found" | null>;
   isOptedOut: (phone: string) => Promise<boolean | null>;
+  /** lib/wa-cap isCappedNow by default: unknown is "not held". Tests inject a fake. */
+  isCapped?: (phone: string) => Promise<boolean>;
   db: () => Promise<D1Database | null>;
   send: (to: string, template: string, params: string[]) => Promise<SendOutcome>;
   isConfigError: (error: string | undefined) => boolean;
@@ -281,6 +289,12 @@ export async function runWaitingNudge(bookingUid: string, deps: WaitingNudgeDeps
       ownerEmails: deps.ownerEmails,
     });
     if (!decision.send) return refuse(decision.reason, phone4);
+
+    // The 24-hour hold after Meta's per-user limit (WA-10): only while the
+    // template counts as marketing. Nothing is claimed, so a later tap works.
+    if (showUpSendKind(WAITING_TEMPLATE) === "marketing" && (await (deps.isCapped ?? isCappedNow)(decision.phone).catch(() => false))) {
+      return refuse("capped", phone4);
+    }
 
     const db = await deps.db().catch(() => null);
     const claim = await claimKind(db, uid, WAITING_KIND, now);

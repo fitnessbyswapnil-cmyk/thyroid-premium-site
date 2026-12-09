@@ -124,8 +124,10 @@ import { readModes } from "@/lib/send-modes";
 import {
   prepareShowUp,
   runShowUpStage,
+  settleShowUpCap,
   settleShowUpOptOut,
   showUpDryRun,
+  showUpMarketingPhones,
   showUpSends,
   type ShowUpSend,
 } from "@/lib/show-up";
@@ -528,9 +530,12 @@ export async function GET(req: NextRequest) {
     // utility result are never held. Unreadable: nobody is held.
     const welcomeNeedsMarketing = (c: WelcomeCandidate) => !c.resultOnly && !(c.leadId && c.score && c.markers);
     const capHold = await readCapHold(
-      [...welcomePlan.candidates.filter(welcomeNeedsMarketing), ...freeNudgePlan.candidates, ...freeNudge2Plan.candidates].map((c) => c.phone),
+      [...welcomePlan.candidates.filter(welcomeNeedsMarketing), ...freeNudgePlan.candidates, ...freeNudge2Plan.candidates].map((c) => c.phone)
+        // The show-up messages count as marketing until their names are on the Utility list.
+        .concat(showUpMarketingPhones(showUp)),
       { now: () => runAt },
     );
+    settleShowUpCap(showUp, capHold);
     const welcomeCap = splitByCap(welcomePlan.candidates.filter(welcomeNeedsMarketing), capHold);
     const nudge1Cap = splitByCap(freeNudgePlan.candidates, capHold);
     const nudge2Cap = splitByCap(freeNudge2Plan.candidates, capHold);
