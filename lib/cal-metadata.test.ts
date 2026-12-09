@@ -82,7 +82,7 @@ function metadataKeys(call: string): string[] {
   return [...call.matchAll(/^\s*([A-Za-z_]+)\s*[:,]/gm)].map((m) => m[1]);
 }
 
-test("the booking page hands Cal.com the lead id, the order id, her three ad signals and her five UTM values, and no score", () => {
+test("the booking page hands Cal.com the lead id, the order id, her three ad signals, her five UTM values and her recording answer, and no score", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/session-booked/page.tsx"), "utf8");
   const calls = metadataCalls(page);
   assert.equal(calls.length, 1, "one Cal.com embed, one metadata call");
@@ -92,11 +92,13 @@ test("the booking page hands Cal.com the lead id, the order id, her three ad sig
   // id (schedule_<uid>) is Cal.com's own booking uid and is not one of these.
   // Changed on purpose for DATA-02: the five UTM values follow the five keys
   // that were already there, which keep their names and their order.
+  // Changed on purpose for CALL-02: her recording answer follows them.
   assert.deepEqual(metadataKeys(calls[0]), [
     "leadId", "orderId", "fbc", "fbp", "visitor_id",
     "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+    "recording_ok",
   ]);
-  assert.deepEqual(metadataKeys(calls[0]).slice(5), [...CAL_UTM_KEYS]);
+  assert.deepEqual(metadataKeys(calls[0]).slice(5, 10), [...CAL_UTM_KEYS]);
   // Read from the UTM cookies through the one helper, and cut to length there,
   // in a try of its own: the three ad signals are read exactly as they were.
   assert.match(page, /utm = calUtmEntries\(getUtmParams\(\)\);/);
