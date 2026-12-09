@@ -1062,7 +1062,7 @@ test("the timed run rides the 15-minute job, after the Meta resends, never on a 
   assert.match(route, /queueWelcome: outboxWelcomeOn\(process\.env\.LEAD_OUTBOX_WELCOME\)/);
   assert.match(route, /return NextResponse\.json\(\{ ok: true, dryRun, \.\.\.run, hintsPurged \}\);/, "its answer is unchanged");
   // No new timed trigger, and the five-minute poll is not involved.
-  assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": "\/api\/cron\/meta-retry"/);
+  assert.match(src("custom-worker.js"), /"\*\/15 \* \* \* \*": \[[^\]]*"\/api\/cron\/meta-retry"/);
   assert.doesNotMatch(src("app/api/cron/payment-reminder/route.ts"), /lead-outbox|runLeadOutbox/);
 });
 
