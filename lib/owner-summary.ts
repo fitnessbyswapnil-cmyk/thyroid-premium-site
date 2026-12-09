@@ -35,7 +35,7 @@ import { istDayKey } from "./ist-day.ts";
 import { callsToMark, callsWithoutOutcome, markWindow, summarize, type Dataset } from "./metrics.ts";
 import type { Modes } from "./send-modes.ts";
 import type { WhatsAppResult } from "./whatsapp.ts";
-import { OWNER_SUMMARY_TEMPLATE } from "./owner-alert.ts";
+import { OWNER_ALERT_TEMPLATE } from "./owner-alert.ts";
 
 /** The hour in India (0 to 23) the summary goes in. */
 export const SUMMARY_IST_HOUR = 21;
@@ -92,9 +92,19 @@ export function summaryNumbers(input: SummaryInputs, now: number): SummaryNumber
   };
 }
 
-/** The template's five body parameters, in order, as plain digits. */
+/** The five numbers, in order, as plain digits. */
 export function summaryParams(n: SummaryNumbers): string[] {
   return [n.leads, n.booked, n.callsToMark, n.paymentsToConfirm, n.failures].map((v) => String(whole(v)));
+}
+
+/**
+ * The one body parameter of owner_alert_v1 ("Alert: {{1}}. Open inbox.").
+ * Meta would not take a separate summary template as Utility (9-Dec), so the
+ * nightly summary rides on the alert template. Numbers only, no names.
+ */
+export function summaryText(n: SummaryNumbers): string {
+  const [leads, booked, toMark, payments, failures] = summaryParams(n);
+  return `today ${leads} leads, ${booked} booked, ${toMark} calls to mark, ${payments} payments to confirm, ${failures} failures`;
 }
 
 export type OwnerSummaryDeps = {
@@ -156,7 +166,7 @@ export async function runOwnerSummary(opts: { dryRun?: boolean }, deps: OwnerSum
     }
 
     const r = await deps
-      .send(to, OWNER_SUMMARY_TEMPLATE, summaryParams(numbers))
+      .send(to, OWNER_ALERT_TEMPLATE, [summaryText(numbers)])
       .catch((e): WhatsAppResult => ({ sent: false, error: errText(e) }));
     if (!r.sent) {
       error(`[owner-summary] not sent: ${r.skipped ?? r.error ?? "unknown"}`);

@@ -31,7 +31,6 @@ import {
   OWNER_ALERT_CLAIM_KIND,
   OWNER_ALERT_PHONE_ENV,
   OWNER_ALERT_TEMPLATE,
-  OWNER_SUMMARY_TEMPLATE,
   REPLY_QUIET_MS,
   alertCounterKey,
   alertFirstName,
@@ -450,7 +449,7 @@ test("the real sender is asked not to mirror the alert into the Messages tab", (
   const lib = src("lib/owner-alert.ts");
   assert.match(lib, /sendWhatsAppTemplate\(recipient, template, params, undefined, undefined, false\)/);
   assert.equal(OWNER_ALERT_TEMPLATE, "owner_alert_v1");
-  assert.equal(OWNER_SUMMARY_TEMPLATE, "owner_daily_summary_v1");
+  assert.doesNotMatch(lib, /owner_daily_summary_v1/, "the summary rides on owner_alert_v1");
 });
 
 // ── A reply from a booked lead ───────────────────────────────────────────────

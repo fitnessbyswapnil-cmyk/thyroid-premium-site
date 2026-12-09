@@ -26,7 +26,7 @@ import {
   type OwnerSummaryDeps,
   type SummaryNumbers,
 } from "./owner-summary.ts";
-import { OWNER_SUMMARY_TEMPLATE, ownerAlertPhone } from "./owner-alert.ts";
+import { OWNER_ALERT_TEMPLATE, ownerAlertPhone } from "./owner-alert.ts";
 import { claimKind, releaseKind } from "./precall-story.ts";
 import {
   callsToMark, callsWithoutOutcome, markWindow, summarize,
@@ -149,12 +149,12 @@ test("hour 20 and hour 22 in India: skipped, and nothing is read, claimed or sen
   }
 });
 
-test("hour 21, the first time: one message, five numeric strings, to the alert number only", async () => {
+test("hour 21, the first time: one message on the alert template, numbers only, to the alert number only", async () => {
   const r = rig();
   assert.deepEqual(await runOwnerSummary({}, r.deps), { sent: true, numbers: NUMBERS });
-  assert.deepEqual(r.sent, [{ to: OWNER_TO, template: OWNER_SUMMARY_TEMPLATE, params: ["4", "2", "1", "0", "3"] }]);
-  assert.equal(r.sent[0].params.length, 5);
-  for (const p of r.sent[0].params) assert.match(p, /^\d+$/);
+  assert.deepEqual(r.sent, [{ to: OWNER_TO, template: OWNER_ALERT_TEMPLATE, params: ["today 4 leads, 2 booked, 1 calls to mark, 0 payments to confirm, 3 failures"] }]);
+  assert.equal(r.sent[0].params.length, 1);
+  assert.doesNotMatch(r.sent[0].params[0], /[\n\t]| {4}/, "Meta refuses a parameter with a new line, a tab or four spaces");
   assert.deepEqual(r.d.claims(), [{ uid: "nightly", kind: "20261207" }]);
   assert.deepEqual(r.logs, ["[owner-summary] sent for 20261207"], "the log holds the date, never a number of his or hers");
 });

@@ -72,13 +72,15 @@ every 5 minutes by cron-job.org — **not** by Vercel Cron, which on the Hobby p
 caps at once per day. `vercel.json` still holds a daily run as a safety net.
 
 **Messages to the owner himself (Dec 2026).** `lib/owner-alert.ts` and
-`lib/owner-summary.ts` send two more templates, `owner_alert_v1` (one body
-param) and `owner_daily_summary_v1` (five), to ONE number only: the one in the
+`lib/owner-summary.ts` send one more template, `owner_alert_v1` (one body
+param; Meta filed it as Marketing on 9-Dec), to ONE number only: the one in the
 env var `OWNER_ALERT_PHONE`. Never to a lead. An alert carries a fixed reason,
 her first name and a call time, never her words. Both sit behind the switches
 "Owner alerts" and "Nightly summary" on the admin screen (`lib/send-modes.ts`:
 `off | owner | on`), which start off. The nightly summary rides on the hourly
-cron trigger (`/api/cron/owner-summary`); no trigger was added.
+cron trigger (`/api/cron/owner-summary`); no trigger was added. It goes out on
+`owner_alert_v1` too: a separate five-number summary template was never
+submitted, because Meta would only take it as Marketing.
 
 ---
 

@@ -56,10 +56,8 @@ import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
 
 // ── Names the owner submits to Meta ──────────────────────────────────────────
 
-/** Utility, English, ONE body parameter. If Meta wants "Alert: {{1}}. Open inbox.", the name stays. */
+/** English, ONE body parameter, approved as "Alert: {{1}}. Open inbox." (Meta filed it as Marketing, 9-Dec). Also carries the nightly summary (lib/owner-summary). */
 export const OWNER_ALERT_TEMPLATE = "owner_alert_v1";
-/** Utility, English, FIVE body parameters (lib/owner-summary). */
-export const OWNER_SUMMARY_TEMPLATE = "owner_daily_summary_v1";
 
 /** The env var that holds his personal WhatsApp number. Its value is never logged or returned. */
 export const OWNER_ALERT_PHONE_ENV = "OWNER_ALERT_PHONE";
