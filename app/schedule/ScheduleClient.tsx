@@ -1,11 +1,19 @@
 "use client";
 
 /**
- * The free booking card: name, email, WhatsApp number, then the calendar.
+ * The free booking card: her email, then the calendar.
  *
  * Its only caller is the /decode quiz result screen (app/decode/DecodeQuiz.tsx),
  * once for each result: with a report, without one, and "not now". The call is
  * free (D1 in audit/intended-flow.md), so there is no checkout here at all.
+ *
+ * It asks only for what is still missing (9-Dec-2026, WP-A14, QZ-06). She has
+ * just typed her name and WhatsApp number at the quiz gate, so the card shows
+ * them back on one line with a "Change" control and asks for her email alone.
+ * A woman who comes back on her link is shown her first name and asked for her
+ * email; her number is not asked again, because her row already holds it.
+ * lib/booking-fields.ts holds the rule. Until then the card asked for all
+ * three again, thirty seconds after the gate.
  *
  * What it does, in order: writes the sheet row unless the quiz gate already
  * did (existingLeadId), writes NATIVE_BOOKING_KEY so /session-booked can
@@ -24,12 +32,14 @@
  * (`git log -p -- app/schedule/ScheduleClient.tsx`).
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { pushDL } from "@/app/lib/analytics";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import { CONSENT_WORDING } from "@/lib/consent-wording";
+import { bookingFieldsToAsk } from "@/lib/booking-fields";
+import { indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
 
 const BG = "#ffffff";
 const CARD = "#ffffff";
@@ -75,7 +85,12 @@ export type ScheduleClientProps = {
    *  component posts no second lead row and fires no second Lead event; it
    *  reuses the id for the Cal.com handoff. */
   existingLeadId?: string;
-  /** Prefill for a resumed booking (the WhatsApp link). */
+  /**
+   * What is already known about her: the name and number she typed at the
+   * quiz gate, or her first name alone when she came back on her link. A name
+   * or a usable number given here is shown back read-only and not asked again
+   * (lib/booking-fields.ts).
+   */
   initial?: { name?: string; phone?: string; email?: string };
   /**
    * Answers already collected upstream (the /decode quiz). Merged into the
@@ -106,7 +121,32 @@ export default function ScheduleClient({
   initial,
 }: ScheduleClientProps = {}) {
   const Wrapper = wrapper;
-  const [f, setF] = useState<Form>({ name: initial?.name ?? "", email: initial?.email ?? "", phone: initial?.phone ?? "", thyroid: presetThyroid ?? "" });
+  // What the caller already holds for her. "Known" is read from `initial`,
+  // never from what she is typing, so a field cannot fold away mid-word. A
+  // number counts only when it passes the gate's own rule (lib/phone-check.ts).
+  const knownName = (initial?.name ?? "").trim();
+  const hasPhone = isIndianMobile(indianMobileDigits(initial?.phone));
+  const ask = bookingFieldsToAsk({ hasName: !!knownName, hasPhone, hasLeadId: !!existingLeadId });
+  // The card holds a number when it shows one back or asks for one. On her
+  // link it does neither: her row has her number, and the card carries none.
+  const phoneOnCard = hasPhone || ask.includes("phone");
+  const [f, setF] = useState<Form>({
+    name: initial?.name ?? "",
+    email: initial?.email ?? "",
+    phone: phoneOnCard ? (initial?.phone ?? "") : "",
+    thyroid: presetThyroid ?? "",
+  });
+  // "Change" was tapped, or she typed in a name or number field: the inputs
+  // stay open from then on.
+  const [editing, setEditing] = useState(false);
+  const showName = editing || ask.includes("name");
+  const showPhone = ask.includes("phone") || (editing && hasPhone);
+  // On her link the first name arrives a moment after the card does. Take it
+  // then, unless she has already typed one.
+  useEffect(() => {
+    if (!knownName) return;
+    setF((p) => (p.name.trim() ? p : { ...p, name: knownName }));
+  }, [knownName]);
   const [errs, setErrs] = useState<Partial<Record<keyof Form, string>>>({});
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -116,6 +156,7 @@ export default function ScheduleClient({
 
   const set = (k: keyof Form, v: string) => {
     setF((p) => ({ ...p, [k]: v }));
+    if (k === "name" || k === "phone") setEditing(true);
     if (errs[k]) setErrs((p) => ({ ...p, [k]: undefined }));
   };
 
@@ -127,10 +168,14 @@ export default function ScheduleClient({
     // Cal.com requires an email to book. Asking it here, once, is what lets
     // the calendar step arrive with name, email and number already filled.
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "Please enter a valid email";
+    // Her number is checked whenever the card holds one. On her link it holds
+    // none (her row has it), so a missing number is not an error there.
     const digits = f.phone.replace(/\D/g, "");
-    if (digits.length < 10) e.phone = "Enter a 10-digit WhatsApp number";
+    if (phoneOnCard && digits.length < 10) e.phone = "Enter a 10-digit WhatsApp number";
     if (!f.thyroid) e.thyroid = "Please choose one";
     if (Object.keys(e).length) {
+      // A problem in a field that is folded away opens it.
+      if (e.name || e.phone) setEditing(true);
       setErrs(e);
       setFormErr("Please check the highlighted fields.");
       return;
@@ -251,6 +296,13 @@ export default function ScheduleClient({
     window.location.href = `/session-booked?leadId=${encodeURIComponent(leadId)}`;
   }, [f, busy, recordingOk]);
 
+  // The read-only line: whatever she has given that no input is showing. Her
+  // number shows as it does under her score, first two and last two digits.
+  const heldLine = [
+    showName ? "" : f.name.trim(),
+    hasPhone && !showPhone ? maskIndianMobile(indianMobileDigits(f.phone)) : "",
+  ].filter(Boolean).join(" · ");
+
   const field: React.CSSProperties = {
     width: "100%", padding: "14px 16px", borderRadius: 10, border: `1px solid ${GRID}`,
     fontSize: 16, color: INK1, background: "#fff", outline: "none",
@@ -286,18 +338,48 @@ export default function ScheduleClient({
           background: CARD, border: `1px solid ${GRID}`, borderRadius: 16,
           padding: "24px 22px 26px",
         }}>
-          <div style={{ marginBottom: 18 }}>
-            <label style={labelCss} htmlFor="sch-name">Your name</label>
-            <input
-              id="sch-name" style={{ ...field, borderColor: errs.name ? CORAL : GRID }}
-              value={f.name} onChange={(ev) => set("name", ev.target.value)}
-              placeholder="First name" autoComplete="given-name"
-            />
-            {errs.name && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.name}</p>}
-          </div>
+          {/* What she has already given, on one line, with a way to correct
+              it. The text is marked to be masked in session recordings
+              (data-clarity-mask): it is her name and part of her number. */}
+          {heldLine ? (
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
+              marginBottom: 18, padding: "4px 8px 4px 16px", borderRadius: 10, border: `1px solid ${GRID}`,
+            }}>
+              <p data-clarity-mask="true" style={{ margin: 0, minWidth: 0, fontSize: 16, lineHeight: 1.4, color: INK1, overflowWrap: "anywhere" }}>
+                {heldLine}
+              </p>
+              <button
+                type="button" onClick={() => setEditing(true)}
+                style={{
+                  flex: "0 0 auto", minHeight: 44, padding: "0 8px", border: "none", background: "none",
+                  color: INK1, fontSize: 14, fontWeight: 600, textDecoration: "underline",
+                  textUnderlineOffset: 2, cursor: "pointer",
+                }}
+              >
+                Change
+              </button>
+            </div>
+          ) : null}
+
+          {showName ? (
+            <div style={{ marginBottom: 18 }}>
+              <label style={labelCss} htmlFor="sch-name">Your name</label>
+              {/* autoFocus acts only when this field appears because she
+                  tapped "Change": the button she tapped is gone by then, and
+                  the keyboard has to land somewhere. A name field that is on
+                  the card from the start is never focused for her. */}
+              <input
+                id="sch-name" style={{ ...field, borderColor: errs.name ? CORAL : GRID }}
+                value={f.name} onChange={(ev) => set("name", ev.target.value)}
+                placeholder="First name" autoComplete="given-name" autoFocus={editing}
+              />
+              {errs.name && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.name}</p>}
+            </div>
+          ) : null}
 
           <div style={{ marginBottom: 18 }}>
-            <label style={labelCss} htmlFor="sch-email">Email</label>
+            <label style={labelCss} htmlFor="sch-email">Email for your calendar invite</label>
             <input
               id="sch-email" style={{ ...field, borderColor: errs.email ? CORAL : GRID }}
               value={f.email} onChange={(ev) => set("email", ev.target.value)}
@@ -309,32 +391,34 @@ export default function ScheduleClient({
             </p>
           </div>
 
-          <div style={{ marginBottom: 18 }}>
-            <label style={labelCss} htmlFor="sch-phone">WhatsApp number</label>
-            <div style={{ display: "flex", alignItems: "stretch" }}>
-              <span
-                aria-hidden="true"
-                style={{
-                  ...field, width: "auto", flex: "0 0 auto", display: "flex", alignItems: "center",
-                  borderColor: errs.phone ? CORAL : GRID, borderRight: "none",
-                  borderTopRightRadius: 0, borderBottomRightRadius: 0,
-                  paddingRight: 10, color: INK2, userSelect: "none",
-                }}
-              >
-                +91
-              </span>
-              <input
-                id="sch-phone"
-                style={{ ...field, flex: 1, minWidth: 0, borderColor: errs.phone ? CORAL : GRID, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
-                value={f.phone} onChange={(ev) => set("phone", ev.target.value)}
-                placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel"
-              />
+          {showPhone ? (
+            <div style={{ marginBottom: 18 }}>
+              <label style={labelCss} htmlFor="sch-phone">WhatsApp number</label>
+              <div style={{ display: "flex", alignItems: "stretch" }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    ...field, width: "auto", flex: "0 0 auto", display: "flex", alignItems: "center",
+                    borderColor: errs.phone ? CORAL : GRID, borderRight: "none",
+                    borderTopRightRadius: 0, borderBottomRightRadius: 0,
+                    paddingRight: 10, color: INK2, userSelect: "none",
+                  }}
+                >
+                  +91
+                </span>
+                <input
+                  id="sch-phone"
+                  style={{ ...field, flex: 1, minWidth: 0, borderColor: errs.phone ? CORAL : GRID, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
+                  value={f.phone} onChange={(ev) => set("phone", ev.target.value)}
+                  placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel"
+                />
+              </div>
+              {errs.phone && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.phone}</p>}
+              <p style={{ fontSize: 12.5, color: INK2, marginTop: 6 }}>
+                Your session details and reminders come here.
+              </p>
             </div>
-            {errs.phone && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.phone}</p>}
-            <p style={{ fontSize: 12.5, color: INK2, marginTop: 6 }}>
-              Your session details and reminders come here.
-            </p>
-          </div>
+          ) : null}
 
           {presetThyroid ? null : (
             <div style={{ marginBottom: 22 }}>

@@ -47,7 +47,13 @@ test("the not-now screen books through the same free scheduler as everyone else"
   assert.match(NOT_NOW_SCREEN, /<ScheduleClient\b/);
   // Nothing on this path can charge: ScheduleClient has no paid leg since
   // 30-Nov (lib/free-call-tracking.test.ts holds that), so no `free` flag.
-  assert.match(NOT_NOW_SCREEN, /ctaLabel=\{"Book my free session"\}/, "the same button label");
+  // The same button label as every other result. Since 9-Dec-2026 (WP-A14)
+  // the words every booking card shares live in one object, BOOKING_CARD, and
+  // each card spreads it; the label was typed on each card until then.
+  assert.match(NOT_NOW_SCREEN, /<ScheduleClient\s+\{\.\.\.BOOKING_CARD\}/, "the shared words, not a second copy");
+  assert.doesNotMatch(NOT_NOW_SCREEN, /ctaLabel=/, "no label of its own");
+  const shared = between(QUIZ, "const BOOKING_CARD = {", "} as const;");
+  assert.match(shared, /\n  ctaLabel: "Book my free session",\n/, "the same button label");
   assert.match(NOT_NOW_SCREEN, /existingLeadId=\{leadId \|\| undefined\}/, "her lead is reused, not minted twice");
   // One answers object for every screen, so the not-now booking writes the
   // same sheet columns as the eligible one.

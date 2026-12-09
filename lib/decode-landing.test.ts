@@ -982,3 +982,12 @@ test("the L.E.A.N. method names the four areas and never gives the programme awa
   assert.match(PAGE, /<LeanMethod \/>/);
 });
 
+// ── The quiz tab title carries no step count (9-Dec-2026, WP-A14, QZ-06) ────
+// It ended " · Step 1 of 2" while the booking card counted three. The funnel's
+// one step count is the booking card's own line, held in
+// lib/free-consult-copy.test.ts.
+test("the quiz tab title has no step count", () => {
+  const quizPage = rendered("app/decode/quiz/page.tsx");
+  assert.ok(quizPage.includes('title: "Book your consultation | Swapnil Umbarkar",'), "the quiz tab title, with no step count");
+  assert.doesNotMatch(quizPage, /Step \d of \d/);
+});

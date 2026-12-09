@@ -321,6 +321,23 @@ const welcomeBackLine = (name: string, canBook: boolean) =>
  *  the page cannot know whether she has a report and must not say either way. */
 const RESUME_NOTE =
   "I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp.";
+/**
+ * What every booking card on the result screen shares (with a report, without
+ * one, "not now"). One object, spread into each card, so the counter and the
+ * button cannot differ from one result to the next.
+ *
+ * The counter (9-Dec-2026, WP-A14, QZ-06): the questions are step 1, picking
+ * her time is step 2, the confirmation is step 3. It said "Step 1 of 3" here
+ * while the tab title said "Step 1 of 2"; the title now carries no count.
+ */
+const BOOKING_CARD = {
+  wrapper: "div",
+  eyebrow: "Step 2 of 3 · Pick your time",
+  heading: "Pick your time",
+  subheading: "Check your name and number. Your calendar opens next, with them already filled in. Free, no card.",
+  ctaLabel: "Book my free session",
+  ctaBg: "var(--clinic-red)",
+} as const;
 
 /**
  * Timings (normal motion):
@@ -425,8 +442,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [resumed, setResumed] = useState(false);
   const [statusLoaded, setStatusLoaded] = useState(false);
   // First name only: /api/leads/[leadId] hands out nothing else, so a resume
-  // link never carries her number or email to whoever holds it. She retypes
-  // her number on the booking step.
+  // link never carries her number or email to whoever holds it. The booking
+  // card does not ask for her number again (her row holds it); it shows her
+  // first name and asks for her email (lib/booking-fields.ts).
   const [resumeInit, setResumeInit] = useState<{ name?: string } | undefined>(undefined);
   // What the resume link needs to know before it offers her a booking again:
   // she may already hold a slot. Paid is deliberately NOT read (and
@@ -1241,12 +1259,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             {resumeNote}
             <div className="mt-6 text-left">
               <ScheduleClient
-                wrapper="div"
-                eyebrow="Step 1 of 3"
-                heading="Pick your time"
-                subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
-                ctaLabel={"Book my free session"}
-                ctaBg="var(--clinic-red)"
+                {...BOOKING_CARD}
                 rationaleTitle="Not starting yet?"
                 rationaleBody="That is fine. You do not have to be starting this week to book. One free hour tells you what your answers point to and what to do first, so when you do start, you start on the right thing."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
@@ -1283,12 +1296,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             <NextSteps hasReport />
             <div className="mt-6 text-left">
               <ScheduleClient
-                wrapper="div"
-                eyebrow="Step 1 of 3"
-                heading="Pick your time"
-                subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
-                ctaLabel={"Book my free session"}
-                ctaBg="var(--clinic-red)"
+                {...BOOKING_CARD}
                 rationaleTitle="Why it is free"
                 rationaleBody="I would rather the money was never the reason you did not come. Bring your report and turn up on time, that is the whole price. Only a few slots open each week, and I read every report before the call."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
@@ -1304,12 +1312,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             {resumeNote}
             <div className="mt-6 text-left">
               <ScheduleClient
-                wrapper="div"
-                eyebrow="Step 1 of 3"
-                heading="Pick your time"
-                subheading="Check your name and number. Your calendar opens next, with them already filled in. Free, no card."
-                ctaLabel={"Book my free session"}
-                ctaBg="var(--clinic-red)"
+                {...BOOKING_CARD}
                 rationaleTitle="Why it is free"
                 rationaleBody="I would rather the money was never the reason you did not come. Turn up on time and come ready to talk, that is the whole price. Only a few slots open each week, and I prepare from your answers before we speak."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
