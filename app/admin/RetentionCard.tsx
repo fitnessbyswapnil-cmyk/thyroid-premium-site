@@ -14,7 +14,7 @@
 import { useRef, useState } from "react";
 import type { RetentionReport } from "@/lib/retention";
 import { readAdminKey } from "./adminKey";
-import type { Tokens } from "./tokens";
+import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 
 type Reply = { ok?: boolean; report?: RetentionReport; checkedAt?: string; hint?: string; error?: string };
@@ -50,30 +50,30 @@ export function RetentionCard(p: { t: Tokens; apiKey?: string }) {
     }
   };
 
-  const small: React.CSSProperties = { fontSize: 12.5, lineHeight: 1.5, color: t.ink2 };
+  const small: React.CSSProperties = { fontSize: FS.base, lineHeight: 1.5, color: t.ink2 };
   const kept = report?.kept;
 
   return (
     <section aria-label="Retention" aria-busy={busy}>
-      <div style={{ fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: t.ink2 }}>Retention</div>
-      <div style={{ fontSize: 14, lineHeight: 1.5, marginTop: 6, color: t.ink1 }}>
+      <div style={{ fontFamily: FONT.sans, fontSize: FS.md, fontWeight: 600, lineHeight: 1.2, color: t.ink1 }}>Retention</div>
+      <div style={{ fontSize: FS.base, lineHeight: 1.5, marginTop: 8, color: t.ink2 }}>
         Report only. This counts what is old and does not belong to a client. It clears nothing and moves nothing.
       </div>
-      <div style={{ marginTop: 12 }}>
+      <div style={{ marginTop: 16 }}>
         <Button t={t} variant="secondary" size="md" busy={busy} onClick={() => void check()}>
           {report ? "Check again" : "Check now"}
         </Button>
       </div>
 
       {error && (
-        <div role="alert" style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5, color: t.clay }}>
+        <div role="alert" style={{ marginTop: 12, fontSize: FS.base, lineHeight: 1.5, color: t.clay }}>
           The check did not finish ({error}). Nothing was changed.
         </div>
       )}
 
       {report && (
-        <div style={{ marginTop: 12 }}>
-          <div style={{ fontSize: 14, lineHeight: 1.5, color: t.ink1 }}>{report.line}</div>
+        <div style={{ marginTop: 16, background: t.sunk, borderRadius: RADIUS.cell, padding: 16 }}>
+          <div style={{ fontSize: FS.base, fontWeight: 600, lineHeight: 1.5, color: t.ink1 }}>{report.line}</div>
           {kept && (
             <div style={{ ...small, marginTop: 6 }}>
               Kept and not listed: {kept.client + kept.part_payment} who paid, {kept.upcoming_booking} with a call
@@ -83,12 +83,12 @@ export function RetentionCard(p: { t: Tokens; apiKey?: string }) {
           )}
           {report.list.length > 0 && (
             <details style={{ marginTop: 10 }}>
-              <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, color: t.teal, padding: "8px 0" }}>
+              <summary style={{ cursor: "pointer", fontSize: FS.base, fontWeight: 600, color: t.teal, padding: "10px 0", minHeight: 24 }}>
                 Show the list ({report.people})
               </summary>
               <ul style={{ listStyle: "none", margin: "4px 0 0", padding: 0 }}>
                 {report.list.map((row, i) => (
-                  <li key={`${row.who}-${i}`} style={{ ...small, borderTop: `1px solid ${t.hairline}`, padding: "7px 0" }}>
+                  <li key={`${row.who}-${i}`} style={{ ...small, borderTop: `1px solid ${t.hairline}`, padding: "10px 0" }}>
                     <span style={{ fontWeight: 600, color: t.ink1 }}>{row.who}</span>
                     {row.lastActive ? ` · last active ${row.lastActive}` : ""}
                     {row.messageRows ? ` · ${row.messageRows} message rows` : ""}
@@ -96,7 +96,7 @@ export function RetentionCard(p: { t: Tokens; apiKey?: string }) {
                   </li>
                 ))}
               </ul>
-              {report.more > 0 && <div style={{ ...small, marginTop: 6 }}>and {report.more} more.</div>}
+              {report.more > 0 && <div style={{ ...small, marginTop: 8 }}>and {report.more} more.</div>}
             </details>
           )}
         </div>

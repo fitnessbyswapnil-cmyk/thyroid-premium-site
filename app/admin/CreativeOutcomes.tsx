@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { readAdminKey } from "./adminKey";
-import { FONT, type Tokens } from "./tokens";
+import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import type { AdOutcome } from "@/lib/metrics";
 import { adTable, type AdSpend, type AdWindowDays } from "@/lib/ad-outcomes";
 
@@ -45,20 +45,31 @@ export default function CreativeOutcomes({ t, outcomes }: { t: Tokens; outcomes?
   const rows = useMemo(() => (ads && brought ? adTable(brought, ads) : null), [ads, brought]);
   if (!rows) return null;
   return (
-    <section style={{ marginTop: 28 }}>
-      <h2 style={{ fontSize: 18, fontWeight: 500, fontFamily: FONT.serif, margin: "0 0 4px" }}>Cost per client, by creative</h2>
-      <p style={{ fontSize: 13, color: t.ink2, margin: "0 0 10px" }}>
+    <section
+      style={{
+        marginTop: 24,
+        padding: 24,
+        background: t.card,
+        color: t.ink1,
+        border: `1px solid ${t.hairline}`,
+        borderRadius: RADIUS.card,
+        boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`,
+        fontFamily: FONT.sans,
+      }}
+    >
+      <h2 style={{ fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.015em", lineHeight: 1.2, fontFamily: FONT.serif, color: t.ink1, margin: "0 0 8px" }}>Cost per client, by creative</h2>
+      <p style={{ fontSize: FS.base, lineHeight: 1.5, color: t.ink2, margin: "0 0 20px", maxWidth: "75ch" }}>
         Spend per ad (last 90 days) joined to closes on UTM content. A cheap booking that never closes is the most expensive click you buy.{note ? ` — ${note}` : ""}
       </p>
       <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <table style={{ width: "100%", minWidth: 760, borderCollapse: "collapse", fontSize: FS.base, lineHeight: 1.4 }}>
           <thead><tr>{["Creative", "Spend", "Leads", "Booked", "Showed", "Clients", "Revenue", "₹ / booking", "₹ / client"].map((h) => (
-            <th key={h} style={{ textAlign: h === "Creative" ? "left" : "right", padding: "6px 8px", borderBottom: `1px solid ${t.hairline}`, fontWeight: 600 }}>{h}</th>))}</tr></thead>
+            <th key={h} style={{ textAlign: h === "Creative" ? "left" : "right", padding: "0 12px 10px", borderBottom: `1px solid ${t.hairline}`, fontSize: FS.sm, fontWeight: 600, color: t.ink2, whiteSpace: "nowrap" }}>{h}</th>))}</tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.creative}>
-              <td style={{ padding: "6px 8px", borderBottom: `1px solid ${t.hairline}` }}>{r.creative}</td>
+              <td style={{ height: 48, padding: "10px 12px", borderBottom: `1px solid ${t.hairline}`, fontWeight: 500, overflowWrap: "anywhere" }}>{r.creative}</td>
               {[rupee(r.spend), r.leads, r.booked, r.held, r.clients, rupee(r.revenue), rupee(r.costPerBooking), rupee(r.costPerClient)].map((v, i) => (
-                <td key={i} style={{ textAlign: "right", padding: "6px 8px", borderBottom: `1px solid ${t.hairline}`, fontVariantNumeric: "tabular-nums", fontWeight: i === 7 ? 600 : 400 }}>{v}</td>))}
+                <td key={i} style={{ height: 48, textAlign: "right", padding: "10px 12px", borderBottom: `1px solid ${t.hairline}`, fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", fontWeight: i === 7 ? 700 : 400 }}>{v}</td>))}
             </tr>))}</tbody>
         </table>
       </div>

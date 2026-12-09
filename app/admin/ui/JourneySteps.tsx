@@ -7,10 +7,11 @@
  * track she moves along, the way Pipeline draws its stages: one hue getting
  * stronger as she goes, never seven categories.
  *
- *   done     a filled tealFill3 node with a tick: the lightest step of the
- *            ramp that still clears 3:1 as a mark
- *   current  the strongest teal, ringed, and the only label set in ink1
- *   todo     an ink3 ring, hollow: nothing has happened yet, and nothing is owed
+ *   done     a filled teal (wine) node with a tick
+ *   current  the action red, ringed in it, and the only label set in ink1:
+ *            the step he is on now
+ *   todo     a sand disc with a hairline edge: nothing has happened yet, and
+ *            nothing is owed
  *   missed   clay ring on clayTint with a "!". Clay means exactly one thing in
  *            this system: should have happened and didn't. Never "not yet".
  *
@@ -29,7 +30,7 @@
  * current step in words beside them, which is what a row in a list wants.
  */
 import { useEffect, useState, type JSX } from "react";
-import { FONT, type Tokens } from "../tokens";
+import { FONT, FS, type Tokens } from "../tokens";
 import { thinLabels } from "../charts/geometry";
 
 export type StepState = "done" | "current" | "todo" | "missed";
@@ -61,7 +62,7 @@ function Node({ t, state, size }: { t: Tokens; state: StepState; size: number })
   };
   if (state === "done") {
     return (
-      <span aria-hidden="true" style={{ ...base, background: t.tealFill3 }}>
+      <span aria-hidden="true" style={{ ...base, background: t.teal }}>
         {size >= 14 ? (
           <svg viewBox="0 0 10 10" width={size - 4} height={size - 4} style={{ display: "block" }}>
             <path d="M2.3 5.2l1.9 1.9 3.6-3.9" fill="none" stroke={t.card} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -73,18 +74,18 @@ function Node({ t, state, size }: { t: Tokens; state: StepState; size: number })
   if (state === "current") {
     // The ring is an outline, not a shadow: its gap shows whatever surface the
     // card sits on, so it never paints a colour this component cannot know.
-    return <span aria-hidden="true" style={{ ...base, background: t.teal, outline: `2px solid ${t.teal}`, outlineOffset: size >= 14 ? 2 : 1 }} />;
+    return <span aria-hidden="true" style={{ ...base, background: t.action, outline: `2px solid ${t.action}`, outlineOffset: 2 }} />;
   }
   if (state === "missed") {
     return (
-      <span aria-hidden="true" style={{ ...base, background: t.clayTint, border: `1.5px solid ${t.clay}` }}>
+      <span aria-hidden="true" style={{ ...base, background: t.clayTint, border: `2px solid ${t.clay}` }}>
         {size >= 14 ? (
-          <span style={{ fontFamily: FONT.sans, fontSize: 9.5, fontWeight: 600, lineHeight: 1, color: t.clay }}>!</span>
+          <span style={{ fontFamily: FONT.sans, fontSize: size >= 18 ? 12 : 9.5, fontWeight: 700, lineHeight: 1, color: t.clay }}>!</span>
         ) : null}
       </span>
     );
   }
-  return <span aria-hidden="true" style={{ ...base, border: `1.5px solid ${t.ink3}` }} />;
+  return <span aria-hidden="true" style={{ ...base, background: t.sunk, border: `2px solid ${t.hairline}` }} />;
 }
 
 export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client journey" }: { t: Tokens; steps: JourneyStep[]; compact?: boolean; ariaLabel?: string }): JSX.Element {
@@ -128,7 +129,7 @@ export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client jo
 
   const sayStep = (s: JourneyStep) => `: ${SAY[s.state]}${s.hint ? `, ${s.hint}` : ""}`;
   const tip = (s: JourneyStep) => `${s.label}${sayStep(s)}`;
-  const text: React.CSSProperties = { fontFamily: FONT.sans, fontSize: 12.5, lineHeight: 1.35 };
+  const text: React.CSSProperties = { fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5 };
   const parts: React.ReactNode[] = [];
   if (compact && focus) {
     parts.push(<span key="now" style={{ color: t.ink1, fontWeight: 600 }}>{focus.title}</span>);
@@ -137,10 +138,10 @@ export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client jo
   if (hint && focus?.step) parts.push(<span key="hint" style={{ color: t.ink2 }}>{compact ? hint : `${focus.step.label}: ${hint}`}</span>);
   if (missed.length) parts.push(<span key="missed" style={{ color: t.clay, fontWeight: 500 }}>Missed: {missed.map((s) => s.label).join(", ")}</span>);
   const summary = parts.length ? (
-    <span aria-hidden="true" style={{ ...text, display: "inline-flex", flexWrap: "wrap", columnGap: 6, rowGap: 2, alignItems: "baseline", minWidth: 0 }}>
+    <span aria-hidden="true" style={{ ...text, display: "inline-flex", flexWrap: "wrap", columnGap: 8, rowGap: 2, alignItems: "baseline", minWidth: 0 }}>
       {parts.map((part, i) => (
         // A separator travels with the item after it, so a wrapped line never ends on a dot.
-        <span key={i} style={{ display: "inline-flex", gap: 6, alignItems: "baseline" }}>
+        <span key={i} style={{ display: "inline-flex", gap: 8, alignItems: "baseline" }}>
           {i > 0 ? <span style={{ color: t.ink2 }}>·</span> : null}
           {part}
         </span>
@@ -150,16 +151,16 @@ export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client jo
 
   if (compact) {
     return (
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 4, minWidth: 0 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 14, rowGap: 6, minWidth: 0 }}>
         <ol role="list" aria-label={ariaLabel} style={{ listStyle: "none", margin: 0, padding: "4px 4px", display: "flex", alignItems: "center", flex: "none" }}>
           {steps.map((s, i) => (
             <li key={s.key} aria-current={s.state === "current" ? "step" : undefined} title={tip(s)} style={{ display: "flex", alignItems: "center", position: "relative" }}>
-              <Node t={t} state={s.state} size={10} />
+              <Node t={t} state={s.state} size={14} />
               <span style={SR_ONLY}>
                 {s.label}
                 {sayStep(s)}
               </span>
-              {i < n - 1 ? <span aria-hidden="true" style={{ width: 8, height: 2, margin: "0 3px", borderRadius: 1, background: line(i + 1 <= reach) }} /> : null}
+              {i < n - 1 ? <span aria-hidden="true" style={{ width: 10, height: 2, margin: "0 4px", borderRadius: 1, background: line(i + 1 <= reach) }} /> : null}
             </li>
           ))}
         </ol>
@@ -168,16 +169,17 @@ export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client jo
     );
   }
 
-  const NODE = 14;
-  const CHAR = 6.2; // Plex Sans at 11px, a little generous
+  const NODE = 18;
+  const TRACK = NODE + 8; // the node, its ring and the air around it
+  const CHAR = 8; // Inter at 14px, a little generous
   // Unmeasured (the server render, the first paint) names only what must be
   // named, so a phone never flashes colliding words before it measures.
   const keep = steps.flatMap((s, i) => (s.state === "current" || s.state === "missed" ? [i] : []));
-  const named = thinLabels(steps.map((s) => s.label), width, { charPx: CHAR, gapPx: 6, keep });
+  const named = thinLabels(steps.map((s) => s.label), width, { charPx: CHAR, gapPx: 8, keep });
   const col = width > 0 ? width / Math.max(1, n) : 0;
   // Each half-line stops short of its node, so the gap is air in whatever
   // colour the surface is, not a ring painted in a guess at it.
-  const stop = `calc(50% + ${NODE / 2 + 3}px)`;
+  const stop = `calc(50% + ${NODE / 2 + 6}px)`;
   return (
     <div style={{ minWidth: 0 }}>
       <ol
@@ -198,20 +200,20 @@ export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client jo
               title={tip(s)}
               style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0 }}
             >
-              <div style={{ position: "relative", width: "100%", height: 22, display: "grid", placeItems: "center" }}>
-                {i > 0 ? <span aria-hidden="true" style={{ position: "absolute", top: 10, height: 2, left: 0, right: stop, background: line(i <= reach) }} /> : null}
-                {i < n - 1 ? <span aria-hidden="true" style={{ position: "absolute", top: 10, height: 2, left: stop, right: 0, background: line(i + 1 <= reach) }} /> : null}
+              <div style={{ position: "relative", width: "100%", height: TRACK, display: "grid", placeItems: "center" }}>
+                {i > 0 ? <span aria-hidden="true" style={{ position: "absolute", top: TRACK / 2 - 1, height: 2, left: 0, right: stop, borderRadius: 1, background: line(i <= reach) }} /> : null}
+                {i < n - 1 ? <span aria-hidden="true" style={{ position: "absolute", top: TRACK / 2 - 1, height: 2, left: stop, right: 0, borderRadius: 1, background: line(i + 1 <= reach) }} /> : null}
                 <Node t={t} state={s.state} size={NODE} />
               </div>
               <span
                 style={{
                   alignSelf: edge,
-                  marginTop: 4,
-                  height: 14,
+                  marginTop: 6,
+                  height: 20,
                   textAlign: "center",
                   fontFamily: FONT.sans,
-                  fontSize: 11,
-                  lineHeight: "14px",
+                  fontSize: FS.sm,
+                  lineHeight: "20px",
                   whiteSpace: "nowrap",
                   fontWeight: isCur ? 600 : s.state === "missed" ? 500 : 400,
                   color: isCur ? t.ink1 : s.state === "missed" ? t.clay : t.ink2,
@@ -224,7 +226,7 @@ export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client jo
           );
         })}
       </ol>
-      {summary ? <div style={{ marginTop: 8 }}>{summary}</div> : null}
+      {summary ? <div style={{ marginTop: 10 }}>{summary}</div> : null}
     </div>
   );
 }

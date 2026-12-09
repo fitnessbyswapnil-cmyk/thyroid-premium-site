@@ -21,7 +21,7 @@
  * at the first stage the stages still list, at 0, under one plain sentence.
  */
 import type { JSX } from "react";
-import { FONT, RADIUS, stageRamp, type Tokens } from "../tokens";
+import { EASE, FONT, FS, RADIUS, stageRamp, type Tokens } from "../tokens";
 import { clean, formatPct, funnelWidths, rampIndex, stepConversions } from "./geometry";
 
 export type FunnelStage = { key: string; label: string; count: number };
@@ -40,12 +40,14 @@ const SR_ONLY: React.CSSProperties = {
 
 /** Ramp steps 0 and 1 are tints: below 3:1 on card and paper in both themes. */
 const TINT_STEPS = 2;
-const BAR = 16;
+const BAR = 20;
+/** The value end of a bar: rounded, a little softer than a cell. */
+const CAP = 6;
 
 const count = (n: number) => clean(n).toLocaleString("en-IN");
 
 export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; stages: FunnelStage[]; onSelect?: (key: string) => void; ariaLabel?: string }): JSX.Element {
-  const note: React.CSSProperties = { margin: 0, fontFamily: FONT.sans, fontSize: 12.5, lineHeight: 1.45, color: t.ink2 };
+  const note: React.CSSProperties = { margin: 0, fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 };
   if (!stages.length) return <p style={note}>No stages to show.</p>;
 
   const ramp = stageRamp(t);
@@ -60,9 +62,9 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
   const longest = Math.max(...stages.map((s) => s.label.length));
   const digits = Math.max(...stages.map((s) => count(s.count).length));
   const columns = `minmax(0, min(${(longest * 0.6 + 0.6).toFixed(1)}em, 38%)) minmax(0, 1fr) ${digits + 0.5}ch`;
-  // fontSize is set on the grid itself so its em and ch units are the 12.5px
+  // fontSize is set on the grid itself so its em and ch units are the FS.sm
   // of the labels and counts, not whatever size the page inherits.
-  const grid: React.CSSProperties = { display: "grid", gridTemplateColumns: columns, columnGap: 10, alignItems: "center", padding: "0 6px", fontSize: 12.5 };
+  const grid: React.CSSProperties = { display: "grid", gridTemplateColumns: columns, columnGap: 12, alignItems: "center", padding: "0 8px", fontSize: FS.sm };
 
   return (
     <div style={{ minWidth: 0 }}>
@@ -83,13 +85,13 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
             ...grid,
             boxSizing: "border-box",
             width: "100%",
-            minHeight: 32,
+            minHeight: 40,
             borderRadius: RADIUS.cell,
             fontFamily: FONT.sans,
           };
           const inner = (
             <>
-              <span style={{ fontSize: 12.5, lineHeight: 1.25, color: t.ink2, overflowWrap: "break-word", minWidth: 0 }}>{s.label}</span>
+              <span style={{ fontSize: FS.sm, lineHeight: 1.3, fontWeight: 500, color: t.ink2, overflowWrap: "break-word", minWidth: 0 }}>{s.label}</span>
               <span aria-hidden="true" style={{ display: "block", height: BAR, minWidth: 0 }}>
                 {widths[i] > 0 ? (
                   <span
@@ -100,14 +102,14 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
                       width: `${(widths[i] * 100).toFixed(2)}%`,
                       background: fill,
                       // Square where the bar starts, rounded where the value is.
-                      borderRadius: `0 ${RADIUS.cell}px ${RADIUS.cell}px 0`,
+                      borderRadius: `0 ${CAP}px ${CAP}px 0`,
                       boxShadow: step < TINT_STEPS ? `inset 0 0 0 1px ${ramp[TINT_STEPS]}` : undefined,
-                      transition: "width .5s cubic-bezier(.16,1,.3,1)",
+                      transition: `width .6s ${EASE}`,
                     }}
                   />
                 ) : null}
               </span>
-              <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontSize: 12.5, color: t.ink1, textAlign: "right" }}>
+              <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontSize: FS.sm, fontWeight: 600, color: t.ink1, textAlign: "right" }}>
                 {count(s.count)}
                 <span style={SR_ONLY}>{said}</span>
               </span>
@@ -118,9 +120,9 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
               {i > 0 ? (
                 // The share between two bars belongs to the lower one; it is
                 // in that row's spoken text, so here it is for the eye only.
-                <div aria-hidden="true" style={{ ...grid, minHeight: 18 }}>
+                <div aria-hidden="true" style={{ ...grid, minHeight: 20 }}>
                   <span />
-                  <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontSize: 11, lineHeight: "18px", color: t.ink2 }}>
+                  <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontSize: FS.xs, lineHeight: "20px", color: t.ink2 }}>
                     {pct === null ? "" : `↓ ${formatPct(pct)}`}
                   </span>
                   <span />
@@ -143,7 +145,7 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
         })}
       </ol>
       {empty ? (
-        <p style={{ ...note, marginTop: 10 }}>
+        <p style={{ ...note, marginTop: 12 }}>
           Nobody has reached {stages[0].label} yet, so there is nothing to compare.
         </p>
       ) : null}

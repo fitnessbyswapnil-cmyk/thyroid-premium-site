@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { deskFontVariables } from "../fonts/desk";
 import DeskSignInWatch from "./DeskSignInWatch";
+import "./desk.css";
 
 // Private operations dashboard — never indexed, never linked from the site.
 export const metadata: Metadata = {
@@ -9,21 +10,13 @@ export const metadata: Metadata = {
 };
 
 /**
- * Three faces, three jobs — this is a clinical case file, not a console.
- *
- *  Newsreader  a text serif for headings and prose. It slows reading down and
- *              makes the screen read as a document, which is right for a tool
- *              that shows real women's names, weights and blood reports.
- *  Plex Sans   UI labels, deliberately plain and unfashionable.
- *  Plex Mono   every rupee, percentage and timestamp, with tabular figures, so
- *              numbers stack into columns that can be compared down the page
- *              without being read.
- *
+ * The /decode faces: Poppins for headings, Inter for text and figures, with
+ * tabular numerals on (desk.css) so rupees and percentages stack into columns.
  * The files are self-hosted and shared with /crm and /inbox: app/fonts/desk.ts.
  */
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className={deskFontVariables}>
+    <div className={`${deskFontVariables} desk-root`}>
       <DeskSignInWatch />
       {children}
     </div>

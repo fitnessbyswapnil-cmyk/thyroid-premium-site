@@ -29,7 +29,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CreativeOutcomes from "./CreativeOutcomes";
-import { LIGHT, DARK, FONT, RADIUS, ELEV, type Tokens } from "./tokens";
+import { LIGHT, DARK, FONT, FS, SP, RADIUS, type Tokens } from "./tokens";
 import { mediaSrc, useMediaPass, type MediaPass } from "./useMediaPass";
 import { useMetrics, useRange, RANGE_CHOICES, rangeLabel } from "./useMetrics";
 import { waitLabel, type AgeTone, type ActionItem } from "@/lib/journey";
@@ -65,10 +65,10 @@ function Attachment({ m, apiKey, phone, clientName, t, pass, passFailed }: {
   if (failed) {
     // Neutral, not clay: WhatsApp expiring media is the platform's rule, not
     // something that should have happened here. The Drive copy below is the fix.
-    media = <div style={{ fontSize: 11, color: t.ink2 }}>Attachment unavailable — WhatsApp deletes media after about 30 days.</div>;
+    media = <div style={{ fontSize: FS.xs, lineHeight: 1.5, color: t.ink2 }}>Attachment unavailable — WhatsApp deletes media after about 30 days.</div>;
   } else if (!src) {
     media = (
-      <div style={{ fontSize: 11, color: passFailed ? t.clay : t.ink2 }}>
+      <div style={{ fontSize: FS.xs, lineHeight: 1.5, color: passFailed ? t.clay : t.ink2 }}>
         {passFailed ? "Attachments can't load right now. Retrying every minute." : "Loading attachment…"}
       </div>
     );
@@ -77,20 +77,22 @@ function Attachment({ m, apiKey, phone, clientName, t, pass, passFailed }: {
       <a href={src} target="_blank" rel="noopener noreferrer">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={m.mediaName || "attachment"} onError={() => setFailed(true)}
-          style={{ maxWidth: "100%", borderRadius: RADIUS.card, display: "block", marginBottom: 5 }} />
+          style={{ maxWidth: "100%", borderRadius: RADIUS.cell, display: "block", marginBottom: SP[1] }} />
       </a>
     );
   } else if (m.mediaType === "audio") {
-    media = <audio controls src={src} style={{ width: "100%", marginBottom: 5 }} />;
+    media = <audio controls src={src} style={{ width: "100%", marginBottom: SP[1] }} />;
   } else if (m.mediaType === "video") {
-    media = <video controls src={src} style={{ maxWidth: "100%", borderRadius: RADIUS.card, marginBottom: 5 }} />;
+    media = <video controls src={src} style={{ maxWidth: "100%", borderRadius: RADIUS.cell, marginBottom: SP[1] }} />;
   } else {
     media = (
       <a href={src} target="_blank" rel="noopener noreferrer"
-        style={{ display: "flex", alignItems: "center", gap: 7, padding: "8px 10px", marginBottom: 5,
-          background: t.sunk, borderRadius: RADIUS.card, color: t.ink1, textDecoration: "none",
-          fontSize: 12, fontWeight: 600 }}>
-        <span style={{ fontSize: 15 }}>📄</span>
+        style={{ display: "flex", alignItems: "center", gap: SP[1], padding: "10px 12px", marginBottom: SP[1],
+          background: t.sunk, borderRadius: RADIUS.cell, color: t.ink1, textDecoration: "none",
+          fontSize: FS.sm, fontWeight: 600 }}>
+        <svg viewBox="0 0 16 16" width={FS.md} height={FS.md} aria-hidden="true" style={{ flex: "none", color: t.ink2 }}>
+          <path d="M4 1.5h5.5L13 5v9.5H4z M9.5 1.5V5H13" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+        </svg>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.mediaName || "Open document"}</span>
       </a>
     );
@@ -124,7 +126,7 @@ function DriveCopy({ m, apiKey, phone, clientName, t }: { m: WaMsg; apiKey: stri
   if (url) {
     return (
       <a href={url} target="_blank" rel="noopener noreferrer"
-        style={{ display: "inline-block", marginBottom: 5, fontSize: 11, fontWeight: 700, color: t.teal, textDecoration: "underline", textUnderlineOffset: 2 }}>
+        style={{ display: "inline-block", marginBottom: SP[1], fontSize: FS.sm, fontWeight: 600, color: t.teal, textDecoration: "underline", textUnderlineOffset: 3 }}>
         In Drive
       </a>
     );
@@ -161,15 +163,15 @@ function DriveCopy({ m, apiKey, phone, clientName, t }: { m: WaMsg; apiKey: stri
   };
 
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 5 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: SP[1], marginBottom: SP[1] }}>
       {!note?.ok && (
-        <button type="button" onClick={save} disabled={busy} aria-busy={busy}
-          style={{ background: "transparent", border: `1px solid ${t.hairline}`, color: t.ink2, borderRadius: RADIUS.chip,
-            padding: "4px 11px", fontSize: 11, fontWeight: 700, cursor: busy ? "wait" : "pointer", whiteSpace: "nowrap" }}>
+        <button type="button" onClick={save} disabled={busy} aria-busy={busy} className="desk-lift"
+          style={{ background: t.card, border: `1px solid ${t.ink3}`, color: t.ink1, borderRadius: RADIUS.chip,
+            minHeight: 40, padding: "0 18px", fontSize: FS.sm, fontWeight: 600, cursor: busy ? "wait" : "pointer", whiteSpace: "nowrap" }}>
           {busy ? "Saving…" : "Save to Drive"}
         </button>
       )}
-      {note && <span style={{ fontSize: 11, lineHeight: 1.4, color: note.ok ? t.teal : t.clay, whiteSpace: "normal" }}>{note.text}</span>}
+      {note && <span style={{ fontSize: FS.xs, lineHeight: 1.5, color: note.ok ? t.teal : t.clay, whiteSpace: "normal" }}>{note.text}</span>}
     </div>
   );
 }
@@ -539,14 +541,16 @@ function useTooltip(t: Tokens) {
         position: "absolute",
         left: Math.min(tip.x + 10, 240),
         top: tip.y - 34,
-        // An overlay, so it is the one place that takes the e2 shadow.
+        // An overlay, so it takes the deeper of the two lifts.
         background: t.card,
         border: `1px solid ${t.hairline}`,
-        boxShadow: ELEV.e2,
+        boxShadow: `0 2px 4px ${t.shadowSoft}, 0 18px 36px -16px ${t.shadow}`,
         color: t.ink1,
-        fontSize: 11.5,
-        padding: "4px 8px",
-        borderRadius: RADIUS.card,
+        fontSize: FS.xs,
+        fontWeight: 600,
+        lineHeight: 1.4,
+        padding: "6px 10px",
+        borderRadius: RADIUS.cell,
         pointerEvents: "none",
         whiteSpace: "nowrap",
         zIndex: 5,
@@ -566,7 +570,7 @@ function BarChart({ data, t }: { data: { label: string; value: number }[]; t: To
   return (
     <div style={{ position: "relative" }}>
       {node}
-      <svg viewBox={`0 0 ${W} ${H + 16}`} style={{ width: "100%", display: "block" }}>
+      <svg viewBox={`0 0 ${W} ${H + 22}`} style={{ width: "100%", display: "block" }}>
         <line x1={PAD} x2={W - PAD} y1={H} y2={H} stroke={t.hairline} strokeWidth="1" />
         {data.map((d, i) => {
           const h = d.value === 0 ? 0 : Math.max(3, (d.value / max) * (H - 14));
@@ -580,12 +584,12 @@ function BarChart({ data, t }: { data: { label: string; value: number }[]; t: To
                 onMouseLeave={hide}
               />
               {d.value > 0 && d.value === max && (
-                <text x={x + bw / 2} y={H - h - 4} textAnchor="middle" fontSize="10" fill={t.ink2}>
+                <text x={x + bw / 2} y={H - h - 4} textAnchor="middle" fontSize={FS.xs} fontWeight="600" fill={t.ink1}>
                   {d.value}
                 </text>
               )}
               {(i === 0 || i === data.length - 1) && (
-                <text x={x + bw / 2} y={H + 12} textAnchor="middle" fontSize="9" fill={t.ink2}>
+                <text x={i === 0 ? x + 1 : x + bw - 1} y={H + 17} textAnchor={i === 0 ? "start" : "end"} fontSize={FS.xs} fill={t.ink2}>
                   {d.label}
                 </text>
               )}
@@ -607,14 +611,14 @@ function Funnel({ stages, t }: { stages: { label: string; value: number }[]; t: 
   const { show, hide, node } = useTooltip(t);
   const max = Math.max(1, stages[0]?.value ?? 1);
   return (
-    <div style={{ position: "relative", display: "grid", gap: 6 }}>
+    <div style={{ position: "relative", display: "grid", gap: SP[2] }}>
       {node}
       {stages.map((s) => {
         const pct = max ? Math.round((s.value / max) * 100) : 0;
         return (
-          <div key={s.label} style={{ display: "grid", gridTemplateColumns: "64px 1fr 44px", gap: 8, alignItems: "center" }}>
-            <span style={{ fontSize: 11, color: t.ink2 }}>{s.label}</span>
-            <svg viewBox="0 0 100 14" preserveAspectRatio="none" style={{ width: "100%", height: 16, display: "block" }}>
+          <div key={s.label} style={{ display: "grid", gridTemplateColumns: "76px 1fr 52px", gap: SP[2], alignItems: "center" }}>
+            <span style={{ fontSize: FS.sm, color: t.ink2 }}>{s.label}</span>
+            <svg viewBox="0 0 100 14" preserveAspectRatio="none" style={{ width: "100%", height: 18, display: "block" }}>
               <rect x="0" y="2" width="100" height="10" rx="3" fill={t.sunk} />
               <rect
                 x="0" y="2" width={Math.max(s.value > 0 ? 3 : 0, pct)} height="10" rx="3"
@@ -623,7 +627,7 @@ function Funnel({ stages, t }: { stages: { label: string; value: number }[]; t: 
                 onMouseLeave={hide}
               />
             </svg>
-            <span style={{ fontSize: 12, color: t.ink1, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
+            <span style={{ fontSize: FS.base, fontWeight: 600, color: t.ink1, fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
               {s.value}
             </span>
           </div>
@@ -640,9 +644,9 @@ function Donut({ parts, t }: { parts: { key: string; label: string; value: numbe
   let acc = 0;
   const circ = 2 * Math.PI * R;
   return (
-    <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 14 }}>
+    <div style={{ position: "relative", display: "flex", alignItems: "center", gap: SP[4] }}>
       {node}
-      <svg viewBox="0 0 100 100" style={{ width: 110, flexShrink: 0 }}>
+      <svg viewBox="0 0 100 100" style={{ width: 124, flexShrink: 0 }}>
         {parts.map((p) => {
           const frac = p.value / total;
           const dash = Math.max(0, frac * circ - 2); // 2px surface gap
@@ -660,16 +664,16 @@ function Donut({ parts, t }: { parts: { key: string; label: string; value: numbe
           acc += frac;
           return el;
         })}
-        <text x={CX} y={CY + 4} textAnchor="middle" fontSize="16" fontWeight="700" fill={t.ink1}>
+        <text x={CX} y={CY + 6} textAnchor="middle" fontSize="18" fontWeight="700" fontFamily={FONT.serif} fill={t.ink1}>
           {total}
         </text>
       </svg>
-      <div style={{ display: "grid", gap: 6 }}>
+      <div style={{ display: "grid", gap: SP[2] }}>
         {parts.map((p) => (
-          <div key={p.key} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: t.ink2 }}>
-            <span style={{ width: 9, height: 9, borderRadius: 2, background: p.color, flexShrink: 0 }} />
+          <div key={p.key} style={{ display: "flex", alignItems: "center", gap: SP[1], fontSize: FS.sm, color: t.ink2 }}>
+            <span style={{ width: 10, height: 10, borderRadius: 3, background: p.color, flexShrink: 0 }} />
             {p.label}
-            <span style={{ color: t.ink1, fontVariantNumeric: "tabular-nums" }}>{p.value}</span>
+            <span style={{ color: t.ink1, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{p.value}</span>
           </div>
         ))}
       </div>
@@ -681,20 +685,20 @@ function HBars({ data, color, suffix, t }: { data: { label: string; value: numbe
   const { show, hide, node } = useTooltip(t);
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
-    <div style={{ position: "relative", display: "grid", gap: 7 }}>
+    <div style={{ position: "relative", display: "grid", gap: SP[2] }}>
       {node}
       {data.map((d) => (
-        <div key={d.label} style={{ display: "grid", gridTemplateColumns: "minmax(70px,110px) 1fr auto", gap: 8, alignItems: "center" }}>
-          <span style={{ fontSize: 11, color: t.ink2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.label}</span>
-          <svg viewBox="0 0 100 12" preserveAspectRatio="none" style={{ width: "100%", height: 14, display: "block" }}>
+        <div key={d.label} style={{ display: "grid", gridTemplateColumns: "minmax(72px,120px) 1fr auto", gap: SP[2], alignItems: "center" }}>
+          <span style={{ fontSize: FS.sm, color: t.ink2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.label}</span>
+          <svg viewBox="0 0 100 12" preserveAspectRatio="none" style={{ width: "100%", height: 16, display: "block" }}>
             <rect
               x="0" y="2" width={Math.max(3, (d.value / max) * 100)} height="8" rx="3" fill={color}
               onMouseEnter={(e) => show(e, `${d.label}: ${d.value}${suffix ?? ""}${d.note ? ` · ${d.note}` : ""}`)}
               onMouseLeave={hide}
             />
           </svg>
-          <span style={{ fontSize: 11.5, color: t.ink1, fontVariantNumeric: "tabular-nums" }}>
-            {d.value}{suffix ?? ""}{d.note ? <span style={{ color: t.ink2 }}> · {d.note}</span> : null}
+          <span style={{ fontSize: FS.sm, fontWeight: 600, color: t.ink1, fontVariantNumeric: "tabular-nums" }}>
+            {d.value}{suffix ?? ""}{d.note ? <span style={{ color: t.ink2, fontWeight: 400 }}> · {d.note}</span> : null}
           </span>
         </div>
       ))}
@@ -710,7 +714,7 @@ function TrendChart({ data, unit, t }: { data: { label: string; value: number | 
   const { show, hide, node } = useTooltip(t);
   const W = 320, H = 110, PADX = 6, PADY = 10;
   const vals = data.map((d) => d.value).filter((v): v is number => v !== null && Number.isFinite(v));
-  if (vals.length < 2) return <p style={{ fontSize: 12, color: t.ink2 }}>Not enough days with data yet</p>;
+  if (vals.length < 2) return <p style={{ fontSize: FS.base, lineHeight: 1.5, color: t.ink2 }}>Not enough days with data yet</p>;
   const max = Math.max(...vals) * 1.1 || 1;
   const x = (i: number) => PADX + (i / Math.max(1, data.length - 1)) * (W - PADX * 2);
   const y = (v: number) => H - PADY - (v / max) * (H - PADY * 2);
@@ -734,7 +738,7 @@ function TrendChart({ data, unit, t }: { data: { label: string; value: number | 
   return (
     <div style={{ position: "relative" }}>
       {node}
-      <svg viewBox={`0 0 ${W} ${H + 14}`} style={{ width: "100%", display: "block" }}>
+      <svg viewBox={`0 0 ${W} ${H + 20}`} style={{ width: "100%", display: "block" }}>
         <line x1={PADX} x2={W - PADX} y1={H - PADY} y2={H - PADY} stroke={t.hairline} strokeWidth="1" />
         <path d={path(data.map((d) => d.value))} fill="none" stroke={t.ink3} strokeWidth="1" />
         <path d={path(avg)} fill="none" stroke={t.teal} strokeWidth="2" strokeLinecap="round" />
@@ -743,7 +747,7 @@ function TrendChart({ data, unit, t }: { data: { label: string; value: number | 
             <circle cx={x(lastAvgIdx)} cy={y(avg[lastAvgIdx] as number)} r="3" fill={t.teal} />
             <text
               x={Math.min(x(lastAvgIdx), W - 4)} y={Math.max(10, y(avg[lastAvgIdx] as number) - 7)}
-              textAnchor="end" fontSize="10.5" fontWeight="700" fill={t.ink1}
+              textAnchor="end" fontSize={FS.xs} fontWeight="700" fill={t.ink1}
             >
               {unit}{Math.round(avg[lastAvgIdx] as number).toLocaleString("en-IN")}
             </text>
@@ -758,11 +762,11 @@ function TrendChart({ data, unit, t }: { data: { label: string; value: number | 
             onMouseLeave={hide}
           />
         ))}
-        <text x={PADX} y={H + 11} fontSize="9" fill={t.ink2}>{data[0]?.label}</text>
-        <text x={W - PADX} y={H + 11} textAnchor="end" fontSize="9" fill={t.ink2}>{data[data.length - 1]?.label}</text>
+        <text x={PADX} y={H + 16} fontSize={FS.xs} fill={t.ink2}>{data[0]?.label}</text>
+        <text x={W - PADX} y={H + 16} textAnchor="end" fontSize={FS.xs} fill={t.ink2}>{data[data.length - 1]?.label}</text>
       </svg>
-      <p style={{ fontSize: 9.5, color: t.ink2, marginTop: 2 }}>
-        thin line = daily (noisy at low volume) · <span style={{ color: t.teal, fontWeight: 700 }}>bold = 7-day average, judge this one</span>
+      <p style={{ fontSize: FS.xs, lineHeight: 1.5, color: t.ink2, marginTop: SP[1] }}>
+        thin line = daily (noisy at low volume) · <span style={{ color: t.teal, fontWeight: 600 }}>bold = 7-day average, judge this one</span>
       </p>
     </div>
   );
@@ -780,7 +784,8 @@ function CopyBtn({ text, t }: { text: string; t: Tokens }) {
         } catch { /* clipboard unavailable */ }
       }}
       title="Copy message"
-      style={{ background: "transparent", border: `1px solid ${t.hairline}`, color: done ? t.teal : t.ink2, borderRadius: RADIUS.card, padding: "3px 8px", fontSize: 11, cursor: "pointer" }}
+      className="desk-lift"
+      style={{ background: t.card, border: `1px solid ${t.ink3}`, color: done ? t.teal : t.ink1, borderRadius: RADIUS.chip, minHeight: 40, padding: "0 16px", fontSize: FS.sm, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}
     >
       {done ? "✓ Copied" : "⧉ Copy"}
     </button>
@@ -805,20 +810,27 @@ function MeetLinkEditor({
       <button
         onClick={() => { setVal(lead.meetLink); setEditing(true); }}
         title={lead.meetLink ? "Edit meet link" : "Paste the Google Meet / Zoom link from Cal.com"}
-        style={{ background: "transparent", border: `1px dashed ${lead.meetLink ? t.hairline : t.ink3}`, color: lead.meetLink ? t.ink2 : t.ink1, borderRadius: RADIUS.card, padding: "3px 8px", fontSize: 10.5, cursor: "pointer" }}
+        style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: `1px dashed ${lead.meetLink ? t.hairline : t.ink3}`, color: lead.meetLink ? t.ink2 : t.ink1, borderRadius: RADIUS.chip, minHeight: 40, padding: "0 16px", fontSize: FS.sm, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}
       >
-        {lead.meetLink ? "🔗 link set" : "+ meet link"}
+        {lead.meetLink ? (
+          <>
+            <svg viewBox="0 0 16 16" width={FS.sm} height={FS.sm} aria-hidden="true" style={{ flex: "none" }}>
+              <path d="M6.5 9.5l3-3 M7 4.5l1.2-1.2a2.6 2.6 0 013.7 3.7L10.7 8.2 M9 11.5l-1.2 1.2a2.6 2.6 0 01-3.7-3.7L5.3 7.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+            link set
+          </>
+        ) : "+ meet link"}
       </button>
     );
   }
   return (
-    <span style={{ display: "inline-flex", gap: 4 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: SP[1] }}>
       <input
         value={val}
         onChange={(e) => setVal(e.target.value)}
         placeholder="meet.google.com/xxx-xxxx-xxx"
         autoFocus
-        style={{ width: 150, fontSize: 10.5, background: t.card, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.card, padding: "3px 6px", color: t.ink1 }}
+        style={{ width: 190, minHeight: 40, boxSizing: "border-box", fontSize: FS.sm, background: t.card, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.cell, padding: "0 12px", color: t.ink1 }}
       />
       <button
         onClick={() => {
@@ -827,7 +839,8 @@ function MeetLinkEditor({
           onSave(lead.row, withScheme);
           setEditing(false);
         }}
-        style={{ background: t.teal, border: "none", color: t.card, borderRadius: RADIUS.card, padding: "3px 8px", fontSize: 10.5, fontWeight: 700, cursor: "pointer" }}
+        className="desk-lift"
+        style={{ background: t.action, border: 0, color: t.onAction, borderRadius: RADIUS.chip, minHeight: 40, padding: "0 18px", fontSize: FS.sm, fontWeight: 600, cursor: "pointer", boxShadow: `0 6px 16px -8px ${t.shadow}` }}
       >
         Save
       </button>
@@ -844,10 +857,10 @@ function SequenceButtons({
   onSend: (row: number, step: "msg1" | "msg2" | "msg3") => void;
   t: Tokens;
 }) {
-  if (!lead.phone) return <span style={{ color: t.clay, fontSize: 11 }}>✕ no phone</span>;
+  if (!lead.phone) return <span style={{ color: t.clay, fontSize: FS.sm, fontWeight: 600 }}>✕ no phone</span>;
   const steps = buildSequence(lead);
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: SP[1] }}>
       {steps.map((s) => (
         <a
           key={s.key}
@@ -856,8 +869,10 @@ function SequenceButtons({
           rel="noreferrer"
           onClick={() => { if (!s.sent) onSend(lead.row, s.key); }}
           title={`Opens WhatsApp with the ${s.label} message pre-typed — review, then send`}
+          className="desk-lift"
           style={{
-            fontSize: 10.5, fontWeight: 700, textDecoration: "none", borderRadius: RADIUS.chip, padding: "3px 8px",
+            display: "inline-flex", alignItems: "center", minHeight: 40, boxSizing: "border-box",
+            fontSize: FS.sm, fontWeight: 600, textDecoration: "none", borderRadius: RADIUS.chip, padding: "0 14px", whiteSpace: "nowrap",
             color: s.sent ? t.teal : t.card,
             background: s.sent ? "transparent" : t.teal,
             border: `1px solid ${t.teal}`,
@@ -1442,18 +1457,18 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
   if (!key) {
     return (
       <main style={{ minHeight: "100vh", background: t.paper, color: t.ink1, fontFamily: FONT.sans, display: "grid", placeItems: "center", padding: 20 }}>
-        <form onSubmit={submitKey} style={{ width: "min(92vw, 340px)", background: t.card, border: `1px solid ${t.hairline}`, boxShadow: ELEV.e1, borderRadius: RADIUS.card, padding: 28, textAlign: "center" }}>
-          <p style={{ fontSize: 13, letterSpacing: "0.18em", color: t.ink2, textTransform: "uppercase", marginBottom: 14 }}>Private Dashboard</p>
+        <form onSubmit={submitKey} className="desk-rise" style={{ width: "min(92vw, 380px)", background: t.card, border: `1px solid ${t.hairline}`, boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`, borderRadius: RADIUS.card, padding: 32, textAlign: "center" }}>
+          <p style={{ fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2, color: t.ink1, marginBottom: SP[4] }}>Private Dashboard</p>
           <input
             type="password"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Passcode"
             autoFocus
-            style={{ width: "100%", background: t.card, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.card, padding: "12px 14px", color: t.ink1, fontSize: 15, textAlign: "center", outline: "none" }}
+            style={{ width: "100%", boxSizing: "border-box", minHeight: 48, background: t.card, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.cell, padding: "0 16px", color: t.ink1, fontSize: FS.md, textAlign: "center" }}
           />
-          {authError && <p style={{ color: t.clay, fontSize: 12, marginTop: 10 }}>✕ {authError}</p>}
-          <button type="submit" style={{ marginTop: 14, width: "100%", background: t.teal, border: "none", borderRadius: RADIUS.card, padding: "12px 0", color: t.card, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>
+          {authError && <p style={{ color: t.clay, fontSize: FS.sm, fontWeight: 600, marginTop: SP[2] }}>✕ {authError}</p>}
+          <button type="submit" className="desk-lift" style={{ marginTop: SP[3], width: "100%", minHeight: 48, background: t.action, border: 0, borderRadius: RADIUS.chip, padding: "0 18px", color: t.onAction, fontWeight: 600, fontSize: FS.base, cursor: "pointer", boxShadow: `0 6px 16px -8px ${t.shadow}` }}>
             Open
           </button>
         </form>
@@ -1461,43 +1476,58 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     );
   }
 
-  // Cards are the system's: a white lift on paper, a hairline and e1, not a
-  // dark box. Text inside is ink1/ink2 only — ink3 never carries words here.
-  const card: React.CSSProperties = { background: t.card, border: `1px solid ${t.hairline}`, boxShadow: ELEV.e1, borderRadius: RADIUS.card, padding: "14px 16px", position: "relative" };
-  const cardTitle: React.CSSProperties = { fontSize: 10.5, letterSpacing: "0.14em", textTransform: "uppercase", color: t.ink2, marginBottom: 10 };
+  // Cards are the system's: white on cream, a hairline and a soft wine-tinted
+  // lift. Text inside is ink1/ink2 only — ink3 never carries words here.
+  const lift = `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`;
+  const card: React.CSSProperties = { background: t.card, border: `1px solid ${t.hairline}`, boxShadow: lift, borderRadius: RADIUS.card, padding: 24, position: "relative" };
+  // A section of the weekly report: Poppins, the size of a heading.
+  const sectionTitle: React.CSSProperties = { fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2, color: t.ink1, marginBottom: SP[4] };
+  // A chart's own heading, one step down.
+  const chartTitle: React.CSSProperties = { fontFamily: FONT.serif, fontSize: FS.lg, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2, color: t.ink1, marginBottom: SP[3] };
+  // The label over a figure.
+  const cardTitle: React.CSSProperties = { fontSize: FS.sm, fontWeight: 500, lineHeight: 1.4, color: t.ink2, marginBottom: SP[1] };
+  // A big figure.
+  const figure: React.CSSProperties = { fontFamily: FONT.serif, fontSize: FS.x3, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.1, color: t.ink1, fontVariantNumeric: "tabular-nums" };
+  // Space between the report's sections.
+  const GAP_SECTION = 40;
   const SRC = srcColors(t);
   const TONE_TEXT = toneText(t);
   const TONE_EDGE = toneEdge(t);
-  // A row inside a card: the card's own white, bounded by a hairline.
-  const row: React.CSSProperties = { background: t.card, borderRadius: RADIUS.card, border: `1px solid ${t.hairline}` };
-  // The WhatsApp and link actions — teal is the system's colour for links.
-  const action: React.CSSProperties = { fontWeight: 700, color: t.card, background: t.teal, borderRadius: RADIUS.chip, padding: "4px 10px", textDecoration: "none" };
+  // A row inside a card: recessed sand, never a second card.
+  const row: React.CSSProperties = { background: t.sunk, borderRadius: RADIUS.cell };
+  // The thing to do now on a row: the /decode red pill.
+  const action: React.CSSProperties = {
+    display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 40, boxSizing: "border-box",
+    fontWeight: 600, fontSize: FS.sm, color: t.onAction, background: t.action, borderRadius: RADIUS.chip, padding: "0 18px",
+    textDecoration: "none", whiteSpace: "nowrap", boxShadow: `0 6px 16px -8px ${t.shadow}`,
+  };
 
   return (
-    <main style={{ minHeight: "100vh", background: t.paper, color: t.ink1, fontFamily: FONT.sans, padding: "16px 14px 60px" }}>
-      <div style={{ maxWidth: 1080, margin: "0 auto" }}>
+    <main style={{ minHeight: "100vh", background: t.paper, color: t.ink1, fontFamily: FONT.sans, lineHeight: 1.5, padding: "32px clamp(14px, 4vw, 32px) 80px" }}>
+      <div style={{ maxWidth: 1200, margin: "0 auto" }}>
 
         {/* header */}
-        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
-          <div>
-            <p style={{ fontSize: 10.5, letterSpacing: "0.16em", textTransform: "uppercase", color: t.ink2 }}>
+        <header className="desk-rise desk-rise-1" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: SP[4], flexWrap: "wrap", marginBottom: GAP_SECTION }}>
+          <div style={{ display: "grid", gap: SP[1], minWidth: 0 }}>
+            <p style={{ fontSize: FS.sm, fontWeight: 500, color: t.ink2 }}>
               {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             </p>
-            <h1 style={{ fontSize: 24, fontWeight: 500, fontFamily: FONT.serif }}>
+            <h1 style={{ fontSize: FS.x3, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.2, fontFamily: FONT.serif, color: t.ink1 }}>
               {(() => { const h = new Date().getHours(); return h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening"; })()}, Swapnil
               {ops && ops.monthRevenue > 0 && (
-                <span style={{ marginLeft: 12, verticalAlign: "middle", fontSize: 12, fontWeight: 700, fontFamily: FONT.sans, color: t.won, border: `1px solid ${t.hairline}`, background: t.card, borderRadius: RADIUS.chip, padding: "5px 12px", whiteSpace: "nowrap" }}>
+                <span style={{ display: "inline-block", marginLeft: SP[3], verticalAlign: "middle", fontSize: FS.sm, fontWeight: 600, letterSpacing: "normal", lineHeight: 1.4, fontFamily: FONT.sans, color: t.won, border: `1px solid ${t.hairline}`, background: t.card, boxShadow: lift, borderRadius: RADIUS.chip, padding: "8px 16px", whiteSpace: "nowrap" }}>
                   ● ₹{ops.monthRevenue.toLocaleString("en-IN")} collected this month
                 </span>
               )}
             </h1>
-            <p style={{ fontSize: 11, color: t.ink2 }}>
+            <p style={{ fontSize: FS.sm, color: t.ink2, marginTop: SP[1] }}>
               {updatedAt ? `Live · updated ${updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Loading…"}
               {loadError && <span style={{ color: t.clay }}> · ⚠ {loadError}</span>}
             </p>
             {/* A healthy sync is quiet; only a failed one takes colour. */}
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: SP[1], marginTop: SP[1] }}>
             {calStatus && (
-              <p style={{ fontSize: 10.5, color: calStatus.error ? t.clay : t.ink2 }}>
+              <p style={{ fontSize: FS.xs, lineHeight: 1.45, color: calStatus.error ? t.clay : t.ink2, background: calStatus.error ? t.clayTint : t.sunk, borderRadius: RADIUS.chip, padding: "6px 14px", maxWidth: "100%" }}>
                 Cal sync:{" "}
                 {calStatus.error
                   ? `⚠ ${calStatus.error}`
@@ -1514,16 +1544,16 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 lib/metrics (hiddenAsTestOf); nothing is decided here. */}
             {hiddenAsTest && (() => {
               const total = hiddenAsTest.leads + hiddenAsTest.bookings;
-              if (total === 0) return <p style={{ fontSize: 10.5, color: t.ink2 }}>Hidden as test: 0</p>;
+              if (total === 0) return <p style={{ fontSize: FS.xs, lineHeight: 1.45, color: t.ink2, background: t.sunk, borderRadius: RADIUS.chip, padding: "6px 14px" }}>Hidden as test: 0</p>;
               const unlisted = total - hiddenAsTest.rows.length;
               return (
-                <details style={{ fontSize: 10.5, color: t.ink2 }}>
-                  <summary style={{ cursor: "pointer", padding: "3px 0" }}>Hidden as test: {total}</summary>
-                  <div style={{ ...row, marginTop: 4, padding: "8px 10px", maxWidth: 460, maxHeight: 260, overflowY: "auto" }}>
-                    <p style={{ fontSize: 11.5, color: t.ink1, marginBottom: 6 }}>
+                <details style={{ fontSize: FS.xs, lineHeight: 1.45, color: t.ink2 }}>
+                  <summary style={{ cursor: "pointer", background: t.sunk, borderRadius: RADIUS.chip, padding: "6px 14px" }}>Hidden as test: {total}</summary>
+                  <div style={{ ...row, marginTop: SP[1], padding: "12px 14px", maxWidth: 480, maxHeight: 280, overflowY: "auto" }}>
+                    <p style={{ fontSize: FS.sm, lineHeight: 1.5, color: t.ink1, marginBottom: SP[1] }}>
                       These rows are left out of every number. If one is a real woman, tell Claude Code which rule caught her.
                     </p>
-                    <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 2, fontSize: 11.5 }}>
+                    <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: SP[0], fontSize: FS.sm }}>
                       {hiddenAsTest.rows.map((h, i) => (
                         <li key={`${h.kind}-${h.row ?? i}-${i}`}>
                           {h.row !== null ? `Row ${h.row}` : "Booking"} · {h.firstName || "(no name)"} · {h.why}
@@ -1536,7 +1566,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
               );
             })()}
             {adsData && (
-              <p style={{ fontSize: 10.5, color: adsData.status.ok && !adsData.status.error ? t.ink2 : t.clay }}>
+              <p style={{ fontSize: FS.xs, lineHeight: 1.45, color: adsData.status.ok && !adsData.status.error ? t.ink2 : t.clay, background: adsData.status.ok && !adsData.status.error ? t.sunk : t.clayTint, borderRadius: RADIUS.chip, padding: "6px 14px", maxWidth: "100%" }}>
                 Ads data:{" "}
                 {adsData.status.ok
                   ? adsData.status.error
@@ -1545,18 +1575,20 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                   : `⚠ ${adsData.status.error}`}
               </p>
             )}
+            </div>
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: SP[0], padding: SP[0], background: t.sunk, borderRadius: RADIUS.chip }}>
             {RANGE_CHOICES.map((d) => (
               <button
                 key={d}
                 onClick={() => setDays(d)}
                 // The selected range is ink, as on Pipeline: a choice, not progress.
                 style={{
-                  padding: "6px 12px", borderRadius: RADIUS.chip, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                  minHeight: 40, padding: "0 18px", borderRadius: RADIUS.chip, fontSize: FS.sm, fontWeight: 600, cursor: "pointer",
                   background: days === d ? t.ink1 : "transparent",
                   color: days === d ? t.card : t.ink2,
-                  border: `1px solid ${days === d ? t.ink1 : t.hairline}`,
+                  border: `1px solid ${days === d ? t.ink1 : "transparent"}`,
+                  boxShadow: days === d ? `0 6px 16px -8px ${t.shadow}` : "none",
                 }}
               >
                 {rangeLabel(d)}
@@ -1566,7 +1598,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
         </header>
 
         {leads === null ? (
-          <p style={{ color: t.ink2, padding: 40, textAlign: "center" }}>Loading your leads…</p>
+          <p style={{ color: t.ink2, fontSize: FS.md, padding: SP[6], textAlign: "center" }}>Loading your leads…</p>
         ) : (
           <>
             {/* ── ACTION QUEUE: the one needs-action list (lib/journey) ── */}
@@ -1584,18 +1616,18 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
               // Avg first touch is a figure where high is bad, so past 15 min
               // it is amber; under it, it is as quiet as the rest of the title.
               return (
-              <div style={{ ...card, marginBottom: 12 }}>
-                <p style={cardTitle}>
+              <div className="desk-rise desk-rise-2" style={{ ...card, marginBottom: GAP_SECTION }}>
+                <p style={sectionTitle}>
                   Needs Action Now · {ops.queue.length}
                   {overdue > 0 ? <span style={{ color: t.clay }}> · {overdue} overdue (over 6 hr)</span> : null}
-                  {hidden > 0 ? <span style={{ color: t.ink2, textTransform: "none", letterSpacing: 0 }}> · {hidden} hidden on this device</span> : null}
+                  {hidden > 0 ? <span style={{ color: t.ink2, fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, letterSpacing: 0 }}> · {hidden} hidden on this device</span> : null}
                   {ops.avgTouchMin !== null && (
-                    <span style={{ float: "right", textTransform: "none", letterSpacing: 0, color: ops.avgTouchMin <= 15 ? t.ink2 : t.amber }}>
+                    <span style={{ float: "right", fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, letterSpacing: 0, lineHeight: 2, color: ops.avgTouchMin <= 15 ? t.ink2 : t.amber }}>
                       avg first touch: {ops.avgTouchMin < 60 ? `${ops.avgTouchMin} min` : `${(ops.avgTouchMin / 60).toFixed(1)} hr`}
                     </span>
                   )}
                 </p>
-                <div style={{ display: "grid", gap: 6 }}>
+                <div style={{ display: "grid", gap: SP[1] }}>
                   {visible.map((q) => {
                     const m = q.lead && q.kind ? queueMessage({ lead: q.lead, kind: q.kind }) : { text: "", step: null };
                     const dKey = dKeyOf(q);
@@ -1603,18 +1635,20 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     return (
                       // Colour is AGE, one rule for every row: under 1 hr neutral,
                       // 1-6 hr amber, over 6 hr clay (lib/journey) — as on Pipeline.
-                      <div key={dKey} style={{ ...row, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "7px 10px", borderLeft: `3px solid ${TONE_EDGE[q.tone]}` }}>
-                        <span style={{ fontSize: 11, fontWeight: 800, color: TONE_TEXT[q.tone], fontVariantNumeric: "tabular-nums", minWidth: 44 }}>
+                      <div key={dKey} style={{ ...row, display: "flex", alignItems: "center", gap: SP[2], flexWrap: "wrap", minHeight: 56, boxSizing: "border-box", padding: "8px 12px 8px 16px" }}>
+                        {/* Age as a leading dot, not an edge: no dot under 1 hr. */}
+                        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: RADIUS.chip, background: TONE_EDGE[q.tone], flex: "none" }} />
+                        <span style={{ fontSize: FS.sm, fontWeight: 700, color: TONE_TEXT[q.tone], fontVariantNumeric: "tabular-nums", minWidth: 52 }}>
                           {waitLabel(q.waitMin)}
                         </span>
-                        <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase", color: q.urgent ? t.clay : t.ink2, border: `1px solid ${q.urgent ? t.clay : t.hairline}`, borderRadius: RADIUS.cell, padding: "2px 6px" }}>
+                        <span style={{ fontSize: FS.xs, fontWeight: 700, letterSpacing: "0.04em", lineHeight: 1.4, color: q.urgent ? t.clay : t.ink2, background: q.urgent ? t.clayTint : t.card, borderRadius: RADIUS.chip, padding: "3px 10px" }}>
                           {q.urgent ? "OVERDUE" : "TO DO"}
                         </span>
-                        <span style={{ fontWeight: 700, fontSize: 12.5 }}>{q.item.name || q.lead?.name || "(no name)"}</span>
-                        <span style={{ fontSize: 11.5, color: q.urgent ? t.ink1 : t.ink2 }}>{q.label}</span>
-                        <span style={{ marginLeft: "auto", display: "inline-flex", gap: 5 }}>
+                        <span style={{ fontWeight: 600, fontSize: FS.md, color: t.ink1 }}>{q.item.name || q.lead?.name || "(no name)"}</span>
+                        <span style={{ fontSize: FS.base, color: q.urgent ? t.ink1 : t.ink2 }}>{q.label}</span>
+                        <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: SP[1] }}>
                           {q.item.kind === "mark_call" ? (
-                            <a href="#today" style={{ ...action, fontSize: 11 }}>
+                            <a href="#today" className="desk-lift" style={action}>
                               Mark on Today
                             </a>
                           ) : phone && m.text ? (
@@ -1622,13 +1656,14 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                               href={waHref(phone, m.text)}
                               target="_blank" rel="noreferrer"
                               onClick={() => { if (m.step && q.lead) mark(q.lead.row, m.step, new Date().toISOString()); }}
-                              style={{ ...action, fontSize: 11 }}
+                              className="desk-lift"
+                              style={action}
                             >
                               WA · {q.kind}
                             </a>
                           ) : phone ? (
                             <a href={`https://wa.me/91${String(phone).replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noreferrer"
-                              style={{ ...action, fontSize: 11 }}>
+                              className="desk-lift" style={action}>
                               WhatsApp
                             </a>
                           ) : m.text ? (
@@ -1637,7 +1672,8 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                           <button
                             onClick={() => dismissQueueItem(dKey)}
                             title="Handled outside WhatsApp — hide it here. It stays counted until her state changes."
-                            style={{ fontSize: 11, fontWeight: 600, color: t.ink2, background: "transparent", border: `1px solid ${t.hairline}`, borderRadius: RADIUS.chip, padding: "4px 10px", cursor: "pointer" }}
+                            className="desk-lift"
+                            style={{ minHeight: 40, fontSize: FS.sm, fontWeight: 600, color: t.ink1, background: t.card, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.chip, padding: "0 18px", cursor: "pointer" }}
                           >
                             Hide
                           </button>
@@ -1651,7 +1687,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
             })()}
 
             {/* stat tiles */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, marginBottom: 12 }}>
+            <div className="desk-rise desk-rise-3" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: SP[4], marginBottom: SP[4] }}>
               {[
                 { label: "Leads", v: String(agg.total), sub: `last ${range === "all" ? "all time" : range + " days"}` },
                 // Cancellations are called out here rather than silently removed:
@@ -1663,30 +1699,30 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
               ].map((tile) => (
                 <div key={tile.label} style={card}>
                   <p style={cardTitle}>{tile.label}</p>
-                  <p style={{ fontSize: 26, fontWeight: 800, lineHeight: 1 }}>{tile.v}</p>
-                  <p style={{ fontSize: 10.5, color: t.ink2, marginTop: 6 }}>{tile.sub}</p>
+                  <p style={figure}>{tile.v}</p>
+                  <p style={{ fontSize: FS.sm, color: t.ink2, marginTop: SP[1] }}>{tile.sub}</p>
                 </div>
               ))}
             </div>
 
             {/* ── money row: revenue, ROAS, pipeline ── */}
             {ops && (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 12 }}>
+              <div className="desk-rise desk-rise-4" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: SP[4], marginBottom: GAP_SECTION }}>
                 <div style={card}>
                   <p style={cardTitle}>Revenue</p>
-                  <p style={{ fontSize: 24, fontWeight: 800, lineHeight: 1, color: ops.revenue > 0 ? t.won : t.ink1 }}>
+                  <p style={{ ...figure, color: ops.revenue > 0 ? t.won : t.ink1 }}>
                     {ops.revenue > 0 ? `₹${ops.revenue.toLocaleString("en-IN")}` : "₹0"}
                   </p>
-                  <p style={{ fontSize: 10, color: t.ink2, marginTop: 6 }}>
+                  <p style={{ fontSize: FS.sm, color: t.ink2, marginTop: SP[1] }}>
                     {ops.onPace !== null ? `on pace for ₹${ops.onPace.toLocaleString("en-IN")} this month` : "closed wins in range"}
                   </p>
                 </div>
                 <div style={card}>
                   <p style={cardTitle}>ROAS</p>
-                  <p style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>
+                  <p style={figure}>
                     {ops.roas !== null ? `${ops.roas.toFixed(1)}×` : "–"}
                   </p>
-                  <p style={{ fontSize: 10, color: t.ink2, marginTop: 6 }}>
+                  <p style={{ fontSize: FS.sm, color: t.ink2, marginTop: SP[1] }}>
                     {ops.roas !== null
                       ? `₹${Math.round(ops.spendInRange).toLocaleString("en-IN")} spend → ₹${ops.revenue.toLocaleString("en-IN")}`
                       : "unlocks with first closed win + ads data"}
@@ -1694,10 +1730,10 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 </div>
                 <div style={card}>
                   <p style={cardTitle}>Pipeline</p>
-                  <p style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>
+                  <p style={figure}>
                     {ops.pipeline !== null ? `₹${ops.pipeline.toLocaleString("en-IN")}` : `${ops.upcoming} calls`}
                   </p>
-                  <p style={{ fontSize: 10, color: t.ink2, marginTop: 6 }}>
+                  <p style={{ fontSize: FS.sm, color: t.ink2, marginTop: SP[1] }}>
                     {ops.pipeline !== null
                       ? `${ops.upcoming} upcoming × ${Math.round((ops.closeRate ?? 0) * 100)}% close × avg ₹${Math.round(ops.avgTicket ?? 0).toLocaleString("en-IN")}`
                       : "expected value unlocks after 3+ marked calls"}
@@ -1711,11 +1747,11 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 to a line and a count, because a single "revenue" number is
                 exactly what stopped this being trustworthy before. */}
             {ops && (
-              <div style={{ ...card, marginBottom: 12 }}>
-                <p style={cardTitle}>
+              <div className="desk-rise desk-rise-5" style={{ ...card, padding: 28, marginBottom: GAP_SECTION }}>
+                <p style={sectionTitle}>
                   Return on ad spend — {ops.moneyWindowLabel}
                   {ops.campaignsLive > 0 && (
-                    <span style={{ color: t.ink2, fontWeight: 500 }}>
+                    <span style={{ color: t.ink2, fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, letterSpacing: 0 }}>
                       {"  ·  "}{ops.campaignsLive} campaign{ops.campaignsLive === 1 ? "" : "s"} with spend
                     </span>
                   )}
@@ -1725,9 +1761,9 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     Swatches key the two bars below: won for the programme money
                     that counts (MONEY IN), ink3 for ad spend (MONEY OUT). The
                     two lines that are "not revenue" take a neutral ink2 mark. */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr auto", rowGap: 7, columnGap: 16, fontSize: 12.5, marginBottom: 14 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr auto", rowGap: SP[2], columnGap: SP[4], fontSize: FS.base, lineHeight: 1.5, marginBottom: SP[5] }}>
                   <span style={{ color: t.ink2 }}>
-                    <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: t.ink2, marginRight: 7, verticalAlign: -1 }} />
+                    <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, marginRight: 10, verticalAlign: 0, background: t.ink2 }} />
                     Payments of ₹299 or less (old consult fees, tests) · <b style={{ color: t.ink1 }}>{ops.consultCount}</b>
                     <span style={{ color: t.ink2 }}> {" "}· not revenue</span>
                   </span>
@@ -1736,7 +1772,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                   </span>
 
                   <span style={{ color: t.ink2 }}>
-                    <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: t.won, marginRight: 7, verticalAlign: -1 }} />
+                    <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, marginRight: 10, verticalAlign: 0, background: t.won }} />
                     Programme payments · <b style={{ color: t.ink1 }}>{ops.clientCount}</b> client{ops.clientCount === 1 ? "" : "s"}
                   </span>
                   <span style={{ color: t.ink1, fontWeight: 700, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
@@ -1746,7 +1782,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                   {/* every client named — no bucketing, no guessing at "lock vs full" */}
                   {ops.clients.length > 0 && (
                     <>
-                      <span style={{ gridColumn: "1 / -1", paddingLeft: 16, fontSize: 11, color: t.ink2, lineHeight: 1.7 }}>
+                      <span style={{ gridColumn: "1 / -1", paddingLeft: 20, fontSize: FS.sm, color: t.ink2, lineHeight: 1.7 }}>
                         {ops.clients.map((c: { name: string; amount: number }, i: number) => (
                           <span key={c.name + i}>
                             {i > 0 && <span style={{ color: t.ink2 }}>{"  ·  "}</span>}
@@ -1760,7 +1796,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                   {ops.unmarkedExtra > 0 && (
                     <>
                       <span style={{ color: t.ink2 }}>
-                        <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: t.ink2, marginRight: 7, verticalAlign: -1 }} />
+                        <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, marginRight: 10, verticalAlign: 0, background: t.ink2 }} />
                         Other payments (₹300–₹14,999) · not revenue, not a win
                       </span>
                       <span style={{ color: t.ink1, fontWeight: 700, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
@@ -1769,26 +1805,26 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     </>
                   )}
 
-                  <span style={{ gridColumn: "1 / -1", borderTop: `1px solid ${t.hairline}`, marginTop: 3 }} />
+                  <span style={{ gridColumn: "1 / -1", borderTop: `1px solid ${t.hairline}`, marginTop: SP[0] }} />
 
                   <span style={{ color: t.ink1, fontWeight: 700 }}>Programme revenue</span>
-                  <span style={{ color: t.won, fontWeight: 800, fontVariantNumeric: "tabular-nums", textAlign: "right", fontSize: 14 }}>
+                  <span style={{ color: t.won, fontWeight: 700, fontVariantNumeric: "tabular-nums", textAlign: "right", fontSize: FS.md }}>
                     ₹{Math.round(ops.revenue).toLocaleString("en-IN")}
                   </span>
 
                   <span style={{ color: t.ink2 }}>
-                    <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: t.ink3, marginRight: 7, verticalAlign: -1 }} />
+                    <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, marginRight: 10, verticalAlign: 0, background: t.ink3 }} />
                     Ad spend {ops.spendIsManual && <span style={{ color: t.ink2 }}>(entered by hand)</span>}
                   </span>
                   <span style={{ color: t.ink1, fontWeight: 700, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
                     {ops.spendInRange > 0 ? `− ₹${Math.round(ops.spendInRange).toLocaleString("en-IN")}` : "—"}
                   </span>
 
-                  <span style={{ gridColumn: "1 / -1", borderTop: `1px solid ${t.hairline}`, marginTop: 3 }} />
+                  <span style={{ gridColumn: "1 / -1", borderTop: `1px solid ${t.hairline}`, marginTop: SP[0] }} />
 
                   {/* A profit is money won; a loss is a figure where high is bad. */}
-                  <span style={{ color: t.ink1, fontWeight: 800 }}>{ops.netProfit >= 0 ? "Profit" : "Loss"}</span>
-                  <span style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums", textAlign: "right", fontSize: 15, color: ops.spendInRange <= 0 ? t.ink2 : ops.netProfit >= 0 ? t.won : t.amber }}>
+                  <span style={{ color: t.ink1, fontWeight: 700, fontSize: FS.lg }}>{ops.netProfit >= 0 ? "Profit" : "Loss"}</span>
+                  <span style={{ fontFamily: FONT.serif, fontWeight: 700, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums", textAlign: "right", fontSize: FS.xl, color: ops.spendInRange <= 0 ? t.ink2 : ops.netProfit >= 0 ? t.won : t.amber }}>
                     {ops.spendInRange > 0 ? `₹${Math.abs(Math.round(ops.netProfit)).toLocaleString("en-IN")}` : "—"}
                   </span>
                 </div>
@@ -1797,12 +1833,12 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     ROAS at or past 1× is money won back, so it takes won; under
                     it stays ink — the Loss line above is the one that warns. */}
                 {ops.spendInRange > 0 ? (
-                  <div style={{ display: "grid", gridTemplateColumns: "minmax(150px, 200px) 1fr", gap: 22, alignItems: "center" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "minmax(150px, 220px) 1fr", gap: SP[5], alignItems: "center" }}>
                     <div>
-                      <p style={{ fontSize: 48, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.02em", color: ops.roas === null ? t.ink2 : ops.roas >= 1 ? t.won : t.ink1 }}>
+                      <p style={{ fontFamily: FONT.serif, fontSize: FS.x4, fontWeight: 700, lineHeight: 1, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums", color: ops.roas === null ? t.ink2 : ops.roas >= 1 ? t.won : t.ink1 }}>
                         {ops.roas !== null ? `${ops.roas.toFixed(2)}×` : "–"}
                       </p>
-                      <p style={{ fontSize: 11, color: t.ink2, marginTop: 7, lineHeight: 1.5, fontVariantNumeric: "tabular-nums" }}>
+                      <p style={{ fontSize: FS.sm, color: t.ink2, marginTop: SP[2], lineHeight: 1.5, fontVariantNumeric: "tabular-nums" }}>
                         ₹{Math.round(ops.revenue).toLocaleString("en-IN")} ÷ ₹{Math.round(ops.spendInRange).toLocaleString("en-IN")}
                         <br />every ₹1 of ads returned <b style={{ color: t.ink1 }}>₹{(ops.roas ?? 0).toFixed(2)}</b>
                       </p>
@@ -1813,19 +1849,19 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                       const H = 28;
                       return (
                         <div>
-                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: t.ink2, marginBottom: 4 }}>
-                            <span>MONEY OUT · ads</span>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: FS.sm, fontWeight: 500, color: t.ink2, marginBottom: SP[1] }}>
+                            <span>Money out · ads</span>
                             <span style={{ color: t.ink1, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>₹{Math.round(ops.spendInRange).toLocaleString("en-IN")}</span>
                           </div>
-                          <div style={{ height: H, background: t.sunk, borderRadius: 4, overflow: "hidden", marginBottom: 12 }}>
-                            <div style={{ width: pct(ops.spendInRange), height: "100%", background: t.ink3, borderRadius: 4 }} />
+                          <div style={{ height: H, background: t.sunk, borderRadius: RADIUS.cell, overflow: "hidden", marginBottom: SP[4] }}>
+                            <div style={{ width: pct(ops.spendInRange), height: "100%", background: t.ink3, borderRadius: RADIUS.cell }} />
                           </div>
-                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: t.ink2, marginBottom: 4 }}>
-                            <span>MONEY IN · collected</span>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: FS.sm, fontWeight: 500, color: t.ink2, marginBottom: SP[1] }}>
+                            <span>Money in · collected</span>
                             <span style={{ color: t.ink1, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>₹{Math.round(ops.revenue).toLocaleString("en-IN")}</span>
                           </div>
-                          <div style={{ height: H, background: t.sunk, borderRadius: 4, display: "flex", gap: 2, overflow: "hidden" }}>
-                            {ops.programRevenue > 0 && <div style={{ width: pct(ops.programRevenue), height: "100%", background: t.won, borderRadius: 4 }} />}
+                          <div style={{ height: H, background: t.sunk, borderRadius: RADIUS.cell, display: "flex", gap: 2, overflow: "hidden" }}>
+                            {ops.programRevenue > 0 && <div style={{ width: pct(ops.programRevenue), height: "100%", background: t.won, borderRadius: RADIUS.cell }} />}
                           </div>
                         </div>
                       );
@@ -1834,12 +1870,12 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 ) : (
                   // Spend should have been read and wasn't, which is clay's one
                   // meaning — on clayTint, the system's single tinted surface.
-                  <div style={{ background: t.clayTint, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, padding: 12 }}>
-                    <p style={{ fontSize: 12, color: t.clay, fontWeight: 700, marginBottom: 4 }}>Ad spend unavailable — ROAS cannot be computed</p>
-                    <p style={{ fontSize: 11, color: t.ink2, marginBottom: 9, lineHeight: 1.5 }}>
+                  <div style={{ background: t.clayTint, borderRadius: RADIUS.cell, padding: "16px 20px" }}>
+                    <p style={{ fontSize: FS.md, color: t.clay, fontWeight: 700, marginBottom: SP[1] }}>Ad spend unavailable — ROAS cannot be computed</p>
+                    <p style={{ fontSize: FS.base, color: t.ink2, marginBottom: SP[3], lineHeight: 1.5 }}>
                       The Meta token cannot read this ad account. Fix it properly by setting <b>META_ADS_TOKEN</b> (with <b>ads_read</b>) in Vercel — or type the spend from Ads Manager to see ROAS right now.
                     </p>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", gap: SP[2], alignItems: "center", flexWrap: "wrap" }}>
                       <input
                         type="number"
                         placeholder="Ad spend in this range (₹)"
@@ -1851,26 +1887,29 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                           setManualSpend(v);
                           try { localStorage.setItem(SPEND_STORE, String(v)); } catch { /* ignore */ }
                         }}
-                        style={{ background: t.card, border: `1px solid ${t.ink3}`, color: t.ink1, borderRadius: RADIUS.card, padding: "7px 10px", fontSize: 12, width: 210 }}
+                        style={{ background: t.card, border: `1px solid ${t.ink3}`, color: t.ink1, borderRadius: RADIUS.cell, minHeight: 44, boxSizing: "border-box", padding: "0 14px", fontSize: FS.base, width: 240 }}
                       />
-                      <span style={{ fontSize: 10.5, color: t.ink2 }}>press Enter · saved in this browser only</span>
+                      <span style={{ fontSize: FS.sm, color: t.ink2 }}>press Enter · saved in this browser only</span>
                     </div>
                   </div>
                 )}
 
                 {/* ── what each outcome cost ── */}
                 {ops.spendInRange > 0 && (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))", gap: 8, borderTop: `1px solid ${t.hairline}`, paddingTop: 12, marginTop: 14 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: SP[3], marginTop: SP[5] }}>
                     {[
                       { label: "Cost per booked call", v: ops.costPerBookedCall !== null ? `₹${Math.round(ops.costPerBookedCall).toLocaleString("en-IN")}` : "–", sub: `${ops.bookedCalls} booked` },
                       { label: "Cost per client", v: ops.costPerClient !== null ? `₹${Math.round(ops.costPerClient).toLocaleString("en-IN")}` : "–", sub: `${ops.clientCount} closed` },
                       { label: "Avg client value", v: ops.avgClientValue !== null ? `₹${Math.round(ops.avgClientValue).toLocaleString("en-IN")}` : "–", sub: "programme fee" },
                       { label: "Breakeven at", v: ops.avgClientValue ? `${Math.max(1, Math.ceil(ops.spendInRange / ops.avgClientValue))} clients` : "–", sub: "for this spend" },
                     ].map((tile) => (
-                      <div key={tile.label}>
-                        <p style={{ fontSize: 10, color: t.ink2, marginBottom: 3 }}>{tile.label}</p>
-                        <p style={{ fontSize: 16, fontWeight: 800, color: t.ink1, lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>{tile.v}</p>
-                        <p style={{ fontSize: 9.5, color: t.ink2, marginTop: 2 }}>{tile.sub}</p>
+                      <div key={tile.label} style={{ ...row, padding: "16px 20px" }}>
+                        <p style={cardTitle}>{tile.label}</p>
+                        {/* The one figure the tab is read for: spend per booked call, under the marker. */}
+                        <p style={{ ...figure, fontSize: FS.x2 }}>
+                          <span className={tile.label === "Cost per booked call" ? "desk-mark" : undefined}>{tile.v}</span>
+                        </p>
+                        <p style={{ fontSize: FS.xs, color: t.ink2, marginTop: SP[1] }}>{tile.sub}</p>
                       </div>
                     ))}
                   </div>
@@ -1880,9 +1919,9 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
 
             {/* today's sessions */}
             {agg.todaySessions.length > 0 && (
-              <div style={{ ...card, marginBottom: 12 }}>
-                <p style={cardTitle}>Today&apos;s Sessions</p>
-                <div style={{ display: "grid", gap: 8 }}>
+              <div style={{ ...card, marginBottom: GAP_SECTION }}>
+                <p style={sectionTitle}>Today&apos;s Sessions</p>
+                <div style={{ display: "grid", gap: SP[1] }}>
                   {agg.todaySessions.map((l) => {
                     const risk = riskOf(l);
                     // No-show risk is a figure where high is bad, so only "high"
@@ -1891,15 +1930,15 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     const rl = risk === "high" ? "✕ high no-show risk" : risk === "med" ? "△ medium risk" : "✓ likely to show";
                     const time = l.sessionDate.match(/\d{1,2}:\d{2} [AP]M/)?.[0] ?? l.sessionDate;
                     return (
-                      <div key={l.row} style={{ ...row, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 10px" }}>
-                        <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 700, fontSize: 13, minWidth: 64 }}>{time}</span>
-                        <span style={{ fontWeight: 600, fontSize: 13 }}>{l.name || "—"}</span>
-                        <span style={{ fontSize: 11, color: t.ink2 }}>score {l.score ?? "–"}</span>
-                        <span style={{ fontSize: 11, color: rc, marginLeft: "auto" }}>{rl}</span>
+                      <div key={l.row} style={{ ...row, display: "flex", alignItems: "center", gap: SP[3], flexWrap: "wrap", minHeight: 56, boxSizing: "border-box", padding: "8px 12px 8px 16px" }}>
+                        <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontWeight: 700, fontSize: FS.md, minWidth: 76 }}>{time}</span>
+                        <span style={{ fontWeight: 600, fontSize: FS.md }}>{l.name || "—"}</span>
+                        <span style={{ fontSize: FS.sm, color: t.ink2 }}>score {l.score ?? "–"}</span>
+                        <span style={{ fontSize: FS.sm, fontWeight: 500, color: rc, marginLeft: "auto" }}>{rl}</span>
                         {l.phone && (
                           <a href={waHref(l.phone, buildTodayReminder(l))} target="_blank" rel="noreferrer"
                             title="Opens WhatsApp with today's reminder pre-typed"
-                            style={{ ...action, fontSize: 11.5 }}>
+                            className="desk-lift" style={action}>
                             WA · Remind
                           </a>
                         )}
@@ -1911,13 +1950,13 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
             )}
 
             {/* charts grid */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 10, marginBottom: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: SP[4], marginBottom: GAP_SECTION }}>
               <div className="chart-card" style={card}>
-                <p style={cardTitle}>Leads per day</p>
+                <p style={chartTitle}>Leads per day</p>
                 <BarChart t={t} data={agg.perDay} />
               </div>
               <div className="chart-card" style={card}>
-                <p style={cardTitle}>Funnel</p>
+                <p style={chartTitle}>Funnel</p>
                 <Funnel t={t} stages={[
                   { label: "Leads", value: agg.total },
                   { label: "Booked", value: agg.booked },
@@ -1925,50 +1964,50 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                   { label: "Closed", value: agg.closedN },
                 ]} />
                 {ops && ops.stageRates.lb !== null ? (
-                  <p style={{ fontSize: 10, color: t.ink2, marginTop: 8 }}>
+                  <p style={{ fontSize: FS.xs, lineHeight: 1.5, color: t.ink2, marginTop: SP[3] }}>
                     Lead→Booked {ops.stageRates.lb}%{ops.stageRates.bs !== null ? ` · Booked→Showed ${ops.stageRates.bs}%` : ""}{ops.stageRates.sc !== null ? ` · Showed→Closed ${ops.stageRates.sc}%` : ""}
                   </p>
                 ) : (
-                  <p style={{ fontSize: 10, color: t.ink2, marginTop: 8 }}>Showed/Closed fill as you mark calls on Today</p>
+                  <p style={{ fontSize: FS.xs, lineHeight: 1.5, color: t.ink2, marginTop: SP[3] }}>Showed/Closed fill as you mark calls on Today</p>
                 )}
               </div>
               <div className="chart-card" style={card}>
-                <p style={cardTitle}>Lead source</p>
+                <p style={chartTitle}>Lead source</p>
                 <Donut t={t} parts={(["ig", "fb", "other"] as const).map((k) => ({
                   key: k, label: SRC_LABELS[k], value: agg.srcCount[k], color: SRC[k],
                 }))} />
               </div>
               <div className="chart-card" style={card}>
-                <p style={cardTitle}>Lead quality (score)</p>
+                <p style={chartTitle}>Lead quality (score)</p>
                 <HBars t={t} data={agg.buckets} color={t.teal} />
               </div>
               <div className="chart-card" style={card}>
-                <p style={cardTitle}>Top ads · leads + avg quality</p>
-                {agg.ads.length ? <HBars t={t} data={agg.ads} color={t.teal} /> : <p style={{ fontSize: 12, color: t.ink2 }}>No ad-tagged leads in range</p>}
+                <p style={chartTitle}>Top ads · leads + avg quality</p>
+                {agg.ads.length ? <HBars t={t} data={agg.ads} color={t.teal} /> : <p style={{ fontSize: FS.base, color: t.ink2 }}>No ad-tagged leads in range</p>}
               </div>
               <div className="chart-card" style={card}>
-                <p style={cardTitle}>Top cities</p>
-                {agg.cities.length ? <HBars t={t} data={agg.cities} color={t.teal} /> : <p style={{ fontSize: 12, color: t.ink2 }}>No city data in range</p>}
+                <p style={chartTitle}>Top cities</p>
+                {agg.cities.length ? <HBars t={t} data={agg.cities} color={t.teal} /> : <p style={{ fontSize: FS.base, color: t.ink2 }}>No city data in range</p>}
               </div>
               {ops && (
                 <div className="chart-card" style={card}>
-                  <p style={cardTitle}>Lead arrivals by weekday</p>
+                  <p style={chartTitle}>Lead arrivals by weekday</p>
                   <HBars t={t} data={ops.arrivals} color={t.teal} />
-                  <p style={{ fontSize: 9.5, color: t.ink2, marginTop: 6 }}>
+                  <p style={{ fontSize: FS.xs, lineHeight: 1.5, color: t.ink2, marginTop: SP[3] }}>
                     {ops.arrivalsInsight ?? "Feeds ad scheduling — heavy days deserve heavier budget"}
                   </p>
                 </div>
               )}
               {ops && (
                 <div className="chart-card" style={card}>
-                  <p style={cardTitle}>Show-rate by lead score</p>
+                  <p style={chartTitle}>Show-rate by lead score</p>
                   {ops.insights ? (
                     <>
                       <HBars t={t} data={ops.insights} color={t.teal} suffix="%" />
-                      <p style={{ fontSize: 9.5, color: t.ink2, marginTop: 6 }}>If high scores show more, the scoring is honest — trust the tiers</p>
+                      <p style={{ fontSize: FS.xs, lineHeight: 1.5, color: t.ink2, marginTop: SP[3] }}>If high scores show more, the scoring is honest — trust the tiers</p>
                     </>
                   ) : (
-                    <p style={{ fontSize: 12, color: t.ink2 }}>
+                    <p style={{ fontSize: FS.base, lineHeight: 1.5, color: t.ink2 }}>
                       Unlocks at {ops.INSIGHT_MIN} marked calls — {ops.outcomes}/{ops.INSIGHT_MIN} done. Keep marking every call on Today.
                     </p>
                   )}
@@ -1979,7 +2018,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
             {/* ── Ad Performance: is the money working? ── */}
             {adPerf && (
               <>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, marginBottom: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: SP[4], marginBottom: SP[4] }}>
                   {(
                     [
                       { label: "Spend · 7d", v: `₹${Math.round(adPerf.cur.spend).toLocaleString("en-IN")}`, cur: adPerf.cur.spend, prev: adPerf.prev.spend, lowerBetter: false, neutral: true },
@@ -2007,53 +2046,55 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     return (
                       <div key={tile.label} style={card}>
                         <p style={cardTitle}>{tile.label}</p>
-                        <p style={{ fontSize: 24, fontWeight: 800, lineHeight: 1 }}>{tile.v}</p>
-                        <p style={{ fontSize: 10, marginTop: 6 }}>{delta}</p>
+                        <p style={{ ...figure, fontSize: FS.x2 }}>{tile.v}</p>
+                        <p style={{ fontSize: FS.sm, fontWeight: 500, marginTop: SP[1] }}>{delta}</p>
                       </div>
                     );
                   })}
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 10, marginBottom: 12 }}>
-                  <div className="chart-card" style={card}>
-                    <p style={cardTitle}>Cost per lead — 30-day trend</p>
-                    <TrendChart t={t} data={adPerf.cplSeries} unit="₹" />
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: SP[4], marginBottom: GAP_SECTION }}>
+                  <div className="chart-card" style={{ ...card, gridColumn: "1 / -1" }}>
+                    <p style={chartTitle}>Cost per lead — 30-day trend</p>
+                    <div style={{ maxWidth: 420 }}>
+                      <TrendChart t={t} data={adPerf.cplSeries} unit="₹" />
+                    </div>
                   </div>
-                  <div className="chart-card" style={{ ...card, overflowX: "auto" }}>
-                    <p style={cardTitle}>Per-ad verdict — last 14 days · spend × lead quality</p>
+                  <div className="chart-card" style={{ ...card, overflowX: "auto", gridColumn: "1 / -1" }}>
+                    <p style={chartTitle}>Per-ad verdict — last 14 days · spend × lead quality</p>
                     {adPerf.adRows.length === 0 ? (
-                      <p style={{ fontSize: 12, color: t.ink2 }}>No ads with spend in the last 14 days</p>
+                      <p style={{ fontSize: FS.base, color: t.ink2 }}>No ads with spend in the last 14 days</p>
                     ) : (
-                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5, minWidth: 460 }}>
+                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: FS.base, minWidth: 560 }}>
                         <thead>
                           <tr style={{ color: t.ink2, textAlign: "left" }}>
                             {["Ad", "Spend", "Leads", "CPL", "Score", "Bkd", "₹/Bkd", "Held", "Verdict"].map((h) => (
-                              <th key={h} style={{ padding: "5px 6px", fontWeight: 600, fontSize: 9.5, letterSpacing: "0.06em", textTransform: "uppercase", borderBottom: `1px solid ${t.hairline}` }}>{h}</th>
+                              <th key={h} style={{ padding: "10px 8px", fontWeight: 600, fontSize: FS.sm, whiteSpace: "nowrap", borderBottom: `1px solid ${t.hairline}` }}>{h}</th>
                             ))}
                           </tr>
                         </thead>
                         <tbody>
                           {adPerf.adRows.map((a) => (
                             <tr key={a.adId} style={{ borderBottom: `1px solid ${t.hairline}` }} title={a.verdict.why}>
-                              <td style={{ padding: "6px", maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`${a.adName} (…${a.adId.slice(-5)}) — ${a.verdict.why}`}>
+                              <td style={{ padding: "12px 8px", maxWidth: 140, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`${a.adName} (…${a.adId.slice(-5)}) — ${a.verdict.why}`}>
                                 {a.adName || `…${a.adId.slice(-5)}`}
                               </td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>₹{Math.round(a.spend).toLocaleString("en-IN")}</td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.leads ?? "–"}</td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.cpl !== null ? `₹${Math.round(a.cpl)}` : "–"}</td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.avgScore ?? "–"}</td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.booked ?? "–"}</td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.cpb !== null ? `₹${Math.round(a.cpb)}` : "–"}</td>
-                              <td style={{ padding: "6px", fontVariantNumeric: "tabular-nums" }}>{a.held ?? "–"}</td>
-                              <td style={{ padding: "6px" }}>
-                                <span style={{ color: a.verdict.color, fontWeight: 800, fontSize: 10.5, letterSpacing: "0.06em" }}>{a.verdict.label}</span>
+                              <td style={{ padding: "12px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>₹{Math.round(a.spend).toLocaleString("en-IN")}</td>
+                              <td style={{ padding: "12px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{a.leads ?? "–"}</td>
+                              <td style={{ padding: "12px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{a.cpl !== null ? `₹${Math.round(a.cpl)}` : "–"}</td>
+                              <td style={{ padding: "12px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{a.avgScore ?? "–"}</td>
+                              <td style={{ padding: "12px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{a.booked ?? "–"}</td>
+                              <td style={{ padding: "12px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{a.cpb !== null ? `₹${Math.round(a.cpb)}` : "–"}</td>
+                              <td style={{ padding: "12px 8px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{a.held ?? "–"}</td>
+                              <td style={{ padding: "12px 8px" }}>
+                                <span style={{ display: "inline-block", color: a.verdict.color, background: a.verdict.color === t.clay ? t.clayTint : t.sunk, borderRadius: RADIUS.chip, padding: "3px 10px", fontWeight: 700, fontSize: FS.xs, letterSpacing: "0.04em", lineHeight: 1.4, whiteSpace: "nowrap" }}>{a.verdict.label}</span>
                               </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     )}
-                    <p style={{ fontSize: 9.5, color: t.ink2, marginTop: 6 }}>
+                    <p style={{ fontSize: FS.xs, lineHeight: 1.5, color: t.ink2, marginTop: SP[3] }}>
                       Tap/hover a row for the reason. Judge on ₹/Booked + Score, never CPL alone.
                     </p>
                   </div>
@@ -2071,15 +2112,15 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 being dropped. Say which, show what the automation has actually
                 sent, and give the exact fix when something is broken. */}
             {waStatus && (
-              <div style={{ ...card, marginBottom: 12 }}>
-                <p style={{ ...cardTitle }}>WhatsApp automation</p>
+              <div style={{ ...card, marginBottom: GAP_SECTION }}>
+                <p style={{ ...sectionTitle }}>WhatsApp automation</p>
                 {/* Working is quiet (ink, with its tick); only a chain that is
                     not sending or not receiving takes clay. */}
-                <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 10 }}>
-                  <span style={{ fontSize: 12, color: waStatus.sending === "ok" ? t.ink2 : t.clay }}>
+                <div style={{ display: "flex", gap: SP[1], flexWrap: "wrap", marginBottom: SP[4] }}>
+                  <span style={{ fontSize: FS.sm, fontWeight: 600, lineHeight: 1.4, borderRadius: RADIUS.chip, padding: "8px 14px", background: waStatus.sending === "ok" ? t.sunk : t.clayTint, color: waStatus.sending === "ok" ? t.ink2 : t.clay }}>
                     {waStatus.sending === "ok" ? "✓ Sending live" : "✕ Sending not configured"}
                   </span>
-                  <span style={{ fontSize: 12, color: waStatus.receiving === "ok" ? t.ink2 : t.clay }}>
+                  <span style={{ fontSize: FS.sm, fontWeight: 600, lineHeight: 1.4, borderRadius: RADIUS.chip, padding: "8px 14px", background: waStatus.receiving === "ok" ? t.sunk : t.clayTint, color: waStatus.receiving === "ok" ? t.ink2 : t.clay }}>
                     {waStatus.receiving === "ok"
                       ? "✓ Receiving live"
                       : waStatus.receiving === "never_received"
@@ -2088,7 +2129,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                       ? "✕ Receiving not configured"
                       : "? Receiving unknown"}
                   </span>
-                  <span style={{ fontSize: 12, color: t.ink2 }}>
+                  <span style={{ fontSize: FS.sm, lineHeight: 1.4, padding: "8px 4px", color: t.ink2, fontVariantNumeric: "tabular-nums" }}>
                     {waStatus.inbox.outbound} sent · {waStatus.inbox.inbound} received
                   </span>
                 </div>
@@ -2096,12 +2137,12 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 {/* Per-automation activity: which templates fired, how often,
                     and when the last one went out. */}
                 {waStatus.automations.length > 0 && (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                  <div style={{ display: "flex", gap: SP[1], flexWrap: "wrap", marginBottom: SP[4] }}>
                     {waStatus.automations.map((a) => (
                       <span
                         key={a.name}
                         title={a.lastAt ? `last sent ${new Date(a.lastAt).toLocaleString("en-IN")}` : ""}
-                        style={{ fontSize: 11, color: t.ink2, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.chip, padding: "4px 10px" }}
+                        style={{ fontSize: FS.sm, lineHeight: 1.4, color: t.ink2, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.chip, padding: "6px 14px", fontVariantNumeric: "tabular-nums" }}
                       >
                         {a.name} · {a.count}
                         {a.lastAt ? ` · ${new Date(a.lastAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}` : ""}
@@ -2111,38 +2152,38 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 )}
 
                 {waStatus.actions.length > 0 ? (
-                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
+                  <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: SP[1] }}>
                     {waStatus.actions.map((a) => (
-                      <li key={a} style={{ fontSize: 12, color: t.ink2, lineHeight: 1.55 }}>{a}</li>
+                      <li key={a} style={{ fontSize: FS.base, color: t.ink2, lineHeight: 1.55 }}>{a}</li>
                     ))}
                   </ul>
                 ) : waStatus.inbox.totalMessages === 0 ? (
-                  <p style={{ fontSize: 12, color: t.ink2 }}>
+                  <p style={{ fontSize: FS.base, lineHeight: 1.5, color: t.ink2 }}>
                     Everything is connected — no conversations yet. Sends and replies will appear here.
                   </p>
                 ) : null}
-                <p style={{ fontSize: 11, color: t.ink2, marginTop: 10 }}>
-                  Webhook URL: <code>{waStatus.webhook.callbackUrl}</code> · subscribe to <code>{waStatus.webhook.subscribeTo}</code>
+                <p style={{ fontSize: FS.sm, lineHeight: 1.6, color: t.ink2, marginTop: SP[4], wordBreak: "break-word" }}>
+                  Webhook URL: <code style={{ fontSize: FS.xs, color: t.ink1, background: t.sunk, borderRadius: 6, padding: "2px 6px" }}>{waStatus.webhook.callbackUrl}</code> · subscribe to <code style={{ fontSize: FS.xs, color: t.ink1, background: t.sunk, borderRadius: 6, padding: "2px 6px" }}>{waStatus.webhook.subscribeTo}</code>
                 </p>
               </div>
             )}
 
             {threads && threads.length > 0 && (
-              <div style={{ ...card, marginBottom: 12, padding: 0, overflow: "hidden" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 16px 10px" }}>
-                  <p style={{ ...cardTitle, marginBottom: 0 }}>WhatsApp inbox</p>
+              <div style={{ ...card, marginBottom: GAP_SECTION, padding: 0, overflow: "hidden" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: SP[2], padding: "24px 24px 16px" }}>
+                  <p style={{ ...sectionTitle, marginBottom: 0 }}>WhatsApp inbox</p>
                   {/* A reply from her is movement in the conversation, so unread
                       is teal — not clay: nothing has been missed yet. */}
                   {threads.reduce((n, th) => n + th.unread, 0) > 0 && (
-                    <span style={{ background: t.teal, color: t.card, fontSize: 10, fontWeight: 800, borderRadius: RADIUS.chip, padding: "2px 8px" }}>
+                    <span style={{ background: t.teal, color: t.card, fontSize: FS.xs, fontWeight: 700, lineHeight: 1.4, borderRadius: RADIUS.chip, padding: "3px 10px" }}>
                       {threads.reduce((n, th) => n + th.unread, 0)} new
                     </span>
                   )}
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: openThread ? "minmax(0,260px) minmax(0,1fr)" : "1fr", borderTop: `1px solid ${t.hairline}` }}>
+                <div style={{ display: "grid", gridTemplateColumns: openThread ? "minmax(0,300px) minmax(0,1fr)" : "1fr", borderTop: `1px solid ${t.hairline}` }}>
                   {/* thread list */}
-                  <div style={{ borderRight: openThread ? `1px solid ${t.hairline}` : "none", maxHeight: 420, overflowY: "auto" }}>
+                  <div style={{ borderRight: openThread ? `1px solid ${t.hairline}` : "none", maxHeight: 480, overflowY: "auto" }}>
                     {threads.map((th) => {
                       const last = th.messages[th.messages.length - 1];
                       const active = openThread === th.phone;
@@ -2152,26 +2193,25 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                           key={th.phone}
                           onClick={() => openConversation(th.phone)}
                           style={{
-                            display: "block", width: "100%", textAlign: "left", padding: "11px 14px", cursor: "pointer",
+                            display: "block", width: "100%", minHeight: 64, textAlign: "left", padding: "12px 24px", cursor: "pointer",
                             background: active ? t.sunk : "transparent",
                             border: "none", borderBottom: `1px solid ${t.hairline}`,
-                            borderLeft: `2px solid ${active ? t.teal : "transparent"}`,
                           }}
                         >
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <span style={{ fontSize: 12.5, fontWeight: 700, color: t.ink1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: SP[1] }}>
+                            <span style={{ fontSize: FS.base, fontWeight: 600, color: t.ink1 }}>
                               {th.name || lead?.name || `+${th.phone}`}
                             </span>
-                            {th.unread > 0 && <span style={{ width: 7, height: 7, borderRadius: RADIUS.chip, background: t.teal }} />}
+                            {th.unread > 0 && <span style={{ width: 8, height: 8, borderRadius: RADIUS.chip, background: t.teal }} />}
                             {/* Her budget bracket, right here in the inbox. No
                                 external tool could show this next to her message. */}
                             {lead?.budget && (
-                              <span style={{ marginLeft: "auto", fontSize: 9.5, fontWeight: 700, color: budgetRank(lead.budget) === 3 ? t.ink1 : t.ink2 }}>
+                              <span style={{ marginLeft: "auto", fontSize: FS.xs, fontWeight: 600, color: budgetRank(lead.budget) === 3 ? t.ink1 : t.ink2 }}>
                                 {budgetShort(lead.budget)}
                               </span>
                             )}
                           </div>
-                          <p style={{ fontSize: 11, color: th.unread ? t.ink1 : t.ink2, marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          <p style={{ fontSize: FS.sm, color: th.unread ? t.ink1 : t.ink2, marginTop: SP[0], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {last?.direction === "out" ? "You: " : ""}{last?.text || ""}
                           </p>
                         </button>
@@ -2187,64 +2227,65 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     const open = th.windowMinutesLeft > 0;
                     const hrs = Math.floor(th.windowMinutesLeft / 60);
                     return (
-                      <div style={{ display: "flex", flexDirection: "column", maxHeight: 420 }}>
-                        <div style={{ padding: "10px 14px", borderBottom: `1px solid ${t.hairline}`, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span style={{ fontSize: 12.5, fontWeight: 700 }}>{th.name || lead?.name || `+${th.phone}`}</span>
-                          {lead?.score != null && <span style={{ fontSize: 10.5, color: t.ink2 }}>score {lead.score}</span>}
-                          {lead?.paid && <span style={{ fontSize: 10, fontWeight: 700, color: t.won }}>PAID</span>}
-                          <span style={{ marginLeft: "auto", fontSize: 10, fontWeight: 700, color: open ? t.teal : t.ink2 }}>
+                      <div style={{ display: "flex", flexDirection: "column", maxHeight: 480 }}>
+                        <div style={{ padding: "8px 12px 8px 20px", borderBottom: `1px solid ${t.hairline}`, display: "flex", alignItems: "center", gap: SP[2], flexWrap: "wrap" }}>
+                          <span style={{ fontSize: FS.md, fontWeight: 600 }}>{th.name || lead?.name || `+${th.phone}`}</span>
+                          {lead?.score != null && <span style={{ fontSize: FS.sm, color: t.ink2 }}>score {lead.score}</span>}
+                          {lead?.paid && <span style={{ fontSize: FS.xs, fontWeight: 700, color: t.won }}>PAID</span>}
+                          <span style={{ marginLeft: "auto", fontSize: FS.xs, fontWeight: 600, color: open ? t.teal : t.ink2 }}>
                             {open ? `${hrs > 0 ? `${hrs}h` : `${th.windowMinutesLeft}m`} free-reply window` : "window closed"}
                           </span>
-                          <button onClick={() => setOpenThread(null)} style={{ background: "none", border: "none", color: t.ink2, cursor: "pointer", fontSize: 15 }}>×</button>
+                          <button onClick={() => setOpenThread(null)} className="desk-lift" style={{ width: 40, height: 40, display: "inline-grid", placeItems: "center", background: "transparent", border: `1px solid ${t.hairline}`, borderRadius: RADIUS.chip, color: t.ink2, cursor: "pointer", fontSize: FS.lg, lineHeight: 1 }}>×</button>
                         </div>
 
-                        <div style={{ flex: 1, overflowY: "auto", padding: "12px 14px", display: "grid", gap: 8 }}>
+                        <div style={{ flex: 1, overflowY: "auto", padding: "16px 20px", display: "grid", gap: SP[2] }}>
                           {th.messages.map((m, i) => (
                             <div key={i} style={{ justifySelf: m.direction === "out" ? "end" : "start", maxWidth: "78%" }}>
                               {/* Same pairing as Pipeline's timeline: his on sunk, hers on card. */}
                               <div style={{
                                 background: m.direction === "out" ? t.sunk : t.card,
                                 border: `1px solid ${t.hairline}`,
-                                borderRadius: RADIUS.card, padding: "8px 11px", fontSize: 12.5, color: t.ink1, whiteSpace: "pre-wrap", wordBreak: "break-word",
+                                borderRadius: 14, padding: "10px 14px", fontSize: FS.base, lineHeight: 1.5, color: t.ink1, whiteSpace: "pre-wrap", wordBreak: "break-word",
                               }}>
                                 {m.mediaId && key ? <Attachment t={t} m={m} apiKey={key} phone={th.phone} clientName={th.name || lead?.name || ""} pass={mediaPass} passFailed={mediaPassFailed} /> : null}
                                 {m.text}
                               </div>
-                              <p style={{ fontSize: 9.5, color: t.ink2, marginTop: 3, textAlign: m.direction === "out" ? "right" : "left" }}>
+                              <p style={{ fontSize: FS.xs, color: t.ink2, marginTop: SP[0], textAlign: m.direction === "out" ? "right" : "left" }}>
                                 {new Date(m.ts).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                               </p>
                             </div>
                           ))}
                         </div>
 
-                        <div style={{ borderTop: `1px solid ${t.hairline}`, padding: "10px 12px" }}>
+                        <div style={{ borderTop: `1px solid ${t.hairline}`, padding: "12px 20px 16px" }}>
                           {open ? (
                             <>
-                              <div style={{ display: "flex", gap: 8 }}>
+                              <div style={{ display: "flex", gap: SP[2], alignItems: "flex-end" }}>
                                 <textarea
                                   value={draft}
                                   onChange={(e) => setDraft(e.target.value)}
                                   onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) sendReply(); }}
                                   placeholder="Reply… (⌘/Ctrl + Enter to send)"
                                   rows={2}
-                                  style={{ flex: 1, resize: "none", background: t.card, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.card, color: t.ink1, fontSize: 12.5, padding: "8px 10px", fontFamily: "inherit" }}
+                                  style={{ flex: 1, resize: "none", background: t.card, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.cell, color: t.ink1, fontSize: FS.base, lineHeight: 1.5, padding: "10px 14px", fontFamily: "inherit" }}
                                 />
                                 <button
                                   onClick={sendReply}
                                   disabled={sending || !draft.trim()}
-                                  style={{ alignSelf: "stretch", padding: "0 16px", borderRadius: RADIUS.card, border: "none", background: draft.trim() ? t.teal : t.sunk, color: draft.trim() ? t.card : t.ink2, fontSize: 12.5, fontWeight: 800, cursor: draft.trim() && !sending ? "pointer" : "default" }}
+                                  className="desk-lift"
+                                  style={{ minHeight: 46, padding: "0 22px", borderRadius: RADIUS.chip, border: 0, background: draft.trim() ? t.action : t.sunk, color: draft.trim() ? t.onAction : t.ink2, boxShadow: draft.trim() ? `0 6px 16px -8px ${t.shadow}` : "none", fontSize: FS.base, fontWeight: 600, cursor: draft.trim() && !sending ? "pointer" : "default" }}
                                 >
                                   {sending ? "…" : "Send"}
                                 </button>
                               </div>
-                              <p style={{ fontSize: 9.5, color: t.ink2, marginTop: 6 }}>Free-form replies cost nothing inside her 24-hour window.</p>
+                              <p style={{ fontSize: FS.xs, color: t.ink2, marginTop: SP[1] }}>Free-form replies cost nothing inside her 24-hour window.</p>
                             </>
                           ) : (
-                            <p style={{ fontSize: 11, color: t.ink2 }}>
+                            <p style={{ fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 }}>
                               Her 24-hour window has closed — a free reply is no longer possible. Send an approved template from WhatsApp Manager, or wait for her to message again.
                             </p>
                           )}
-                          {sendError && <p style={{ fontSize: 11, color: t.clay, marginTop: 6 }}>{sendError}</p>}
+                          {sendError && <p style={{ fontSize: FS.sm, fontWeight: 600, color: t.clay, marginTop: SP[1] }}>{sendError}</p>}
                         </div>
                       </div>
                     );
@@ -2254,16 +2295,16 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
             )}
 
             {/* lead table */}
-            <div style={{ ...card, overflowX: "auto" }}>
-              <p style={cardTitle}>Latest leads — tap to act</p>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+            <div style={{ ...card, overflowX: "auto", marginBottom: GAP_SECTION }}>
+              <p style={sectionTitle}>Latest leads — tap to act</p>
+              <div style={{ display: "flex", gap: SP[1], flexWrap: "wrap", marginBottom: SP[4] }}>
                 {["All", "₹20k ready", "Best 75+", "New", "Booked", "Cancelled", "No-show"].map((f) => (
                   <button
                     key={f}
                     onClick={() => setLeadFilter(f)}
                     style={{
-                      padding: "4px 11px", borderRadius: RADIUS.chip, fontSize: 11, fontWeight: 600, cursor: "pointer",
-                      background: leadFilter === f ? t.ink1 : "transparent",
+                      minHeight: 40, padding: "0 18px", borderRadius: RADIUS.chip, fontSize: FS.sm, fontWeight: 600, cursor: "pointer",
+                      background: leadFilter === f ? t.ink1 : t.card,
                       color: leadFilter === f ? t.card : t.ink2,
                       border: `1px solid ${leadFilter === f ? t.ink1 : t.hairline}`,
                     }}
@@ -2272,11 +2313,11 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                   </button>
                 ))}
               </div>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 640 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: FS.base, lineHeight: 1.45, minWidth: 820 }}>
                 <thead>
                   <tr style={{ color: t.ink2, textAlign: "left" }}>
                     {["When", "Name", "Score", "Budget", "Src", "Session", "Contact", "Outcome"].map((h) => (
-                      <th key={h} style={{ padding: "6px 8px", fontWeight: 600, fontSize: 10.5, letterSpacing: "0.08em", textTransform: "uppercase", borderBottom: `1px solid ${t.hairline}` }}>{h}</th>
+                      <th key={h} style={{ padding: "10px 10px", fontWeight: 600, fontSize: FS.sm, whiteSpace: "nowrap", borderBottom: `1px solid ${t.hairline}` }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -2305,13 +2346,13 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                     const scColor = sc >= 75 ? t.ink1 : t.ink2;
                     return (
                       <tr key={l.row} style={{ borderBottom: `1px solid ${t.hairline}` }}>
-                        <td style={{ padding: "8px", color: t.ink2, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                        <td style={{ padding: "12px 10px", color: t.ink2, fontSize: FS.sm, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
                           {fmtDay(d)} {d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
                         </td>
-                        <td style={{ padding: "8px", fontWeight: 600 }}>{l.name || "—"}<br />
-                          <span style={{ fontWeight: 400, fontSize: 10.5, color: t.ink2 }}>{l.city}</span>
+                        <td style={{ padding: "12px 10px", fontWeight: 600, color: t.ink1 }}>{l.name || "—"}<br />
+                          <span style={{ fontWeight: 400, fontSize: FS.xs, color: t.ink2 }}>{l.city}</span>
                         </td>
-                        <td style={{ padding: "8px" }}>
+                        <td style={{ padding: "12px 10px", whiteSpace: "nowrap" }}>
                           <span
                             style={{ color: scColor, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
                             title={
@@ -2327,38 +2368,38 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                           {/* Severity and intent are different questions, so the
                               column says which one it is showing. */}
                           {l.scoreBasis === "severity" && (
-                            <span style={{ fontSize: 9, color: t.ink2 }}> sev</span>
+                            <span style={{ fontSize: FS.xs, color: t.ink2 }}> sev</span>
                           )}
                           {l.scoreBasis === "intent" && l.scoreAnswered < 6 && (
-                            <span style={{ fontSize: 9, color: t.ink2 }}> {l.scoreAnswered}/10</span>
+                            <span style={{ fontSize: FS.xs, color: t.ink2 }}> {l.scoreAnswered}/10</span>
                           )}
-                          <span style={{ fontSize: 10, color: t.ink2 }}> {l.tier}</span>
+                          <span style={{ fontSize: FS.xs, color: t.ink2 }}> {l.tier}</span>
                         </td>
-                        <td style={{ padding: "8px", whiteSpace: "nowrap" }}>
+                        <td style={{ padding: "12px 10px", whiteSpace: "nowrap" }}>
                           {l.budget ? (
-                            <span style={{ fontSize: 11, fontWeight: 700, color: budgetRank(l.budget) === 3 ? t.ink1 : t.ink2 }}>
+                            <span style={{ fontSize: FS.sm, fontWeight: 600, color: budgetRank(l.budget) === 3 ? t.ink1 : t.ink2 }}>
                               {budgetShort(l.budget)}
                             </span>
                           ) : (
-                            <span style={{ fontSize: 11, color: t.ink2 }}>—</span>
+                            <span style={{ fontSize: FS.sm, color: t.ink2 }}>—</span>
                           )}
                           {l.paid && (
-                            <><br /><span style={{ fontSize: 10, fontWeight: 700, color: t.won }}>PAID{l.paidAmount ? ` ₹${l.paidAmount}` : ""}</span></>
+                            <><br /><span style={{ fontSize: FS.xs, fontWeight: 700, color: t.won }}>PAID{l.paidAmount ? ` ₹${l.paidAmount}` : ""}</span></>
                           )}
                         </td>
-                        <td style={{ padding: "8px" }}>
-                          <span style={{ width: 8, height: 8, borderRadius: 2, display: "inline-block", background: SRC[l.source === "fb" || l.source === "ig" ? l.source : "other"], marginRight: 5 }} />
+                        <td style={{ padding: "12px 10px", fontSize: FS.sm, color: t.ink2, whiteSpace: "nowrap" }}>
+                          <span style={{ width: 10, height: 10, borderRadius: 3, display: "inline-block", background: SRC[l.source === "fb" || l.source === "ig" ? l.source : "other"], marginRight: 6 }} />
                           {l.source || "—"}
                         </td>
                         {/* Cancelled stays neutral, as everywhere on the desk. */}
-                        <td style={{ padding: "8px", whiteSpace: "nowrap", color: l.cancelled ? t.ink2 : l.booked ? t.ink1 : t.ink2 }}>
+                        <td style={{ padding: "12px 10px", whiteSpace: "nowrap", fontSize: FS.sm, color: l.cancelled ? t.ink2 : l.booked ? t.ink1 : t.ink2 }}>
                           {l.cancelled ? (
                             <>
-                              <span style={{ fontWeight: 700, fontSize: 10.5, letterSpacing: "0.04em" }}>✕ CANCELLED</span>
+                              <span style={{ fontWeight: 700, fontSize: FS.xs, letterSpacing: "0.04em" }}>✕ CANCELLED</span>
                               {l.sessionDate && (
                                 <>
                                   <br />
-                                  <span style={{ fontSize: 10.5, color: t.ink2, textDecoration: "line-through" }}>
+                                  <span style={{ fontSize: FS.xs, color: t.ink2, textDecoration: "line-through" }}>
                                     {l.sessionDate.replace(/ \d{4}/, "")}
                                   </span>
                                 </>
@@ -2370,9 +2411,9 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                             "not booked"
                           )}
                         </td>
-                        <td style={{ padding: "8px", minWidth: 190 }}>
+                        <td style={{ padding: "10px 10px", minWidth: 220 }}>
                           {l.booked && l.showed !== "Y" && l.showed !== "N" && (l.closedAmt ?? 0) <= 0 ? (
-                            <div style={{ display: "grid", gap: 5 }}>
+                            <div style={{ display: "grid", gap: SP[1] }}>
                               <SequenceButtons t={t} lead={l} onSend={(row, step) => mark(row, step, new Date().toISOString())} />
                               <MeetLinkEditor t={t} lead={l} onSave={(row, url) => mark(row, "meetlink", url)} />
                             </div>
@@ -2381,19 +2422,19 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                               const msg = buildMessage(l);
                               if (!l.phone)
                                 return msg ? (
-                                  <span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>
-                                    <span style={{ color: t.clay, fontSize: 11 }}>✕ no phone</span>
+                                  <span style={{ display: "inline-flex", gap: SP[2], alignItems: "center" }}>
+                                    <span style={{ color: t.clay, fontSize: FS.sm, fontWeight: 600 }}>✕ no phone</span>
                                     <CopyBtn t={t} text={msg.text} />
                                   </span>
                                 ) : (
-                                  <span style={{ color: t.clay, fontSize: 11 }}>✕ no phone</span>
+                                  <span style={{ color: t.clay, fontSize: FS.sm, fontWeight: 600 }}>✕ no phone</span>
                                 );
-                              if (!msg) return <span style={{ color: t.ink2, fontSize: 11 }}>—</span>;
+                              if (!msg) return <span style={{ color: t.ink2, fontSize: FS.sm }}>—</span>;
                               return (
-                                <span style={{ display: "inline-flex", gap: 5, alignItems: "center", whiteSpace: "nowrap" }}>
+                                <span style={{ display: "inline-flex", gap: SP[2], alignItems: "center", whiteSpace: "nowrap" }}>
                                   <a href={waHref(l.phone, msg.text)} target="_blank" rel="noreferrer"
                                     title={`Opens WhatsApp with the ${msg.kind} message pre-typed — review, then send`}
-                                    style={{ color: t.teal, fontWeight: 700, textDecoration: "none" }}>
+                                    style={{ color: t.teal, fontSize: FS.sm, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3 }}>
                                     WA · {msg.kind} ↗
                                   </a>
                                   <CopyBtn t={t} text={msg.text} />
@@ -2402,7 +2443,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                             })()
                           )}
                         </td>
-                        <td style={{ padding: "8px", whiteSpace: "nowrap" }}>
+                        <td style={{ padding: "12px 10px", whiteSpace: "nowrap", fontSize: FS.sm }}>
                           {(l.closedAmt ?? 0) > 0 ? (
                             <span style={{ color: t.won, fontWeight: 700 }}>✓ ₹{(l.closedAmt ?? 0).toLocaleString("en-IN")}</span>
                           ) : l.showed === "Y" ? (
@@ -2412,7 +2453,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                           ) : l.showed === "N" ? (
                             <span style={{ color: t.ink2 }}>✕ no-show</span>
                           ) : (
-                            <span style={{ color: t.ink2, fontSize: 11 }}>—</span>
+                            <span style={{ color: t.ink2, fontSize: FS.sm }}>—</span>
                           )}
                         </td>
                       </tr>

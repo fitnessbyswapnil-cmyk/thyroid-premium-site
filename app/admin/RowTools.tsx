@@ -13,7 +13,7 @@
  * of them on its ONE primary button ("Open notes" around her call, "Review and
  * send summary" after it) and keep the rest as quiet links, without a second
  * copy of the tab handling below. RowTools, the strip, is the same hook drawn
- * as three quiet buttons.
+ * as three small outlined pills.
  *
  * Every state a tap can end in is said on the row itself, in words: what is
  * missing from her notes, that her WhatsApp window has shut, the hint the
@@ -24,7 +24,7 @@ import {
   afterSend, istClock, reportChip, summaryFromReply, summaryWaLink,
   type RowToolSet, type SavedReport, type SummaryView,
 } from "@/lib/admin-actions";
-import { DARK, LIGHT, type Tokens } from "./tokens";
+import { DARK, FS, LIGHT, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 
 /** The slice of Today's palette this strip paints with — all from ./tokens. */
@@ -35,8 +35,8 @@ export type Ink = {
 
 /**
  * The tokens as Ink, for either theme. `dim` maps to ink2, not ink3: these
- * strips carry 12.5px sentences a man reads between calls, and ink3 is a
- * 3.25:1 label grey. `onAccent` is the text ON a filled chip, which flips with
+ * strips carry the sentences a man reads between calls, and ink3 is a
+ * quiet label grey. `onAccent` is the text ON a filled chip, which flips with
  * the theme because the fills do.
  */
 export function inkOf(dark: boolean): Ink {
@@ -44,7 +44,7 @@ export function inkOf(dark: boolean): Ink {
   return {
     bg: t.paper, card: t.card, line: t.hairline, text: t.ink1, dim: t.ink2,
     accent: t.teal, good: t.won, warn: t.amber, bad: t.clay,
-    onAccent: dark ? t.paper : "#FFFFFF", sunk: t.sunk,
+    onAccent: dark ? t.paper : t.onAction, sunk: t.sunk,
   };
 }
 
@@ -113,8 +113,8 @@ export function ReportChip({ report, ink, mode }: { report: SavedReport; ink: In
   const chip = reportChip(report, mode);
   if (!chip) return null;
   const base: React.CSSProperties = {
-    display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 10px", borderRadius: 999,
-    fontSize: 11.5, fontWeight: 600, lineHeight: 1.4, whiteSpace: "nowrap",
+    display: "inline-flex", alignItems: "center", gap: 6, minHeight: 30, boxSizing: "border-box", padding: "4px 12px",
+    borderRadius: RADIUS.chip, fontSize: FS.xs, fontWeight: 600, lineHeight: 1.4, whiteSpace: "nowrap",
   };
   if (!chip.url) {
     // `sunk` is the system's "nothing was owed here": absence, not a fault.
@@ -123,7 +123,7 @@ export function ReportChip({ report, ink, mode }: { report: SavedReport; ink: In
   return (
     <a href={chip.url} target="_blank" rel="noopener noreferrer" title="Open the newest report she sent"
       // Inline colour and underline: globals.css resets every link to inherit.
-      style={{ ...base, color: ink.accent, background: `${ink.accent}14`, border: `1px solid ${ink.accent}44`, textDecoration: "none" }}>
+      style={{ ...base, color: ink.accent, background: `color-mix(in srgb, ${ink.accent} 8%, transparent)`, border: `1px solid color-mix(in srgb, ${ink.accent} 27%, transparent)`, textDecoration: "none" }}>
       {chip.label}
       {chip.note ? <span style={{ color: ink.dim, fontWeight: 500 }}>· {chip.note}</span> : null}
     </a>
@@ -296,7 +296,7 @@ export function DriveStatus({ tools, t, ink, name, phone, inlineSend = true }: {
   tools: DriveTools; t: Tokens; ink: Ink; name: string; phone: string; inlineSend?: boolean;
 }) {
   const { summary, busy } = tools;
-  const line = (color: string): React.CSSProperties => ({ marginTop: 8, fontSize: 12, lineHeight: 1.45, color });
+  const line = (color: string): React.CSSProperties => ({ marginTop: 8, fontSize: FS.sm, lineHeight: 1.5, color });
   const link: React.CSSProperties = { color: ink.accent, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 2 };
   const dot = <span aria-hidden style={{ color: ink.dim }}>·</span>;
   // A separator travels with the item after it, so a wrapped line never ends on a dot.
@@ -310,7 +310,7 @@ export function DriveStatus({ tools, t, ink, name, phone, inlineSend = true }: {
     const wa = summary.sentAt || summary.windowOpen ? "" : summaryWaLink(phone, name, summary.waText);
     status = (
       <>
-        <div style={{ marginTop: 9, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 8px", fontSize: 12.5, lineHeight: 1.4 }}>
+        <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 10px", fontSize: FS.sm, lineHeight: 1.5 }}>
           <span style={{ color: ink.accent, fontWeight: 700 }}>Summary ready</span>
           {after(<a href={summary.pdfUrl} target="_blank" rel="noopener noreferrer" style={link}>Open</a>)}
           {summary.sentAt
@@ -327,7 +327,7 @@ export function DriveStatus({ tools, t, ink, name, phone, inlineSend = true }: {
             himself), so it gets its own line and its own sentence. */}
         {!summary.sentAt && !summary.windowOpen && (
           wa ? (
-            <div style={{ marginTop: 9 }}>
+            <div style={{ marginTop: 10 }}>
               {inlineSend ? (
                 <Button t={t} variant="secondary" size="sm" onClick={() => void tools.sendSummaryFromPhone()}>
                   Send from your phone
@@ -384,26 +384,26 @@ export function DriveStatus({ tools, t, ink, name, phone, inlineSend = true }: {
 
 type Props = DriveToolsOptions & { t: Tokens; tools: RowToolSet };
 
-/** The strip: the same three jobs as quiet buttons, on any row that is not a journey card. */
+/** The strip: the same three jobs as small outlined pills, on any row that is not a journey card. */
 export default function RowTools({ t, tools, ...opts }: Props) {
   const d = useDriveTools(opts);
   const summaryBusy = d.busy.summary || d.busy.send;
   return (
-    <div style={{ marginTop: 10 }}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+    <div style={{ marginTop: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
         {tools.notes && (
-          <Button t={t} variant="quiet" size="sm" busy={d.busy.notes} title="Open her call-notes Doc" onClick={() => void d.openNotes()}>
+          <Button t={t} variant="secondary" size="sm" busy={d.busy.notes} title="Open her call-notes Doc" onClick={() => void d.openNotes()}>
             {d.busy.notes ? "Opening…" : "Notes"}
           </Button>
         )}
         {tools.summary && (
-          <Button t={t} variant="quiet" size="sm" busy={d.busy.summary} disabled={summaryBusy && !d.busy.summary}
+          <Button t={t} variant="secondary" size="sm" busy={d.busy.summary} disabled={summaryBusy && !d.busy.summary}
             title="Turn her notes into the consultation summary PDF" onClick={() => void d.makeSummary()}>
             {d.busy.summary ? "Making…" : "Summary"}
           </Button>
         )}
         {tools.drive && (
-          <Button t={t} variant="quiet" size="sm" busy={d.busy.drive} title="Open her folder in Google Drive" onClick={() => void d.openFolder()}>
+          <Button t={t} variant="secondary" size="sm" busy={d.busy.drive} title="Open her folder in Google Drive" onClick={() => void d.openFolder()}>
             {d.busy.drive ? "Opening…" : "Drive"}
           </Button>
         )}

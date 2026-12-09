@@ -22,7 +22,7 @@ import { useEffect, useState, useCallback } from "react";
 import AnalyticsDashboard from "./AnalyticsDashboard";
 import Today from "./Today";
 import Pipeline from "./Pipeline";
-import { LIGHT, DARK, FONT, RADIUS, type Tokens } from "./tokens";
+import { LIGHT, DARK, FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
 
 type Tab = "today" | "pipeline" | "analytics";
@@ -94,7 +94,7 @@ export default function AdminShell() {
   const onPipeline = tab === "pipeline";
 
   return (
-    <main style={{ background: t.paper, minHeight: "100vh", color: t.ink1 }}>
+    <main style={{ background: t.paper, minHeight: "100vh", color: t.ink1, fontFamily: FONT.sans, ...deskVars(t) }}>
       <header
         style={{
           position: "sticky",
@@ -102,14 +102,16 @@ export default function AdminShell() {
           zIndex: 20,
           background: t.card,
           borderBottom: `1px solid ${t.hairline}`,
+          boxShadow: `0 8px 24px -20px ${t.shadow}`,
         }}
       >
-        <div style={{ maxWidth: 1180, margin: "0 auto", padding: "12px 18px", display: "flex", alignItems: "baseline", gap: 20, flexWrap: "wrap" }}>
-          <strong style={{ fontFamily: FONT.serif, fontWeight: 500, fontSize: 21, letterSpacing: "-.01em", color: t.ink1 }}>
+        <div className="desk-head" style={{ maxWidth: 1240, margin: "0 auto", padding: "14px 28px", display: "flex", alignItems: "center", gap: 28, flexWrap: "wrap" }}>
+          <strong style={{ fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.xl, letterSpacing: "-0.02em", color: t.ink1, display: "inline-flex", alignItems: "center", gap: 10 }}>
+            <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: RADIUS.chip, background: t.action, boxShadow: `0 0 0 4px ${t.clayTint}` }} />
             Practice
           </strong>
 
-          <nav style={{ display: "flex", gap: 18 }}>
+          <nav style={{ display: "flex", gap: 4, padding: 4, borderRadius: RADIUS.chip, background: t.sunk, border: `1px solid ${t.hairline}` }}>
             {([
               { id: "today" as const, label: "Today" },
               { id: "pipeline" as const, label: "Pipeline" },
@@ -121,15 +123,18 @@ export default function AdminShell() {
                   key={x.id}
                   onClick={() => go(x.id)}
                   aria-current={on ? "page" : undefined}
+                  className="desk-tab"
                   style={{
-                    background: "transparent",
+                    whiteSpace: "nowrap",
+                    background: on ? t.card : "transparent",
                     border: 0,
-                    padding: "2px 0 5px",
+                    borderRadius: RADIUS.chip,
+                    padding: "9px 22px",
                     fontFamily: FONT.sans,
-                    fontSize: 13.5,
-                    fontWeight: on ? 600 : 400,
+                    fontSize: FS.md,
+                    fontWeight: on ? 700 : 500,
                     color: on ? t.ink1 : t.ink2,
-                    borderBottom: on ? `2px solid ${t.teal}` : "2px solid transparent",
+                    boxShadow: on ? `0 1px 2px ${t.shadowSoft}, 0 6px 14px -8px ${t.shadow}` : "none",
                     cursor: "pointer",
                   }}
                 >
@@ -139,18 +144,18 @@ export default function AdminShell() {
             })}
           </nav>
 
-          <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
-            <span style={{ fontFamily: FONT.mono, fontSize: 11.5, color: t.ink2 }}>
+          <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 16 }}>
+            <span className="desk-clock" style={{ fontFamily: FONT.mono, fontSize: FS.sm, color: t.ink2 }}>
               {new Date().toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: true })}
             </span>
             <button
               onClick={toggleTheme}
               aria-label={dark ? "Switch to light" : "Switch to dark"}
-              style={{ background: "transparent", border: `1px solid ${t.hairline}`, color: t.ink2, padding: "4px 11px", borderRadius: RADIUS.chip, fontSize: 11.5, fontFamily: FONT.sans, cursor: "pointer" }}
+              style={{ background: t.card, border: `1px solid ${t.ink3}`, color: t.ink1, padding: "7px 16px", borderRadius: RADIUS.chip, fontSize: FS.sm, fontWeight: 600, fontFamily: FONT.sans, cursor: "pointer" }}
             >
               {dark ? "Light" : "Dark"}
             </button>
-            <a href="/inbox" style={{ fontFamily: FONT.sans, fontSize: 12.5, color: t.teal, textDecoration: "none" }}>
+            <a href="/inbox" style={{ fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600, color: t.teal, textDecoration: "underline", textUnderlineOffset: 4 }}>
               Inbox
             </a>
             {/* This device stays signed in until this is pressed — the key now
@@ -162,7 +167,7 @@ export default function AdminShell() {
                   clearAdminKey();
                   window.location.reload();
                 }}
-                style={{ background: "transparent", border: 0, color: t.ink2, padding: 0, fontSize: 12.5, fontFamily: FONT.sans, cursor: "pointer" }}
+                style={{ background: "transparent", border: 0, color: t.ink2, padding: 0, fontSize: FS.base, fontFamily: FONT.sans, cursor: "pointer" }}
               >
                 Log out
               </button>
@@ -171,7 +176,7 @@ export default function AdminShell() {
         </div>
       </header>
 
-      <div style={{ maxWidth: 1180, margin: "0 auto", padding: "18px 18px 90px" }}>
+      <div className="desk-body" style={{ maxWidth: 1240, margin: "0 auto", padding: "32px 28px 96px" }}>
         {/* Each tab mounts on its first visit and then stays mounted, only hidden:
             re-mounting the analytics tab on every switch would re-run every call,
             and mounting it before he opens it fired those calls on every load. */}
@@ -211,9 +216,10 @@ function KeyGate({ t }: { t: Tokens }) {
         const k = entry.trim();
         if (k) saveAdminKey(k);
       }}
-      style={{ display: "grid", gap: 12, width: "min(340px,100%)", margin: "48px auto" }}
+      className="desk-rise"
+      style={{ display: "grid", gap: 14, width: "min(400px,100%)", margin: "64px auto", padding: 32, background: t.card, borderRadius: RADIUS.card, border: `1px solid ${t.hairline}`, boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}` }}
     >
-      <label htmlFor="today-key" style={{ color: t.ink2, fontFamily: FONT.sans, fontSize: 15 }}>
+      <label htmlFor="today-key" style={{ color: t.ink1, fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.xl, letterSpacing: "-0.01em" }}>
         Admin key
       </label>
       <input
@@ -222,17 +228,29 @@ function KeyGate({ t }: { t: Tokens }) {
         autoComplete="current-password"
         value={entry}
         onChange={(e) => setEntry(e.target.value)}
-        style={{ padding: "12px 14px", borderRadius: RADIUS.chip, border: `1px solid ${t.hairline}`, background: t.card, color: t.ink1, fontSize: 16, fontFamily: FONT.sans }}
+        style={{ padding: "13px 18px", borderRadius: RADIUS.chip, border: `1px solid ${t.ink3}`, background: t.card, color: t.ink1, fontSize: FS.md, fontFamily: FONT.sans }}
       />
       <button
         type="submit"
-        style={{ padding: "12px 14px", borderRadius: RADIUS.chip, border: 0, background: t.teal, color: t.paper, fontWeight: 700, fontSize: 15, cursor: "pointer", fontFamily: FONT.sans }}
+        className="desk-lift"
+        style={{ padding: "14px 18px", borderRadius: RADIUS.chip, border: 0, background: t.action, color: t.onAction, fontWeight: 700, fontSize: FS.md, cursor: "pointer", fontFamily: FONT.sans, boxShadow: `0 6px 16px -8px ${t.shadow}` }}
       >
         Open Today
       </button>
-      <p style={{ margin: 0, color: t.ink2, fontFamily: FONT.sans, fontSize: 13 }}>
+      <p style={{ margin: 0, color: t.ink2, fontFamily: FONT.sans, fontSize: FS.sm }}>
         This device remembers it until you log out. It unlocks every tab.
       </p>
     </form>
   );
+}
+
+/** The theme's colours as custom properties, for desk.css (selection, focus, marker, lift). */
+function deskVars(t: Tokens): React.CSSProperties {
+  return {
+    "--desk-marker": t.marker,
+    "--desk-marker-ink": t.markerInk,
+    "--desk-ring": t.action,
+    "--desk-hairline": t.hairline,
+    "--desk-e2": `0 2px 4px ${t.shadowSoft}, 0 22px 44px -18px ${t.shadow}`,
+  } as React.CSSProperties;
 }

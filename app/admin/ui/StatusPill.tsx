@@ -6,22 +6,22 @@
  * "progress": won green and teal sit close together for anyone colourblind,
  * and the tick against the dot is what tells them apart.
  *
- *   ok         won, outlined, tick       sent, paid, confirmed
+ *   ok         won on a won tint, tick   sent, paid, confirmed
  *   progress   teal, outlined, dot       sending, booked, in progress
  *   attention  amber on amberTint, "!"   waiting too long, high is bad
  *   failed     clay on clayTint, cross   should have happened and didn't
  *   neutral    ink2 on sunk, hairline    nothing owed, not applicable
  *
- * Only the two tones that ask for something get a tinted surface; ok and
- * progress stay outlined, so a column of "Sent" pills does not shout. The
- * pill draws its own glyph, so pass it the words only.
+ * ok sits on a light tint of won (a mix of won into the card), the one
+ * coloured outcome; progress stays outlined, so a column of "Booked" pills
+ * does not shout. The pill draws its own glyph, so pass it the words only.
  *
  * Text clears 4.5:1 on its own surface in light and dark (outlined tones on
  * both card and paper); every coloured outline clears 3:1. The neutral
  * hairline is decorative: the words carry that pill.
  */
 import type { JSX } from "react";
-import { FONT, RADIUS, type Tokens } from "../tokens";
+import { FONT, FS, RADIUS, type Tokens } from "../tokens";
 
 export type PillTone = "ok" | "progress" | "attention" | "failed" | "neutral";
 
@@ -30,7 +30,9 @@ type Look = { fg: string; bg: string; bd: string };
 function look(t: Tokens, tone: PillTone): Look {
   switch (tone) {
     case "ok":
-      return { fg: t.won, bg: "transparent", bd: t.won };
+      // Won alone is 4.9:1 on the card and drops under 4.5:1 on its own tint,
+      // so the words take a fifth of ink1: deeper in light, lighter in dark.
+      return { fg: `color-mix(in srgb, ${t.won} 80%, ${t.ink1})`, bg: `color-mix(in srgb, ${t.won} 14%, ${t.card})`, bd: t.won };
     case "progress":
       return { fg: t.teal, bg: "transparent", bd: t.teal };
     case "attention":
@@ -71,17 +73,17 @@ export function StatusPill({ t, tone, children, title }: { t: Tokens; tone: Pill
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 5,
+        gap: 6,
         boxSizing: "border-box",
-        padding: "2px 9px",
+        padding: "4px 12px",
         borderRadius: RADIUS.chip,
         border: `1px solid ${s.bd}`,
         background: s.bg,
         color: s.fg,
         fontFamily: FONT.sans,
-        fontSize: 11.5,
+        fontSize: FS.sm,
         fontWeight: 600,
-        lineHeight: 1.4,
+        lineHeight: 1.3,
         whiteSpace: "nowrap",
         verticalAlign: "middle",
       }}

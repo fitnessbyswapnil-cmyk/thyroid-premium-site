@@ -37,7 +37,7 @@ import type { ModeKey, Modes, SendMode } from "@/lib/send-modes";
 import type { EnvSwitchStatus } from "@/lib/env-switches";
 import { ENV_SWITCHES_TITLE, envSwitchLines } from "@/lib/env-switch-lines";
 import { readAdminKey } from "./adminKey";
-import { DARK, type Tokens } from "./tokens";
+import { DARK, FONT, FS, RADIUS, type Tokens } from "./tokens";
 
 type Row = { kind: "switch" | "approval" | "later"; label: string; help: string; template?: string };
 
@@ -133,7 +133,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
   const { t } = p;
   // Text on a teal fill, flipped with the theme as Today does. Tokens is LIGHT's literal type, so compare as strings.
-  const onAccent = String(t.paper) === DARK.paper ? t.paper : "#FFFFFF";
+  const onAccent = String(t.paper) === DARK.paper ? t.paper : t.onAction;
   const [flags, setFlags] = useState<Flags | null>(null);
   const [switches, setSwitches] = useState<EnvSwitchStatus | null>(null);
   const [stored, setStored] = useState(true);
@@ -239,7 +239,7 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
   };
 
   const chip = (text: string, color: string, background: string): React.ReactNode => (
-    <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 999, fontSize: 11.5, fontWeight: 600,
+    <span style={{ display: "inline-block", padding: "4px 12px", borderRadius: RADIUS.chip, fontSize: FS.xs, fontWeight: 600,
       lineHeight: 1.4, color, background, border: `1px solid ${t.hairline}`, whiteSpace: "nowrap" }}>
       {text}
     </span>
@@ -247,8 +247,9 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
 
   const quiet = (label: string, onClick: () => void, disabled = false): React.ReactNode => (
     <button type="button" onClick={onClick} disabled={disabled}
-      style={{ background: "transparent", border: 0, padding: "8px 2px", color: t.teal, fontSize: 13, fontWeight: 600,
-        cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.5 : 1, textDecoration: "underline", textUnderlineOffset: 2 }}>
+      style={{ display: "inline-flex", alignItems: "center", minHeight: 40, background: "transparent", border: 0, padding: "0 2px",
+        color: t.teal, fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600,
+        cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.5 : 1, textDecoration: "underline", textUnderlineOffset: 3 }}>
       {label}
     </button>
   );
@@ -258,16 +259,17 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
     return (
       <button type="button" role="switch" aria-checked={on} aria-label={ROWS[k].label} aria-busy={saving}
         disabled={disabled || saving} onClick={() => void set(k, !on)}
-        // A 48 x 44 target around a 40 x 24 track: big enough for a thumb.
-        style={{ flex: "none", width: 48, height: 44, padding: 0, background: "transparent", border: 0,
+        // A 52 x 44 target around a 44 x 26 track: big enough for a thumb.
+        style={{ flex: "none", width: 52, height: 44, padding: 0, background: "transparent", border: 0,
           display: "inline-flex", alignItems: "center", justifyContent: "center",
           cursor: disabled ? "not-allowed" : saving ? "wait" : "pointer", opacity: disabled ? 0.45 : 1 }}>
-        <span aria-hidden style={{ position: "relative", width: 40, height: 24, borderRadius: 999,
-          background: on ? t.teal : t.sunk, border: `1px solid ${on ? t.teal : t.hairline}`, boxSizing: "border-box",
-          transition: "background .15s" }}>
-          <span style={{ position: "absolute", top: 2, left: on ? 18 : 2, width: 18, height: 18, borderRadius: 999,
-            background: on ? onAccent : t.card, border: on ? "none" : `1px solid ${t.hairline}`, boxSizing: "border-box",
-            transition: "left .15s" }} />
+        <span aria-hidden style={{ position: "relative", display: "block", width: 44, height: 26, borderRadius: RADIUS.chip,
+          background: on ? t.teal : t.hairline, border: `1px solid ${on ? t.teal : t.ink3}`, boxSizing: "border-box",
+          transition: "background-color .2s ease, border-color .2s ease" }}>
+          <span style={{ position: "absolute", top: on ? 2 : 4, left: on ? 20 : 4, width: on ? 20 : 16, height: on ? 20 : 16,
+            borderRadius: RADIUS.chip, background: on ? t.card : t.ink3,
+            boxShadow: on ? `0 1px 3px ${t.shadow}` : "none",
+            transition: "left .2s cubic-bezier(.23,1,.32,1), top .2s ease, width .2s ease, height .2s ease" }} />
         </span>
       </button>
     );
@@ -278,14 +280,14 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
     const on = flags?.[k] === true;
     const saving = busy === k;
     if (row.kind === "later") {
-      return <div style={{ display: "flex", alignItems: "center", gap: 6 }}>{chip("Coming later", t.ink2, t.sunk)}{sw(k, false, true)}</div>;
+      return <div style={{ display: "flex", alignItems: "center", gap: 8 }}>{chip("Coming later", t.ink2, t.sunk)}{sw(k, false, true)}</div>;
     }
     if (row.kind === "approval" && !on) {
       return chip(saving ? "Saving…" : "Draft, not submitted to Meta", t.ink2, t.sunk);
     }
     return (
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: saving ? t.ink2 : on ? (row.kind === "approval" ? t.won : t.teal) : t.ink2 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontSize: FS.sm, fontWeight: 600, color: saving ? t.ink2 : on ? (row.kind === "approval" ? t.won : t.teal) : t.ink2 }}>
           {saving ? "Saving…" : row.kind === "approval" ? "Approved in Meta" : on ? "On" : "Off"}
         </span>
         {sw(k, on, !stored)}
@@ -300,16 +302,18 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
     const saving = busy === k;
     return (
       <div role="radiogroup" aria-label={row.label} aria-busy={saving}
-        style={{ display: "inline-flex", borderRadius: 999, border: `1px solid ${t.hairline}`, background: t.sunk, padding: 2,
+        style={{ display: "inline-flex", gap: 2, borderRadius: RADIUS.chip, border: `1px solid ${t.hairline}`, background: t.sunk, padding: 3,
           opacity: !stored ? 0.45 : 1 }}>
         {row.choices.map((m) => {
           const chosen = current === m;
           return (
             <button key={m} type="button" role="radio" aria-checked={chosen}
               disabled={!stored || busy !== null || chosen} onClick={() => void setModeTo(k, m)}
-              style={{ minHeight: 40, minWidth: 48, padding: "0 12px", borderRadius: 999, border: 0, fontSize: 12.5, fontWeight: 600,
+              style={{ minHeight: 40, minWidth: 52, padding: "0 16px", borderRadius: RADIUS.chip, border: 0,
+                fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 600,
                 whiteSpace: "nowrap", background: chosen ? (m === "off" ? t.card : t.teal) : "transparent",
                 color: chosen ? (m === "off" ? t.ink1 : onAccent) : t.ink2,
+                boxShadow: chosen ? `0 1px 2px ${t.shadowSoft}, 0 4px 10px -6px ${t.shadow}` : "none",
                 cursor: !stored ? "not-allowed" : saving ? "wait" : chosen ? "default" : "pointer" }}>
               {saving && chosen ? "Saving…" : MODE_WORD[m]}
             </button>
@@ -322,49 +326,54 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
   const modeItem = (k: ModeKey): React.ReactNode => {
     const row = MODE_ROWS[k];
     return (
-      <li key={k} style={{ padding: "10px 0" }}>
-        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-          <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, color: t.ink1 }}>{row.label}</div>
-            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: t.ink2, marginTop: 2 }}>{row.help}</div>
+      <li key={k} style={{ borderTop: `1px solid ${t.hairline}`, padding: "16px 0" }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 16 }}>
+          <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+            <div style={{ fontSize: FS.md, fontWeight: 500, lineHeight: 1.35, color: t.ink1 }}>{row.label}</div>
+            <div style={{ fontSize: FS.sm, lineHeight: 1.5, color: t.ink2, marginTop: 4 }}>{row.help}</div>
           </div>
           <div style={{ flex: "none" }}>{modeControl(k)}</div>
         </div>
-        {rowError[k] && <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.5, color: t.clay }}>{rowError[k]}</div>}
+        {rowError[k] && <div style={{ marginTop: 8, fontSize: FS.sm, lineHeight: 1.5, color: t.clay }}>{rowError[k]}</div>}
       </li>
     );
   };
 
   const modeHeading = (text: string, first: boolean): React.ReactNode => (
-    <div style={{ borderTop: `1px solid ${t.hairline}`, paddingTop: 12, marginTop: first ? 2 : 12, fontSize: 11, letterSpacing: ".07em",
-      textTransform: "uppercase", color: t.ink2 }}>
+    <div style={{ marginTop: first ? 24 : 32, marginBottom: 4, fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600,
+      lineHeight: 1.3, color: t.ink1 }}>
       {text}
     </div>
   );
 
   return (
     <section aria-label="Automation" aria-busy={loading}
-      style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: 14, padding: 16, marginTop: 14 }}>
-      <div style={{ fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: t.ink2 }}>Automation</div>
-      <div style={{ fontSize: 14, lineHeight: 1.5, marginTop: 6, color: t.ink1 }}>
+      style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, padding: "24px 24px 20px",
+        boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`, fontFamily: FONT.sans, lineHeight: 1.5 }}>
+      <div style={{ fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.015em", lineHeight: 1.2, color: t.ink1 }}>Automation</div>
+      <div style={{ fontSize: FS.md, lineHeight: 1.5, marginTop: 8, color: t.ink2 }}>
         What the system may send on its own. Everything starts off.
       </div>
 
-      {loading && !flags && <div style={{ marginTop: 12, fontSize: 13, color: t.ink2 }}>Reading the switches…</div>}
+      {loading && !flags && <div style={{ marginTop: 16, fontSize: FS.base, color: t.ink2 }}>Reading the switches…</div>}
       {loadError && (
-        <div style={{ marginTop: 12, fontSize: 13, lineHeight: 1.5, color: t.clay }}>
+        <div style={{ marginTop: 16, padding: "12px 16px", borderRadius: RADIUS.cell, background: t.clayTint,
+          fontSize: FS.base, lineHeight: 1.5, color: t.clay }}>
           The switches could not be read ({loadError}). Nothing automatic is sent while they cannot be read.{" "}
           {quiet("Try again", () => void load(), loading)}
         </div>
       )}
-      {note && <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.5, color: t.amber }}>{note}</div>}
+      {note && (
+        <div style={{ marginTop: 12, padding: "10px 14px", borderRadius: RADIUS.cell, background: t.amberTint,
+          fontSize: FS.sm, lineHeight: 1.5, color: t.amber }}>{note}</div>
+      )}
 
       {switches && (
         <div role="group" aria-label={ENV_SWITCHES_TITLE}
-          style={{ marginTop: 12, padding: 12, borderRadius: 10, background: t.sunk, border: `1px solid ${t.hairline}` }}>
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: t.ink2 }}>{ENV_SWITCHES_TITLE}</div>
+          style={{ marginTop: 16, padding: "14px 16px", borderRadius: RADIUS.cell, background: t.sunk }}>
+          <div style={{ fontSize: FS.sm, fontWeight: 600, color: t.ink2 }}>{ENV_SWITCHES_TITLE}</div>
           {envSwitchLines(switches).map((line) => (
-            <div key={line.key} style={{ marginTop: 6, fontSize: 13, lineHeight: 1.5, color: line.alert ? t.clay : t.ink1 }}>
+            <div key={line.key} style={{ marginTop: 6, fontSize: FS.base, lineHeight: 1.5, color: line.alert ? t.clay : t.ink1 }}>
               {line.text}
             </div>
           ))}
@@ -372,42 +381,43 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
       )}
 
       {flags && (
-        <ul style={{ listStyle: "none", margin: "10px 0 0", padding: 0 }}>
+        <ul style={{ listStyle: "none", margin: "16px 0 0", padding: 0 }}>
           {ORDER.map((k) => {
             const row = ROWS[k];
             const askApproval = row.kind === "approval" && flags[k] !== true;
             return (
-              <li key={k} style={{ borderTop: `1px solid ${t.hairline}`, padding: "10px 0" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <li key={k} style={{ borderTop: `1px solid ${t.hairline}`, padding: "16px 0" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 600, color: row.kind === "later" ? t.ink2 : t.ink1 }}>{row.label}</div>
-                    <div style={{ fontSize: 12.5, lineHeight: 1.45, color: t.ink2, marginTop: 2 }}>{row.help}</div>
+                    <div style={{ fontSize: FS.md, fontWeight: 500, lineHeight: 1.35, color: row.kind === "later" ? t.ink2 : t.ink1 }}>{row.label}</div>
+                    <div style={{ fontSize: FS.sm, lineHeight: 1.5, color: t.ink2, marginTop: 4 }}>{row.help}</div>
                   </div>
                   <div style={{ flex: "none" }}>{control(k)}</div>
                 </div>
                 {askApproval && stored && confirming !== k &&
                   quiet("Meta approved it", () => { setConfirming(k); setRowError((prev) => ({ ...prev, [k]: "" })); }, busy !== null)}
                 {askApproval && confirming === k && (
-                  <div style={{ marginTop: 8, padding: 12, borderRadius: 10, background: t.sunk, border: `1px solid ${t.hairline}` }}>
-                    <div style={{ fontSize: 13, lineHeight: 1.5, color: t.ink1 }}>
+                  <div style={{ marginTop: 12, padding: 16, borderRadius: RADIUS.cell, background: t.sunk }}>
+                    <div style={{ fontSize: FS.base, lineHeight: 1.5, color: t.ink1 }}>
                       Turn this on only once WhatsApp Manager shows <span style={{ fontWeight: 600 }}>{row.template}</span> as
                       Approved. Until it is, sends fall back to your phone.
                     </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-                      <button type="button" onClick={() => void set(k, true)} disabled={busy !== null} aria-busy={busy === k}
-                        style={{ background: t.teal, color: onAccent, border: 0, borderRadius: 999, padding: "9px 16px",
-                          fontSize: 13, fontWeight: 700, cursor: busy ? "wait" : "pointer", opacity: busy && busy !== k ? 0.5 : 1 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+                      <button type="button" className="desk-lift" onClick={() => void set(k, true)} disabled={busy !== null} aria-busy={busy === k}
+                        style={{ minHeight: 40, background: t.action, color: t.onAction, border: 0, borderRadius: RADIUS.chip, padding: "0 18px",
+                          boxShadow: `0 6px 16px -8px ${t.shadow}`, fontFamily: FONT.sans,
+                          fontSize: FS.sm, fontWeight: 600, cursor: busy ? "wait" : "pointer", opacity: busy && busy !== k ? 0.5 : 1 }}>
                         {busy === k ? "Saving…" : "Yes, it is approved"}
                       </button>
-                      <button type="button" onClick={() => setConfirming(null)} disabled={busy === k}
-                        style={{ background: "transparent", color: t.ink2, border: `1px solid ${t.hairline}`, borderRadius: 999,
-                          padding: "9px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                      <button type="button" className="desk-lift" onClick={() => setConfirming(null)} disabled={busy === k}
+                        style={{ minHeight: 40, background: t.card, color: t.ink1, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.chip,
+                          padding: "0 18px", fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 600, cursor: "pointer" }}>
                         Cancel
                       </button>
                     </div>
                   </div>
                 )}
-                {rowError[k] && <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.5, color: t.clay }}>{rowError[k]}</div>}
+                {rowError[k] && <div style={{ marginTop: 8, fontSize: FS.sm, lineHeight: 1.5, color: t.clay }}>{rowError[k]}</div>}
               </li>
             );
           })}
@@ -417,9 +427,10 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
       {flags && modes && (
         <>
           {modeHeading("To your own WhatsApp", true)}
-          <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0 }}>{OWN_MODES.map(modeItem)}</ul>
+          <ul style={{ listStyle: "none", margin: "8px 0 0", padding: 0 }}>{OWN_MODES.map(modeItem)}</ul>
           {alertPhone && (
-            <div style={{ fontSize: 12.5, lineHeight: 1.5, color: alertPhone === "set" ? t.ink2 : t.amber }}>
+            <div style={{ borderTop: `1px solid ${t.hairline}`, paddingTop: 12, fontSize: FS.sm, lineHeight: 1.5,
+              color: alertPhone === "set" ? t.ink2 : t.amber }}>
               {alertPhone === "set"
                 ? "Your alert number: set."
                 : "Your alert number is not set yet (OWNER_ALERT_PHONE), so none of these can send."}
@@ -428,17 +439,17 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
           {LEAD_MODES.length > 0 && (
             <>
               {modeHeading("Messages to a booked lead", false)}
-              <div style={{ fontSize: 12.5, lineHeight: 1.45, color: t.ink2, marginTop: 6 }}>
+              <div style={{ fontSize: FS.sm, lineHeight: 1.5, color: t.ink2, marginTop: 4 }}>
                 These start on Only me: nothing goes to a lead until you choose On.
               </div>
-              <ul style={{ listStyle: "none", margin: "2px 0 0", padding: 0 }}>{LEAD_MODES.map(modeItem)}</ul>
+              <ul style={{ listStyle: "none", margin: "8px 0 0", padding: 0 }}>{LEAD_MODES.map(modeItem)}</ul>
             </>
           )}
         </>
       )}
 
       {ownerTestList && (
-        <div style={{ borderTop: `1px solid ${t.hairline}`, marginTop: flags ? 0 : 12, paddingTop: 10, fontSize: 12.5, lineHeight: 1.45, color: t.ink2 }}>
+        <div style={{ borderTop: `1px solid ${t.hairline}`, marginTop: flags ? 0 : 16, paddingTop: 14, fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 }}>
           Owner test list: {ownerTestList.emails} emails, {ownerTestList.phones} phones
         </div>
       )}

@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { appsScriptUrlProblem, type DriveStatus } from "@/lib/admin-actions";
 import { NOTES_FOLDER_ENV } from "@/lib/drive";
-import { FONT } from "./tokens";
+import { DARK, FONT, FS, LIGHT, RADIUS, type Tokens } from "./tokens";
 import type { Ink } from "./RowTools";
 
 const SCRIPT_HOME = "https://script.google.com/home/start";
@@ -111,45 +111,50 @@ export default function ConnectDrive({ adminKey, ink, status, onConnected }: {
     }
   };
 
-  const kicker: React.CSSProperties = { fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: ink.dim };
-  const strong: React.CSSProperties = { fontWeight: 600, color: ink.text };
-  const note = (color: string): React.CSSProperties => ({ marginTop: 8, fontSize: 12, lineHeight: 1.5, color });
+  // The full token set for the theme `ink` was drawn from (inkOf maps paper to bg),
+  // for the tints and the action red that Ink does not carry.
+  const t: Tokens = ink.bg === DARK.paper ? DARK : LIGHT;
+  const kicker: React.CSSProperties = { fontFamily: FONT.serif, fontSize: FS.lg, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2, color: t.ink1 };
+  const strong: React.CSSProperties = { fontWeight: 600, color: t.ink1 };
+  const note = (color: string): React.CSSProperties => ({ marginTop: 8, fontSize: FS.sm, lineHeight: 1.5, color });
   const step = (n: number, body: React.ReactNode) => (
-    <li style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-      <span aria-hidden style={{ flex: "none", width: 24, height: 24, borderRadius: 999, background: ink.sunk,
-        border: `1px solid ${ink.line}`, color: ink.dim, fontSize: 12, fontWeight: 600, fontFamily: FONT.mono,
+    <li style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+      <span aria-hidden style={{ flex: "none", width: 30, height: 30, borderRadius: RADIUS.chip, background: t.card,
+        border: `1px solid ${t.hairline}`, color: t.ink1, fontSize: FS.sm, fontWeight: 600, fontFamily: FONT.mono,
         display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {n}
       </span>
-      <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, lineHeight: 1.55, color: ink.dim }}>{body}</div>
+      <div style={{ flex: 1, minWidth: 0, paddingTop: 4, fontSize: FS.base, lineHeight: 1.5, color: t.ink2 }}>{body}</div>
     </li>
   );
 
   return (
     <section aria-label="Connect Google Drive"
-      style={{ background: ink.card, border: `1px solid ${ink.line}`, borderLeft: `3px solid ${ink.accent}`, borderRadius: 14, padding: 16, marginTop: 14 }}>
+      style={{ background: t.amberTint, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, padding: 24, marginTop: 16,
+        boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}` }}>
       <div style={kicker}>Connect Google Drive</div>
-      <div style={{ fontSize: 14, lineHeight: 1.5, marginTop: 6, color: ink.text }}>
+      <div style={{ fontSize: FS.md, lineHeight: 1.5, marginTop: 8, color: t.ink1 }}>
         Her notes, reports and summaries are saved in your Drive. Three steps, once.
       </div>
 
-      <ol style={{ listStyle: "none", margin: "16px 0 0", padding: 0, display: "grid", gap: 16 }}>
+      <ol style={{ listStyle: "none", margin: "20px 0 0", padding: 0, display: "grid", gap: 20 }}>
         {step(1, (
           <>
             <button type="button" onClick={copyScript} disabled={copy === "busy"} aria-busy={copy === "busy"}
-              style={{ background: "transparent", border: `1px solid ${copy === "done" ? ink.good : ink.accent}`,
-                color: copy === "done" ? ink.good : ink.accent, borderRadius: 999, padding: "7px 15px",
-                fontSize: 13, fontWeight: 700, cursor: copy === "busy" ? "wait" : "pointer", whiteSpace: "nowrap" }}>
+              className="desk-lift"
+              style={{ background: t.card, border: `1px solid ${copy === "done" ? t.won : t.ink3}`,
+                color: copy === "done" ? t.won : t.ink1, borderRadius: RADIUS.chip, minHeight: 40, padding: "0 18px",
+                fontSize: FS.sm, fontWeight: 600, fontFamily: FONT.sans, cursor: copy === "busy" ? "wait" : "pointer", whiteSpace: "nowrap" }}>
               {copy === "busy" ? "Copying…" : copy === "done" ? "Copied" : "Copy script"}
             </button>
-            {copyErr && <div style={note(ink.bad)}>{copyErr}</div>}
+            {copyErr && <div style={note(t.clay)}>{copyErr}</div>}
             {copy === "manual" && (
               <>
-                <div style={note(ink.warn)}>This browser would not copy it. Press and hold in the box, Select All, then Copy.</div>
+                <div style={note(t.amber)}>This browser would not copy it. Press and hold in the box, Select All, then Copy.</div>
                 <textarea readOnly value={script} rows={4} aria-label="The script"
                   onFocus={(e) => e.currentTarget.select()}
-                  style={{ width: "100%", boxSizing: "border-box", marginTop: 6, padding: 8, borderRadius: 8,
-                    border: `1px solid ${ink.line}`, background: ink.bg, color: ink.text, fontFamily: FONT.mono, fontSize: 11 }} />
+                  style={{ width: "100%", boxSizing: "border-box", marginTop: 8, padding: 10, borderRadius: RADIUS.cell,
+                    border: `1px solid ${t.hairline}`, background: t.card, color: t.ink1, fontFamily: FONT.mono, fontSize: FS.xs, lineHeight: 1.5 }} />
               </>
             )}
           </>
@@ -160,7 +165,7 @@ export default function ConnectDrive({ adminKey, ink, status, onConnected }: {
             Open{" "}
             {/* Inline colour and underline: globals.css resets every link to inherit. */}
             <a href={SCRIPT_HOME} target="_blank" rel="noopener noreferrer"
-              style={{ color: ink.accent, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 2 }}>
+              style={{ color: t.teal, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3 }}>
               script.google.com
             </a>
             . Signed in as <span style={strong}>{DRIVE_ACCOUNT}</span>: New project → paste → Save → Deploy → New
@@ -172,7 +177,7 @@ export default function ConnectDrive({ adminKey, ink, status, onConnected }: {
         {step(3, (
           <form onSubmit={(e) => { e.preventDefault(); void connect(); }}>
             Paste the Web app URL it gives you. It ends in /exec.
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 10 }}>
               {/* 16px, not the screen's 13: iOS zooms the page into any
                   smaller field on focus and leaves it zoomed. */}
               <input type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" autoComplete="off"
@@ -180,27 +185,29 @@ export default function ConnectDrive({ adminKey, ink, status, onConnected }: {
                 placeholder="https://script.google.com/macros/s/…/exec"
                 value={url}
                 onChange={(e) => { setUrl(e.target.value); setErr(""); }}
-                style={{ flex: "1 1 220px", minWidth: 0, boxSizing: "border-box", padding: "10px 12px", borderRadius: 10,
-                  border: `1px solid ${problem ? ink.warn : ink.line}`, background: ink.bg, color: ink.text,
-                  fontSize: 16, fontFamily: "inherit" }} />
+                style={{ flex: "1 1 220px", minWidth: 0, minHeight: 44, boxSizing: "border-box", padding: "10px 12px", borderRadius: RADIUS.cell,
+                  border: `1px solid ${problem ? t.amber : t.hairline}`, background: t.card, color: t.ink1,
+                  fontSize: FS.md, fontFamily: "inherit" }} />
               <button type="submit" disabled={!typed || Boolean(problem) || connecting} aria-busy={connecting}
-                style={{ flex: "none", background: ink.accent, color: ink.onAccent, border: 0, borderRadius: 999,
-                  padding: "10px 20px", fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap",
+                className="desk-lift"
+                style={{ flex: "none", background: t.action, color: t.onAction, border: 0, borderRadius: RADIUS.chip,
+                  minHeight: 44, padding: "0 24px", fontSize: FS.base, fontWeight: 600, fontFamily: FONT.sans, whiteSpace: "nowrap",
+                  boxShadow: `0 6px 16px -8px ${t.shadow}`,
                   cursor: connecting ? "wait" : "pointer", opacity: !typed || problem ? 0.5 : 1 }}>
                 {connecting ? "Connecting…" : "Connect"}
               </button>
             </div>
-            {problem && <div style={note(ink.warn)}>{problem}</div>}
+            {problem && <div style={note(t.amber)}>{problem}</div>}
           </form>
         ))}
       </ol>
 
       {!status.folderConfigured && (
-        <div style={note(ink.warn)}>
+        <div style={note(t.amber)}>
           The Client Notes folder is not set on the worker yet ({NOTES_FOLDER_ENV}), so Connect cannot finish until it is.
         </div>
       )}
-      {err && <div style={note(ink.bad)}>{err}</div>}
+      {err && <div style={note(t.clay)}>{err}</div>}
     </section>
   );
 }
