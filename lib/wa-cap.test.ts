@@ -173,7 +173,7 @@ test("the poll holds the two free nudges and a marketing-only welcome, before an
   // The welcome that is held up front is only the one with no score to send:
   // every other welcome tries her utility result first.
   assert.match(CRON, /const welcomeNeedsMarketing = \(c: WelcomeCandidate\) => !c\.resultOnly && !\(c\.leadId && c\.score && c\.markers\);/);
-  assert.match(CRON, /heldForCap,\n\s+call24SameDaySkipped/, "heldForCap is in the summary, so the dry run shows it too");
+  assert.match(CRON, /heldForCap,\n(?:\s*\/\/[^\n]*\n)*\s+showUp: showUp\.summary,\n\s+call24SameDaySkipped/, "heldForCap is in the summary, so the dry run shows it too (the show-up summary now sits after it)");
 });
 
 test("the poll never holds a call reminder or the report reminder: the utility lists do not reach the hold", () => {
