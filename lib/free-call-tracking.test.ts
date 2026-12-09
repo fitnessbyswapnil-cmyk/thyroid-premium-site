@@ -44,7 +44,7 @@ test("the scheduler has no paid leg: no checkout event, no order, no payment SDK
   // And the only way out of submit is the calendar, with her leadId.
   assert.match(
     SCHEDULE,
-    /pushDL\(\{ event: "schedule_free_booking_started" \}\);\n\s+window\.location\.href = `\/session-booked\?leadId=\$\{encodeURIComponent\(leadId\)\}`;\n\s+\}, \[f, busy\]\);/,
+    /pushDL\(\{ event: "schedule_free_booking_started" \}\);\n\s+window\.location\.href = `\/session-booked\?leadId=\$\{encodeURIComponent\(leadId\)\}`;\n\s+\}, \[f, busy, recordingOk\]\);/,
     "submit ends by opening /session-booked with her leadId",
   );
 });
