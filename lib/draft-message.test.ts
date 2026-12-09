@@ -110,8 +110,8 @@ test("a row with no quiz answers still produces a sendable message", () => {
 });
 
 test("wa link normalises a 10-digit Indian number and encodes the body", () => {
-  const link = draftWaLink("9820652734", "Hi Kantimati — quick one");
-  assert.match(link, /^https:\/\/wa\.me\/919820652734\?text=/);
+  const link = draftWaLink("9000000001", "Hi Kantimati — quick one");
+  assert.match(link, /^https:\/\/wa\.me\/919000000001\?text=/);
   assert.ok(link.includes(encodeURIComponent("—")));
 });
 

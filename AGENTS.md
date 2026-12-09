@@ -36,14 +36,14 @@ Two things from it that bite hardest:
 # Hosting and deploys (since 2026-09-11)
 
 - Production is **Cloudflare Workers** (worker `thyroid-funnel`, built with
-  OpenNext): `wrangler.jsonc`, `custom-worker.js`, `open-next.config.ts`. Vercel
-  still builds `main` as a rollback copy that receives no traffic.
+  OpenNext): `wrangler.jsonc`, `custom-worker.js`, `open-next.config.ts`.
 - **A push to `main` deploys automatically** through Cloudflare Workers Builds
   (`npx opennextjs-cloudflare build`, then `npx opennextjs-cloudflare deploy`).
   Build-time `NEXT_PUBLIC_*` values live in the Workers Builds settings, not in
   the repo; runtime secrets live on the worker.
-- Free-plan limits shape the code: 3 MB gzipped bundle, 10 ms CPU per request,
-  and a read-only static page cache, so no ISR `revalidate` anywhere.
+- Free-plan limits shape the code: a bundle size limit (read the limit and the
+  size in the last Workers Builds log), 10 ms CPU per request, and a read-only
+  static page cache, so no ISR `revalidate` anywhere.
 - Every googleapis client must pass `clientOptions: googleClientOptions`
   (`lib/google-fetch.ts`). Without it Google's responses arrive still gzipped on
   Workers and every Sheets call fails.
@@ -66,3 +66,18 @@ Two things from it that bite hardest:
 - Before changing any Meta tracking, read `docs/tracking-cutover-plan.md`.
   `NEXT_PUBLIC_DIRECT_PIXEL` must stay off until the GTM change in its §4-B is
   made in the same window, or every PageView is counted twice.
+
+# Commits and pull requests
+
+- Never `git add -A`. Add files by name.
+- Comments say what the code does. Risk decisions and business admissions go in
+  a private note, never in a comment.
+- PR titles and descriptions never describe an open weakness; cite the audit
+  finding ID.
+- Turn the secret check on once per clone: `git config core.hooksPath .githooks`.
+  From then on `.githooks/pre-commit` runs `scripts/check-secrets.mjs --staged`
+  before every commit, and stops the commit if the check finds something or
+  cannot run. `npm test` ends with the same check over every tracked file. It
+  prints the file, the line and the kind of match, never the text. A test
+  fixture that trips it is replaced with an obvious fake (one repeated letter),
+  not excused.

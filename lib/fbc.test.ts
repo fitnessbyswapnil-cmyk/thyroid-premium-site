@@ -44,7 +44,7 @@ const LATER = 1765600000000; // days later: the moment of some later send
 
 test("stored fbc → returned unchanged, including mixed case", () => {
   assert.equal(fbcForSend({ storedFbc: STORED }), STORED);
-  const mixed = "fb.1.1765000000000.AbCdEfGhIjKlMnOpQrStUvWxYz_0123456789-aBc";
+  const mixed = "fb.1.1765000000000.aBaBaBaBaBaBaBaBaBaBaBaBaBaBaBaBaBaBaBaBa";
   assert.equal(fbcForSend({ storedFbc: mixed }), mixed, "no case change");
   assert.equal(fbcForSend({ storedFbc: "fb.2.1765000000000.TESTsub2" }), "fb.2.1765000000000.TESTsub2", "the index is hers, not rewritten to 1");
 });

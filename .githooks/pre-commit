@@ -1,0 +1,22 @@
+#!/bin/sh
+# Secret check on the files staged for this commit. No dependencies: sh, git, node.
+#
+# Turn it on once per clone:   git config core.hooksPath .githooks
+#
+# It fails closed. If node is missing, the script is missing or the check
+# cannot run, the commit stops. The check prints a file path, a line number and
+# the kind of match, never the matched text.
+
+stop() {
+  echo "" >&2
+  echo "pre-commit: $1" >&2
+  echo "pre-commit: commit stopped. Nothing was committed." >&2
+  exit 1
+}
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) || stop "could not find the repo folder, so the secret check did not run."
+command -v node >/dev/null 2>&1 || stop "node was not found, so the secret check did not run."
+[ -f "$root/scripts/check-secrets.mjs" ] || stop "scripts/check-secrets.mjs is missing, so the secret check did not run."
+
+node "$root/scripts/check-secrets.mjs" --staged || stop "the secret check did not pass (see the lines above). Take the value out, stage the file again, and commit."
+exit 0

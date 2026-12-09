@@ -22,18 +22,21 @@ const sign = (id: string, ts: string, body: string) =>
 // `now` (ms) for a delivery stamped `ts` (s) that arrived on time.
 const at = (ts: string) => Number(ts) * 1000;
 
-// The published Standard Webhooks / Svix test vector — a documentation example,
-// not a real secret. It pins the key derivation to the spec rather than to this
-// file's own reading of it.
+// A made-up Standard Webhooks delivery. The secret is "whsec_" + base64 of
+// thirty-two letter a's: an obvious fake, built here so no key-shaped text sits
+// in the file. The expected signature was worked out once with openssl
+// (HMAC-SHA256 keyed with the DECODED thirty-two bytes), not with this repo's
+// code, so it pins the key derivation from outside this file's own reading of
+// the spec. It is kept as hex and turned into base64 below.
 const SPEC = {
-  secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
-  id: "msg_p5jXN8AQM9LWM0D4loKWxJek",
+  secret: `whsec_${Buffer.alloc(32, "a").toString("base64")}`,
+  id: "msg_test_1",
   timestamp: "1614265330",
   body: '{"test": 2432232314}',
-  signature: "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+  signature: `v1,${Buffer.from("04f932bbefe884abca4698b05b60bb4f18694cd52de469605925787b20295522", "hex").toString("base64")}`,
 };
 
-test("the published Standard Webhooks vector verifies (the key is the base64-decoded secret)", () => {
+test("a Standard Webhooks delivery signed outside this code verifies (the key is the base64-decoded secret)", () => {
   const { secret, id, timestamp, body, signature } = SPEC;
   assert.equal(verifyFathomSignature(body, { id, timestamp, signature }, secret, at(timestamp)), "valid");
 });

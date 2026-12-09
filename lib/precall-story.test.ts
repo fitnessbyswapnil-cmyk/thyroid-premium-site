@@ -9,6 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { BUILT_IN_OWNER_PHONES } from "./owner-filter.ts";
 import {
   MAX_PER_REQUEST,
   MIN_LEAD_MINUTES,
@@ -44,7 +45,10 @@ const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf
 const NOW = Date.parse("2026-12-07T10:00:00Z");
 const HOUR = 3600_000;
 const HER = "919876543210";
-const OWNER = "917987880954"; // BUILT_IN_OWNER_PHONES in lib/owner-filter
+// The owner's own number is read from the one place that holds it
+// (lib/owner-filter), never written again in a test.
+const [OWNER_TEN] = BUILT_IN_OWNER_PHONES;
+const OWNER = `91${OWNER_TEN}`;
 
 function inbound(over: Partial<PrecallInbound> = {}): PrecallInbound {
   return {
@@ -168,7 +172,7 @@ test("Cal.com unreadable: no send", () => {
 
 test("test identities: skipped when on; in owner mode ONLY they get it", () => {
   const ownerInbound = inbound({ phone: OWNER, message: { from: OWNER, type: "text", text: { body: "test" } } });
-  const ownerBooking = booking({ phones: ["7987880954"], name: "Test Lead", email: "x@example.com" });
+  const ownerBooking = booking({ phones: [OWNER_TEN], name: "Test Lead", email: "x@example.com" });
   assert.equal(reason(input({ inbound: ownerInbound, bookings: [ownerBooking] })), "test_identity");
   assert.equal(reason(input({ bookings: [booking({ email: "owner@example.com" })] })), "test_identity");
   assert.equal(reason(input({ bookings: [booking({ name: "Swapnil U" })] })), "test_identity");

@@ -65,3 +65,14 @@ _media_export/
 
 # Local audit snapshot of external configs (may contain secrets) — never commit
 /audit/
+
+# Working files that never belong in the repo (SEC-08)
+.claude/
+docs/*.pdf
+docs/private/
+debug/
+*.har
+*.csv
+*.xlsx
+__pycache__/
+*service-account*.json
