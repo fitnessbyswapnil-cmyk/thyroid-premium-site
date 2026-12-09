@@ -20,20 +20,17 @@ import { isOwnerRouting, metaRoutingFor } from "@/lib/owner-filter";
 import { quizLeadAnswer } from "@/lib/quiz-lead-answer";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
 import { sendQuizResult } from "@/lib/whatsapp";
-import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, BOT_CHECK_HEADER, UNVERIFIED } from "@/lib/turnstile";
-import { readHeaderRow, columnPlacer, THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
-import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall } from "@/lib/decode-commitment";
-import { GATE_OUTCOME_HEADER, normalizeGateOutcome, isMoneyGated } from "@/lib/decode-gate";
-import { QUIZ_TIER_HEADER } from "@/lib/lead-scoring";
-import { WELCOME_HEADER, WELCOME_DUE, WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
+import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, UNVERIFIED } from "@/lib/turnstile";
+import { isMoneyGated } from "@/lib/decode-gate";
+import { WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
 import { saveBookingHint } from "@/lib/booking-hints";
-import { clickIdCells } from "@/lib/click-ids";
+import { pickClickIds } from "@/lib/click-ids";
 import { fbcFirstSeen, wholeClickId } from "@/lib/fbc";
 import { getLedgerDb } from "@/lib/ledger";
 import { recordAcceptance } from "@/lib/legal/acceptance";
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
-import { findLeadRow, writeQuizLead } from "@/lib/quiz-lead-write";
-import { LEAD_ID_COLUMN } from "@/lib/lead-row-merge";
+import { leadRowPayload, writeQuizLeadRow } from "@/lib/quiz-lead-row";
+import { markLeadWritten, queuedReply, saveQuizLead } from "@/lib/lead-outbox";
 
 export const dynamic = "force-dynamic";
 // after() work runs inside the route's budget, so give the WhatsApp + Meta
@@ -117,18 +114,6 @@ type QuizLeadPayload = {
   };
 };
 
-// Proven positions from the live sheet (same block /api/admin/dashboard
-// reads) — used only when the header name isn't found in the live row.
-const FALLBACK: Record<string, number> = {
-  Name: 2, Phone: 3, Email: 4, Age: 5, "Thyroid Condition": 6,
-  "Weight Struggles": 7, "Main Goal": 10,
-  "UTM Source": 11, "UTM Medium": 12, "UTM Campaign": 13, FBclid: 14, "Visitor ID": 15,
-  Status: 16, "Lead Tier": 36, City: 37, Goal: 38, "Biggest Challenge": 39,
-  Diagnosis: 40, "On Medication": 41, "Struggle Duration": 42, "Tried Before": 44,
-  "Amount Spent": 45, "Commitment (1-10)": 46, Timing: 47, "UTM Content": 50,
-  "UTM Term": 51, "Lead Score": 52,
-};
-
 const str = (v?: string) => (v ?? "").toString().trim().slice(0, 500);
 
 export async function POST(req: NextRequest) {
@@ -181,6 +166,15 @@ export async function POST(req: NextRequest) {
   const clickId = wholeClickId(payload.attribution?.fbclid);
   const fbc =
     fbcFirstSeen({ cookieFbc, pageFbc: payload.attribution?.fbc, fbclid: clickId, firstSeenMs: submittedAt }) ?? "";
+  // What her "FBC" and "FBP" cells are written from (lib/click-ids, TRK-06),
+  // decided here too: that one fbc, and the browser id her page sent, else
+  // the cookie on this request. The sheet write below and the copy kept in D1
+  // both carry this pair, so a row the timed run writes later holds the same
+  // strings her events carried. Nothing about them is made again at that time.
+  const clickIds = pickClickIds({
+    fbc: [fbc],
+    fbp: [payload.attribution?.fbp, cookieFbp],
+  });
 
   // Bot check (Cloudflare Turnstile); the policy lives in lib/turnstile.ts.
   // Off until both keys are set. Then: a refused token writes and sends
@@ -211,202 +205,46 @@ export async function POST(req: NextRequest) {
   // welcome goes out straight away exactly as before, so no woman loses it.
   let welcomeQueued = false;
 
-  try {
-    const { sheets, sheetId } = await getSheetsClient();
-    // All of row 1. This used to read A1:BC1, which stops at 55 columns on a
-    // sheet that runs to CS. Budget is in BD, so it always looked missing, and
-    // "adding" it rewrote the whole of row 1 on almost every completed quiz.
-    const hdr = await readHeaderRow(sheets, sheetId, SHEET_NAME);
-    const idx = (name: string): number | null => {
-      const i = hdr.lastIndexOf(name);
-      if (i >= 0) return i;
-      return name in FALLBACK ? FALLBACK[name] : null;
-    };
-
-    // Find a column by HEADER NAME. If the sheet has never had it, add the
-    // header as one cell after the last column in use. Every late-added column
-    // goes through this, so none of them is a hardcoded index, a column someone
-    // inserted by hand cannot push a value into its neighbour, and no existing
-    // header cell is ever written. Returns -1 when the header cannot be added.
-    const placeColumn = columnPlacer({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, header: hdr });
-
-    // "Budget" and "Decision Maker" have no FALLBACK position, so idx() would
-    // return null if either column were missing and set() would silently drop
-    // the answer. Placing them adds the header instead. A header that cannot
-    // be written loses that one answer, never the lead.
-    let budgetIdx = -1;
-    if (str(payload.budget)) {
-      budgetIdx = await placeColumn("Budget");
-      if (budgetIdx < 0) console.error("[quiz-lead] could not place the Budget column; answer dropped, lead saved");
+  // Her submission is stored in D1 first, then the sheet is tried (SEC-06,
+  // lib/lead-outbox.ts). The sheet write itself is lib/quiz-lead-row.ts: the
+  // header read, the column placer, her click-id cells and update-or-append
+  // of her row, as before.
+  //   written  the sheet has her. The D1 row is marked done, and its stored
+  //            copy erased, once her answer has gone.
+  //   kept     the sheet write failed and D1 has her. She gets her usual
+  //            answer with queued: true added, everything below runs as it
+  //            does for any saved lead, and the timed run writes her row
+  //            (lib/lead-outbox-run.ts).
+  //   lost     the sheet write failed and nothing could be stored (no
+  //            database, no table, no answer): the same 500 as always.
+  const rowAt = new Date();
+  const saved = await saveQuizLead({
+    db: await getLedgerDb(),
+    leadId: str(payload.leadId),
+    receivedAt: rowAt.getTime(),
+    stored: { v: 1, at: rowAt.toISOString(), unverified, payload: leadRowPayload(payload), clickIds },
+    write: async () => {
+      const { sheets, sheetId } = await getSheetsClient();
+      return writeQuizLeadRow({ sheets, sheetId, sheetName: SHEET_NAME, payload, unverified, at: rowAt.toISOString(), clickIds });
+    },
+  });
+  if (saved.kind !== "written") console.error("[quiz-lead] sheet write failed:", saved.error);
+  if (saved.kind === "lost") return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });
+  const kept = saved.kind === "kept";
+  if (saved.kind === "written") {
+    welcomeQueued = saved.result.welcomeQueued;
+    const outboxId = saved.outboxId;
+    if (outboxId) {
+      after(async () => {
+        await markLeadWritten(await getLedgerDb(), outboxId, Date.now());
+      });
     }
-    let decisionIdx = -1;
-    if (str(payload.decisionMaker)) {
-      decisionIdx = await placeColumn("Decision Maker");
-      if (decisionIdx < 0) console.error("[quiz-lead] could not place the Decision Maker column; answer dropped, lead saved");
-    }
-
-    const cells = new Map<number, string>();
-    const set = (name: string, value: string) => {
-      if (!value) return;
-      const i = idx(name);
-      if (i !== null) cells.set(i, value);
-    };
-
-    // Fixed positions (not header-name-dependent, matches /api/leads convention)
-    cells.set(0, new Date().toISOString()); // Timestamp
-    cells.set(1, str(payload.leadId)); // Lead ID
-
-    set("Name", str(payload.name));
-    set("Phone", str(payload.phone));
-    set("Email", str(payload.email));
-    set("Age", str(payload.age));
-    set("Thyroid Condition", str(payload.diagnosis));
-    set("Weight Struggles", str(payload.symptoms));
-    set("Main Goal", str(payload.goal));
-    set("UTM Source", str(payload.attribution?.utm_source));
-    set("UTM Medium", str(payload.attribution?.utm_medium));
-    set("UTM Campaign", str(payload.attribution?.utm_campaign));
-    set("FBclid", clickId);
-    set("Visitor ID", str(payload.attribution?.visitor_id));
-    set("Status", "lead_captured");
-    set("Lead Tier", str(payload.leadTier));
-    set("City", str(payload.city));
-    set("Goal", str(payload.goal));
-    set("Biggest Challenge", str(payload.biggestChallenge));
-    set("Diagnosis", str(payload.diagnosis));
-    set("On Medication", str(payload.onMedication));
-    set("Struggle Duration", str(payload.struggleDuration));
-    set("Tried Before", str(payload.triedBefore));
-    set("Amount Spent", str(payload.amountSpent));
-    set("Commitment (1-10)", str(payload.commitment));
-    set("Timing", str(payload.timing));
-    if (budgetIdx >= 0 && str(payload.budget)) cells.set(budgetIdx, str(payload.budget));
-    if (decisionIdx >= 0 && str(payload.decisionMaker)) cells.set(decisionIdx, str(payload.decisionMaker));
-    set("UTM Content", str(payload.attribution?.utm_content));
-    set("UTM Term", str(payload.attribution?.utm_term));
-    if (typeof payload.leadScore === "number") set("Lead Score", String(payload.leadScore));
-    // The number SHE saw on screen, and how many of the seven blockers her
-    // answers flagged. Both existed only inside the Weight Struggles sentence
-    // and in the Meta payload, so nothing could read them back as numbers,
-    // which is why her follow-up message could not quote her own score.
-    // Neither header exists on the live sheet and neither has a FALLBACK, so
-    // set() used to drop both values silently. Placing them adds the headers.
-    if (typeof payload.patternScore === "number") {
-      const scoreIdx = await placeColumn(THYROID_SCORE_HEADER);
-      if (scoreIdx >= 0) cells.set(scoreIdx, String(payload.patternScore));
-      else console.error("[quiz-lead] could not place the Thyroid Score column; score dropped, lead saved");
-    }
-    if (typeof payload.markersHit === "number") {
-      const blockersIdx = await placeColumn(BLOCKERS_HEADER);
-      if (blockersIdx >= 0) cells.set(blockersIdx, String(payload.markersHit));
-      else console.error("[quiz-lead] could not place the Blockers column; count dropped, lead saved");
-    }
-
-    // Bot check marker. Written ONLY for an unverified submission, so an
-    // accepted row is exactly what it was before Turnstile existed. Losing the
-    // marker is tolerated — losing the lead is not.
-    if (unverified) {
-      const botIdx = await placeColumn(BOT_CHECK_HEADER);
-      if (botIdx >= 0) cells.set(botIdx, UNVERIFIED);
-      else console.error("[quiz-lead] could not place the Bot Check marker; lead saved unmarked");
-    }
-
-    // The commitment follow-up from the /decode quiz. Empty means she decides
-    // alone and was never shown the question, so nothing is written and the
-    // column is not created for a blank. Anything the map does not recognise
-    // is dropped rather than guessed at.
-    const partnerOnCall = normalizePartnerOnCall(payload.partnerOnCall);
-    if (partnerOnCall) {
-      const partnerIdx = await placeColumn(PARTNER_ON_CALL_HEADER);
-      if (partnerIdx >= 0) cells.set(partnerIdx, partnerOnCall);
-      else console.error("[quiz-lead] could not place the Partner On Call column; answer dropped, lead saved");
-    }
-
-    // The gate's verdict. Written for EVERY outcome, so the sheet records
-    // what the funnel actually decided rather than leaving it to be re-derived
-    // from the Timing answer months later, after the option labels have moved.
-    // Her quality tier, in a column of its own. set("Lead Tier", …) above still
-    // runs, but that column (AK) also carries a sheet formula from June
-    // (buildLeadScoring_v1) that shows "⏳ Awaiting ₹299" whenever AJ is blank,
-    // on rows the quiz never wrote. Make never wrote AK; the old note blaming
-    // it was wrong.
-    const quizTier = str(payload.leadTier);
-    if (quizTier) {
-      const tierIdx = await placeColumn(QUIZ_TIER_HEADER);
-      if (tierIdx >= 0) cells.set(tierIdx, quizTier);
-      else console.error("[quiz-lead] could not place the Quiz Tier column; tier left to the shared column");
-    }
-
-    const gate = normalizeGateOutcome(payload.gateOutcome);
-    if (gate) {
-      const gateIdx = await placeColumn(GATE_OUTCOME_HEADER);
-      if (gateIdx >= 0) cells.set(gateIdx, gate);
-      else console.error("[quiz-lead] could not place the Gate Outcome column; lead saved unstamped");
-    }
-
-    // Her welcome WhatsApp is queued, not sent (lib/welcome-plan.ts). Sent the
-    // instant she submitted, it reached a woman who booked straight away next
-    // to her booking confirmation, telling her to book a call she had just
-    // booked. The poll sends it WELCOME_DELAY_MINUTES later only if she has not
-    // booked by then. Same audience as the old instant send: every verified
-    // submission except the Cal.com pay-at-end path, which gets its booking
-    // confirmation below instead.
-    let welcomeIdx = -1;
-    if (str(payload.phone) && !unverified && str(payload.source) !== "calcom_pay_at_end") {
-      welcomeIdx = await placeColumn(WELCOME_HEADER);
-      if (welcomeIdx >= 0) cells.set(welcomeIdx, WELCOME_DUE);
-      else console.error("[quiz-lead] could not place the Welcome column; welcome sent straight away instead");
-    }
-
-    // Her Meta click id and browser id (lib/click-ids, TRK-06). The click id
-    // is the one fbc decided at the top of POST; the browser id is the value
-    // the page sent, else the cookie on this request.
-    // Written only when the sheet HAS an "FBC" / "FBP" column, found by name;
-    // nothing here adds a header. No column or no value: no cell.
-    const clickCells = clickIdCells(hdr, {
-      fbc: [fbc],
-      fbp: [payload.attribution?.fbp, cookieFbp],
-    });
-    for (const c of clickCells) cells.set(c.index, c.value);
-
-    // Update the lead's existing row if it has one, and only append when it
-    // does not. This route used to append unconditionally, so a second post
-    // carrying the same Lead ID — the resume link reopening checkout, the
-    // Cal.com pay-at-end path, a retried request — produced a SECOND row for
-    // one woman. The payment then marked one row and the reminder cron read
-    // the other, which is how a woman who had just paid received "your
-    // consultation is still open" eight minutes later.
-    const leadId = str(payload.leadId);
-    let targetRow = 0;
-    if (leadId) {
-      try {
-        targetRow = await findLeadRow({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, leadIdColumn: LEAD_ID_COLUMN, leadId });
-      } catch (lookupErr) {
-        console.error("[quiz-lead] lead lookup failed, appending:", lookupErr instanceof Error ? lookupErr.message : String(lookupErr));
-      }
-    }
-
-    // The write itself is lib/quiz-lead-write.ts (SEC-05). Every value is
-    // stored RAW, as the text sent. A new lead is one appended row. A second
-    // post for the same lead writes only the cells it sets, one range per
-    // cell, never her whole row: a later post carries fewer fields than the
-    // gate did and only its non-empty values land, and a welcome that was
-    // already sent or settled is not queued again, and a click id her row
-    // already holds is kept (keepIfFilled).
-    const wrote = await writeQuizLead({
-      sheets,
-      spreadsheetId: sheetId,
-      sheetName: SHEET_NAME,
-      cells,
-      targetRow,
-      // First write only: the click she arrived with is never replaced (TRK-06).
-      keepIfFilled: [...(welcomeIdx >= 0 ? [welcomeIdx] : []), ...clickCells.map((c) => c.index)],
-    });
-    if (wrote.action === "update") console.log(`[quiz-lead] updated ${wrote.written} cell(s) on existing row ${wrote.row} for ${leadId}`);
-    welcomeQueued = welcomeIdx >= 0;
-  } catch (err) {
-    console.error("[quiz-lead] sheet write failed:", err instanceof Error ? err.message : String(err));
-    return NextResponse.json({ error: "sheet_write_failed" }, { status: 500 });
+  } else {
+    // Kept: her first message is never sent from here. Whether her row is
+    // written with the welcome stamp is the timed run's switch
+    // (lib/lead-outbox.ts outboxWelcomeOn); the poll stays the only sender.
+    welcomeQueued = true;
+    console.warn(`[quiz-lead] lead kept in D1, the timed run writes her row leadId=${str(payload.leadId) || "(none)"}`);
   }
 
   // Her record of acceptance of the Terms of Service and the No-Refund Policy
@@ -630,8 +468,9 @@ export async function POST(req: NextRequest) {
   // An accepted submission gets exactly the reply it always got. The browser
   // reads botCheck only to hold back its own Meta Lead event. The owner's own
   // test also carries ownerTest: true, so his browser holds its Lead back too
-  // (lib/quiz-lead-answer.ts); nobody else's reply has that key.
+  // (lib/quiz-lead-answer.ts); nobody else's reply has that key. A submission
+  // kept in D1 for the timed run gets the same reply with queued: true added.
   return NextResponse.json(
-    quizLeadAnswer({ botCheck: unverified ? UNVERIFIED : undefined, ownerTest: isOwnerRouting(metaRouting) }),
+    queuedReply(quizLeadAnswer({ botCheck: unverified ? UNVERIFIED : undefined, ownerTest: isOwnerRouting(metaRouting) }), kept),
   );
 }

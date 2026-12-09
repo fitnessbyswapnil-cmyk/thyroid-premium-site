@@ -31,6 +31,11 @@
  * It also deletes booking hints older than 7 days (lib/booking-hints.ts), the
  * purge that keeps that privacy limit when no quiz comes in for a while.
  *
+ * Then it writes quiz submissions that are waiting in D1 for the Leads sheet
+ * (SEC-06, lib/lead-outbox-run.ts runLeadOutbox): up to 3 a run. That job
+ * sends nothing to Meta and no WhatsApp message. Logged as "[lead-outbox]";
+ * the JSON answer is unchanged.
+ *
  * And, last, it runs the WhatsApp report retry job (lib/report-save
  * runReportRetry): reports the webhook could not copy into her Drive folder
  * (over 8 MB, out of time, Drive or the sheet down) are tried again, up to 8 a
@@ -39,12 +44,14 @@
  * Off Cloudflare (the Vercel rollback copy) there is no ledger: 200, skipped.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { checkAdminKey } from "../../admin/_lib";
+import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../../admin/_lib";
 import { sendToCAPI } from "@/lib/server-tracking";
 import { getLedgerDb } from "@/lib/ledger";
 import { runMetaRetry } from "@/lib/meta-retry-run";
 import { purgeBookingHints } from "@/lib/booking-hints";
 import { runReportRetry } from "@/lib/report-save";
+import { runLeadOutbox } from "@/lib/lead-outbox-run";
+import { outboxWelcomeOn } from "@/lib/lead-outbox";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -87,14 +94,32 @@ export async function GET(req: NextRequest) {
         : ` purgedClaims=${run.purgedClaims ?? "n/a"} hintsPurged=${hintsPurged ?? "failed"}`),
   );
 
+  // Quiz submissions waiting in D1 for the Leads sheet (SEC-06,
+  // lib/lead-outbox-run.ts): at most 3 a run, each written once. After the
+  // Meta resends and the purge, so it never delays them. It makes no call to
+  // Google unless a row is due, sends nothing to Meta and no WhatsApp message,
+  // and never throws. Whether a late-written lead is queued for her result
+  // message is LEAD_OUTBOX_WELCOME, off unless set to "on".
+  //
   // Her WhatsApp reports: the retry job for what the webhook could not copy
   // to her Drive folder (lib/report-save runReportRetry). Last, so a slow
   // Drive never delays a Meta resend or the purge. It reads the sheets only
   // when D1 holds a miss or on its 6-hourly sweep, and sizes its batch to the
   // subrequests this invocation has left (each due row above is at most one
-  // Meta call). Never throws. Not on a dry run, which changes nothing.
+  // Meta call, plus what the lead write just used). Never throws. Not on a
+  // dry run, which changes nothing.
   if (!dryRun) {
-    const reports = await runReportRetry({ startedAt, externalUsed: run.due }, { db: async () => db });
+    const outbox = await runLeadOutbox(
+      db,
+      { sheets: getSheetsClient, sheetName: SHEET_NAME, queueWelcome: outboxWelcomeOn(process.env.LEAD_OUTBOX_WELCOME) },
+      { nowMs: Date.now() },
+    );
+    if (outbox.due > 0) {
+      console.log(
+        `[lead-outbox] due=${outbox.due} written=${outbox.written} already=${outbox.already} failed=${outbox.failed} skipped=${outbox.skipped}`,
+      );
+    }
+    const reports = await runReportRetry({ startedAt, externalUsed: run.due + outbox.externalCalls }, { db: async () => db });
     console.log(
       `[report-retry] ${reports.ran ? `ran (${reports.why})` : reports.why} pending=${reports.pending}` +
         (reports.ran

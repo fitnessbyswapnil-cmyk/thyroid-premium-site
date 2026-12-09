@@ -40,7 +40,7 @@ test("the owner dashboard falls back to Lead Tier only through codeWrittenTier",
 
 test("no comment blames the Cal.com Make scenario for the ₹299 text in Lead Tier", () => {
   // Make writes only indexes 18, 20, 31, 32 and 33 on the Leads tab, never AK (36).
-  const files = ["lib/lead-scoring.ts", "app/api/quiz-lead/route.ts", "app/api/admin/dashboard/route.ts"];
+  const files = ["lib/lead-scoring.ts", "app/api/quiz-lead/route.ts", "lib/quiz-lead-row.ts", "app/api/admin/dashboard/route.ts"];
   for (const f of files) {
     const src = readFileSync(join(import.meta.dirname, "..", f), "utf8");
     assert.doesNotMatch(src, /Make scenario writes a PAYMENT|payment status the Make scenario|shared with a payment status/i, f);

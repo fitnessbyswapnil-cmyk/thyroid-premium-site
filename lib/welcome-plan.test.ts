@@ -189,14 +189,19 @@ test("her OWN row's booking state stops the welcome whatever else is true", () =
 
 const QUIZ = readFileSync(join(import.meta.dirname, "../app/api/quiz-lead/route.ts"), "utf8");
 const CRON = readFileSync(join(import.meta.dirname, "../app/api/cron/payment-reminder/route.ts"), "utf8");
+// Since SEC-06 the route's sheet block, the welcome stamp included, is
+// lib/quiz-lead-row.ts (writeQuizLeadRow); the route reads back welcomeQueued.
+const QUIZ_ROW = readFileSync(join(import.meta.dirname, "quiz-lead-row.ts"), "utf8");
 
 test("quiz-lead stamps the welcome as due and returns before the instant send when it did", () => {
-  assert.match(QUIZ, /cells\.set\(welcomeIdx, WELCOME_DUE\)/);
+  assert.match(QUIZ_ROW, /cells\.set\(welcomeIdx, WELCOME_DUE\)/);
+  assert.match(QUIZ_ROW, /return \{ welcomeQueued: welcomeIdx >= 0, wrote \};/);
+  assert.match(QUIZ, /welcomeQueued = saved\.result\.welcomeQueued;/);
   const queued = QUIZ.indexOf("if (welcomeQueued) {");
   const instant = QUIZ.indexOf("await sendQuizResult(");
   assert.ok(queued > 0 && instant > queued, "the queued branch must come before the old instant send");
   // The Cal.com pay-at-end path is not a quiz: it never queues a welcome.
-  assert.match(QUIZ, /str\(payload\.source\) !== "calcom_pay_at_end"\) \{\s*welcomeIdx = await placeColumn\(WELCOME_HEADER\)/);
+  assert.match(QUIZ_ROW, /str\(payload\.source\) !== "calcom_pay_at_end"\) \{\s*welcomeIdx = await placeColumn\(WELCOME_HEADER\)/);
 });
 
 test("a re-post for the same lead cannot re-queue a welcome already sent or settled", () => {
@@ -205,7 +210,7 @@ test("a re-post for the same lead cannot re-queue a welcome already sent or sett
   // one cell and leaves it out of the write when her row already holds a
   // value. The behaviour is run in lib/quiz-lead-write.test.ts.
   // The keep list also carries her first click ids since TRK-06; the welcome is still first in it.
-  assert.match(QUIZ, /keepIfFilled: \[\.\.\.\(welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]\), /);
+  assert.match(QUIZ_ROW, /keepIfFilled: \[\.\.\.\(welcomeIdx >= 0 \? \[welcomeIdx\] : \[\]\), /);
   const writer = readFileSync(join(import.meta.dirname, "quiz-lead-write.ts"), "utf8");
   assert.match(writer, /if \(String\(got\.data\.valueRanges\?\.\[k\]\?\.values\?\.\[0\]\?\.\[0\] \?\? ""\)\.trim\(\) !== ""\) skip\.add\(i\);/);
 });

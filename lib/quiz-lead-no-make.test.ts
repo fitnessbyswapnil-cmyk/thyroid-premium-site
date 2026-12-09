@@ -15,6 +15,8 @@ import { join } from "node:path";
 
 const ROUTE = readFileSync(join(import.meta.dirname, "..", "app/api/quiz-lead/route.ts"), "utf8");
 const WRITER = readFileSync(join(import.meta.dirname, "quiz-lead-write.ts"), "utf8");
+// Since SEC-06 the route's sheet block is lib/quiz-lead-row.ts (writeQuizLeadRow).
+const ROW = readFileSync(join(import.meta.dirname, "quiz-lead-row.ts"), "utf8");
 
 test("quiz-lead calls no make.com hook", () => {
   assert.doesNotMatch(ROUTE, /make\.com/i, "quiz-lead must not reference a make.com URL");
@@ -32,12 +34,13 @@ test("quiz-lead makes no direct fetch(): every outbound call goes through a name
 
 test("the rest of the quiz-lead flow is still wired", () => {
   // Sheet write: header placer (#207) plus update-or-append of the lead row.
-  assert.match(ROUTE, /readHeaderRow\(sheets, sheetId, SHEET_NAME\)/);
-  assert.match(ROUTE, /columnPlacer\(\{/);
+  assert.match(ROUTE, /return writeQuizLeadRow\(\{/);
+  assert.match(ROW, /readHeaderRow\(sheets, sheetId, SHEET_NAME\)/);
+  assert.match(ROW, /columnPlacer\(\{/);
   // Since SEC-05 the write itself is lib/quiz-lead-write.ts (RAW; a new row
   // appended, a resubmit as single cells): the route finds her row and calls it.
-  assert.match(ROUTE, /targetRow = await findLeadRow\(\{/);
-  assert.match(ROUTE, /const wrote = await writeQuizLead\(\{/);
+  assert.match(ROW, /targetRow = await findLeadRow\(\{/);
+  assert.match(ROW, /const wrote = await writeQuizLead\(\{/);
   assert.match(WRITER, /sheets\.spreadsheets\.values\.batchUpdate\(/);
   assert.match(WRITER, /sheets\.spreadsheets\.values\.append\(/);
   // Post-response work still uses after(), inside the bot-check fence.

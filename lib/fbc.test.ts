@@ -277,6 +277,10 @@ test("quiz-lead: a second post for the same lead cannot swap the stored FBC for 
 });
 
 const QUIZ = read("app/api/quiz-lead/route.ts");
+// Since SEC-06 the route's sheet block is lib/quiz-lead-row.ts (writeQuizLeadRow),
+// shared with the timed run that writes a kept lead (lib/lead-outbox-run.ts).
+const QUIZ_ROW = read("lib/quiz-lead-row.ts");
+const OUTBOX_RUN = read("lib/lead-outbox-run.ts");
 
 test("/api/quiz-lead decides the fbc once, at the top of POST, and hands that one value to all four", () => {
   assert.match(QUIZ, /import \{ fbcFirstSeen, wholeClickId \} from "@\/lib\/fbc";/);
@@ -300,8 +304,16 @@ test("/api/quiz-lead decides the fbc once, at the top of POST, and hands that on
   assert.ok(decide < QUIZ.indexOf("await getSheetsClient()"));
   assert.ok(decide < QUIZ.indexOf("after(async () => {"));
 
-  // 1. the "FBC" cell
-  assert.match(QUIZ, /const clickCells = clickIdCells\(hdr, \{\n\s+fbc: \[fbc\],/);
+  // 1. the "FBC" cell. The route picks the pair from that one fbc, hands the
+  // pair to the row writer and stores the same pair for a late write; the
+  // writer makes the cell from what it is handed. (That the cell of a late
+  // write equals the fbc her Lead carried is run in lib/lead-outbox.test.ts.)
+  assert.match(QUIZ, /const clickIds = pickClickIds\(\{\n\s+fbc: \[fbc\],/);
+  assert.ok(QUIZ.indexOf("const clickIds = pickClickIds({") > decide, "picked from the value just decided");
+  assert.match(QUIZ, /stored: \{ v: 1, at: rowAt\.toISOString\(\), unverified, payload: leadRowPayload\(payload\), clickIds \},/);
+  assert.match(QUIZ, /return writeQuizLeadRow\(\{ sheets, sheetId, sheetName: SHEET_NAME, payload, unverified, at: rowAt\.toISOString\(\), clickIds \}\);/);
+  assert.match(QUIZ_ROW, /const clickCells = clickIdCells\(hdr, \{\n\s+fbc: \[opts\.clickIds\?\.fbc\],/);
+  assert.match(OUTBOX_RUN, /clickIds: stored\.clickIds,/);
   // 2. the booking hint
   assert.match(QUIZ, /saveBookingHint\(await getLedgerDb\(\), \{ leadId, ip: clientIp, ua: userAgent, fbc, fbp: hintFbp, at: Date\.now\(\) \}\)/);
   // 3 and 4. QuizComplete and Lead
@@ -320,8 +332,18 @@ test("/api/quiz-lead builds no fbc of its own, and keeps the raw click id whole"
     assert.ok(!(line.includes("Date.now()") && /fbc|fbclid/i.test(line) && !line.includes("saveBookingHint(")), line.trim());
   }
   // The "FBclid" cell: whole or nothing (wholeClickId), not str()'s 500-character cut.
-  assert.match(QUIZ, /set\("FBclid", clickId\);/);
-  assert.doesNotMatch(QUIZ, /str\(payload\.attribution\?\.fbclid\)/);
+  // The cell is set in the row writer, from the same call on the same field.
+  assert.match(QUIZ_ROW, /const clickId = wholeClickId\(payload\.attribution\?\.fbclid\);/);
+  assert.match(QUIZ_ROW, /set\("FBclid", clickId\);/);
+  // The row writer, and the timed run that calls it later, build no fbc and stamp none.
+  for (const src of [QUIZ_ROW, OUTBOX_RUN]) {
+    assert.doesNotMatch(src, /fb\.1\./, "no fbc is written out by hand");
+    assert.doesNotMatch(src, /fbcFirstSeen|fbcForSend/);
+    for (const line of src.split("\n")) {
+      assert.ok(!(line.includes("Date.now()") && /fbc|fbclid/i.test(line)), line.trim());
+    }
+  }
+  for (const src of [QUIZ, QUIZ_ROW]) assert.doesNotMatch(src, /str\(payload\.attribution\?\.fbclid\)/);
   // The event ids are what they were.
   assert.match(QUIZ, /eventId: `quiz_\$\{leadId\}`,/);
   assert.match(QUIZ, /eventId: leadEventId,/);
@@ -505,7 +527,7 @@ test("no live file builds an fbc by hand: only lib/fbc.ts writes the format out"
 });
 
 test("the guide's check: no line of the sale sender or the quiz route has both Date.now() and fb.1", () => {
-  for (const f of ["lib/meta-conversion.ts", "app/api/quiz-lead/route.ts"]) {
+  for (const f of ["lib/meta-conversion.ts", "app/api/quiz-lead/route.ts", "lib/quiz-lead-row.ts", "lib/lead-outbox-run.ts", "lib/lead-outbox.ts"]) {
     const hits = read(f).split("\n").filter((line) => line.includes("Date.now()") && line.includes("fb.1"));
     assert.deepEqual(hits, [], f);
   }
