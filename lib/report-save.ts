@@ -843,7 +843,7 @@ export async function newestReportFor(phone: string, deps: DbDeps = {}): Promise
 
 // ── The index, for the CRM ──────────────────────────────────────────────────
 
-/** One drive_files row as listReports hands it out. Her number only as its hash. */
+/** One drive_files row as GET /api/admin/reports hands it out. Her number only as its hash. */
 export type ReportIndexRow = {
   mediaId: string;
   phoneKey: string;

@@ -21,8 +21,7 @@ into a variable without echoing it: `read -rs WA_TOKEN`.
 
 ## 1. Inbound stopped: the app is no longer subscribed to the WABA
 
-Check first (read-only; `/api/admin/wa-account`, which also listed
-`subscribed_apps`, was retired on 9-Dec-2026, OPS-03):
+Check first (read-only): `/api/admin/wa-account` lists `subscribed_apps`, or
 
 ```sh
 curl -s "https://graph.facebook.com/v21.0/$WABA_ID/subscribed_apps" \

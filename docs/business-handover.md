@@ -82,7 +82,7 @@ by opening the image.
 | Booking | `/api/booking`, `/api/booking-access`, `/api/cal-webhook` |
 | Leads | `/api/leads/[leadId]`, `/api/quiz-lead` (`/api/lead` and `/api/leads` were retired: 410 on 30-Nov-2026, removed 9-Dec-2026) |
 | Tracking | `/api/events` — browser-to-CAPI bridge |
-| WhatsApp | `/api/whatsapp-webhook`, and under `/api/admin/`: messages, send-template, wa-migrate, whatsapp-status (broadcast, templates and wa-account were retired on 9-Dec-2026) |
+| WhatsApp | `/api/whatsapp-webhook`, and under `/api/admin/`: messages, send-template, templates, wa-account, wa-migrate, whatsapp-status (broadcast was retired on 9-Dec-2026) |
 | Admin / cron | `/api/admin/dashboard`, `/api/admin/ads`, `/api/admin/digest`, `/api/admin/mark`, `/api/cron/payment-reminder` |
 
 ---

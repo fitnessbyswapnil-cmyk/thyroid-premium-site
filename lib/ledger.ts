@@ -793,7 +793,7 @@ export async function recordPayment(db: D1Database, p: PaymentRecord, nowMs: num
   return (res.meta?.changes ?? 0) > 0 ? 'inserted' : 'exists'
 }
 
-// ── Admin summary ────────────────────────────────────────────────────────────
+// ── Admin summary (/api/admin/ledger) ────────────────────────────────────────
 
 type Counts = Record<string, Partial<Record<MetaEventStatus, number>>>
 

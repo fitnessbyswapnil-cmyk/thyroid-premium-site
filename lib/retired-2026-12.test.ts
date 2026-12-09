@@ -36,7 +36,9 @@ function walk(dir: string, keep: (name: string) => boolean): string[] {
 /** The desk routes that could send to Meta or WhatsApp. */
 const RETIRED_SENDERS = ["replay-schedule", "fathom-backfill", "capi-test", "broadcast"];
 /** The desk routes that only read. */
-const RETIRED_READERS = ["templates", "lead", "ledger", "reports", "wa-account", "wa-token-check"];
+const RETIRED_READERS = ["wa-token-check"];
+/** Five routes the clean-up first retired came back: Workers Logs showed traffic in the last 7 days (owner, 9-Dec-2026). */
+const KEPT_AFTER_ALL = ["templates", "lead", "ledger", "reports", "wa-account"];
 const RETIRED_ADMIN = [...RETIRED_SENDERS, ...RETIRED_READERS];
 
 /** "Read report with Claude": the button, its hook, its desk route, the routine's four routes, its module and its guide. */
@@ -63,8 +65,8 @@ const LIVE_SOURCES = [
   "wrangler.jsonc",
 ];
 
-test("GONE: the ten desk routes are out of the app and kept, whole, in retired/2026-12/", () => {
-  assert.equal(RETIRED_ADMIN.length, 10);
+test("GONE: the five desk routes are out of the app and kept, whole, in retired/2026-12/", () => {
+  assert.equal(RETIRED_ADMIN.length, 5);
   for (const name of RETIRED_ADMIN) {
     assert.equal(existsSync(join(root, `app/api/admin/${name}`)), false, `/api/admin/${name} no longer answers`);
     const kept = `retired/2026-12/app/api/admin/${name}/route.ts`;
@@ -73,6 +75,14 @@ test("GONE: the ten desk routes are out of the app and kept, whole, in retired/2
   }
   assert.equal(existsSync(join(root, "lib/replay-plan.ts")), false, "the replay's planner went with its route");
   assert.ok(existsSync(join(root, "retired/2026-12/lib/replay-plan.ts")));
+});
+
+test("KEPT: the five desk routes still in use answer where they always did", () => {
+  for (const name of KEPT_AFTER_ALL) {
+    assert.ok(existsSync(join(root, `app/api/admin/${name}/route.ts`)), `/api/admin/${name} still answers`);
+    assert.equal(existsSync(join(root, `retired/2026-12/app/api/admin/${name}`)), false, `/api/admin/${name} is not also in retired/`);
+    assert.match(code(`app/api/admin/${name}/route.ts`), /checkAdminKey\(/, `/api/admin/${name} still checks the key`);
+  }
 });
 
 test("GONE: nothing that is built calls a retired route, and nothing imports from retired/", () => {
@@ -85,8 +95,8 @@ test("GONE: nothing that is built calls a retired route, and nothing imports fro
     assert.doesNotMatch(src, /replay-plan/, `${f} still reaches for the replay planner`);
   }
   // The pattern does catch a call, and does not catch a live neighbour.
-  assert.match('fetch("/api/admin/ledger")', address);
-  assert.match("`/api/admin/lead?leadId=${id}`", address);
+  assert.match('fetch("/api/admin/broadcast")', address);
+  assert.match("`/api/admin/wa-token-check?x=${id}`", address);
   assert.doesNotMatch('fetch("/api/admin/lead-status")', address);
   assert.doesNotMatch('fetch("/api/admin/send-template")', address);
 });
