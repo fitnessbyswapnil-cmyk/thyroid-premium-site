@@ -16,7 +16,7 @@ import {
   consentRow,
   recordConsent,
 } from "./consent.ts";
-import { recordingOkLabel } from "./consent-wording.ts";
+import { QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts, recordingOkLabel } from "./consent-wording.ts";
 import { hashKey } from "./journey-store.ts";
 import { calMetadataConfig } from "./cal-metadata.ts";
 
@@ -108,11 +108,65 @@ test("nothing is stored for a bad lead id, an unknown kind, or an answer that is
   assert.equal(await consentRow({ ...base, now: Number.NaN }), null);
 });
 
-test("a kind whose question is not asked yet stores nothing", async () => {
-  // quiz_gate has no wording until the quiz gate's box exists. A row without
-  // the words she saw would prove nothing.
-  assert.equal(CONSENT_WORDING.quiz_gate, null);
-  assert.equal(await consentRow({ ...base, kind: "quiz_gate" }), null);
+// ── The quiz gate's box (QZ-04) ─────────────────────────────────────────────
+// Until the gate had its box this test pinned `quiz_gate: null` ("a kind whose
+// question is not asked yet stores nothing"). The box exists now, so the pin
+// is the sentence itself, its version, and the row it gives.
+
+test("the quiz gate's sentence is the approved one, and its version travels with it", () => {
+  assert.deepEqual(CONSENT_WORDING.quiz_gate, {
+    version: "gate-2026-12-a",
+    text: "I am 18 or older. I agree that Swapnil can use my answers and reports to prepare my consultation and message me on WhatsApp. Privacy policy.",
+  });
+  // The link is found in the sentence by its own words, never by a position.
+  assert.deepEqual(QUIZ_GATE_PRIVACY_LINK, { label: "Privacy policy", href: "/privacy" });
+  const parts = quizGateLabelParts();
+  assert.equal(parts.link, "Privacy policy");
+  assert.equal(parts.before + parts.link + parts.after, CONSENT_WORDING.quiz_gate.text, "nothing added, nothing lost");
+  assert.equal(parts.after, ".");
+  assert.ok(parts.before.startsWith("I am 18 or older."), "the age sentence comes first, so she ticks once");
+  // No kind is left without words, so no answer can be dropped for that reason.
+  for (const kind of CONSENT_KINDS) assert.ok(CONSENT_WORDING[kind], kind);
+});
+
+test("quiz gate: a tick gives a row with the version, the time and a phone key, and no raw phone", async () => {
+  const row = await consentRow({
+    leadId: LEAD,
+    kind: "quiz_gate",
+    granted: true,
+    wordingVersion: CONSENT_WORDING.quiz_gate.version,
+    phone: PHONE,
+    now: NOW,
+    pageUrl: `https://example.com/decode/quiz?stuck=More+than+3+years`,
+    source: "decode_quiz",
+  });
+  assert.ok(row);
+  assert.deepEqual(row, {
+    lead_id: LEAD,
+    phone_key: await hashKey(`p:${PHONE}`),
+    kind: "quiz_gate",
+    wording_version: "gate-2026-12-a",
+    granted: 1,
+    at: "2026-12-10T14:32:05+05:30",
+    page_url: "https://example.com/decode/quiz",
+    source: "decode_quiz",
+  });
+  assert.match(row.phone_key ?? "", /^[0-9a-f]{64}$/);
+  for (const v of Object.values(row)) assert.ok(!String(v ?? "").includes(PHONE), `raw phone in ${String(v)}`);
+  // Her first answer rode in the page address once; the record keeps the path only.
+  assert.ok(!JSON.stringify(row).includes("stuck"), "no quiz answer in the record");
+});
+
+test("quiz gate: a page that showed other words stores nothing, and a caller that names no version still can", async () => {
+  const gate = { leadId: LEAD, kind: "quiz_gate", granted: true, phone: PHONE, now: NOW };
+  // A tab left open from before a wording change posts the version it showed.
+  for (const wordingVersion of ["gate-2026-11-z", "rec-2026-12-a", "", null, 1, true]) {
+    assert.equal(await consentRow({ ...gate, wordingVersion }), null, `version ${JSON.stringify(wordingVersion)}`);
+  }
+  assert.ok(await consentRow({ ...gate, wordingVersion: "gate-2026-12-a" }), "the version in force is stored");
+  // The booking card names no version; its rows are unchanged by this check.
+  assert.equal((await consentRow(base))?.wording_version, "rec-2026-12-a");
+  assert.equal(await consentRow({ ...base, wordingVersion: "gate-2026-12-a" }), null, "one kind's version never vouches for another");
 });
 
 // ── The insert, on real SQL ─────────────────────────────────────────────────
@@ -185,6 +239,26 @@ test("yes and no are both stored, each as its own row, with no raw phone anywher
     assert.equal(r?.source, "booking_card");
     assert.ok(!JSON.stringify(r).includes(PHONE));
   }
+});
+
+test("quiz gate: the tick is stored beside the recording answer, as its own kind", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite not available");
+  const { db, sqlite } = opened;
+  const gate = await consentRow({
+    leadId: LEAD, kind: "quiz_gate", granted: true, wordingVersion: "gate-2026-12-a", phone: PHONE, now: NOW, source: "decode_quiz",
+  });
+  assert.equal(await recordConsent(db, gate), true);
+  assert.equal(await recordConsent(db, await consentRow({ ...base, source: "booking_card" })), true);
+  const rows = rowsOf(sqlite);
+  assert.deepEqual(rows.map((r) => [r?.kind, r?.wording_version, r?.granted]), [
+    ["quiz_gate", "gate-2026-12-a", 1],
+    ["call_recording", "rec-2026-12-a", 1],
+  ]);
+  const stored = rows.find((r) => r?.kind === "quiz_gate");
+  assert.equal(stored?.phone_key, await hashKey(`p:${PHONE}`));
+  assert.equal(stored?.at, "2026-12-10T14:32:05+05:30");
+  for (const r of rows) assert.ok(!JSON.stringify(r).includes(PHONE));
 });
 
 test("the table is created on first use, so the record works before the migration is applied", async (t) => {

@@ -1,7 +1,9 @@
 /**
  * lib/legal/acceptance.ts: the record that she accepted the Terms of Service
- * and the No-Refund Policy, written by /api/quiz-lead (developer instructions
- * §6, 6-Dec-2026).
+ * and the No-Refund Policy (developer instructions §6, 6-Dec-2026). It was
+ * written by /api/quiz-lead until QZ-04; the quiz shows no Terms, so it now
+ * records her tick at the gate instead (lib/consent.ts) and this record waits
+ * for the step where the Terms are shown. The last test here holds that.
  *
  * The SQL runs for real on node:sqlite behind a small D1 adapter, the way
  * lib/booking-hints.test.ts does it. The tests below are the ways the record
@@ -265,29 +267,46 @@ test("the lazy DDL and migrations/0013 describe the same table", () => {
   assert.match(src("migrations/0013_terms_acceptances.sql"), /Apply with: npx wrangler d1 migrations apply thyroid-ledger --remote/);
 });
 
-// ── Wiring: /api/quiz-lead records every saved submission ────────────────────
+// ── Wiring: the quiz records her tick at the gate, never a Terms acceptance ──
+//
+// Until QZ-04 this test pinned the opposite: /api/quiz-lead wrote one
+// terms_acceptances row for every saved quiz lead. The quiz shows her no
+// Terms, so that row said something that had not happened. The quiz now
+// records the one box she does tick (lib/consent.ts, kind "quiz_gate"); a
+// Terms acceptance belongs to the step where the Terms are shown. The rows
+// already in terms_acceptances are left as they are.
 
-test("quiz-lead records acceptance in after(), only once the lead row is saved, for every saved lead", () => {
+test("the quiz records a quiz_gate consent in after(), once the lead row is saved, and never a Terms acceptance", () => {
   const ROUTE = src("app/api/quiz-lead/route.ts");
-  assert.match(ROUTE, /import \{ recordAcceptance \} from "@\/lib\/legal\/acceptance";/);
-  const call = ROUTE.indexOf("await recordAcceptance(");
-  assert.ok(call > 0, "recordAcceptance is called");
-  assert.equal(ROUTE.split("recordAcceptance(").length - 1, 1, "called once");
+  assert.doesNotMatch(ROUTE, /recordAcceptance|acceptanceRow|legal\/acceptance|terms_acceptances/, "no Terms acceptance from the quiz");
+  assert.match(ROUTE, /import \{ consentRow, recordConsent \} from "@\/lib\/consent";/);
+  const call = ROUTE.indexOf("await recordConsent(");
+  assert.ok(call > 0, "recordConsent is called");
+  assert.equal(ROUTE.split("recordConsent(").length - 1, 1, "called once");
   // Post-response work goes through after(), never a bare promise.
   const wrapper = ROUTE.lastIndexOf("after(async () => {", call);
   assert.ok(wrapper > 0 && call - wrapper < 200, "the call sits directly inside after()");
+  // Only a real `true` from the post is a tick; anything else records nothing
+  // and still saves the lead.
+  const guard = ROUTE.lastIndexOf("if (payload.consent === true) {", wrapper);
+  assert.ok(guard > 0 && wrapper - guard < 80, "after() is entered only for a real true");
+  assert.doesNotMatch(ROUTE, /if \(!payload\.consent\)|payload\.consent !== true/, "a post without the tick is not refused");
   // After the sheet write: a lead that was not saved leaves no record.
-  assert.ok(ROUTE.indexOf('"sheet_write_failed"') < wrapper, "recorded only after the row is saved");
+  assert.ok(ROUTE.indexOf('"sheet_write_failed"') < guard, "recorded only after the row is saved");
   // Not inside the bot-check fence: an unverified lead is still a saved row.
   const fence = ROUTE.indexOf("if (str(payload.phone) && !unverified) {");
   assert.ok(fence > call, "outside the WhatsApp + Meta fence");
-  // The request headers are read before the response, never inside after().
+  // The request header is read before the response, never inside after().
   const body = ROUTE.indexOf("await req.json()");
-  for (const h of ['req.headers.get("referer")', 'req.headers.get("cf-connecting-ip")']) {
-    const at = ROUTE.indexOf(h);
-    assert.ok(at > 0 && at < body, `${h} is read at the top of POST`);
-  }
-  assert.match(ROUTE.slice(wrapper, ROUTE.indexOf("});", call)), /pageUrl: submittedFrom,\s*ip: acceptanceIp,\s*at: submittedAt,/);
+  const referer = ROUTE.indexOf('req.headers.get("referer")');
+  assert.ok(referer > 0 && referer < body, "the Referer is read at the top of POST");
+  const record = ROUTE.slice(wrapper, ROUTE.indexOf("});", call));
+  assert.match(record, /kind: "quiz_gate",\s*granted: true,/);
+  // The version her page showed is checked against the one in force
+  // (lib/consent.test.ts); a post that names none stores nothing.
+  assert.match(record, /wordingVersion: payload\.consentVersion \?\? null,/);
+  assert.match(record, /phone: str\(payload\.phone\),\s*now: submittedAt,\s*pageUrl: submittedFrom,/);
+  assert.doesNotMatch(record, /\breq\b/, "nothing inside after() touches the request");
 });
 
 test("the record touches no Meta or WhatsApp sender", () => {
