@@ -16,9 +16,11 @@
  * Booking Status and Session Date on HER existing row, and sends the
  * confirmation once per Cal.com booking uid, behind the webhook's signature.
  *
- * The route stays, answering 200, so the keepalive POST that /session-booked
- * still fires on bookingSuccessful is harmless rather than a 404 in the logs.
- * Rows it appended in the past stay in the Leads tab untouched.
+ * The route stays, answering 200. /session-booked no longer posts here (since
+ * 9-Dec-2026 it hands the booking to /booking-confirmed through
+ * lib/booking-handoff), so the only callers left are pages still open from
+ * before that deploy. Rows it appended in the past stay in the Leads tab
+ * untouched.
  */
 import { NextResponse } from "next/server";
 

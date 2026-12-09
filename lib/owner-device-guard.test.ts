@@ -94,7 +94,7 @@ const OWNER_STATES: Array<[string, () => void]> = [
 function fireAll() {
   return {
     lead: A.trackLead(HER, LEAD_ID),
-    schedule: A.trackSchedule({ name: "Asha", date: "2026-12-10", time: "19:00" }, SCHEDULE_ID, { first_name: "Asha" }),
+    schedule: A.trackSchedule(SCHEDULE_ID, { first_name: "Asha" }),
     purchase: A.trackPurchase(undefined, PURCHASE_ID, "order_test_1", 1),
     identity: A.pushIdentityReady(identityPayload()),
   };
@@ -157,7 +157,7 @@ test("SENT from a visitor's device: exactly one lead, with the event id it was g
 });
 
 test("SENT from a visitor's device: exactly one schedule, with schedule_<uid>", () => {
-  const id = A.trackSchedule({ name: "Asha" }, SCHEDULE_ID, { first_name: "Asha" });
+  const id = A.trackSchedule(SCHEDULE_ID, { first_name: "Asha" });
   assert.equal(id, SCHEDULE_ID);
   assert.deepEqual(events(), ["schedule"]);
   assert.equal(win.dataLayer[0].event_id, SCHEDULE_ID, "schedule_<uid> is unchanged");
@@ -193,7 +193,7 @@ test("storage that cannot be read is a visitor's: every push still goes out once
   storageBlocked = true;
   assert.equal(A.ownerDevice(), false);
   A.trackLead(HER, LEAD_ID);
-  A.trackSchedule({}, SCHEDULE_ID, { first_name: "Asha" });
+  A.trackSchedule(SCHEDULE_ID, { first_name: "Asha" });
   assert.deepEqual(events(), ["lead", "schedule"]);
   assert.equal(win.dataLayer[0].event_id, LEAD_ID);
   assert.equal(win.dataLayer[1].event_id, SCHEDULE_ID);
@@ -213,7 +213,7 @@ test("the once-per-booking claim is still made on an owner device, so a reload c
   local.set(OWNER_DEVICE_MARKER, "1");
   // What /booking-confirmed does: claim, then track.
   const visit = () => {
-    if (A.claimScheduleOnce("uid_test_1")) A.trackSchedule({}, SCHEDULE_ID, { first_name: "Asha" });
+    if (A.claimScheduleOnce("uid_test_1")) A.trackSchedule(SCHEDULE_ID, { first_name: "Asha" });
   };
   visit();
   assert.deepEqual(win.dataLayer, [{ event: "owner_test", of: "schedule" }]);
@@ -255,7 +255,7 @@ test("BLOCKED: the server says ownerTest, so this browser is marked and its Lead
   assert.equal(local.get(OWNER_DEVICE_MARKER), "1", "the marker is now in this browser");
   // The booking page, later, in the same browser (a fresh page load reads storage).
   assert.equal(A.ownerDevice(), true);
-  A.trackSchedule({}, SCHEDULE_ID, { first_name: "Asha" });
+  A.trackSchedule(SCHEDULE_ID, { first_name: "Asha" });
   assert.equal(only("schedule").length, 0);
   assert.deepEqual(win.dataLayer[1], { event: "owner_test", of: "schedule" });
 });
@@ -346,6 +346,8 @@ test("the quiz gate marks the device from the server's answer BEFORE the Lead it
 });
 
 test("the booked page still claims before it tracks", () => {
-  const claim = BOOKED.indexOf("if (claimScheduleOnce(uid)) {");
+  // Since TRK-02 the claim's answer goes to scheduleDecision (lib/booking-handoff),
+  // on the line before the track call. Same order: claim, then track.
+  const claim = BOOKED.indexOf("const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });");
   assert.ok(claim > 0 && claim < BOOKED.indexOf("trackSchedule("));
 });

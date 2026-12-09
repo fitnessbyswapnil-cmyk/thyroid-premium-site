@@ -129,7 +129,7 @@ test("initiate_checkout and purchase keep the stored-identity fallback", () => {
 test("Schedule merges the stored email and phone under the first name it is given", () => {
   // /booking-confirmed passes only { first_name }. Tag 77 reads
   // metaUserData.em/ph from THIS push, so they must be on it.
-  const id = A.trackSchedule({ name: "Asha" }, "schedule_uid_test_1", { first_name: "Asha" });
+  const id = A.trackSchedule("schedule_uid_test_1", { first_name: "Asha" });
   const p = last();
   assert.equal(id, "schedule_uid_test_1");
   assert.equal(p.event, "schedule");
@@ -139,8 +139,23 @@ test("Schedule merges the stored email and phone under the first name it is give
   assert.equal(md(p).fn, "asha");
 });
 
+test("Schedule carries the event id, the product labels and the user signals, and no slot details", () => {
+  // Since 9-Dec-2026 (TRK-02) trackSchedule takes no name, date or time, so
+  // none of the three is a top-level key of the push.
+  A.trackSchedule("schedule_uid_test_4", { first_name: "Asha" });
+  const p = last();
+  for (const key of ["name", "date", "time"]) assert.ok(!(key in p), `schedule must not carry ${key}`);
+  assert.deepEqual(
+    Object.keys(p).sort(),
+    [
+      "content_category", "content_name", "currency", "email", "event", "event_id", "external_id",
+      "fbp", "first_name", "last_name", "metaUserData", "phone", "user_data", "value",
+    ],
+  );
+});
+
 test("Schedule: what the caller passes wins over what is stored, and blanks do not erase", () => {
-  A.trackSchedule({}, "schedule_uid_test_2", { first_name: "Meera", email: "" });
+  A.trackSchedule("schedule_uid_test_2", { first_name: "Meera", email: "" });
   const p = last();
   assert.equal(md(p).fn, "meera");
   assert.equal(md(p).em, "asha.example@example.org", "an empty email from the caller must not wipe the stored one");
@@ -148,7 +163,7 @@ test("Schedule: what the caller passes wins over what is stored, and blanks do n
 
 test("with nothing stored, conversions carry only what they are given", () => {
   local.clear();
-  A.trackSchedule({}, "schedule_uid_test_3", { first_name: "Asha" });
+  A.trackSchedule("schedule_uid_test_3", { first_name: "Asha" });
   assert.ok(!("em" in md(last())));
   assert.equal(md(last()).fn, "asha");
   A.trackPageView("/");

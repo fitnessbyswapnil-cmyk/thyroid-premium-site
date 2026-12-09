@@ -8,10 +8,12 @@ import { reportsWhatsAppHref, confirmCallWhatsAppHref } from "@/lib/business-wha
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import { STORIES } from "../components/VideoTestimonial";
 import { recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
+import { handoffStore, readHandoff, scheduleDecision, type BookingHandoff } from "@/lib/booking-handoff";
 
 // ── Show-up commitment page ──────────────────────────────────────────────────
-// Reached after a confirmed Cal.com booking. /session-booked and /book redirect
-// here with ?uid=<cal_booking_uid>&date=…&time=…&name=…
+// Reached after a confirmed Cal.com booking. /session-booked stores the booking
+// (uid, name, date, time) in this tab's sessionStorage and opens this page with
+// a bare address (lib/booking-handoff, TRK-02).
 //
 // This page's job is converting the booking into a COMMITMENT: she confirms,
 // shows up, and arrives ready. Since 7-Dec-2026 (owner-approved, Aakash
@@ -25,7 +27,7 @@ import { recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
 // WHO SEES IT: every booking. Every CTA on the site, the homepage's included,
 // goes to /decode/quiz (app/context/ScarcityProvider), whose booking card
 // (app/schedule/ScheduleClient) is the only way into /session-booked, which
-// redirects here with uid, date, time and name only (it clears
+// hands over uid, date, time and name only (it clears
 // NATIVE_BOOKING_KEY first). So nothing on this page can tell a homepage
 // visitor from a /decode one, and nothing here is /decode-specific.
 //
@@ -36,48 +38,40 @@ import { recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
 // confirmation email, and /api/cal-webhook handles both. This page used to
 // say "rescheduling is not possible", written for the old paid booking.
 //
-// PII SCRUB: the query string carries the attendee's real name, so it is read
-// ONCE and stripped via history.replaceState DURING FIRST RENDER — before any
-// React effect (RouteTracker page_view, Schedule below) can push to the
-// dataLayer — so the name never reaches Meta in page_location. The values live
-// on in component state only.
+// THE HAND-OFF: her name and slot, and the booking uid Schedule is keyed on,
+// come from readHandoff and from nowhere else. Nothing in the page address is
+// read. An address that still carries a query (a link from before this
+// change) has it stripped via history.replaceState DURING FIRST RENDER, before
+// any React effect (RouteTracker page_view, Schedule below) can push to the
+// dataLayer, and what it carried is ignored.
+//
+// No hand-off (a bare address, a new tab, or one more than 30 minutes old):
+// the page shows its plain heading without her name and slot, and pushes
+// nothing.
 //
 // SCHEDULE fires on page load — guarded so it fires AT MOST once per booking,
 // even on refresh / back-forward navigation:
-//   • scheduleFiredRef   → once per mount
-//   • sessionStorage key → once per uid, across remounts in this tab
+//   • scheduleFiredRef  → once per mount
+//   • claimScheduleOnce → once per uid, across tabs and restarts
 // event_id = schedule_<uid> (shared with the Cal.com BOOKING_CREATED webhook
 // CAPI) so Meta deduplicates the browser Pixel and server Schedule into one.
-// No uid → never fire (we don't mint a fake Schedule id).
+// No hand-off → never fire (we don't mint a fake Schedule id).
 // THE TRACKING BLOCK BELOW IS FROZEN — do not modify with layout changes.
 
-type BookingParams = { uid: string; name: string; date: string; time: string };
+const NO_BOOKING: BookingHandoff = { uid: "", name: "", date: "", time: "" };
 
-const EMPTY_PARAMS: BookingParams = { uid: "", name: "", date: "", time: "" };
-
-// React (concurrent rendering) can run a useState initializer in a render pass
-// it then DISCARDS and re-run it later — by which time the query is already
-// scrubbed. The module-level stash makes the capture idempotent: the first run
-// that sees a query stores it; every later run returns the stash.
-let capturedParams: BookingParams | null = null;
-
-// Runs in the useState initializer (first render, client only): capture the
-// params, then immediately strip the query string from the address bar.
-function captureAndScrubParams(): BookingParams {
-  if (typeof window === "undefined") return EMPTY_PARAMS;
+// Runs in the useState initializer (first render, client only): read the
+// hand-off, and strip any query string from the address bar. Reading is
+// idempotent (the hand-off stays in sessionStorage until it expires), so a
+// render pass React discards and re-runs sees the same booking.
+function readBookingHandoff(): BookingHandoff | null {
+  if (typeof window === "undefined") return null;
   if (window.location.search) {
-    const p = new URLSearchParams(window.location.search);
-    capturedParams = {
-      uid: p.get("uid") || "",
-      name: p.get("name") || "",
-      date: p.get("date") || "",
-      time: p.get("time") || "",
-    };
     try {
       history.replaceState(null, "", window.location.pathname);
     } catch { /* non-critical — worst case the URL keeps its query */ }
   }
-  return capturedParams ?? EMPTY_PARAMS;
+  return readHandoff(handoffStore(), Date.now());
 }
 
 // ── Commitment-device helpers (display/link building only — no tracking) ─────
@@ -150,9 +144,10 @@ const KSHAMA = STORIES.find((s) => s.id === "kshama");
 
 function BookingConfirmedInner() {
   const [show, setShow] = useState(false);
-  const [{ uid, name, date, time }] = useState(captureAndScrubParams);
-  // The prerendered HTML has no params, so displaying them on the hydration
-  // render would mismatch — show them only after mount (`show` flips in the
+  const [handoff] = useState(readBookingHandoff);
+  const { uid, name, date, time } = handoff ?? NO_BOOKING;
+  // The prerendered HTML has no booking, so displaying it on the hydration
+  // render would mismatch — show it only after mount (`show` flips in the
   // first effect, same as the entrance transition).
   const dispName = show ? name : "";
   const dispDate = show ? date : "";
@@ -179,24 +174,23 @@ function BookingConfirmedInner() {
     if (uid) clarityTag("funnel_stage", "booked");
 
     // ── Schedule on load ──────────────────────────────────────────────────────
+    // Only for a booking the calendar page handed over (uid is empty without
+    // a hand-off), and only once per booking: the claim is durable across tabs
+    // and restarts. The id is schedule_<uid>, built by scheduleDecision
+    // (lib/booking-handoff).
     if (!scheduleFiredRef.current && uid) {
-      // Durable across tabs and restarts, and shared with /confirm-session so
-      // one booking cannot fire Schedule from both pages.
-      if (claimScheduleOnce(uid)) {
-        scheduleFiredRef.current = true;
-
+      scheduleFiredRef.current = true;
+      const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });
+      if (decision.fire) {
         trackSchedule(
-          { name, date, time },
-          `schedule_${uid}`,
+          decision.eventId,
           name ? { first_name: name.split(" ")[0] } : undefined,
         );
-      } else {
-        scheduleFiredRef.current = true;
       }
     }
 
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- params are captured once at mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the hand-off is read once at mount
   }, []);
 
   const firstName = dispName ? dispName.split(" ")[0] : "";

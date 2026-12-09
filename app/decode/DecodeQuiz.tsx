@@ -98,6 +98,7 @@ import {
 import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
+import { clearFirstAnswer, firstAnswerStore, readFirstAnswer } from "@/lib/first-answer";
 import { rememberMoneyDecision } from "@/lib/booked-page-family";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import s from "./DecodeQuiz.module.css";
@@ -529,7 +530,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const url = new URLSearchParams(window.location.search);
     if (url.get("leadId") || url.get("lead")) return;
     const store = progressStore();
-    if (url.get(QUESTIONS[0].id)) { clearProgress(store); return; }
+    if (url.get(QUESTIONS[0].id) || readFirstAnswer(firstAnswerStore(), QUESTIONS)) { clearProgress(store); return; }
     const saved = loadProgress(store, QUESTIONS);
     if (!saved) return;
     // Storage exists only after hydration, so this cannot be initial state.
@@ -549,19 +550,29 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     if (Object.keys(a).length > 0) saveProgress(store, a);
   }, [autostart, a, i, leadId]);
 
-  // One-tap start from /decode (26-Nov): the page's first-question buttons
-  // submit ?stuck=<option>. Recorded through pick() itself, so it is the same
+  // One-tap start from /decode (26-Nov): her tap on the page's first-question
+  // buttons arrives in this tab's sessionStorage (lib/first-answer, QZ-07),
+  // with the address bare. Recorded through pick() itself, so it is the same
   // state change and the same decode_quiz_answer event as tapping it here; an
-  // unknown value is ignored and she simply starts at question 1. The param is
-  // then dropped so a refresh cannot answer it twice.
+  // unknown value is ignored and she simply starts at question 1. The entry is
+  // removed as it is read, so a refresh cannot answer it twice. A link in the
+  // older form (?stuck=<option>, also what the page's form submits without
+  // script) is still accepted, and that param is dropped from the address.
   const prefilled = useRef(false);
   useEffect(() => {
     if (prefilled.current || !autostart || i !== 0) return;
     prefilled.current = true;
     const first = QUESTIONS[0];
-    const v = new URLSearchParams(window.location.search).get(first.id);
+    const tapStore = firstAnswerStore();
+    const tapped = readFirstAnswer(tapStore, QUESTIONS);
+    clearFirstAnswer(tapStore);
+    const url = new URLSearchParams(window.location.search);
+    // A WhatsApp resume link has its own path (the first effect above).
+    if (url.get("leadId") || url.get("lead")) return;
+    const fromUrl = url.get(first.id);
+    const v = tapped ?? fromUrl;
     if (!v || !first.options.includes(v)) return;
-    window.history.replaceState(null, "", window.location.pathname);
+    if (fromUrl) window.history.replaceState(null, "", window.location.pathname);
     pick(first, v);
   }, [autostart, i, pick]);
 

@@ -117,7 +117,12 @@ test("every link goes to the quiz; the policies live once, in the site footer", 
 test("the one-tap start is the quiz's own first question, posted to the quiz", () => {
   // 26-Nov. The page must not carry its own copy of the wording: every option
   // is a stored value and a scoring weight.
-  assert.match(PAGE, /<form action="\/decode\/quiz" method="get"/);
+  // 9-Dec-2026 (QZ-07), changed on purpose with the page: the <form> is now
+  // rendered by OneTapForm, which keeps her tap out of the address
+  // (lib/first-answer.test.ts). It is still a GET form to the quiz for a
+  // browser without script.
+  assert.match(PAGE, /<OneTapForm questionId=\{FIRST_QUESTION\.id\} className="one-tap-form /);
+  assert.match(read("app/decode/OneTapForm.tsx"), /<form action="\/decode\/quiz" method="get"/);
   assert.ok(PAGE.includes("FIRST_QUESTION.options.map"), "options come from the shared module");
   // The quiz keeps its own literal (lib/decode-quiz-order.test.ts parses it);
   // this copy must match it exactly, wording and options.
@@ -127,7 +132,7 @@ test("the one-tap start is the quiz's own first question, posted to the quiz", (
   for (const piece of [...first.matchAll(/"([^"]+)"/g)].map((m) => m[1])) {
     assert.ok(q1.includes(`"${piece}"`), `"${piece}" on the page is not in the quiz's first question`);
   }
-  for (const m of PAGE.matchAll(/<form action="([^"]+)"/g)) assert.equal(m[1], "/decode/quiz");
+  for (const m of (PAGE + read("app/decode/OneTapForm.tsx")).matchAll(/<form action="([^"]+)"/g)) assert.equal(m[1], "/decode/quiz");
 });
 
 test("every /decode CTA says the same thing about cost", () => {
@@ -233,7 +238,8 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["the owner's video", '<HeroVideo cut="decode" />'],
     // The first <BookButton /> after DecodePage opens is the hero's.
     ["the hero button", "<BookButton />"],
-    ["the one-tap start", '<form action="/decode/quiz"'],
+    // Since 9-Dec-2026 (QZ-07) the one-tap <form> is rendered by OneTapForm.
+    ["the one-tap start", "<OneTapForm "],
     ["the stat tiles", "<HeroProofStrip "],
     // 7-Dec-2026: the owner picked a new look for each proof block; they are
     // /decode-only components (app/decode/proof/), the homepage keeps
