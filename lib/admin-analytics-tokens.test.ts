@@ -66,9 +66,10 @@ test("Analytics takes its tokens from the theme the way Pipeline does", () => {
   assert.ok(/from "\.\/tokens"/.test(src), "Analytics must import ./tokens");
   assert.ok(/export default function AnalyticsDashboard\(\{ dark = false \}: \{ dark\?: boolean \}\)/.test(src));
   assert.ok(/const t: Tokens = dark \? \(DARK as unknown as Tokens\) : LIGHT;/.test(src), "t must be derived exactly as Pipeline derives it");
-  // The panel also takes the joined-per-ad counts (OPS-03); its tokens are unchanged.
-  assert.ok(/<CreativeOutcomes t=\{t\} attendedByAd=\{[^}]+\} \/>/.test(src), "the panel below Analytics must get the same tokens");
-  assert.ok(/export default function CreativeOutcomes\(\{ t, attendedByAd \}: \{ t: Tokens; attendedByAd\?: Record<string, number> \}\)/.test(read(CREATIVES)));
+  // The panel also takes what each ad brought, from the metrics reply (OPS-03,
+  // then DATA-02: `outcomes` replaced `attendedByAd`); its tokens are unchanged.
+  assert.ok(/<CreativeOutcomes t=\{t\} outcomes=\{[^}]+\} \/>/.test(src), "the panel below Analytics must get the same tokens");
+  assert.ok(/export default function CreativeOutcomes\(\{ t, outcomes \}: \{ t: Tokens; outcomes\?: Record<string, AdOutcome\[\]> \}\)/.test(read(CREATIVES)));
 });
 
 test("the old palette is gone by name, not just by value", () => {

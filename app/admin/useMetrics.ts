@@ -10,7 +10,7 @@
  * half of why the same business looked like two different ones.
  */
 import { useCallback, useEffect, useState } from "react";
-import type { Summary, ChecklistSummary, HiddenAsTest } from "@/lib/metrics";
+import type { Summary, ChecklistSummary, HiddenAsTest, AdOutcome } from "@/lib/metrics";
 import type { FunnelStep, NeedsAction, PipelineCounts } from "@/lib/journey";
 
 export type MetricsPayload = {
@@ -27,10 +27,16 @@ export type MetricsPayload = {
   /**
    * Who joined a call, from the Calls sheet, all time. `byRow`: Leads-sheet
    * row number to "Y" (joined) or "N" (recorded as not joined); a row with no
-   * entry has no recorded outcome. `byAd`: women who joined, counted once,
-   * by the UTM Content that brought them ("" when her rows name none).
+   * entry has no recorded outcome.
    */
-  attendance: { byRow: Record<string, "Y" | "N">; byAd: Record<string, number> };
+  attendance: { byRow: Record<string, "Y" | "N"> };
+  /**
+   * What each ad brought, by the UTM Content on her rows ("" when they name
+   * none): leads, bookings, held calls, clients and revenue. Keyed by the
+   * window in days, "14" and "90" (lib/ad-outcomes AD_WINDOW_DAYS), which are
+   * the two windows the per-ad spend exists for. Not the chosen range.
+   */
+  adOutcomes: Record<string, AdOutcome[]>;
   checklist: ChecklistSummary;
   /** Per woman: funnel by furthest stage, pipeline/nurture, the one action list. */
   journey: {

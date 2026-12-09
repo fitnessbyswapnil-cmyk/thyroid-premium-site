@@ -36,6 +36,13 @@
  * columns are found by name and never created. Row 1 is never rewritten, and
  * nothing here writes R (RESERVED_INDEXES).
  *
+ * UTM (DATA-02). The booking page hands Cal.com the UTM values she landed
+ * with, as metadata. On CREATED and RESCHEDULED they are written to the five
+ * UTM columns, found by title (the rightmost, as the quiz writer finds them)
+ * and never created: every one on a new booked_direct row, and on her own row
+ * only into a cell that is empty. A cancel writes none. No message and no
+ * Meta event reads them.
+ *
  * FORMATS. T is "dd Mon yyyy h:mm AM/PM" in IST, built from numeric parts and
  * a fixed English month table (Intl's en-IN/en-GB give "Sept" and lower-case
  * "pm" in Node, which the admin dashboard's parser rejects). U is "HH:mm".
@@ -61,6 +68,8 @@ import {
   type SheetsClient,
 } from "./lead-sheet.ts";
 import { columnPlacer, readHeaderRow } from "./leads-header.ts";
+import { headerIndex } from "./leads-columns.ts";
+import { CAL_UTM_MAX_LENGTH } from "./cal-metadata.ts";
 import { CAL_SAME_SLOT_TOLERANCE_MS, sessionInstant } from "./reminder-plan.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { PLACEHOLDER_EMAIL } from "./server-tracking.ts";
@@ -235,6 +244,25 @@ function fieldText(v: unknown): string {
   return "";
 }
 
+/**
+ * The ad link she landed with, carried by the booking page as Cal.com metadata
+ * (DATA-02): the metadata key, and the Leads column each one is written to.
+ * The titles are the quiz writer's own (lib/lead-sheet LEAD_COLUMNS; a test
+ * holds the two together). Columns are found by title and never created here.
+ */
+export const BOOKING_UTM_COLUMNS = [
+  { key: "utm_source", title: "UTM Source" },
+  { key: "utm_medium", title: "UTM Medium" },
+  { key: "utm_campaign", title: "UTM Campaign" },
+  { key: "utm_content", title: "UTM Content" },
+  { key: "utm_term", title: "UTM Term" },
+] as const;
+
+export type BookingUtmKey = (typeof BOOKING_UTM_COLUMNS)[number]["key"];
+
+/** The longest UTM value kept, on the booking page and again here. */
+export const BOOKING_UTM_MAX_LENGTH = CAL_UTM_MAX_LENGTH;
+
 export type Booker = {
   uid: string;
   leadId: string;
@@ -246,6 +274,8 @@ export type Booker = {
   phone10: string;
   startTime: string;
   startMs: number | null;
+  /** The UTM values in the booking's metadata; a key is absent when it carried none. Optional so fixtures stay small. */
+  utm?: Partial<Record<BookingUtmKey, string>>;
 };
 
 const last10 = (v: string) => String(v ?? "").replace(/\.0$/, "").replace(/\D/g, "").slice(-10);
@@ -262,6 +292,11 @@ export function bookerFrom(payload: CalBookingPayload | undefined): Booker {
     fieldText(r.smsReminderNumber);
   const digits = last10(phone);
   const meta = p.metadata ?? {};
+  const utm: Partial<Record<BookingUtmKey, string>> = {};
+  for (const { key } of BOOKING_UTM_COLUMNS) {
+    const v = typeof meta[key] === "string" ? (meta[key] as string).trim().slice(0, BOOKING_UTM_MAX_LENGTH) : "";
+    if (v) utm[key] = v;
+  }
   return {
     uid: String(p.uid ?? "").trim(),
     leadId: typeof meta.leadId === "string" ? meta.leadId.trim() : "",
@@ -271,6 +306,7 @@ export function bookerFrom(payload: CalBookingPayload | undefined): Booker {
     phone10: digits.length === 10 ? digits : "",
     startTime: String(p.startTime ?? ""),
     startMs: instantOf(p.startTime),
+    utm,
   };
 }
 
@@ -287,6 +323,8 @@ export type BookingStateColumns = {
   partner: number;
   /** Width of row 1, for a full-width appended row. */
   width: number;
+  /** The five UTM columns by title, -1 for one row 1 does not have. Absent: no UTM cell is written. */
+  utm?: Record<BookingUtmKey, number>;
 };
 
 function findCol(header: string[], title: string): number {
@@ -311,7 +349,26 @@ export function bookingStateColumns(opts: {
     stamps: CALL_REMINDER_STAMP_TITLES.map((t) => findCol(header, t)).filter((i) => i >= 0),
     partner: readPartner ? findCol(header, PARTNER_ON_CALL_HEADER) : -1,
     width: header.length,
+    // The rightmost column with the title, the one the quiz writer fills.
+    utm: Object.fromEntries(BOOKING_UTM_COLUMNS.map((c) => [c.key, headerIndex(header, c.title)])) as Record<BookingUtmKey, number>,
   };
+}
+
+/**
+ * PURE. The UTM cells one booking may write: a value the booking carries, into
+ * a column row 1 has, and only where her row holds nothing. `row` is her
+ * matched row, or [] for a new one. What she first arrived with is never
+ * overwritten.
+ */
+function utmCells(booker: Booker, cols: BookingStateColumns, row: string[]): Cell[] {
+  const out: Cell[] = [];
+  for (const { key } of BOOKING_UTM_COLUMNS) {
+    const index = cols.utm?.[key] ?? -1;
+    const value = booker.utm?.[key] ?? "";
+    if (index < 0 || !value || String(row[index] ?? "").trim() !== "") continue;
+    out.push({ index, value });
+  }
+  return out;
 }
 
 // ── The plan ────────────────────────────────────────────────────────────────
@@ -378,7 +435,10 @@ export function planBookingState(opts: {
     return {
       action: "update",
       rowNumber,
-      cells: guard([...slotCells, ...stampCells]),
+      // Her row's own UTM cells stay as they are; only empty ones are filled.
+      // A matched row that came back with no cells at all cannot show which
+      // are empty, so nothing is filled.
+      cells: guard([...slotCells, ...stampCells, ...(row.length > 0 ? utmCells(booker, cols, row) : [])]),
       stampsCleared: clear && stampCells.length > 0,
     };
   }
@@ -394,6 +454,8 @@ export function planBookingState(opts: {
     { index: MATCH_COLUMNS.email, value: booker.email },
     { index: PIN.status, value: BOOKED_DIRECT },
     ...slotCells,
+    // The ad link she booked from, so a booking with no quiz row still names its ad.
+    ...utmCells(booker, cols, []),
   ]);
   const width = Math.max(cols.width, ...cells.map((c) => c.index + 1));
   const out = new Array<string>(width).fill("");

@@ -13,7 +13,8 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
-import { summarize, checklistSummary, windowFor, hiddenAsTestOf, attendanceByRow, attendedByAd } from "@/lib/metrics";
+import { summarize, checklistSummary, windowFor, hiddenAsTestOf, attendanceByRow, outcomesByAd } from "@/lib/metrics";
+import { AD_WINDOW_DAYS } from "@/lib/ad-outcomes";
 import { loadJourneys } from "@/lib/journey-source";
 import { funnelOf, OVERDUE_AFTER_MIN, NURTURE_AFTER_DAYS } from "@/lib/journey";
 
@@ -38,6 +39,7 @@ export async function GET(req: NextRequest) {
     // What the test rule leaves out of every number above, row by row, so a
     // real woman caught by it can be seen (OPS-04). All time, not the window.
     const hidden = hiddenAsTestOf(data);
+    const byAd = outcomesByAd(data, AD_WINDOW_DAYS.map((d) => windowFor(d, now)), now);
     return NextResponse.json({
       days,
       summary: {
@@ -57,13 +59,17 @@ export async function GET(req: NextRequest) {
       },
       month: { revenue: month.revenue, won: month.won },
       allTime: { won: allTime.won, attended: allTime.attended, revenue: allTime.revenue },
-      // Who joined a call, from the Calls sheet, all time: by Leads-sheet row
-      // for the Analytics lead table, and by ad for the creative table. The
-      // one attendance record (lib/metrics attendanceByRow, attendedByAd).
+      // Who joined a call, from the Calls sheet, all time, by Leads-sheet row
+      // for the Analytics lead table. The one attendance record (lib/metrics
+      // attendanceByRow).
       attendance: {
         byRow: Object.fromEntries(attendanceByRow(data)),
-        byAd: Object.fromEntries(attendedByAd(data)),
       },
+      // What each ad brought (leads, bookings, held calls, clients, revenue),
+      // for the two windows the per-ad spend exists for, keyed by days. Its
+      // own windows, not `days`: the screens set it beside 14 and 90 days of
+      // spend (lib/ad-outcomes). No extra read: the same dataset as above.
+      adOutcomes: Object.fromEntries(byAd.map((rows, i) => [String(AD_WINDOW_DAYS[i]), rows])),
       checklist: checklistSummary(data.calls),
       journey: {
         funnel: funnelOf(j.journeys, windowFor(days, now)),

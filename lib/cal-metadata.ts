@@ -47,3 +47,27 @@ export function calMetadataConfig(
   }
   return out;
 }
+
+/**
+ * The ad link she landed with, as the booking page hands it to Cal.com
+ * (DATA-02). The booking webhook's sheet writer reads the same five names
+ * (lib/booking-state BOOKING_UTM_COLUMNS; a test holds the two together).
+ */
+export const CAL_UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"] as const;
+
+export type CalUtmKey = (typeof CAL_UTM_KEYS)[number];
+
+/** The longest UTM value kept. Cal.com itself allows 500 characters a value. */
+export const CAL_UTM_MAX_LENGTH = 200;
+
+/**
+ * Her five UTM values, trimmed and cut to length, ready for calMetadataConfig
+ * (which drops the empty ones). Any other key in the input is left out.
+ */
+export function calUtmEntries(utms: Record<string, string | null | undefined>): Record<CalUtmKey, string> {
+  const out = {} as Record<CalUtmKey, string>;
+  for (const key of CAL_UTM_KEYS) {
+    out[key] = String(utms[key] ?? "").trim().slice(0, CAL_UTM_MAX_LENGTH);
+  }
+  return out;
+}

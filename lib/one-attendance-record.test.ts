@@ -7,8 +7,8 @@
  * the one record: nothing writes the Leads column, nothing reads it, and
  * every "showed" figure comes through lib/metrics.
  *
- * The behaviour (who counts as joined, once per woman, per ad) is tested in
- * lib/metrics.test.ts. Comments are stripped here: only code counts.
+ * The behaviour (who counts as joined, by row, and held calls per ad) is
+ * tested in lib/metrics.test.ts. Comments are stripped here: only code counts.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -92,10 +92,20 @@ test("Analytics fills each row's showed from the metrics reply, and the feed sen
   assert.doesNotMatch(feed, /C\.showed/);
 });
 
-test("the metrics reply carries attendance by row and by ad, built by lib/metrics", () => {
+// Changed on purpose for DATA-02: the by-ad half of this record is no longer a
+// count of women who once joined (attendance.byAd, built by attendedByAd). It
+// is `adOutcomes`: lib/metrics outcomesByAd, which counts held CALLS in a
+// window beside that ad's leads, bookings and clients, from the same Calls
+// sheet record. The by-row half is as it was.
+test("the metrics reply carries attendance by row and held calls by ad, built by lib/metrics", () => {
   const src = code("app/api/admin/metrics/route.ts");
   assert.match(src, /byRow: Object\.fromEntries\(attendanceByRow\(data\)\),/);
-  assert.match(src, /byAd: Object\.fromEntries\(attendedByAd\(data\)\),/);
+  assert.match(src, /const byAd = outcomesByAd\(data, AD_WINDOW_DAYS\.map\(\(d\) => windowFor\(d, now\)\), now\);/);
+  assert.match(src, /adOutcomes: Object\.fromEntries\(byAd\.map\(\(rows, i\) => \[String\(AD_WINDOW_DAYS\[i\]\), rows\]\)\)/);
+  assert.doesNotMatch(src, /attendedByAd/);
+  const metrics = code("lib/metrics.ts");
+  assert.doesNotMatch(metrics, /export function attendedByAd/, "one by-ad count, not two");
+  assert.match(metrics, /export function outcomesByAd\(/);
   // The loader hands lib/metrics the ad each row names, by header name.
   const source = code("lib/metrics-source.ts");
   assert.match(source, /adId: col\("UTM Content"\),/);
@@ -103,12 +113,17 @@ test("the metrics reply carries attendance by row and by ad, built by lib/metric
 });
 
 test("the creative table counts no attendance of its own: the screen takes it from the metrics reply", () => {
+  // Changed on purpose for DATA-02: the route no longer reads the Leads sheet
+  // at all (it sends each ad's spend), so it has no rows to key; the screen
+  // prints lib/ad-outcomes adTable over the metrics reply's adOutcomes.
   const route = code("app/api/admin/creative-outcomes/route.ts");
   assert.doesNotMatch(route, /showed/i);
-  assert.match(route, /key: g\(iUtm\)/, "each row names the UTM Content it was built from");
+  assert.doesNotMatch(route, /getSheetsClient|spreadsheets/, "no sheet read, so no attendance column to read");
   const screen = code("app/admin/CreativeOutcomes.tsx");
-  assert.match(screen, /attendedByAd \? \(r\.leads > 0 \? attendedByAd\[r\.key\] \?\? 0 : 0\) : "—"/);
-  assert.match(code(ANALYTICS), /<CreativeOutcomes t=\{t\} attendedByAd=\{metrics\.data\?\.attendance\?\.byAd\} \/>/);
+  assert.match(screen, /adTable\(brought, ads\)/);
+  assert.match(screen, /rupee\(r\.spend\), r\.leads, r\.booked, r\.held, r\.clients,/, "the Showed cell is the held calls lib/metrics counted");
+  assert.doesNotMatch(screen, /attended === true|attendance/, "it counts nothing itself");
+  assert.match(code(ANALYTICS), /<CreativeOutcomes t=\{t\} outcomes=\{metrics\.data\?\.adOutcomes\} \/>/);
 });
 
 test("Today's decision-maker figure takes 'held' from the same record", () => {

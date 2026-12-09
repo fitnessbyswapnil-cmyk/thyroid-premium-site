@@ -4,13 +4,13 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Cal, { getCalApi } from "@calcom/embed-react";
 import { CAL_UI_CONFIG } from "@/lib/cal-theme";
-import { getFbc as getFbcCookie, getFbp, getVisitorId } from "@/lib/tracking";
+import { getFbc as getFbcCookie, getFbp, getVisitorId, getUtmParams } from "@/lib/tracking";
 import { trackPurchase, getFbc as getFbcCached } from "../lib/analytics";
 import { SESSION_PRICE } from "../lib/pricing";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
-import { calMetadataConfig } from "@/lib/cal-metadata";
+import { calMetadataConfig, calUtmEntries } from "@/lib/cal-metadata";
 import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
@@ -120,12 +120,24 @@ function CalcomStep({
   //
   // Read once, on the client. The cookie is the real _fbc; the cached value is
   // rebuilt from the fbclid she landed with, for the phone that blocks it.
+  //
+  // utm is the ad link she landed with (DATA-02): the five UTM values, each cut
+  // to 200 characters. The booking webhook writes them to her Leads row, and
+  // only into cells that are still empty. No Meta event reads them. Read in its
+  // own try, so a browser that refuses the UTM read still hands over the three
+  // signals above exactly as before.
   const [adSignals] = useState(() => {
-    if (typeof window === "undefined") return { fbc: "", fbp: "", visitor_id: "" };
+    if (typeof window === "undefined") return { fbc: "", fbp: "", visitor_id: "", utm: calUtmEntries({}) };
+    let utm = calUtmEntries({});
     try {
-      return { fbc: getFbcCookie() || getFbcCached(), fbp: getFbp(), visitor_id: getVisitorId() };
+      utm = calUtmEntries(getUtmParams());
     } catch {
-      return { fbc: "", fbp: "", visitor_id: "" };
+      /* blocked storage: no UTM on this booking */
+    }
+    try {
+      return { fbc: getFbcCookie() || getFbcCached(), fbp: getFbp(), visitor_id: getVisitorId(), utm };
+    } catch {
+      return { fbc: "", fbp: "", visitor_id: "", utm };
     }
   });
 
@@ -295,6 +307,11 @@ function CalcomStep({
               fbc: adSignals.fbc,
               fbp: adSignals.fbp,
               visitor_id: adSignals.visitor_id,
+              utm_source: adSignals.utm.utm_source,
+              utm_medium: adSignals.utm.utm_medium,
+              utm_campaign: adSignals.utm.utm_campaign,
+              utm_content: adSignals.utm.utm_content,
+              utm_term: adSignals.utm.utm_term,
             }),
           }}
         />

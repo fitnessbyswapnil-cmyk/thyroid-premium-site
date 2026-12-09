@@ -125,7 +125,7 @@ export type LeadRecord = {
   city?: string;
   /** "Lead Score" — quiz score, used for the abandoned-checkout nudge. */
   leadScore?: number | null;
-  /** "UTM Content" — the ad that brought her, as the row holds it. Read only by attendedByAd. */
+  /** "UTM Content" — the ad that brought her, as the row holds it. Read only by outcomesByAd. */
   adId?: string;
 };
 
@@ -490,7 +490,7 @@ export function coverageOf(calls: CallRecord[]): Coverage {
     : { since: null, until: null };
 }
 
-// ── Attendance by sheet row, and by ad ──────────────────────────────────────
+// ── Attendance by sheet row ─────────────────────────────────────────────────
 
 /** "Y" she joined a call. "N" a call of hers was recorded as not joined, and none as joined. */
 export type RowAttendance = "Y" | "N";
@@ -535,22 +535,6 @@ export function attendanceByRow(data: Pick<Dataset, "leads" | "bookings" | "call
   const out = new Map<number, RowAttendance>();
   for (const { person, outcome } of attendanceOfPeople(data)) {
     for (const r of person.rows) out.set(r.row, outcome);
-  }
-  return out;
-}
-
-/**
- * How many women who joined a call each ad brought. A woman counts ONCE,
- * under the ad on the first of her rows that names one ("" when none does),
- * however many rows or calls she has. So the counts add up to the women who
- * joined, and never to more than the calls recorded as attended.
- */
-export function attendedByAd(data: Pick<Dataset, "leads" | "bookings" | "calls">): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const { person, outcome } of attendanceOfPeople(data)) {
-    if (outcome !== "Y") continue;
-    const ad = person.rows.map((r) => String(r.adId ?? "").trim()).find((a) => a !== "") ?? "";
-    out.set(ad, (out.get(ad) ?? 0) + 1);
   }
   return out;
 }
@@ -707,6 +691,99 @@ export function summarize(data: Dataset, w: Window, now: number = w.to): Summary
     excludedTestRows: { leads: testLeads, bookings: testBookings },
     coverage,
   };
+}
+
+// ── What each ad brought ────────────────────────────────────────────────────
+
+/** One ad's outcomes in one window. Every count is the rule summarize() uses. */
+export type AdOutcome = {
+  /** "UTM Content" as her rows hold it. "" for the women whose rows name no ad. */
+  key: string;
+  /** Women whose first sheet row falls in the window. */
+  leads: number;
+  /** Cal.com bookings made in the window, whatever became of them. */
+  booked: number;
+  /** Calls in the window that the Calls sheet says she joined. */
+  held: number;
+  /** Calls in the window whose time has passed (not cancelled), marked or not. */
+  pastCalls: number;
+  /** Of those, the ones with an outcome on the Calls sheet, joined or not. */
+  markedCalls: number;
+  /** Women with a programme payment dated in the window. */
+  clients: number;
+  /** Programme money collected in the window. */
+  revenue: number;
+};
+
+/**
+ * Leads, bookings, held calls, clients and revenue BY AD, for each window
+ * asked for (DATA-02). One list per window, in the order given.
+ *
+ * WHOSE AD. A woman belongs to the ad on the first of her rows that names one
+ * ("" when none does), however many rows, bookings or calls she has. The join
+ * of rows to bookings is clusterPeople, the one join.
+ *
+ * WHAT IS COUNTED is summarize()'s own rule for each figure, so for any window
+ * the list adds up to its tiles: a lead by her first row, a booking by when it
+ * was made, a held call by its slot and the Calls sheet's answer (the one
+ * attendance record: a cancelled booking is left out, and the Leads sheet's
+ * own attendance column is never read), a client and her money by the payment
+ * date. Test identities are in none of it.
+ *
+ * `pastCalls` and `markedCalls` say how far `held` can be trusted: a call
+ * nobody marked is not a no-show, it is unknown (callsWithoutOutcome).
+ */
+export function outcomesByAd(data: Dataset, windows: Window[], now: number): AdOutcome[][] {
+  const people = clusterPeople(data);
+  const callByUid = new Map(data.calls.map((c) => [c.bookingUid, c]));
+  const adOf = new Map<string, string>();
+  const personOf = new Map<string, string>();
+  for (const p of people) {
+    adOf.set(p.id, p.rows.map((r) => String(r.adId ?? "").trim()).find((a) => a !== "") ?? "");
+    for (const k of p.keys) personOf.set(k, p.id);
+  }
+  const programme = paymentsOf(data.leads).filter((p) => p.kind === "programme");
+  const graceMs = NO_SHOW_GRACE_MIN * 60000;
+
+  return windows.map((w) => {
+    const out = new Map<string, AdOutcome>();
+    const at = (key: string): AdOutcome => {
+      let e = out.get(key);
+      if (!e) {
+        e = { key, leads: 0, booked: 0, held: 0, pastCalls: 0, markedCalls: 0, clients: 0, revenue: 0 };
+        out.set(key, e);
+      }
+      return e;
+    };
+    for (const p of people) {
+      const ad = adOf.get(p.id) ?? "";
+      const first = Math.min(...p.rows.map((r) => Date.parse(r.createdAt)).filter(Number.isFinite));
+      if (Number.isFinite(first) && (w.from === null || first >= w.from) && first < w.to) at(ad).leads++;
+      for (const b of p.bookings) {
+        if (inWindow(b.createdAt || b.startAt, w)) at(ad).booked++;
+        if (b.cancelled || !inWindow(b.startAt, w)) continue;
+        const call = callByUid.get(b.uid);
+        const marked = call !== undefined && call.attended !== null;
+        if (call?.attended === true) at(ad).held++;
+        if (marked || now - Date.parse(b.startAt) > graceMs) {
+          at(ad).pastCalls++;
+          if (marked) at(ad).markedCalls++;
+        }
+      }
+    }
+    const payers = new Map<string, Set<string>>();
+    for (const pay of programme) {
+      if (!inWindow(pay.at, w)) continue;
+      const id = personOf.get(pay.person) ?? pay.person;
+      const e = at(adOf.get(id) ?? "");
+      e.revenue += pay.amount ?? 0;
+      const set = payers.get(e.key) ?? new Set<string>();
+      set.add(id);
+      payers.set(e.key, set);
+    }
+    for (const [key, set] of payers) at(key).clients = set.size;
+    return [...out.values()].sort((a, b) => a.key.localeCompare(b.key));
+  });
 }
 
 // ── The call checklist ──────────────────────────────────────────────────────
