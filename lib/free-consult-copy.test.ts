@@ -208,7 +208,7 @@ test("one step model from the score to the calendar", () => {
   assert.deepEqual(quiz.match(/Step \d+ of \d+/g), ["Step 2 of 3"], "the quiz header counts no steps of its own");
   // The tab title carries no count at all.
   const quizPage = code(read("app/decode/quiz/page.tsx"));
-  assert.match(quizPage, /title: "Book your Thyroid Root Cause Call \| Swapnil Umbarkar",/);
+  assert.match(quizPage, /title: "Book your consultation \| Swapnil Umbarkar",/);
   assert.doesNotMatch(quizPage, /Step \d/);
   // No file in the quiz or the booking card counts "of 2", and the only count
   // any of them carries is the booking card's.
