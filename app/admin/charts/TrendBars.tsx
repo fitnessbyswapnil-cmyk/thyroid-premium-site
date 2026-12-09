@@ -22,10 +22,10 @@
  * X labels are thinned to fit the measured width, counted back from the
  * newest so the current period is always named. In a 375px card eight short
  * labels ("W45") all fit, eight dates ("13 Oct") show every other one, and
- * twenty-six weeks every third.
+ * twenty-six weeks every fourth or fifth.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import { FONT, RADIUS, type Tokens } from "../tokens";
+import { EASE, FONT, FS, RADIUS, type Tokens } from "../tokens";
 import { barHeights, clean, thinLabels } from "./geometry";
 
 export type TrendPoint = { label: string; value: number; highlight?: boolean };
@@ -39,9 +39,14 @@ const SR_ONLY: React.CSSProperties = {
   overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0,
 };
 
-const BAND = 18; // room above the plot for the value label
-const PLOT = 80;
-const AXIS = 18;
+const BAND = 22; // room above the plot for the value label
+const PLOT = 96;
+const AXIS = 24;
+/** The rounded top of a column. */
+const CAP = 5;
+/** Value labels and x labels are both FS.xs; mono digits are 0.6em wide, sans letters about 0.57em. */
+const DIGIT_PX = FS.xs * 0.6;
+const CHAR_PX = FS.xs * 0.57;
 const defaultFormat = (n: number) => n.toLocaleString("en-IN");
 
 export function TrendBars({ t, points, ariaLabel, format = defaultFormat }: { t: Tokens; points: TrendPoint[]; ariaLabel: string; format?: (n: number) => string }): JSX.Element {
@@ -68,7 +73,7 @@ export function TrendBars({ t, points, ariaLabel, format = defaultFormat }: { t:
   if (n === 0) {
     return (
       <figure role="group" aria-label={ariaLabel} style={{ margin: 0 }}>
-        <p style={{ margin: 0, fontFamily: FONT.sans, fontSize: 12.5, color: t.ink2 }}>Nothing to show yet.</p>
+        <p style={{ margin: 0, fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 }}>Nothing to show yet.</p>
       </figure>
     );
   }
@@ -79,7 +84,7 @@ export function TrendBars({ t, points, ariaLabel, format = defaultFormat }: { t:
   // At rest, the highlighted period is labelled; with none, the newest is.
   const resting = highlighted.length ? highlighted : [n - 1];
   const labelled = active === null ? resting : [active];
-  const showX = thinLabels(points.map((p) => p.label), width, { charPx: 6, gapPx: 8, keep: highlighted });
+  const showX = thinLabels(points.map((p) => p.label), width, { charPx: CHAR_PX, gapPx: 8, keep: highlighted });
   const tabStop = rover !== null && rover < n ? rover : resting[resting.length - 1];
 
   const move = (to: number) => {
@@ -121,7 +126,7 @@ export function TrendBars({ t, points, ariaLabel, format = defaultFormat }: { t:
           // wide to centre ("₹1,20,000" over a 37px week) is anchored inward
           // instead, so it never runs off the card. Mono digits are 0.6em wide.
           const text = showX[i] ? format(p.value) : `${p.label} · ${format(p.value)}`;
-          const textW = text.length * 6.6;
+          const textW = text.length * DIGIT_PX;
           const col = width / n;
           const fits = width > 0 && textW <= col + 8;
           const side = n > 1 && !fits && i === 0 ? "left" : n > 1 && !fits && i === n - 1 ? "right" : "centre";
@@ -173,9 +178,9 @@ export function TrendBars({ t, points, ariaLabel, format = defaultFormat }: { t:
                       ...anchor,
                       fontFamily: FONT.mono,
                       fontVariantNumeric: "tabular-nums",
-                      fontSize: 11,
-                      lineHeight: "13px",
-                      fontWeight: 500,
+                      fontSize: FS.xs,
+                      lineHeight: "16px",
+                      fontWeight: hot ? 700 : 600,
                       color: t.ink1,
                       whiteSpace: "nowrap",
                     }}
@@ -192,13 +197,13 @@ export function TrendBars({ t, points, ariaLabel, format = defaultFormat }: { t:
                       bottom: 0,
                       left: "50%",
                       transform: "translateX(-50%)",
-                      width: "min(24px, 62%)",
+                      width: "min(28px, 62%)",
                       minWidth: 2,
                       height: Math.max(2, capPx),
-                      background: hot ? t.tealFill4 : t.tealFill3,
+                      background: hot ? t.teal : t.tealFill3,
                       // Rounded at the value, square on the baseline.
-                      borderRadius: `${RADIUS.cell}px ${RADIUS.cell}px 0 0`,
-                      transition: "height .5s cubic-bezier(.16,1,.3,1)",
+                      borderRadius: `${CAP}px ${CAP}px 0 0`,
+                      transition: `height .6s ${EASE}`,
                     }}
                   />
                 ) : null}
@@ -207,12 +212,12 @@ export function TrendBars({ t, points, ariaLabel, format = defaultFormat }: { t:
                 aria-hidden="true"
                 style={{
                   height: AXIS,
-                  paddingTop: 4,
+                  paddingTop: 6,
                   boxSizing: "border-box",
                   textAlign: "center",
                   fontFamily: FONT.sans,
-                  fontSize: 10.5,
-                  lineHeight: "14px",
+                  fontSize: FS.xs,
+                  lineHeight: "16px",
                   whiteSpace: "nowrap",
                   color: on || hot ? t.ink1 : t.ink2,
                   fontWeight: hot ? 600 : 400,

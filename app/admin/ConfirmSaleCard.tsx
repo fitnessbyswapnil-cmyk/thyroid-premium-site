@@ -19,7 +19,7 @@
  * lib/confirm-sale and lib/sale-words.
  */
 import { useState } from "react";
-import { FONT, RADIUS, type Tokens } from "./tokens";
+import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { useOnce } from "./RowTools";
 import type { CardHooks } from "./JourneyCard";
@@ -45,16 +45,26 @@ async function hide(adminKey: string, orderRef: string, answer: ConfirmSaleAnswe
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }
 
-function Frame({ t, children }: { t: Tokens; children: React.ReactNode }) {
+/** The payment's amount as a large figure in the tinted head. The sentence below says it in full. */
+const bigAmount = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+
+function Frame({ t, amount, children }: { t: Tokens; amount: number; children: React.ReactNode }) {
   return (
-    <div style={{ background: t.card, border: `1px solid ${t.amber}`, borderRadius: RADIUS.card, padding: 16, fontFamily: FONT.sans }}>
-      <div style={{ fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: t.amber, fontWeight: 600 }}>{CONFIRM_SALE_WORDS.title}</div>
-      {children}
+    <div style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, overflow: "hidden",
+      boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`, fontFamily: FONT.sans }}>
+      <div style={{ background: t.amberTint, padding: "18px 24px 16px" }}>
+        <div style={{ fontSize: FS.sm, fontWeight: 600, lineHeight: 1.3, color: t.amber }}>{CONFIRM_SALE_WORDS.title}</div>
+        <div aria-hidden="true" style={{ marginTop: 4, fontFamily: FONT.serif, fontSize: FS.x2, fontWeight: 700, letterSpacing: "-0.02em",
+          lineHeight: 1.2, color: t.ink1, fontVariantNumeric: "tabular-nums" }}>
+          {bigAmount(amount)}
+        </div>
+      </div>
+      <div style={{ padding: "18px 24px 22px" }}>{children}</div>
     </div>
   );
 }
 
-const lineStyle = (t: Tokens): React.CSSProperties => ({ marginTop: 6, fontSize: 14, lineHeight: 1.45, color: t.ink1 });
+const lineStyle = (t: Tokens): React.CSSProperties => ({ margin: 0, fontSize: FS.md, lineHeight: 1.5, color: t.ink1 });
 
 function MatchedCard({ t, hooks, nowMs, sale }: Shared & { sale: Matched }) {
   const once = useOnce();
@@ -110,15 +120,16 @@ function MatchedCard({ t, hooks, nowMs, sale }: Shared & { sale: Matched }) {
     });
 
   return (
-    <Frame t={t}>
+    <Frame t={t} amount={sale.amount}>
       <div style={lineStyle(t)}>{confirmSaleLine(sale)}</div>
       {old ? (
-        <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, fontSize: 13, color: t.ink1 }}>
-          <input type="checkbox" checked disabled readOnly style={{ width: 16, height: 16, flex: "none" }} />
+        <label style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, padding: "10px 14px", borderRadius: RADIUS.cell,
+          background: t.sunk, fontSize: FS.base, lineHeight: 1.45, color: t.ink1 }}>
+          <input type="checkbox" checked disabled readOnly style={{ width: 18, height: 18, flex: "none", accentColor: t.teal }} />
           <span>{CONFIRM_SALE_WORDS.tickOld}</span>
         </label>
       ) : null}
-      <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 12, marginTop: 18, flexWrap: "wrap" }}>
         <Button t={t} variant="primary" busy={busy === "yes"} disabled={busy === "no"} onClick={() => void yes()}>
           {CONFIRM_SALE_WORDS.yes}
         </Button>
@@ -126,7 +137,7 @@ function MatchedCard({ t, hooks, nowMs, sale }: Shared & { sale: Matched }) {
           {CONFIRM_SALE_WORDS.notASale}
         </Button>
       </div>
-      {err ? <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.45, color: t.clay }}>{err}</div> : null}
+      {err ? <div style={{ marginTop: 10, fontSize: FS.sm, lineHeight: 1.5, color: t.clay }}>{err}</div> : null}
     </Frame>
   );
 }
@@ -154,14 +165,14 @@ function UnmatchedCard({ t, hooks, sale }: Shared & { sale: Extract<ConfirmSale,
     });
 
   return (
-    <Frame t={t}>
+    <Frame t={t} amount={sale.amount}>
       <div style={lineStyle(t)}>{unmatchedPaymentLine(sale)}</div>
-      <div style={{ marginTop: 10 }}>
+      <div style={{ marginTop: 12 }}>
         <Button t={t} variant="quiet" size="sm" busy={busy} onClick={() => void done()}>
           {CONFIRM_SALE_WORDS.unmatchedDone}
         </Button>
       </div>
-      {err ? <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.45, color: t.clay }}>{err}</div> : null}
+      {err ? <div style={{ marginTop: 10, fontSize: FS.sm, lineHeight: 1.5, color: t.clay }}>{err}</div> : null}
     </Frame>
   );
 }
@@ -170,7 +181,7 @@ function UnmatchedCard({ t, hooks, sale }: Shared & { sale: Extract<ConfirmSale,
 export function ConfirmSales({ t, hooks, nowMs, sales }: Shared & { sales: readonly ConfirmSale[] }) {
   if (sales.length === 0) return null;
   return (
-    <section aria-label={CONFIRM_SALE_WORDS.title} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, marginTop: 16 }}>
+    <section aria-label={CONFIRM_SALE_WORDS.title} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16, marginTop: 24 }}>
       {sales.map((sale) =>
         sale.kind === "match" ? (
           <MatchedCard key={sale.orderRef} t={t} hooks={hooks} nowMs={nowMs} sale={sale} />

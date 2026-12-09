@@ -29,7 +29,7 @@
  * lib/precall.ts, pure and tested; this file only renders them.
  */
 import { useCallback, useId, useRef, useState, type CSSProperties, type JSX } from "react";
-import { FONT, RADIUS, type Tokens } from "./tokens";
+import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { StatusPill } from "./ui/StatusPill";
 import { pendingTab } from "./RowTools";
@@ -199,10 +199,10 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
   // 16px: anything smaller and iOS zooms the page when a box takes focus.
   const box: CSSProperties = {
     width: "100%", minWidth: 0, boxSizing: "border-box", border: `1px solid ${t.hairline}`, borderRadius: RADIUS.cell,
-    background: t.card, color: t.ink1, padding: "8px 9px", fontSize: 16, lineHeight: 1.3, fontFamily: FONT.sans,
+    background: t.card, color: t.ink1, minHeight: 44, padding: "10px 12px", fontSize: FS.md, lineHeight: 1.3, fontFamily: FONT.sans,
   };
-  const line = (color: string): CSSProperties => ({ marginTop: 8, fontSize: 12, lineHeight: 1.45, color });
-  const bar: CSSProperties = { marginTop: 10, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 };
+  const line = (color: string): CSSProperties => ({ marginTop: 8, fontSize: FS.base, lineHeight: 1.5, color });
+  const bar: CSSProperties = { marginTop: 12, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 };
 
   const ready = view?.phase === "ready" ? view : null;
   const changed = Boolean(ready && madeFrom && !sameRows(plain(rows), madeFrom));
@@ -234,7 +234,7 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
         {/* The phone fallback is a different act (he attaches the file himself), so it gets its own line. */}
         {!ready.sentAt && !ready.windowOpen && (
           wa ? (
-            <div style={{ marginTop: 10 }}>
+            <div style={{ marginTop: 12 }}>
               <Button t={t} variant="primary" size="sm" href={wa} target="_blank" onClick={() => sentFromPhone(ready.pdfUrl)}
                 title="Open WhatsApp on your phone with the message ready">
                 Send from your phone
@@ -257,15 +257,15 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
   }
 
   return (
-    <div style={{ marginTop: 10 }}>
+    <div style={{ marginTop: 12 }}>
       <Button t={t} variant="secondary" size="sm" onClick={() => setOpen((o) => !o)}
         title="Her pre-call PDF: her answers and her report, before the call">
         {open ? "Close pre-call PDF" : "Pre-call PDF"}
       </Button>
       {open && (
-        <div style={{ marginTop: 10, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, background: t.card, padding: 12 }}>
+        <div style={{ marginTop: 12, borderRadius: RADIUS.cell, background: t.sunk, padding: 16 }}>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <div style={{ fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: t.ink2, fontWeight: 700 }}>
+            <div style={{ fontFamily: FONT.sans, fontSize: FS.md, lineHeight: 1.2, color: t.ink1, fontWeight: 600 }}>
               Her report markers
             </div>
             {/* SLOT, beside the manual rows: a report reader mounts here (see ReportReaderSlot above). */}
@@ -276,8 +276,8 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
           )}
 
           {rows.map((r, i) => (
-            <div key={r.id} style={{ marginTop: 10, paddingTop: i ? 10 : 0, borderTop: i ? `1px solid ${t.hairline}` : "none" }}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <div key={r.id} style={{ marginTop: 12, paddingTop: i ? 12 : 0, borderTop: i ? `1px solid ${t.hairline}` : "none" }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input aria-label={`Marker ${i + 1}`} placeholder="Marker, like TSH" value={r.marker}
                   onChange={(e) => update(r.id, "marker", e.target.value)} style={{ ...box, flex: 1 }} />
                 <Button t={t} variant="secondary" size="sm" onClick={() => removeRow(r.id)}
@@ -286,7 +286,7 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
                 </Button>
               </div>
               {/* A value carries its unit ("5.8 µIU/mL"), so it gets the widest box. */}
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr)", gap: 6, marginTop: 6 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr)", gap: 8, marginTop: 8 }}>
                 <input aria-label={`Value ${i + 1}`} placeholder="Value" value={r.value}
                   onChange={(e) => update(r.id, "value", e.target.value)} style={box} />
                 <input aria-label={`Range ${i + 1}`} placeholder="Range" value={r.range}
@@ -302,7 +302,7 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
             <option value="borderline" />
           </datalist>
 
-          <div style={{ marginTop: 8 }}>
+          <div style={{ marginTop: 10 }}>
             <Button t={t} variant="quiet" size="sm" onClick={addRow}>+ Add marker</Button>
           </div>
           <div style={line(t.ink2)}>Leave every row empty to use the marker table in her notes Doc.</div>

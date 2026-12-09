@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PaymentLinks, TierKey } from "@/lib/payment-links";
 import { readAdminKey } from "./adminKey";
-import { DARK, type Tokens } from "./tokens";
+import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 
 type Reply = { links?: PaymentLinks; tiers?: number[]; stored?: boolean; hint?: string; error?: string };
 
@@ -25,8 +25,6 @@ const label = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
 export function PaymentLinksCard(p: { t: Tokens; apiKey?: string }) {
   const { t } = p;
-  // Text on a teal fill, flipped with the theme as Today does. Tokens is LIGHT's literal type, so compare as strings.
-  const onAccent = String(t.paper) === DARK.paper ? t.paper : "#FFFFFF";
   const [tiers, setTiers] = useState<number[] | null>(null);
   const [links, setLinks] = useState<PaymentLinks>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -99,27 +97,33 @@ export function PaymentLinksCard(p: { t: Tokens; apiKey?: string }) {
 
   return (
     <section aria-label="Payment links" aria-busy={loading}
-      style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: 14, padding: 16, marginTop: 14 }}>
-      <div style={{ fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: t.ink2 }}>Payment links</div>
-      <div style={{ fontSize: 14, lineHeight: 1.5, marginTop: 6, color: t.ink1 }}>
+      style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, padding: "24px 24px 20px",
+        boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`, fontFamily: FONT.sans, lineHeight: 1.5 }}>
+      <div style={{ fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.015em", lineHeight: 1.2, color: t.ink1 }}>Payment links</div>
+      <div style={{ fontSize: FS.md, lineHeight: 1.5, marginTop: 8, color: t.ink2 }}>
         Paste your Cashfree Payment Link for each price. A follow-up carries the link for the price you quoted her.
       </div>
 
-      {loading && !tiers && <div style={{ marginTop: 12, fontSize: 13, color: t.ink2 }}>Reading your links…</div>}
+      {loading && !tiers && <div style={{ marginTop: 16, fontSize: FS.base, color: t.ink2 }}>Reading your links…</div>}
       {loadError && (
-        <div style={{ marginTop: 12, fontSize: 13, lineHeight: 1.5, color: t.clay }}>
+        <div style={{ marginTop: 16, padding: "12px 16px", borderRadius: RADIUS.cell, background: t.clayTint,
+          fontSize: FS.base, lineHeight: 1.5, color: t.clay }}>
           The links could not be read ({loadError}).{" "}
           <button type="button" onClick={() => void load()} disabled={loading}
-            style={{ background: "transparent", border: 0, padding: "8px 2px", color: t.teal, fontSize: 13, fontWeight: 600,
-              cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 2 }}>
+            style={{ display: "inline-flex", alignItems: "center", minHeight: 40, background: "transparent", border: 0, padding: "0 2px",
+              color: t.teal, fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600,
+              cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}>
             Try again
           </button>
         </div>
       )}
-      {note && <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.5, color: t.amber }}>{note}</div>}
+      {note && (
+        <div style={{ marginTop: 12, padding: "10px 14px", borderRadius: RADIUS.cell, background: t.amberTint,
+          fontSize: FS.sm, lineHeight: 1.5, color: t.amber }}>{note}</div>
+      )}
 
       {tiers && (
-        <ul style={{ listStyle: "none", margin: "10px 0 0", padding: 0 }}>
+        <ul style={{ listStyle: "none", margin: "16px 0 0", padding: 0 }}>
           {tiers.map((n) => {
             const tier = String(n);
             const saved = links[tier as TierKey] ?? "";
@@ -128,13 +132,13 @@ export function PaymentLinksCard(p: { t: Tokens; apiKey?: string }) {
             const removing = changed && !draft.trim();
             const saving = busy === tier;
             return (
-              <li key={tier} style={{ borderTop: `1px solid ${t.hairline}`, padding: "12px 0" }}>
+              <li key={tier} style={{ borderTop: `1px solid ${t.hairline}`, padding: "16px 0" }}>
                 <form onSubmit={(e) => { e.preventDefault(); if (changed) void save(tier); }}>
-                  <label htmlFor={`paylink-${tier}`} style={{ display: "block", fontSize: 14, fontWeight: 600, color: t.ink1 }}>
+                  <label htmlFor={`paylink-${tier}`} style={{ display: "block", fontSize: FS.sm, fontWeight: 600, lineHeight: 1.4, color: t.ink2 }}>
                     {label(n)}
                   </label>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
-                    {/* 16px, not the card's 13: iOS zooms the page into any smaller field on focus. */}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 8 }}>
+                    {/* 16px: iOS zooms the page into any smaller field on focus. */}
                     <input id={`paylink-${tier}`} type="url" inputMode="url" autoCapitalize="none" autoCorrect="off"
                       autoComplete="off" spellCheck={false} enterKeyHint="done"
                       placeholder="https://payments.cashfree.com/links/…"
@@ -146,19 +150,20 @@ export function PaymentLinksCard(p: { t: Tokens; apiKey?: string }) {
                         setErrors((prev) => ({ ...prev, [tier]: "" }));
                         setJustSaved(null);
                       }}
-                      style={{ flex: "1 1 220px", minWidth: 0, boxSizing: "border-box", padding: "10px 12px", borderRadius: 10,
-                        border: `1px solid ${errors[tier] ? t.clay : t.hairline}`, background: t.paper, color: t.ink1,
-                        fontSize: 16, fontFamily: "inherit" }} />
+                      style={{ flex: "1 1 220px", minWidth: 0, minHeight: 46, boxSizing: "border-box", padding: "10px 14px", borderRadius: RADIUS.cell,
+                        border: `1px solid ${errors[tier] ? t.clay : t.ink3}`, background: t.card, color: t.ink1,
+                        fontSize: 16, lineHeight: 1.4, fontFamily: "inherit" }} />
                     <button type="submit" disabled={!changed || saving || busy !== null || !stored} aria-busy={saving}
-                      style={{ flex: "none", background: removing ? "transparent" : t.teal, color: removing ? t.clay : onAccent,
-                        border: removing ? `1px solid ${t.clay}` : 0, borderRadius: 999, padding: "10px 20px",
-                        fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap", cursor: saving ? "wait" : "pointer",
+                      style={{ flex: "none", minHeight: 46, background: removing ? "transparent" : t.action, color: removing ? t.clay : t.onAction,
+                        border: removing ? `1px solid ${t.clay}` : 0, borderRadius: RADIUS.chip, padding: "0 22px",
+                        boxShadow: removing ? "none" : `0 6px 16px -8px ${t.shadow}`, fontFamily: FONT.sans,
+                        fontSize: FS.base, fontWeight: 600, whiteSpace: "nowrap", cursor: saving ? "wait" : "pointer",
                         opacity: !changed || !stored || (busy !== null && !saving) ? 0.5 : 1 }}>
                       {saving ? "Saving…" : removing ? "Remove" : "Save"}
                     </button>
                   </div>
                 </form>
-                <div style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.5, color: t.ink2 }}>
+                <div style={{ marginTop: 8, fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 }}>
                   {justSaved === tier && !changed ? (
                     <span style={{ color: t.won, fontWeight: 600 }}>{saved ? "Saved. " : "Removed. "}</span>
                   ) : null}
@@ -167,7 +172,7 @@ export function PaymentLinksCard(p: { t: Tokens; apiKey?: string }) {
                       Follow-ups for {label(n)} carry this link.{" "}
                       {/* Inline colour and underline: globals.css resets every link to inherit. */}
                       <a href={saved} target="_blank" rel="noopener noreferrer"
-                        style={{ color: t.teal, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 2 }}>
+                        style={{ color: t.teal, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3 }}>
                         Open it
                       </a>
                     </>
@@ -175,7 +180,7 @@ export function PaymentLinksCard(p: { t: Tokens; apiKey?: string }) {
                     <>No link yet: a follow-up for {label(n)} goes without one.</>
                   )}
                 </div>
-                {errors[tier] && <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.5, color: t.clay }}>{errors[tier]}</div>}
+                {errors[tier] && <div style={{ marginTop: 6, fontSize: FS.sm, lineHeight: 1.5, color: t.clay }}>{errors[tier]}</div>}
               </li>
             );
           })}

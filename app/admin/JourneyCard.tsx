@@ -26,7 +26,7 @@
  * she join?" with its ten checks, "Did she pay?" with its amounts and date.
  */
 import { useState, type JSX } from "react";
-import { FONT, RADIUS, ELEV, type Tokens } from "./tokens";
+import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { Button, type ButtonVariant } from "./ui/Button";
 import { StatusPill } from "./ui/StatusPill";
 import { JourneySteps } from "./ui/JourneySteps";
@@ -82,7 +82,7 @@ const recordMark = (adminKey: string, phone: string, kind: string, url = "") =>
 
 function Note({ t, children, tone = "dim" }: { t: Tokens; children: React.ReactNode; tone?: "dim" | "bad" | "warn" }) {
   const color = tone === "bad" ? t.clay : tone === "warn" ? t.amber : t.ink2;
-  return <div style={{ marginTop: 6, fontFamily: FONT.sans, fontSize: 12, lineHeight: 1.45, color }}>{children}</div>;
+  return <div style={{ marginTop: 8, fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.5, color }}>{children}</div>;
 }
 
 // ── A message, in one click ─────────────────────────────────────────────────
@@ -360,14 +360,15 @@ function MarkCallControl({ t, card, hooks }: { t: Tokens; card: ClientCard; hook
       }
     });
   const pill = (on: boolean, color: string): React.CSSProperties => ({
-    background: on ? `${color}22` : "transparent", color: on ? color : t.ink2,
-    border: `1px solid ${on ? color : t.hairline}`, borderRadius: RADIUS.chip,
-    padding: "4px 11px", fontSize: 12, fontFamily: FONT.sans, cursor: "pointer", minHeight: 30,
+    // On its own tint a colour loses contrast, so the chosen words take a fifth of ink1.
+    background: on ? `color-mix(in srgb, ${color} 14%, ${t.card})` : t.card, color: on ? `color-mix(in srgb, ${color} 80%, ${t.ink1})` : t.ink1,
+    border: `1px solid ${on ? color : t.ink3}`, borderRadius: RADIUS.chip,
+    padding: "0 16px", fontSize: FS.sm, fontWeight: 600, fontFamily: FONT.sans, cursor: "pointer", minHeight: 40,
   });
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <span style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1, marginRight: 2 }}>Did she join?</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span style={{ fontFamily: FONT.serif, fontSize: FS.lg, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2, color: t.ink1, marginRight: 4 }}>Did she join?</span>
         <Button t={t} variant={joined ? "primary" : "secondary"} size="sm" disabled={!!busy} onClick={() => setJoined(true)}>
           Yes
         </Button>
@@ -376,30 +377,30 @@ function MarkCallControl({ t, card, hooks }: { t: Tokens; card: ClientCard; hook
         </Button>
       </div>
       {joined ? (
-        <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${t.hairline}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-            <span style={{ fontFamily: FONT.sans, fontSize: 12.5, color: t.ink1, marginRight: 2 }}>Price you named</span>
+        <div style={{ marginTop: 14, padding: "16px", background: t.sunk, borderRadius: RADIUS.cell }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+            <span style={{ fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, color: t.ink1, marginRight: 4 }}>Price you named</span>
             {[0, 15000, 20000, 25000, 30000].map((amt) => (
-              <button key={amt} type="button" onClick={() => setPriced(amt)} style={pill(priced === amt, t.teal)}>
+              <button key={amt} type="button" className="desk-lift" onClick={() => setPriced(amt)} style={pill(priced === amt, t.teal)}>
                 {amt === 0 ? "None" : inr(amt)}
               </button>
             ))}
           </div>
-          <div style={{ fontFamily: FONT.sans, fontSize: 11.5, color: t.ink2, marginBottom: 8 }}>Tap each check you did. Leave the ones that did not apply.</div>
-          <div style={{ display: "grid", gap: 6 }}>
+          <div style={{ fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.5, color: t.ink2, marginBottom: 10 }}>Tap each check you did. Leave the ones that did not apply.</div>
+          <div style={{ display: "grid", gap: 8 }}>
             {SCORECARD_KEYS.map((k) => (
               <div key={k} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ flex: 1, fontFamily: FONT.sans, fontSize: 13, lineHeight: 1.4, color: t.ink1 }}>{SCORECARD_LABEL[k]}</span>
+                <span style={{ flex: 1, fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink1 }}>{SCORECARD_LABEL[k]}</span>
                 {([true, false] as const).map((val) => (
-                  <button key={String(val)} type="button" onClick={() => setChecks((x) => ({ ...x, [k]: val }))}
-                    style={{ ...pill(checks[k] === val, val ? t.won : t.clay), flex: "none", padding: "3px 10px", fontSize: 11.5 }}>
+                  <button key={String(val)} type="button" className="desk-lift" onClick={() => setChecks((x) => ({ ...x, [k]: val }))}
+                    style={{ ...pill(checks[k] === val, val ? t.won : t.clay), flex: "none", padding: "0 12px" }}>
                     {val ? "Did" : "Missed"}
                   </button>
                 ))}
               </div>
             ))}
           </div>
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 16 }}>
             <Button t={t} variant="primary" fullWidth busy={busy === "yes"} onClick={() => void save(true)}>
               {busy === "yes" ? "Saving…" : "Save call"}
             </Button>
@@ -420,9 +421,9 @@ function MarkCallControl({ t, card, hooks }: { t: Tokens; card: ClientCard; hook
  */
 export function RecordOnlyTick({ t, locked, on, onChange }: { t: Tokens; locked: boolean; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <div style={{ marginTop: 10 }}>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: FONT.sans, fontSize: 13, color: t.ink1, cursor: locked ? "default" : "pointer" }}>
-        <input type="checkbox" checked={on} disabled={locked} onChange={(e) => onChange(e.target.checked)} style={{ width: 16, height: 16, flex: "none" }} />
+    <div style={{ marginTop: 12 }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink1, cursor: locked ? "default" : "pointer" }}>
+        <input type="checkbox" checked={on} disabled={locked} onChange={(e) => onChange(e.target.checked)} style={{ width: 18, height: 18, flex: "none", accentColor: t.teal }} />
         <span>{SALE_WORDS.tick}</span>
       </label>
       {locked ? <Note t={t} tone="warn">{SALE_WORDS.tickLocked}</Note> : on ? <Note t={t}>{SALE_WORDS.tickOn}</Note> : null}
@@ -461,7 +462,7 @@ export function PaidControl({ t, ask, hooks, nowMs, callFacts = true, note, reas
   if (!hasRow(ask) || ask.noQuizRow) {
     return (
       <div>
-        <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>{NO_QUIZ_ROW_LABEL}</div>
+        <div style={{ fontFamily: FONT.sans, fontSize: FS.md, fontWeight: 600, lineHeight: 1.4, color: t.ink1 }}>{NO_QUIZ_ROW_LABEL}</div>
         {reasonShown ? null : <Note t={t}>{CONFIRM_SALE_WORDS.noRow}</Note>}
       </div>
     );
@@ -538,25 +539,25 @@ function PaidForm({ t, ask, hooks, nowMs, callFacts, note }: { t: Tokens; ask: R
 
   return (
     <div>
-      <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>Did she pay?</div>
+      <div style={{ fontFamily: FONT.serif, fontSize: FS.lg, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2, color: t.ink1 }}>Did she pay?</div>
       {note ? <Note t={t}>{note}</Note> : null}
       {callFacts ? (
-        <div style={{ fontFamily: FONT.sans, fontSize: 12.5, color: t.ink2, marginTop: 2 }}>
+        <div style={{ fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.5, color: t.ink2, marginTop: 6 }}>
           {ask.pitched > 0 ? `Pitched ${inr(ask.pitched)}` : "No price captured"}
           {" · "}
           {ask.daysSince === 0 ? "today" : `${ask.daysSince}d ago`}
         </div>
       ) : null}
-      {ask.objection ? <div style={{ fontFamily: FONT.sans, fontSize: 12, color: t.amber, marginTop: 4 }}>{ask.objection.slice(0, 70)}</div> : null}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
-        <span style={{ fontFamily: FONT.sans, fontSize: 12, color: t.ink2 }}>Paid on</span>
+      {ask.objection ? <div style={{ fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.5, color: t.amber, marginTop: 6 }}>{ask.objection.slice(0, 70)}</div> : null}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14 }}>
+        <span style={{ fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, color: t.ink2 }}>Paid on</span>
         <input type="date" value={payDate} max={todayValue} onChange={(e) => setPayDate(e.target.value)}
-          style={{ background: "transparent", color: t.ink1, border: `1px solid ${t.hairline}`, borderRadius: 8, padding: "6px 8px", fontSize: 13, fontFamily: FONT.sans }} />
+          style={{ boxSizing: "border-box", minHeight: 40, background: t.card, color: t.ink1, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.cell, padding: "0 12px", fontSize: FS.base, fontFamily: FONT.mono }} />
       </div>
       <RecordOnlyTick t={t} locked={when.stale} on={recordOnly} onChange={setTick} />
       {callFacts ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-          <span style={{ fontFamily: FONT.sans, fontSize: 12, color: t.ink2, marginRight: 2 }}>Decision-maker on the call?</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+          <span style={{ fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, color: t.ink2, marginRight: 4 }}>Decision-maker on the call?</span>
           {(["yes", "no"] as const).map((v) => (
             <Button key={v} t={t} variant={dmAnswer === v ? "primary" : "secondary"} size="sm" disabled={dmBusy} onClick={() => void markDm(v)}>
               {v === "yes" ? "Yes" : "No"}
@@ -564,7 +565,7 @@ function PaidForm({ t, ask, hooks, nowMs, callFacts, note }: { t: Tokens; ask: R
           ))}
         </div>
       ) : null}
-      <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
         {amounts.map((amt) => (
           <Button key={amt} t={t} variant={amounts.length === 1 ? "primary" : "secondary"} busy={saving} onClick={() => void markClosed(amt)}>
             Paid {inr(amt)}
@@ -681,33 +682,33 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
       style={{
         background: t.card,
         border: `1px solid ${danger ? t.clay : t.hairline}`,
-        borderLeft: `3px solid ${danger ? t.clay : t.hairline}`,
         borderRadius: RADIUS.card,
-        boxShadow: ELEV.e1,
-        padding: "14px 14px 10px",
+        boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`,
+        padding: "22px 24px 16px",
         fontFamily: FONT.sans,
+        lineHeight: 1.5,
       }}
     >
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 15.5, fontWeight: 600, color: t.ink1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.015em", lineHeight: 1.2, color: t.ink1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {card.name || "(no name)"}
           </div>
-          <div style={{ fontSize: 12.5, color: t.ink2, marginTop: 2, lineHeight: 1.4 }}>{card.context}</div>
+          <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 4, lineHeight: 1.5 }}>{card.context}</div>
         </div>
-        <div style={{ flex: "none", paddingTop: 1 }}>
+        <div style={{ flex: "none", paddingTop: 2 }}>
           <StatusPill t={t} tone={pill.tone} title={card.stageLabel}>
             {pill.label}
           </StatusPill>
         </div>
       </div>
 
-      <div style={{ marginTop: 10 }}>
+      <div style={{ marginTop: 14 }}>
         <JourneySteps t={t} steps={card.steps} compact ariaLabel={`${card.name || "Her"} journey`} />
       </div>
 
       {card.badge || card.ideal ? (
-        <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
           {/* Ideal client (lib/ideal-client-stamp): budget, urgency, metro and
               the decision all fit. The booking to reach first. */}
           {card.ideal ? (
@@ -723,11 +724,21 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
         </div>
       ) : null}
 
-      <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.45, color: danger ? t.clay : t.ink2 }}>{card.reason}</div>
+      <div
+        style={{
+          marginTop: 14,
+          fontSize: FS.base,
+          lineHeight: 1.5,
+          color: danger ? t.clay : t.ink1,
+          ...(danger ? { background: t.clayTint, borderRadius: RADIUS.cell, padding: "10px 14px", fontWeight: 500 } : {}),
+        }}
+      >
+        {card.reason}
+      </div>
 
       {p ? (
         // Full width on a phone; on a desk-wide card a 1,100px button is a banner, not a button.
-        <div style={{ marginTop: 10, maxWidth: 480 }}>
+        <div style={{ marginTop: 16, maxWidth: 480 }}>
           {/* Keyed by the action, so a reload that moves her on gets a fresh button, not the last one's "Sent". */}
           <ActionView key={`${p.id}:${p.label}`} t={t} card={card} action={p} hooks={hooks} tools={tools} nowMs={nowMs} role="primary" />
           {p.note ? <Note t={t} tone="warn">{p.note}</Note> : null}
@@ -735,7 +746,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
       ) : null}
 
       {tucked.shown.length ? (
-        <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 10 }}>
           {tucked.shown.map((a) => (
             <ActionView key={`${a.id}:${a.label}`} t={t} card={card} action={a} hooks={hooks} tools={tools} nowMs={nowMs} role="secondary" />
           ))}
@@ -745,7 +756,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
       {/* Her pre-call PDF is his to make on any booked card before the call;
           when it is the next thing to do it already sits in the primary slot. */}
       {beforeCall && p?.kind !== "precall" && card.phone ? (
-        <div style={{ marginTop: 10 }}>
+        <div style={{ marginTop: 12 }}>
           <PrecallTools t={t} name={card.name} phone={card.phone} when={card.callAt} apiKey={hooks.adminKey} mediaId={card.report?.mediaId} />
         </div>
       ) : null}
@@ -761,7 +772,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
 
       {/* In sight: her report, and the one control that opens the rest. */}
       {card.report?.url || hasMore ? (
-        <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, marginLeft: -6 }}>
+        <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, marginLeft: -6 }}>
           {card.report?.url ? (
             <Button t={t} variant="quiet" size="sm" href={card.report.url} target="_blank" title="The newest report she sent">
               {card.report.count > 1 ? `Report (${card.report.count})` : "Report"}
@@ -778,7 +789,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
       {/* Under "More". Shut, these are hidden, not unmounted: a send in flight
           keeps its own guard against a second tap, and a "Sent" stays said. */}
       {tucked.more.length ? (
-        <div style={{ marginTop: 8, display: more ? "flex" : "none", flexWrap: "wrap", gap: 8 }}>
+        <div style={{ marginTop: 10, display: more ? "flex" : "none", flexWrap: "wrap", gap: 10 }}>
           {tucked.more.map((a) => (
             <ActionView key={`${a.id}:${a.label}`} t={t} card={card} action={a} hooks={hooks} tools={tools} nowMs={nowMs} role="secondary" />
           ))}
@@ -786,7 +797,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
       ) : null}
 
       {/* Quiet links, under "More": everything that is not the next thing. */}
-      <div style={{ marginTop: 8, display: more ? "flex" : "none", flexWrap: "wrap", alignItems: "center", gap: 2, marginLeft: -6 }}>
+      <div style={{ marginTop: 8, display: more ? "flex" : "none", flexWrap: "wrap", alignItems: "center", gap: 4, marginLeft: -6 }}>
         {card.wa ? (
           <Button t={t} variant="quiet" size="sm" href={card.wa} target="_blank" ariaLabel={`WhatsApp ${card.name || "her"}`}>
             WhatsApp
@@ -811,8 +822,8 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
 
       {/* Before the call, not after it: the checks missed most often. */}
       {callToday && missedMost?.length ? (
-        <div style={{ marginTop: 8, paddingTop: 10, borderTop: `1px solid ${t.hairline}`, fontSize: 12.5, lineHeight: 1.5 }}>
-          <div style={{ color: t.amber, fontWeight: 700, marginBottom: 3 }}>On this call, don&rsquo;t miss:</div>
+        <div style={{ marginTop: 14, padding: "12px 16px", background: t.amberTint, borderRadius: RADIUS.cell, fontSize: FS.base, lineHeight: 1.5 }}>
+          <div style={{ color: t.amber, fontSize: FS.sm, fontWeight: 600, marginBottom: 4 }}>On this call, don&rsquo;t miss:</div>
           {missedMost.slice(0, 3).map((ck, i) => (
             <div key={ck.key} style={{ color: t.ink1 }}>
               {i + 1}. {ck.label}
@@ -821,7 +832,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
         </div>
       ) : null}
       {card.badge?.prompt ? (
-        <div style={{ marginTop: 8, paddingTop: 10, borderTop: `1px solid ${t.hairline}`, fontSize: 12.5, lineHeight: 1.5, color: t.amber }}>{card.badge.prompt}</div>
+        <div style={{ marginTop: 14, padding: "12px 16px", background: t.amberTint, borderRadius: RADIUS.cell, fontSize: FS.sm, fontWeight: 500, lineHeight: 1.5, color: t.amber }}>{card.badge.prompt}</div>
       ) : null}
 
       {children}

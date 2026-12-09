@@ -20,7 +20,7 @@
  * Her number goes in the request body, never in an address.
  */
 import { useEffect, useId, useRef, useState } from "react";
-import { FONT, type Tokens } from "./tokens";
+import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { useOnce } from "./RowTools";
 import { PLACEHOLDER_EMAIL } from "@/lib/owner-filter";
@@ -76,7 +76,7 @@ function useInviteFlag(adminKey: string): Flag | null {
 }
 
 function Line({ t, children, tone = "dim" }: { t: Tokens; children: React.ReactNode; tone?: "dim" | "bad" }) {
-  return <div style={{ marginTop: 6, fontFamily: FONT.sans, fontSize: 12, lineHeight: 1.45, color: tone === "bad" ? t.clay : t.ink2 }}>{children}</div>;
+  return <div style={{ marginTop: 8, fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: tone === "bad" ? t.clay : t.ink2 }}>{children}</div>;
 }
 
 type Found = { row: number; leadId: string; last4: string };
@@ -188,7 +188,7 @@ function InviteControl({ t, adminKey, phone, fallbackEmail, nowMs, ready }: {
 
   const live = isLiveInvite(invite);
   return (
-    <div style={{ marginTop: 10, fontFamily: FONT.sans }}>
+    <div style={{ marginTop: 12, fontFamily: FONT.sans }}>
       {!open && !live ? (
         <Button t={t} variant="secondary" size="sm" busy={busy === "find"} onClick={press}>
           {INVITE_WORDS.button}
@@ -196,7 +196,7 @@ function InviteControl({ t, adminKey, phone, fallbackEmail, nowMs, ready }: {
       ) : null}
 
       {invite && !open ? (
-        <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: 4 }}>
+        <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "4px 10px" }}>
           <Line t={t}>{inviteLine(invite)}</Line>
           {invite.status === "pending" ? (
             <Button t={t} variant="quiet" size="sm" busy={busy === "cancel"} onClick={cancel}>
@@ -207,8 +207,8 @@ function InviteControl({ t, adminKey, phone, fallbackEmail, nowMs, ready }: {
       ) : null}
 
       {open ? (
-        <div style={{ maxWidth: 480 }}>
-          <label htmlFor={emailId} style={{ display: "block", fontSize: 12, color: t.ink2, marginBottom: 4 }}>
+        <div style={{ maxWidth: 480, background: t.sunk, borderRadius: RADIUS.cell, padding: 16 }}>
+          <label htmlFor={emailId} style={{ display: "block", fontSize: FS.sm, fontWeight: 500, lineHeight: 1.5, color: t.ink2, marginBottom: 6 }}>
             {INVITE_WORDS.emailLabel}
           </label>
           <input
@@ -218,10 +218,10 @@ function InviteControl({ t, adminKey, phone, fallbackEmail, nowMs, ready }: {
             autoComplete="off"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            style={{ width: "100%", boxSizing: "border-box", background: "transparent", color: t.ink1, border: `1px solid ${t.hairline}`, borderRadius: 8, padding: "8px 10px", fontSize: 14, fontFamily: FONT.sans }}
+            style={{ width: "100%", boxSizing: "border-box", minHeight: 44, background: t.card, color: t.ink1, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.cell, padding: "10px 12px", fontSize: FS.md, lineHeight: 1.3, fontFamily: FONT.sans }}
           />
           <Line t={t}>{INVITE_WORDS.formLine}</Line>
-          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
             <Button t={t} variant="primary" size="sm" busy={busy === "queue"} onClick={queue}>
               {INVITE_WORDS.queue}
             </Button>
@@ -257,9 +257,9 @@ export function ThyroWellInviteTest({ t, adminKey, nowMs, box }: { t: Tokens; ad
   const phone = typed.replace(/\D/g, "").slice(-10);
   return (
     <div style={box}>
-      <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>{INVITE_WORDS.testTitle}</div>
+      <div style={{ fontFamily: FONT.sans, fontSize: FS.md, fontWeight: 600, lineHeight: 1.2, color: t.ink1 }}>{INVITE_WORDS.testTitle}</div>
       <Line t={t}>{INVITE_WORDS.testLine}</Line>
-      <label htmlFor={phoneId} style={{ display: "block", fontFamily: FONT.sans, fontSize: 12, color: t.ink2, margin: "10px 0 4px" }}>
+      <label htmlFor={phoneId} style={{ display: "block", fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, lineHeight: 1.5, color: t.ink2, margin: "12px 0 6px" }}>
         {INVITE_WORDS.testPhoneLabel}
       </label>
       <input
@@ -269,7 +269,7 @@ export function ThyroWellInviteTest({ t, adminKey, nowMs, box }: { t: Tokens; ad
         autoComplete="off"
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
-        style={{ width: "100%", boxSizing: "border-box", background: "transparent", color: t.ink1, border: `1px solid ${t.hairline}`, borderRadius: 8, padding: "8px 10px", fontSize: 14, fontFamily: FONT.sans }}
+        style={{ width: "100%", boxSizing: "border-box", minHeight: 44, background: t.sunk, color: t.ink1, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.cell, padding: "10px 12px", fontSize: FS.md, lineHeight: 1.3, fontFamily: FONT.sans }}
       />
       {/* Keyed by the number: a different number starts from a clean control. */}
       {phone.length === 10 ? <InviteControl key={phone} t={t} adminKey={adminKey} phone={phone} fallbackEmail="" nowMs={nowMs} ready={flag.ready} /> : null}

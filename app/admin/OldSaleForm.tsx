@@ -8,7 +8,7 @@
  * entered on her card ("Did she pay?"). DATA-01. The words are lib/sale-words.
  */
 import { useState } from "react";
-import { FONT, RADIUS, type Tokens } from "./tokens";
+import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { useOnce } from "./RowTools";
 import { paymentDateStatus, toDateInputValue } from "@/lib/payment-date";
@@ -61,10 +61,10 @@ export function OldSaleForm({ t, hooks, nowMs }: { t: Tokens; hooks: CardHooks; 
     });
 
   const field: React.CSSProperties = {
-    background: "transparent", color: t.ink1, border: `1px solid ${t.hairline}`, borderRadius: 8,
-    padding: "7px 9px", fontSize: 13, fontFamily: FONT.sans, width: "100%", boxSizing: "border-box",
+    background: t.card, color: t.ink1, border: `1px solid ${t.ink3}`, borderRadius: RADIUS.cell,
+    minHeight: 46, padding: "10px 14px", fontSize: FS.md, lineHeight: 1.4, fontFamily: FONT.sans, width: "100%", boxSizing: "border-box",
   };
-  const label: React.CSSProperties = { display: "grid", gap: 4, fontFamily: FONT.sans, fontSize: 12, color: t.ink2 };
+  const label: React.CSSProperties = { display: "grid", gap: 6, alignContent: "start", fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 600, lineHeight: 1.4, color: t.ink2 };
 
   if (!open) {
     return (
@@ -74,9 +74,10 @@ export function OldSaleForm({ t, hooks, nowMs }: { t: Tokens; hooks: CardHooks; 
     );
   }
   return (
-    <div style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, padding: 16 }}>
-      <div style={{ fontFamily: FONT.sans, fontSize: 14, fontWeight: 600, color: t.ink1 }}>{SALE_WORDS.oldSaleTitle}</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10, marginTop: 10 }}>
+    <div style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, padding: 24,
+      boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}` }}>
+      <div style={{ fontFamily: FONT.serif, fontSize: FS.lg, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2, color: t.ink1 }}>{SALE_WORDS.oldSaleTitle}</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 16, marginTop: 18 }}>
         <label style={label}>
           {SALE_WORDS.oldSalePhoneLabel}
           <input type="tel" inputMode="numeric" autoComplete="off" value={phone} onChange={(e) => setPhone(e.target.value)} style={field} />
@@ -88,19 +89,19 @@ export function OldSaleForm({ t, hooks, nowMs }: { t: Tokens; hooks: CardHooks; 
         <label style={label}>
           {SALE_WORDS.amountLabel}
           <input type="text" inputMode="numeric" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} style={field} />
-          <span style={{ lineHeight: 1.35 }}>{SALE_WORDS.amountHelp}</span>
+          <span style={{ fontWeight: 400, lineHeight: 1.45 }}>{SALE_WORDS.amountHelp}</span>
         </label>
         <label style={label}>
           {SALE_WORDS.oldSaleDateLabel}
           <input type="date" value={paidOn} max={toDateInputValue(new Date(nowMs))} onChange={(e) => setPaidOn(e.target.value)} style={field} />
         </label>
       </div>
-      <div style={{ display: "flex", gap: 8, marginTop: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 12, marginTop: 20, alignItems: "center", flexWrap: "wrap" }}>
         <Button t={t} variant="primary" busy={saving} onClick={() => void save()}>{SALE_WORDS.oldSaleButton}</Button>
         <Button t={t} variant="quiet" size="sm" disabled={saving} onClick={() => { setOpen(false); setErr(""); setSaved(""); }}>Close</Button>
-        {saved ? <span style={{ fontFamily: FONT.sans, fontSize: 12.5, color: t.won }}>{saved}</span> : null}
+        {saved ? <span style={{ fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 600, color: t.won }}>{saved}</span> : null}
       </div>
-      {err ? <div style={{ marginTop: 8, fontFamily: FONT.sans, fontSize: 12.5, color: t.clay }}>{err}</div> : null}
+      {err ? <div style={{ marginTop: 10, fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.5, color: t.clay }}>{err}</div> : null}
     </div>
   );
 }

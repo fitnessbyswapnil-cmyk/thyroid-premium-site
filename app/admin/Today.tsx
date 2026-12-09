@@ -6,10 +6,13 @@
  * The owner, 10-Nov-2026: "from client coming to consultation call I want
  * everything one click button to automate, keep flow clean easy to
  * understand, better colour, buttons, graph/chart for representation". He
- * approved this order, top to bottom:
+ * approved these parts. Since the desk's /decode look they render in this
+ * order, top to bottom: a hero line counting what needs him today, the four
+ * tiles (1), the payments to confirm, the overdue (0), new ideal clients,
+ * Do now (3), then the drop-off chart (2) and the rest (4).
  *
  *   0. Anything overdue that is his to do: a summary past its 30 minutes. It
- *      sits above everything, in clay, because it is the one thing on this
+ *      sits above every card list, on a clay tint, because it is the one thing on this
  *      screen with a clock that has already run out.
  *   1. Four tiles: calls today, summaries to send, follow-ups due, paid this
  *      week. The first three are counts of the cards below; the fourth is
@@ -26,8 +29,7 @@
  *      acquisition costs, whether the automation delivered, capacity against
  *      the seven-client ceiling, and the switches (automation, payment links).
  *
- * Phone-first: designed at 375px and allowed to breathe wider, not a desktop
- * grid crushed down.
+ * Laptop-first at up to 880px wide, and still one column at 375px.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -39,7 +41,7 @@ import { inDropBar, type ClientCard, type DropKey, type FunnelBar } from "@/lib/
 import { isFreshIdeal } from "@/lib/ideal-client-fresh";
 import { pollBannerText, type PollStatus } from "@/lib/poll-health";
 import { useRange, RANGE_CHOICES, rangeLabel, pct } from "./useMetrics";
-import { LIGHT, DARK, FONT, RADIUS, type Tokens } from "./tokens";
+import { LIGHT, DARK, FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { inkOf } from "./RowTools";
 import ConnectDrive from "./ConnectDrive";
 import JourneyCard, { type CardHooks } from "./JourneyCard";
@@ -229,11 +231,23 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   const drop = worstDrop(bars);
   const checksMissed = d?.checklist.checks.slice(0, 3) ?? [];
 
-  const page: React.CSSProperties = { background: t.paper, color: t.ink1, minHeight: "100vh", padding: "0 0 48px", fontFamily: FONT.sans };
-  const inner: React.CSSProperties = { maxWidth: 640, margin: "0 auto", padding: "0 16px" };
-  const box: React.CSSProperties = { background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, padding: 16 };
-  const kicker: React.CSSProperties = { fontSize: 11, letterSpacing: ".07em", textTransform: "uppercase", color: t.ink2, fontWeight: 600 };
-  const h6: React.CSSProperties = { ...kicker, margin: "26px 0 10px" };
+  // White cards on the cream ground, lifted by a soft shadow made from the theme's own tokens.
+  const lift = `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`;
+  const page: React.CSSProperties = { background: t.paper, color: t.ink1, minHeight: "100vh", padding: "0 0 64px", fontFamily: FONT.sans };
+  const inner: React.CSSProperties = { maxWidth: 880, margin: "0 auto", padding: "0 20px" };
+  const box: React.CSSProperties = { background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, padding: 24, boxShadow: lift };
+  const heading: React.CSSProperties = { fontFamily: FONT.serif, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.2, color: t.ink1 };
+  const kicker: React.CSSProperties = { fontSize: FS.sm, color: t.ink2, fontWeight: 500, lineHeight: 1.4 };
+  const h6: React.CSSProperties = { ...heading, fontSize: FS.lg, margin: "40px 0 12px" };
+  const sectionHead: React.CSSProperties = { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, margin: "40px 0 12px", flexWrap: "wrap" };
+  // Tinted bands: clay for "needs you", amber for a caution. Flat, no shadow.
+  const alarm: React.CSSProperties = { background: t.clayTint, borderColor: t.clayTint, color: t.clay, boxShadow: "none", padding: "14px 20px" };
+  const caution: React.CSSProperties = { background: t.amberTint, borderColor: t.amberTint, color: t.amber, boxShadow: "none", padding: "14px 20px" };
+  const dot = (c: string): React.CSSProperties => ({ width: 10, height: 10, borderRadius: RADIUS.chip, background: c, flex: "none" });
+  const stack: React.CSSProperties = { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 };
+  // Large figures on one card, split by hairlines: the 1px gaps show the hairline behind them.
+  const figures: React.CSSProperties = { display: "flex", flexWrap: "wrap", gap: 1, background: t.hairline, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, overflow: "hidden", boxShadow: lift };
+  const figure = (basis: number, ground: string = t.card): React.CSSProperties => ({ flex: `1 1 ${basis}px`, background: ground, padding: "20px 24px" });
 
   const a = d?.acquisition;
   const dmp = d?.dmPresence;
@@ -261,30 +275,55 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
     },
   ];
 
+
+  // The hero line: every card with something to do (the overdue, a fresh ideal
+  // booking, Do now), counted before any funnel bar narrows them, plus each
+  // payment waiting to be confirmed.
+  const needsYou = cards.filter((c) => !!c.primary || c.secondary.length > 0 || (!!c.ideal && isFreshIdeal(c.ideal.at, generated))).length
+    + (d?.confirmSales?.length ?? 0);
+
   return (
     <div style={page}>
       <div style={inner}>
-        <header style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", padding: "22px 0 4px", gap: 12 }}>
-          <div>
-            <div style={{ fontFamily: FONT.serif, fontSize: 24, fontWeight: 500, letterSpacing: "-.01em" }}>Today</div>
-            <div style={{ ...kicker, fontWeight: 500 }}>
-              {new Date(nowMs).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+        <header className="desk-rise desk-rise-1" style={{ padding: "32px 0 0" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ ...heading, fontSize: FS.lg }}>Today</div>
+              <div style={{ fontSize: FS.md, color: t.ink2, fontWeight: 500 }}>
+                {new Date(nowMs).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+              </div>
             </div>
+            <Button t={t} variant="secondary" size="sm" busy={busy} onClick={() => { setNowMs(Date.now()); void load(); void loadDrive(); }}>
+              {busy ? "Syncing…" : "Refresh"}
+            </Button>
           </div>
-          <Button t={t} variant="secondary" size="sm" busy={busy} onClick={() => { setNowMs(Date.now()); void load(); void loadDrive(); }}>
-            {busy ? "Syncing…" : "Refresh"}
-          </Button>
+          <p style={{ ...heading, margin: "14px 0 0", fontSize: `clamp(${FS.x3}px, 4.6vw, ${FS.x4}px)`, letterSpacing: "-0.02em", lineHeight: 1.15 }}>
+            {!d ? "…" : needsYou > 0 ? (
+              <><span className="desk-mark">{needsYou}</span> {needsYou === 1 ? "thing needs" : "things need"} you today</>
+            ) : "Nothing needs you right now"}
+          </p>
         </header>
 
-        {err && <div style={{ ...box, borderColor: t.clay, color: t.clay, marginTop: 12 }}>Could not load: {err}</div>}
+        {/* 1 — Four tiles. Counts of the cards below, and lib/metrics' wins. */}
+        <div className="desk-rise desk-rise-2" style={{ ...figures, marginTop: 24 }}>
+          {tiles.map((x) => (
+            <div key={x.label} style={figure(150, x.tone === t.clay ? t.clayTint : t.card)}>
+              <div style={kicker}>{x.label}</div>
+              <div style={{ ...heading, fontSize: FS.x3, letterSpacing: "-0.02em", marginTop: 6, color: x.tone ?? t.ink1 }}>{x.value}</div>
+              <div style={{ fontSize: FS.xs, color: t.ink2, marginTop: 4, lineHeight: 1.4 }}>{x.sub}</div>
+            </div>
+          ))}
+        </div>
+
+        {err && <div style={{ ...box, ...alarm, marginTop: 16, fontSize: FS.md }}>Could not load: {err}</div>}
         {pollBanner && (
-          <div role="alert" style={{ ...box, borderColor: t.clay, color: t.clay, marginTop: 12, fontWeight: 600 }}>{pollBanner}</div>
+          <div role="alert" style={{ ...box, ...alarm, marginTop: 16, fontSize: FS.md, fontWeight: 600 }}>{pollBanner}</div>
         )}
         {(d?.templateNotices ?? []).map((line) => (
-          <div key={line} role="status" style={{ ...box, borderColor: t.amber, color: t.amber, marginTop: 12, fontSize: 13 }}>{line}</div>
+          <div key={line} role="status" style={{ ...box, ...caution, marginTop: 16, fontSize: FS.base, lineHeight: 1.5 }}>{line}</div>
         ))}
         {notice && (
-          <div style={{ ...box, borderColor: t.amber, color: t.amber, marginTop: 12, fontSize: 13, display: "flex", gap: 10, alignItems: "center" }}>
+          <div style={{ ...box, ...caution, marginTop: 16, fontSize: FS.base, lineHeight: 1.5, display: "flex", gap: 12, alignItems: "center" }}>
             <span style={{ flex: 1 }}>{notice}</span>
             <Button t={t} variant="quiet" size="sm" ariaLabel="Dismiss" onClick={() => setNotice("")}>Close</Button>
           </div>
@@ -293,7 +332,8 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         {/* Before everything else on the screen, because every Drive button
             below depends on it. Gone the moment it has done its job. */}
         {driveJustConnected ? (
-          <div style={{ ...box, marginTop: 14, padding: "11px 14px", fontSize: 13.5, fontWeight: 600, color: t.won }}>
+          <div style={{ ...box, marginTop: 16, padding: "14px 20px", fontSize: FS.base, fontWeight: 600, color: t.won, display: "flex", alignItems: "center", gap: 10 }}>
+            <span aria-hidden="true" style={dot(t.won)} />
             Google Drive connected
           </div>
         ) : drive && showConnectCard(drive, bridgeCode) ? (
@@ -306,120 +346,113 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
 
         {/* 0 — Overdue: impossible to miss, and the button is right there. */}
         {overdue.length > 0 && (
-          <section aria-label="Overdue" style={{ marginTop: 16 }}>
-            <div style={{ ...kicker, color: t.clay, marginBottom: 8 }}>
-              Overdue · {overdue.length} {overdue.length === 1 ? "summary" : "summaries"} past 30 minutes
+          <section aria-label="Overdue" className="desk-rise desk-rise-3" style={{ marginTop: 24, background: t.clayTint, borderRadius: RADIUS.card, padding: 16 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, color: t.clay, fontSize: FS.md, fontWeight: 600, lineHeight: 1.4, margin: "4px 4px 14px" }}>
+              <span aria-hidden="true" style={dot(t.clay)} />
+              <span>Overdue · {overdue.length} {overdue.length === 1 ? "summary" : "summaries"} past 30 minutes</span>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>{overdue.map(card)}</div>
+            <div style={stack}>{overdue.map(card)}</div>
           </section>
         )}
 
         {/* 0b — New ideal clients: budget, urgency, metro and the decision all
             fit. Reach her within minutes; her card and its button are here. */}
         {idealNow.length > 0 && (
-          <section aria-label="New ideal clients" style={{ marginTop: 16 }}>
-            <div style={{ ...kicker, color: t.won, marginBottom: 8 }}>
-              Ideal client booked · {idealNow.length === 1 ? "reach her" : `reach these ${idealNow.length}`} within 5 minutes
+          <section aria-label="New ideal clients" className="desk-rise desk-rise-4" style={{ marginTop: 24 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, color: t.won, fontSize: FS.md, fontWeight: 600, lineHeight: 1.4, margin: "0 4px 14px" }}>
+              <span aria-hidden="true" style={dot(t.won)} />
+              <span>Ideal client booked · {idealNow.length === 1 ? "reach her" : `reach these ${idealNow.length}`} within 5 minutes</span>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>{idealNow.map(card)}</div>
+            <div style={stack}>{idealNow.map(card)}</div>
           </section>
         )}
 
-        {/* 1 — Four tiles. Counts of the cards below, and lib/metrics' wins. */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 8, marginTop: 16 }}>
-          {tiles.map((x) => (
-            <div key={x.label} style={{ ...box, padding: 12 }}>
-              <div style={kicker}>{x.label}</div>
-              <div style={{ fontFamily: FONT.mono, fontSize: 26, fontWeight: 500, marginTop: 4, color: x.tone ?? t.ink1, letterSpacing: "-.02em" }}>{x.value}</div>
-              <div style={{ fontSize: 11.5, color: t.ink2, marginTop: 3, lineHeight: 1.35 }}>{x.sub}</div>
+        {/* 3 — Do now: one card per woman, one button per card. */}
+        <div className="desk-rise desk-rise-5">
+          <div style={sectionHead}>
+            <span style={{ ...heading, fontSize: FS.xl }}>Do now · one button per client</span>
+            {d ? (
+              <span style={{ fontSize: FS.sm, color: t.ink2 }}>
+                {d.needsAction.count} on the action list
+                {d.needsAction.overdue > 0 ? <span style={{ color: t.clay, fontWeight: 600 }}> · {d.needsAction.overdue} waiting over 6 hr</span> : null}
+              </span>
+            ) : null}
+          </div>
+          {d && typeof d.callsWithoutOutcome === "number" ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, fontSize: FS.sm, color: t.ink2, flexWrap: "wrap" }}>
+              <span style={{ color: d.callsWithoutOutcome > 0 ? t.clay : t.ink2, fontWeight: d.callsWithoutOutcome > 0 ? 600 : 400 }}>
+                {d.callsWithoutOutcome > 0 ? `Calls without an outcome: ${d.callsWithoutOutcome}` : "Every call has an outcome."}
+              </span>
+              {d.callsWithoutOutcome > 0 && !d.markView?.catchUp ? (
+                <Button t={t} variant="quiet" size="sm" onClick={() => setMarkDays(CATCH_UP_MARK_DAYS)}>Show older calls to mark</Button>
+              ) : null}
             </div>
-          ))}
+          ) : null}
+          {bar ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, fontSize: FS.sm, color: t.ink2, flexWrap: "wrap" }}>
+              <span>Showing the women at {bars.find((b) => b.key === bar)?.label ?? bar} or further who are on this screen.</span>
+              <Button t={t} variant="quiet" size="sm" onClick={() => setBar(null)}>Show all</Button>
+            </div>
+          ) : null}
+          {d && doNow.length === 0 && overdue.length === 0 && idealNow.length === 0 && (
+            <div style={{ ...box, color: t.ink2, fontSize: FS.md }}>{bar ? "Nobody in that bar needs you right now." : "Nothing waiting on you. Rare — enjoy it."}</div>
+          )}
+          <div style={stack}>{doNow.map(card)}</div>
+
+          {waiting.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <Button t={t} variant="quiet" size="sm" onClick={() => setShowWaiting((v) => !v)}>
+                {showWaiting ? "Hide" : "Show"} {waiting.length} with nothing to do yet
+              </Button>
+              {showWaiting ? <div style={{ ...stack, marginTop: 12 }}>{waiting.map(card)}</div> : null}
+            </div>
+          )}
         </div>
 
-        {/* 2 — Where this week's women stop. A bar filters the cards to them. */}
-        <div style={{ ...box, marginTop: 12 }}>
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
-            <h2 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 500, fontSize: 19, color: t.ink1 }}>This week: where clients drop off</h2>
-            <span style={{ fontSize: 11.5, color: t.ink2 }}>last 7 days · tap a bar</span>
+        {/* 2 — Where this week's women stop. A bar filters the cards above to them. */}
+        <div style={{ ...box, marginTop: 40 }}>
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+            <h2 style={{ ...heading, margin: 0, fontSize: FS.xl }}>This week: where clients drop off</h2>
+            <span style={{ fontSize: FS.xs, color: t.ink2 }}>last 7 days · tap a bar</span>
           </div>
           {d ? (
             <StageFunnel t={t} stages={bars} ariaLabel="This week: where clients drop off"
               onSelect={(key) => setBar((b) => (b === key ? null : (key as DropKey)))} />
           ) : (
-            <div style={{ fontSize: 13, color: t.ink2 }}>…</div>
+            <div style={{ fontSize: FS.base, color: t.ink2 }}>…</div>
           )}
-          <p style={{ margin: "10px 0 0", fontSize: 12.5, lineHeight: 1.5, color: t.ink2 }}>
+          <p style={{ margin: "16px 0 0", fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 }}>
             Women who came in over the last 7 days, by the furthest step each reached.
             {drop ? <> The biggest loss: <strong style={{ color: t.ink1 }}>{drop.lost} of {drop.from}</strong> never reached {drop.label}.</> : null}
           </p>
         </div>
 
-        {/* 3 — Do now: one card per woman, one button per card. */}
-        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, margin: "26px 0 10px", flexWrap: "wrap" }}>
-          <span style={{ ...kicker, margin: 0 }}>Do now · one button per client</span>
-          {d ? (
-            <span style={{ fontSize: 12, color: t.ink2 }}>
-              {d.needsAction.count} on the action list
-              {d.needsAction.overdue > 0 ? <span style={{ color: t.clay }}> · {d.needsAction.overdue} waiting over 6 hr</span> : null}
-            </span>
-          ) : null}
-        </div>
-        {d && typeof d.callsWithoutOutcome === "number" ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 12.5, color: t.ink2, flexWrap: "wrap" }}>
-            <span style={{ color: d.callsWithoutOutcome > 0 ? t.clay : t.ink2 }}>
-              {d.callsWithoutOutcome > 0 ? `Calls without an outcome: ${d.callsWithoutOutcome}` : "Every call has an outcome."}
-            </span>
-            {d.callsWithoutOutcome > 0 && !d.markView?.catchUp ? (
-              <Button t={t} variant="quiet" size="sm" onClick={() => setMarkDays(CATCH_UP_MARK_DAYS)}>Show older calls to mark</Button>
-            ) : null}
-          </div>
-        ) : null}
-        {bar ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 12.5, color: t.ink2 }}>
-            <span>Showing the women at {bars.find((b) => b.key === bar)?.label ?? bar} or further who are on this screen.</span>
-            <Button t={t} variant="quiet" size="sm" onClick={() => setBar(null)}>Show all</Button>
-          </div>
-        ) : null}
-        {d && doNow.length === 0 && overdue.length === 0 && idealNow.length === 0 && (
-          <div style={{ ...box, color: t.ink2, fontSize: 14 }}>{bar ? "Nobody in that bar needs you right now." : "Nothing waiting on you. Rare — enjoy it."}</div>
-        )}
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>{doNow.map(card)}</div>
-
-        {waiting.length > 0 && (
-          <div style={{ marginTop: 14 }}>
-            <Button t={t} variant="quiet" size="sm" onClick={() => setShowWaiting((v) => !v)}>
-              {showWaiting ? "Hide" : "Show"} {waiting.length} with nothing to do yet
-            </Button>
-            {showWaiting ? <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, marginTop: 8 }}>{waiting.map(card)}</div> : null}
-          </div>
-        )}
-
         {/* 4 — What you miss most on calls: what to change tomorrow. */}
         {d?.checklist && d.checklist.callsScored > 0 && (
-          <div style={{ ...box, marginTop: 26, borderLeft: `3px solid ${t.amber}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
-              <span style={kicker}>What you miss most on calls</span>
-              <span style={{ fontSize: 13, color: t.amber, fontWeight: 700 }}>
+          <div style={{ ...box, marginTop: 24 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <span style={{ ...heading, fontSize: FS.lg }}>What you miss most on calls</span>
+              <span style={{ fontSize: FS.base, color: t.amber, fontWeight: 700, background: t.amberTint, borderRadius: RADIUS.chip, padding: "4px 12px" }}>
                 {d.checklist.avgMisses}/10 missed per call
               </span>
             </div>
-            <ol style={{ margin: "10px 0 0", paddingLeft: 18, display: "grid", gap: 6 }}>
+            <ol style={{ margin: "16px 0 0", paddingLeft: 20, display: "grid", gap: 8 }}>
               {d.checklist.checks.slice(0, 3).map((c) => (
-                <li key={c.key} style={{ fontSize: 14, lineHeight: 1.45 }}>
-                  {c.label} <span style={{ color: t.ink2, fontSize: 12 }}>· missed {c.missed} of {c.total}</span>
+                <li key={c.key} style={{ fontSize: FS.md, lineHeight: 1.5 }}>
+                  {c.label} <span style={{ color: t.ink2, fontSize: FS.sm }}>· missed {c.missed} of {c.total}</span>
                 </li>
               ))}
             </ol>
-            <div style={{ fontSize: 11.5, color: t.ink2, marginTop: 8 }}>
+            <div style={{ fontSize: FS.xs, color: t.ink2, marginTop: 12, lineHeight: 1.5 }}>
               From {d.checklist.callsScored} scored call{d.checklist.callsScored === 1 ? "" : "s"}. Tick the checklist after each call to keep this true.
             </div>
           </div>
         )}
 
         {/* Headline numbers. From lib/metrics, over the shared range. */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "26px 0 8px", gap: 8, flexWrap: "wrap" }}>
-          <span style={kicker}>Numbers</span>
-          <div style={{ display: "flex", gap: 4 }}>
+        <div style={{ ...sectionHead, alignItems: "center" }}>
+          <span style={{ ...heading, fontSize: FS.xl }}>Numbers</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {RANGE_CHOICES.map((w) => (
               <Button key={w} t={t} size="sm" variant={days === w ? "primary" : "secondary"} onClick={() => setDays(w)}>
                 {rangeLabel(w)}
@@ -444,12 +477,12 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             { label: "Old fees & tests", value: m ? String(m.consultFees.count) : "…", sub: m ? `${inr(m.consultFees.amount)} · ₹299 or less · not revenue` : "" },
           ];
           return (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(104px,1fr))", gap: 8 }}>
+            <div style={figures}>
               {numberTiles.map((x) => (
-                <div key={x.label} style={{ ...box, padding: 12 }}>
+                <div key={x.label} style={figure(140)}>
                   <div style={kicker}>{x.label}</div>
-                  <div style={{ fontSize: 24, fontWeight: 600, marginTop: 4, color: x.tone ?? t.ink1 }}>{x.value}</div>
-                  <div style={{ fontSize: 11.5, color: t.ink2, marginTop: 3, lineHeight: 1.35 }}>{x.sub}</div>
+                  <div style={{ ...heading, fontSize: FS.x2, letterSpacing: "-0.02em", marginTop: 6, color: x.tone ?? t.ink1 }}>{x.value}</div>
+                  <div style={{ fontSize: FS.xs, color: t.ink2, marginTop: 4, lineHeight: 1.4 }}>{x.sub}</div>
                 </div>
               ))}
             </div>
@@ -458,13 +491,13 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
 
         {/* The one number this screen is trying to move. Shown as an em dash,
             never 0%, until something has actually been marked. */}
-        <div style={{ ...box, marginTop: 12, padding: "10px 14px",
-          display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 13.5,
+        <div style={{ ...box, marginTop: 16, padding: "16px 24px",
+          display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ fontSize: FS.base, fontWeight: 600,
             color: dmp && dmp.pct !== null && dmp.pct >= DM_PRESENCE_TARGET_PCT ? t.won : t.ink1 }}>
             {dmp ? formatDmPresence(dmp) : "Decision-maker present: …"}
           </span>
-          <span style={{ fontSize: 11.5, color: t.ink2 }}>
+          <span style={{ fontSize: FS.xs, color: t.ink2 }}>
             {dmp && dmp.unmarked > 0
               ? `${dmp.unmarked} held call${dmp.unmarked === 1 ? "" : "s"} not marked · target ${DM_PRESENCE_TARGET_PCT}%`
               : `target ${DM_PRESENCE_TARGET_PCT}%`}
@@ -472,39 +505,39 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         </div>
 
         {/* Acquisition */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "22px 0 10px", gap: 8, flexWrap: "wrap" }}>
-          <span style={kicker}>Acquisition cost</span>
-          <span style={{ fontSize: 12, color: t.ink2 }}>
+        <div style={sectionHead}>
+          <span style={{ ...heading, fontSize: FS.xl }}>Acquisition cost</span>
+          <span style={{ fontSize: FS.sm, color: t.ink2 }}>
             {rangeLabel(days)} · same range as above
             {d?.acquisition.spendAsOf ? ` · ad spend as of ${asOfLabel(d.acquisition.spendAsOf)}` : ""}
           </span>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16 }}>
           <div style={box}>
             <div style={kicker}>Cost per booked call</div>
-            <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: "-.02em", marginTop: 6 }}>
+            <div style={{ ...heading, fontSize: FS.x3, letterSpacing: "-0.02em", marginTop: 8 }}>
               {inr(a?.costPerBookedCall ?? null)}
             </div>
-            <div style={{ fontSize: 12, color: t.ink2, marginTop: 6 }}>
+            <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 8 }}>
               {a?.bookedCalls ?? 0} booked · {a?.spendAvailable ? inr(Math.round(a.spend ?? 0)) : "spend n/a"} spend
             </div>
-            <div style={{ height: 1, background: t.hairline, margin: "10px 0" }} />
+            <div style={{ height: 1, background: t.hairline, margin: "16px 0 12px" }} />
             {/* No target until the owner sets one: the old "under ₹1,500" was a
                 target for ₹299 payers, not for free bookings. */}
-            <div style={{ fontSize: 11, color: t.ink2 }}>What the ads optimise for · no target set yet</div>
+            <div style={{ fontSize: FS.xs, color: t.ink2 }}>What the ads optimise for · no target set yet</div>
           </div>
           <div style={box}>
             <div style={kicker}>Cost per programme client</div>
-            <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: "-.02em", marginTop: 6 }}>
+            <div style={{ ...heading, fontSize: FS.x3, letterSpacing: "-0.02em", marginTop: 8 }}>
               {inr(a?.costPerProgrammeClient ?? null)}
             </div>
-            <div style={{ fontSize: 12, color: t.ink2, marginTop: 6 }}>
+            <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 8 }}>
               {a?.programmeCloses ?? 0} closes · {inr(a?.contracted ?? 0)} contracted
               {(a?.collected ?? 0) > 0 && (a?.collected ?? 0) !== (a?.contracted ?? 0)
                 ? ` · ${inr(a?.collected ?? 0)} collected` : ""}
             </div>
-            <div style={{ height: 1, background: t.hairline, margin: "10px 0" }} />
-            <div style={{ fontSize: 11, color: t.ink2 }}>
+            <div style={{ height: 1, background: t.hairline, margin: "16px 0 12px" }} />
+            <div style={{ fontSize: FS.xs, color: t.ink2 }}>
               {(a?.programmeCloses ?? 0) === 0 ? "No closes in window — too young to judge" : "Against ₹15,000–30,000 per client"}
             </div>
           </div>
@@ -514,31 +547,30 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         <div style={h6}>Automation health · 24h</div>
         <div style={box}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ width: 9, height: 9, borderRadius: 99,
-              background: (d?.health.failed24 ?? 0) > 0 ? t.clay : (d?.health.sent24 ?? 0) > 0 ? t.won : t.ink3 }} />
-            <span style={{ fontSize: 14 }}>
+            <span style={dot((d?.health.failed24 ?? 0) > 0 ? t.clay : (d?.health.sent24 ?? 0) > 0 ? t.won : t.ink3)} />
+            <span style={{ fontSize: FS.md, fontWeight: 500 }}>
               {d ? `${d.health.sent24} delivered · ${d.health.failed24} failed` : "…"}
             </span>
           </div>
           {(d?.health.failed24 ?? 0) > 0 && (
-            <div style={{ fontSize: 12.5, color: t.clay, marginTop: 8 }}>
+            <div style={{ fontSize: FS.sm, color: t.clay, background: t.clayTint, borderRadius: RADIUS.cell, padding: "10px 14px", marginTop: 12, lineHeight: 1.5 }}>
               Failures are usually Meta&rsquo;s marketing frequency cap. The message was sent and never arrived.
             </div>
           )}
-          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ marginTop: 16, display: "flex", flexDirection: "column" }}>
             {d?.health.byTemplate.map((x) => (
-              <div key={x.name} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: t.ink2, gap: 10 }}>
-                <span style={{ overflowWrap: "anywhere" }}>{x.name}</span><span>{x.sent}</span>
+              <div key={x.name} style={{ display: "flex", justifyContent: "space-between", fontSize: FS.sm, color: t.ink2, gap: 12, padding: "8px 0", borderTop: `1px solid ${t.hairline}` }}>
+                <span style={{ overflowWrap: "anywhere" }}>{x.name}</span><span style={{ fontFamily: FONT.mono, color: t.ink1 }}>{x.sent}</span>
               </div>
             ))}
           </div>
           {(d?.health.templates30d ?? []).some((x) => x.failed > 0) && (
-            <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ fontSize: 12, color: t.ink3 }}>Last 30 days · sent · capped by Meta · other failures</div>
+            <div style={{ marginTop: 16, display: "flex", flexDirection: "column" }}>
+              <div style={{ fontSize: FS.sm, color: t.ink3, fontWeight: 500, paddingBottom: 8 }}>Last 30 days · sent · capped by Meta · other failures</div>
               {(d?.health.templates30d ?? []).filter((x) => x.failed > 0).map((x) => (
-                <div key={x.name} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: t.ink2, gap: 10 }}>
+                <div key={x.name} style={{ display: "flex", justifyContent: "space-between", fontSize: FS.sm, color: t.ink2, gap: 12, padding: "8px 0", borderTop: `1px solid ${t.hairline}` }}>
                   <span style={{ overflowWrap: "anywhere" }}>{x.name}</span>
-                  <span style={{ flex: "none" }}>{x.sent} · <span style={{ color: x.capped ? t.clay : t.ink2 }}>{x.capped}</span> · {x.failed - x.capped}</span>
+                  <span style={{ flex: "none", fontFamily: FONT.mono }}>{x.sent} · <span style={{ color: x.capped ? t.clay : t.ink2 }}>{x.capped}</span> · {x.failed - x.capped}</span>
                 </div>
               ))}
             </div>
@@ -548,17 +580,17 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         {/* Capacity */}
         <div style={h6}>Capacity · {new Date(nowMs).toLocaleDateString("en-IN", { month: "long" })}</div>
         <div style={box}>
-          <div style={{ display: "flex", gap: 7, marginBottom: 10, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
             {Array.from({ length: d?.capacity.ceiling ?? 7 }, (_, i) => (
-              <span key={i} style={{ width: 26, height: 26, borderRadius: 8,
-                background: i < (d?.capacity.closed ?? 0) ? t.won : "transparent",
+              <span key={i} style={{ width: 30, height: 30, borderRadius: RADIUS.cell,
+                background: i < (d?.capacity.closed ?? 0) ? t.won : t.sunk,
                 border: `1px solid ${i < (d?.capacity.closed ?? 0) ? t.won : t.hairline}` }} />
             ))}
           </div>
-          <div style={{ fontSize: 14 }}>
+          <div style={{ fontSize: FS.md, fontWeight: 600 }}>
             {d?.capacity.closed ?? 0} of {d?.capacity.ceiling ?? 7} clients this month
           </div>
-          <div style={{ fontSize: 12, color: t.ink2, marginTop: 4 }}>
+          <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 4 }}>
             {(d?.capacity.closed ?? 0) >= (d?.capacity.ceiling ?? 7)
               ? "Sold out. More spend buys a waitlist, not revenue."
               : `${(d?.capacity.ceiling ?? 7) - (d?.capacity.closed ?? 0)} places left`}
@@ -571,10 +603,11 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             requests on every load cost cold-start CPU for something he opens
             rarely. */}
         {showSettings ? (
-          <div id="payment-links" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12 }}>
-            <div style={box}><AutomationToggles t={t} apiKey={adminKey} /></div>
-            <div style={box}><PaymentLinksCard t={t} apiKey={adminKey} /></div>
+          <div id="payment-links" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 16 }}>
+            <div style={{ minWidth: 0 }}><AutomationToggles t={t} apiKey={adminKey} /></div>
+            <div style={{ minWidth: 0 }}><PaymentLinksCard t={t} apiKey={adminKey} /></div>
             <div style={box}><RetentionCard t={t} apiKey={adminKey} /></div>
+            {/* AutomationToggles and PaymentLinksCard are cards of their own; Retention still sits in one here. */}
             {/* Shows only while THYROWELL_INVITE is "owner": his own test of the invite. */}
             <ThyroWellInviteTest t={t} adminKey={adminKey} nowMs={nowMs} box={box} />
           </div>
@@ -585,7 +618,7 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         )}
 
         {d?.caveats?.length ? (
-          <div style={{ marginTop: 18, fontSize: 11.5, color: t.ink2, lineHeight: 1.6 }}>
+          <div style={{ marginTop: 24, fontSize: FS.xs, color: t.ink2, lineHeight: 1.6 }}>
             {d.caveats.map((c) => <div key={c}>· {c}</div>)}
           </div>
         ) : null}

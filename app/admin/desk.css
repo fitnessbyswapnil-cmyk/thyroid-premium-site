@@ -1,0 +1,61 @@
+/*
+ * The desk's browser surfaces and its one motion grammar. Colours come in as
+ * custom properties set from ./tokens on the shell's <main> (--desk-*), so
+ * this file holds no colour of its own.
+ */
+.desk-root {
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.desk-root ::selection { background: var(--desk-marker); color: var(--desk-marker-ink); }
+.desk-root :focus-visible { outline: 2px solid var(--desk-ring); outline-offset: 3px; border-radius: 6px; }
+.desk-root { scrollbar-color: var(--desk-hairline) transparent; }
+.desk-root input, .desk-root select, .desk-root textarea { caret-color: var(--desk-ring); }
+
+/* Cards rise into place once, on first load, a beat apart. */
+@keyframes desk-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.desk-rise { animation: desk-rise 0.6s cubic-bezier(0.23, 1, 0.32, 1) both; }
+.desk-rise-1 { animation-delay: 40ms; }
+.desk-rise-2 { animation-delay: 80ms; }
+.desk-rise-3 { animation-delay: 120ms; }
+.desk-rise-4 { animation-delay: 160ms; }
+.desk-rise-5 { animation-delay: 200ms; }
+
+/* A hoverable card lifts a little. */
+.desk-lift { transition: transform 0.25s cubic-bezier(0.23, 1, 0.32, 1), box-shadow 0.25s cubic-bezier(0.23, 1, 0.32, 1); }
+@media (hover: hover) {
+  .desk-lift:hover { transform: translateY(-2px); box-shadow: var(--desk-e2); }
+}
+
+/* The highlighter: a marker stroke drawn under a number, left to right. */
+@keyframes desk-mark { from { background-size: 0% 38%; } to { background-size: 100% 38%; } }
+.desk-mark {
+  background-image: linear-gradient(var(--desk-marker), var(--desk-marker));
+  background-repeat: no-repeat;
+  background-position: 0 88%;
+  background-size: 100% 38%;
+  padding: 0 0.12em;
+  animation: desk-mark 0.9s 0.25s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+/* Tabs: a pill slides under the current one. */
+.desk-tab { transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease; }
+
+/* Phones: a compact header (the clock is dropped; each tab shows the date) and tighter gutters. */
+@media (max-width: 640px) {
+  .desk-head { padding: 10px 14px !important; gap: 10px 14px !important; }
+  .desk-head nav { order: 3; width: 100%; justify-content: space-between; }
+  .desk-head nav button { flex: 1; padding: 8px 10px !important; }
+  .desk-clock { display: none; }
+  .desk-body { padding: 20px 14px 72px !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desk-rise, .desk-mark { animation: none; }
+  .desk-lift, .desk-tab { transition: none; }
+  .desk-lift:hover { transform: none; }
+}

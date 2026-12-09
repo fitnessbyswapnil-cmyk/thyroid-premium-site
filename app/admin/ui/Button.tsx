@@ -3,10 +3,11 @@
 /**
  * Button — every press on the operations desk.
  *
- * Four variants and one rule: a card has ONE primary, the teal fill, and it is
- * the thing to do next. Secondary is an outline, quiet is a teal text link,
- * and danger is clay, rationed (like clay everywhere) to destructive actions
- * and to "missing".
+ * Four variants and one rule: a card has ONE primary, the /decode red pill on
+ * a soft shadow, and it is the thing to do next. Secondary is a white pill with
+ * an outline, quiet is a wine text link, and danger is clay, rationed (like
+ * clay everywhere) to destructive actions and to "missing". Raised buttons
+ * lift on hover and press down on tap; a "Sent" tick draws itself.
  *
  * States, in the order they win: disabled > busy > status > rest.
  *  - busy: a spinner beside the label, aria-busy, and presses dropped. It
@@ -26,7 +27,7 @@
  *
  * Inline styles cannot reach :hover, :active or :focus-visible, so a small
  * stylesheet does, and it holds no colours of its own: every button hands it
- * its tokens as custom properties. React hoists the <style> into <head> once,
+ * its tokens (and its shadow) as custom properties. React hoists the <style> into <head> once,
  * however many buttons render. Hover exists only where a real pointer does
  * (on a phone it would stay stuck on after a tap). Under
  * prefers-reduced-motion the press nudge stops and the spinner becomes a
@@ -40,7 +41,7 @@
  * this file (all text 4.5:1 or more, outlines and fills 3:1 or more).
  */
 import type { JSX } from "react";
-import { FONT, RADIUS, type Tokens } from "../tokens";
+import { FONT, FS, RADIUS, type Tokens } from "../tokens";
 
 export type ButtonVariant = "primary" | "secondary" | "quiet" | "danger";
 
@@ -48,7 +49,7 @@ type Props = {
   t: Tokens;
   /** Default "secondary". */
   variant?: ButtonVariant;
-  /** Default "md": at least 44px tall, a thumb target. "sm" is at least 32px. */
+  /** Default "md": at least 46px tall, a thumb target. "sm" is at least 36px. */
   size?: "sm" | "md";
   /** In flight: spinner, aria-busy, presses dropped. */
   busy?: boolean;
@@ -68,13 +69,15 @@ type Props = {
 };
 
 const CSS =
-  ".akb{background-color:var(--akb-bg);border-color:var(--akb-bd);transition:background-color .14s ease,border-color .14s ease,transform .08s ease}" +
-  ".akb:focus-visible{outline:2px solid var(--akb-ring);outline-offset:2px}" +
-  "@media (hover:hover){.akb:not([aria-disabled=true]):hover{background-color:var(--akb-bg-hover);border-color:var(--akb-bd-hover);text-decoration-thickness:2px}}" +
-  ".akb:not([aria-disabled=true]):active{background-color:var(--akb-bg-press);border-color:var(--akb-bd-press);transform:translateY(1px)}" +
+  ".akb{background-color:var(--akb-bg);border-color:var(--akb-bd);box-shadow:var(--akb-sh);transition:background-color .18s ease,border-color .18s ease,box-shadow .25s cubic-bezier(.23,1,.32,1),transform .25s cubic-bezier(.23,1,.32,1)}" +
+  ".akb:focus-visible{outline:2px solid var(--akb-ring);outline-offset:3px}" +
+  "@media (hover:hover){.akb:not([aria-disabled=true]):hover{background-color:var(--akb-bg-hover);border-color:var(--akb-bd-hover);box-shadow:var(--akb-sh-hover);transform:translateY(var(--akb-lift));text-decoration-thickness:2px}}" +
+  ".akb:not([aria-disabled=true]):active{background-color:var(--akb-bg-press);border-color:var(--akb-bd-press);box-shadow:var(--akb-sh);transform:translateY(1px) scale(.98);transition-duration:.08s}" +
   ".akb-spin{width:1em;height:1em;flex:none;box-sizing:border-box;border:2px solid;border-color:currentColor currentColor currentColor transparent;border-radius:50%;animation:akb-spin .7s linear infinite}" +
   "@keyframes akb-spin{to{transform:rotate(1turn)}}" +
-  "@media (prefers-reduced-motion:reduce){.akb{transition:none}.akb:active{transform:none}.akb-spin{animation:none;border-style:dotted;border-color:currentColor}}";
+  ".akb-tick path{stroke-dasharray:12;stroke-dashoffset:12;animation:akb-draw .45s .05s cubic-bezier(.23,1,.32,1) forwards}" +
+  "@keyframes akb-draw{to{stroke-dashoffset:0}}" +
+  "@media (prefers-reduced-motion:reduce){.akb{transition:none}.akb:hover,.akb:active{transform:none}.akb-spin{animation:none;border-style:dotted;border-color:currentColor}.akb-tick path{animation:none;stroke-dashoffset:0}}";
 
 /** Present for screen readers, absent for everyone else. */
 const SR_ONLY: React.CSSProperties = {
@@ -87,7 +90,7 @@ const CLEAR = "transparent";
 /** `a` at `pct`% over `b`. Every derived colour is a mix of two tokens, so it moves with the theme. */
 const mix = (a: string, b: string, pct: number) => `color-mix(in srgb, ${a} ${pct}%, ${b})`;
 
-type Paint = { fg: string; bg: string; bgHover: string; bgPress: string; bd: string; bdHover: string; bdPress: string; underline: boolean };
+type Paint = { fg: string; bg: string; bgHover: string; bgPress: string; bd: string; bdHover: string; bdPress: string; underline: boolean; raised?: boolean };
 
 function paint(t: Tokens, variant: ButtonVariant, look: "rest" | "disabled" | "sent" | "failed"): Paint {
   if (look === "disabled") {
@@ -104,26 +107,23 @@ function paint(t: Tokens, variant: ButtonVariant, look: "rest" | "disabled" | "s
     return { fg: t.clay, bg: t.clayTint, bgHover: mix(t.clayTint, t.clay, 92), bgPress: mix(t.clayTint, t.clay, 88), bd: t.clay, bdHover: t.clay, bdPress: t.clay, underline: false };
   }
   switch (variant) {
-    case "primary": {
-      // Mixing toward ink1 darkens the fill on light and lightens it on dark,
-      // so the label's contrast only ever rises on hover and press.
-      const hover = mix(t.teal, t.ink1, 86);
-      const press = mix(t.teal, t.ink1, 76);
-      return { fg: t.card, bg: t.teal, bgHover: hover, bgPress: press, bd: t.teal, bdHover: hover, bdPress: press, underline: false };
-    }
+    case "primary":
+      // The /decode red: the thing to do now. It sits raised on a soft shadow
+      // and lifts further under the pointer.
+      return { fg: t.onAction, bg: t.action, bgHover: t.actionHover, bgPress: t.actionPress, bd: t.action, bdHover: t.actionHover, bdPress: t.actionPress, underline: false, raised: true };
     case "quiet":
       return { fg: t.teal, bg: CLEAR, bgHover: CLEAR, bgPress: t.sunk, bd: CLEAR, bdHover: CLEAR, bdPress: CLEAR, underline: true };
     case "danger":
       return { fg: t.clay, bg: CLEAR, bgHover: t.clayTint, bgPress: mix(t.clayTint, t.clay, 92), bd: t.clay, bdHover: t.clay, bdPress: t.clay, underline: false };
     default:
       // ink3, not hairline: an outline that IS the button's edge has to clear 3:1.
-      return { fg: t.ink1, bg: CLEAR, bgHover: t.sunk, bgPress: t.hairline, bd: t.ink3, bdHover: t.ink2, bdPress: t.ink2, underline: false };
+      return { fg: t.ink1, bg: t.card, bgHover: t.sunk, bgPress: t.hairline, bd: t.ink3, bdHover: t.ink1, bdPress: t.ink1, underline: false, raised: true };
   }
 }
 
 function Tick() {
   return (
-    <svg viewBox="0 0 12 12" width="1em" height="1em" aria-hidden="true" style={{ flex: "none" }}>
+    <svg className="akb-tick" viewBox="0 0 12 12" width="1em" height="1em" aria-hidden="true" style={{ flex: "none" }}>
       <path d="M2.4 6.3l2.4 2.4 4.8-5.1" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -167,21 +167,24 @@ export function Button({
     "--akb-bd-hover": p.bdHover,
     "--akb-bd-press": p.bdPress,
     "--akb-ring": t.teal,
+    "--akb-sh": p.raised ? `0 1px 2px ${t.shadowSoft}, 0 6px 16px -8px ${t.shadow}` : "none",
+    "--akb-sh-hover": p.raised ? `0 2px 4px ${t.shadowSoft}, 0 14px 28px -12px ${t.shadow}` : "none",
+    "--akb-lift": p.raised ? "-2px" : "0px",
     boxSizing: "border-box",
     display: fullWidth ? "flex" : "inline-flex",
     width: fullWidth ? "100%" : undefined,
     alignItems: "center",
     justifyContent: "center",
     gap: md ? 8 : 6,
-    minHeight: md ? 44 : 32,
+    minHeight: md ? 46 : 36,
     margin: 0,
-    padding: variant === "quiet" ? (md ? "0 10px" : "0 6px") : md ? "0 18px" : "0 12px",
+    padding: variant === "quiet" ? (md ? "0 10px" : "0 6px") : md ? "0 22px" : "0 14px",
     borderWidth: 1,
     borderStyle: "solid",
-    borderRadius: RADIUS.card,
+    borderRadius: RADIUS.chip,
     color: p.fg,
     fontFamily: FONT.sans,
-    fontSize: md ? 14 : 12.5,
+    fontSize: md ? FS.base : FS.sm,
     fontWeight: 600,
     lineHeight: 1.2,
     letterSpacing: "normal",

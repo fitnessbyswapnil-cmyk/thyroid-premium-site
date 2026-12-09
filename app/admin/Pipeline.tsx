@@ -27,7 +27,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LIGHT, DARK, FONT, RADIUS, ELEV, stageRamp, type Tokens } from "./tokens";
+import { LIGHT, DARK, FONT, FS, RADIUS, stageRamp, type Tokens } from "./tokens";
 import { readAdminKey, saveAdminKey, clearAdminKey, markOwnerDevice, ADMIN_KEY_EVENT } from "./adminKey";
 import { useMetrics, useRange, RANGE_CHOICES, rangeLabel, pct, rupees } from "./useMetrics";
 import { SCORECARD_LABEL } from "@/lib/scorecard";
@@ -141,19 +141,45 @@ const dayOnly = (iso: string) => {
 
 // ── primitives ──────────────────────────────────────────────────────────────
 
+/** A small label: sentence case, quiet, never below the type floor. */
 const micro = (t: Tokens): React.CSSProperties => ({
   fontFamily: FONT.sans,
-  fontSize: 11,
-  letterSpacing: ".12em",
-  textTransform: "uppercase",
-  color: t.ink3,
+  fontSize: FS.sm,
+  lineHeight: 1.5,
+  color: t.ink2,
   fontWeight: 500,
 });
 const mono = (t: Tokens): React.CSSProperties => ({ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", color: t.ink1 });
 
-function Card({ t, children, style }: { t: Tokens; children: React.ReactNode; style?: React.CSSProperties }) {
+/** The resting card shadow, built from the theme's own shadow tokens. */
+const cardShadow = (t: Tokens) => `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`;
+
+/** A hand-rolled pill control: secondary by default, filled when `on`. */
+const pill = (t: Tokens, on = false): React.CSSProperties => ({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minHeight: 40,
+  padding: "0 18px",
+  borderRadius: RADIUS.chip,
+  background: on ? t.ink1 : t.card,
+  color: on ? t.card : t.ink1,
+  border: `1px solid ${on ? t.ink1 : t.ink3}`,
+  fontFamily: FONT.sans,
+  fontSize: FS.sm,
+  fontWeight: 600,
+  lineHeight: 1.2,
+  textDecoration: "none",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+});
+
+function Card({ t, children, style, className }: { t: Tokens; children: React.ReactNode; style?: React.CSSProperties; className?: string }) {
   return (
-    <section style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, boxShadow: ELEV.e1, padding: "18px 20px", ...style }}>
+    <section
+      className={className}
+      style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, boxShadow: cardShadow(t), padding: "24px 28px", ...style }}
+    >
       {children}
     </section>
   );
@@ -161,9 +187,9 @@ function Card({ t, children, style }: { t: Tokens; children: React.ReactNode; st
 
 function SectionTitle({ t, children, aside }: { t: Tokens; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
-      <h3 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 500, fontSize: 22, color: t.ink1, letterSpacing: "-.01em" }}>{children}</h3>
-      {aside ? <span style={{ fontFamily: FONT.sans, fontSize: 13, color: t.ink3 }}>{aside}</span> : null}
+    <div style={{ display: "flex", alignItems: "baseline", gap: "4px 14px", marginBottom: 18, flexWrap: "wrap" }}>
+      <h3 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.x2, lineHeight: 1.2, color: t.ink1, letterSpacing: "-0.02em" }}>{children}</h3>
+      {aside ? <span style={{ fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink2 }}>{aside}</span> : null}
     </div>
   );
 }
@@ -171,7 +197,7 @@ function SectionTitle({ t, children, aside }: { t: Tokens; children: React.React
 /** A sentence under a chart. Every chart here ends in one. */
 function Conclusion({ t, children }: { t: Tokens; children: React.ReactNode }) {
   return (
-    <p style={{ margin: "12px 0 0", fontFamily: FONT.sans, fontSize: 12.5, lineHeight: 1.5, color: t.ink2 }}>{children}</p>
+    <p style={{ margin: "18px 0 0", fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink2, maxWidth: "72ch" }}>{children}</p>
   );
 }
 
@@ -179,26 +205,29 @@ function Conclusion({ t, children }: { t: Tokens; children: React.ReactNode }) {
 
 function StageFlow({
   t,
+  dark,
   counts,
   active,
   onPick,
 }: {
   t: Tokens;
+  dark: boolean;
   counts: Record<Stage, number>;
   active: Stage | null;
   onPick: (s: Stage) => void;
 }) {
   const ramp = stageRamp(t);
+  // The count sits on its own segment, so its ink follows the fill: dark ink on
+  // the light steps, light ink on the dark ones. In the light theme the ramp
+  // darkens as she moves on; in the dark theme it lightens.
+  const inkOn = (i: number) => (dark ? (i === SEQUENCE.length - 1 ? t.card : t.ink1) : i < 2 ? t.ink1 : t.onAction);
   return (
-    <div style={{ display: "flex", gap: 28, flexWrap: "wrap", alignItems: "flex-start" }}>
-      <div style={{ flex: "1 1 420px", minWidth: 240 }}>
+    <div style={{ display: "flex", gap: "20px 32px", flexWrap: "wrap", alignItems: "flex-start" }}>
+      <div style={{ flex: "1 1 460px", minWidth: 260 }}>
         <div style={{ display: "flex" }}>
           {SEQUENCE.map((s, i) => {
             const on = active === s.id;
             const fill = ramp[i];
-            // Counts sit UNDER the bar and names below them, so the segment
-            // colour only ever has to clear 3:1 against paper — it never has to
-            // carry text.
             return (
               <button
                 key={s.id}
@@ -206,9 +235,11 @@ function StageFlow({
                 aria-label={`${s.label}, ${counts[s.id] ?? 0}`}
                 style={{
                   flex: 1,
-                  height: 30,
+                  height: 56,
                   border: 0,
-                  padding: 0,
+                  padding: i === 0 ? "0 22px 0 18px" : "0 22px 0 26px",
+                  display: "flex",
+                  alignItems: "center",
                   cursor: "pointer",
                   background: fill,
                   opacity: active && !on ? 0.4 : 1,
@@ -218,32 +249,45 @@ function StageFlow({
                   // Rounded ends would read as terminal; chevrons read as onward.
                   clipPath:
                     i === 0
-                      ? "polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%)"
+                      ? "polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%)"
                       : i === SEQUENCE.length - 1
-                        ? "polygon(0 0, 100% 0, 100% 100%, 0 100%, 12px 50%)"
-                        : "polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%)",
-                  marginLeft: i === 0 ? 0 : -6,
-                  borderRadius: i === 0 ? `${RADIUS.cell}px 0 0 ${RADIUS.cell}px` : 0,
+                        ? "polygon(0 0, 100% 0, 100% 100%, 0 100%, 16px 50%)"
+                        : "polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%, 16px 50%)",
+                  marginLeft: i === 0 ? 0 : -8,
+                  borderRadius: i === 0 ? `${RADIUS.cell}px 0 0 ${RADIUS.cell}px` : i === SEQUENCE.length - 1 ? `0 ${RADIUS.cell}px ${RADIUS.cell}px 0` : 0,
                 }}
-              />
+              >
+                <span
+                  style={{
+                    fontFamily: FONT.serif,
+                    fontWeight: 700,
+                    fontSize: FS.xl,
+                    lineHeight: 1,
+                    letterSpacing: "-0.02em",
+                    fontVariantNumeric: "tabular-nums",
+                    color: inkOn(i),
+                  }}
+                >
+                  {counts[s.id] ?? 0}
+                </span>
+              </button>
             );
           })}
         </div>
-        <div style={{ display: "flex", marginTop: 7 }}>
+        <div style={{ display: "flex", marginTop: 10 }}>
           {SEQUENCE.map((s, i) => (
-            <div key={s.id} style={{ flex: 1, paddingLeft: i === 0 ? 2 : 10 }}>
-              <div style={{ ...mono(t), fontSize: 15, color: active === s.id ? t.ink1 : t.ink2 }}>{counts[s.id] ?? 0}</div>
-              <div style={{ fontFamily: FONT.sans, fontSize: 11.5, color: t.ink3, marginTop: 1 }}>
+            <div key={s.id} style={{ flex: 1, paddingLeft: i === 0 ? 2 : 14 }}>
+              <div style={{ fontFamily: FONT.sans, fontSize: FS.md, fontWeight: active === s.id ? 600 : 500, lineHeight: 1.4, color: active === s.id ? t.ink1 : t.ink2 }}>
                 {i + 1} · {s.label}
               </div>
             </div>
           ))}
         </div>
-        <p style={{ ...micro(t), margin: "10px 0 0", fontSize: 10 }}>In progress — a sequence</p>
+        <p style={{ ...micro(t), margin: "12px 0 0" }}>In progress — a sequence</p>
       </div>
 
       <div style={{ flex: "0 1 auto" }}>
-        <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {OUTCOMES.map((o) => {
             const on = active === o.id;
             const isWon = o.id === "won";
@@ -251,29 +295,32 @@ function StageFlow({
             return (
               <button
                 key={o.id}
+                className="desk-lift"
                 onClick={() => onPick(o.id)}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: 6,
-                  padding: "5px 12px",
+                  gap: 8,
+                  minHeight: 40,
+                  padding: "0 16px",
                   borderRadius: RADIUS.chip,
                   cursor: "pointer",
                   fontFamily: FONT.sans,
-                  fontSize: 12,
-                  background: isWon ? t.won : on ? t.sunk : "transparent",
-                  color: isWon ? t.card : t.ink2,
-                  border: isWon ? "none" : o.id === "no_show" ? `1px solid ${t.ink3}` : o.id === "cancelled" ? `1px dashed ${t.ink3}` : `1px solid ${t.hairline}`,
+                  fontSize: FS.base,
+                  fontWeight: 500,
+                  background: isWon ? t.won : on ? t.sunk : t.card,
+                  color: isWon ? t.card : t.ink1,
+                  border: isWon ? `1px solid ${t.won}` : o.id === "no_show" ? `1px solid ${t.ink3}` : o.id === "cancelled" ? `1px dashed ${t.ink3}` : `1px solid ${t.hairline}`,
                   opacity: active && !on ? 0.5 : 1,
                 }}
               >
-                <span style={{ fontSize: 9 }}>{o.glyph}</span>
-                {o.label} {counts[o.id] ?? 0}
+                <span style={{ fontSize: FS.xs, lineHeight: 1 }}>{o.glyph}</span>
+                {o.label} <span style={{ fontFamily: FONT.serif, fontWeight: 700, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums" }}>{counts[o.id] ?? 0}</span>
               </button>
             );
           })}
         </div>
-        <p style={{ ...micro(t), margin: "10px 0 0", fontSize: 10 }}>Closed — an outcome, not a step</p>
+        <p style={{ ...micro(t), margin: "12px 0 0" }}>Closed — an outcome, not a step</p>
       </div>
     </div>
   );
@@ -296,22 +343,31 @@ function cellStyle(t: Tokens, state: MilestoneState): React.CSSProperties {
   return { background: t.card, border: `1px solid ${t.hairline}`, color: t.ink1, borderRadius: RADIUS.cell };
 }
 
+/** The done mark: a small tick in the win colour. */
+function DoneTick({ t, size = 14 }: { t: Tokens; size?: number }) {
+  return (
+    <svg viewBox="0 0 12 12" width={size} height={size} style={{ flex: "none" }}>
+      <path d="M2.4 6.3l2.4 2.4 4.8-5.1" fill="none" stroke={t.won} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function MilestoneCell({ t, m }: { t: Tokens; m: Milestone }) {
   const s = cellStyle(t, m.state);
   return (
     <div
       title={m.note || `${m.label}: ${m.state.replace("_", " ")}`}
-      style={{ ...s, padding: "7px 9px", minHeight: 32, display: "flex", alignItems: "center", gap: 6, fontFamily: FONT.mono, fontSize: 11.5, fontVariantNumeric: "tabular-nums", lineHeight: 1.25 }}
+      style={{ ...s, padding: "8px 12px", minHeight: 44, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 8, fontFamily: FONT.mono, fontSize: FS.base, fontVariantNumeric: "tabular-nums", lineHeight: 1.3 }}
     >
       {m.state === "done" ? (
         <>
-          <span style={{ width: 6, height: 6, background: t.ink1, flex: "none" }} />
+          <DoneTick t={t} />
           <span>{m.value || "done"}</span>
         </>
       ) : m.state === "missing" ? (
         <>
-          <span style={{ width: 7, height: 7, borderRadius: 99, border: `1.5px solid ${t.clay}`, flex: "none" }} />
-          <span>{m.value || "not done"}</span>
+          <span style={{ width: 9, height: 9, borderRadius: 99, border: `2px solid ${t.clay}`, flex: "none" }} />
+          <span style={{ fontWeight: 600 }}>{m.value || "not done"}</span>
         </>
       ) : (
         <span style={{ color: t.ink3 }}>—</span>
@@ -321,25 +377,27 @@ function MilestoneCell({ t, m }: { t: Tokens; m: Milestone }) {
 }
 
 function MilestoneBoard({ t, rows }: { t: Tokens; rows: Rec[] }) {
-  if (!rows.length) return <p style={{ fontFamily: FONT.sans, fontSize: 13, color: t.ink3, margin: 0 }}>Nobody has moved in the last 3 days.</p>;
+  if (!rows.length) return <p style={{ fontFamily: FONT.sans, fontSize: FS.base, color: t.ink2, margin: 0 }}>Nobody has moved in the last 3 days.</p>;
   const cols = rows[0].milestones;
   const totalMissing = rows.reduce((s, r) => s + r.missing, 0);
+  const head: React.CSSProperties = { fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 600, lineHeight: 1.3, color: t.ink2, textAlign: "left", borderBottom: `1px solid ${t.hairline}` };
+  const rule = `1px solid ${t.hairline}`;
 
   return (
     <>
-      <div style={{ display: "flex", gap: 18, flexWrap: "wrap", marginBottom: 12 }}>
+      <div style={{ display: "flex", gap: "8px 24px", flexWrap: "wrap", marginBottom: 16 }}>
         {([
           ["done", "Done — shows the value"],
           ["not_applicable", "Not applicable — nothing owed"],
           ["missing", "Missing — should have happened"],
         ] as [MilestoneState, string][]).map(([st, label]) => (
-          <span key={st} style={{ display: "inline-flex", alignItems: "center", gap: 7, fontFamily: FONT.sans, fontSize: 11.5, color: t.ink2 }}>
+          <span key={st} style={{ display: "inline-flex", alignItems: "center", gap: 8, fontFamily: FONT.sans, fontSize: FS.sm, color: t.ink2 }}>
             {st === "done" ? (
-              <span style={{ width: 7, height: 7, background: t.ink1 }} />
+              <DoneTick t={t} />
             ) : st === "missing" ? (
-              <span style={{ width: 8, height: 8, borderRadius: 99, border: `1.5px solid ${t.clay}` }} />
+              <span style={{ width: 10, height: 10, borderRadius: 99, border: `2px solid ${t.clay}`, background: t.clayTint }} />
             ) : (
-              <span style={{ width: 9, height: 1, background: t.ink3 }} />
+              <span style={{ width: 14, height: 10, borderRadius: 3, background: t.sunk, borderBottom: `1px solid ${t.ink3}` }} />
             )}
             {label}
           </span>
@@ -347,12 +405,12 @@ function MilestoneBoard({ t, rows }: { t: Tokens; rows: Rec[] }) {
       </div>
 
       <div style={{ overflowX: "auto" }}>
-        <table style={{ borderCollapse: "separate", borderSpacing: "4px 5px", minWidth: 900, width: "100%" }}>
+        <table style={{ borderCollapse: "separate", borderSpacing: 0, minWidth: 980, width: "100%" }}>
           <thead>
             <tr>
-              <th style={{ ...micro(t), textAlign: "left", padding: "0 10px 6px 2px", fontSize: 10 }}>Customer</th>
+              <th style={{ ...head, padding: "0 14px 10px 2px" }}>Customer</th>
               {cols.map((c, i) => (
-                <th key={c.id} style={{ ...micro(t), textAlign: "left", padding: "0 4px 6px", fontSize: 10, whiteSpace: "nowrap" }}>
+                <th key={c.id} style={{ ...head, padding: "0 4px 10px", whiteSpace: "nowrap" }}>
                   {i + 1} {c.label}
                 </th>
               ))}
@@ -361,14 +419,14 @@ function MilestoneBoard({ t, rows }: { t: Tokens; rows: Rec[] }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.key}>
-                <td style={{ padding: "0 10px 0 2px", whiteSpace: "nowrap", verticalAlign: "middle" }}>
-                  <div style={{ fontFamily: FONT.sans, fontSize: 13.5, fontWeight: 600, color: t.ink1 }}>{r.name || r.email || "Unknown"}</div>
-                  <div style={{ fontFamily: FONT.sans, fontSize: 11, color: t.ink3 }}>
+                <td style={{ padding: "8px 14px 8px 2px", whiteSpace: "nowrap", verticalAlign: "middle", borderBottom: rule }}>
+                  <div style={{ fontFamily: FONT.sans, fontSize: FS.md, fontWeight: 600, lineHeight: 1.3, color: t.ink1 }}>{r.name || r.email || "Unknown"}</div>
+                  <div style={{ fontFamily: FONT.sans, fontSize: FS.xs, lineHeight: 1.4, color: t.ink3 }}>
                     {[r.city, r.sessionStart ? dayOnly(r.sessionStart).toLowerCase() : ""].filter(Boolean).join(" · ")}
                   </div>
                 </td>
                 {r.milestones.map((m) => (
-                  <td key={m.id} style={{ padding: 0 }}>
+                  <td key={m.id} style={{ padding: "8px 3px", verticalAlign: "middle", borderBottom: rule }}>
                     <MilestoneCell t={t} m={m} />
                   </td>
                 ))}
@@ -391,18 +449,21 @@ function MilestoneBoard({ t, rows }: { t: Tokens; rows: Rec[] }) {
 
 function Scorecard({ t, rows }: { t: Tokens; rows: { k: string; failed: number; total: number; pct: number }[] }) {
   if (!rows.length)
-    return <p style={{ fontFamily: FONT.sans, fontSize: 13, color: t.ink3, margin: 0 }}>No recorded calls ingested yet — this fills in as calls are processed.</p>;
+    return <p style={{ fontFamily: FONT.sans, fontSize: FS.base, color: t.ink2, margin: 0 }}>No recorded calls ingested yet — this fills in as calls are processed.</p>;
   return (
     <>
-      <div style={{ display: "grid", gap: 7 }}>
+      <div style={{ display: "grid" }}>
         {rows.map((r, i) => (
-          <div key={r.k} style={{ display: "grid", gridTemplateColumns: "16px 1fr 92px 34px", gap: 10, alignItems: "center" }}>
-            <span style={{ ...mono(t), fontSize: 11, color: t.ink3 }}>{i + 1}</span>
-            <span style={{ fontFamily: FONT.sans, fontSize: 12.5, color: r.pct >= 60 ? t.ink1 : t.ink2 }}>{SCORE_LABELS[r.k] ?? r.k}</span>
-            <div style={{ background: t.sunk, height: 7, borderRadius: 2 }}>
-              <div style={{ width: `${r.pct}%`, height: "100%", background: r.pct >= 60 ? t.clay : t.ink1, borderRadius: 2, transition: "width .5s cubic-bezier(.16,1,.3,1)" }} />
+          <div
+            key={r.k}
+            style={{ display: "grid", gridTemplateColumns: "24px minmax(0, 1fr) minmax(90px, 160px) 52px", gap: 14, alignItems: "center", minHeight: 44, borderBottom: i === rows.length - 1 ? "none" : `1px solid ${t.hairline}` }}
+          >
+            <span style={{ ...mono(t), fontSize: FS.xs, color: t.ink3 }}>{i + 1}</span>
+            <span style={{ fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.4, fontWeight: r.pct >= 60 ? 600 : 400, color: r.pct >= 60 ? t.ink1 : t.ink2 }}>{SCORE_LABELS[r.k] ?? r.k}</span>
+            <div style={{ background: t.sunk, height: 8, borderRadius: RADIUS.chip, overflow: "hidden" }}>
+              <div style={{ width: `${r.pct}%`, height: "100%", background: r.pct >= 60 ? t.clay : t.ink1, borderRadius: RADIUS.chip, transition: "width .5s cubic-bezier(.16,1,.3,1)" }} />
             </div>
-            <span style={{ ...mono(t), fontSize: 11, color: t.ink3, textAlign: "right" }}>{r.failed}/{r.total}</span>
+            <span style={{ ...mono(t), fontSize: FS.sm, color: t.ink2, textAlign: "right" }}>{r.failed}/{r.total}</span>
           </div>
         ))}
       </div>
@@ -411,25 +472,30 @@ function Scorecard({ t, rows }: { t: Tokens; rows: { k: string; failed: number; 
   );
 }
 
-function Tile({ t, label, value, sub, bad, tone }: { t: Tokens; label: string; value: string; sub?: string; bad?: boolean; tone?: string }) {
+/**
+ * One figure on the summary card: a large number under its label. A figure
+ * where high is bad sits on the amber tint; `mark` lays the highlighter under
+ * the tab's one headline number.
+ */
+function Tile({ t, label, value, sub, bad, tone, mark }: { t: Tokens; label: string; value: string; sub?: string; bad?: boolean; tone?: string; mark?: boolean }) {
   return (
     <div
       style={{
-        background: bad ? t.amberTint : t.card,
-        border: `1px solid ${bad ? t.amber + "55" : t.hairline}`,
-        borderTop: bad ? `2px solid ${t.amber}` : `1px solid ${t.hairline}`,
-        borderRadius: RADIUS.card,
-        padding: "13px 15px",
+        background: bad ? t.amberTint : "transparent",
+        borderRadius: RADIUS.cell,
+        padding: "14px 16px",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-        <span style={{ ...micro(t), fontSize: 10 }}>{label}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, lineHeight: 1.4, color: t.ink2 }}>{label}</span>
         {bad ? (
-          <span style={{ fontFamily: FONT.sans, fontSize: 9.5, color: t.amber, border: `1px solid ${t.amber}66`, borderRadius: RADIUS.chip, padding: "1px 6px" }}>high is bad</span>
+          <span style={{ fontFamily: FONT.sans, fontSize: FS.xs, fontWeight: 600, lineHeight: 1.3, color: t.amber, border: `1px solid ${t.amber}`, borderRadius: RADIUS.chip, padding: "1px 8px" }}>high is bad</span>
         ) : null}
       </div>
-      <div style={{ ...mono(t), fontSize: 26, marginTop: 6, color: tone ?? t.ink1, letterSpacing: "-.02em" }}>{value}</div>
-      {sub ? <div style={{ fontFamily: FONT.sans, fontSize: 11.5, color: t.ink3, marginTop: 3, lineHeight: 1.35 }}>{sub}</div> : null}
+      <div style={{ fontFamily: FONT.serif, fontWeight: 700, fontVariantNumeric: "tabular-nums", fontSize: FS.x3, lineHeight: 1.15, marginTop: 8, color: tone ?? t.ink1, letterSpacing: "-0.02em" }}>
+        <span className={mark ? "desk-mark" : undefined}>{value}</span>
+      </div>
+      {sub ? <div style={{ fontFamily: FONT.sans, fontSize: FS.xs, color: t.ink2, marginTop: 6, lineHeight: 1.45 }}>{sub}</div> : null}
     </div>
   );
 }
@@ -437,7 +503,7 @@ function Tile({ t, label, value, sub, bad, tone }: { t: Tokens; label: string; v
 // ── timeline ────────────────────────────────────────────────────────────────
 
 function Timeline({ t, events }: { t: Tokens; events: Ev[] }) {
-  if (!events.length) return <p style={{ fontFamily: FONT.sans, fontSize: 13, color: t.ink3 }}>Nothing recorded yet.</p>;
+  if (!events.length) return <p style={{ fontFamily: FONT.sans, fontSize: FS.base, color: t.ink2 }}>Nothing recorded yet.</p>;
   const SRC: Record<string, string> = {
     booked: "CAL.COM · BOOKING",
     cancelled: "CAL.COM · CANCELLED",
@@ -454,24 +520,24 @@ function Timeline({ t, events }: { t: Tokens; events: Ev[] }) {
         const out = e.kind === "message_out";
         return (
           <div key={i}>
-            {newDay ? <p style={{ ...micro(t), fontSize: 10, margin: "16px 0 8px" }}>{day}</p> : null}
-            <div style={{ display: "grid", gridTemplateColumns: "62px 1fr", gap: 12, paddingBottom: 12 }}>
-              <span style={{ ...mono(t), fontSize: 11, color: t.ink3, paddingTop: 2 }}>
+            {newDay ? <p style={{ ...micro(t), fontWeight: 600, margin: "20px 0 10px" }}>{day}</p> : null}
+            <div style={{ display: "grid", gridTemplateColumns: "72px 1fr", gap: 14, paddingBottom: 14 }}>
+              <span style={{ ...mono(t), fontSize: FS.xs, color: t.ink3, paddingTop: 3 }}>
                 {new Date(e.at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }).toLowerCase()}
               </span>
               <div style={{ minWidth: 0 }}>
                 {isMsg ? (
                   <div style={{ display: "flex", justifyContent: out ? "flex-end" : "flex-start" }}>
                     <div style={{ maxWidth: "82%" }}>
-                      <div style={{ ...micro(t), fontSize: 9.5, marginBottom: 3, textAlign: out ? "right" : "left" }}>{out ? "You →" : "← Her"}</div>
+                      <div style={{ ...micro(t), fontSize: FS.xs, color: t.ink3, marginBottom: 4, textAlign: out ? "right" : "left" }}>{out ? "You →" : "← Her"}</div>
                       <div
                         style={{
                           background: out ? t.sunk : t.card,
                           border: `1px solid ${t.hairline}`,
-                          borderRadius: RADIUS.card,
-                          padding: "9px 12px",
+                          borderRadius: RADIUS.cell,
+                          padding: "10px 14px",
                           fontFamily: FONT.sans,
-                          fontSize: 13,
+                          fontSize: FS.base,
                           lineHeight: 1.5,
                           color: t.ink1,
                           whiteSpace: "pre-wrap",
@@ -483,8 +549,8 @@ function Timeline({ t, events }: { t: Tokens; events: Ev[] }) {
                   </div>
                 ) : (
                   <>
-                    <div style={{ ...micro(t), fontSize: 9.5, marginBottom: 3 }}>{SRC[e.kind] ?? e.kind.toUpperCase()}</div>
-                    <div style={{ fontFamily: FONT.sans, fontSize: 13, color: t.ink1, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+                    <div style={{ ...micro(t), fontSize: FS.xs, color: t.ink3, marginBottom: 4 }}>{SRC[e.kind] ?? e.kind.toUpperCase()}</div>
+                    <div style={{ fontFamily: FONT.sans, fontSize: FS.base, color: t.ink1, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
                       {e.body || e.title}
                     </div>
                     {e.meta && Object.keys(e.meta).length ? (
@@ -492,7 +558,7 @@ function Timeline({ t, events }: { t: Tokens; events: Ev[] }) {
                         {Object.entries(e.meta).map(([k, v]) => {
                           const bad = k === "droppedTo" || k === "discountAt";
                           return (
-                            <span key={k} style={{ fontFamily: FONT.mono, fontSize: 10.5, color: bad ? t.clay : t.ink2, border: `1px solid ${bad ? t.clay + "66" : t.hairline}`, borderRadius: RADIUS.chip, padding: "2px 8px" }}>
+                            <span key={k} style={{ fontFamily: FONT.mono, fontSize: FS.xs, lineHeight: 1.4, color: bad ? t.clay : t.ink2, background: bad ? t.clayTint : t.sunk, border: `1px solid ${bad ? t.clay : t.hairline}`, borderRadius: RADIUS.chip, padding: "3px 10px" }}>
                               {k}: {v}
                             </span>
                           );
@@ -665,29 +731,33 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
             saveAdminKey(k);
             setKey(k);
           }}
-          style={{ display: "grid", gap: 12, width: "min(340px,100%)" }}
+          style={{ display: "grid", gap: 14, width: "min(380px,100%)", background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, boxShadow: cardShadow(t), padding: "28px 28px 24px" }}
         >
-          <h2 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 500, fontSize: 26, color: t.ink1 }}>Practice</h2>
-          <p style={{ margin: 0, fontFamily: FONT.sans, fontSize: 13, color: t.ink3 }}>Enter the admin key.</p>
+          <h2 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.x2, lineHeight: 1.2, letterSpacing: "-0.02em", color: t.ink1 }}>Practice</h2>
+          <p style={{ margin: 0, fontFamily: FONT.sans, fontSize: FS.base, color: t.ink2 }}>Enter the admin key.</p>
           <input
             type="password"
             value={entry}
             onChange={(e) => setEntry(e.target.value)}
-            style={{ background: t.card, border: `1px solid ${t.hairline}`, color: t.ink1, padding: "11px 13px", borderRadius: RADIUS.card, fontSize: 15, fontFamily: FONT.sans }}
+            style={{ background: t.card, border: `1px solid ${t.ink3}`, color: t.ink1, minHeight: 46, boxSizing: "border-box", padding: "0 14px", borderRadius: RADIUS.cell, fontSize: FS.md, fontFamily: FONT.sans }}
           />
-          <button type="submit" style={{ background: t.ink1, color: t.card, border: 0, padding: "11px", borderRadius: RADIUS.card, fontWeight: 600, fontFamily: FONT.sans, cursor: "pointer" }}>
+          <button
+            type="submit"
+            className="desk-lift"
+            style={{ background: t.action, color: t.onAction, border: 0, minHeight: 46, padding: "0 22px", borderRadius: RADIUS.chip, fontSize: FS.base, fontWeight: 600, fontFamily: FONT.sans, cursor: "pointer", boxShadow: `0 6px 16px -8px ${t.shadow}` }}
+          >
             Unlock
           </button>
-          {err ? <p style={{ color: t.clay, fontSize: 13, margin: 0, fontFamily: FONT.sans }}>{err}</p> : null}
+          {err ? <p style={{ color: t.clay, fontSize: FS.base, margin: 0, fontFamily: FONT.sans }}>{err}</p> : null}
         </form>
       </div>
     );
   }
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 24 }}>
       {warnings.length ? (
-        <div style={{ background: t.amberTint, border: `1px solid ${t.amber}55`, borderRadius: RADIUS.card, padding: "10px 13px", fontFamily: FONT.sans, fontSize: 12.5, color: t.ink2 }}>
+        <div style={{ background: t.amberTint, borderRadius: RADIUS.card, padding: "14px 20px", fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink1 }}>
           {warnings.map((w) => (
             <div key={w}>{w}</div>
           ))}
@@ -695,37 +765,29 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
       ) : null}
 
       {notice ? (
-        <div style={{ background: t.amberTint, border: `1px solid ${t.amber}55`, borderRadius: RADIUS.card, padding: "10px 13px", fontFamily: FONT.sans, fontSize: 12.5, color: t.ink1, display: "flex", gap: 10, alignItems: "center" }}>
+        <div style={{ background: t.amberTint, borderRadius: RADIUS.card, padding: "10px 12px 10px 20px", fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink1, display: "flex", gap: 12, alignItems: "center" }}>
           <span style={{ flex: 1 }}>{notice}</span>
           <Button t={t} variant="quiet" size="sm" onClick={() => setNotice("")}>Close</Button>
         </div>
       ) : null}
 
       {/* The shared range. Moving it here moves Today and Analytics too. */}
-      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-        <span style={{ ...micro(t), fontSize: 10 }}>Numbers for</span>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <span style={{ ...micro(t), marginRight: 4 }}>Numbers for</span>
         {RANGE_CHOICES.map((d) => (
           <button
             key={d}
+            className="desk-lift"
             onClick={() => setDays(d)}
-            style={{
-              background: days === d ? t.ink1 : "transparent",
-              color: days === d ? t.card : t.ink2,
-              border: `1px solid ${days === d ? t.ink1 : t.hairline}`,
-              padding: "4px 11px",
-              borderRadius: RADIUS.chip,
-              fontSize: 11.5,
-              fontFamily: FONT.sans,
-              cursor: "pointer",
-            }}
+            style={pill(t, days === d)}
           >
             {rangeLabel(d)}
           </button>
         ))}
-        {metrics.error ? <span style={{ fontFamily: FONT.sans, fontSize: 12, color: t.clay }}>numbers unavailable: {metrics.error}</span> : null}
+        {metrics.error ? <span style={{ fontFamily: FONT.sans, fontSize: FS.sm, color: t.clay }}>numbers unavailable: {metrics.error}</span> : null}
       </div>
 
-      <Card t={t}>
+      <Card t={t} className="desk-rise desk-rise-1">
         <SectionTitle t={t} aside={`${rangeLabel(days)} · tap a bar to see who`}>Where they fall out</SectionTitle>
         <StageFunnel
           t={t}
@@ -744,10 +806,10 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
         </Conclusion>
       </Card>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(158px,1fr))", gap: 10 }}>
+      <Card t={t} className="desk-rise desk-rise-2" style={{ padding: "12px 12px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 4 }}>
         <Tile t={t} label="Needs you now" value={na ? String(na.count) : "…"} tone={na?.count ? t.clay : t.ink1} bad={!!na?.overdue}
           sub={!na ? "loading" : na.overdue > 0 ? `${na.overdue} overdue — waiting over 6 hr` : na.count ? "none overdue yet" : "nothing waiting"} />
-        <Tile t={t} label="In pipeline" value={pl ? String(pl.inPipeline) : "…"} sub="open — not won, lost or dormant" />
+        <Tile t={t} label="In pipeline" mark value={pl ? String(pl.inPipeline) : "…"} sub="open — not won, lost or dormant" />
         <Tile t={t} label="Nurture" value={pl ? String(pl.nurture) : "…"} sub="30 days quiet · kept, not deleted" />
         <Tile t={t} label="Leads" value={m ? String(m.leads) : "…"} sub={m ? `${m.booked} booked · ${pct(m.leadToBooked)}` : "loading"} />
         <Tile t={t} label="Show-up rate" value={m ? pct(m.showUpRate) : "…"} bad={!!m && m.showUpRate !== null && m.showUpRate < 0.6} tone={t.ink1}
@@ -756,35 +818,36 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
         <Tile t={t} label="Avg price pitched" value={cl?.pitched.avgPrice ? rupee(cl.pitched.avgPrice) : "—"} sub={`across ${cl?.pitched.calls ?? 0} priced call${cl?.pitched.calls === 1 ? "" : "s"}`} />
         <Tile t={t} label="Discounted" value={cl?.pitched.calls ? `${cl.pitched.discounted}/${cl.pitched.calls}` : "—"} bad={(cl?.pitched.discounted ?? 0) > 0} tone={cl?.pitched.discounted ? t.amber : t.ink1} sub="calls where you came down" />
         <Tile t={t} label="Avg misses" value={cl?.avgMisses != null ? `${cl.avgMisses}/10` : "—"} bad={(cl?.avgMisses ?? 0) >= 4} tone={cl?.avgMisses != null ? t.amber : t.ink1} sub="checks missed per call" />
-      </div>
+      </Card>
 
-      <Card t={t}>
+      <Card t={t} className="desk-rise desk-rise-3">
         <SectionTitle t={t} aside={stageFilter ? undefined : "where each woman is now · click to filter"}>
           Where everyone is
         </SectionTitle>
         {stageFilter ? (
           <button
             onClick={() => setStageFilter(null)}
-            style={{ float: "right", marginTop: -46, background: "transparent", border: `1px solid ${t.hairline}`, color: t.ink2, padding: "4px 11px", borderRadius: RADIUS.chip, fontSize: 11.5, fontFamily: FONT.sans, cursor: "pointer" }}
+            className="desk-lift"
+            style={{ ...pill(t), float: "right", marginTop: -56 }}
           >
             Clear filter
           </button>
         ) : null}
-        <StageFlow t={t} counts={counts} active={stageFilter} onPick={(s) => setStageFilter(stageFilter === s ? null : s)} />
+        <StageFlow t={t} dark={dark} counts={counts} active={stageFilter} onPick={(s) => setStageFilter(stageFilter === s ? null : s)} />
       </Card>
 
-      <Card t={t}>
+      <Card t={t} className="desk-rise desk-rise-4">
         <SectionTitle t={t} aside={`${recent.length} women · hover a cell for why`}>Last 3 days</SectionTitle>
         <MilestoneBoard t={t} rows={recent} />
       </Card>
 
-      <Card t={t}>
+      <Card t={t} className="desk-rise desk-rise-5">
         <SectionTitle t={t}>What you fail most on calls</SectionTitle>
         <Scorecard t={t} rows={weakest} />
       </Card>
 
-      <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", marginTop: 4 }}>
-        <span style={{ ...micro(t), fontSize: 10 }}>
+      <div style={{ display: "flex", gap: "10px 12px", alignItems: "center", flexWrap: "wrap", marginTop: 16 }}>
+        <span style={{ fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.xl, lineHeight: 1.2, letterSpacing: "-0.01em", color: t.ink1 }}>
           Your people · {shown.length} shown{bar ? ` · in ${funnel.find((s) => s.stage === bar)?.label ?? bar}` : ""}
         </span>
         {bar ? (
@@ -792,7 +855,7 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
             Show all
           </Button>
         ) : null}
-        <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+        <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
           {(["urgent", "all"] as const).map((v) => (
             <button
               key={v}
@@ -800,32 +863,24 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
                 setView(v);
                 setStageFilter(null);
               }}
-              style={{
-                background: view === v && !stageFilter ? t.ink1 : "transparent",
-                color: view === v && !stageFilter ? t.card : t.ink2,
-                border: `1px solid ${view === v && !stageFilter ? t.ink1 : t.hairline}`,
-                padding: "5px 13px",
-                borderRadius: RADIUS.chip,
-                fontSize: 12,
-                fontFamily: FONT.sans,
-                cursor: "pointer",
-              }}
+              className="desk-lift"
+              style={pill(t, view === v && !stageFilter)}
             >
               {v === "urgent" ? "Needs you first" : "Everyone"}
             </button>
           ))}
-          <button onClick={() => key && load(key)} style={{ background: "transparent", border: `1px solid ${t.hairline}`, color: t.ink2, padding: "5px 12px", borderRadius: RADIUS.chip, fontSize: 12, fontFamily: FONT.sans, cursor: "pointer" }}>
+          <button className="desk-lift" onClick={() => key && load(key)} style={pill(t)}>
             Refresh
           </button>
         </span>
       </div>
 
       {!records ? (
-        <p style={{ fontFamily: FONT.sans, color: t.ink3 }}>Loading…</p>
+        <p style={{ fontFamily: FONT.sans, fontSize: FS.base, color: t.ink2, margin: 0 }}>Loading…</p>
       ) : shown.length === 0 ? (
-        <p style={{ fontFamily: FONT.sans, color: t.ink3 }}>Nothing here — try “Everyone”.</p>
+        <p style={{ fontFamily: FONT.sans, fontSize: FS.base, color: t.ink2, margin: 0 }}>Nothing here — try “Everyone”.</p>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
           {shown.map((r) => {
             const isOpen = open === r.key;
             const tl = timeline[r.key];
@@ -835,7 +890,7 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
                 : null;
             const facts = (
               <>
-                <div style={{ marginTop: 8, fontFamily: FONT.sans, fontSize: 12.5, color: t.ink2, display: "flex", gap: "4px 14px", flexWrap: "wrap" }}>
+                <div style={{ marginTop: 10, fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink2, display: "flex", gap: "4px 18px", flexWrap: "wrap" }}>
                   {r.city ? <span>{r.city}</span> : null}
                   {r.score != null ? <span style={mono(t)}>score {r.score}</span> : null}
                   {r.call?.pricePitched != null ? (
@@ -857,8 +912,8 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
                   ) : null}
                 </div>
                 {r.call?.objection ? (
-                  <div style={{ marginTop: 6, fontFamily: FONT.sans, fontSize: 12.5, color: t.ink2 }}>
-                    <span style={{ ...micro(t), fontSize: 9.5, marginRight: 7 }}>Blocker</span>
+                  <div style={{ marginTop: 8, fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink2 }}>
+                    <span style={{ ...micro(t), fontWeight: 600, color: t.ink1, marginRight: 8 }}>Blocker</span>
                     {r.call.objection}
                   </div>
                 ) : null}
@@ -866,15 +921,15 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
             );
 
             const details = isOpen ? (
-              <div style={{ marginTop: 10, borderTop: `1px solid ${t.hairline}` }}>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "12px 0", borderBottom: `1px solid ${t.hairline}` }}>
+              <div style={{ marginTop: 12, borderTop: `1px solid ${t.hairline}` }}>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", padding: "16px 0", borderBottom: `1px solid ${t.hairline}` }}>
                   {r.call?.fathomUrl ? (
-                    <a href={r.call.fathomUrl} target="_blank" rel="noreferrer" style={ghost(t)}>
+                    <a href={r.call.fathomUrl} target="_blank" rel="noreferrer" className="desk-lift" style={ghost(t)}>
                       Open recording
                     </a>
                   ) : null}
                   {r.email ? (
-                    <a href={`mailto:${r.email}`} style={ghost(t)}>
+                    <a href={`mailto:${r.email}`} className="desk-lift" style={ghost(t)}>
                       Email
                     </a>
                   ) : null}
@@ -882,7 +937,7 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
 
                 {/* A sale for a woman who is not on Today: the same control her card shows there. */}
                 {r.saleRow && !r.card?.paidAsk ? (
-                  <div style={{ padding: "14px 0", borderBottom: `1px solid ${t.hairline}` }}>
+                  <div style={{ padding: "16px 0", borderBottom: `1px solid ${t.hairline}` }}>
                     <PaidControl
                       t={t}
                       hooks={hooks}
@@ -904,12 +959,12 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
                   </div>
                 ) : null}
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))" }}>
-                  <div style={{ padding: "16px 4px" }}>
-                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 12 }}>
-                      <h4 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 500, fontSize: 19, color: t.ink1 }}>The ten checks</h4>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", columnGap: 32 }}>
+                  <div style={{ padding: "24px 4px 12px" }}>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
+                      <h4 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.xl, lineHeight: 1.2, letterSpacing: "-0.01em", color: t.ink1 }}>The ten checks</h4>
                       {r.call?.scorecardFailed != null ? (
-                        <span style={{ fontFamily: FONT.sans, fontSize: 12, color: t.ink3 }}>
+                        <span style={{ fontFamily: FONT.sans, fontSize: FS.sm, color: t.ink2 }}>
                           {r.call.scorecardFailed} missed · {10 - r.call.scorecardFailed} held
                         </span>
                       ) : null}
@@ -919,29 +974,29 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
                         {Object.entries(r.call.scorecard)
                           .sort((a, b) => Number(a[1].passed) - Number(b[1].passed))
                           .map(([k, v]) => (
-                            <div key={k} style={{ display: "grid", gridTemplateColumns: "56px 1fr", gap: 10, padding: "9px 0", borderBottom: `1px solid ${t.hairline}` }}>
-                              <span style={{ ...micro(t), fontSize: 9.5, color: v.passed ? t.ink3 : t.clay, paddingTop: 2 }}>{v.passed ? "Held" : "Missed"}</span>
+                            <div key={k} style={{ display: "grid", gridTemplateColumns: "64px 1fr", gap: 12, padding: "12px 0", borderBottom: `1px solid ${t.hairline}` }}>
+                              <span style={{ ...micro(t), fontWeight: 600, color: v.passed ? t.ink3 : t.clay, paddingTop: 1 }}>{v.passed ? "Held" : "Missed"}</span>
                               <div>
-                                <div style={{ fontFamily: FONT.sans, fontSize: 13, color: v.passed ? t.ink2 : t.ink1, lineHeight: 1.4 }}>{SCORE_LABELS[k] ?? k}</div>
+                                <div style={{ fontFamily: FONT.sans, fontSize: FS.base, fontWeight: v.passed ? 400 : 600, color: v.passed ? t.ink2 : t.ink1, lineHeight: 1.45 }}>{SCORE_LABELS[k] ?? k}</div>
                                 {v.evidence ? (
-                                  <div style={{ marginTop: 3, fontFamily: FONT.serif, fontStyle: "italic", fontSize: 12.5, color: t.ink2, lineHeight: 1.45 }}>{v.evidence}</div>
+                                  <div style={{ marginTop: 4, fontFamily: FONT.sans, fontStyle: "italic", fontSize: FS.sm, color: t.ink2, lineHeight: 1.5 }}>{v.evidence}</div>
                                 ) : null}
                               </div>
                             </div>
                           ))}
                       </div>
                     ) : (
-                      <p style={{ fontFamily: FONT.sans, fontSize: 13, color: t.ink3 }}>No recorded call ingested for her yet.</p>
+                      <p style={{ fontFamily: FONT.sans, fontSize: FS.base, color: t.ink2 }}>No recorded call ingested for her yet.</p>
                     )}
                   </div>
 
-                  <div style={{ padding: "16px 4px" }}>
-                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 4, flexWrap: "wrap" }}>
-                      <h4 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 500, fontSize: 19, color: t.ink1 }}>Her whole story</h4>
-                      <span style={{ fontFamily: FONT.sans, fontSize: 11.5, color: t.ink3 }}>booking · intake · WhatsApp · call · payment</span>
+                  <div style={{ padding: "24px 4px 12px" }}>
+                    <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginBottom: 4, flexWrap: "wrap" }}>
+                      <h4 style={{ margin: 0, fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.xl, lineHeight: 1.2, letterSpacing: "-0.01em", color: t.ink1 }}>Her whole story</h4>
+                      <span style={{ fontFamily: FONT.sans, fontSize: FS.xs, color: t.ink3 }}>booking · intake · WhatsApp · call · payment</span>
                     </div>
                     {tl === "loading" ? (
-                      <p style={{ fontFamily: FONT.sans, fontSize: 13, color: t.ink3 }}>Loading…</p>
+                      <p style={{ fontFamily: FONT.sans, fontSize: FS.base, color: t.ink2 }}>Loading…</p>
                     ) : (
                       <Timeline t={t} events={(tl as Ev[]) ?? []} />
                     )}
@@ -953,8 +1008,8 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
             // A record from a feed that predates her card still renders, as before, minus the buttons.
             if (!r.card) {
               return (
-                <Card key={r.key} t={t} style={{ padding: "14px 16px" }}>
-                  <strong style={{ fontFamily: FONT.sans, fontSize: 15.5, color: t.ink1 }}>{r.name || r.email || "Unknown"}</strong>
+                <Card key={r.key} t={t} style={{ padding: "20px 24px" }}>
+                  <strong style={{ fontFamily: FONT.sans, fontSize: FS.lg, fontWeight: 600, lineHeight: 1.3, color: t.ink1 }}>{r.name || r.email || "Unknown"}</strong>
                   {facts}
                 </Card>
               );
@@ -980,14 +1035,4 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
   );
 }
 
-const ghost = (t: Tokens): React.CSSProperties => ({
-  background: "transparent",
-  border: `1px solid ${t.hairline}`,
-  color: t.ink1,
-  padding: "7px 15px",
-  borderRadius: RADIUS.card,
-  fontSize: 12.5,
-  fontFamily: FONT.sans,
-  textDecoration: "none",
-  cursor: "pointer",
-});
+const ghost = (t: Tokens): React.CSSProperties => pill(t);
