@@ -22,7 +22,7 @@ import { sqliteD1, type SqliteD1 } from "./sqlite-d1.testkit.ts";
 const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 const CRON = src("app/api/cron/payment-reminder/route.ts");
 const SEND_TEMPLATE = src("app/api/admin/send-template/route.ts");
-const BROADCAST = src("app/api/admin/broadcast/route.ts");
+const BROADCAST = src("retired/2026-12/app/api/admin/broadcast/route.ts");
 const WA = src("lib/whatsapp.ts");
 
 const HOUR = 3_600_000;

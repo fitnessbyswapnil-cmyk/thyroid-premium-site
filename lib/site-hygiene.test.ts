@@ -278,7 +278,7 @@ test("Anthropic is reached from exactly the two places the privacy policy descri
     .filter((f) => !f.endsWith(".test.ts"))
     .filter((f) => /api\.anthropic\.com|@anthropic-ai\/sdk/.test(read(f)))
     .sort();
-  assert.deepEqual(reach, ["lib/ai-jobs.ts", "lib/call-extract.ts"]);
+  assert.deepEqual(reach, ["lib/call-extract.ts"]);
   const p = read("app/privacy/page.tsx").replace(/\s+/g, " ");
   assert.ok(p.includes("receives a blood report you have sent me, only when I ask it to read the lab values"));
   assert.ok(p.includes("the transcript of a recorded call, only when I have switched call analysis on"));

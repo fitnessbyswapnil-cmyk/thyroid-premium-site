@@ -442,7 +442,6 @@ test("B4 every dedup id is exactly what it was", () => {
   for (const f of RETIRED_SENDERS) assert.equal(existsSync(join(ROOT, f)), false, `${f} is retired`);
   const scheduleSenders = routeFiles().filter((f) => /sendCAPIEvent\(\s*['"]Schedule['"]/.test(read(f)));
   assert.deepEqual(scheduleSenders, ["app/api/cal-webhook/route.ts"], "one route sends Schedule");
-  assert.match(BOOKED_PAGE, /`schedule_\$\{uid\}`/);
   // Since TRK-02 the browser leg's id is built by scheduleDecision
   // (lib/booking-handoff) from the booking uid, and the page passes it on.
   assert.match(read("lib/booking-handoff.ts"), /eventId: `schedule_\$\{uid\}`/);

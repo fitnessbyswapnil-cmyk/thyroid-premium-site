@@ -163,8 +163,8 @@ test("KEPT: every sender that runs for real is where it was, with its send", () 
 
 test("KEPT: every cron address and every webhook still has its route", () => {
   const worker = read("custom-worker.js");
-  const crons = [...worker.matchAll(/"[^"]+":\s*"(\/api\/cron\/[a-z-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...crons].sort(), ["/api/cron/ads-refresh", "/api/cron/journey", "/api/cron/meta-retry", "/api/cron/payment-reminder"]);
+  const crons = [...new Set([...worker.matchAll(/"(\/api\/cron\/[a-z-]+)"/g)].map((m) => m[1]))];
+  assert.deepEqual([...crons].sort(), ["/api/cron/ads-refresh", "/api/cron/journey", "/api/cron/meta-retry", "/api/cron/owner-summary", "/api/cron/payment-reminder", "/api/cron/thyrowell-invites"]);
   for (const address of [...crons, "/api/cal-webhook", "/api/whatsapp-webhook", "/api/fathom-webhook", "/api/cashfree-webhook"]) {
     assert.ok(existsSync(join(root, `app${address}/route.ts`)), `${address} still answers`);
   }
