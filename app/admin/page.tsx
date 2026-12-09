@@ -251,6 +251,9 @@ function deskVars(t: Tokens): React.CSSProperties {
     "--desk-marker-ink": t.markerInk,
     "--desk-ring": t.action,
     "--desk-hairline": t.hairline,
+    // Dark mode: the highlighter becomes a full yellow block with dark figures, so light digits never sit on yellow.
+    "--desk-mark-ink": t === DARK ? t.markerInk : "inherit",
+    "--desk-mark-h": t === DARK ? "100%" : "38%",
     "--desk-e2": `0 2px 4px ${t.shadowSoft}, 0 22px 44px -18px ${t.shadow}`,
   } as React.CSSProperties;
 }

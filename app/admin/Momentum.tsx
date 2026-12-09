@@ -113,7 +113,7 @@ export function DayProgress({ t, done, total }: { t: Tokens; done: number; total
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={Math.min(done, total)}
-        style={{ height: 14, borderRadius: RADIUS.chip, background: t.sunk, border: `1px solid ${t.hairline}`, overflow: "hidden" }}
+        style={{ height: 14, borderRadius: RADIUS.chip, background: t.hairline, overflow: "hidden" }}
       >
         <div className="desk-fill" style={{ height: "100%", width: `${Math.max(share > 0 ? 4 : 0, pctNum)}%`, borderRadius: RADIUS.chip, background: fill }} />
       </div>
@@ -138,29 +138,29 @@ export function DailyLine({ t, line }: { t: Tokens; line: string }) {
 export function MonthStrip({ t, closed, ceiling, month, weekRevenue }: { t: Tokens; closed: number; ceiling: number; month: string; weekRevenue: number | null }) {
   const lift = `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`;
   return (
-    <section aria-label={`Road to ${ceiling} clients`} className="desk-rise desk-rise-3" style={{ marginTop: 16, background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, boxShadow: lift, padding: "18px 24px", display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
-      <div style={{ minWidth: 180 }}>
+    <section aria-label={`Road to ${ceiling} clients`} className="desk-rise desk-rise-3" style={{ marginTop: 16, background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, boxShadow: lift, padding: "20px 24px", display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", alignItems: "end", gap: "18px 24px" }}>
+      <div>
         <div style={{ fontSize: FS.sm, color: t.ink2, fontWeight: 500 }}>Road to {ceiling} · {month}</div>
         <div style={{ fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.lg, color: t.ink1, marginTop: 2 }}>{monthLine(closed, ceiling)}</div>
       </div>
-      <div aria-hidden="true" style={{ display: "flex", gap: 8, flex: "1 1 220px" }}>
+      {weekRevenue !== null ? (
+        <div style={{ textAlign: "right" }}>
+          <div style={{ fontSize: FS.sm, color: t.ink2, fontWeight: 500, whiteSpace: "nowrap" }}>Collected this week</div>
+          <div style={{ fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.xl, color: weekRevenue > 0 ? t.won : t.ink1 }}>₹<Count value={weekRevenue} ms={1200} /></div>
+        </div>
+      ) : <div />}
+      <div aria-hidden="true" style={{ gridColumn: "1 / -1", display: "flex", gap: 8 }}>
         {Array.from({ length: ceiling }, (_, i) => {
           const on = i < closed;
           return (
             <span key={i} className={on ? "desk-pop" : undefined} style={{
-              flex: 1, height: 30, maxWidth: 56, borderRadius: RADIUS.cell,
-              background: on ? t.won : t.sunk, border: `1px solid ${on ? t.won : t.hairline}`,
+              flex: 1, height: 12, borderRadius: RADIUS.chip,
+              background: on ? t.won : t.hairline,
               animationDelay: on ? `${300 + i * 90}ms` : undefined,
             }} />
           );
         })}
       </div>
-      {weekRevenue !== null ? (
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: FS.sm, color: t.ink2, fontWeight: 500 }}>Collected this week</div>
-          <div style={{ fontFamily: FONT.serif, fontWeight: 700, fontSize: FS.xl, color: weekRevenue > 0 ? t.won : t.ink2 }}>₹<Count value={weekRevenue} ms={1200} /></div>
-        </div>
-      ) : null}
     </section>
   );
 }

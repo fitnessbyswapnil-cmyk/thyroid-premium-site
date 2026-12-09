@@ -32,12 +32,14 @@
 }
 
 /* The highlighter: a marker stroke drawn under a number, left to right. */
-@keyframes desk-mark { from { background-size: 0% 38%; } to { background-size: 100% 38%; } }
+@keyframes desk-mark { from { background-size: 0% var(--desk-mark-h, 38%); } to { background-size: 100% var(--desk-mark-h, 38%); } }
 .desk-mark {
   background-image: linear-gradient(var(--desk-marker), var(--desk-marker));
   background-repeat: no-repeat;
   background-position: 0 88%;
-  background-size: 100% 38%;
+  background-size: 100% var(--desk-mark-h, 38%);
+  color: var(--desk-mark-ink, inherit);
+  border-radius: 0.14em;
   padding: 0 0.12em;
   animation: desk-mark 0.9s 0.25s cubic-bezier(0.23, 1, 0.32, 1) both;
 }
