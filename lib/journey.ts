@@ -114,8 +114,12 @@ export function ageTone(waitMin: number): AgeTone {
   return "red";
 }
 
-export const waitLabel = (mins: number) =>
-  mins >= 120 ? `${Math.round(mins / 60)} hr` : `${Math.max(0, Math.round(mins))} min`;
+/** Wait as minutes under 2 hours, hours under 48 hours, then whole days. */
+export const waitLabel = (mins: number) => {
+  if (mins >= 48 * 60) return `${Math.round(mins / (24 * 60))} days`;
+  if (mins >= 120) return `${Math.round(mins / 60)} hr`;
+  return `${Math.max(0, Math.round(mins))} min`;
+};
 
 const ms = (iso: string | null | undefined): number => {
   const t = Date.parse(String(iso ?? ""));

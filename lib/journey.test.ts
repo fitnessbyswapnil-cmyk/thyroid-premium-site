@@ -11,6 +11,7 @@ import {
   fillInferred,
   FUNNEL_STAGES,
   OVERDUE_AFTER_MIN,
+  waitLabel,
   type Journey,
 } from "./journey.ts";
 import type { BookingRecord, CallRecord, Dataset, LeadRecord, MessageEvent } from "./metrics.ts";
@@ -277,4 +278,16 @@ test("the digest's stale-decision counts: unmarked calls and held calls with no 
     calls: [coverageEnd, call({ bookingUid: "a", occurredAt: iso(NOW - 6 * DAY) }), call({ bookingUid: "w", occurredAt: iso(NOW - 6 * DAY) })],
   };
   assert.deepEqual(staleDecisionsOf(run(data), NOW), { unmarked: 1, undecided: 1 });
+});
+
+test("waitLabel: minutes under 2 hours, hours under 48 hours, then days", () => {
+  assert.equal(waitLabel(-5), "0 min");
+  assert.equal(waitLabel(45), "45 min");
+  assert.equal(waitLabel(119), "119 min");
+  assert.equal(waitLabel(120), "2 hr");
+  assert.equal(waitLabel(47 * 60), "47 hr");
+  assert.equal(waitLabel(48 * 60 - 1), "48 hr");
+  assert.equal(waitLabel(48 * 60), "2 days");
+  assert.equal(waitLabel(180 * 60), "8 days");
+  assert.equal(waitLabel(7.5 * 24 * 60), "8 days");
 });

@@ -56,6 +56,7 @@ import { draftWaLink, firstName } from "./draft-message.ts";
 import { CONFIRM_SALE_WORDS } from "./confirm-sale.ts";
 import { NO_QUIZ_ROW_LABEL, NO_QUIZ_ROW_MESSAGE, markedElsewhere } from "./sale-place.ts";
 import type { Mark, MarkKind, Marks } from "./journey-marks.ts";
+import { isFreshIdeal } from "./ideal-client-fresh.ts";
 
 // ── Owner-confirmable rules. One place each. ────────────────────────────────
 
@@ -291,6 +292,12 @@ export type ClientCard = {
   badge: Badge | null;
   /** Ideal client (lib/ideal-client-stamp): shown as a badge, and first among equally urgent cards. */
   ideal?: { at: string } | null;
+  /** The card's current item: `${actionId}@${anchorIso}`; "" when the card has no action. */
+  itemKey: string;
+  /** Today's Done or Skip for THIS item (a desk_done/desk_skip mark whose url === itemKey); null otherwise. */
+  cleared: { how: "done" | "skip"; at: number } | null;
+  /** ISO time this item became due, or null when it has none. */
+  dueSince: string | null;
 };
 
 // ── Small pure helpers ──────────────────────────────────────────────────────
@@ -615,6 +622,11 @@ export function payLinkText(o: { name: string; amount: number | null; link: stri
 
 export function welcomeText(name: string): string {
   return `Hi ${firstName(name)}, welcome to the programme. I am setting up your plan and will send your start details here.`;
+}
+
+/** His own hello to a new ideal client before her call, opened on his phone. */
+export function idealHelloText(name: string, start: number, now: number): string {
+  return `Hi ${firstName(name)}, this is Swapnil. Thank you for booking your call for ${dayWord(start, now)} at ${clock(start)}. I'm looking forward to it. Is there anything you'd like me to know before we speak?`;
 }
 
 export function reminderText(name: string, start: number): string {
@@ -1020,6 +1032,25 @@ export const ACTIONS: readonly ActionDef[] = [
     },
   },
   {
+    // A new ideal client with her call still ahead, and no message from him by
+    // hand since she was marked: his own hello, from his phone.
+    id: "ideal_hello",
+    build: (f, now) => {
+      if (!f.ideal || !isFreshIdeal(f.ideal.at, now)) return null;
+      const start = callStartOf(f);
+      if (!upcoming(f, start, now)) return null;
+      if (!(f.inbox.lastManualOut < ms(f.ideal.at))) return null;
+      return {
+        id: "ideal_hello",
+        kind: "message",
+        label: "Message her now",
+        step: "confirm",
+        reason: "New ideal client. Say hello before her call, in your own words.",
+        send: plan(f, now, idealHelloText(f.name, start, now), null, true),
+      };
+    },
+  },
+  {
     id: "notes_today",
     build: (f, now) => {
       const start = callStartOf(f);
@@ -1225,6 +1256,8 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
   const { rank, urgency } = rankOf(f, primary, now);
   const start = callStartOf(f);
   const r = reviewState(f, now);
+  const callAt = finite(start) && (f.booking || f.call) ? new Date(start).toISOString() : "";
+  const item = itemOf(f, primary ?? secondary[0] ?? null, callAt);
   return {
     key: f.key,
     name: f.name,
@@ -1240,7 +1273,7 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
     urgency,
     rank,
     reason: primary?.reason ?? waitingReason(f, now),
-    callAt: finite(start) && (f.booking || f.call) ? new Date(start).toISOString() : "",
+    callAt,
     bookingUid: f.booking?.uid ?? "",
     summaryDue: r ? { at: new Date(r.due).toISOString(), overdue: r.overdue } : null,
     report: f.report ? { url: f.report.url, count: f.report.count, mediaId: f.report.mediaId } : null,
@@ -1253,7 +1286,34 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
     paidAsk: f.paidAsk,
     badge: f.badge,
     ideal: f.ideal ?? null,
+    ...item,
   };
+}
+
+/** Actions whose due time is her call, when no lib/journey item dates them. */
+const DUE_AT_CALL: ReadonlySet<string> = new Set(["mark_call", "paid_ask", "followup", "pay_link", "send_price", "rebook"]);
+
+/**
+ * The card's current item (its first action), the Done or Skip he gave that
+ * item, and when it fell due. The key is the action id and an anchor time, so
+ * a mark for an older item never clears a newer one.
+ */
+function itemOf(f: CardFacts, first: CardAction | null, callAt: string): Pick<ClientCard, "itemKey" | "cleared" | "dueSince"> {
+  const anchor = callAt || f.action?.since || f.firstLeadAt || "";
+  const itemKey = first ? `${first.id}@${anchor}` : "";
+  let cleared: ClientCard["cleared"] = null;
+  if (itemKey) {
+    const done = f.marks.desk_done;
+    const skip = f.marks.desk_skip;
+    const d = done && done.url === itemKey && finite(done.at) ? done : null;
+    const s = skip && skip.url === itemKey && finite(skip.at) ? skip : null;
+    if (d && (!s || d.at >= s.at)) cleared = { how: "done", at: d.at };
+    else if (s) cleared = { how: "skip", at: s.at };
+  }
+  let dueSince: string | null = null;
+  if (first?.queueKind) dueSince = f.action?.since ?? null;
+  else if (first && DUE_AT_CALL.has(first.id) && callAt) dueSince = callAt;
+  return { itemKey, cleared, dueSince };
 }
 
 /**

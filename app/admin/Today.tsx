@@ -9,7 +9,10 @@
  * approved these parts. Since the desk's /decode look they render in this
  * order, top to bottom: a hero line counting what needs him today, the four
  * tiles (1), the payments to confirm, the overdue (0), new ideal clients,
- * Do now (3), then the drop-off chart (2) and the rest (4).
+ * Do now (3), Done today, then the drop-off chart (2) and the rest (4).
+ *
+ * A card's Done or Skip (JourneyCard) takes it off the to-do lists at once
+ * and, for Done, adds it to Done today; Undo puts it back.
  *
  *   0. Anything overdue that is his to do: a summary past its 30 minutes. It
  *      sits above every card list, on a clay tint, because it is the one thing on this
@@ -54,8 +57,9 @@ import { PaymentLinksCard } from "./PaymentLinksCard";
 import { RetentionCard } from "./RetentionCard";
 import { markOwnerDevice } from "./adminKey";
 import { ThyroWellInviteTest } from "./ThyroWellInvite";
-import { Count, DayProgress, DailyLine, MonthStrip, NextCallChip, SaleMoment, useDayProgress } from "./Momentum";
+import { Count, DayProgress, DailyLine, MonthStrip, NextCallChip, SaleMoment } from "./Momentum";
 import { dailyLine, istDayKey, saleJump } from "@/lib/desk-momentum";
+import { doneWordsOf } from "@/lib/desk-done";
 
 type Data = {
   generatedAt: string;
@@ -95,6 +99,10 @@ type Data = {
   week?: { won: number; revenue: number };
   /** Past calls nobody marked: all time, test identities left out (lib/metrics). */
   callsWithoutOutcome?: number;
+  /** The part of callsWithoutOutcome from the last 7 days. */
+  callsWithoutOutcomeWeek?: number;
+  /** What was marked done today (IST), newest first (lib/desk-done). */
+  doneToday?: { key: string; name: string; what: string; at: number }[];
   /** Which slice of them is on this screen: 14 days, or the catch-up view. */
   markView?: { days: number; catchUp: boolean };
   /** Cashfree payments of a programme amount waiting for his answer (lib/pay-asks). */
@@ -116,6 +124,22 @@ function asOfLabel(iso: string): string {
 const CATCH_UP_MARK_DAYS = 90;
 
 const inr = (n: number | null) => (n === null ? "—" : "₹" + n.toLocaleString("en-IN"));
+
+/** Do now items due for longer than this sit under "Show N older than a week". */
+const OLDER_AFTER_MS = 7 * 86_400_000;
+
+/** Where the template notices he closed are kept, as a JSON array of the lines. */
+const CLOSED_NOTICES_KEY = "desk-closed-notices";
+
+/** A Done or Skip pressed in this visit, kept until the feed shows it. */
+type LocalClear = { how: "done" | "skip"; name: string; item: string; phone: string; at: number };
+
+const last10 = (s: string) => String(s ?? "").replace(/\D/g, "").slice(-10);
+const firstName = (name: string) => name.split(" ")[0] || name;
+
+/** "2:05 pm", IST. */
+const istClock = (ms: number) =>
+  new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true });
 
 /**
  * GET /api/admin/drive-setup, or null when it could not be read. Unknown is
@@ -229,26 +253,105 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
     if (code) setDriveJustConnected(false);
   }, []);
 
+  // Done and Skip pressed in this visit, by card key, so the card leaves the
+  // list at once instead of after the reload. The item key is kept too: once
+  // her card moves on to its next item, that new item shows again.
+  const [clearedLocal, setClearedLocal] = useState<Map<string, LocalClear>>(() => new Map());
+  // The last Done or Skip, offered back with an Undo button.
+  const [undo, setUndo] = useState<(LocalClear & { key: string }) | null>(null);
+  const onCleared = useCallback((c: ClientCard, how: "done" | "skip") => {
+    const entry: LocalClear = { how, name: c.name, item: c.itemKey, phone: c.phone, at: Date.now() };
+    setClearedLocal((prev) => new Map(prev).set(c.key, entry));
+    setUndo({ ...entry, key: c.key });
+  }, []);
+  const undoClear = useCallback(async () => {
+    if (!undo) return;
+    const u = undo;
+    setUndo(null);
+    try {
+      await fetch("/api/admin/journey-mark", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-admin-key": adminKey },
+        body: JSON.stringify({ phone: u.phone, kind: u.how === "done" ? "desk_done" : "desk_skip", item: u.item, undo: true }),
+      });
+    } catch {
+      // The reload below shows whether the mark is still there.
+    }
+    setClearedLocal((prev) => {
+      const next = new Map(prev);
+      next.delete(u.key);
+      return next;
+    });
+    if (reloadTimer.current) clearTimeout(reloadTimer.current);
+    void load();
+  }, [undo, adminKey, load]);
+
   const hooks: CardHooks = useMemo(
-    () => ({ adminKey, onChanged: scheduleReload, onNotice: setNotice, onBridgeResult }),
-    [adminKey, scheduleReload, onBridgeResult],
+    () => ({ adminKey, onChanged: scheduleReload, onNotice: setNotice, onBridgeResult, desk: true, onCleared }),
+    [adminKey, scheduleReload, onBridgeResult, onCleared],
   );
+
+  // Template notices he closed stay closed on this device.
+  const [closedNotices, setClosedNotices] = useState<string[]>([]);
+  // Read once after the first paint: localStorage does not exist on the server.
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(CLOSED_NOTICES_KEY) ?? "[]");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (Array.isArray(saved)) setClosedNotices(saved.filter((x): x is string => typeof x === "string"));
+    } catch {
+      // Unreadable storage: every notice shows.
+    }
+  }, []);
+  const closeNotice = (line: string) => {
+    const next = closedNotices.includes(line) ? closedNotices : [...closedNotices, line];
+    setClosedNotices(next);
+    try { localStorage.setItem(CLOSED_NOTICES_KEY, JSON.stringify(next)); } catch { /* kept for this visit only */ }
+  };
 
   // A funnel bar narrows the cards to the women in it.
   const [bar, setBar] = useState<DropKey | null>(null);
   const [showWaiting, setShowWaiting] = useState(false);
+  const [showOlder, setShowOlder] = useState(false);
 
   const cards = d?.cards ?? [];
   const generated = Date.parse(d?.generatedAt ?? "") || nowMs;
   const week = { from: generated - 7 * 86_400_000, to: generated + 1 };
-  const shown = bar ? cards.filter((c) => inDropBar(c, bar, week)) : cards;
+  const catchUp = !!d?.markView?.catchUp;
+  // Marked done or skipped, on the server or in this visit: off every to-do list.
+  const isCleared = (c: ClientCard) => !!c.cleared || (!!c.itemKey && clearedLocal.get(c.key)?.item === c.itemKey);
+  const active = cards.filter((c) => !isCleared(c));
+  const hasAction = (c: ClientCard) => !!c.primary || c.secondary.length > 0;
+  // New ideal-client bookings (lib/ideal-client-stamp) with a button to press.
+  const isIdealFresh = (c: ClientCard) => !c.primary?.danger && !!c.primary && !!c.ideal && isFreshIdeal(c.ideal.at, generated);
+  // Due for more than a week before this feed was built.
+  const isOlder = (c: ClientCard) => {
+    const since = Date.parse(c.dueSince ?? "");
+    return Number.isFinite(since) && since < generated - OLDER_AFTER_MS;
+  };
+  const shown = bar ? active.filter((c) => inDropBar(c, bar, week)) : active;
   const overdue = shown.filter((c) => c.primary?.danger);
-  // New ideal-client bookings (lib/ideal-client-stamp): pulled above
-  // everything but the overdue, so the coach reaches her within minutes.
-  const idealNow = shown.filter((c) => !c.primary?.danger && !!c.ideal && isFreshIdeal(c.ideal.at, generated));
-  const isIdealNow = (c: ClientCard) => idealNow.includes(c);
-  const doNow = shown.filter((c) => !c.primary?.danger && !isIdealNow(c) && (c.primary || c.secondary.length));
-  const waiting = shown.filter((c) => !isIdealNow(c) && !c.primary && !c.secondary.length);
+  // Pulled above everything but the overdue, so the coach messages her first.
+  const idealNow = shown.filter(isIdealFresh);
+  const doNow = shown.filter((c) => !c.primary?.danger && !isIdealFresh(c) && hasAction(c));
+  const doNowRecent = doNow.filter((c) => !isOlder(c));
+  const doNowOlder = doNow.filter(isOlder);
+  // The catch-up view shows the older ones inline.
+  const doNowShown = catchUp ? doNow : doNowRecent;
+  const waiting = shown.filter((c) => !isIdealFresh(c) && !hasAction(c));
+  // Cards on the lists above that have waited over 6 hours (lib/journey's queue).
+  const overSixKeys = new Set((d?.queue ?? []).filter((q) => q.overdue && q.card).map((q) => q.card!.key));
+  const listed = [...overdue, ...idealNow, ...doNowShown];
+  const overSix = listed.filter((c) => overSixKeys.has(c.key)).length;
+
+  // Done today: the feed's list, plus Done presses from this visit it does not show yet.
+  const serverDone = d?.doneToday ?? [];
+  const today = istDayKey(nowMs);
+  const localDone = [...clearedLocal]
+    .filter(([, v]) => v.how === "done" && istDayKey(v.at) === today)
+    .filter(([, v]) => !serverDone.some((s) => last10(s.key.split(":")[0]) === last10(v.phone) && s.what === doneWordsOf(v.item)))
+    .map(([k, v]) => ({ key: `local:${k}:${v.item}`, name: v.name, what: doneWordsOf(v.item), at: v.at }));
+  const doneToday = [...localDone, ...serverDone].sort((x, y) => y.at - x.at);
   const bars = d?.dropFunnel?.bars ?? [];
   const drop = worstDrop(bars);
   const checksMissed = d?.checklist.checks.slice(0, 3) ?? [];
@@ -298,12 +401,14 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   ];
 
 
-  // The hero line: every card with something to do (the overdue, a fresh ideal
-  // booking, Do now), counted before any funnel bar narrows them, plus each
-  // payment waiting to be confirmed.
-  const needsYou = cards.filter((c) => !!c.primary || c.secondary.length > 0 || (!!c.ideal && isFreshIdeal(c.ideal.at, generated))).length
+  // The hero line: every card not yet done with something to do (the overdue,
+  // a fresh ideal booking, Do now), counted before any funnel bar narrows them,
+  // plus each payment waiting to be confirmed. Do now items older than a week
+  // are left out.
+  const needsYou = active.filter((c) => hasAction(c) && (!!c.primary?.danger || isIdealFresh(c) || !isOlder(c))).length
     + (d?.confirmSales?.length ?? 0);
-  const progress = useDayProgress(d ? needsYou : null, nowMs);
+  // The bar counts the same things as Done today and the to-do list: done out of done + still to do.
+  const progress = d ? { done: doneToday.length, total: doneToday.length + needsYou } : null;
   const allClear = !!d && needsYou === 0;
 
   return (
@@ -323,7 +428,12 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
           </div>
           <p className={allClear ? "desk-clear" : undefined} style={{ ...heading, margin: "14px 0 0", fontSize: `clamp(${FS.x3}px, 4.6vw, ${FS.x4}px)`, letterSpacing: "-0.02em", lineHeight: 1.15, color: allClear ? t.won : t.ink1 }}>
             {!d ? "…" : needsYou > 0 ? (
-              <><span className="desk-mark"><Count value={needsYou} /></span> {needsYou === 1 ? "thing needs" : "things need"} you today</>
+              <>
+                <span className="desk-mark"><Count value={needsYou} /></span> {needsYou === 1 ? "thing needs" : "things need"} you today
+                {doneToday.length > 0 ? (
+                  <span style={{ fontSize: FS.md, color: t.won, fontWeight: 600, letterSpacing: 0 }}> · {doneToday.length} done</span>
+                ) : null}
+              </>
             ) : progress && progress.total > 0 ? "All clear. Nothing needs you right now." : "Nothing needs you right now"}
           </p>
           {d ? (
@@ -357,8 +467,20 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
           <div role="alert" style={{ ...box, ...alarm, marginTop: 16, fontSize: FS.md, fontWeight: 600 }}>{pollBanner}</div>
         )}
         {(d?.templateNotices ?? []).map((line) => (
-          <div key={line} role="status" style={{ ...box, ...caution, marginTop: 16, fontSize: FS.base, lineHeight: 1.5 }}>{line}</div>
+          closedNotices.includes(line) ? null : (
+            <div key={line} role="status" style={{ ...box, ...caution, marginTop: 16, fontSize: FS.base, lineHeight: 1.5, display: "flex", gap: 12, alignItems: "center" }}>
+              <span style={{ flex: 1 }}>{line}</span>
+              <Button t={t} variant="quiet" size="sm" ariaLabel="Close this notice" onClick={() => closeNotice(line)}>Close</Button>
+            </div>
+          )
         ))}
+        {undo && (
+          <div role="status" style={{ ...box, marginTop: 16, padding: "14px 20px", fontSize: FS.base, lineHeight: 1.5, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ flex: 1 }}>{firstName(undo.name)}: {undo.how === "done" ? "moved to Done today." : "skipped for now."}</span>
+            <Button t={t} variant="secondary" size="sm" onClick={() => { void undoClear(); }}>Undo</Button>
+            <Button t={t} variant="quiet" size="sm" ariaLabel="Dismiss" onClick={() => setUndo(null)}>Close</Button>
+          </div>
+        )}
         {notice && (
           <div style={{ ...box, ...caution, marginTop: 16, fontSize: FS.base, lineHeight: 1.5, display: "flex", gap: 12, alignItems: "center" }}>
             <span style={{ flex: 1 }}>{notice}</span>
@@ -393,45 +515,53 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         )}
 
         {/* 0b — New ideal clients: budget, urgency, metro and the decision all
-            fit. Reach her within minutes; her card and its button are here. */}
+            fit. Only cards with a button to press; her card and its button are here. */}
         {idealNow.length > 0 && (
           <section aria-label="New ideal clients" className="desk-rise desk-rise-4" style={{ marginTop: 24 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, color: t.won, fontSize: FS.md, fontWeight: 600, lineHeight: 1.4, margin: "0 4px 14px" }}>
               <span aria-hidden="true" style={dot(t.won)} />
-              <span>Ideal client booked · {idealNow.length === 1 ? "reach her" : `reach these ${idealNow.length}`} within 5 minutes</span>
+              <span>{idealNow.length === 1 ? "New ideal client · message her first" : "New ideal clients · message them first"}</span>
             </div>
             <div style={stack}>{idealNow.map(card)}</div>
           </section>
         )}
 
-        {/* 3 — Do now: one card per woman, one button per card. */}
+        {/* 3 — Do now: one card per woman; the red button is the thing to do. */}
         <div className="desk-rise desk-rise-5">
           <div style={sectionHead}>
-            <span style={{ ...heading, fontSize: FS.xl }}>Do now · one button per client</span>
+            <span style={{ ...heading, fontSize: FS.xl }}>Do now</span>
             {d ? (
               <span style={{ fontSize: FS.sm, color: t.ink2 }}>
-                {d.needsAction.count} on the action list
-                {d.needsAction.overdue > 0 ? <span style={{ color: t.clay, fontWeight: 600 }}> · {d.needsAction.overdue} waiting over 6 hr</span> : null}
+                {listed.length} to do
+                {overSix > 0 ? <span style={{ color: t.clay, fontWeight: 600 }}> · {overSix} waiting over 6 hr</span> : null}
               </span>
             ) : null}
           </div>
-          {d && typeof d.callsWithoutOutcome === "number" ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, fontSize: FS.sm, color: t.ink2, flexWrap: "wrap" }}>
-              <span style={{ color: d.callsWithoutOutcome > 0 ? t.clay : t.ink2, fontWeight: d.callsWithoutOutcome > 0 ? 600 : 400 }}>
-                {d.callsWithoutOutcome > 0 ? `Calls without an outcome: ${d.callsWithoutOutcome}` : "Every call has an outcome."}
-              </span>
-              {d.callsWithoutOutcome > 0 && !d.markView?.catchUp ? (
-                <Button t={t} variant="quiet" size="sm" onClick={() => setMarkDays(CATCH_UP_MARK_DAYS)}>Show older calls to mark</Button>
-              ) : null}
-            </div>
-          ) : null}
+          {d && typeof d.callsWithoutOutcome === "number" ? (() => {
+            // This week's calls in red; the older ones are a count and the catch-up button.
+            const weekCalls = d.callsWithoutOutcomeWeek ?? 0;
+            const olderCalls = Math.max(0, d.callsWithoutOutcome - weekCalls);
+            return (
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, fontSize: FS.sm, color: t.ink2, flexWrap: "wrap" }}>
+                <span style={{ color: weekCalls > 0 ? t.clay : t.ink2, fontWeight: weekCalls > 0 ? 600 : 400 }}>
+                  {weekCalls > 0 ? `This week: ${weekCalls} ${weekCalls === 1 ? "call needs" : "calls need"} an outcome.` : "Every call this week has an outcome."}
+                </span>
+                {olderCalls > 0 && !catchUp ? (
+                  <>
+                    <span>{olderCalls} older without one</span>
+                    <Button t={t} variant="quiet" size="sm" onClick={() => setMarkDays(CATCH_UP_MARK_DAYS)}>Show older calls to mark</Button>
+                  </>
+                ) : null}
+              </div>
+            );
+          })() : null}
           {bar ? (
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, fontSize: FS.sm, color: t.ink2, flexWrap: "wrap" }}>
               <span>Showing the women at {bars.find((b) => b.key === bar)?.label ?? bar} or further who are on this screen.</span>
               <Button t={t} variant="quiet" size="sm" onClick={() => setBar(null)}>Show all</Button>
             </div>
           ) : null}
-          {d && doNow.length === 0 && overdue.length === 0 && idealNow.length === 0 && (
+          {d && doNowShown.length === 0 && overdue.length === 0 && idealNow.length === 0 && (
             <div style={{ ...box, color: t.ink2, fontSize: FS.md }}>{bar ? "Nobody in that bar needs you right now." : "Nothing waiting on you. Rare — enjoy it."}</div>
           )}
           {leaving.length > 0 ? (
@@ -447,7 +577,16 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
               ))}
             </div>
           ) : null}
-          <div style={stack}>{doNow.map(card)}</div>
+          <div style={stack}>{doNowShown.map(card)}</div>
+
+          {doNowOlder.length > 0 && !catchUp && (
+            <div style={{ marginTop: 16 }}>
+              <Button t={t} variant="quiet" size="sm" onClick={() => setShowOlder((v) => !v)}>
+                {showOlder ? `Hide ${doNowOlder.length} older than a week` : `Show ${doNowOlder.length} older than a week`}
+              </Button>
+              {showOlder ? <div style={{ ...stack, marginTop: 12 }}>{doNowOlder.map(card)}</div> : null}
+            </div>
+          )}
 
           {waiting.length > 0 && (
             <div style={{ marginTop: 16 }}>
@@ -458,6 +597,29 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             </div>
           )}
         </div>
+
+        {/* Done today: what was marked done since midnight (IST), newest first. */}
+        {d && doneToday.length > 0 ? (
+          <section aria-label="Done today">
+            <div style={{ ...sectionHead, justifyContent: "flex-start", alignItems: "center", gap: 10 }}>
+              <svg viewBox="0 0 24 24" width={22} height={22} aria-hidden="true" style={{ flex: "none", color: t.won }}>
+                <circle cx="12" cy="12" r="11" fill="currentColor" />
+                <path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke={t.card} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span style={{ ...heading, fontSize: FS.xl, color: t.won }}>Done today · {doneToday.length}</span>
+            </div>
+            <div style={{ ...box, padding: "4px 24px" }}>
+              {doneToday.map((x, i) => (
+                <div key={x.key} style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, padding: "12px 0", borderTop: i ? `1px solid ${t.hairline}` : "none", fontSize: FS.base, lineHeight: 1.4 }}>
+                  <span style={{ overflowWrap: "anywhere" }}>{x.name} · {x.what}</span>
+                  <span style={{ flex: "none", fontSize: FS.xs, color: t.ink2 }}>{istClock(x.at)}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : d && active.some(hasAction) ? (
+          <div style={{ marginTop: 24, fontSize: FS.sm, color: t.ink2 }}>Nothing marked done yet today.</div>
+        ) : null}
 
         {/* 2 — Where this week's women stop. A bar filters the cards above to them. */}
         <div style={{ ...box, marginTop: 40 }}>

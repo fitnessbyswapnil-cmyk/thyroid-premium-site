@@ -41,6 +41,7 @@ import { dmPresenceRate, type PresenceRecord } from "@/lib/dm-presence";
 import { cachedSpend } from "@/lib/ads-cache";
 import { savedReportsForPhones, unsavedReportsForPhones } from "@/lib/report-save";
 import { readMarks } from "@/lib/journey-marks";
+import { doneTodayOf } from "@/lib/desk-done";
 import {
   buildCard, cardCounts, dropOffFunnel, dropStepOf, factsOf, inboxStats, inDropBar, sameIstDay, sortCards,
   type Badge, type ClientCard, type InboxEvent, type PaidAsk,
@@ -180,6 +181,9 @@ export async function GET(req: NextRequest) {
   // catch-up view (?markDays=90, capped at 120) drops the 20-row cut so the
   // older calls can be finished in one sitting.
   const unmarked = callsWithoutOutcome(metricsData, now);
+  // Of those, the calls that started within the last 7 days.
+  const WEEK_MS = 7 * 86_400_000;
+  const unmarkedWeek = unmarked.filter((b) => now - Date.parse(b.startAt) <= WEEK_MS).length;
   const markView = markWindow(req.nextUrl.searchParams.get("markDays"));
   const toMark = callsToMark(unmarked, markView, now)
     .map((b) => ({
@@ -538,6 +542,9 @@ export async function GET(req: NextRequest) {
   const beat = await readPollHeartbeat(await getLedgerDb());
   const poll = beat === undefined ? null : pollStatus(beat?.at ?? null, Date.now());
   const templateNotices = templateMoveLines(await templateMovesP, (name) => UTILITY_TEMPLATES.has(name), Date.now());
+  // What was done today, from the marks already read: Today's Done today list.
+  const nameByPhone = new Map(J.journeys.map((j) => [digits10(j.phone), j.name]));
+  const doneToday = doneTodayOf(marks, (phone) => nameByPhone.get(phone) ?? "", now);
 
   return NextResponse.json({
     generatedAt: new Date(now).toISOString(),
@@ -549,6 +556,9 @@ export async function GET(req: NextRequest) {
     toMark: toMark.map((t) => ({ ...t, cardKey: byUid.get(t.bookingUid)?.id ?? "" })),
     // All time, test identities left out (lib/metrics). The list above is a slice of it.
     callsWithoutOutcome: unmarked.length,
+    // Of those, the calls in the last 7 days: Today's red line.
+    callsWithoutOutcomeWeek: unmarkedWeek,
+    doneToday,
     markView: { days: markView.days, catchUp: markView.catchUp },
     acquisition: {
       spend, bookedCalls, programmeCloses, contracted, collected,

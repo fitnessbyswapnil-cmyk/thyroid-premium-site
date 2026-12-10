@@ -767,3 +767,90 @@ test("the drop-off funnel: each bar at most the one before, and Lead, Call, Paid
   // And Pipeline's bars (lib/journey's own stages) filter to exactly funnelOf's counts.
   for (const s of journey) assert.equal(cards.filter((c) => inJourneyBar(c, s.stage, week)).length, s.n);
 });
+
+// ── Today's Done and Skip: the card's current item ──────────────────────────
+
+test("itemKey: the first action's id and her call time; empty when the card has no action", () => {
+  const start = NOW - 70 * MIN;
+  const c = buildCard(facts({ stage: "booked", booking: booking(start), inbox: inbox({ lastIn: NOW - DAY }) }), NOW);
+  assert.equal(c.primary?.id, "mark_call");
+  assert.equal(c.itemKey, `mark_call@${iso(start)}`);
+  const lead = buildCard(facts({ action: item("first_message", { since: iso(NOW - 2 * HOUR) }), queueIndex: 0 }), NOW);
+  assert.equal(lead.itemKey, `lead_nudge@${iso(NOW - 2 * HOUR)}`, "no call: the list item's own time");
+  const none = buildCard(facts(), NOW);
+  assert.equal(none.primary, null);
+  assert.equal(none.itemKey, "");
+  assert.equal(none.cleared, null);
+});
+
+test("cleared: only a Done or Skip for THIS item counts, and the newer of the two wins", () => {
+  const start = NOW - 70 * MIN;
+  const base = { stage: "booked" as const, booking: booking(start), inbox: inbox({ lastIn: NOW - DAY }) };
+  const key = `mark_call@${iso(start)}`;
+  const done = buildCard(facts({ ...base, marks: { desk_done: { at: NOW - 5 * MIN, url: key } } }), NOW);
+  assert.deepEqual(done.cleared, { how: "done", at: NOW - 5 * MIN });
+  const older = buildCard(facts({ ...base, marks: { desk_done: { at: NOW - 5 * MIN, url: `notes_today@${iso(start)}` } } }), NOW);
+  assert.equal(older.cleared, null, "a mark for an earlier item never clears this one");
+  const both = buildCard(facts({ ...base, marks: { desk_done: { at: NOW - 9 * MIN, url: key }, desk_skip: { at: NOW - 2 * MIN, url: key } } }), NOW);
+  assert.deepEqual(both.cleared, { how: "skip", at: NOW - 2 * MIN });
+  const bothDone = buildCard(facts({ ...base, marks: { desk_done: { at: NOW - MIN, url: key }, desk_skip: { at: NOW - 2 * MIN, url: key } } }), NOW);
+  assert.deepEqual(bothDone.cleared, { how: "done", at: NOW - MIN });
+});
+
+test("dueSince: a list item's own time, her call for call-dated actions, null without an action", () => {
+  const since = iso(NOW - 3.5 * HOUR);
+  const queued = buildCard(facts({ stage: "unknown", booking: booking(NOW - 5 * HOUR), action: item("mark_call", { since }), queueIndex: 3 }), NOW);
+  assert.equal(queued.primary?.queueKind, "mark_call");
+  assert.equal(queued.dueSince, since);
+  const start = NOW - 70 * MIN;
+  const ended = buildCard(facts({ stage: "booked", booking: booking(start), inbox: inbox({ lastIn: NOW - DAY }) }), NOW);
+  assert.equal(ended.primary?.id, "mark_call");
+  assert.equal(ended.primary?.queueKind, undefined);
+  assert.equal(ended.dueSince, iso(start));
+  assert.equal(buildCard(facts(), NOW).dueSince, null);
+});
+
+// ── A new ideal client: his own hello before her call ───────────────────────
+
+test("ideal_hello: a fresh ideal client with her call ahead gets a hello from his phone, until he writes", () => {
+  const idealAt = iso(NOW - HOUR);
+  const base = {
+    name: "Asha Patil",
+    phone: "9000000011",
+    stage: "booked" as const,
+    reached: reached("new", "booked"),
+    booking: booking(NOW + 2 * DAY),
+    inbox: inbox({ lastIn: NOW - DAY }),
+    ideal: { at: idealAt },
+  };
+  const c = buildCard(facts(base), NOW);
+  assert.equal(c.primary?.id, "ideal_hello");
+  assert.equal(c.primary?.kind, "message");
+  assert.equal(c.primary?.label, "Message her now");
+  assert.equal(c.primary?.send?.phoneOnly, true);
+  assert.equal(sendPath(c.primary!.send!), "phone");
+  assert.match(c.primary?.send?.text ?? "", /^Hi Asha, this is Swapnil\./);
+  assert.doesNotMatch(c.primary?.send?.text ?? "", /₹|\d{2},\d{3}/);
+  assert.equal(c.rank, 3);
+  assert.equal(c.itemKey, `ideal_hello@${iso(NOW + 2 * DAY)}`);
+  // He wrote to her by hand after she was marked: the hello is done.
+  assert.notEqual(buildCard(facts({ ...base, inbox: inbox({ lastIn: NOW - DAY, lastManualOut: NOW - 10 * MIN }) }), NOW).primary?.id, "ideal_hello");
+  // A message from before she was marked does not count.
+  assert.equal(buildCard(facts({ ...base, inbox: inbox({ lastIn: NOW - DAY, lastManualOut: NOW - 2 * HOUR }) }), NOW).primary?.id, "ideal_hello");
+  // Marked more than 48 hours ago: no longer new.
+  assert.equal(buildCard(facts({ ...base, ideal: { at: iso(NOW - 49 * HOUR) } }), NOW).primary, null);
+  // Cancelled: no hello.
+  const cancelled = buildCard(facts({ ...base, booking: booking(NOW + 2 * DAY, { cancelled: true }) }), NOW);
+  assert.ok(![cancelled.primary, ...cancelled.secondary].some((a) => a?.id === "ideal_hello"));
+});
+
+test("ideal_hello sits after an unconfirmed-call reminder and before Notes today", () => {
+  const ids = ACTIONS.map((a) => a.id);
+  assert.equal(ids.indexOf("reminder") + 1, ids.indexOf("ideal_hello"));
+  assert.equal(ids.indexOf("ideal_hello") + 1, ids.indexOf("notes_today"));
+  const today = { stage: "booked" as const, booking: booking(NOW + 3 * HOUR), ideal: { at: iso(NOW - HOUR) } };
+  // Unconfirmed, call today: the reminder wins.
+  assert.equal(buildCard(facts(today), NOW).primary?.id, "reminder");
+  // Confirmed, call today: the hello wins over Open notes.
+  assert.equal(buildCard(facts({ ...today, inbox: inbox({ lastIn: NOW - DAY }) }), NOW).primary?.id, "ideal_hello");
+});
