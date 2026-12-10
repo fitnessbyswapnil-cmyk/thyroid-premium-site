@@ -9,7 +9,7 @@
  * own account with "Execute as: Me", this script creates the file as him, in
  * his quota, in the folder he made by hand. See lib/drive.ts.
  *
- * WHAT IT DOES (v2)
+ * WHAT IT DOES (v3)
  * Everything about one woman lands in one folder inside his "Client Notes",
  * named "<Name> · <10 digits>": the notes Doc for each call, every report she
  * sends on WhatsApp, her consultation summary PDF. The folder is FOUND BY THE
@@ -20,6 +20,7 @@
  *   ensureDoc     the notes Doc for one call, made only if it is not there
  *   readDoc       a notes Doc read back, section by section
  *   saveFile      one file into her folder, at most once per dedupe key
+ *   sendLetter    email one PDF from her folder to one address, from his Gmail
  *
  * SOURCE OF TRUTH is the repo copy, scripts/drive-bridge.gs. Never edit only
  * the copy in the Apps Script editor. After editing it in the repo, run
@@ -53,13 +54,17 @@
  *   worker and the pairing need nothing. "New deployment" would mint a new
  *   URL instead. Script Properties belong to the project, not the version,
  *   so the secret survives a redeploy.
+ *   v3 adds sendLetter, which uses Gmail. Google asks once for the Gmail
+ *   permission when this version is deployed: Advanced → Go to (project
+ *   name) → Allow. A web app running as you needs every permission its code
+ *   uses, so until it is allowed the other actions may stop answering too.
  *
  * Opening the /exec URL in a browser answers {"ok":true,...}: a check that
  * the deployment is live, and which version it runs, that needs no secret and
  * reveals nothing.
  */
 
-var VERSION_ = "v2";
+var VERSION_ = "v3";
 
 /**
  * The grey italic that marks a hint line. readDoc recognises a hint by this
@@ -75,12 +80,23 @@ var FOLDER_CACHE_SECONDS_ = 21600;
 var LOCK_WAIT_MS_ = 20000;
 /** Spelled out rather than MimeType.GOOGLE_DOCS: getMimeType() returns this string. */
 var GOOGLE_DOC_MIME_ = "application/vnd.google-apps.document";
+var PDF_MIME_ = "application/pdf";
+/** sendLetter's limits, in characters. */
+var MAX_SUBJECT_ = 200;
+var MAX_BODY_ = 20000;
+var MAX_SENDER_NAME_ = 80;
+/** One plain address: no display name, no list, no spaces. lib/onboarding-send.ts uses the same pattern. */
+var EMAIL_RE_ = /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+var MAX_EMAIL_ = 254;
+/** Fields sendLetter refuses outright, so a request can never add a recipient. */
+var FORBIDDEN_MAIL_FIELDS_ = ["cc", "bcc", "replyTo", "from", "recipients"];
 
 var ACTIONS_ = {
   clientFolder: clientFolder_,
   ensureDoc: ensureDoc_,
   readDoc: readDoc_,
   saveFile: saveFile_,
+  sendLetter: sendLetter_,
 };
 
 function doGet() {
@@ -377,6 +393,87 @@ function saveFile_(body, root) {
     for (var i = 0; i < earlier.length; i++) earlier[i].setTrashed(true);
     return { ok: true, id: file.getId(), url: file.getUrl(), created: true };
   });
+}
+
+// ── Email ───────────────────────────────────────────────────────────────────
+
+/**
+ * Email one PDF from a client folder to one address, from his own Gmail.
+ * Body: { to, subject, textBody, htmlBody, fileId, name, phone }
+ *   to        exactly one plain address; a list, a display name, cc, bcc or
+ *             replyTo is refused (bad_recipient)
+ *   fileId    a PDF whose folder sits directly inside root; anything else is
+ *             refused (file_not_allowed) without saying whether it exists
+ *   name      the sender's display name on the email (not hers)
+ *   phone     when given, the file's folder must be the one for these digits
+ * The draft is made and then sent: GmailDraft.send() returns the message,
+ * while GmailApp.sendEmail returns nothing to report back.
+ * Reply: { ok, messageId, threadId, from }
+ */
+function sendLetter_(body, root) {
+  for (var i = 0; i < FORBIDDEN_MAIL_FIELDS_.length; i++) {
+    if (Object.prototype.hasOwnProperty.call(body, FORBIDDEN_MAIL_FIELDS_[i])) {
+      return { ok: false, error: "bad_recipient", detail: FORBIDDEN_MAIL_FIELDS_[i] };
+    }
+  }
+  var to = typeof body.to === "string" ? body.to.trim() : "";
+  if (!isEmail_(to)) return { ok: false, error: "bad_recipient" };
+
+  var subject = typeof body.subject === "string" ? body.subject.replace(/[\r\n]+/g, " ").trim() : "";
+  var textBody = typeof body.textBody === "string" ? body.textBody : "";
+  var htmlBody = typeof body.htmlBody === "string" ? body.htmlBody : "";
+  var name = typeof body.name === "string" ? body.name.replace(/[\r\n"<>]+/g, " ").trim() : "";
+  if (!subject) return { ok: false, error: "no_subject" };
+  if (!textBody.trim() && !htmlBody.trim()) return { ok: false, error: "no_body" };
+  if (subject.length > MAX_SUBJECT_) return { ok: false, error: "too_long", detail: "subject" };
+  if (textBody.length > MAX_BODY_) return { ok: false, error: "too_long", detail: "textBody" };
+  if (htmlBody.length > MAX_BODY_) return { ok: false, error: "too_long", detail: "htmlBody" };
+  if (name.length > MAX_SENDER_NAME_) return { ok: false, error: "too_long", detail: "name" };
+
+  var digits = String(body.phone || "").replace(/\D/g, "").slice(-10);
+  var file = letterFile_(String(body.fileId || ""), root, digits);
+  if (!file) return { ok: false, error: "file_not_allowed" };
+
+  var options = { attachments: [file.getBlob()] };
+  if (htmlBody) options.htmlBody = htmlBody;
+  if (name) options.name = name;
+  var msg = GmailApp.createDraft(to, subject, textBody, options).send();
+  return {
+    ok: true,
+    messageId: msg.getId(),
+    threadId: msg.getThread().getId(),
+    from: Session.getEffectiveUser().getEmail(),
+  };
+}
+
+function isEmail_(s) {
+  return typeof s === "string" && s.length <= MAX_EMAIL_ && EMAIL_RE_.test(s);
+}
+
+/**
+ * The file, when it is a PDF in a client folder directly inside root (and,
+ * with digits, in HER folder); otherwise null. An id that does not resolve is
+ * null too, so the answer never says whether a file exists elsewhere.
+ */
+function letterFile_(id, root, digits) {
+  if (!id) return null;
+  try {
+    var file = DriveApp.getFileById(id);
+    if (file.isTrashed() || file.getMimeType() !== PDF_MIME_) return null;
+    var parents = file.getParents();
+    while (parents.hasNext()) {
+      var folder = parents.next();
+      if (folder.isTrashed()) continue;
+      if (digits && !ownsDigits_(folder.getName(), digits)) continue;
+      var up = folder.getParents();
+      while (up.hasNext()) {
+        if (up.next().getId() === root.getId()) return file;
+      }
+    }
+    return null;
+  } catch (err) {
+    return null;
+  }
 }
 
 // ── Her folder ──────────────────────────────────────────────────────────────

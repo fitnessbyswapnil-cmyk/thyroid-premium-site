@@ -104,3 +104,10 @@
   .desk-lift, .desk-tab { transition: none; }
   .desk-lift:hover { transform: none; }
 }
+
+/* Letters: form beside the preview on a wide screen, stacked below 1000px. */
+@media (max-width: 999px) {
+  .letters-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .letters-preview { position: static !important; }
+  .letters-actions { position: static !important; }
+}

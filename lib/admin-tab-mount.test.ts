@@ -11,16 +11,18 @@ import { join } from "node:path";
 const page = readFileSync(join(import.meta.dirname, "..", "app/admin/page.tsx"), "utf8");
 
 test("no tab mounts before it is first opened", () => {
-  assert.match(page, /useState<Record<Tab, boolean>>\(\{ today: false, pipeline: false, analytics: false \}\)/);
+  assert.match(page, /useState<Record<Tab, boolean>>\(\{ today: false, pipeline: false, analytics: false, letters: false \}\)/);
   assert.match(page, /\{mounted\.today && \(adminKey \? <Today /);
   assert.match(page, /\{mounted\.pipeline && <Pipeline /);
   assert.match(page, /\{mounted\.analytics && <AnalyticsDashboard /);
+  assert.match(page, /\{mounted\.letters && \(adminKey \? <Letters /);
   assert.doesNotMatch(page, /^\s*<AnalyticsDashboard /m, "never mounted unconditionally again");
 });
 
 test("opening a tab, by click or by the address bar, mounts it and keeps it", () => {
   assert.match(page, /const show = useCallback\(\(x: Tab\) => \{\s*setTab\(x\);\s*setMounted\(\(m\) => \(m\[x\] \? m : \{ \.\.\.m, \[x\]: true \}\)\);/);
   assert.match(page, /show\(h === "analytics"/, "a #analytics link mounts Analytics");
+  assert.match(page, /h === "letters" \? "letters"/, "a #letters link mounts Letters");
   assert.match(page, /const go = \(x: Tab\) => \{\s*show\(x\);/, "a tab click mounts it");
   assert.doesNotMatch(page, /setMounted\(\(m\) => \(\{ \.\.\.m, \[x\]: false/, "nothing ever un-mounts a tab");
 });
