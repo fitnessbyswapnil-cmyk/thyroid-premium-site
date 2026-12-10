@@ -26,7 +26,8 @@ const ANALYTICS = "app/admin/AnalyticsDashboard.tsx";
 const CREATIVES = "app/admin/CreativeOutcomes.tsx";
 const SHELL = "app/admin/page.tsx";
 const LETTERS = "app/admin/Letters.tsx";
-const FILES = [ANALYTICS, CREATIVES, SHELL, LETTERS];
+const OVERVIEW = "app/admin/AnalyticsOverview.tsx";
+const FILES = [ANALYTICS, CREATIVES, SHELL, LETTERS, OVERVIEW];
 
 /** Every match with its line number, so a failure names the line rather than printing the file. */
 function hits(src: string, re: RegExp): string[] {
@@ -43,7 +44,7 @@ const NAMED =
 // `${t.amber}55` or t.clay + "33": a token with an alpha suffix is a new, unmeasured colour.
 const ALPHA_SUFFIX = /\$\{t\.\w+\}[0-9a-fA-F]{2}\b|\bt\.\w+\s*\+\s*["'][0-9a-fA-F]{2}["']/g;
 
-test("Analytics, its creative table and the shell carry no colour literals", () => {
+test("Analytics, its overview, its creative table and the shell carry no colour literals", () => {
   for (const f of FILES) {
     const src = read(f);
     assert.deepEqual(hits(src, HEX), [], `${f}: hex colours belong in app/admin/tokens.ts`);

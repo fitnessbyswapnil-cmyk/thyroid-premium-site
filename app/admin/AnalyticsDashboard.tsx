@@ -29,6 +29,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CreativeOutcomes from "./CreativeOutcomes";
+import { AnalyticsOverview, type OverviewAd, type OverviewHealth } from "./AnalyticsOverview";
 import { LIGHT, DARK, FONT, FS, SP, RADIUS, type Tokens } from "./tokens";
 import { mediaSrc, useMediaPass, type MediaPass } from "./useMediaPass";
 import { useMetrics, useRange, RANGE_CHOICES, rangeLabel } from "./useMetrics";
@@ -258,6 +259,8 @@ const srcColors = (t: Tokens): Record<string, string> => ({ ig: t.tealFill4, fb:
  *  owner most needs it — a broken token should cost him a live number, not
  *  the ability to compute one at all. */
 const SPEND_STORE = "admin_manual_ad_spend";
+/** Whether "See all the details" is open on this device. */
+const DETAILS_STORE = "admin_analytics_details";
 /**
  * Queue age, the same rule Pipeline and Today draw: neutral under 1 hr, amber
  * to 6 hr (a wait is a figure where high is bad), clay beyond — overdue is
@@ -933,6 +936,20 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
   // so without this every answer to our own messages is lost.
   const [threads, setThreads] = useState<Thread[] | null>(null);
   const [waStatus, setWaStatus] = useState<WaStatus | null>(null);
+  // "See all the details": everything below the four questions. Remembered on this device.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  useEffect(() => {
+    // Read after mount: the server render has no localStorage.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    try { if (localStorage.getItem(DETAILS_STORE) === "1") setDetailsOpen(true); } catch { /* ignore */ }
+  }, []);
+  const toggleDetails = useCallback(() => {
+    setDetailsOpen((open) => {
+      const next = !open;
+      try { localStorage.setItem(DETAILS_STORE, next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
   const [openThread, setOpenThread] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -1029,12 +1046,14 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     } catch { /* diagnostics are optional — never break the dashboard */ }
   }, []);
   useEffect(() => { if (key) loadWaStatus(key); }, [key, loadWaStatus]);
+  // Only while the details (where this inbox lives) are open: /inbox is the
+  // everyday place for messages, and a closed panel needs no 20-second polling.
   useEffect(() => {
-    if (!key) return;
+    if (!key || !detailsOpen) return;
     loadMessages(key);
     msgTimer.current = window.setInterval(() => loadMessages(key), 20000);
     return () => { if (msgTimer.current) window.clearInterval(msgTimer.current); };
-  }, [key, loadMessages]);
+  }, [key, detailsOpen, loadMessages]);
 
   const openConversation = useCallback(async (phone: string) => {
     setOpenThread(phone); setDraft(""); setSendError("");
@@ -1453,6 +1472,16 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     return { text: msg?.text ?? "", step: item.kind === "Nudge" ? "msg1" : null };
   };
 
+  // The Automation question's inputs, read from what this tab already loads.
+  const overviewHealth: OverviewHealth = {
+    sending: waStatus ? waStatus.sending : null,
+    receiving: waStatus ? waStatus.receiving : null,
+    lastOutboundAt: waStatus?.inbox.lastOutboundAt ?? "",
+    lastInboundAt: waStatus?.inbox.lastInboundAt ?? "",
+    calError: calStatus?.error ? String(calStatus.error) : "",
+    adsError: adsData ? (!adsData.status.ok || adsData.status.error ? String(adsData.status.error || "Ads data could not be read") : "") : "",
+  };
+
   // ── auth gate ──
   if (!key) {
     return (
@@ -1524,7 +1553,9 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
               {updatedAt ? `Live · updated ${updatedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}` : "Loading…"}
               {loadError && <span style={{ color: t.clay }}> · ⚠ {loadError}</span>}
             </p>
-            {/* A healthy sync is quiet; only a failed one takes colour. */}
+            {/* A healthy sync is quiet; only a failed one takes colour. Shown with
+                the details; the Automation question above says the same in one word. */}
+            {detailsOpen && (
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: SP[1], marginTop: SP[1] }}>
             {calStatus && (
               <p style={{ fontSize: FS.xs, lineHeight: 1.45, color: calStatus.error ? t.clay : t.ink2, background: calStatus.error ? t.clayTint : t.sunk, borderRadius: RADIUS.chip, padding: "6px 14px", maxWidth: "100%" }}>
@@ -1576,6 +1607,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
               </p>
             )}
             </div>
+            )}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: SP[0], padding: SP[0], background: t.sunk, borderRadius: RADIUS.chip }}>
             {RANGE_CHOICES.map((d) => (
@@ -1601,6 +1633,25 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
           <p style={{ color: t.ink2, fontSize: FS.md, padding: SP[6], textAlign: "center" }}>Loading your leads…</p>
         ) : (
           <>
+            <div style={{ marginBottom: detailsOpen ? GAP_SECTION : 0 }}>
+              <AnalyticsOverview
+                t={t}
+                adminKey={key}
+                days={days}
+                rangeText={days === 0 ? "All time" : `Last ${days} days`}
+                counts={m ? { leads: m.leads, booked: m.booked, attended: m.attended, won: m.won } : null}
+                money={ops ? {
+                  spend: ops.spendInRange, spendIsManual: ops.spendIsManual, revenue: ops.revenue, roas: ops.roas,
+                  pipeline: ops.pipeline, costPerBookedCall: ops.costPerBookedCall, windowLabel: ops.moneyWindowLabel,
+                } : null}
+                ads={adPerf ? adPerf.adRows.map((a): OverviewAd => ({ name: a.adName || `…${a.adId.slice(-5)}`, verdict: a.verdict.label, why: a.verdict.why })) : null}
+                health={overviewHealth}
+                detailsOpen={detailsOpen}
+                onToggleDetails={toggleDetails}
+              />
+            </div>
+            {detailsOpen && (
+            <div className="desk-rise">
             {/* ── ACTION QUEUE: the one needs-action list (lib/journey) ── */}
             {ops && ops.queue.length > 0 && (() => {
               // "Done" hides a row on this device only. The count stays the shared
@@ -2462,10 +2513,12 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                 </tbody>
               </table>
             </div>
+            </div>
+            )}
           </>
         )}
       </div>
-      <CreativeOutcomes t={t} outcomes={metrics.data?.adOutcomes} />
+      {detailsOpen && <CreativeOutcomes t={t} outcomes={metrics.data?.adOutcomes} />}
     </main>
   );
 }
