@@ -814,6 +814,48 @@ export async function savedReportsForPhones(
   return out;
 }
 
+/**
+ * Reports she sent that are not in Drive yet, by her last 10 digits: rows the
+ * retry job is still working on ('pending:<reason>'). The desk opens the newest
+ * one straight from WhatsApp through /api/admin/media, so he can read it before
+ * the Drive copy lands. Read-only; a D1 failure gives an empty map, as above.
+ */
+export async function unsavedReportsForPhones(
+  phones: string[],
+  deps: DbDeps = {},
+): Promise<Map<string, { mediaId: string; count: number }>> {
+  const out = new Map<string, { mediaId: string; count: number; at: number }>();
+  const unique = [...new Set(phones.map(digits10).filter((p) => p.length === 10))];
+  if (!unique.length) return out;
+  try {
+    const db = await (deps.db ?? getLedgerDb)();
+    if (!db) return out;
+    const byKey = new Map<string, string>();
+    for (const p of unique) byKey.set(await hashKey(`p:${p}`), p);
+    await ensureTable(db);
+    for (const part of chunks([...byKey.keys()], IN_CHUNK)) {
+      const res = await db
+        .prepare(
+          `SELECT phone_key, media_id, COALESCE(received_at, saved_at) AS at FROM drive_files
+            WHERE url = '' AND kind LIKE 'pending:%' AND phone_key IN (${params(part.length)})`,
+        )
+        .bind(...part)
+        .all<{ phone_key: string; media_id: string; at: number }>();
+      for (const r of res.results) {
+        const phone = byKey.get(r.phone_key);
+        if (!phone) continue;
+        const at = Number(r.at);
+        const prev = out.get(phone);
+        if (!prev) out.set(phone, { mediaId: r.media_id, count: 1, at });
+        else out.set(phone, at >= prev.at ? { mediaId: r.media_id, count: prev.count + 1, at } : { ...prev, count: prev.count + 1 });
+      }
+    }
+  } catch (err) {
+    logged("D1 read")(err);
+  }
+  return out;
+}
+
 /** Her newest saved report and the WhatsApp media id it was copied from. */
 export type NewestReport = { mediaId: string; url: string; savedAt: number; count: number };
 

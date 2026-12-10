@@ -35,7 +35,7 @@ import { coverageOf } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import type { ActionItem, FunnelStage, Reached } from "@/lib/journey";
 import { readMarks } from "@/lib/journey-marks";
-import { savedReportsForPhones } from "@/lib/report-save";
+import { savedReportsForPhones, unsavedReportsForPhones } from "@/lib/report-save";
 import { buildCard, factsOf, inboxStats, type CardContext, type ClientCard } from "@/lib/next-action";
 import { readFlags } from "@/lib/automation-flags";
 import { payLinkFor, readPaymentLinks } from "@/lib/payment-links";
@@ -181,9 +181,10 @@ export async function GET(req: NextRequest) {
   // each for every woman, never one per record (Workers Free: 50 subrequests,
   // 10 ms CPU). Each failure costs the steps it feeds, not the feed.
   const phones = [...new Set(journeys.map((j) => j.phone.replace(/\D/g, "").slice(-10)).filter((p) => p.length === 10))];
-  const [marks, reports, flags, links] = await Promise.all([
+  const [marks, reports, unsavedReports, flags, links] = await Promise.all([
     readMarks(phones),
     savedReportsForPhones(phones).catch(() => new Map<string, { url: string; savedAt: number; count: number }>()),
+    unsavedReportsForPhones(phones).catch(() => new Map<string, { mediaId: string; count: number }>()),
     readFlags().catch(() => null),
     readPaymentLinks().catch(() => ({})),
   ]);
@@ -191,6 +192,7 @@ export async function GET(req: NextRequest) {
     now: nowMs,
     marks,
     reports,
+    unsavedReports,
     // The dataset's thread has no words, so Pipeline cannot see a failed
     // delivery or a reminder template; Today, which reads the texts, can.
     inbox: inboxStats((data.messages ?? []).map((m) => ({ phone: m.phone, at: m.at, dir: m.dir, manual: m.manual }))),

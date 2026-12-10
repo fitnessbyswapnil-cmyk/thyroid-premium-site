@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  saveReportFromWhatsApp, savedReportsFor, savedReportsForPhones, newestReportFor, reportFileName, leadsFromColumns,
+  saveReportFromWhatsApp, savedReportsFor, savedReportsForPhones, unsavedReportsForPhones, newestReportFor, reportFileName, leadsFromColumns,
   planBackfill, backfillReports, BACKFILL_BATCH, BACKFILL_BUDGET_MS, RETRY_MAX_FILE_BYTES,
   WEBHOOK_MAX_FILE_BYTES, WEBHOOK_BRIDGE_TIMEOUT_MS, WEBHOOK_BUDGET_MS, MIN_DOWNLOAD_START_MS, IN_FLIGHT_MS,
   REPORT_RETRY_BUDGET_MS, DRIVE_FILES_DDL, DRIVE_FILES_ADDED_COLUMNS, UNMATCHED_NAME, bookingFor, isSweepRun, listReports, reportRetryCap,
@@ -449,6 +449,25 @@ test("savedReportsFor and savedReportsForPhones: saved files only, by media id a
   assert.deepEqual([...byMedia.entries()], [["100000000001", { url: "https://d/1", savedAt: NOW - 3 * DAY }]]);
 
   assert.equal((await savedReportsForPhones(["9876543210"], { db: async () => null })).size, 0, "off Cloudflare: nothing, no throw");
+});
+
+test("unsavedReportsForPhones: only reports still waiting for Drive, newest first, never a saved or skipped one", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const a = await hashKey("p:9000000011");
+  const b = await hashKey("p:9000000012");
+  const c = await hashKey("p:9000000013");
+  insert(o.sqlite, { mediaId: "200000000001", phoneKey: a, url: "", at: NOW - 2 * DAY, kind: "pending:bridge_timeout" });
+  insert(o.sqlite, { mediaId: "200000000002", phoneKey: a, url: "", at: NOW - DAY, kind: "pending:started" });
+  insert(o.sqlite, { mediaId: "200000000003", phoneKey: b, url: "https://d/3", at: NOW - DAY }); // saved: the Drive button covers it
+  insert(o.sqlite, { mediaId: "200000000004", phoneKey: c, url: "", at: NOW, kind: "skip:media_expired" }); // gone from WhatsApp
+  const db = async () => o.db;
+
+  const m = await unsavedReportsForPhones(["+91 90000 00011", "9000000012", "9000000013", "12"], { db });
+  assert.deepEqual([...m.keys()], ["9000000011"]);
+  assert.deepEqual(m.get("9000000011"), { mediaId: "200000000002", count: 2, at: NOW - DAY }, "the newest waiting report, and how many wait");
+  assert.equal((await unsavedReportsForPhones(["9000000011"], { db: async () => null })).size, 0, "off Cloudflare: nothing, no throw");
+  assert.equal((await unsavedReportsForPhones([], { db })).size, 0);
 });
 
 const shape = (s: SqliteDb) => ({

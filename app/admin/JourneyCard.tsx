@@ -29,6 +29,7 @@ import { useState, type JSX } from "react";
 import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { Button, type ButtonVariant } from "./ui/Button";
 import { StatusPill } from "./ui/StatusPill";
+import { ReportButton, ScoreChip } from "./ui/LeadExtras";
 import { JourneySteps } from "./ui/JourneySteps";
 import { PrecallTools } from "./PrecallTools";
 import { DriveStatus, useDriveTools, useOnce, type DriveTools, type Ink } from "./RowTools";
@@ -689,17 +690,22 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
         lineHeight: 1.5,
       }}
     >
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.015em", lineHeight: 1.2, color: t.ink1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {card.name || "(no name)"}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: "12px 16px" }}>
+        {/* Her name keeps the row; on a narrow screen the status and report button drop below it. */}
+        <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px", minWidth: 0 }}>
+            <div style={{ minWidth: 0, maxWidth: "100%", fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.015em", lineHeight: 1.2, color: t.ink1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {card.name || "(no name)"}
+            </div>
+            <ScoreChip t={t} score={card.score} />
           </div>
           <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 4, lineHeight: 1.5 }}>{card.context}</div>
         </div>
-        <div style={{ flex: "none", paddingTop: 2 }}>
+        <div style={{ flex: "none", paddingTop: 2, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
           <StatusPill t={t} tone={pill.tone} title={card.stageLabel}>
             {pill.label}
           </StatusPill>
+          <ReportButton t={t} adminKey={hooks.adminKey} name={card.name} report={card.report} reportPending={card.reportPending} />
         </div>
       </div>
 
@@ -770,14 +776,9 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
 
       <DriveStatus tools={tools} t={t} ink={ink} name={card.name} phone={card.phone} inlineSend={!hasJob("summary")} />
 
-      {/* In sight: her report, and the one control that opens the rest. */}
-      {card.report?.url || hasMore ? (
+      {/* In sight: the one control that opens the rest. Her report is at the top. */}
+      {hasMore ? (
         <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, marginLeft: -6 }}>
-          {card.report?.url ? (
-            <Button t={t} variant="quiet" size="sm" href={card.report.url} target="_blank" title="The newest report she sent">
-              {card.report.count > 1 ? `Report (${card.report.count})` : "Report"}
-            </Button>
-          ) : null}
           {hasMore ? (
             <Button t={t} variant="quiet" size="sm" ariaExpanded={more} onClick={() => setMore((m) => !m)}>
               {MORE_WORD}

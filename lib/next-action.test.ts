@@ -694,6 +694,37 @@ test("factsOf reads a real journey: her action item, marks, report, window and p
   assert.equal(f.action?.kind, na.items[0]?.kind ?? undefined);
 });
 
+test("the card carries her newest quiz score, and a report still waiting for Drive only when none is saved", () => {
+  const data: Dataset = {
+    leads: [
+      lead({ phone: "9000000501", thyroidScore: 43, createdAt: iso(NOW - 5 * DAY) }),
+      lead({ phone: "9000000501", thyroidScore: 71, createdAt: iso(NOW - 3 * DAY) }),
+      lead({ phone: "9000000501", thyroidScore: null, createdAt: iso(NOW - 2 * DAY) }),
+      lead({ phone: "9000000502" }),
+    ],
+    bookings: [],
+    calls: [],
+  };
+  const journeys = journeysOf(data, { now: NOW });
+  const ctx = {
+    now: NOW,
+    reports: new Map([["9000000502", { url: "https://drive/r", count: 1, savedAt: NOW - DAY }]]),
+    unsavedReports: new Map([
+      ["9000000501", { mediaId: "300000000001", count: 1 }],
+      ["9000000502", { mediaId: "300000000002", count: 1 }],
+    ]),
+  };
+  const byPhone = new Map(journeys.map((j) => [j.phone.slice(-10), buildCard(factsOf(j, ctx), NOW)]));
+  const a = byPhone.get("9000000501")!;
+  const b = byPhone.get("9000000502")!;
+  assert.equal(a.score, 71, "her newest row that has a score");
+  assert.equal(b.score, null, "no score: nothing shown");
+  assert.equal(a.report, null);
+  assert.deepEqual(a.reportPending, { mediaId: "300000000001", count: 1 });
+  assert.equal(b.report?.url, "https://drive/r");
+  assert.equal(b.reportPending, null, "a saved report wins: one button, to Drive");
+});
+
 test("the drop-off funnel: each bar at most the one before, and Lead, Call, Paid are lib/journey's", () => {
   const data: Dataset = {
     leads: [
