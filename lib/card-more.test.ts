@@ -50,9 +50,9 @@ test("splitForMore sorts the secondary actions and keeps every one, in its own o
   assert.deepEqual(splitForMore([]), { shown: [], more: [] });
 });
 
-test("of the quiet links, only her report stays in sight", () => {
+test("of the quiet links, her WhatsApp chat and her report stay in sight", () => {
   const links: QuietLink[] = ["whatsapp", "drive", "notes", "summary", "report"];
-  assert.deepEqual(links.filter(quietLinkStaysInSight), ["report"]);
+  assert.deepEqual(links.filter(quietLinkStaysInSight), ["whatsapp", "report"]);
 });
 
 // ── The card ────────────────────────────────────────────────────────────────
@@ -93,7 +93,7 @@ test("one control, the kit's button, worded by MORE_WORD, shown only when there 
   assert.equal((CARD.match(/\{MORE_WORD\}/g) ?? []).length, 1, "one More control on a card");
   assert.doesNotMatch(CARD, />\s*More\s*</, "the word is not typed into the card a second time");
   assert.match(CARD, /const \[more, setMore\] = useState\(false\);/, "shut until he opens it");
-  assert.match(CARD, /const hasMore = tucked\.more\.length > 0 \|\| !!card\.wa \|\| !!card\.phone \|\| showNotes \|\| showSummary;/);
+  assert.match(CARD, /const hasMore = tucked\.more\.length > 0 \|\| !!card\.phone \|\| showNotes \|\| showSummary;/);
 });
 
 test("what is under More is hidden, not unmounted, so a send in flight keeps its guard", () => {

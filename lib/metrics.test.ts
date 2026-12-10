@@ -399,8 +399,11 @@ test("Today shows the one count, in the guide's words, and does not work it out 
   assert.match(feed, /markWindow\(req\.nextUrl\.searchParams\.get\("markDays"\)\)/);
   assert.doesNotMatch(feed, /attendanceOf\(|coverageOf\(/, "the feed has no attendance rule of its own");
   const screen = read("app/admin/Today.tsx");
-  assert.ok(screen.includes("`Calls without an outcome: ${d.callsWithoutOutcome}`"));
-  assert.ok(screen.includes('"Every call has an outcome."'));
+  assert.ok(screen.includes("const weekCalls = d.callsWithoutOutcomeWeek ?? 0;"));
+  assert.ok(screen.includes("const olderCalls = Math.max(0, d.callsWithoutOutcome - weekCalls);"));
+  assert.ok(screen.includes('`This week: ${weekCalls} ${weekCalls === 1 ? "call needs" : "calls need"} an outcome.`'));
+  assert.ok(screen.includes('"Every call this week has an outcome."'));
+  assert.ok(screen.includes("{olderCalls} older without one"));
   assert.ok(screen.includes(">Show older calls to mark<"));
 });
 

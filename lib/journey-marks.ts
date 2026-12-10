@@ -45,7 +45,11 @@ export type MarkKind =
   | "onboarded"
   | "followup_1"
   | "followup_2"
-  | "followup_3";
+  | "followup_3"
+  // Today's Done and Skip (10-Dec-2026). `url` holds the card's itemKey, so the
+  // mark clears that one item and a new item on her card shows again.
+  | "desk_done"
+  | "desk_skip";
 
 export const MARK_KINDS: readonly MarkKind[] = [
   "notes_made",
@@ -58,6 +62,8 @@ export const MARK_KINDS: readonly MarkKind[] = [
   "followup_1",
   "followup_2",
   "followup_3",
+  "desk_done",
+  "desk_skip",
 ];
 
 export type Mark = { at: number; url: string };
@@ -136,6 +142,27 @@ export async function recordMark(phone: string, kind: MarkKind, url?: string, de
       .run();
   } catch (err) {
     console.error(`[journey-marks] ${kind} write failed (swallowed):`, errText(err));
+  }
+}
+
+/**
+ * Removes her mark of `kind`: Today's Undo after a Done or a Skip. Only the
+ * two desk kinds can be removed; every other kind is a record of something
+ * that happened and stays. Never throws.
+ */
+export async function clearMark(phone: string, kind: MarkKind, deps: MarksDeps = {}): Promise<void> {
+  try {
+    const p = digits10(phone);
+    if (p.length !== 10 || (kind !== "desk_done" && kind !== "desk_skip")) return;
+    const db = await (deps.db ?? getLedgerDb)();
+    if (!db) return;
+    await ensureTable(db);
+    await db
+      .prepare("DELETE FROM journey_marks WHERE phone_key = ?1 AND kind = ?2")
+      .bind(await hashKey(`p:${p}`), kind)
+      .run();
+  } catch (err) {
+    console.error(`[journey-marks] ${kind} clear failed (swallowed):`, errText(err));
   }
 }
 

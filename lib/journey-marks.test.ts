@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { recordMark, readMarks, isMarkKind, MARK_KINDS, type MarkKind } from "./journey-marks.ts";
+import { recordMark, readMarks, clearMark, isMarkKind, MARK_KINDS, type MarkKind } from "./journey-marks.ts";
 import { hashKey } from "./journey-store.ts";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 
@@ -131,7 +131,9 @@ test("a number that is not 10 digits, or a kind that is not a mark, is never sto
   assert.equal(rows(o.sqlite).length, 0);
   assert.equal(isMarkKind("followup_3"), true);
   assert.equal(isMarkKind("followup_4"), false);
-  assert.equal(MARK_KINDS.length, 10);
+  assert.equal(MARK_KINDS.length, 12);
+  assert.equal(isMarkKind("desk_done"), true);
+  assert.equal(isMarkKind("desk_skip"), true);
 });
 
 test("never throws: a broken database costs the mark, not the button", async () => {
@@ -167,4 +169,23 @@ test("the migration and the code's own CREATE TABLE build the same table", async
     shape(lazy.sqlite).columns.map((c) => c?.name),
     ["phone_key", "kind", "at", "url"],
   );
+});
+
+test("Done and Skip keep the card's item key, and Undo removes only those two kinds", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const item = "rebook@2026-11-08T05:30:00.000Z";
+  await recordMark("9000000001", "desk_done", item, deps(o.db));
+  await recordMark("9000000001", "desk_skip", item, deps(o.db));
+  await recordMark("9000000001", "summary_sent", "", deps(o.db));
+  const before = (await readMarks(["9000000001"], deps(o.db))).get("9000000001");
+  assert.equal(before?.desk_done?.url, item);
+  assert.equal(before?.desk_skip?.url, item);
+  await clearMark("9000000001", "desk_done", deps(o.db));
+  await clearMark("9000000001", "summary_sent", deps(o.db));
+  const after = (await readMarks(["9000000001"], deps(o.db))).get("9000000001");
+  assert.equal(after?.desk_done, undefined, "Undo removed the Done");
+  assert.equal(after?.desk_skip?.url, item, "the Skip stays");
+  assert.ok(after?.summary_sent, "a record of something that happened is never removed");
+  await clearMark("9000000001", "desk_skip", { db: async () => null });
 });

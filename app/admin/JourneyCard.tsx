@@ -52,6 +52,10 @@ export type CardHooks = {
   /** A sentence worth showing at the top of the screen. */
   onNotice?: (m: string) => void;
   onBridgeResult?: (code: string) => void;
+  /** Today: show Done and Skip on the card, and mark a primary send as done. */
+  desk?: boolean;
+  /** Today: her item was marked done or skipped on the server. */
+  onCleared?: (card: ClientCard, how: "done" | "skip") => void;
 };
 
 type Props = {
@@ -86,9 +90,20 @@ function Note({ t, children, tone = "dim" }: { t: Tokens; children: React.ReactN
   return <div style={{ marginTop: 8, fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.5, color }}>{children}</div>;
 }
 
+/**
+ * Today: after a primary send, her desk item is marked done on the server and
+ * the screen is told. The mark is fire-and-forget: a failure costs the mark,
+ * never the message.
+ */
+function markDeskDone(card: ClientCard, hooks: CardHooks, primary: boolean) {
+  if (!primary || !hooks.desk || !card.itemKey || !card.phone) return;
+  void post(hooks.adminKey, "/api/admin/journey-mark", { phone: card.phone, kind: "desk_done", item: card.itemKey }).catch(() => undefined);
+  hooks.onCleared?.(card, "done");
+}
+
 // ── A message, in one click ─────────────────────────────────────────────────
 
-function SendAction({ t, card, action, hooks, variant, full }: { t: Tokens; card: ClientCard; action: CardAction; hooks: CardHooks; variant: ButtonVariant; full: boolean }) {
+function SendAction({ t, card, action, hooks, variant, full, primary }: { t: Tokens; card: ClientCard; action: CardAction; hooks: CardHooks; variant: ButtonVariant; full: boolean; primary: boolean }) {
   const once = useOnce();
   const [plan, setPlan] = useState<SendPlan>(action.send!);
   const [busy, setBusy] = useState(false);
@@ -110,6 +125,7 @@ function SendAction({ t, card, action, hooks, variant, full }: { t: Tokens; card
         window.open(plan.wa, "_blank", "noopener");
         if (action.mark) await recordMark(hooks.adminKey, card.phone, action.mark);
         setStatus("sent");
+        markDeskDone(card, hooks, primary);
         if (action.mark) hooks.onChanged();
         return;
       }
@@ -135,6 +151,7 @@ function SendAction({ t, card, action, hooks, variant, full }: { t: Tokens; card
         }
         if (action.mark) await recordMark(hooks.adminKey, card.phone, action.mark);
         setStatus("sent");
+        markDeskDone(card, hooks, primary);
         hooks.onChanged();
       } catch (e) {
         setErr(message(e));
@@ -590,6 +607,54 @@ function PaidForm({ t, ask, hooks, nowMs, callFacts, note }: { t: Tokens; ask: R
   );
 }
 
+// ── Today: Done and Skip ────────────────────────────────────────────────────
+
+/**
+ * The in-sight row under her actions. On Today (`hooks.desk`) with an item on
+ * her card, it starts with Done and Skip: a press posts the mark to
+ * /api/admin/journey-mark, then tells the screen and reloads the feed. Then
+ * `children` (her WhatsApp chat), and under the row any failure.
+ */
+function DeskRow({ t, card, hooks, children }: { t: Tokens; card: ClientCard; hooks: CardHooks; children?: React.ReactNode }) {
+  const once = useOnce();
+  const [busy, setBusy] = useState<"" | "done" | "skip">("");
+  const [err, setErr] = useState("");
+  const canMark = !!hooks.desk && !!card.itemKey && !!card.phone;
+  const mark = (how: "done" | "skip") =>
+    once("desk", async () => {
+      setBusy(how);
+      setErr("");
+      try {
+        const r = await post(hooks.adminKey, "/api/admin/journey-mark", { phone: card.phone, kind: how === "done" ? "desk_done" : "desk_skip", item: card.itemKey });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        hooks.onCleared?.(card, how);
+        hooks.onChanged();
+      } catch {
+        setErr("Could not save. Try again.");
+      } finally {
+        setBusy("");
+      }
+    });
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        {canMark ? (
+          <>
+            <Button t={t} variant="secondary" size="sm" busy={busy === "done"} disabled={busy === "skip"} onClick={() => void mark("done")} ariaLabel={`Done, ${card.name || "her"}`}>
+              Done
+            </Button>
+            <Button t={t} variant="quiet" size="sm" busy={busy === "skip"} disabled={busy === "done"} onClick={() => void mark("skip")} ariaLabel={`Skip, ${card.name || "her"}`}>
+              Skip
+            </Button>
+          </>
+        ) : null}
+        {children}
+      </div>
+      {err ? <Note t={t} tone="bad">{err}</Note> : null}
+    </div>
+  );
+}
+
 // ── The card ────────────────────────────────────────────────────────────────
 
 function ActionView({ t, card, action, hooks, tools, nowMs, role }: {
@@ -599,7 +664,7 @@ function ActionView({ t, card, action, hooks, tools, nowMs, role }: {
   const variant: ButtonVariant = role === "primary" ? (action.danger ? "danger" : "primary") : "secondary";
   switch (action.kind) {
     case "message":
-      return <SendAction t={t} card={card} action={action} hooks={hooks} variant={variant} full={full} />;
+      return <SendAction t={t} card={card} action={action} hooks={hooks} variant={variant} full={full} primary={role === "primary"} />;
     case "notes":
       return (
         <Button t={t} variant={variant} fullWidth={full} busy={tools.busy.notes} onClick={() => void tools.openNotes()}>
@@ -676,7 +741,8 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
   // Report, Call and Paid steps, stay in sight. The rest waits under "More".
   const [more, setMore] = useState(false);
   const tucked = splitForMore(card.secondary);
-  const hasMore = tucked.more.length > 0 || !!card.wa || !!card.phone || showNotes || showSummary;
+  const hasMore = tucked.more.length > 0 || !!card.phone || showNotes || showSummary;
+  const deskRow = (!!hooks.desk && !!card.itemKey && !!card.phone) || !!card.wa;
 
   return (
     <article
@@ -776,6 +842,17 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
 
       <DriveStatus tools={tools} t={t} ink={ink} name={card.name} phone={card.phone} inlineSend={!hasJob("summary")} />
 
+      {/* In sight: Done and Skip on Today, then her WhatsApp chat. */}
+      {deskRow ? (
+        <DeskRow t={t} card={card} hooks={hooks}>
+          {card.wa ? (
+            <Button t={t} variant="quiet" size="sm" href={card.wa} target="_blank" ariaLabel={`WhatsApp ${card.name || "her"}`}>
+              WhatsApp chat
+            </Button>
+          ) : null}
+        </DeskRow>
+      ) : null}
+
       {/* In sight: the one control that opens the rest. Her report is at the top. */}
       {hasMore ? (
         <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, marginLeft: -6 }}>
@@ -799,11 +876,6 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
 
       {/* Quiet links, under "More": everything that is not the next thing. */}
       <div style={{ marginTop: 8, display: more ? "flex" : "none", flexWrap: "wrap", alignItems: "center", gap: 4, marginLeft: -6 }}>
-        {card.wa ? (
-          <Button t={t} variant="quiet" size="sm" href={card.wa} target="_blank" ariaLabel={`WhatsApp ${card.name || "her"}`}>
-            WhatsApp
-          </Button>
-        ) : null}
         {card.phone ? (
           <Button t={t} variant="quiet" size="sm" busy={tools.busy.drive} title="Open her folder in Google Drive" onClick={() => void tools.openFolder()}>
             Drive
