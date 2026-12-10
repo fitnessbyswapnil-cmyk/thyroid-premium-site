@@ -33,6 +33,7 @@
  */
 import { isMoneyGated, isNurtureGated } from "./decode-gate.ts";
 import type { FlowClaim, FlowState } from "./wa-flow-state.ts";
+import { istDayKey } from "./ist-day.ts";
 
 export type ReminderCandidate = {
   /** 1-based sheet row, ready for an A1 range. */
@@ -1669,7 +1670,7 @@ export const CALL_REMINDER_24H_V2_TEMPLATE = "call_reminder_24h_v3";
 /** What the report reminders read of her stored state (lib/wa-flow-state FlowState). */
 export type ReportFlowState = Pick<
   FlowState,
-  "reportAnswer" | "reportAnsweredAt" | "reportReceivedAt" | "reportNudgedAt"
+  "reportAnswer" | "reportAskedAt" | "reportAnsweredAt" | "reportReceivedAt" | "reportNudgedAt"
 >;
 
 /** readFlowStates' answer for the run: her state by her 10 digits, or null
@@ -1744,34 +1745,82 @@ export async function sendTemplateAttempts<R extends SendOutcome>(opts: {
   return { result, template, newRefused };
 }
 
-// ── The one free report reminder, 6 h after her answer ──────────────────────
+// ── The one free report reminder ────────────────────────────────────────────
 //
 // After her first "Confirm my call" tap the webhook asks whether she has a
-// recent thyroid blood report. If she answered "yes" or "only an old one" and
-// nothing has arrived 6 hours later, she gets ONE free-form text. Free-form
-// means no template and no charge, and it only works inside the 24-hour window
-// her answer tap opened, so the nudge stops at 23 h. With the 24-hour reminder
-// (v2 above) that is at most two report reminders per booking.
+// recent thyroid blood report. If nothing has arrived, she gets ONE free-form
+// text, whichever of these comes due first:
+//
+//   answered     she tapped "yes" or "only an old one": REPORT_NUDGE_TEXT,
+//                2 h after her answer.
+//   unanswered   she tapped no report button at all: REPORT_NUDGE_UNANSWERED_TEXT,
+//                3 h after the question was asked.
+//   same day     her call is on the same IST date as the answer (or the
+//                question), or less than 6 h after it: 1 h after, either kind.
+//
+// Her call must still be more than 2 h away (1 h for a same-day call), so
+// there is time to read the report. Free-form means no template and no charge,
+// and it only works inside the 24-hour window her tap opened, so the nudge
+// stops at 23 h. "No report yet" gets nothing. With the 24-hour reminder (v2
+// above) that is at most two report reminders per booking.
 //
 // Her call is read exactly as the call reminders read it (the booked row, its
 // slot, Cal.com's live booking at that slot), so a cancelled or moved call
-// gets nothing, and the call must still be more than an hour away. The send
-// itself is gated by claimReportNudge (lib/wa-flow-state): one atomic UPDATE
-// whose WHERE repeats "not nudged, no report, answered yes/old", so a report
-// that lands between this run's read and its send still stops it.
+// gets nothing. The send itself is gated by claimReportNudge
+// (lib/wa-flow-state): one atomic UPDATE whose WHERE repeats "not nudged, no
+// report" plus the kind's own answer condition, so a report or an answer that
+// lands between this run's read and its send still stops it. Both kinds share
+// one stamp, so she is never sent both.
 
 export const REPORT_NUDGE_TEXT =
   "Hi 🙂 Just a gentle reminder to send your thyroid report here when you get a minute.\n\n📄 No report? That is fine, come to the call anyway.";
-/** Not before 6 h after her answer. */
-export const REPORT_NUDGE_AFTER_MS = 6 * 60 * 60 * 1000;
-/** Not after 23 h: her 24-hour window, opened by the answer tap, is closing. */
+/** The reminder for a woman who did not tap any report button. */
+export const REPORT_NUDGE_UNANSWERED_TEXT =
+  "Hi 🙂 Did you see my question above about your thyroid blood report (TSH, T3, T4)?\n\n📄 If you have one, send a photo or the PDF right here. No report? That is fine, come to the call anyway.";
+/** She said yes or old: not before 2 h after her answer. */
+export const REPORT_NUDGE_AFTER_MS = 2 * 60 * 60 * 1000;
+/** She did not answer: not before 3 h after the question. */
+export const REPORT_NUDGE_UNANSWERED_AFTER_MS = 3 * 60 * 60 * 1000;
+/** A same-day call: 1 h after, either kind. */
+export const REPORT_NUDGE_SAME_DAY_AFTER_MS = 60 * 60 * 1000;
+/** A call less than this far after the answer (or question) counts as same day. */
+export const REPORT_NUDGE_SOON_CALL_MS = 6 * 60 * 60 * 1000;
+/** Not after 23 h: her 24-hour window, opened by her tap, is closing. */
 export const REPORT_NUDGE_UNTIL_MS = 23 * 60 * 60 * 1000;
-/** Her call must be MORE than this far away. */
-export const REPORT_NUDGE_CALL_MIN_HOURS = 1;
+/** Her call must be MORE than this far away (a next-day or later call). */
+export const REPORT_NUDGE_CALL_MIN_HOURS = 2;
+/** Her call must be MORE than this far away (a same-day call). Also the base's floor. */
+export const REPORT_NUDGE_SAME_DAY_CALL_MIN_HOURS = 1;
+
+export type ReportNudgeKind = "answered" | "unanswered";
+
+/**
+ * PURE. When her reminder is due and how close her call may come. `refAt` is
+ * her answer (answered) or the question (unanswered).
+ */
+export function reportNudgeTiming(kind: ReportNudgeKind, refAt: number, sessionAt: number): {
+  sameDay: boolean;
+  afterMs: number;
+  callMinHours: number;
+} {
+  const sameDay = istDayKey(refAt) === istDayKey(sessionAt) || sessionAt - refAt < REPORT_NUDGE_SOON_CALL_MS;
+  if (sameDay) return { sameDay, afterMs: REPORT_NUDGE_SAME_DAY_AFTER_MS, callMinHours: REPORT_NUDGE_SAME_DAY_CALL_MIN_HOURS };
+  return {
+    sameDay,
+    afterMs: kind === "answered" ? REPORT_NUDGE_AFTER_MS : REPORT_NUDGE_UNANSWERED_AFTER_MS,
+    callMinHours: REPORT_NUDGE_CALL_MIN_HOURS,
+  };
+}
+
+/** The text each kind sends. */
+export function reportNudgeText(kind: ReportNudgeKind): string {
+  return kind === "answered" ? REPORT_NUDGE_TEXT : REPORT_NUDGE_UNANSWERED_TEXT;
+}
 
 /**
  * Her upcoming call, for the nudge: planCallReminders with no stamp column,
- * every slot from more than an hour away to any distance ahead, and the same
+ * every slot from more than an hour away to any distance ahead (the planner
+ * applies the 2 h floor for a call that is not same day), and the same
  * Cal.com gate (null gate = nothing). One row per phone, soonest call.
  */
 export function planReportNudgeBase(opts: {
@@ -1785,7 +1834,7 @@ export function planReportNudgeBase(opts: {
     cols: { ...opts.cols, reminderSent: -1 },
     now: opts.now,
     withinHours: Number.POSITIVE_INFINITY,
-    notWithinHours: REPORT_NUDGE_CALL_MIN_HOURS,
+    notWithinHours: REPORT_NUDGE_SAME_DAY_CALL_MIN_HOURS,
     limit: opts.rows.length,
     cal: opts.cal,
   });
@@ -1797,15 +1846,16 @@ export type ReportNudgeSkips = {
   /** The ledger could not be read this run: held. */
   ledgerDown: number;
   /** Nothing stored, or no answer to the report question yet. */
-  noAnswer: number;
+  /** Nothing stored, or the report question was never asked. */
+  notAsked: number;
   answeredNo: number;
   reportIn: number;
   alreadyNudged: number;
-  /** Answered less than 6 h ago. */
+  /** Not due yet (reportNudgeTiming). */
   tooSoon: number;
-  /** Answered more than 23 h ago: her window is closing or closed. */
+  /** Answered (or asked) more than 23 h ago: her window is closing or closed. */
   windowClosed: number;
-  /** Her call is an hour away or nearer. */
+  /** Her call is 2 h away or nearer (1 h for a same-day call). */
   callTooClose: number;
   optedOut: number;
   /** The opt-out list could not be read: held, like the marketing nudges. */
@@ -1815,13 +1865,17 @@ export type ReportNudgeSkips = {
 };
 
 export type ReportNudgeCandidate = CallReminderCandidate & {
-  answer: "yes" | "old";
-  answeredAt: number;
+  kind: ReportNudgeKind;
+  /** Her answer, or null when she did not tap one. */
+  answer: "yes" | "old" | null;
+  /** Her answer (answered) or the question (unanswered). */
+  refAt: number;
+  sameDay: boolean;
 };
 
 export type ReportNudgePlan = { candidates: ReportNudgeCandidate[]; skipped: ReportNudgeSkips };
 
-/** PURE. Who gets the 6-hour report reminder this run. */
+/** PURE. Who gets the report reminder this run. */
 export function planReportNudges(opts: {
   /** planReportNudgeBase(...).candidates */
   base: CallReminderCandidate[];
@@ -1835,7 +1889,7 @@ export function planReportNudges(opts: {
   civilHour: boolean;
 }): ReportNudgePlan {
   const skipped: ReportNudgeSkips = {
-    v3Off: 0, ledgerDown: 0, noAnswer: 0, answeredNo: 0, reportIn: 0, alreadyNudged: 0,
+    v3Off: 0, ledgerDown: 0, notAsked: 0, answeredNo: 0, reportIn: 0, alreadyNudged: 0,
     tooSoon: 0, windowClosed: 0, callTooClose: 0, optedOut: 0, optOutUnknown: 0, outsideHours: 0,
   };
   const candidates: ReportNudgeCandidate[] = [];
@@ -1844,33 +1898,45 @@ export function planReportNudges(opts: {
     if (!opts.flows) { skipped.ledgerDown++; continue; }
     const key = phoneKey(c.phone);
     const s = opts.flows.get(key);
-    if (!s || !s.reportAnswer || s.reportAnsweredAt == null) { skipped.noAnswer++; continue; }
+    if (!s) { skipped.notAsked++; continue; }
     if (s.reportAnswer === "no") { skipped.answeredNo++; continue; }
+    const answered = (s.reportAnswer === "yes" || s.reportAnswer === "old") && s.reportAnsweredAt != null;
+    const refAt = answered ? s.reportAnsweredAt : s.reportAnswer == null ? s.reportAskedAt : null;
+    if (refAt == null) { skipped.notAsked++; continue; }
     if (s.reportReceivedAt != null) { skipped.reportIn++; continue; }
     if (s.reportNudgedAt != null) { skipped.alreadyNudged++; continue; }
-    const age = opts.now - s.reportAnsweredAt;
-    if (age < REPORT_NUDGE_AFTER_MS) { skipped.tooSoon++; continue; }
+    const kind: ReportNudgeKind = answered ? "answered" : "unanswered";
+    const timing = reportNudgeTiming(kind, refAt, c.sessionAt);
+    const age = opts.now - refAt;
+    if (age < timing.afterMs) { skipped.tooSoon++; continue; }
     if (age > REPORT_NUDGE_UNTIL_MS) { skipped.windowClosed++; continue; }
-    if ((c.sessionAt - opts.now) / 3600000 <= REPORT_NUDGE_CALL_MIN_HOURS) { skipped.callTooClose++; continue; }
+    if ((c.sessionAt - opts.now) / 3600000 <= timing.callMinHours) { skipped.callTooClose++; continue; }
     if (opts.optedOut === null) { skipped.optOutUnknown++; continue; }
     if (opts.optedOut.has(key)) { skipped.optedOut++; continue; }
     if (!opts.civilHour) { skipped.outsideHours++; continue; }
-    candidates.push({ ...c, answer: s.reportAnswer, answeredAt: s.reportAnsweredAt });
+    candidates.push({
+      ...c,
+      kind,
+      answer: answered ? (s.reportAnswer as "yes" | "old") : null,
+      refAt,
+      sameDay: timing.sameDay,
+    });
   }
   return { candidates, skipped };
 }
 
 /**
- * Sends one report reminder: the atomic claim FIRST, then the text, then the
+ * Sends one report reminder of `kind`: the atomic claim FIRST, then its text, then the
  * inbox mirror. Only a "won" claim sends ("taken": another run or a report got
  * there first; "unclaimed": no ledger answer, so stay quiet). A failed send
  * keeps the claim: a missing reminder costs less than two. Never throws.
  */
 export async function sendReportNudge(
   phone: string,
+  kind: ReportNudgeKind,
   deps: {
     now: number;
-    claim: (phone: string, at: number) => Promise<FlowClaim>;
+    claim: (phone: string, at: number, kind: ReportNudgeKind) => Promise<FlowClaim>;
     send: (phone: string, text: string) => Promise<SendOutcome>;
     /** Mirror into her inbox thread. A failure is reported, never thrown. */
     mirror: (phone: string, text: string, messageId: string) => Promise<void>;
@@ -1878,21 +1944,22 @@ export async function sendReportNudge(
 ): Promise<{ claim: FlowClaim; sent: boolean; mirrored: boolean; detail?: string }> {
   let claim: FlowClaim;
   try {
-    claim = await deps.claim(phone, deps.now);
+    claim = await deps.claim(phone, deps.now, kind);
   } catch {
     claim = "unclaimed";
   }
   if (claim !== "won") return { claim, sent: false, mirrored: false, detail: `claim ${claim}` };
+  const text = reportNudgeText(kind);
   let r: SendOutcome;
   try {
-    r = await deps.send(phone, REPORT_NUDGE_TEXT);
+    r = await deps.send(phone, text);
   } catch (err) {
     r = { sent: false, error: err instanceof Error ? err.message : String(err) };
   }
   if (!r.sent) return { claim, sent: false, mirrored: false, detail: r.error || r.skipped };
   let mirrored = true;
   try {
-    await deps.mirror(phone, REPORT_NUDGE_TEXT, r.messageId ?? "");
+    await deps.mirror(phone, text, r.messageId ?? "");
   } catch {
     mirrored = false;
   }

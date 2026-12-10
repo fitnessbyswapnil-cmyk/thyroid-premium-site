@@ -206,7 +206,7 @@ function nudgeableRowsOnly(
 // planned by lib/reminder-plan planCallReminder1h. Likewise the 24h stage sends
 // call_reminder_24h_v2 (same two params, plus a line asking for her thyroid
 // report) when the switch covers her, no report has arrived and she did not
-// answer "no" (planCallReminder24h). The 6-hour report reminder, a free-form
+// answer "no" (planCallReminder24h). The report reminder, a free-form
 // text, is planned beside them (planReportNudges).
 const CALL_TEMPLATE_24H = CALL_REMINDER_24H_TEMPLATE;
 const CALL24_SENT_TITLE = "Call Reminder 24h Sent";
@@ -477,7 +477,7 @@ export async function GET(req: NextRequest) {
         phone: c.phone,
       });
 
-    // The 6-hour report reminder starts from her call, read exactly as the
+    // The report reminder starts from her call, read exactly as the
     // call reminders read it: a booked row whose slot Cal.com confirms, still
     // more than an hour away (planReportNudgeBase; no Cal.com, nobody). Only
     // the women the switch covers go on to the opt-out and flow-state reads.
@@ -587,10 +587,11 @@ export async function GET(req: NextRequest) {
         }),
       ] as const),
     );
-    // The one free report reminder, 6 to 23 h after she said she has a report
-    // (yes or an old one). Opted out: never; list unreadable: held, like the
-    // marketing nudges. Civil hours only: it is a text from the coach, and the
-    // 23 h window always leaves a 09:00-21:00 slot after the 6 h mark.
+    // The one free report reminder (lib/reminder-plan reportNudgeTiming): 2 h
+    // after she said yes or old, 3 h after an unanswered question, 1 h for a
+    // same-day call, never after 23 h. Opted out: never; list unreadable:
+    // held, like the marketing nudges. Civil hours only: it is a text from
+    // the coach.
     const reportNudgePlan = planReportNudges({
       base: nudgeBase,
       now: runAt,
@@ -675,7 +676,7 @@ export async function GET(req: NextRequest) {
       call24SameDaySkipped: sameDay24,
       // WA_TEMPLATES_V3: "off" means today's templates. Counts only.
       templatesV3,
-      // The 6-hour report reminder (free-form text), counts only. `base` is
+      // The report reminder (free-form text), counts only. `base` is
       // every booked call more than an hour away that Cal.com confirms (0
       // while WA_TEMPLATES_V3 is unset: not planned at all).
       reportNudge: {
@@ -796,8 +797,10 @@ export async function GET(req: NextRequest) {
         })),
         wouldNudgeReport: reportNudgePlan.candidates.map((c) => ({
           row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
+          kind: c.kind,
           answer: c.answer,
-          hoursSinceAnswer: Math.round(((runAt - c.answeredAt) / 3600000) * 10) / 10,
+          sameDay: c.sameDay,
+          hoursSinceAnswer: Math.round(((runAt - c.refAt) / 3600000) * 10) / 10,
           hoursUntilCall: Math.round(c.hoursUntil * 10) / 10,
         })),
         wouldRemindCall1h: call1Plan.candidates.map((c) => ({
@@ -1123,8 +1126,8 @@ export async function GET(req: NextRequest) {
     // joined (planned only between 09:00 and 21:00 IST).
     await sendShowUp(showUp.noShow);
 
-    // The 6-hour report reminder, a free-form text inside the 24-hour window
-    // her answer tap opened (planned above). Nothing is stamped in the sheet:
+    // The report reminder, a free-form text inside the 24-hour window her
+    // tap opened (planned above). Nothing is stamped in the sheet:
     // D1 remembers. claimReportNudge is the only per-woman D1 call, made right
     // before the send, and only "won" sends, so a report that arrived since
     // this run's read, or a second isolate, stops it. Mirrored into her inbox
@@ -1133,9 +1136,9 @@ export async function GET(req: NextRequest) {
     for (const c of reportNudgePlan.candidates) {
       // Out of budget: not claimed, so the next poll picks her up.
       if (!takeSend()) continue;
-      const out = await sendReportNudge(c.phone, {
+      const out = await sendReportNudge(c.phone, c.kind, {
         now: Date.now(),
-        claim: (phone, at) => claimReportNudge(ledgerDb, phone, at),
+        claim: (phone, at, kind) => claimReportNudge(ledgerDb, phone, at, kind),
         send: (phone, text) => sendWhatsAppText(phone, text),
         mirror: (phone, text, messageId) =>
           appendMessage({
@@ -1157,7 +1160,7 @@ export async function GET(req: NextRequest) {
         console.warn(`[payment-reminder] report reminder ***${c.phone.slice(-4)} sent, but the Messages tab mirror failed`);
       }
       results.push({
-        job: "report_nudge_6h", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
+        job: c.kind === "answered" ? "report_nudge" : "report_nudge_unanswered", row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
         sent: out.sent, template: "free-form text", detail: out.detail,
       });
     }
