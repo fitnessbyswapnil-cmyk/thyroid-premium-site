@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import {
   BridgeError, SPENT_COLUMNS, SYMPTOM_COLUMNS, clientFolder, clientFolderName, clientName, ensureNotesDoc, notesTemplate,
-  notesTitle, pairBridge, parseNotes, readNotesDoc, saveClientFile, type NotesKey, type NotesTemplate,
+  notesTitle, pairBridge, parseNotes, readNotesDoc, saveClientFile, sendClientLetter, type NotesKey, type NotesTemplate,
   type RawNotesSection,
 } from "./drive.ts";
 
@@ -72,7 +72,7 @@ function harness(opts: HarnessOpts = {}) {
    * pairRace: another Connect press stores this secret while the current
    * request waits for the lock.
    */
-  const faults: { createFile: boolean; pairRace: string | null } = { createFile: false, pairRace: null };
+  const faults: { createFile: boolean; pairRace: string | null; gmail: boolean } = { createFile: false, pairRace: null, gmail: false };
 
   const iter = <T,>(xs: T[]) => {
     let i = 0;
@@ -125,6 +125,8 @@ function harness(opts: HarnessOpts = {}) {
       getDateCreated: () => new Date(fileRec(id).created),
       getLastUpdated: () => new Date(fileRec(id).updated),
       moveTo: (folder: { getId(): string }) => { folderRec(folder.getId()); fileRec(id).parent = folder.getId(); return api; },
+      getParents: () => iter([fileRec(id).parent].filter((p) => folders.some((f) => f.id === p)).map(folderApi)),
+      getBlob: () => ({ getName: () => fileRec(id).name, getContentType: () => fileRec(id).mimeType, getBytes: () => fileRec(id).bytes ?? [] }),
     };
     return api;
   };
@@ -293,9 +295,28 @@ function harness(opts: HarnessOpts = {}) {
     getFileById: (id: string) => { fileRec(id); return fileApi(id); },
   };
 
+  /** Every email the script sent, as GmailApp was asked to send it. */
+  const sent: { to: string; subject: string; body: string; options: Record<string, unknown> }[] = [];
+  const GmailApp = {
+    createDraft: (to: string, subject: string, body: string, options: Record<string, unknown> = {}) => {
+      if (faults.gmail) throw new Error("Service invoked too many times for one day: email.");
+      return {
+        // GmailDraft.send() hands back the GmailMessage it sent.
+        send: () => {
+          sent.push({ to, subject, body, options });
+          const n = sent.length;
+          return { getId: () => `MSG${n}`, getThread: () => ({ getId: () => `THR${n}` }) };
+        },
+      };
+    },
+  };
+  const Session = { getEffectiveUser: () => ({ getEmail: () => OWNER }) };
+
   const ctx = vm.createContext({
     DriveApp,
     DocumentApp,
+    GmailApp,
+    Session,
     LockService: {
       getScriptLock: () => ({
         waitLock: () => {
@@ -379,6 +400,7 @@ function harness(opts: HarnessOpts = {}) {
     lock,
     queries,
     faults,
+    sent,
     folder: folderRec,
     file: fileRec,
     foldersIn: (parent: string) => folders.filter((f) => f.parent === parent),
@@ -397,7 +419,8 @@ const SECRET = "s3cret"; // set by hand in Script Properties: the manual path ha
 const PAIR = "pair-secret-0123456789abcdef";
 const OTHER = "another-secret-fedcba9876543210";
 const base = { name: "Meera K.", phone: "9876543210", when: "2026-11-09T09:30:00Z" };
-const ACTIONS = ["clientFolder", "ensureDoc", "readDoc", "saveFile"];
+const ACTIONS = ["clientFolder", "ensureDoc", "readDoc", "saveFile", "sendLetter"];
+const OWNER = "owner@example.com";
 const PDF = Buffer.from("%PDF-1.4 her TSH report · ©\n").toString("base64");
 
 const envelope = (action: string, over: Record<string, unknown> = {}) => ({ action, secret: SECRET, folderId: ROOT, ...over });
@@ -514,7 +537,7 @@ const herFolder = (h: Harness) => {
 test("a GET says the bridge is alive and which version it runs, and nothing else", () => {
   const r = harness().get();
   assert.equal(r.ok, true);
-  assert.equal(r.version, "v2");
+  assert.equal(r.version, "v3");
   assert.deepEqual(r.actions, ["pair", ...ACTIONS]);
   assert.ok(!JSON.stringify(r).includes(SECRET));
 });
@@ -1012,6 +1035,116 @@ test("an unreadable file is refused or reported, and the lock is still released"
   assert.equal(h.files.length, 0);
 });
 
+// ── sendLetter ──────────────────────────────────────────────────────────────
+
+const LETTER_CLIENT = { name: "Asha T.", phone: "9000000001" };
+/** Her letter PDF saved into her folder, as the PDF route does before a send. */
+const saveLetter = (h: Harness, over: Record<string, unknown> = {}) => {
+  const r = h.post(fileReq({ ...LETTER_CLIENT, fileName: "Onboarding letter.pdf", dedupeKey: "letter:1", ...over }));
+  assert.equal(r.ok, true);
+  return String(r.id);
+};
+const letterReq = (fileId: string, over: Record<string, unknown> = {}) =>
+  envelope("sendLetter", {
+    to: "a@example.com", subject: "Your onboarding letter", textBody: "Hello", htmlBody: "<p>Hello</p>",
+    fileId, name: "Coach", phone: LETTER_CLIENT.phone, ...over,
+  });
+
+test("sendLetter emails her PDF to one address from his Gmail, and says which message", () => {
+  const h = harness();
+  const fileId = saveLetter(h);
+  const r = h.post(letterReq(fileId));
+  assert.deepEqual(r, { ok: true, messageId: "MSG1", threadId: "THR1", from: OWNER });
+  assert.equal(h.sent.length, 1);
+  const [mail] = h.sent;
+  assert.equal(mail.to, "a@example.com");
+  assert.equal(mail.subject, "Your onboarding letter");
+  assert.equal(mail.body, "Hello");
+  assert.equal(mail.options.htmlBody, "<p>Hello</p>");
+  assert.equal(mail.options.name, "Coach");
+  const attachments = mail.options.attachments as { getName(): string; getContentType(): string }[];
+  assert.equal(attachments.length, 1);
+  assert.equal(attachments[0].getName(), "Onboarding letter.pdf");
+  assert.equal(attachments[0].getContentType(), "application/pdf");
+  // Only these options: nothing that adds a recipient.
+  assert.deepEqual(Object.keys(mail.options).sort(), ["attachments", "htmlBody", "name"]);
+  assert.equal(h.lock.waits, h.lock.releases);
+});
+
+test("sendLetter refuses anything but one plain address, and any cc, bcc or replyTo, before Gmail is touched", () => {
+  const h = harness();
+  const fileId = saveLetter(h);
+  for (const to of ["", "a@example.com,b@example.com", "a@example.com; b@example.com", "Her <a@example.com>", "a@example.com\nBcc: b@example.com", "nope", 7]) {
+    assert.equal(h.post(letterReq(fileId, { to })).error, "bad_recipient", JSON.stringify(to));
+  }
+  for (const field of ["cc", "bcc", "replyTo", "from", "recipients"]) {
+    const r = h.post(letterReq(fileId, { [field]: "b@example.com" }));
+    assert.equal(r.error, "bad_recipient", field);
+    assert.equal(r.detail, field);
+    // Even empty, the field is refused rather than ignored.
+    assert.equal(h.post(letterReq(fileId, { [field]: "" })).error, "bad_recipient", field);
+  }
+  assert.equal(h.sent.length, 0);
+});
+
+test("sendLetter attaches only a PDF in a client folder inside Client Notes, and only hers when the phone is given", () => {
+  const h = harness();
+  const fileId = saveLetter(h);
+  const refused = (id: string, over: Record<string, unknown> = {}) => assert.equal(h.post(letterReq(id, over)).error, "file_not_allowed", id);
+
+  // Not a file at all, or an empty id.
+  refused("NOPE");
+  refused("");
+  // A PDF straight in Client Notes, not in a client folder.
+  h.files.push({ id: "LOOSE", name: "x.pdf", parent: ROOT, trashed: false, mimeType: "application/pdf", description: null, created: 1, updated: 1, bytes: [] });
+  refused("LOOSE");
+  // A PDF elsewhere in his Drive.
+  h.files.push({ id: "MINE", name: "tax.pdf", parent: "MYDRIVE", trashed: false, mimeType: "application/pdf", description: null, created: 1, updated: 1, bytes: [] });
+  refused("MINE");
+  // A folder outside Client Notes that looks like a client folder.
+  const outside = h.addFolder(`Asha T. · ${LETTER_CLIENT.phone}`, { parent: "MYDRIVE" });
+  h.files.push({ id: "OUTSIDE", name: "x.pdf", parent: outside.id, trashed: false, mimeType: "application/pdf", description: null, created: 1, updated: 1, bytes: [] });
+  refused("OUTSIDE");
+  // Not a PDF, though in her folder.
+  const image = saveLetter(h, { fileName: "photo.jpg", mimeType: "image/jpeg", dedupeKey: "img:1" });
+  refused(image);
+  // Another woman's PDF, when the phone names her.
+  const other = h.post(fileReq({ name: "Other", phone: "9000000002", fileName: "x.pdf", dedupeKey: "letter:2" }));
+  refused(String(other.id));
+  // The same PDF passes when no phone is given: the folder rule alone holds.
+  assert.equal(h.post(letterReq(String(other.id), { phone: "" })).ok, true);
+  // A binned PDF.
+  h.file(fileId).trashed = true;
+  refused(fileId);
+
+  assert.equal(h.sent.length, 1);
+});
+
+test("sendLetter refuses an empty or oversized email instead of cutting it", () => {
+  const h = harness();
+  const fileId = saveLetter(h);
+  assert.equal(h.post(letterReq(fileId, { subject: " " })).error, "no_subject");
+  assert.equal(h.post(letterReq(fileId, { textBody: "", htmlBody: "" })).error, "no_body");
+  assert.equal(h.post(letterReq(fileId, { subject: "x".repeat(201) })).detail, "subject");
+  assert.equal(h.post(letterReq(fileId, { textBody: "x".repeat(20_001) })).detail, "textBody");
+  assert.equal(h.post(letterReq(fileId, { htmlBody: "x".repeat(20_001) })).detail, "htmlBody");
+  assert.equal(h.post(letterReq(fileId, { name: "x".repeat(81) })).detail, "name");
+  assert.equal(h.sent.length, 0);
+  // A subject with a line break goes as one line.
+  assert.equal(h.post(letterReq(fileId, { subject: "One\r\nTwo" })).ok, true);
+  assert.equal(h.sent[0].subject, "One Two");
+});
+
+test("sendLetter reports a Gmail failure as a script_error, having sent nothing", () => {
+  const h = harness();
+  const fileId = saveLetter(h);
+  h.faults.gmail = true;
+  const r = h.post(letterReq(fileId));
+  assert.equal(r.error, "script_error");
+  assert.equal(h.sent.length, 0);
+  assert.equal(h.lock.held, false);
+});
+
 // ── End to end, through the real worker client ─────────────────────────────
 
 test("the worker client and the script agree on every field, end to end", async () => {
@@ -1058,7 +1191,25 @@ test("the worker client and the script agree on every field, end to end", async 
   assert.notEqual(replaced.id, saved.id);
   assert.equal(h.file(saved.id).trashed, true);
 
-  assert.equal(h.foldersIn(ROOT).length, 1, "one folder for everything about her");
+  const letter = await saveClientFile({ ...LETTER_CLIENT, fileName: "Onboarding letter.pdf", mimeType: "application/pdf", base64: PDF, dedupeKey: "letter:1" }, cfg, opts);
+  const mail = await sendClientLetter(
+    { to: "a@example.com", subject: "Your letter", textBody: "Hello", htmlBody: "<p>Hello</p>", fileId: letter.id, name: "Coach", phone: LETTER_CLIENT.phone },
+    cfg,
+    opts,
+  );
+  assert.deepEqual(mail, { messageId: "MSG1", threadId: "THR1", from: OWNER });
+  assert.equal(h.sent.length, 1);
+  await assert.rejects(
+    sendClientLetter({ to: "a@example.com", subject: "x", textBody: "x", htmlBody: "", fileId: replaced.id, name: "", phone: LETTER_CLIENT.phone }, cfg, opts),
+    (e: unknown) => e instanceof BridgeError && e.code === "file_not_allowed",
+  );
+  await assert.rejects(
+    sendClientLetter({ to: "a@example.com, b@example.com", subject: "x", textBody: "x", htmlBody: "", fileId: letter.id, name: "" }, cfg, opts),
+    (e: unknown) => e instanceof BridgeError && e.code === "bad_recipient",
+  );
+  assert.equal(h.sent.length, 1);
+
+  assert.equal(h.foldersIn(ROOT).length, 2, "one folder for everything about her, one for the letter client");
   assert.equal(await readNotesDoc({ name: "Asha", phone: "9123456789" }, cfg, opts), null);
   assert.equal(h.lock.held, false);
 });

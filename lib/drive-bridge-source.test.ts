@@ -30,5 +30,5 @@ test("the version the dashboard reports is the one the script answers with", () 
   const declared = GS.match(/^var VERSION_ = "([^"]+)";$/m)?.[1];
   assert.ok(declared, "scripts/drive-bridge.gs no longer declares var VERSION_");
   assert.equal(DRIVE_BRIDGE_VERSION, declared, STALE);
-  assert.equal(DRIVE_BRIDGE_VERSION, "v2");
+  assert.equal(DRIVE_BRIDGE_VERSION, "v3");
 });

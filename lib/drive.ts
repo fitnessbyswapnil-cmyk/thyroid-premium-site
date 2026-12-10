@@ -470,6 +470,53 @@ export async function clientFolder(
   return { id: j.id, url: j.url || folderUrl(j.id), created: Boolean(j.created) };
 }
 
+/** sendLetter's limits, in characters: the same numbers scripts/drive-bridge.gs enforces. */
+export const LETTER_MAX_SUBJECT = 200;
+export const LETTER_MAX_BODY = 20_000;
+export const LETTER_MAX_SENDER_NAME = 80;
+/** How long sendLetter waits: a cold script, a Drive read and a Gmail send. */
+export const SEND_LETTER_TIMEOUT_MS = 45_000;
+
+/**
+ * Email one PDF already in her folder (fileId) to one address, from his own
+ * Gmail, through the script (sendLetter). The script refuses a list of
+ * addresses, cc/bcc/replyTo, and any file that is not a PDF in a client folder
+ * inside "Client Notes" (and, with `phone`, in HER folder).
+ *
+ * `name` is the sender's display name on the email, not hers. Not idempotent:
+ * every call that succeeds is one more email, so the caller holds a claim
+ * (lib/onboarding-send) around it.
+ */
+export async function sendClientLetter(
+  input: { to: string; subject: string; textBody: string; htmlBody: string; fileId: string; name: string; phone?: string },
+  cfg: BridgeConfig,
+  opts: BridgeCallOptions = {},
+): Promise<{ messageId: string; threadId: string; from: string }> {
+  const payload: Record<string, unknown> = {
+    to: input.to.trim(),
+    subject: input.subject.replace(/[\r\n]+/g, " ").trim(),
+    textBody: input.textBody,
+    htmlBody: input.htmlBody,
+    fileId: input.fileId.trim(),
+    name: input.name.replace(/[\r\n"<>]+/g, " ").trim(),
+  };
+  const phone = digits10(input.phone ?? "");
+  if (phone) payload.phone = phone;
+  const j = await callBridge<{ messageId?: unknown; threadId?: unknown; from?: unknown }>(
+    "sendLetter",
+    payload,
+    cfg,
+    { timeoutMs: SEND_LETTER_TIMEOUT_MS, ...opts },
+  );
+  const messageId = typeof j.messageId === "string" ? j.messageId : "";
+  if (!messageId) throw new BridgeError("no_id");
+  return {
+    messageId,
+    threadId: typeof j.threadId === "string" ? j.threadId : "",
+    from: typeof j.from === "string" ? j.from : "",
+  };
+}
+
 /**
  * Hand a freshly deployed script its secret. The script adopts it only while
  * it has none (trust on first use) and answers already_paired otherwise. It
@@ -502,8 +549,21 @@ export function bridgeHint(err: BridgeError): string {
         ? `The script has no SHARED_SECRET. In the Apps Script open Project Settings → Script Properties and add SHARED_SECRET with the value of ${BRIDGE_SECRET_ENV}.`
         : "The script is deployed but not paired yet. Use “Connect Google Drive” and paste its Web app URL.";
     case "unknown_action":
-      // A worker newer than the deployed script: v1 knew only ensureDoc.
+      // A worker newer than the deployed script: v1 knew only ensureDoc, v2 had no sendLetter.
+      if (err.detail === "sendLetter") {
+        return "Your Drive script is older than this button. Open Connect Google Drive, copy the new script into Apps Script, and deploy it as a New version (Manage deployments → Edit → New version). Allow the Gmail permission when Google asks.";
+      }
       return "The deployed script is older than this site. Copy the script from “Connect Google Drive”, paste it over Code.gs, then Deploy → Manage deployments → Edit → Version: New version.";
+    case "bad_recipient":
+      return "The email must go to exactly one address, with no cc or bcc. Check her email and send again.";
+    case "file_not_allowed":
+      return "That PDF is not in her folder in Client Notes, so it cannot be emailed. Make the letter again, then send.";
+    case "too_long":
+      return `The ${err.detail || "email"} is too long to send. Shorten it and send again.`;
+    case "no_subject":
+      return "The email has no subject. Add one and send again.";
+    case "no_body":
+      return "The email has no text. Add the letter text and send again.";
     case "already_paired":
       return "That script is already paired with another key. In the Apps Script open Project Settings → Script Properties, delete SHARED_SECRET, then connect again.";
     case "folder_not_found":

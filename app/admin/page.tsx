@@ -1,10 +1,12 @@
 "use client";
 
 /**
- * /admin — the shell. Two tabs over one URL:
+ * /admin — the shell. Four tabs over one URL:
  *
+ *   Today      → what to do now
  *   Pipeline   → what is happening with each lead, and what to do next
  *   Analytics  → funnel, ROAS, ad quality, follow-up queue
+ *   Letters    → a new client's onboarding letter: draft, PDF, send from Gmail
  *
  * The analytics view is the original /admin page, moved to AnalyticsDashboard
  * verbatim rather than rewritten. Every number in it is load-bearing — ROAS,
@@ -22,10 +24,11 @@ import { useEffect, useState, useCallback } from "react";
 import AnalyticsDashboard from "./AnalyticsDashboard";
 import Today from "./Today";
 import Pipeline from "./Pipeline";
+import Letters from "./Letters";
 import { LIGHT, DARK, FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
 
-type Tab = "today" | "pipeline" | "analytics";
+type Tab = "today" | "pipeline" | "analytics" | "letters";
 const THEME_STORE = "admin_theme";
 
 export default function AdminShell() {
@@ -35,7 +38,7 @@ export default function AdminShell() {
   // admin API calls at once. Each one that landed on a cold worker spent
   // 1.3-2 s of CPU booting the bundle, and some died with Cloudflare error 1102
   // (exceededCpu), the Analytics tab's calls among them, unseen behind Today.
-  const [mounted, setMounted] = useState<Record<Tab, boolean>>({ today: false, pipeline: false, analytics: false });
+  const [mounted, setMounted] = useState<Record<Tab, boolean>>({ today: false, pipeline: false, analytics: false, letters: false });
   const show = useCallback((x: Tab) => {
     setTab(x);
     setMounted((m) => (m[x] ? m : { ...m, [x]: true }));
@@ -47,7 +50,7 @@ export default function AdminShell() {
   useEffect(() => {
     const read = () => {
       const h = (window.location.hash || "").replace("#", "");
-      show(h === "analytics" ? "analytics" : h === "pipeline" ? "pipeline" : "today");
+      show(h === "analytics" ? "analytics" : h === "pipeline" ? "pipeline" : h === "letters" ? "letters" : "today");
     };
     read();
     // A bare /admin lands on Today AND says so in the address bar, so the URL
@@ -116,6 +119,7 @@ export default function AdminShell() {
               { id: "today" as const, label: "Today" },
               { id: "pipeline" as const, label: "Pipeline" },
               { id: "analytics" as const, label: "Analytics" },
+              { id: "letters" as const, label: "Letters" },
             ]).map((x) => {
               const on = tab === x.id;
               return (
@@ -192,6 +196,9 @@ export default function AdminShell() {
         </div>
         <div style={{ display: tab === "analytics" ? "block" : "none" }}>
           {mounted.analytics && <AnalyticsDashboard dark={dark} />}
+        </div>
+        <div style={{ display: tab === "letters" ? "block" : "none" }}>
+          {mounted.letters && (adminKey ? <Letters adminKey={adminKey} dark={dark} /> : <KeyGate t={t} />)}
         </div>
       </div>
     </main>

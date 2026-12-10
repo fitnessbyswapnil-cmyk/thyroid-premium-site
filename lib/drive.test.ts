@@ -345,7 +345,15 @@ test("each refusal he can fix himself gets the fix, in plain words", () => {
   assert.match(hint("already_paired"), /delete SHARED_SECRET/);
   assert.match(hint("unknown_action", "saveFile"), /New version/);
   assert.match(hint("doc_not_found"), /Press Notes first/);
-  for (const code of ["not_configured", "unauthorized", "script_not_configured", "already_paired", "unknown_action", "doc_not_found", "timeout"]) {
+  // A script deployed before sendLetter existed: the fix, and the Gmail permission it will ask for.
+  assert.match(hint("unknown_action", "sendLetter"), /older than this button/);
+  assert.match(hint("unknown_action", "sendLetter"), /New version/);
+  assert.match(hint("unknown_action", "sendLetter"), /Gmail permission/);
+  assert.doesNotMatch(hint("unknown_action", "saveFile"), /Gmail/);
+  assert.match(hint("bad_recipient"), /exactly one address/);
+  assert.match(hint("file_not_allowed"), /her folder/);
+  assert.match(hint("too_long", "subject"), /subject is too long/);
+  for (const code of ["not_configured", "unauthorized", "script_not_configured", "already_paired", "unknown_action", "doc_not_found", "timeout", "bad_recipient", "file_not_allowed"]) {
     assert.ok(!hint(code).includes("!"), code);
   }
 });

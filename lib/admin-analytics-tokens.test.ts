@@ -25,7 +25,8 @@ const read = (p: string) => readFileSync(join(root, p), "utf8");
 const ANALYTICS = "app/admin/AnalyticsDashboard.tsx";
 const CREATIVES = "app/admin/CreativeOutcomes.tsx";
 const SHELL = "app/admin/page.tsx";
-const FILES = [ANALYTICS, CREATIVES, SHELL];
+const LETTERS = "app/admin/Letters.tsx";
+const FILES = [ANALYTICS, CREATIVES, SHELL, LETTERS];
 
 /** Every match with its line number, so a failure names the line rather than printing the file. */
 function hits(src: string, re: RegExp): string[] {
