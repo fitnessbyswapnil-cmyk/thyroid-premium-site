@@ -63,7 +63,7 @@ const at = (needle: string) => {
   assert.ok(i > 0, `the card no longer has: ${needle}`);
   return i;
 };
-const IN_SIGHT_ROW = at("{/* In sight: her report, and the one control that opens the rest. */}");
+const IN_SIGHT_ROW = at("{/* In sight: the one control that opens the rest. Her report is at the top. */}");
 const UNDER_MORE = at('{/* Under "More".');
 const QUIET_ROW = at('{/* Quiet links, under "More": everything that is not the next thing. */}');
 const AFTER_LINKS = at("{/* Before the call, not after it: the checks missed most often. */}");
@@ -103,14 +103,15 @@ test("what is under More is hidden, not unmounted, so a send in flight keeps its
 });
 
 test("the quiet links sit where the rule puts them, and none was dropped", () => {
-  const inSight = CARD.slice(IN_SIGHT_ROW, UNDER_MORE);
+  // In sight is everything above "More": her report button sits at the top of the card, beside her status.
+  const inSight = CARD.slice(0, UNDER_MORE);
   const quiet = CARD.slice(QUIET_ROW, AFTER_LINKS);
   const mark: Record<QuietLink, RegExp> = {
     whatsapp: /href=\{card\.wa\}/,
     drive: /onClick=\{\(\) => void tools\.openFolder\(\)\}/,
     notes: /title="Open her call-notes Doc" onClick=\{\(\) => void tools\.openNotes\(\)\}/,
     summary: /title="Make her summary PDF again" onClick=\{\(\) => void tools\.makeSummary\(\)\}/,
-    report: /href=\{card\.report\.url\}/,
+    report: /<ReportButton t=\{t\} adminKey=\{hooks\.adminKey\} name=\{card\.name\} report=\{card\.report\} reportPending=\{card\.reportPending\} \/>/,
   };
   for (const link of Object.keys(mark) as QuietLink[]) {
     const stays = quietLinkStaysInSight(link);

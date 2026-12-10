@@ -26,6 +26,7 @@ import { useEffect, useMemo, useState, type JSX } from "react";
 import { FONT, FS, SP, RADIUS, EASE, stageRamp, type Tokens } from "./tokens";
 import { StatusPill, type PillTone } from "./ui/StatusPill";
 import { JourneySteps } from "./ui/JourneySteps";
+import { ReportButton, ScoreChip } from "./ui/LeadExtras";
 import { DROP_STEPS, inDropBar, type ClientCard, type DropKey, type FunnelBar } from "@/lib/next-action";
 
 export type OverviewCounts = { leads: number; booked: number; attended: number; won: number };
@@ -223,7 +224,7 @@ function StageRail({ t, bars, selected, onSelect, hereNow, dropAt }: {
   );
 }
 
-function WomanRow({ t, c }: { t: Tokens; c: ClientCard }) {
+function WomanRow({ t, c, adminKey }: { t: Tokens; c: ClientCard; adminKey: string }) {
   return (
     <li className="ov-woman" style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", gap: `${SP[1]}px ${SP[3]}px`, alignItems: "start", padding: "16px 4px", borderTop: `1px solid ${t.hairline}` }}>
       <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: "50%", display: "grid", placeItems: "center", background: t.tealFill1, color: t.teal, fontWeight: 700, fontSize: FS.sm }}>
@@ -232,10 +233,16 @@ function WomanRow({ t, c }: { t: Tokens; c: ClientCard }) {
       <div style={{ display: "grid", gap: SP[2], minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: SP[2], flexWrap: "wrap" }}>
           <div style={{ minWidth: 0 }}>
-            <p style={{ fontSize: FS.md, fontWeight: 700, color: t.ink1, margin: 0, lineHeight: 1.3 }}>{c.name || "No name"}</p>
+            <div style={{ display: "flex", alignItems: "center", gap: SP[2], flexWrap: "wrap" }}>
+              <p style={{ fontSize: FS.md, fontWeight: 700, color: t.ink1, margin: 0, lineHeight: 1.3 }}>{c.name || "No name"}</p>
+              <ScoreChip t={t} score={c.score} />
+            </div>
             {c.context && <p style={{ fontSize: FS.sm, color: t.ink2, margin: "2px 0 0", lineHeight: 1.45 }}>{c.context}</p>}
           </div>
-          <StatusPill t={t} tone={c.status.tone}>{c.status.label}</StatusPill>
+          <div style={{ display: "flex", alignItems: "center", gap: SP[2], flexWrap: "wrap" }}>
+            <ReportButton t={t} adminKey={adminKey} name={c.name} report={c.report} reportPending={c.reportPending} />
+            <StatusPill t={t} tone={c.status.tone}>{c.status.label}</StatusPill>
+          </div>
         </div>
         <JourneySteps t={t} steps={c.steps} ariaLabel={`${c.name || "Her"}: journey`} />
       </div>
@@ -333,7 +340,7 @@ function MovingForward({ t, adminKey, days }: { t: Tokens; adminKey: string; day
             </p>
           ) : (
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-              {visible.map((c) => <WomanRow key={c.key} t={t} c={c} />)}
+              {visible.map((c) => <WomanRow key={c.key} t={t} c={c} adminKey={adminKey} />)}
             </ul>
           )}
           {shown.length > LIST_FIRST && (

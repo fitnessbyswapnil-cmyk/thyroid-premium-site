@@ -170,6 +170,10 @@ export type CardFacts = {
   won: boolean;
   agreedButUnpaid: boolean;
   report: { url: string; count: number; savedAt: number; mediaId?: string } | null;
+  /** Reports she sent on WhatsApp that are not in Drive yet (the retry job is still trying): the newest one's media id. */
+  reportPending?: { mediaId: string; count: number } | null;
+  /** Her quiz "Thyroid Score", 0-100, or null. */
+  score?: number | null;
   marks: Marks;
   inbox: InboxStats;
   /** Her item on lib/journey's needs-action list, and its place on it. */
@@ -192,6 +196,8 @@ export type CardContext = {
   now: number;
   marks?: Map<string, Marks>;
   reports?: Map<string, { url: string; count: number; savedAt: number; mediaId?: string }>;
+  /** Phone → her newest report not yet in Drive (lib/report-save unsavedReportsForPhones). */
+  unsavedReports?: Map<string, { mediaId: string; count: number }>;
   inbox?: Map<string, InboxStats>;
   queue?: Map<string, { item: ActionItem; index: number }>;
   drafts?: Map<string, { text: string; wa: string }>;
@@ -269,6 +275,10 @@ export type ClientCard = {
   /** The 30-minute target for her summary, from the END of her call. */
   summaryDue: { at: string; overdue: boolean } | null;
   report: { url: string; count: number; mediaId?: string } | null;
+  /** A report she sent that is not in Drive yet: opened through /api/admin/media. Null when `report` is set. */
+  reportPending: { mediaId: string; count: number } | null;
+  /** Her quiz "Thyroid Score", 0-100, or null when she has none. */
+  score: number | null;
   /** wa.me for the quiet WhatsApp link. */
   wa: string;
   /** The drop-off funnel (Today): the furthest of Lead … Paid she reached. */
@@ -414,6 +424,8 @@ export function factsOf(j: Journey, ctx: CardContext): CardFacts {
     won: j.won,
     agreedButUnpaid: j.agreedButUnpaid,
     report: report ? { url: report.url, count: report.count, savedAt: report.savedAt, mediaId: report.mediaId } : null,
+    reportPending: !report && phone ? ctx.unsavedReports?.get(phone) ?? null : null,
+    score: j.thyroidScore ?? null,
     marks: (phone && ctx.marks?.get(phone)) || {},
     inbox: (phone && ctx.inbox?.get(phone)) || EMPTY_INBOX,
     action: q?.item ?? null,
@@ -1232,6 +1244,8 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
     bookingUid: f.booking?.uid ?? "",
     summaryDue: r ? { at: new Date(r.due).toISOString(), overdue: r.overdue } : null,
     report: f.report ? { url: f.report.url, count: f.report.count, mediaId: f.report.mediaId } : null,
+    reportPending: f.report ? null : f.reportPending ?? null,
+    score: f.score ?? null,
     wa: f.draft?.wa || waPlain(f.phone),
     drop: dropStepOf(f),
     reached: reachedList(f.reached),

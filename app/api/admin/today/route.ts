@@ -39,7 +39,7 @@ import { draftMessage, draftWaLink } from "@/lib/draft-message";
 import { decisionBadge, findColumn } from "@/lib/decision-maker";
 import { dmPresenceRate, type PresenceRecord } from "@/lib/dm-presence";
 import { cachedSpend } from "@/lib/ads-cache";
-import { savedReportsForPhones } from "@/lib/report-save";
+import { savedReportsForPhones, unsavedReportsForPhones } from "@/lib/report-save";
 import { readMarks } from "@/lib/journey-marks";
 import {
   buildCard, cardCounts, dropOffFunnel, dropStepOf, factsOf, inboxStats, inDropBar, sameIstDay, sortCards,
@@ -441,12 +441,14 @@ export async function GET(req: NextRequest) {
   const phones = [
     ...new Set([...cardIds, ...cohort.map((j) => j.id)].map((id) => digits10(byId.get(id)?.phone ?? "")).filter((p) => p.length === 10)),
   ];
-  const [marks, reports, flags, links, confirmSales] = await Promise.all([
+  const [marks, reports, unsavedReports, flags, links, confirmSales] = await Promise.all([
     readMarks(phones),
     savedReportsForPhones(phones).catch((e) => {
       console.error("[today] saved reports lookup failed (swallowed):", e instanceof Error ? e.message : String(e));
       return new Map<string, { url: string; savedAt: number; count: number }>();
     }),
+    // Reports she sent that are not in Drive yet: the desk opens them from WhatsApp.
+    unsavedReportsForPhones(phones).catch(() => new Map<string, { mediaId: string; count: number }>()),
     // Every way of not knowing a flag reads as off: the one-click send then
     // falls back to "Send from your phone", never to an unapproved template.
     readFlags().catch(() => null),
@@ -483,6 +485,7 @@ export async function GET(req: NextRequest) {
     now,
     marks,
     reports,
+    unsavedReports,
     inbox,
     queue: queueAt,
     drafts,

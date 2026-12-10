@@ -18,6 +18,8 @@ import { fetchAllBookings } from "@/lib/cal-bookings";
 import { readCalls } from "@/lib/crm-calls";
 import { readMessages } from "@/lib/wa-messages";
 import type { CallRecord, Dataset, LeadRecord, MessageEvent } from "./metrics.ts";
+import { storedPatternScore } from "./decode-resume.ts";
+import { THYROID_SCORE_HEADER } from "./leads-header.ts";
 
 export type LoadedDataset = {
   data: Dataset;
@@ -75,6 +77,9 @@ async function loadLeads(): Promise<LeadRecord[]> {
     adId: col("UTM Content"),
     // The quiz score the Today queue has always used; the plain header is newer.
     score: col("Lead Score (/100)") >= 0 ? col("Lead Score (/100)") : col("Lead Score"),
+    // The score she saw on her result; older rows carry it only inside the struggles sentence.
+    thyroidScore: col(THYROID_SCORE_HEADER),
+    struggles: col("Weight Struggles"),
   };
   const cell = (r: string[], i: number) => (i >= 0 ? String(r[i] ?? "").trim() : "");
   const out: LeadRecord[] = [];
@@ -98,6 +103,7 @@ async function loadLeads(): Promise<LeadRecord[]> {
       programmeCollected: num(cell(r, C.programmeCollected)),
       city: cell(r, C.city),
       leadScore: num(cell(r, C.score)),
+      thyroidScore: storedPatternScore(cell(r, C.thyroidScore), cell(r, C.struggles)),
       adId: cell(r, C.adId),
     });
   }

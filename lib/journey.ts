@@ -198,6 +198,8 @@ export type Journey = {
   /** Latest payment that is not a programme sale — the ₹299 fee, or another amount. */
   consultPaidAt: string | null;
   leadScore: number | null;
+  /** Her newest "Thyroid Score" (0-100, what her result showed), or null. */
+  thyroidScore?: number | null;
   city: string;
   lastActivityAt: string | null;
   /** When the daily job moved her to nurture; null = never, or released. */
@@ -343,6 +345,7 @@ export function journeysOf(data: Dataset, ctx: JourneyContext): Journey[] {
       won,
       consultPaidAt,
       leadScore: scores.length ? scores[scores.length - 1] : null,
+      thyroidScore: [...p.rows].reverse().find((r) => r.thyroidScore != null)?.thyroidScore ?? null,
       city: [...p.rows].reverse().find((r) => r.city)?.city ?? "",
       lastActivityAt: Number.isFinite(lastActivity) ? new Date(lastActivity).toISOString() : null,
       nurtureSince,

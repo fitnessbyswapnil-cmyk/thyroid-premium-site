@@ -125,6 +125,8 @@ export type LeadRecord = {
   city?: string;
   /** "Lead Score" — quiz score, used for the abandoned-checkout nudge. */
   leadScore?: number | null;
+  /** "Thyroid Score" — the 0-100 score her result screen showed her (lib/decode-resume storedPatternScore). Shown on the desk only. */
+  thyroidScore?: number | null;
   /** "UTM Content" — the ad that brought her, as the row holds it. Read only by outcomesByAd. */
   adId?: string;
 };
