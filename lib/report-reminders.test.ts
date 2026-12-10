@@ -2,7 +2,7 @@
  * The report reminders (lib/reminder-plan): which 24-hour reminder template
  * she gets (call_reminder_24h_v3 with the report line, or today's
  * call_reminder_24h), the config-error fallback between them, and the one free
- * 6-hour report reminder. Pure planners plus the claim-then-send step with fake
+ * report reminder (2 h after yes/old, 3 h unanswered, 1 h same day). Pure planners plus the claim-then-send step with fake
  * senders; the claim itself runs on the real SQL against node:sqlite.
  * No network, fake identities only. Run: `npm test`
  */
@@ -15,6 +15,11 @@ import {
   CALL_REMINDER_24H_TEMPLATE,
   CALL_REMINDER_24H_V2_TEMPLATE,
   REPORT_NUDGE_AFTER_MS,
+  REPORT_NUDGE_UNANSWERED_AFTER_MS,
+  REPORT_NUDGE_UNANSWERED_TEXT,
+  REPORT_NUDGE_SAME_DAY_AFTER_MS,
+  REPORT_NUDGE_CALL_MIN_HOURS,
+  reportNudgeTiming,
   REPORT_NUDGE_TEXT,
   REPORT_NUDGE_UNTIL_MS,
   formatSessionTimeIST,
@@ -29,7 +34,7 @@ import {
   type SendOutcome,
   type TemplateAttempt,
 } from "./reminder-plan.ts";
-import { claimReportNudge, markReportReceived, readFlowStates, recordReportAnswer } from "./wa-flow-state.ts";
+import { claimReportNudge, markReportAsked, markReportReceived, readFlowStates, recordReportAnswer } from "./wa-flow-state.ts";
 
 const HOUR = 60 * 60 * 1000;
 const MIN = 60 * 1000;
@@ -41,7 +46,7 @@ const HER = "9999900001";
 const OTHER = "9999900002";
 
 function state(o: Partial<ReportFlowState> = {}): ReportFlowState {
-  return { reportAnswer: null, reportAnsweredAt: null, reportReceivedAt: null, reportNudgedAt: null, ...o };
+  return { reportAnswer: null, reportAskedAt: null, reportAnsweredAt: null, reportReceivedAt: null, reportNudgedAt: null, ...o };
 }
 const flowsOf = (s: ReportFlowState, phone = HER) => new Map([[phone, s]]);
 
@@ -167,7 +172,7 @@ test("fallback: today's template alone, refused, is just a failure (nothing to f
   assert.equal(out.newRefused, false);
 });
 
-// ── The 6-hour report reminder ───────────────────────────────────────────────
+// ── The report reminder ──────────────────────────────────────────────────────
 
 const COLS = { name: 0, phone: 1, email: 2, bookingStatus: 3, sessionDate: 4, sessionTime: 5 };
 const bookedRow = (o: { phone?: string; status?: string; date?: string; time?: string } = {}) => [
@@ -213,18 +218,28 @@ test("nudge text: exactly as written, no dash, no banned word, no price", () => 
   assert.doesNotMatch(REPORT_NUDGE_TEXT, /[–—]|unlock|elevate|transform|journey|weigh|₹|rs\.?\s?\d/i);
 });
 
-test("nudge window: 5h59 no, 6h yes, 23h yes, 23h and a minute no", () => {
-  assert.equal(REPORT_NUDGE_AFTER_MS, 6 * HOUR);
+test("nudge text: exactly as written, no dash, no banned word, no price", () => {
+  assert.equal(
+    REPORT_NUDGE_UNANSWERED_TEXT,
+    "Hi 🙂 Did you see my question above about your thyroid blood report (TSH, T3, T4)?\n\n📄 If you have one, send a photo or the PDF right here. No report? That is fine, come to the call anyway.",
+  );
+  assert.doesNotMatch(REPORT_NUDGE_UNANSWERED_TEXT, /[–—]|unlock|elevate|transform|journey|weigh|₹|rs\.?\s?\d/i);
+});
+
+test("nudge window (next-day call, she said yes): 1h59 no, 2h yes, 23h yes, 23h and a minute no", () => {
+  assert.equal(REPORT_NUDGE_AFTER_MS, 2 * HOUR);
   assert.equal(REPORT_NUDGE_UNTIL_MS, 23 * HOUR);
-  const early = nudges({ answeredAgo: 6 * HOUR - MIN });
+  const early = nudges({ answeredAgo: 2 * HOUR - MIN });
   assert.equal(early.candidates.length, 0);
   assert.equal(early.skipped.tooSoon, 1);
 
-  const due = nudges({ answeredAgo: 6 * HOUR });
+  const due = nudges({ answeredAgo: 2 * HOUR });
   assert.equal(due.candidates.length, 1);
   assert.equal(due.candidates[0].phone, HER);
+  assert.equal(due.candidates[0].kind, "answered");
   assert.equal(due.candidates[0].answer, "yes");
-  assert.equal(due.candidates[0].answeredAt, NOW - 6 * HOUR);
+  assert.equal(due.candidates[0].refAt, NOW - 2 * HOUR);
+  assert.equal(due.candidates[0].sameDay, false);
 
   assert.equal(nudges({ answeredAgo: 23 * HOUR }).candidates.length, 1);
   const late = nudges({ answeredAgo: 23 * HOUR + MIN });
@@ -232,11 +247,69 @@ test("nudge window: 5h59 no, 6h yes, 23h yes, 23h and a minute no", () => {
   assert.equal(late.skipped.windowClosed, 1);
 });
 
-test("nudge: only after yes or an old report; never after no, no answer, a report, or a nudge already sent", () => {
+test("nudge, no button tapped (next-day call): 3 h after the question, the unanswered kind", () => {
+  assert.equal(REPORT_NUDGE_UNANSWERED_AFTER_MS, 3 * HOUR);
+  const asked = (ago: number) => ({ reportAnswer: null, reportAnsweredAt: null, reportAskedAt: NOW - ago });
+  const early = nudges({ s: asked(3 * HOUR - MIN) });
+  assert.equal(early.candidates.length, 0);
+  assert.equal(early.skipped.tooSoon, 1);
+  const due = nudges({ s: asked(3 * HOUR) });
+  assert.equal(due.candidates.length, 1);
+  assert.equal(due.candidates[0].kind, "unanswered");
+  assert.equal(due.candidates[0].answer, null);
+  assert.equal(due.candidates[0].refAt, NOW - 3 * HOUR);
+  assert.equal(nudges({ s: asked(23 * HOUR + MIN) }).skipped.windowClosed, 1);
+  // Never asked: nothing to remind her about.
+  assert.equal(nudges({ s: { reportAnswer: null, reportAnsweredAt: null, reportAskedAt: null } }).skipped.notAsked, 1);
+});
+
+test("nudge timing: same IST date, or a call under 6 h away, is same day (1 h, 1 h floor); otherwise 2 h / 3 h and a 2 h floor", () => {
+  // 10:00 IST on 9 Dec, call 16:00 IST the same day.
+  const ten = Date.parse("2026-12-09T04:30:00Z");
+  const four = Date.parse("2026-12-09T10:30:00Z");
+  assert.deepEqual(reportNudgeTiming("answered", ten, four), { sameDay: true, afterMs: REPORT_NUDGE_SAME_DAY_AFTER_MS, callMinHours: 1 });
+  assert.deepEqual(reportNudgeTiming("unanswered", ten, four), { sameDay: true, afterMs: HOUR, callMinHours: 1 });
+  // 22:00 IST on 8 Dec, call 03:00 IST on 9 Dec: another date but under 6 h away.
+  assert.equal(reportNudgeTiming("answered", Date.parse("2026-12-08T16:30:00Z"), Date.parse("2026-12-08T21:30:00Z")).sameDay, true);
+  // Next day.
+  assert.deepEqual(reportNudgeTiming("answered", NOW, SLOT), { sameDay: false, afterMs: 2 * HOUR, callMinHours: REPORT_NUDGE_CALL_MIN_HOURS });
+  assert.deepEqual(reportNudgeTiming("unanswered", NOW, SLOT), { sameDay: false, afterMs: 3 * HOUR, callMinHours: 2 });
+});
+
+test("nudge, same-day call: due 1 h after her answer or the question, and held off once the call is 1 h away", () => {
+  // Her call at 16:00 IST on 9 Dec; she answered (or was asked) at 10:00 IST.
+  const ten = Date.parse("2026-12-09T04:30:00Z");
+  const four = Date.parse("2026-12-09T10:30:00Z");
+  const sameDayBase = (now: number) => base([bookedRow({ time: "16:00" })], gate({ [HER]: [four] }), now);
+  const at = (now: number, s: Partial<ReportFlowState>) =>
+    nudges({ now, candidates: sameDayBase(now), s: { reportAnsweredAt: ten, ...s } });
+
+  assert.equal(at(ten + HOUR - MIN, {}).skipped.tooSoon, 1);
+  const yes = at(ten + HOUR, {});
+  assert.equal(yes.candidates.length, 1);
+  assert.equal(yes.candidates[0].sameDay, true);
+  const none = at(ten + HOUR, { reportAnswer: null, reportAnsweredAt: null, reportAskedAt: ten });
+  assert.equal(none.candidates.length, 1);
+  assert.equal(none.candidates[0].kind, "unanswered");
+  // 1 h 30 before the call: a same-day call still gets it (its floor is 1 h).
+  assert.equal(at(four - 90 * MIN, {}).candidates.length, 1);
+});
+
+test("nudge, next-day call: nothing once the call is 2 h away or nearer", () => {
+  const close: CallReminderCandidate = { rowNumber: 2, name: "Asha", phone: HER, sessionAt: NOW + 2 * HOUR, hoursUntil: 2 };
+  // She answered yesterday, so the call is not same day.
+  const p = nudges({ candidates: [close], s: { reportAnsweredAt: NOW - 20 * HOUR } });
+  assert.equal(p.candidates.length, 0);
+  assert.equal(p.skipped.callTooClose, 1);
+  const ok: CallReminderCandidate = { ...close, sessionAt: NOW + 2 * HOUR + MIN, hoursUntil: 2.02 };
+  assert.equal(nudges({ candidates: [ok], s: { reportAnsweredAt: NOW - 20 * HOUR } }).candidates.length, 1);
+});
+
+test("nudge: after yes, an old report, or an unanswered question; never after no, a report, or a nudge already sent", () => {
   assert.equal(nudges({ s: { reportAnswer: "old" } }).candidates.length, 1);
   assert.equal(nudges({ s: { reportAnswer: "no" } }).skipped.answeredNo, 1);
-  assert.equal(nudges({ s: { reportAnswer: null, reportAnsweredAt: null } }).skipped.noAnswer, 1);
-  assert.equal(nudges({ flows: new Map() }).skipped.noAnswer, 1, "nothing stored for her");
+  assert.equal(nudges({ s: { reportAnswer: null, reportAnsweredAt: null } }).skipped.notAsked, 1, "no answer and never asked");
+  assert.equal(nudges({ flows: new Map() }).skipped.notAsked, 1, "nothing stored for her");
   assert.equal(nudges({ s: { reportReceivedAt: NOW - HOUR } }).skipped.reportIn, 1);
   assert.equal(nudges({ s: { reportNudgedAt: NOW - HOUR } }).skipped.alreadyNudged, 1);
 });
@@ -260,7 +333,7 @@ test("nudge: her call within the hour gets nothing (the base drops it, the plann
   assert.equal(base(undefined, undefined, SLOT - 59 * MIN).length, 0);
   assert.equal(base(undefined, undefined, SLOT - HOUR).length, 0);
   assert.equal(base(undefined, undefined, SLOT - HOUR - MIN).length, 1);
-  // A base candidate whose call has since come within the hour.
+  // A base candidate whose call has since come within the hour (same day: 1 h floor).
   const close: CallReminderCandidate = { rowNumber: 2, name: "Asha", phone: HER, sessionAt: NOW + 30 * MIN, hoursUntil: 0.5 };
   const p = nudges({ candidates: [close] });
   assert.equal(p.candidates.length, 0);
@@ -306,33 +379,33 @@ function nudgeDeps(claim: "won" | "taken" | "unclaimed", send: SendOutcome = { s
 test("send: claim taken or unclaimed sends nothing and mirrors nothing", async () => {
   for (const c of ["taken", "unclaimed"] as const) {
     const { log, deps } = nudgeDeps(c);
-    const out = await sendReportNudge(HER, deps);
+    const out = await sendReportNudge(HER, "answered", deps);
     assert.deepEqual(out, { claim: c, sent: false, mirrored: false, detail: `claim ${c}` });
     assert.deepEqual(log, ["claim 0001"], c);
   }
   // A claim that throws counts as unclaimed.
   const { deps } = nudgeDeps("won");
-  const out = await sendReportNudge(HER, { ...deps, claim: async () => { throw new Error("d1 down"); } });
+  const out = await sendReportNudge(HER, "answered", { ...deps, claim: async () => { throw new Error("d1 down"); } });
   assert.equal(out.claim, "unclaimed");
   assert.equal(out.sent, false);
 });
 
 test("send: a won claim sends the exact text once and mirrors it with its message id", async () => {
   const { log, deps } = nudgeDeps("won");
-  const out = await sendReportNudge(HER, deps);
+  const out = await sendReportNudge(HER, "answered", deps);
   assert.deepEqual(out, { claim: "won", sent: true, mirrored: true });
   assert.deepEqual(log, ["claim 0001", `send 0001 ${REPORT_NUDGE_TEXT}`, "mirror 0001 wamid.fake2"]);
 });
 
 test("send: a refused send (her window closed) is reported and not mirrored; a failed mirror never fails the send", async () => {
   const closed = nudgeDeps("won", { sent: false, error: "Her 24-hour reply window has closed" });
-  const a = await sendReportNudge(HER, closed.deps);
+  const a = await sendReportNudge(HER, "answered", closed.deps);
   assert.equal(a.sent, false);
   assert.match(a.detail ?? "", /window has closed/);
   assert.equal(closed.log.some((l) => l.startsWith("mirror")), false);
 
   const { deps } = nudgeDeps("won");
-  const b = await sendReportNudge(HER, { ...deps, mirror: async () => { throw new Error("sheets down"); } });
+  const b = await sendReportNudge(HER, "answered", { ...deps, mirror: async () => { throw new Error("sheets down"); } });
   assert.deepEqual(b, { claim: "won", sent: true, mirrored: false });
 });
 
@@ -389,16 +462,16 @@ test("end to end: one bulk read plans her, the claim sends once, a report in bet
   const sent: string[] = [];
   const deps = {
     now: NOW,
-    claim: (phone: string, at: number) => claimReportNudge(db, phone, at),
+    claim: (phone: string, at: number, kind: "answered" | "unanswered") => claimReportNudge(db, phone, at, kind),
     send: async (phone: string) => { sent.push(phone); return { sent: true, messageId: "wamid.fake3" }; },
     mirror: async () => {},
   };
-  const first = await Promise.all(plan.candidates.map((c) => sendReportNudge(c.phone, deps)));
+  const first = await Promise.all(plan.candidates.map((c) => sendReportNudge(c.phone, c.kind, deps)));
   assert.deepEqual(first.map((o) => o.claim), ["won", "taken"]);
   assert.deepEqual(sent, [HER]);
 
   // The next poll (or a second isolate) never sends hers again.
-  const again = await sendReportNudge(HER, deps);
+  const again = await sendReportNudge(HER, "answered", deps);
   assert.equal(again.claim, "taken");
   assert.deepEqual(sent, [HER]);
   const after = await readFlowStates(db, [HER]);
@@ -407,4 +480,48 @@ test("end to end: one bulk read plans her, the claim sends once, a report in bet
     planReportNudges({ base: base(), now: NOW + 5 * MIN, v3For: () => true, flows: after, optedOut: new Set(), civilHour: true }).skipped.alreadyNudged,
     1,
   );
+});
+
+test("send: the unanswered kind claims as unanswered and sends its own text", async () => {
+  const kinds: string[] = [];
+  const texts: string[] = [];
+  const out = await sendReportNudge(HER, "unanswered", {
+    now: NOW,
+    claim: async (_p, _a, kind) => { kinds.push(kind); return "won"; },
+    send: async (_p, text) => { texts.push(text); return { sent: true, messageId: "wamid.fake4" }; },
+    mirror: async () => {},
+  });
+  assert.deepEqual(out, { claim: "won", sent: true, mirrored: true });
+  assert.deepEqual(kinds, ["unanswered"]);
+  assert.deepEqual(texts, [REPORT_NUDGE_UNANSWERED_TEXT]);
+});
+
+test("end to end, no button tapped: asked 3 h ago is nudged once; an answer or a report in between stops it", async (t) => {
+  const db = await openDb();
+  if (!db) return t.skip("node:sqlite not available");
+  await markReportAsked(db, HER, NOW - 3 * HOUR);
+  await markReportAsked(db, OTHER, NOW - 3 * HOUR);
+  const flows = await readFlowStates(db, [HER, OTHER]);
+  const plan = planReportNudges({
+    base: base([bookedRow(), bookedRow({ phone: OTHER })], gate({ [HER]: [SLOT], [OTHER]: [SLOT] })),
+    now: NOW, v3For: () => true, flows, optedOut: new Set(), civilHour: true,
+  });
+  assert.deepEqual(plan.candidates.map((c) => [c.phone, c.kind]), [[HER, "unanswered"], [OTHER, "unanswered"]]);
+
+  // The second woman taps "No report yet" after the read, before her send.
+  await recordReportAnswer(db, OTHER, "no", NOW);
+  const sent: string[] = [];
+  const deps = {
+    now: NOW,
+    claim: (phone: string, at: number, kind: "answered" | "unanswered") => claimReportNudge(db, phone, at, kind),
+    send: async (phone: string) => { sent.push(phone); return { sent: true, messageId: "wamid.fake5" }; },
+    mirror: async () => {},
+  };
+  const out = await Promise.all(plan.candidates.map((c) => sendReportNudge(c.phone, c.kind, deps)));
+  assert.deepEqual(out.map((o) => o.claim), ["won", "taken"]);
+  assert.deepEqual(sent, [HER]);
+
+  // She then taps yes: the shared stamp means no second reminder.
+  await recordReportAnswer(db, HER, "yes", NOW + HOUR);
+  assert.equal(await claimReportNudge(db, HER, NOW + 4 * HOUR, "answered"), "taken");
 });

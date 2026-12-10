@@ -269,17 +269,28 @@ export function claimReportAck(db: D1Database | null, phone: string, at: number,
 }
 
 /**
- * The one free report reminder. won once per lead, and only while she said
- * yes (or old) and no report has arrived: the condition is in the UPDATE, so
- * a report that lands between the cron's read and its send still stops it.
- * unclaimed: do NOT send.
+ * The one free report reminder. won once per lead, and only while no report
+ * has arrived and her answer still fits the kind: "answered" needs yes (or
+ * old); "unanswered" needs no answer at all and the question asked. The
+ * conditions are in the UPDATE, so a report or an answer that lands between
+ * the cron's read and its send still stops it. Both kinds share one stamp, so
+ * she never gets both. unclaimed: do NOT send.
  */
-export function claimReportNudge(db: D1Database | null, phone: string, at: number): Promise<FlowClaim> {
+export function claimReportNudge(
+  db: D1Database | null,
+  phone: string,
+  at: number,
+  kind: "answered" | "unanswered" = "answered",
+): Promise<FlowClaim> {
+  const answerCondition =
+    kind === "answered"
+      ? "report_answer IN ('yes', 'old')"
+      : "report_answer IS NULL AND report_asked_at IS NOT NULL";
   return claim(
     db, phone, at, "report nudge",
     `UPDATE wa_flow_state SET report_nudged_at = ?2, updated_at = ?2
      WHERE phone_key = ?1 AND report_nudged_at IS NULL AND report_received_at IS NULL
-       AND report_answer IN ('yes', 'old')`,
+       AND ${answerCondition}`,
   );
 }
 
