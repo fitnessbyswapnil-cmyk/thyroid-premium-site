@@ -29,10 +29,30 @@
  * which keeps the reason the welcome exists (leads used to wait 2-9 hours for
  * a manual message, by which time the pain had faded).
  *
+ * A HELD WELCOME IS SENT LATE, NOT DROPPED (12-Dec-2026). A welcome can be held
+ * past its first hours: Cal.com unreadable (the gate fails closed), the STOP
+ * list unreadable, the run's send budget, a poll that did not run. It used to
+ * be stamped "expired" after six hours on the idea that the next-morning nudge
+ * takes over. That nudge never reaches a "not now" woman (FREE_NUDGE_STAGE1
+ * leaves her out; her first nudge is day 3) or a money-gated one (no nudge at
+ * all), so she heard nothing for 72 hours or more. Now a held welcome stays
+ * due: inside WELCOME_ANY_HOUR_HOURS it goes at any hour, after that only in
+ * sending hours (09:00 to 21:00 IST), and it expires WELCOME_NUDGE_GAP_HOURS
+ * before the first booking nudge that can reach her, so the two never land
+ * together (welcomeMaxAgeHours).
+ *
  * Pure: no I/O, so the tests run it on plain arrays.
  */
-import { phoneKey, parseSheetTime, FREE_NUDGE_RECENT_BOOKING_DAYS, type FreeNudgeCalGate } from "./reminder-plan.ts";
-import { isMoneyGated } from "./decode-gate.ts";
+import {
+  phoneKey,
+  parseSheetTime,
+  isWithinSendingHoursIST,
+  FREE_NUDGE_RECENT_BOOKING_DAYS,
+  FREE_NUDGE_STAGE1_MIN_HOURS,
+  FREE_NUDGE_STAGE2_MIN_HOURS,
+  type FreeNudgeCalGate,
+} from "./reminder-plan.ts";
+import { isMoneyGated, isNurtureGated } from "./decode-gate.ts";
 
 export const WELCOME_HEADER = "Welcome";
 export const WELCOME_AT_HEADER = "Welcome At";
@@ -59,11 +79,34 @@ export const WELCOME_NO_TIME = "skipped: no time";
 export const WELCOME_DELAY_MINUTES = 10;
 
 /**
- * After this the welcome is stale and is not sent at all: the moment it
- * answers has passed, and the next-morning free nudge (FREE_NUDGE_STAGE1, 20 h)
- * takes over. It only matters if the poll was down for hours.
+ * Inside this many hours of her quiz a held welcome goes at any hour, as the
+ * welcome always has: it answers what she has just done. Older, it waits for
+ * sending hours.
  */
-export const WELCOME_MAX_AGE_HOURS = 6;
+export const WELCOME_ANY_HOUR_HOURS = 6;
+
+/** A late welcome stops this many hours before the first booking nudge that can reach her. */
+export const WELCOME_NUDGE_GAP_HOURS = 6;
+
+/**
+ * After this the welcome is not sent at all and the row is settled
+ * "expired", for a woman the next-morning nudge reaches (FREE_NUDGE_STAGE1,
+ * 20 h): 14 hours. A "not now" or money-gated woman keeps hers longer
+ * (WELCOME_NURTURE_MAX_AGE_HOURS).
+ */
+export const WELCOME_MAX_AGE_HOURS = FREE_NUDGE_STAGE1_MIN_HOURS - WELCOME_NUDGE_GAP_HOURS;
+
+/**
+ * The same for a woman stage 1 never reaches: "not now" (her first nudge is
+ * the day-3 one, FREE_NUDGE_STAGE2) and money-gated (no nudge at all, her
+ * result is her only message): 66 hours.
+ */
+export const WELCOME_NURTURE_MAX_AGE_HOURS = FREE_NUDGE_STAGE2_MIN_HOURS - WELCOME_NUDGE_GAP_HOURS;
+
+/** How old a due welcome may be before it is settled "expired", from her Gate Outcome cell. */
+export function welcomeMaxAgeHours(gateOutcome: string, eligibleMaxAgeHours: number = WELCOME_MAX_AGE_HOURS): number {
+  return isNurtureGated(gateOutcome) || isMoneyGated(gateOutcome) ? WELCOME_NURTURE_MAX_AGE_HOURS : eligibleMaxAgeHours;
+}
 
 /** One welcome per woman per day, however many times she retakes the quiz. */
 export const WELCOME_REPEAT_HOURS = 24;
@@ -129,10 +172,12 @@ export type WelcomeSkips = {
   booked: number;
   /** Due, but another row of hers is fresher or was welcomed today. */
   duplicate: number;
-  /** Due, but older than WELCOME_MAX_AGE_HOURS. Stamped "expired". */
+  /** Due, but older than welcomeMaxAgeHours. Stamped "expired". */
   expired: number;
   /** Due, still inside the delay. Picked up by a later poll. */
   tooNew: number;
+  /** Due, past WELCOME_ANY_HOUR_HOURS and outside sending hours. Left due for the morning. */
+  waitsForDay: number;
   noPhone: number;
   unparseableTime: number;
   /** Would be sent, but Cal.com could not be read in full, so she is held for
@@ -161,6 +206,7 @@ export function planDelayedWelcomes(opts: {
   /** Same gate as the free nudges. Null: Cal.com unreadable, hold every send. */
   cal: FreeNudgeCalGate | null;
   delayMinutes?: number;
+  /** The expiry for a woman the next-morning nudge reaches (welcomeMaxAgeHours). */
   maxAgeHours?: number;
   limit?: number;
 }): WelcomePlan {
@@ -176,8 +222,9 @@ export function planDelayedWelcomes(opts: {
   } = opts;
 
   const skipped: WelcomeSkips = {
-    booked: 0, duplicate: 0, expired: 0, tooNew: 0, noPhone: 0, unparseableTime: 0, calUnavailable: 0, overCap: 0,
+    booked: 0, duplicate: 0, expired: 0, tooNew: 0, waitsForDay: 0, noPhone: 0, unparseableTime: 0, calUnavailable: 0, overCap: 0,
   };
+  const civilHour = isWithinSendingHoursIST(now);
   const settle: WelcomeSettle[] = [];
 
   const sheetBooked = (r: string[]): boolean => !!(cell(r, cols.bookingStatus) || cell(r, cols.sessionDate));
@@ -243,7 +290,8 @@ export function planDelayedWelcomes(opts: {
       continue;
     }
     const ageMinutes = (now - createdAt) / 60000;
-    if (ageMinutes > maxAgeHours * 60) {
+    const gateOutcome = cell(row, cols.gateOutcome ?? -1);
+    if (ageMinutes > welcomeMaxAgeHours(gateOutcome, maxAgeHours) * 60) {
       skipped.expired++;
       settle.push({ rowNumber, outcome: WELCOME_EXPIRED });
       continue;
@@ -257,6 +305,11 @@ export function planDelayedWelcomes(opts: {
       skipped.tooNew++;
       continue;
     }
+    // Held past its first hours: it is late, so it waits for a civil hour.
+    if (ageMinutes > WELCOME_ANY_HOUR_HOURS * 60 && !civilHour) {
+      skipped.waitsForDay++;
+      continue;
+    }
 
     eligible.push({
       rowNumber,
@@ -267,7 +320,7 @@ export function planDelayedWelcomes(opts: {
       markers: cell(row, cols.markers),
       ageMinutes: Math.round(ageMinutes),
       createdAt,
-      resultOnly: isMoneyGated(cell(row, cols.gateOutcome ?? -1)),
+      resultOnly: isMoneyGated(gateOutcome),
     });
   }
 
