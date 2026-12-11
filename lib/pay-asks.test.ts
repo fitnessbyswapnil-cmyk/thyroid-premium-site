@@ -489,7 +489,8 @@ test("nothing in lib/pay-asks is logged with a name, a phone or an amount", () =
 test("the Today feed adds one D1 read and no sheet read, and reads no bookings of its own", () => {
   const today = code("app/api/admin/today/route.ts");
   assert.match(today, /payAsks\(\{\s*calls: await readCalls\(\), bookings: metricsData\.bookings, leadRows: rows, columns: payColumns, now, days: markView\.days,\s*\}\)/);
-  assert.match(today, /\.then\(\(db\) => paymentsToConfirm\(db, \(\) => saleLeads\(rows, payColumns\), now\)\)/);
+  // The cards come through lib/jobs/sale-auto, which drops the payments its job records itself.
+  assert.match(today, /\.then\(\(db\) => saleCardsForOwner\(db, \(\) => saleLeads\(rows, payColumns\), now\)\)/);
   assert.match(today, /confirmSales: confirmSales \?\? \[\]/);
   // The Cal.com fetch this list used to make on every load is gone.
   assert.doesNotMatch(today, /fetchBookings/);

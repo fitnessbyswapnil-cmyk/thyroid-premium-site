@@ -1,0 +1,175 @@
+/**
+ * lib/aaj-feed: the Aaj-only parts of GET /api/admin/today, and how the route
+ * wires them (read as source). Made-up people only.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  HOLD_REASON_LABEL, REPORT_REASON_LABEL, ROADMAP_CONFIRM_URL,
+  aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, showUpBookingsOf,
+} from "./aaj-feed.ts";
+import { NEEDS_CHECK_REASONS } from "./report-read.ts";
+import { PRICE_TIERS } from "./payment-links.ts";
+import { callOutcomesFrom, noShowCasesForOwner } from "./show-up.ts";
+import { needsOf, type AajCard } from "../app/admin/aaj-model.ts";
+import type { RoadmapHold } from "./roadmap.ts";
+import type { BookingRecord } from "./metrics.ts";
+import type { CardAction } from "./next-action.ts";
+
+const ROOT = join(import.meta.dirname, "..");
+const code = (p: string) =>
+  readFileSync(join(ROOT, p), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+
+const HOUR = 3_600_000;
+/** Sat 12 Dec 2026, 10:00 IST. */
+const NOW = Date.parse("2026-12-12T10:00:00+05:30");
+const iso = (t: number) => new Date(t).toISOString();
+
+function card(o: Partial<AajCard> = {}): AajCard {
+  return {
+    key: "test-1", name: "Test Lead", phone: "9999900001", email: "test.lead@example.com",
+    stage: "booked", stageLabel: "Booked", context: "", status: { tone: "neutral", label: "" },
+    steps: [{ key: "lead", label: "Lead", state: "done" }], primary: null, secondary: [], urgency: "later" as AajCard["urgency"], rank: 0, reason: "",
+    callAt: "", bookingUid: "", summaryDue: null, report: null, reportPending: null,
+    score: 61, lead: null, thyroidScore: null, wa: "", drop: "lead" as AajCard["drop"], reached: [],
+    firstLeadAt: iso(NOW - 2 * HOUR), paidAsk: null, badge: null, itemKey: "", cleared: null, dueSince: null,
+    ...o,
+  };
+}
+
+const hold = (o: Partial<RoadmapHold> = {}): RoadmapHold => ({
+  bookingUid: "uid_test_1", phoneKey: "pk_test_1", callAt: NOW - 3 * HOUR, kind: "confirm_price",
+  reason: "two_prices", suggested: 25000, price: null, url: null, ...o,
+});
+
+// ── Price asks ──────────────────────────────────────────────────────────────
+
+test("price: a held roadmap is one tap per tier, posting her booking uid to the confirm route", () => {
+  const ask = priceAskOf(hold(), "Test Lead", PRICE_TIERS);
+  assert.deepEqual(ask, {
+    kind: "price",
+    key: "price:uid_test_1",
+    name: "Test Lead",
+    why: "More than one price was said on the call. Suggested: ₹25,000.",
+    said: null,
+    tiers: [15000, 20000, 25000, 30000],
+    post: { url: "/api/admin/roadmap/confirm", body: { bookingUid: "uid_test_1" } },
+  });
+  // Aaj posts { ...post.body, tier } to post.url; the route reads exactly these two.
+  assert.deepEqual({ ...ask!.post.body, tier: 25000 }, { bookingUid: "uid_test_1", tier: 25000 });
+  assert.ok(ROADMAP_CONFIRM_URL.startsWith("/api/admin/"), "Aaj only posts inside /api/admin/");
+  assert.ok(existsSync(join(ROOT, "app", ROADMAP_CONFIRM_URL, "route.ts")), "the route exists");
+  assert.match(code("app/admin/Aaj.tsx"), /deskPost\(hooks\.adminKey, url, \{ \.\.\.need\.post\.body, tier: amount \}\)/);
+});
+
+test("price: no suggestion, no 'Suggested'; an unknown reason has a plain line; a priced roadmap that only waits is not a price ask", () => {
+  assert.equal(priceAskOf(hold({ reason: "no_consent", suggested: null }), "", PRICE_TIERS)?.why, HOLD_REASON_LABEL.no_consent);
+  assert.equal(priceAskOf(hold({ reason: "something_new", suggested: null }), "", PRICE_TIERS)?.why, "Her roadmap waits for the price.");
+  assert.equal(priceAskOf(hold({ kind: "waiting", reason: "window_closed", price: 25000, url: "https://example.invalid/r/x" }), "", PRICE_TIERS), null);
+});
+
+// ── Report asks ─────────────────────────────────────────────────────────────
+
+test("report: every reader reason has a line", () => {
+  assert.deepEqual(Object.keys(REPORT_REASON_LABEL).sort(), [...NEEDS_CHECK_REASONS].sort());
+});
+
+test("report: only women the route named (a live booking), one each, her newest; the chat opens in the inbox", () => {
+  const names = new Map([["pk_a", "Test Lead"], ["pk_b", "Example Two"]]);
+  const asks = reportAsksOf(
+    [
+      { phoneKey: "pk_a", fileId: "file_a2", reason: "name_mismatch", receivedAt: NOW - HOUR },
+      { phoneKey: "pk_x", fileId: "file_x", reason: "not_a_lab_report", receivedAt: NOW - 2 * HOUR },
+      { phoneKey: "pk_a", fileId: "file_a1", reason: "no_date", receivedAt: NOW - 3 * HOUR },
+      { phoneKey: "pk_b", fileId: "file_b", reason: "no_consent", receivedAt: NOW - 4 * HOUR },
+    ],
+    names,
+  );
+  assert.deepEqual(asks, [
+    { kind: "report", key: "report:file_a2", name: "Test Lead", why: "Name on report is not hers.", reportUrl: null, chat: "/inbox" },
+    { kind: "report", key: "report:file_b", name: "Example Two", why: "Sent before the reading notice.", reportUrl: null, chat: "/inbox" },
+  ]);
+});
+
+// ── Map, leads, health ──────────────────────────────────────────────────────
+
+test("map: epoch times become ISO; no map is null", () => {
+  assert.equal(mapMarksOf(undefined), null);
+  assert.equal(mapMarksOf(null), null);
+  assert.deepEqual(mapMarksOf({ sentAt: NOW - HOUR, openedAt: null }), { sentAt: iso(NOW - HOUR), openedAt: null });
+  assert.deepEqual(mapMarksOf({ sentAt: NOW - HOUR, openedAt: NOW }), { sentAt: iso(NOW - HOUR), openedAt: iso(NOW) });
+});
+
+test("leads: a card becomes the row's fields and her map, nothing else", () => {
+  const c = card({ bookingUid: "uid_test_2" });
+  const map = { sentAt: iso(NOW), openedAt: null };
+  assert.deepEqual(aajLeadOf(c, map), {
+    key: c.key, name: c.name, stage: c.stage, score: c.score, lead: c.lead, steps: c.steps,
+    firstLeadAt: c.firstLeadAt, bookingUid: "uid_test_2", map,
+  });
+});
+
+test("health: green is ok with no reasons; red carries them", () => {
+  const checks = { ads: "ok", whatsapp: "ok", fathom: "ok", meta: "ok", cron: "ok" } as const;
+  assert.deepEqual(aajHealthOf({ dot: "green", reasons: [], checks }), { ok: true, reasons: [] });
+  assert.deepEqual(aajHealthOf({ dot: "red", reasons: ["Ads spent ₹0 yesterday."], checks: { ...checks, ads: "alert" } }), { ok: false, reasons: ["Ads spent ₹0 yesterday."] });
+});
+
+// ── No-show cases, from the route's own bookings ────────────────────────────
+
+const booking = (o: Partial<BookingRecord>): BookingRecord => ({
+  uid: "uid_test_b", createdAt: iso(NOW - 48 * HOUR), startAt: iso(NOW - 3 * HOUR), cancelled: false,
+  name: "Test Lead", email: "test.lead@example.com", phone: "+91 99999 00001", ...o,
+});
+
+test("no-show: a free call 2 to 24 hours ago with no Calls row is listed while Fathom is down, and only then", () => {
+  const bookings = showUpBookingsOf([
+    booking({ uid: "uid_open" }),
+    booking({ uid: "uid_cancelled", cancelled: true }),
+    booking({ uid: "uid_marked_n" }),
+    booking({ uid: "uid_too_old", startAt: iso(NOW - 30 * HOUR) }),
+    booking({ uid: "uid_too_new", startAt: iso(NOW - HOUR) }),
+    booking({ uid: "uid_no_phone", phone: "" }),
+  ]);
+  assert.deepEqual(bookings[0], {
+    uid: "uid_open", startMs: NOW - 3 * HOUR, status: "accepted", eventSlug: "", phones: ["9999900001"],
+    name: "Test Lead", email: "test.lead@example.com", rescheduledFromUid: "",
+  });
+  // The route turns lib/metrics' attended (true / false / null) into the Calls tab's Y / N / "".
+  const outcomes = callOutcomesFrom([{ bookingUid: "uid_marked_n", attended: "N" }, { bookingUid: "uid_open", attended: "" }]);
+  const down = noShowCasesForOwner({ bookings, outcomes, healthy: false, now: NOW });
+  assert.deepEqual(down.map((c) => c.uid), ["uid_open"]);
+  assert.deepEqual(noShowCasesForOwner({ bookings, outcomes, healthy: true, now: NOW }), []);
+});
+
+test("Needs you: a call under a day old is asked about only when the feed lists it in noShowUids", () => {
+  const markCall: CardAction = { id: "mark_call", kind: "mark_call", label: "Did she join?", step: "call", reason: "" };
+  const fresh = card({ key: "k_fresh", bookingUid: "uid_open", callAt: iso(NOW - 3 * HOUR), primary: markCall });
+  const other = card({ key: "k_other", bookingUid: "uid_other", callAt: iso(NOW - 4 * HOUR), primary: markCall });
+  assert.deepEqual(needsOf({ cards: [fresh, other] }, NOW), []);
+  assert.deepEqual(needsOf({ cards: [fresh, other], noShowUids: ["uid_open"] }, NOW).map((n) => n.key), ["outcome:k_fresh"]);
+});
+
+// ── The route, read as source ───────────────────────────────────────────────
+
+test("the Today feed carries Aaj's fields, built from reads it already makes", () => {
+  const today = code("app/api/admin/today/route.ts");
+  // Yesterday's spend is lib/health-alerts' India day, never cachedSpend's window (which runs to now).
+  assert.match(today, /ads: await readAdsCache\(istYesterday\(now\)\),/);
+  assert.match(today, /return \{ adSpendYesterday: inputs\.yesterdaySpend, health: aajHealthOf\(healthDot\(inputs, now\)\) \};/);
+  assert.match(today, /collectedThisMonth: month\.revenue,/);
+  for (const field of ["leads7d,", "asks,", "noShowUids,"]) assert.ok(today.includes(`\n    ${field}\n`), field);
+  // Each new D1 read is one for everyone, and an unreadable one empties only its block.
+  assert.match(today, /readMapChips\(db, phones\.map\(\(p\) => keyOfPhone\.get\(p\) \?\? ""\)\.filter\(Boolean\), now\)/);
+  assert.match(today, /getLedgerDb\(\)\.then\(\(db\) => listRoadmapHolds\(db, now\)\)\.catch\(\(\) => \[\]\)/);
+  assert.match(today, /reportsNeedingCheck\(\{ limit: 50 \}\)\.catch\(\(\) => \[\]\)/);
+  // No-show cases come from the bookings and Calls records already loaded: no Cal.com fetch of its own.
+  assert.match(today, /bookings: showUpBookingsOf\(metricsData\.bookings\),/);
+  assert.doesNotMatch(today, /fetchCalBookingState|fetchAllBookings|fetchBookings/);
+  // Tomorrow's calls get a card.
+  assert.match(today, /j\.state === "booked" && !j\.booking!\.cancelled && sameIstDay\(start, now \+ DAY_MS\)/);
+});

@@ -14,8 +14,8 @@
  *   callChips / leadChips   the short labelled steps on a row, in the kit's
  *              JourneyStep shape (./ui/JourneySteps StepChips draws them).
  *
- * The fields marked "not in the feed yet" are typed here so the route can add
- * them; until it does, each list is built from what the feed already carries.
+ * Every field is optional: a feed without one builds that list from what it
+ * does carry.
  */
 import { dayWord, sameIstDay, type ClientCard, type JourneyStep } from "../../lib/next-action.ts";
 import { pollBannerText, type PollStatus } from "../../lib/poll-health.ts";
@@ -33,29 +33,29 @@ export const NEEDS_VISIBLE = 5;
 /** Leads: women whose first quiz row is this recent. */
 export const LEADS_DAYS = 7;
 
-/** Her Blocker Map: when it was sent and first opened. Not in the feed yet (A3). */
+/** Her Blocker Map: when it was sent and first opened (lib/blocker-map). */
 export type MapMarks = { sentAt: string | null; openedAt: string | null };
 
-/** A card as Aaj reads it: lib/next-action's card, plus her map once the feed carries it. */
+/** A card as Aaj reads it: lib/next-action's card, plus her map. */
 export type AajCard = ClientCard & { map?: MapMarks | null };
 
 /** One row of "Leads": what a compact row needs. A whole card is one. */
 export type AajLead = Pick<AajCard, "key" | "name" | "stage" | "score" | "lead" | "steps" | "firstLeadAt" | "bookingUid" | "map">;
 
 /**
- * Needs-you items only the server can decide. Not in the feed yet.
- *  price     her roadmap waits for the price (A6): one tap on a tier posts
- *            `{ ...post.body, amount }` to `post.url`.
- *  report    the report reader was not sure (A2).
+ * Needs-you items only the server can decide (lib/aaj-feed).
+ *  price     her roadmap waits for the price (lib/roadmap): one tap on a tier
+ *            posts `{ ...post.body, tier }` to `post.url`.
+ *  report    the report reader was not sure (lib/report-markers).
  *  question  she asked what the system must not answer: price, medicine,
- *            lab values. `chat` opens her thread.
+ *            lab values. `chat` opens her thread. Not in the feed yet.
  */
 export type PriceAsk = { kind: "price"; key: string; name: string; why: string; said: number | null; tiers: number[]; post: { url: string; body: Record<string, unknown> } };
 export type ReportAsk = { kind: "report"; key: string; name: string; why: string; reportUrl: string | null; chat: string };
 export type QuestionAsk = { kind: "question"; key: string; name: string; why: string; chat: string };
 export type ServerAsk = PriceAsk | ReportAsk | QuestionAsk;
 
-/** The status line's figures that are not in the feed yet; the health dot is lib/health-alerts' (A10). */
+/** The status line's own figures; the health dot is lib/health-alerts'. */
 export type AajStatus = {
   adSpendYesterday: number | null;
   collectedThisMonth: number | null;
@@ -71,10 +71,11 @@ export type AajFeed = {
   capacity?: { closed: number; ceiling: number };
   cardCounts?: { callsToday: number };
   poll?: PollStatus | null;
-  // Not in the feed yet:
   status?: AajStatus;
   leads7d?: AajLead[];
   asks?: ServerAsk[];
+  /** Booking uids of calls 2 to 24 hours old that only his tap can settle while Fathom is down (lib/show-up noShowCasesForOwner). */
+  noShowUids?: string[];
 };
 
 export type Need =
@@ -135,14 +136,16 @@ export const asksOutcome = (c: ClientCard) => [c.primary, ...c.secondary].some((
  * The exceptions, in the order he takes them: money waiting (a sale to
  * confirm, a roadmap waiting for its price), then a question she is waiting
  * on, then calls nobody can say she joined (newest first: CallHeld reaches
- * Meta only inside its 7 days), then reports to check.
+ * Meta only inside its 7 days), then reports to check. A call is asked about
+ * a day after it, or at once when the feed lists it in noShowUids.
  */
 export function needsOf(f: AajFeed, now: number): Need[] {
   const asks = f.asks ?? [];
   const of = <K extends ServerAsk["kind"]>(k: K) => asks.filter((a): a is Extract<ServerAsk, { kind: K }> => a.kind === k);
   const sales: Need[] = (f.confirmSales ?? []).map((sale) => ({ kind: "sale", key: `sale:${sale.orderRef}`, sale }));
+  const early = new Set(f.noShowUids ?? []);
   const outcomes: Need[] = allCards(f)
-    .filter((c) => asksOutcome(c) && !!c.bookingUid && now - at(c.callAt) >= OUTCOME_UNKNOWN_AFTER_MS)
+    .filter((c) => asksOutcome(c) && !!c.bookingUid && (now - at(c.callAt) >= OUTCOME_UNKNOWN_AFTER_MS || early.has(c.bookingUid)))
     .sort((a, b) => at(b.callAt) - at(a.callAt))
     .map((card) => ({ kind: "outcome", key: `outcome:${card.key}`, card }));
   return [...sales, ...of("price"), ...of("question"), ...outcomes, ...of("report")];
