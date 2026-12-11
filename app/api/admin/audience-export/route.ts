@@ -9,18 +9,18 @@
  *
  * Reads the dataset lib/metrics-source keeps for a minute. Writes nothing.
  *
- * Auth: the OWNER key only. The Duet key is refused even if a later change
- * adds this path to DUET_ROUTES.
+ * Auth: x-admin-key (checkAdminKey), and the OWNER key only: the Duet key is
+ * refused even if a later change adds this path to DUET_ROUTES.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { deskKeyRoleOf } from "../_lib";
+import { checkAdminKey, deskKeyRoleOf } from "../_lib";
 import { loadMetricsDataset } from "@/lib/metrics-source";
 import { audienceCsv, audienceFileName, audienceRows } from "@/lib/audience-export";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  if (deskKeyRoleOf(req) !== "owner") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!checkAdminKey(req) || deskKeyRoleOf(req) !== "owner") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   try {
     const { data } = await loadMetricsDataset();

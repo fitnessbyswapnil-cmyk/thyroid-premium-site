@@ -145,8 +145,11 @@ const code = (p: string) => read(p).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\
 
 test("GET /api/admin/audience-export: owner key only, a CSV download under a neutral name, nothing sent", () => {
   const src = code("app/api/admin/audience-export/route.ts");
-  assert.match(src, /if \(deskKeyRoleOf\(req\) !== "owner"\) return NextResponse\.json\(\{ error: "unauthorized" \}, \{ status: 401 \}\)/);
-  assert.doesNotMatch(src, /checkAdminKey/, "checkAdminKey would let the Duet key in on a DUET_ROUTES path");
+  assert.match(
+    src,
+    /if \(!checkAdminKey\(req\) \|\| deskKeyRoleOf\(req\) !== "owner"\) return NextResponse\.json\(\{ error: "unauthorized" \}, \{ status: 401 \}\)/,
+    "the desk key check, and the owner key only: the Duet key never",
+  );
   assert.match(src, /export async function GET\(/);
   assert.doesNotMatch(src, /export async function (POST|PUT|PATCH|DELETE)\b/);
   assert.match(src, /"Content-Type": "text\/csv; charset=utf-8"/);
