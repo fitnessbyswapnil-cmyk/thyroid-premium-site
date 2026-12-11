@@ -148,7 +148,8 @@ test("the admin screen has a row for every switch, and the route refuses the res
   const ui = readFileSync(new URL("../app/admin/AutomationToggles.tsx", import.meta.url), "utf8");
   for (const k of FLAG_KEYS) assert.match(ui, new RegExp(`\\b${k}:\\s*\\{`), `AutomationToggles has no row for ${k}`);
   assert.match(ui, /Draft, not submitted to Meta/);
-  assert.match(ui, /Coming later/);
+  // The reserved switches keep their rows but are not shown: the send modes replaced them.
+  assert.match(ui, /const ORDER = \(Object\.keys\(ROWS\) as FlagKey\[\]\)\.filter\(\(k\) => ROWS\[k\]\.kind !== "later"\);/);
   assert.doesNotMatch(ui, /import\s+\{[^}]*\}\s+from\s+"@\/lib\/automation-flags"/, "the client may import types only");
   const route = readFileSync(new URL("../app/api/admin/automation/route.ts", import.meta.url), "utf8");
   assert.match(route, /COMING_LATER\.has\(key\) && body\.on/);
