@@ -15,7 +15,7 @@
  *   markRoadmapSent      also for "I sent the link from my phone" (via phone)
  *   roadmapForPage       her page: the price, the extras, the call date
  *   markRoadmapOpened    her page, after the response, on her first real open
- *   listRoadmapHolds     the desk's "Confirm price" items
+ *   listRoadmapHolds     the desk's "Confirm price" items, and sends to check by hand
  *   readSentRoadmaps     the follow-ups: when each one went, and its link
  *
  * THE DECISION (decideRoadmap, pure): it goes by itself only when she agreed
@@ -43,7 +43,11 @@ const DAY = 24 * 60 * MINUTE;
 export const ROADMAP_BASE = "https://www.swapnilumbarkarfitness.in/r/";
 /** How long her page stays open after the price is set. */
 export const PAGE_DAYS = 30;
-/** A claim younger than this blocks a second send. */
+/**
+ * A claim is dropped only when the send did not go, and cleared when it is
+ * marked sent; it is never taken over. One older than this was neither, so
+ * whether her message went is not known: the desk lists it to check by hand.
+ */
 export const CLAIM_TTL_MS = 2 * MINUTE;
 /** How far back the desk lists calls that still wait for a price. */
 export const HOLD_LIST_DAYS = 7;
@@ -352,17 +356,9 @@ export async function readyRoadmap(
     .prepare(
       `UPDATE roadmaps SET status = 'ready', price = ?2, extras = COALESCE(?3, extras), priced_by = ?4,
               hold_reason = NULL, expires_at = ?5
-        WHERE booking_uid = ?1 AND status IN ('new', 'held', 'ready')
-          AND (claimed_at IS NULL OR claimed_at <= ?6)`,
+        WHERE booking_uid = ?1 AND status IN ('new', 'held', 'ready') AND claimed_at IS NULL`,
     )
-    .bind(
-      bookingUid,
-      set.price,
-      set.extras ? JSON.stringify(set.extras) : null,
-      set.by,
-      set.now + PAGE_DAYS * DAY,
-      set.now - CLAIM_TTL_MS,
-    )
+    .bind(bookingUid, set.price, set.extras ? JSON.stringify(set.extras) : null, set.by, set.now + PAGE_DAYS * DAY)
     .run();
   return changed(res);
 }
@@ -394,15 +390,19 @@ export async function noteRoadmapWaiting(db: D1Database, bookingUid: string, rea
     .run();
 }
 
-/** Take the claim before a send. One statement decides, so two runs cannot both win. */
+/**
+ * Take the claim before a send. One statement decides, so two runs cannot
+ * both win. A claim already there is never taken over, however old: its send
+ * may have gone (see CLAIM_TTL_MS).
+ */
 export async function claimRoadmapSend(db: D1Database, bookingUid: string, now: number): Promise<boolean> {
   await ensureTable(db);
   const res = await db
     .prepare(
       `UPDATE roadmaps SET claimed_at = ?2
-        WHERE booking_uid = ?1 AND status = 'ready' AND (claimed_at IS NULL OR claimed_at <= ?3)`,
+        WHERE booking_uid = ?1 AND status = 'ready' AND claimed_at IS NULL`,
     )
-    .bind(bookingUid, now, now - CLAIM_TTL_MS)
+    .bind(bookingUid, now)
     .run();
   return changed(res);
 }
@@ -424,7 +424,7 @@ export async function markRoadmapSent(
   return changed(res);
 }
 
-/** It did not go: drop the claim so the next poll can try again, with the reason. */
+/** Meta said no, or nothing was attempted: drop the claim so the next poll can try again, with the reason. */
 export async function releaseRoadmapClaim(db: D1Database, bookingUid: string, reason: string | null): Promise<void> {
   await ensureTable(db);
   await db
@@ -444,8 +444,11 @@ export type RoadmapHold = {
    * waiting: priced, but it cannot go by itself (reason "window_closed": her
    * window is shut and the template is not approved; "no_link": that price
    * has no payment link saved).
+   * check_send: a send was tried and whether it reached her is not known
+   * (reason "send_unsure"). It never goes again by itself: he looks in her
+   * chat, and sends her link from his phone only if it is not there.
    */
-  kind: "confirm_price" | "waiting";
+  kind: "confirm_price" | "waiting" | "check_send";
   reason: string | null;
   suggested: number | null;
   price: number | null;
@@ -455,8 +458,9 @@ export type RoadmapHold = {
 
 /**
  * The desk's "Confirm price" items, newest call first: calls from the last
- * HOLD_LIST_DAYS that wait for his price tap, and priced ones that cannot go
- * by themselves. Name and number come from the Calls tab by booking uid.
+ * HOLD_LIST_DAYS that wait for his price tap, priced ones that cannot go by
+ * themselves, and claims older than CLAIM_TTL_MS (a send whose outcome is not
+ * known). Name and number come from the Calls tab by booking uid.
  * [] when D1 cannot be read.
  */
 export async function listRoadmapHolds(db: D1Database | null, now: number, limit = 20): Promise<RoadmapHold[]> {
@@ -465,23 +469,27 @@ export async function listRoadmapHolds(db: D1Database | null, now: number, limit
     await ensureTable(db);
     const res = await db
       .prepare(
-        `SELECT booking_uid, phone_key, call_at, status, hold_reason, suggested, price, token FROM roadmaps
-          WHERE (status = 'held' OR (status = 'ready' AND hold_reason IN ('window_closed', 'no_link')))
+        `SELECT booking_uid, phone_key, call_at, status, hold_reason, suggested, price, token, claimed_at FROM roadmaps
+          WHERE (status = 'held'
+                 OR (status = 'ready' AND (hold_reason IN ('window_closed', 'no_link') OR claimed_at <= ?3)))
             AND call_at >= ?1
           ORDER BY call_at DESC LIMIT ?2`,
       )
-      .bind(now - HOLD_LIST_DAYS * DAY, limit)
+      .bind(now - HOLD_LIST_DAYS * DAY, limit, now - CLAIM_TTL_MS)
       .all<RoadmapRow>();
-    return (res.results ?? []).map((r) => ({
-      bookingUid: r.booking_uid,
-      phoneKey: r.phone_key,
-      callAt: r.call_at,
-      kind: r.status === "held" ? "confirm_price" : "waiting",
-      reason: r.hold_reason,
-      suggested: r.suggested,
-      price: r.price,
-      url: r.status === "ready" ? roadmapUrl(r.token) : null,
-    }));
+    return (res.results ?? []).map((r) => {
+      const unsure = r.status === "ready" && r.claimed_at != null && r.claimed_at <= now - CLAIM_TTL_MS;
+      return {
+        bookingUid: r.booking_uid,
+        phoneKey: r.phone_key,
+        callAt: r.call_at,
+        kind: r.status === "held" ? "confirm_price" : unsure ? "check_send" : "waiting",
+        reason: unsure ? "send_unsure" : r.hold_reason,
+        suggested: r.suggested,
+        price: r.price,
+        url: r.status === "ready" ? roadmapUrl(r.token) : null,
+      };
+    });
   } catch (err) {
     console.error("[roadmap] holds read failed:", err instanceof Error ? err.message : String(err));
     return [];
@@ -570,35 +578,74 @@ export async function callRecordingConsent(
   db: D1Database | null,
   who: { phoneKey?: string | null; leadIds?: readonly string[] },
 ): Promise<ConsentState> {
-  if (!db) return "unknown";
-  const leadIds = [...new Set((who.leadIds ?? []).map((s) => String(s ?? "").trim()).filter(Boolean))].slice(0, 20);
-  const phoneKey = String(who.phoneKey ?? "").trim();
-  if (!phoneKey && !leadIds.length) return "unknown";
-  const where: string[] = [];
-  const binds: string[] = [];
-  if (phoneKey) {
-    binds.push(phoneKey);
-    where.push(`phone_key = ?${binds.length}`);
-  }
-  if (leadIds.length) {
-    const marks = leadIds.map((id) => {
-      binds.push(id);
-      return `?${binds.length}`;
-    });
-    where.push(`lead_id IN (${marks.join(", ")})`);
-  }
+  return (await callRecordingConsents(db, [who]))[0];
+}
+
+type ConsentRow = { phone_key: string | null; lead_id: string | null; granted: number };
+
+/**
+ * callRecordingConsent for several women in one D1 read (one statement per
+ * 90 bound values, so one for a normal week of calls): the answers in the
+ * order asked. All "unknown" when D1 cannot be read.
+ */
+export async function callRecordingConsents(
+  db: D1Database | null,
+  whos: readonly { phoneKey?: string | null; leadIds?: readonly string[] }[],
+): Promise<ConsentState[]> {
+  const asked = whos.map((who) => ({
+    phoneKey: String(who.phoneKey ?? "").trim(),
+    leadIds: [...new Set((who.leadIds ?? []).map((s) => String(s ?? "").trim()).filter(Boolean))].slice(0, 20),
+  }));
+  const answers: ConsentState[] = asked.map(() => "unknown");
+  if (!db) return answers;
+
+  // Women in groups whose keys fit one statement; D1 takes at most 100 bound values.
+  const groups: number[][] = [];
+  let size = 0;
+  asked.forEach((a, i) => {
+    const n = (a.phoneKey ? 1 : 0) + a.leadIds.length;
+    if (!n) return;
+    if (!groups.length || size + n > 90) {
+      groups.push([]);
+      size = 0;
+    }
+    groups[groups.length - 1].push(i);
+    size += n;
+  });
+
   try {
-    const row = await db
-      .prepare(
-        `SELECT granted FROM consents WHERE kind = 'call_recording' AND (${where.join(" OR ")})
-          ORDER BY id DESC LIMIT 1`,
-      )
-      .bind(...binds)
-      .first<{ granted: number }>();
-    if (!row) return "unknown";
-    return Number(row.granted) === 1 ? "granted" : "refused";
+    for (const group of groups) {
+      const phoneKeys = [...new Set(group.map((i) => asked[i].phoneKey).filter(Boolean))];
+      const leadIds = [...new Set(group.flatMap((i) => asked[i].leadIds))];
+      const binds: string[] = [];
+      const list = (values: string[]) =>
+        values
+          .map((v) => {
+            binds.push(v);
+            return `?${binds.length}`;
+          })
+          .join(", ");
+      const where: string[] = [];
+      if (phoneKeys.length) where.push(`phone_key IN (${list(phoneKeys)})`);
+      if (leadIds.length) where.push(`lead_id IN (${list(leadIds)})`);
+      const res = await db
+        .prepare(
+          `SELECT phone_key, lead_id, granted FROM consents WHERE kind = 'call_recording' AND (${where.join(" OR ")})
+            ORDER BY id DESC`,
+        )
+        .bind(...binds)
+        .all<ConsentRow>();
+      const rows = res.results ?? [];
+      for (const i of group) {
+        const a = asked[i];
+        // Newest first: her latest answer decides.
+        const row = rows.find((r) => (!!a.phoneKey && r.phone_key === a.phoneKey) || (r.lead_id != null && a.leadIds.includes(r.lead_id)));
+        if (row) answers[i] = Number(row.granted) === 1 ? "granted" : "refused";
+      }
+    }
+    return answers;
   } catch (err) {
     console.error("[roadmap] consent read failed (treated as unknown):", err instanceof Error ? err.message : String(err));
-    return "unknown";
+    return asked.map(() => "unknown");
   }
 }

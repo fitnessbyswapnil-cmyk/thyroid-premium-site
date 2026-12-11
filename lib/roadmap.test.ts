@@ -18,6 +18,7 @@ import {
   PAGE_DAYS,
   ROADMAPS_DDL,
   callRecordingConsent,
+  callRecordingConsents,
   claimRoadmapSend,
   confirmRoadmapPrice,
   decideRoadmap,
@@ -241,13 +242,18 @@ test("hold, his tap, claim, sent: each step once, in order", async () => {
   assert.equal(await holdRoadmap(db, "bk_1", { reason: "unsure", suggested: null, extras: [] }), false);
 });
 
-test("a claim older than two minutes no longer blocks", async () => {
+test("a claim is never taken over, however old, and his tap cannot re-price it; only a release frees it", async () => {
   const { db, key } = await fresh();
   await ensureRoadmap(db, { bookingUid: "bk_1", phoneKey: key, callAt: NOW, now: NOW });
   await readyRoadmap(db, "bk_1", { price: 15000, extras: [], by: "auto", now: NOW });
   assert.equal(await claimRoadmapSend(db, "bk_1", NOW), true);
   assert.equal(await claimRoadmapSend(db, "bk_1", NOW + 60_000), false);
-  assert.equal(await claimRoadmapSend(db, "bk_1", NOW + 121_000), true);
+  assert.equal(await claimRoadmapSend(db, "bk_1", NOW + 121_000), false);
+  assert.equal(await claimRoadmapSend(db, "bk_1", NOW + DAY), false);
+  assert.deepEqual(await confirmRoadmapPrice(db, "bk_1", 30000, NOW + DAY), { ok: false, reason: "in_flight" });
+  assert.equal((await readRoadmap(db, "bk_1"))?.price, 15000);
+  await releaseRoadmapClaim(db, "bk_1", "send_failed");
+  assert.equal(await claimRoadmapSend(db, "bk_1", NOW + DAY), true);
 });
 
 // ── Her page ─────────────────────────────────────────────────────────────────
@@ -322,6 +328,13 @@ test("the desk lists calls waiting for a price, and priced ones that cannot go b
   await readyRoadmap(db, "ready", { price: 15000, extras: [], by: "auto", now: NOW });
   await make("old", NOW - 9 * DAY);
   await holdRoadmap(db, "old", { reason: "no_price", suggested: null, extras: [] });
+  const stuck = (await make("stuck", NOW - 4 * DAY))!;
+  await readyRoadmap(db, "stuck", { price: 30000, extras: [], by: "auto", now: NOW });
+  await noteRoadmapWaiting(db, "stuck", "window_closed");
+  await claimRoadmapSend(db, "stuck", NOW - 3 * 60_000);
+  await make("flying", NOW - 4 * DAY);
+  await readyRoadmap(db, "flying", { price: 30000, extras: [], by: "auto", now: NOW });
+  await claimRoadmapSend(db, "flying", NOW - 1000);
   await make("sent", NOW - DAY);
   await readyRoadmap(db, "sent", { price: 15000, extras: [], by: "auto", now: NOW });
   await claimRoadmapSend(db, "sent", NOW);
@@ -334,10 +347,12 @@ test("the desk lists calls waiting for a price, and priced ones that cannot go b
       ["held", "confirm_price", "discount", 30000, null],
       ["shut", "waiting", "window_closed", null, 15000],
       ["nolink", "waiting", "no_link", null, 30000],
+      ["stuck", "check_send", "send_unsure", null, 30000],
     ],
   );
   assert.equal(holds[0].url, null);
   assert.equal(holds[1].url, roadmapUrl(shut.token));
+  assert.equal(holds[3].url, roadmapUrl(stuck.token));
   assert.deepEqual(await listRoadmapHolds(null, NOW), []);
 });
 
@@ -383,4 +398,40 @@ test("recording consent: the latest answer for her phone key or any lead id deci
   // No consents table, or D1 down: unknown, never granted.
   assert.equal(await callRecordingConsent(sqliteD1().db, { phoneKey: pk }), "unknown");
   assert.equal(await callRecordingConsent(sqliteD1({ schema: CONSENTS_DDL, failReads: true }).db, { phoneKey: pk }), "unknown");
+});
+
+test("recording consent for several women: one read, the answers in the order asked", async () => {
+  const store = sqliteD1({ schema: CONSENTS_DDL });
+  const [a, b, c] = await Promise.all(["9999900001", "9999900002", "9999900003"].map(phoneKeyOf));
+  const add = (lead: string, phoneKey: string | null, granted: 0 | 1) =>
+    store.sql
+      .prepare("INSERT INTO consents (lead_id, phone_key, kind, wording_version, granted, at) VALUES (?, ?, 'call_recording', 'v', ?, 't')")
+      .run(lead, phoneKey, granted);
+  add("dq_a", a, 0);
+  add("dq_a", a, 1); // her later yes wins
+  add("dq_b", null, 0); // found by lead id only
+  const reads = store.reads();
+  const answers = await callRecordingConsents(store.db, [
+    { phoneKey: a, leadIds: ["dq_a"] },
+    { phoneKey: b, leadIds: ["dq_b"] },
+    { phoneKey: c, leadIds: ["dq_c"] },
+    {},
+  ]);
+  assert.deepEqual(answers, ["granted", "refused", "unknown", "unknown"]);
+  assert.equal(store.reads() - reads, 1, "one statement for all of them");
+
+  assert.deepEqual(await callRecordingConsents(store.db, []), []);
+  assert.equal(store.reads() - reads, 1, "nothing asked, nothing read");
+  assert.deepEqual(await callRecordingConsents(null, [{ phoneKey: a }]), ["unknown"]);
+  const down = sqliteD1({ schema: CONSENTS_DDL, failReads: true }).db;
+  assert.deepEqual(await callRecordingConsents(down, [{ phoneKey: a }, { phoneKey: b }]), ["unknown", "unknown"]);
+
+  // More keys than D1 binds in one statement: split, and every answer still found.
+  const many = Array.from({ length: 50 }, (_, i) => ({ phoneKey: `pk_${i}`, leadIds: [`dq_${i}`] }));
+  add("dq_49", null, 1);
+  const before = store.reads();
+  const out = await callRecordingConsents(store.db, many);
+  assert.equal(out[49], "granted");
+  assert.equal(out.filter((x) => x === "unknown").length, 49);
+  assert.equal(store.reads() - before, 2);
 });
