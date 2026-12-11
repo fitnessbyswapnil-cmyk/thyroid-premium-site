@@ -1151,6 +1151,102 @@ export function planFreeBookingNudges(opts: {
   return { candidates, skipped, scanned: rows.length };
 }
 
+// ── The free nudges inside her open window (12-Dec-2026) ────────────────────
+//
+// Both free nudges are MARKETING templates, so Meta's per-person marketing
+// limit (#131049) drops many of them after accepting them. A woman who wrote
+// to us in the last 24 hours has an open window: a free-form text reaches her
+// with no template, no cap and no charge. So the poll splits each nudge list
+// by her window (lib/wa-cap splitMarketingByWindow): open, these exact words
+// as text; shut or unknown, the template as before, held for 24 hours after a
+// #131049 (lib/wa-cap).
+
+/** Where both templates' static button leads, given as the text's last line. */
+export const FREE_NUDGE_LINK = "https://www.swapnilumbarkarfitness.in/decode";
+
+/**
+ * The approved bodies of the two templates, word for word as WhatsApp Manager
+ * showed them on 28-Nov-2026, {{1}} her first name. A body changed in
+ * WhatsApp Manager is changed here too, in the same commit, or the text and
+ * the template say different things.
+ */
+export const FREE_NUDGE_TEXT: Readonly<Record<string, string>> = {
+  free_booking_nudge_v1:
+    "Hi {{1}}, you took the thyroid quiz and saw your score, but your consultation slot is still open. It is 60 minutes, one to one with me. I read your blood report line by line and tell you which blocker is actually holding your weight. There is no fee and no card. Bring your latest report and turn up on time. Only a few slots open each week, because I read every report before the call.",
+  free_booking_nudge_day3_v1:
+    "Hi {{1}}, one thing I hear almost every week: my reports are normal, so what will a call even tell me? Normal on paper is not the same as optimal for fat loss. The difference usually sits in three or four markers nobody ever explained to you. That is the whole hour. Your report read line by line, and the blocker named. No fee and no card. If the answer is that you do not need me, you will hear that too.",
+};
+
+/** The free-form text for a nudge template, or "" when it has none (then only the template can go). */
+export function freeNudgeText(template: string, name: string): string {
+  const body = FREE_NUDGE_TEXT[template];
+  if (!body) return "";
+  const first = firstNameOf(name);
+  return `${body.replace("{{1}}", () => first)}\n\n${FREE_NUDGE_LINK}`;
+}
+
+/**
+ * How a nudge sent as text is mirrored into her inbox thread. The bracket keeps
+ * it out of "typed by a person" (lib/metrics-source `manual`), as the report
+ * reminder's "[report reminder]" does.
+ */
+export const FREE_NUDGE_MIRROR_PREFIX = "[free nudge] ";
+
+/** Meta's answer to a free-form text outside her window: the same rule as lib/thank-you isWindowClosedError. */
+const WINDOW_CLOSED = /131047|reply window has closed/i;
+
+/**
+ * Sends one free nudge by the channel the poll chose. Never throws.
+ *
+ *   text      her window was open: the words of freeNudgeText, then the inbox
+ *             mirror under FREE_NUDGE_MIRROR_PREFIX (a template mirrors
+ *             itself; a text does not). Meta
+ *             refusing it as outside the window falls through to the
+ *             template, unless she is held for the cap.
+ *   template  the template as before (`sendTemplate` walks the languages).
+ *
+ * `via` says which went, for the run's results; `held` means the text could
+ * not go and the template is held for 24 hours, so nothing went and the row
+ * stays unstamped. A fallback asks the run's send budget again (`takeSend`).
+ */
+export async function sendFreeNudge(
+  input: { phone: string; name: string; template: string; channel: "text" | "template"; capped: boolean },
+  deps: {
+    sendText: (phone: string, text: string) => Promise<SendOutcome>;
+    sendTemplate: (phone: string, template: string, params: string[]) => Promise<SendOutcome>;
+    mirror: (phone: string, text: string, messageId: string) => Promise<void>;
+    takeSend: () => boolean;
+  },
+): Promise<{ result: SendOutcome; via: "text" | "template" | "none"; held: boolean; mirrored?: boolean }> {
+  const attempt = async (work: () => Promise<SendOutcome>): Promise<SendOutcome> => {
+    try {
+      return await work();
+    } catch (err) {
+      return { sent: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  };
+  const viaTemplate = () =>
+    attempt(() => deps.sendTemplate(input.phone, input.template, [firstNameOf(input.name)]));
+
+  const text = input.channel === "text" ? freeNudgeText(input.template, input.name) : "";
+  if (!text) return { result: await viaTemplate(), via: "template", held: false };
+
+  const r = await attempt(() => deps.sendText(input.phone, text));
+  if (r.sent) {
+    let mirrored = true;
+    try {
+      await deps.mirror(input.phone, FREE_NUDGE_MIRROR_PREFIX + text, r.messageId ?? "");
+    } catch {
+      mirrored = false;
+    }
+    return { result: r, via: "text", held: false, mirrored };
+  }
+  if (!WINDOW_CLOSED.test(r.error ?? "")) return { result: r, via: "text", held: false };
+  if (input.capped) return { result: r, via: "none", held: true };
+  if (!deps.takeSend()) return { result: r, via: "none", held: false };
+  return { result: await viaTemplate(), via: "template", held: false };
+}
+
 // ── Call reminders: fire relative to her SESSION time, not elapsed time ──────
 //
 // Every other planner here answers "how long since X happened". These answer

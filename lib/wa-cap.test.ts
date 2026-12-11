@@ -11,7 +11,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CAP_HOLD_ERROR, CAP_HOLD_HINT, capKeyOf, heldAmong, isCappedNow, readCapHold, splitByCap } from "./wa-cap.ts";
+import {
+  CAP_HOLD_ERROR,
+  CAP_HOLD_HINT,
+  capKeyOf,
+  heldAmong,
+  isCappedNow,
+  openWindowPhones,
+  readCapHold,
+  splitByCap,
+  splitMarketingByWindow,
+  windowMessagesFrom,
+} from "./wa-cap.ts";
 import { CAP_HOLD_MS, MARKETING_CAP_CODE, cappedKeys } from "./wa-delivery.ts";
 import { recordStatuses } from "./wa-status.ts";
 import { hashKey } from "./journey-store.ts";
@@ -351,4 +362,53 @@ test("the hold sits between her utility result and the marketing chain, and nowh
   const marketing = body.indexOf("sendWelcomeLeadWithLink(");
   assert.ok(utility > 0 && hold > utility && hold < marketing);
   assert.equal(body.split("await heldForCap()").length - 1, 2, "asked at the two places a marketing template can start");
+});
+
+// ── Her open window before any marketing template (12-Dec-2026) ────────────
+
+const at = (hoursAgo: number) => new Date(NOW - hoursAgo * HOUR).toISOString();
+
+test("the Messages tab's first three columns read as replyWindow reads them", () => {
+  const rows = windowMessagesFrom([
+    [at(1), "+91 99999 00001", "in"],
+    [at(2), "919999900002", "out"],
+    ["", "919999900003", "in"],
+    [at(3), "", "in"],
+    [at(4), "919999900004"],
+  ]);
+  assert.deepEqual(rows, [
+    { ts: at(1), phone: "919999900001", direction: "in" },
+    { ts: at(2), phone: "919999900002", direction: "out" },
+    { ts: at(4), phone: "919999900004", direction: "in" },
+  ]);
+  assert.deepEqual(windowMessagesFrom(null), []);
+});
+
+test("her window is open only after a message FROM her in the last 24 hours", () => {
+  const messages = windowMessagesFrom([
+    [at(2), "919999900001", "in"], // wrote 2 h ago: open
+    [at(1), "919999900002", "out"], // only we wrote: shut
+    [at(25), "919999900003", "in"], // wrote 25 h ago: shut
+  ]);
+  const open = openWindowPhones(messages, ["9999900001", "9999900002", "9999900003", "9999900004"], NOW);
+  assert.deepEqual([...(open ?? [])], ["9999900001"]);
+  assert.equal(openWindowPhones(null, ["9999900001"], NOW), null, "unreadable tab: unknown");
+  assert.deepEqual([...(openWindowPhones(messages, [], NOW) ?? [])], []);
+});
+
+test("open window: text, even when she is held for the cap; shut: the cap decides", () => {
+  const items = [BLOCKED, FREE, OTHER_ERROR];
+  const open = new Set([BLOCKED.phone]);
+  const held = new Set([BLOCKED.phone, FREE.phone]);
+  const split = splitMarketingByWindow(items, open, held);
+  assert.deepEqual(split.text, [BLOCKED], "open window wins over the hold");
+  assert.deepEqual(split.held, [FREE], "shut and held: nothing this run");
+  assert.deepEqual(split.template, [OTHER_ERROR], "shut and not held: the template as before");
+});
+
+test("window unknown: every send takes the template path, the hold still applies", () => {
+  const split = splitMarketingByWindow([BLOCKED, FREE], null, new Set([BLOCKED.phone]));
+  assert.deepEqual(split.text, []);
+  assert.deepEqual(split.held, [BLOCKED]);
+  assert.deepEqual(split.template, [FREE]);
 });

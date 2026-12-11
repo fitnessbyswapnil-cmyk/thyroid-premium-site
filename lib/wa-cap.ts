@@ -16,6 +16,13 @@
  *    POST /api/admin/send-template: isCappedNow for the one number.
  *  - POST /api/admin/broadcast: readCapHold for its list.
  *
+ * HER OPEN WINDOW COMES FIRST (12-Dec-2026). A woman who wrote to us in the
+ * last 24 hours can be sent the same words as free-form text: no template, so
+ * no #131049 and no charge. The poll reads the Messages tab's first three
+ * columns once (windowMessagesFrom), asks openWindowPhones for the women on
+ * its marketing lists, and splitMarketingByWindow sends the open ones as text
+ * whether or not they are held, and the rest down the template path above.
+ *
  * A HOLD ONLY EVER REMOVES A SEND. Nothing here sends, and nothing here can
  * add a message for anyone.
  *
@@ -30,6 +37,7 @@
 import { getLedgerDb, type D1Database } from "./ledger.ts";
 import { hashKey } from "./journey-store.ts";
 import { cappedKeys, holdForCap } from "./wa-delivery.ts";
+import { replyWindow } from "./summary.ts";
 
 /** What a held send answers with, and the `error` of the admin routes' 409. */
 export const CAP_HOLD_ERROR = "capped_24h";
@@ -95,4 +103,66 @@ export async function isCappedNow(phone: string, deps: CapDeps = {}): Promise<bo
   const p = digits10(phone);
   if (p.length !== 10) return false;
   return (await readCapHold([p], deps)).has(p);
+}
+
+// ── Her 24-hour window, before any marketing template ──────────────────────
+
+/** One Messages tab line as replyWindow reads it. */
+export type WindowMessage = { phone: string; direction: "in" | "out"; ts: string };
+
+/**
+ * PURE. The rows of a `Messages!A2:C` read (A time, B phone, C direction) as
+ * replyWindow reads them. Rows without a time or a phone are dropped.
+ */
+export function windowMessagesFrom(values: readonly (readonly unknown[])[] | null | undefined): WindowMessage[] {
+  const out: WindowMessage[] = [];
+  for (const r of values ?? []) {
+    const ts = String(r?.[0] ?? "").trim();
+    const phone = String(r?.[1] ?? "").replace(/\D/g, "");
+    if (!ts || !phone) continue;
+    out.push({ ts, phone, direction: String(r?.[2] ?? "in").trim() === "out" ? "out" : "in" });
+  }
+  return out;
+}
+
+/**
+ * PURE. Of `phones`, the ones whose 24-hour window is open at `now`, as
+ * last-10-digit strings, by lib/summary replyWindow (her last inbound line in
+ * the last 24 hours). Null `messages` (the tab could not be read) answers
+ * null: every window unknown, so every send takes the template path.
+ * One pass over the messages, whatever the number of phones.
+ */
+export function openWindowPhones(
+  messages: readonly WindowMessage[] | null,
+  phones: readonly string[],
+  now: number,
+): Set<string> | null {
+  if (!messages) return null;
+  const want = new Set(phones.map(digits10).filter((p) => p.length === 10));
+  const open = new Set<string>();
+  if (!want.size) return open;
+  const theirs = messages.filter((m) => m.direction === "in" && want.has(digits10(m.phone)));
+  for (const p of want) if (replyWindow(theirs, p, now).open) open.add(p);
+  return open;
+}
+
+/**
+ * PURE. Split a marketing list by her window, then by the cap. Order is kept.
+ *   text      window open: the same words as free-form text, held or not.
+ *   template  window shut or unknown, not held: the template as before.
+ *   held      window shut or unknown, held for #131049: nothing this run.
+ */
+export function splitMarketingByWindow<T extends { phone: string }>(
+  items: readonly T[],
+  open: ReadonlySet<string> | null,
+  held: ReadonlySet<string>,
+): { text: T[]; template: T[]; held: T[] } {
+  const out = { text: [] as T[], template: [] as T[], held: [] as T[] };
+  for (const it of items) {
+    const p = digits10(it.phone);
+    if (open?.has(p)) out.text.push(it);
+    else if (held.has(p)) out.held.push(it);
+    else out.template.push(it);
+  }
+  return out;
 }
