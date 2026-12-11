@@ -84,6 +84,7 @@ import {
   type FreeBookingNudgeColumns,
   type ReminderCandidate,
   isWithinSendingHoursIST,
+  sendFreeNudge,
   FREE_NUDGE_STAGE1,
   FREE_NUDGE_STAGE2,
   planCallReminder1h,
@@ -103,7 +104,14 @@ import {
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
 import { runAllJobs, type JobResult } from "@/lib/jobs";
-import { CAP_HOLD_ERROR, readCapHold, splitByCap } from "@/lib/wa-cap";
+import {
+  CAP_HOLD_ERROR,
+  openWindowPhones,
+  readCapHold,
+  splitByCap,
+  splitMarketingByWindow,
+  windowMessagesFrom,
+} from "@/lib/wa-cap";
 import { getLedgerDb, type D1Database } from "@/lib/ledger";
 import { readFlowStates, claimReportNudge } from "@/lib/wa-flow-state";
 import { appendMessage } from "@/lib/wa-messages";
@@ -116,6 +124,7 @@ import {
   WELCOME_OPTED_OUT,
   WELCOME_LIMIT,
   WELCOME_MAX_AGE_HOURS,
+  WELCOME_NURTURE_MAX_AGE_HOURS,
   type WelcomeCandidate,
 } from "@/lib/welcome-plan";
 import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
@@ -553,13 +562,31 @@ export async function GET(req: NextRequest) {
     );
     settleShowUpCap(showUp, capHold);
     const welcomeCap = splitByCap(welcomePlan.candidates.filter(welcomeNeedsMarketing), capHold);
-    const nudge1Cap = splitByCap(freeNudgePlan.candidates, capHold);
-    const nudge2Cap = splitByCap(freeNudge2Plan.candidates, capHold);
+    // The free nudges look at her 24-hour window first (lib/wa-cap
+    // splitMarketingByWindow): open, the same words go as free-form text, which
+    // no cap holds and Meta does not charge; shut, the template as before,
+    // unless the cap holds her. ONE Sheets read of the Messages tab, only on a
+    // civil-hour run with a nudge to send. Unreadable: every nudge takes the
+    // template path, as before.
+    const nudgePhones = [...freeNudgePlan.candidates, ...freeNudge2Plan.candidates].map((c) => c.phone);
+    const windowOpen = nudgePhones.length && isWithinSendingHoursIST(runAt)
+      ? openWindowPhones(
+          await sheets.spreadsheets.values
+            .get({ spreadsheetId, range: "Messages!A2:C" })
+            .then((r) => windowMessagesFrom(r.data.values as unknown[][]))
+            .catch(() => null),
+          nudgePhones,
+          runAt,
+        )
+      : null;
+    const nudge1Split = splitMarketingByWindow(freeNudgePlan.candidates, windowOpen, capHold);
+    const nudge2Split = splitMarketingByWindow(freeNudge2Plan.candidates, windowOpen, capHold);
+    const textNudge = new Set([...nudge1Split.text, ...nudge2Split.text]);
     welcomePlan.candidates = welcomePlan.candidates.filter((c) => !welcomeCap.held.includes(c));
-    freeNudgePlan.candidates = nudge1Cap.keep;
-    freeNudge2Plan.candidates = nudge2Cap.keep;
+    freeNudgePlan.candidates = freeNudgePlan.candidates.filter((c) => !nudge1Split.held.includes(c));
+    freeNudge2Plan.candidates = freeNudge2Plan.candidates.filter((c) => !nudge2Split.held.includes(c));
     // Counts only. `welcome` also counts a marketing fallback held at send time.
-    const heldForCap = { welcome: welcomeCap.held.length, stage1: nudge1Cap.held.length, stage2: nudge2Cap.held.length };
+    const heldForCap = { welcome: welcomeCap.held.length, stage1: nudge1Split.held.length, stage2: nudge2Split.held.length };
 
     // WA_TEMPLATES_V3 (lib/whatsapp): which template each 1h reminder tries.
     // Unset: today's call_reminder_1h for everyone and NO extra read. Set and
@@ -639,7 +666,7 @@ export async function GET(req: NextRequest) {
       console.warn(
         `[payment-reminder] welcomes held: Cal.com recent bookings unavailable ` +
           `(${cal?.status.recent || cal?.status.error || "fetchCalBookingState threw"}) — ` +
-          `${welcomePlan.skipped.calUnavailable} not sent this run; they expire after ${WELCOME_MAX_AGE_HOURS} h`,
+          `${welcomePlan.skipped.calUnavailable} not sent this run; they expire after ${WELCOME_MAX_AGE_HOURS} h (${WELCOME_NURTURE_MAX_AGE_HOURS} h for "not now")`,
       );
     }
     if (optedOut === null && welcomeOpt.held) {
@@ -1239,17 +1266,35 @@ export async function GET(req: NextRequest) {
       for (const c of stage.candidates) {
         // Out of budget: left unstamped, so the next poll picks her up.
         if (!takeSend()) continue;
-        const r = await sendTryingLanguages((language) =>
-          sendWhatsAppTemplate(c.phone, stage.template, [firstNameOf(c.name)], language, c.leadId || undefined),
+        // Her window open: the same words as free-form text; a window that
+        // shut in between falls back to the template (lib/reminder-plan
+        // sendFreeNudge), unless the cap holds her.
+        const out = await sendFreeNudge(
+          {
+            phone: c.phone, name: c.name, template: stage.template,
+            channel: textNudge.has(c) ? "text" : "template",
+            capped: capHold.has(c.phone.replace(/\D/g, "").slice(-10)),
+          },
+          {
+            sendText: (to, text) => sendWhatsAppText(to, text),
+            sendTemplate: (to, name, params) =>
+              sendTryingLanguages((language) => sendWhatsAppTemplate(to, name, params, language, c.leadId || undefined)),
+            mirror: (to, text, messageId) =>
+              appendMessage({ ts: new Date().toISOString(), phone: toWhatsAppNumber(to), direction: "out", text, messageId, name: "", read: true }),
+            takeSend,
+          },
         );
+        const r = out.result;
         results.push({
           job: stage.job, row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
-          sent: r.sent, template: stage.template, detail: r.error || r.skipped,
+          sent: r.sent, template: out.via === "text" ? `${stage.template} (text)` : stage.template, detail: r.error || r.skipped,
         });
         if (r.sent) {
           stageStamps.push({ range: `${LEADS_SHEET}!${colLetter(stage.sentCol)}${c.rowNumber}`, values: [["Y"]] });
           stageStamps.push({ range: `${LEADS_SHEET}!${colLetter(stage.atCol)}${c.rowNumber}`, values: [[stampedAt]] });
-        } else if (isTemplateMissing(r.error) || isTemplateConfigError(r.error)) {
+        } else if (out.held) {
+          heldForCap[stage.job === "free_booking_nudge" ? "stage1" : "stage2"]++;
+        } else if (out.via === "template" && (isTemplateMissing(r.error) || isTemplateConfigError(r.error))) {
           // Not yet approved by Meta. Nothing was stamped, so every woman in
           // this stage is picked up again by the next run.
           console.warn(`[payment-reminder] ${stage.template} not sendable yet (${r.error}) — stage halted, rows left unstamped`);

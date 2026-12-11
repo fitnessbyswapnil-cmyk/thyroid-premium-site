@@ -31,7 +31,7 @@ test("one run sends at most MAX_SENDS_PER_RUN WhatsApps, which fits the 50-call 
 });
 
 test("every send loop asks the budget before it sends", () => {
-  const sends = [...CRON.matchAll(/await (sendTryingLanguages|sendQuizResult|sendTemplateAttempts|sendReportNudge)\(/g)].map((m) => m.index!);
+  const sends = [...CRON.matchAll(/await (sendTryingLanguages|sendQuizResult|sendTemplateAttempts|sendReportNudge|sendFreeNudge)\(/g)].map((m) => m.index!);
   assert.equal(sends.length, 5, "1h, 24h, welcome, the report reminder and the nudge stages");
   for (const at of sends) {
     const loopStart = CRON.lastIndexOf("for (const c of ", at);

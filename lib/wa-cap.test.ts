@@ -178,8 +178,11 @@ test("the poll holds the two free nudges and a marketing-only welcome, before an
   assert.ok(hold > 0 && hold < firstSendLoop, "the hold is settled before the first send");
   assert.ok(hold > CRON.indexOf("const nudge2Opt = applyOptOut("), "after the STOP list, on what it left");
   const block = CRON.slice(hold, CRON.indexOf("const heldForCap = {", hold));
-  assert.match(block, /freeNudgePlan\.candidates = nudge1Cap\.keep;/);
-  assert.match(block, /freeNudge2Plan\.candidates = nudge2Cap\.keep;/);
+  // Her open window first (free-form text, never held), then the cap.
+  assert.match(block, /const nudge1Split = splitMarketingByWindow\(freeNudgePlan\.candidates, windowOpen, capHold\);/);
+  assert.match(block, /const nudge2Split = splitMarketingByWindow\(freeNudge2Plan\.candidates, windowOpen, capHold\);/);
+  assert.match(block, /freeNudgePlan\.candidates = freeNudgePlan\.candidates\.filter\(\(c\) => !nudge1Split\.held\.includes\(c\)\);/);
+  assert.match(block, /freeNudge2Plan\.candidates = freeNudge2Plan\.candidates\.filter\(\(c\) => !nudge2Split\.held\.includes\(c\)\);/);
   assert.match(block, /welcomePlan\.candidates = welcomePlan\.candidates\.filter\(\(c\) => !welcomeCap\.held\.includes\(c\)\);/);
   // The welcome that is held up front is only the one with no score to send:
   // every other welcome tries her utility result first.
@@ -191,7 +194,8 @@ test("the poll never holds a call reminder or the report reminder: the utility l
   const hold = CRON.indexOf("const capHold = await readCapHold(");
   const block = CRON.slice(hold, CRON.indexOf("const heldForCap = {", hold));
   assert.doesNotMatch(block, /call24Plan|call1Plan|reportNudgePlan|nudgeBase/);
-  assert.equal(CRON.split("splitByCap(").length - 1, 3, "three lists are split: the welcome, stage 1, stage 2");
+  assert.equal(CRON.split("splitByCap(").length - 1, 1, "the welcome is split by the cap alone");
+  assert.equal(CRON.split("splitMarketingByWindow(").length - 1, 2, "stage 1 and stage 2: her window first, then the cap");
   // The reminder templates are Utility, so the rule would not hold them either.
   for (const t of ["call_reminder_24h", "call_reminder_24h_v2", "call_reminder_1h", "call_reminder_1h_v2", "assessment_result_v2"]) {
     assert.equal(isMarketingTemplate(t), false, t);
