@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { duetMoveOf, duetListOf } from "./duet-desk.ts";
+import { duetMoveOf, duetListOf, answerLinesOf, duetCallsOf } from "./duet-desk.ts";
 import type { CardAction, ClientCard, SendPlan } from "./next-action.ts";
 
 const plan = (p: Partial<SendPlan>): SendPlan => ({ text: "Hi Asha", wa: "https://wa.me/910000000000", windowOpen: true, template: null, ...p });
@@ -46,4 +46,31 @@ test("the list keeps cards with a step that is not Done or Skipped, in rank orde
     card("none", 0, { primary: null }),
   ]);
   assert.deepEqual(list.map((c) => c.key), ["a", "b"]);
+});
+
+test("her answers read as labelled lines in call-prep order, empty ones left out", () => {
+  const lines = answerLinesOf({ budget: "₹30,000", goal: "10 to 15 kg", city: "", age: "36 to 40" });
+  assert.deepEqual(lines, [
+    { label: "Wants to lose", value: "10 to 15 kg" },
+    { label: "Age", value: "36 to 40" },
+    { label: "Can invest", value: "₹30,000" },
+  ]);
+  assert.deepEqual(answerLinesOf(null), []);
+});
+
+test("upcoming calls: 90 minutes ago to 7 days ahead, soonest first", () => {
+  const now = Date.parse("2026-12-11T04:00:00Z");
+  const card = (key: string, callAt: string) => ({ key, callAt }) as unknown as ClientCard;
+  const list = duetCallsOf(
+    [
+      card("thu", "2026-12-17T11:30:00Z"),
+      card("today", "2026-12-11T09:30:00Z"),
+      card("started", "2026-12-11T03:00:00Z"),
+      card("old", "2026-12-11T02:00:00Z"),
+      card("far", "2026-12-19T04:00:00Z"),
+      card("none", ""),
+    ],
+    now,
+  );
+  assert.deepEqual(list.map((c) => c.key), ["started", "today", "thu"]);
 });

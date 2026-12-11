@@ -287,6 +287,8 @@ export type ClientCard = {
   lead: { band: LeadBand; parts: LeadScorePart[] } | null;
   /** The thyroid-signs score her result showed her (0-100), kept for reference. */
   thyroidScore: number | null;
+  /** Her quiz answers (lib/lead-score-100), for the Duet page. Null when none are on her rows. */
+  answers?: LeadAnswers | null;
   /** wa.me for the quiet WhatsApp link. */
   wa: string;
   /** The drop-off funnel (Today): the furthest of Lead … Paid she reached. */
@@ -1309,6 +1311,7 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
     score: lead?.score ?? null,
     lead: lead ? { band: lead.band, parts: lead.parts } : null,
     thyroidScore: f.score ?? null,
+    answers: f.answers ?? null,
     wa: f.draft?.wa || waPlain(f.phone),
     drop: dropStepOf(f),
     reached: reachedList(f.reached),
