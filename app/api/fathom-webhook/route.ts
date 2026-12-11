@@ -33,6 +33,12 @@
  * lib/thank-you's autoThankYou runs in the same after(). It does nothing at
  * all unless he has turned on thank_you_auto (default off), and it never
  * throws, so the delivery contract above and CallHeld are unchanged.
+ *
+ * THE HEARTBEAT. Once a recording's Calls row is written, the time is stored
+ * in D1 as last_fathom_ingest_at (lib/fathom-health recordFathomIngest).
+ * fathomHealthy reads it before anything tells a woman she missed her call.
+ * A delivery that is refused, unmatched or fails before its row is written
+ * does not count.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -41,13 +47,14 @@ import {
   normaliseMeeting,
   fetchTranscript,
   matchBooking,
+  transcriptCallRecord,
   type BookingCandidate,
 } from "@/lib/fathom";
 import { fetchBookings } from "@/lib/cal-bookings";
 import { sendCallHeld } from "@/lib/call-held";
 import { extractCall, failedCount, EXTRACT_MODEL } from "@/lib/call-extract";
-import { inferAttendance } from "@/lib/call-attendance";
 import { writeCall, type CallFields } from "@/lib/crm-calls";
+import { recordFathomIngest } from "@/lib/fathom-health";
 import { autoThankYou } from "@/lib/thank-you";
 import { refusalStatus } from "@/lib/webhook-gate";
 
@@ -145,27 +152,24 @@ async function processMeeting(meeting: ReturnType<typeof normaliseMeeting>) {
 
   // 3. Attendance from the transcript itself — free, and always run. This is
   //    what CallHeld needs, so a missing or failing AI key can no longer
-  //    silence it.
-  const heard = inferAttendance(transcript);
+  //    silence it. The row is built in lib/fathom (transcriptCallRecord), the
+  //    same builder the desk's catch-up pull uses.
+  const record = transcriptCallRecord({
+    match,
+    booking,
+    transcript,
+    occurredAt: meeting.startedAt || "",
+    fathomUrl: meeting.url,
+    writtenAt: new Date().toISOString(),
+  });
+  const heard = record.heard;
   console.log(
     `[fathom-webhook] attendance uid=${match.uid} attended=${heard.attended} basis=${heard.basis} ` +
       `clientWords=${heard.clientWords} speakers=${heard.otherSpeakers.length} durationMin=${heard.durationMin ?? "-"}`,
   );
 
-  let attended = heard.attended;
-  let fields: CallFields = {
-    bookingUid: match.uid,
-    writtenAt: new Date().toISOString(),
-    occurredAt: meeting.startedAt || "",
-    name: booking?.name ?? match.name ?? "",
-    email: booking?.email ?? match.email ?? "",
-    phone: booking?.phone ?? "",
-    attended: yn(heard.attended),
-    durationMin: heard.durationMin == null ? "" : String(heard.durationMin),
-    coachTalkPct: heard.coachTalkPct == null ? "" : String(heard.coachTalkPct),
-    fathomUrl: meeting.url,
-    extractedBy: `transcript (no AI) · ${heard.basis}`,
-  };
+  let attended = record.attended;
+  let fields: CallFields = record.fields;
 
   // 4. The full AI call analysis — ONLY when a key is configured. It is the
   //    slow, paid part and the reason for after(). If it fails, the
@@ -215,6 +219,10 @@ async function processMeeting(meeting: ReturnType<typeof normaliseMeeting>) {
 
   const plan = await writeCall(fields);
   console.log(`[fathom-webhook] Calls row ${plan.action}${plan.skipReason ? ` (${plan.skipReason})` : ""} uid=${match.uid}`);
+  // The Fathom heartbeat (lib/fathom-health): a recording reached its Calls
+  // row. Written only here, after the row, so a delivery whose processing
+  // failed never counts as a working pipeline. Never throws.
+  await recordFathomIngest(Date.now());
   // CallHeld → Meta through the one sender (lib/call-held), under the same id
   // as ever (call_<booking uid>). Its rules decide what goes: not attended,
   // the owner's own test, no identity or a call more than 7 days old is not

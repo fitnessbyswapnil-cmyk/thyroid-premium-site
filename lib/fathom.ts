@@ -21,6 +21,8 @@
  * pinned once instead of guessed forever.
  */
 import crypto from "crypto";
+import { inferAttendance, type Attendance } from "./call-attendance.ts";
+import type { CallFields } from "./crm-calls.ts";
 
 const BASE = "https://api.fathom.ai/external/v1";
 
@@ -288,4 +290,41 @@ export function matchBooking(
   const candidates = bookings.filter((b) => near(b) <= windowMinutes);
   if (!candidates.length) return null;
   return candidates.sort((a, b) => near(a) - near(b))[0];
+}
+
+// ── One recording, matched to one booking → its Calls row ───────────────────
+
+/**
+ * PURE. The Calls row for one recording matched to one booking, with
+ * attendance read from the transcript alone (lib/call-attendance, no AI).
+ * Both Fathom paths build it here: the webhook and the desk's catch-up pull
+ * (lib/fathom-backfill). `attended` is what CallHeld is decided on.
+ */
+export function transcriptCallRecord(opts: {
+  match: BookingCandidate;
+  booking?: { name?: string; email?: string; phone?: string };
+  transcript: string;
+  occurredAt: string;
+  fathomUrl: string;
+  writtenAt: string;
+}): { attended: boolean; heard: Attendance; fields: CallFields } {
+  const { match, booking } = opts;
+  const heard = inferAttendance(opts.transcript);
+  return {
+    attended: heard.attended,
+    heard,
+    fields: {
+      bookingUid: match.uid,
+      writtenAt: opts.writtenAt,
+      occurredAt: opts.occurredAt,
+      name: booking?.name ?? match.name ?? "",
+      email: booking?.email ?? match.email ?? "",
+      phone: booking?.phone ?? "",
+      attended: heard.attended ? "Y" : "N",
+      durationMin: heard.durationMin == null ? "" : String(heard.durationMin),
+      coachTalkPct: heard.coachTalkPct == null ? "" : String(heard.coachTalkPct),
+      fathomUrl: opts.fathomUrl,
+      extractedBy: `transcript (no AI) · ${heard.basis}`,
+    },
+  };
 }
