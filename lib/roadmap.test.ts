@@ -276,7 +276,7 @@ test("her page: 404 for an unknown, unpriced or expired token; reading it record
 test("/r: a link preview (WhatsApp, Meta's fetcher), a crawler or a prefetch gets the title alone; her open is written after the response, never for a preview", () => {
   const page = read("app/r/[token]/page.tsx");
   const load = page.slice(page.indexOf("async function loadView("), page.indexOf("export default async function RoadmapPage"));
-  assert.match(page, /import \{ countsAsOpen \} from "@\/lib\/blocker-map";/);
+  assert.match(page, /import \{ OPEN_IN_BROWSER, countsAsOpen \} from "@\/lib\/blocker-map";/);
   const gate = load.indexOf('if (!countsAsOpen(h.get("user-agent"), h.get("sec-purpose") ?? h.get("purpose"))) return "preview";');
   assert.ok(gate > 0, "the preview gate is in loadView");
   // After the token's own row (an unknown token still answers 404) ...
