@@ -1,12 +1,16 @@
 /**
- * lib/pay-asks.ts — SERVER-ONLY. Two lists on Today (DATA-01, OPS-02):
+ * lib/pay-asks.ts — SERVER-ONLY. Two lists on Today (DATA-01, OPS-02), and
+ * the plan behind recording a sale without his tap:
  *
  *   1. payAsks: whose card asks "Did she pay?".
  *   2. paymentsToConfirm: which Cashfree payments wait for "Confirm this sale".
+ *   3. planAutoSales: which of those payments lib/jobs/sale-auto records
+ *      without his tap, and why each other one stays a card.
  *
- * Both only decide what the screen offers. Neither writes the sheet, and
- * neither sends anything: a sale still reaches Meta from one place only,
- * /api/admin/mark, when the owner presses the button.
+ * None of them writes the sheet or sends anything. A sale reaches Meta from
+ * one place only, lib/record-sale-core recordProgrammeSale: through
+ * /api/admin/mark when the owner presses the button, or through the sale job
+ * for a payment planAutoSales marks "record".
  *
  * 1. "DID SHE PAY?"
  * The list used to start from the Calls sheet and keep only calls marked
@@ -36,6 +40,14 @@
  * quiz behind it, is listed as unmatched, with its amount and date only. A
  * lead whose row already holds a sale gets no card.
  *
+ * 3. RECORDED WITHOUT HIS TAP
+ * A payment is recorded by the sale job only when nothing about it needs a
+ * judgement: her lead id is on the payment and on exactly one Leads row, that
+ * row has a quiz behind it and no sale yet, no other payment of hers is in the
+ * window, the amount is exactly one of the programme prices
+ * (lib/payment-links PRICE_TIERS), it is inside Meta's 7 days, and the switch
+ * sale_auto_record covers her. Everything else stays a card, with the reason.
+ *
  * Nothing here is logged with a name, a phone or an amount.
  */
 import { MARK_WINDOW_DAYS, PLACEHOLDER_EMAIL, PROGRAMME_MIN_AMOUNT, isTestIdentity } from "./metrics.ts";
@@ -43,6 +55,12 @@ import { rowIdentity } from "./mark-identity.ts";
 import { isQuizRow } from "./sale-place.ts";
 import { CALL_MINUTES } from "./next-action.ts";
 import { CONFIRM_SALE_ANSWERS, type ConfirmSale } from "./confirm-sale.ts";
+import { headerIndex } from "./leads-columns.ts";
+import { CLOSED_HEADER, IDENTITY_TITLES, saleStatusColumn } from "./leads-mark.ts";
+import { isOwnerTestIdentity } from "./owner-filter.ts";
+import { isStaleForMeta } from "./payment-date.ts";
+import { isPriceTier } from "./payment-links.ts";
+import { modeCovers, type SendMode } from "./send-modes.ts";
 import type { D1Database, PaymentRecord } from "./ledger.ts";
 
 const DAY = 86_400_000;
@@ -111,6 +129,24 @@ function leadAt(rows: readonly Row[], c: PayColumns, index: number): SaleLead {
     settled: amountOf(cell(r, c.closed)) > 0 || amountOf(cell(r, c.programmeValue)) > 0,
     dmPresent: cell(r, c.dmPresent),
     quizRow: isQuizRow({ leadId: cell(r, c.identity.leadId), status: cell(r, c.status) }),
+  };
+}
+
+/**
+ * PURE. Where the two lists' columns are, by header title: the titles
+ * /api/admin/mark uses for the sale, the identity and the status, and the
+ * quiz's own titles for the rest. -1 where the sheet has no such title.
+ */
+export function payColumnsOf(header: readonly unknown[]): PayColumns {
+  return {
+    name: headerIndex(header, "Name"),
+    phone: headerIndex(header, "Phone"),
+    email: headerIndex(header, "Email"),
+    closed: headerIndex(header, CLOSED_HEADER),
+    programmeValue: headerIndex(header, "Programme Value"),
+    dmPresent: headerIndex(header, "DM Present"),
+    identity: { leadId: headerIndex(header, IDENTITY_TITLES.leadId), phone: headerIndex(header, IDENTITY_TITLES.phone) },
+    status: saleStatusColumn(header),
   };
 }
 
@@ -359,32 +395,41 @@ export type PaymentRow = {
 
 export type LeadsInput = readonly SaleLead[] | (() => readonly SaleLead[]);
 
-/**
- * PURE. Which payments get a card. `leads` may be a function: it is only
- * called when at least one payment is in range, which on most days is none.
- */
-export function salesToConfirm(o: { payments: readonly PaymentRow[]; leads: LeadsInput; now: number }): ConfirmSale[] {
-  const { now } = o;
-  const due = o.payments.filter((p) => {
-    if (p.status !== PAID_STATUS || p.answered_at) return false;
-    const amount = Number(p.amount);
-    const paid = Number(p.paid_at);
-    if (!Number.isFinite(amount) || amount < PROGRAMME_MIN_AMOUNT) return false;
-    return Number.isFinite(paid) && paid > 0 && now - paid <= CONFIRM_SALE_DAYS * DAY;
-  });
-  if (due.length === 0) return [];
+/** A recorded payment of a programme amount, inside the window, that he has not answered. */
+function isDue(p: PaymentRow, now: number): boolean {
+  if (p.status !== PAID_STATUS || p.answered_at) return false;
+  const amount = Number(p.amount);
+  const paid = Number(p.paid_at);
+  if (!Number.isFinite(amount) || amount < PROGRAMME_MIN_AMOUNT) return false;
+  return Number.isFinite(paid) && paid > 0 && now - paid <= CONFIRM_SALE_DAYS * DAY;
+}
 
-  const idOf = (p: PaymentRow) => String(p.lead_id ?? "").trim();
-  const wanted = new Set(due.map(idOf).filter(Boolean));
+const idOf = (p: PaymentRow) => String(p.lead_id ?? "").trim();
+
+/** The Leads rows holding each of these payments' lead ids. `leads` is only walked when one has a lead id. */
+function rowsByLeadId(payments: readonly PaymentRow[], leads: LeadsInput): Map<string, SaleLead[]> {
+  const wanted = new Set(payments.map(idOf).filter(Boolean));
   const byLeadId = new Map<string, SaleLead[]>();
   if (wanted.size > 0) {
-    for (const lead of typeof o.leads === "function" ? o.leads() : o.leads) {
+    for (const lead of typeof leads === "function" ? leads() : leads) {
       if (!lead.leadId || !wanted.has(lead.leadId)) continue;
       const list = byLeadId.get(lead.leadId) ?? [];
       list.push(lead);
       byLeadId.set(lead.leadId, list);
     }
   }
+  return byLeadId;
+}
+
+/**
+ * PURE. Which payments get a card. `leads` may be a function: it is only
+ * called when at least one payment is in range, which on most days is none.
+ */
+export function salesToConfirm(o: { payments: readonly PaymentRow[]; leads: LeadsInput; now: number }): ConfirmSale[] {
+  const { now } = o;
+  const due = o.payments.filter((p) => isDue(p, now));
+  if (due.length === 0) return [];
+  const byLeadId = rowsByLeadId(due, o.leads);
 
   const out: ConfirmSale[] = [];
   for (const p of [...due].sort((x, y) => y.paid_at - x.paid_at)) {
@@ -423,6 +468,105 @@ export function salesToConfirm(o: { payments: readonly PaymentRow[]; leads: Lead
   return out;
 }
 
+// ── 3. Recorded without his tap ─────────────────────────────────────────────
+
+/**
+ * A payment younger than this waits for the next poll. A fee paid in parts
+ * arrives minutes apart (23-Nov: two parts, four minutes apart), and the
+ * second part makes the first one ambiguous before it is recorded.
+ */
+export const AUTO_SALE_SETTLE_MS = 30 * 60_000;
+
+/** Why a payment stays a card. */
+export type AutoSaleHold =
+  /** No lead id on it, or one no Leads row holds. */
+  | "no_lead"
+  /** Her lead id is on more than one Leads row. */
+  | "several_rows"
+  /** Her one row has no quiz behind it (lib/sale-place): marked in the CRM. */
+  | "no_quiz_row"
+  /** Another payment with her lead id is in the window too: parts, or a copy. */
+  | "several_payments"
+  /** The amount is not exactly one of the programme prices. */
+  | "not_a_tier"
+  /** Older than Meta's 7 days: saving it without sending is his decision. */
+  | "too_old"
+  /** sale_auto_record does not cover her (off, or owner and she is not his test identity). */
+  | "mode"
+  /** The sale job already took this payment (lib/jobs/sale-auto). */
+  | "claimed";
+
+/** Why a payment gets neither a card nor a sale: the two cases salesToConfirm leaves out. */
+export type AutoSaleSkip = "settled" | "test_data";
+
+export type AutoSaleDecision =
+  /** Record it now. */
+  | { action: "record"; orderRef: string; payment: PaymentRow; lead: SaleLead }
+  /** Record it once it is AUTO_SALE_SETTLE_MS old, if nothing changes. */
+  | { action: "wait"; orderRef: string; payment: PaymentRow; lead: SaleLead }
+  | { action: "hold"; orderRef: string; reason: AutoSaleHold }
+  | { action: "skip"; orderRef: string; reason: AutoSaleSkip };
+
+/**
+ * PURE. One decision for each payment salesToConfirm would consider, newest
+ * first. `payments` may hold payments of any amount: every one with her lead
+ * id counts towards "several_payments", and only programme amounts are
+ * decided. `claimed`: the order references the sale job already holds.
+ */
+export function planAutoSales(o: {
+  payments: readonly PaymentRow[];
+  leads: LeadsInput;
+  now: number;
+  mode: SendMode;
+  claimed?: ReadonlySet<string>;
+  ownerEmails?: string[];
+}): AutoSaleDecision[] {
+  const { now } = o;
+  const due = o.payments.filter((p) => isDue(p, now));
+  if (due.length === 0) return [];
+  const byLeadId = rowsByLeadId(due, o.leads);
+  // Every recorded payment with her lead id inside the window, whatever its amount or answer.
+  const paymentsOf = new Map<string, number>();
+  for (const p of o.payments) {
+    const id = idOf(p);
+    if (!id || p.status !== PAID_STATUS || !(now - Number(p.paid_at) <= CONFIRM_SALE_DAYS * DAY)) continue;
+    paymentsOf.set(id, (paymentsOf.get(id) ?? 0) + 1);
+  }
+
+  const out: AutoSaleDecision[] = [];
+  for (const p of [...due].sort((x, y) => y.paid_at - x.paid_at)) {
+    const orderRef = p.order_ref;
+    const hold = (reason: AutoSaleHold) => out.push({ action: "hold", orderRef, reason });
+    if (o.claimed?.has(orderRef)) {
+      hold("claimed");
+      continue;
+    }
+    const hers = byLeadId.get(idOf(p)) ?? [];
+    if (hers.length === 0) {
+      hold("no_lead");
+      continue;
+    }
+    if (hers.some((l) => l.settled)) {
+      out.push({ action: "skip", orderRef, reason: "settled" });
+      continue;
+    }
+    const lead = hers[0];
+    const who = { name: lead.name, email: lead.email, phone: lead.phone };
+    if (isTestIdentity(who) && !isOwnerTestIdentity(who, o.ownerEmails)) {
+      out.push({ action: "skip", orderRef, reason: "test_data" });
+      continue;
+    }
+    if (hers.length > 1) hold("several_rows");
+    else if (!lead.quizRow) hold("no_quiz_row");
+    else if ((paymentsOf.get(idOf(p)) ?? 0) > 1) hold("several_payments");
+    else if (!isPriceTier(Number(p.amount))) hold("not_a_tier");
+    else if (isStaleForMeta(Math.min(Number(p.paid_at), now), now)) hold("too_old");
+    else if (!modeCovers(o.mode, who, o.ownerEmails)) hold("mode");
+    else out.push({ action: now - Number(p.paid_at) < AUTO_SALE_SETTLE_MS ? "wait" : "record", orderRef, payment: p, lead });
+  }
+  return out;
+}
+
 const D1_TIMEOUT_MS = 2000;
 
 function within<T>(ms: number, work: Promise<T>): Promise<T> {
@@ -448,26 +592,35 @@ const PAYMENTS_ONLY_SQL = `SELECT ${PAYMENT_COLUMNS}
   ORDER BY p.paid_at DESC LIMIT 50`;
 
 /**
+ * The recorded payments of the last CONFIRM_SALE_DAYS of at least `minAmount`
+ * (default PROGRAMME_MIN_AMOUNT), newest first, each with when he answered
+ * it. One D1 read. Null when there is no database or it did not answer:
+ * unknown, which is not the same as none. Never throws.
+ */
+export async function readDuePayments(db: D1Database | null, now: number, minAmount: number = PROGRAMME_MIN_AMOUNT): Promise<PaymentRow[] | null> {
+  if (!db) return null;
+  const since = now - CONFIRM_SALE_DAYS * DAY;
+  const read = (sql: string, extra: readonly string[]) =>
+    within(D1_TIMEOUT_MS, db.prepare(sql).bind(PAID_STATUS, since, minAmount, ...extra).all<PaymentRow>());
+  try {
+    try {
+      return (await read(PAYMENTS_SQL, CONFIRM_SALE_ANSWERS)).results ?? [];
+    } catch (err) {
+      if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      return (await read(PAYMENTS_ONLY_SQL, [])).results ?? [];
+    }
+  } catch (err) {
+    console.error("[pay-asks] payments read failed (no cards shown):", err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
+/**
  * The payments that wait for "Confirm this sale", newest first. One D1 read.
  * Null when there is no database or it did not answer: unknown, which is not
  * the same as none. Never throws.
  */
 export async function paymentsToConfirm(db: D1Database | null, leads: LeadsInput, now: number): Promise<ConfirmSale[] | null> {
-  if (!db) return null;
-  const since = now - CONFIRM_SALE_DAYS * DAY;
-  const read = (sql: string, extra: readonly string[]) =>
-    within(D1_TIMEOUT_MS, db.prepare(sql).bind(PAID_STATUS, since, PROGRAMME_MIN_AMOUNT, ...extra).all<PaymentRow>());
-  try {
-    let rows: PaymentRow[];
-    try {
-      rows = (await read(PAYMENTS_SQL, CONFIRM_SALE_ANSWERS)).results ?? [];
-    } catch (err) {
-      if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
-      rows = (await read(PAYMENTS_ONLY_SQL, [])).results ?? [];
-    }
-    return salesToConfirm({ payments: rows, leads, now });
-  } catch (err) {
-    console.error("[pay-asks] payments read failed (no cards shown):", err instanceof Error ? err.message : String(err));
-    return null;
-  }
+  const rows = await readDuePayments(db, now);
+  return rows ? salesToConfirm({ payments: rows, leads, now }) : null;
 }
