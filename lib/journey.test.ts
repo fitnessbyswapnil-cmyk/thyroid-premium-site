@@ -291,3 +291,24 @@ test("waitLabel: minutes under 2 hours, hours under 48 hours, then days", () => 
   assert.equal(waitLabel(180 * 60), "8 days");
   assert.equal(waitLabel(7.5 * 24 * 60), "8 days");
 });
+
+test("a journey carries the newest row's quiz answers, preferring a row with 3 or more", () => {
+  const full = { budget: "Yes, ₹30,000", timing: "This week", city: "Pune" };
+  const newer = { budget: "Not right now", timing: "Next month", age: "36-45" };
+  const data: Dataset = {
+    leads: [
+      lead({ phone: "9000000351", name: "Asha", answers: full }),
+      lead({ phone: "9000000351", name: "Asha", answers: newer }),
+      // A newest row with only one answer (a payment row) does not replace a full quiz.
+      lead({ phone: "9000000351", name: "Asha", answers: { city: "Pune" } }),
+      lead({ phone: "9000000352", name: "Meera", answers: { city: "Nashik" } }),
+      lead({ phone: "9000000353", name: "Kavya" }),
+    ],
+    bookings: [],
+    calls: [],
+  };
+  const js = run(data);
+  assert.deepEqual(one(js, "9000000351").answers, newer);
+  assert.deepEqual(one(js, "9000000352").answers, { city: "Nashik" });
+  assert.equal(one(js, "9000000353").answers, null);
+});

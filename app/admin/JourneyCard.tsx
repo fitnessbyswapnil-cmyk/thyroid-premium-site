@@ -763,7 +763,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
             <div style={{ minWidth: 0, maxWidth: "100%", fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.015em", lineHeight: 1.2, color: t.ink1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {card.name || "(no name)"}
             </div>
-            <ScoreChip t={t} score={card.score} />
+            <ScoreChip t={t} score={card.score} band={card.lead?.band} parts={card.lead?.parts} />
           </div>
           <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 4, lineHeight: 1.5 }}>{card.context}</div>
         </div>

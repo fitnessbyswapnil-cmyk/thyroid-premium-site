@@ -20,6 +20,7 @@ import { readMessages } from "@/lib/wa-messages";
 import type { CallRecord, Dataset, LeadRecord, MessageEvent } from "./metrics.ts";
 import { storedPatternScore } from "./decode-resume.ts";
 import { THYROID_SCORE_HEADER } from "./leads-header.ts";
+import { answerColumns, answersFromRow } from "./lead-score-100.ts";
 
 export type LoadedDataset = {
   data: Dataset;
@@ -81,12 +82,16 @@ async function loadLeads(): Promise<LeadRecord[]> {
     thyroidScore: col(THYROID_SCORE_HEADER),
     struggles: col("Weight Struggles"),
   };
+  // Quiz answer columns, found once by header name.
+  const AC = answerColumns(hdr);
   const cell = (r: string[], i: number) => (i >= 0 ? String(r[i] ?? "").trim() : "");
   const out: LeadRecord[] = [];
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i] ?? [];
     const createdAt = cell(r, 0);
     if (!createdAt && !cell(r, C.phone) && !cell(r, C.email)) continue;
+    // Rows with no quiz answer carry no answers object, to keep the cached dataset small.
+    const answers = answersFromRow(AC, r);
     out.push({
       row: i + 1,
       leadId: cell(r, C.leadId),
@@ -105,6 +110,7 @@ async function loadLeads(): Promise<LeadRecord[]> {
       leadScore: num(cell(r, C.score)),
       thyroidScore: storedPatternScore(cell(r, C.thyroidScore), cell(r, C.struggles)),
       adId: cell(r, C.adId),
+      answers: Object.keys(answers).length ? answers : undefined,
     });
   }
   return out;

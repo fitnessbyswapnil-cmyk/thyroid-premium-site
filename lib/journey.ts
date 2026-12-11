@@ -73,6 +73,7 @@ import {
   type Window,
 } from "./metrics.ts";
 import { deriveStage, type Stage } from "./crm-stage.ts";
+import type { LeadAnswers } from "./lead-score-100.ts";
 
 // ── Definitions ─────────────────────────────────────────────────────────────
 
@@ -204,6 +205,8 @@ export type Journey = {
   leadScore: number | null;
   /** Her newest "Thyroid Score" (0-100, what her result showed), or null. */
   thyroidScore?: number | null;
+  /** Her quiz answers from the newest row with 3+ answers, else the newest with any, else null. Desk Lead score only; never sent anywhere. */
+  answers?: LeadAnswers | null;
   city: string;
   lastActivityAt: string | null;
   /** When the daily job moved her to nurture; null = never, or released. */
@@ -331,6 +334,11 @@ export function journeysOf(data: Dataset, ctx: JourneyContext): Journey[] {
     if (nurtureSince !== null && nurtureDue) state = "nurture";
 
     const newestRow = p.rows[p.rows.length - 1];
+    // Rows are oldest first; prefer the newest row that holds a fuller quiz.
+    const newestFirst = [...p.rows].reverse();
+    const answerCount = (r: (typeof p.rows)[number]) => (r.answers ? Object.keys(r.answers).length : 0);
+    const answers =
+      newestFirst.find((r) => answerCount(r) >= 3)?.answers ?? newestFirst.find((r) => answerCount(r) > 0)?.answers ?? null;
     const scores = p.rows.map((r) => r.leadScore ?? null).filter((x): x is number => x !== null);
     out.push({
       id: p.id,
@@ -350,6 +358,7 @@ export function journeysOf(data: Dataset, ctx: JourneyContext): Journey[] {
       consultPaidAt,
       leadScore: scores.length ? scores[scores.length - 1] : null,
       thyroidScore: [...p.rows].reverse().find((r) => r.thyroidScore != null)?.thyroidScore ?? null,
+      answers,
       city: [...p.rows].reverse().find((r) => r.city)?.city ?? "",
       lastActivityAt: Number.isFinite(lastActivity) ? new Date(lastActivity).toISOString() : null,
       nurtureSince,

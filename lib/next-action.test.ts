@@ -717,12 +717,66 @@ test("the card carries her newest quiz score, and a report still waiting for Dri
   const byPhone = new Map(journeys.map((j) => [j.phone.slice(-10), buildCard(factsOf(j, ctx), NOW)]));
   const a = byPhone.get("9000000501")!;
   const b = byPhone.get("9000000502")!;
-  assert.equal(a.score, 71, "her newest row that has a score");
-  assert.equal(b.score, null, "no score: nothing shown");
+  assert.equal(a.thyroidScore, 71, "her newest row that has a thyroid score, kept for reference");
+  assert.equal(b.thyroidScore, null, "no thyroid score: nothing shown");
+  assert.equal(a.score, null, "the chip's score is the Lead score: no answers, no score");
+  assert.equal(a.lead, null);
   assert.equal(a.report, null);
   assert.deepEqual(a.reportPending, { mediaId: "300000000001", count: 1 });
   assert.equal(b.report?.url, "https://drive/r");
   assert.equal(b.reportPending, null, "a saved report wins: one button, to Drive");
+});
+
+test("the card's score is her Lead score, from her answers and what she did after the quiz", () => {
+  // Made-up answers, in the quiz's own labels.
+  const best = {
+    budget: "₹30,000 or more",
+    tried: "Yes, more than ₹25,000",
+    decision: "Yes, I decide on my own",
+    timing: "This week",
+    diagnosis: "Yes, on medication",
+    stuck: "More than 3 years",
+    goal: "10 to 15 kg",
+    pattern: "I eat less and it won't move",
+    age: "41 to 50",
+    city: "Pune",
+  };
+  const start = NOW + DAY;
+  const quiet = buildCard(facts({ answers: best, score: 64 }), NOW);
+  const acted = buildCard(
+    facts({
+      answers: best,
+      score: 64,
+      stage: "booked",
+      booking: booking(start),
+      inbox: inbox({ lastIn: NOW - HOUR }),
+      report: { url: "https://drive/r", count: 1, savedAt: NOW - HOUR },
+    }),
+    NOW,
+  );
+  assert.equal(quiet.score, 80, "best answers, nothing done yet: the 80 answer points");
+  assert.equal(acted.score, 100, "booked, confirmed, report sent and replied add the 20");
+  assert.ok(acted.score! > quiet.score!);
+  assert.equal(acted.lead?.band, "Hot");
+  assert.equal(acted.lead?.parts.find((p) => p.id === "action")?.got, 20);
+  assert.equal(quiet.lead?.parts.find((p) => p.id === "action")?.got, 0);
+  assert.equal(acted.thyroidScore, 64, "the thyroid score is kept beside it");
+
+  // A booking alone, no reply and no report: only the booked points.
+  const bookedOnly = buildCard(facts({ answers: best, stage: "booked", booking: booking(start) }), NOW);
+  assert.equal(bookedOnly.score, 85);
+
+  // A cancelled booking is not booked.
+  const cancelled = buildCard(facts({ answers: best, stage: "cancelled", booking: booking(start, { cancelled: true }) }), NOW);
+  assert.equal(cancelled.score, 80);
+
+  // No answers, or fewer than three: no score and no breakdown, whatever she did.
+  for (const answers of [undefined, null, { budget: "₹30,000 or more", timing: "This week" }]) {
+    const c = buildCard(facts({ answers, score: 50, stage: "booked", booking: booking(start), inbox: inbox({ lastIn: NOW - HOUR }) }), NOW);
+    assert.equal(c.score, null);
+    assert.equal(c.lead, null);
+    assert.equal(c.thyroidScore, 50);
+  }
 });
 
 test("the drop-off funnel: each bar at most the one before, and Lead, Call, Paid are lib/journey's", () => {
