@@ -60,7 +60,8 @@ import { recipientOf } from "./thank-you.ts";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-export type FollowupN = 1 | 2 | 3;
+/** 1, 2, 3: one number per entry of FOLLOW_UP_DAYS, so a day added to the list is a follow-up of its own. */
+export type FollowupN = Exclude<Partial<typeof FOLLOW_UP_DAYS>["length"], 0>;
 export type FollowupDay = (typeof FOLLOW_UP_DAYS)[number];
 
 /** A woman's call this long ago or less can still have a follow-up due (the desk's window). */
@@ -165,9 +166,10 @@ export function isNotInterested(text: string | null | undefined): boolean {
 /** The follow-up whose IST day is today, or null. */
 export function dueFollowup(anchorAt: number, now: number): { n: FollowupN; day: FollowupDay; at: number } | null {
   if (!Number.isFinite(anchorAt) || !Number.isFinite(now)) return null;
-  for (const n of [1, 2, 3] as const) {
+  for (const [i, day] of FOLLOW_UP_DAYS.entries()) {
+    const n = (i + 1) as FollowupN;
     const at = followUpDueAt(anchorAt, n);
-    if (at <= now && now < at + DAY) return { n, day: dayOf(n), at };
+    if (at <= now && now < at + DAY) return { n, day, at };
   }
   return null;
 }

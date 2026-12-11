@@ -179,6 +179,29 @@ export async function readMessages(): Promise<WaMessage[]> {
   } catch {
     return []; // tab not created yet — no conversations have happened
   }
+  return messagesOf(rows);
+}
+
+/**
+ * Every message, oldest first, or null when the tab cannot be read (no
+ * Sheets settings, a failed read, no tab). For a sender that must not take
+ * "could not read" for "no messages". Never throws.
+ */
+export async function readMessagesOrNull(): Promise<WaMessage[] | null> {
+  try {
+    const { sheets, spreadsheetId } = getSheets();
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `${MESSAGES_SHEET}!A2:K`,
+    });
+    return messagesOf((res.data.values as string[][]) ?? []);
+  } catch (err) {
+    console.warn("[wa-messages] Messages read failed:", err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
+function messagesOf(rows: string[][]): WaMessage[] {
   return rows
     .filter((r) => r[0] && r[1])
     .map((r) => ({

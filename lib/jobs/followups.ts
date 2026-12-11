@@ -16,12 +16,16 @@
  *     on it, which is what the desk counts its follow-ups from today.
  *  5. For the women with a follow-up due today, read once for all of them:
  *     their journey marks, the Messages tab, the template switch, the
- *     payment links and the #131049 hold.
+ *     payment links and the #131049 hold. A Messages tab that cannot be read
+ *     sends nothing this run: her "not interested" and his typed message
+ *     cannot be checked.
  *  6. Each send: the run's budget (ctx.takeSend), the claim in D1, then
  *     WhatsApp. After it went: the send record, the desk's mark
  *     followup_<n>, and a session text is logged in her thread (a template
- *     logs itself). A refused send releases the claim; a send that threw
- *     keeps it, so it can never go twice.
+ *     logs itself). A send WhatsApp refused (lib/show-up sendDidNotGo, or her
+ *     window shut) releases the claim for a later poll. Any other failure (a
+ *     timeout, a network error, a throw) is an unknown outcome: the claim is
+ *     kept and it is never tried again, so it can never go twice.
  *
  * A dry run reads the same things and lists who would get which follow-up
  * and how. It takes no budget, claims nothing, sends nothing, writes nothing.
@@ -37,6 +41,7 @@ import { payLinkFor, readPaymentLinks as readLinks, type PaymentLinks } from "..
 import { readCapHold as readHold } from "../wa-cap.ts";
 import { isWithinSendingHoursIST } from "../reminder-plan.ts";
 import { isWindowClosedError } from "../thank-you.ts";
+import { sendDidNotGo } from "../show-up.ts";
 import { latestSentByPhone, readSentRoadmaps, type SentRoadmap } from "../roadmap.ts";
 import {
   callAnchorFor,
@@ -60,7 +65,8 @@ export type FollowupJobDeps = {
   /** The tier (₹) her roadmap carried, or null. */
   roadmapTier: ((phoneKey: string) => Promise<number | null>) | null;
   readCalls: () => Promise<CallLike[]>;
-  readMessages: () => Promise<MessageLike[]>;
+  /** The Messages tab; null when it cannot be read. */
+  readMessages: () => Promise<MessageLike[] | null>;
   readMarks: (phones: string[], db: D1Database | null) => Promise<Map<string, Marks>>;
   readModes: (db: D1Database | null) => Promise<Modes>;
   readFlags: (db: D1Database | null) => Promise<Flags>;
@@ -92,7 +98,7 @@ function roadmapReaders(ctx: JobCtx): Pick<FollowupJobDeps, "roadmapSentAt" | "r
 
 const LIVE: Omit<FollowupJobDeps, "roadmapSentAt" | "roadmapTier"> = {
   readCalls: async () => (await import("@/lib/crm-calls")).readCalls(),
-  readMessages: async () => (await import("@/lib/wa-messages")).readMessages(),
+  readMessages: async () => (await import("@/lib/wa-messages")).readMessagesOrNull(),
   readMarks: (phones, db) => readJourneyMarks(phones, { db: async () => db }),
   readModes: (db) => readSendModes(db),
   readFlags: (db) => readAutomationFlags(db),
@@ -118,7 +124,8 @@ const LIVE: Omit<FollowupJobDeps, "roadmapSentAt" | "roadmapTier"> = {
 };
 
 type Anchor = { at: number; amount: number | null };
-type Delivered = { sent: true; via: "session" | "template"; messageId: string } | { sent: false; detail: string };
+/** refused: WhatsApp said no or nothing was attempted, so the claim may be freed. Otherwise the outcome is unknown. */
+type Delivered = { sent: true; via: "session" | "template"; messageId: string } | { sent: false; refused: boolean; detail: string };
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -180,6 +187,10 @@ export async function runFollowupsJobs(ctx: JobCtx, deps: Partial<FollowupJobDep
       d.readPaymentLinks(db),
       d.readCapHold(phones, db, ctx.now),
     ]);
+    if (!messages) {
+      skip("messages_unreadable");
+      return res;
+    }
 
     let budgetLeft = true;
     for (const p of due) {
@@ -233,8 +244,13 @@ export async function runFollowupsJobs(ctx: JobCtx, deps: Partial<FollowupJobDep
         continue;
       }
       if (!out.sent) {
-        await releaseFollowup(db, key, plan.day).catch((err) => console.error("[followups] release failed:", errText(err)));
         res.failed++;
+        if (!out.refused) {
+          // A timeout or a network error: it may have reached her, so the claim is kept.
+          res.items.push({ who, action: `unknown ${what}`, detail: out.detail });
+          continue;
+        }
+        await releaseFollowup(db, key, plan.day).catch((err) => console.error("[followups] release failed:", errText(err)));
         res.items.push({ who, action: `failed ${what}`, detail: out.detail });
         continue;
       }
@@ -278,18 +294,22 @@ async function anchorsFor(people: FollowupPerson[], keys: Map<string, string>, n
 /**
  * The session text, or the template. A session text Meta refuses with 131047
  * (her window shut after all) falls through to the template when it may go,
- * which is a second send and asks the budget again.
+ * which is a second send and asks the budget again. The last attempt's answer
+ * decides whether the claim may be freed.
  */
 async function deliver(to: string, plan: FollowupSend, ctx: JobCtx, d: FollowupJobDeps): Promise<Delivered> {
+  const failed = (r: WhatsAppResult): Delivered => ({
+    sent: false,
+    refused: sendDidNotGo(r) || isWindowClosedError(r.error),
+    detail: r.error || r.skipped || "no reason given",
+  });
   if (plan.via === "session") {
     const s = await d.sendText(to, plan.text);
     if (s.sent) return { sent: true, via: "session", messageId: s.messageId ?? "" };
-    if (!isWindowClosedError(s.error) || !plan.template || !ctx.takeSend()) {
-      return { sent: false, detail: s.error || s.skipped || "no reason given" };
-    }
+    if (!isWindowClosedError(s.error) || !plan.template || !ctx.takeSend()) return failed(s);
   }
-  if (!plan.template) return { sent: false, detail: "no template" };
+  if (!plan.template) return { sent: false, refused: true, detail: "no template" };
   const t = await d.sendTemplate(to, plan.template.name, plan.template.params);
   if (t.sent) return { sent: true, via: "template", messageId: t.messageId ?? "" };
-  return { sent: false, detail: t.error || t.skipped || "no reason given" };
+  return failed(t);
 }
