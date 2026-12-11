@@ -163,7 +163,8 @@ test("KEPT: every sender that runs for real is where it was, with its send", () 
   has("app/api/fathom-webhook/route.ts", /\bsendCallHeld\(/, "CallHeld from a recording");
   has("lib/call-held.ts", /\(\s*['"]CallHeld['"]\s*,/, "the one CallHeld send");
   has("lib/meta-conversion.ts", /sendCAPIEvent\(PROGRAM_EVENT_NAME,/, "the programme sale");
-  has("app/api/admin/mark/route.ts", /meta-conversion/, "the desk's sale path");
+  has("app/api/admin/mark/route.ts", /recordProgrammeSale\(/, "the desk's sale path");
+  has("lib/record-sale-core.ts", /meta-conversion/, "the sale path's sender");
   has("app/api/cron/meta-retry/route.ts", /checkAdminKey\(req\)/, "the resend of failed events");
   // WhatsApp.
   has("app/api/admin/send-template/route.ts", /await sendWhatsAppTemplate\(/, "the desk's one-number template send");
