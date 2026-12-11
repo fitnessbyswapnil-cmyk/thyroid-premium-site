@@ -467,3 +467,47 @@ test("welcomeMaxAgeHours reads her Gate Outcome", () => {
   assert.equal(welcomeMaxAgeHours("nurture_money"), WELCOME_NURTURE_MAX_AGE_HOURS);
   assert.equal(welcomeMaxAgeHours("eligible", 3), 3, "the caller's override applies to eligible women");
 });
+
+// ── assessment_result_v3 (12-Dec-2026) ──────────────────────────────────────
+
+import {
+  resultTemplateFor,
+  resultButtonOf,
+  resultButtonReply,
+  ASSESSMENT_RESULT_V2,
+  ASSESSMENT_RESULT_V3,
+  RESULT_BOOK_BUTTON,
+  RESULT_QUESTION_BUTTON,
+} from "./welcome-plan.ts";
+
+test("v3 goes only when its flag is on, and never to a money-gated woman", () => {
+  assert.equal(resultTemplateFor({ buttonsApproved: true, resultOnly: false }), ASSESSMENT_RESULT_V3);
+  assert.equal(resultTemplateFor({ buttonsApproved: false, resultOnly: false }), ASSESSMENT_RESULT_V2);
+  assert.equal(resultTemplateFor({ buttonsApproved: true, resultOnly: true }), ASSESSMENT_RESULT_V2);
+  assert.equal(resultTemplateFor({ buttonsApproved: false, resultOnly: true }), ASSESSMENT_RESULT_V2);
+});
+
+test("v3's spec names the same four params and button as v2, and both quick replies", () => {
+  const spec = readFileSync(join(import.meta.dirname, "..", "docs/templates/assessment_result_v3.md"), "utf8");
+  assert.match(spec, /\| Category \| UTILITY \|/);
+  for (const p of ["{{1}}", "{{2}}", "{{3}}", "{{4}}"]) assert.ok(spec.includes(p), p);
+  assert.ok(spec.includes(`"${RESULT_BOOK_BUTTON}"`));
+  assert.ok(spec.includes(`"${RESULT_QUESTION_BUTTON}"`));
+  assert.ok(spec.includes("View my result"));
+});
+
+test("a tap is matched to its button however WhatsApp spaced or cased it; other text is not", () => {
+  assert.equal(resultButtonOf("Book my call"), "book");
+  assert.equal(resultButtonOf("  book  MY call "), "book");
+  assert.equal(resultButtonOf("I have a question"), "question");
+  assert.equal(resultButtonOf("Confirm my call"), null);
+  assert.equal(resultButtonOf(undefined), null);
+});
+
+test("each button gets one fixed line; the book reply carries the link it is given", () => {
+  const link = "https://www.swapnilumbarkarfitness.in/session-booked?leadId=dq_1_test";
+  const book = resultButtonReply("book", link);
+  assert.ok(book.includes(link));
+  assert.ok(!/\b(cure|reverse|heal)\b/i.test(book));
+  assert.equal(resultButtonReply("question", link).includes("http"), false);
+});

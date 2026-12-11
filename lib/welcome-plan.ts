@@ -367,3 +367,46 @@ export function formatQuizDate(ms: number): string {
     timeZone: "Asia/Kolkata",
   }).format(new Date(ms));
 }
+
+// ── assessment_result_v3: the result with two quick replies ────────────────
+//
+// v3 (docs/templates/assessment_result_v3.md) is v2's body, params and "View
+// my result" button, plus two quick replies. A tap opens her 24-hour window,
+// so the webhook answers it with free-form text (resultButtonReply). It goes
+// only while the flag result_buttons_template_approved is on, and never to a
+// money-gated woman: "Book my call" asks her to book, which result-only rules
+// out.
+
+export const ASSESSMENT_RESULT_V2 = "assessment_result_v2";
+export const ASSESSMENT_RESULT_V3 = "assessment_result_v3";
+
+/** v3's quick replies, word for word as submitted. */
+export const RESULT_BOOK_BUTTON = "Book my call";
+export const RESULT_QUESTION_BUTTON = "I have a question";
+
+/** Which result template she gets. */
+export function resultTemplateFor(input: { buttonsApproved: boolean; resultOnly: boolean }): string {
+  return input.buttonsApproved && !input.resultOnly ? ASSESSMENT_RESULT_V3 : ASSESSMENT_RESULT_V2;
+}
+
+const labelKey = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** Which v3 button a tap's text is, or null for any other text. */
+export function resultButtonOf(tapText: unknown): "book" | "question" | null {
+  const k = labelKey(tapText);
+  if (k === labelKey(RESULT_BOOK_BUTTON)) return "book";
+  if (k === labelKey(RESULT_QUESTION_BUTTON)) return "question";
+  return null;
+}
+
+/**
+ * The one free-form line each button gets back. `link` is where she picks a
+ * time (lib/waiting-nudge newTimeLink: her filled-in booking page when her
+ * lead id is known, else lib/whatsapp FREE_CALL_BOOKING_URL).
+ */
+export function resultButtonReply(button: "book" | "question", link: string): string {
+  if (button === "book") {
+    return `Here is where you pick your time: ${link}\n\n📄 If you have a recent thyroid blood report, keep it ready for the call.`;
+  }
+  return "Of course. Type your question here and I will reply to you myself.";
+}
