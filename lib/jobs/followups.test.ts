@@ -59,7 +59,8 @@ type World = {
   mode?: SendMode;
   flags?: Partial<Flags>;
   calls?: CallLike[];
-  messages?: MessageLike[];
+  /** null: the Messages tab cannot be read. */
+  messages?: MessageLike[] | null;
   marks?: Map<string, Marks>;
   links?: PaymentLinks;
   held?: string[];
@@ -114,7 +115,7 @@ function world(o: World = {}) {
     readMessages: async () => {
       seen.readMessages++;
       // Default: she replied to the roadmap two hours ago, so her window is open.
-      return o.messages ?? [wrote("Thank you", NOW - 2 * HOUR)];
+      return o.messages === undefined ? [wrote("Thank you", NOW - 2 * HOUR)] : o.messages;
     },
     readMarks: async () => o.marks ?? new Map(),
     readModes: async () => {
@@ -279,6 +280,74 @@ test("a refused send frees the claim and a later poll tries again; a send that t
   const again = await thrown.run();
   assert.deepEqual(again.skipped, { claimed: 1 }, "an unknown outcome is never sent again");
   assert.equal(thrown.seen.sendText.length, 1);
+});
+
+test("a timeout or network failure keeps the claim as unknown, and no later poll sends it again", async () => {
+  const timedOut = () => ({ sent: false, error: "The operation was aborted due to timeout" });
+  const w = world({ text: timedOut });
+  const r = await w.run();
+  assert.equal(r.sent, 0);
+  assert.equal(r.failed, 1);
+  assert.deepEqual(r.items, [{ who: "…0001", action: "unknown followup_day1", detail: "The operation was aborted due to timeout" }]);
+  assert.deepEqual(w.claimRows(), [{ day: 1, claimed_at: NOW, sent_at: null, via: null, attempts: 1 }]);
+  assert.equal(w.seen.marks.length + w.seen.logOut.length, 0, "not recorded as sent");
+  for (const later of [NOW + 5 * MIN, NOW + 3 * HOUR]) {
+    const again = await runFollowupsJobs({ ...w.ctx, now: later }, w.deps);
+    assert.deepEqual(again.skipped, { claimed: 1 });
+    assert.equal(again.sent + again.failed, 0);
+  }
+  assert.equal(w.seen.sendText.length, 1, "sent once, never retried");
+
+  // The template's own timeout, and a template after Meta said her window is shut: the last answer decides.
+  const tpl = world({ messages: [], flags: { followup_templates_approved: true }, template: () => ({ sent: false, error: "fetch failed" }) });
+  assert.equal((await tpl.run()).items[0].action, "unknown followup_day1");
+  assert.deepEqual((await tpl.run()).skipped, { claimed: 1 });
+  assert.equal(tpl.seen.sendTemplate.length, 1);
+  const fallback = world({
+    text: () => ({ sent: false, error: "131047: Re-engagement message" }),
+    template: () => ({ sent: false, error: "This operation was aborted" }),
+    flags: { followup_templates_approved: true },
+  });
+  assert.equal((await fallback.run()).items[0].action, "unknown followup_day1");
+  assert.deepEqual(fallback.claimRows(), [{ day: 1, claimed_at: NOW, sent_at: null, via: null, attempts: 1 }]);
+});
+
+test("a send that did not go frees the claim: a Meta error code, nothing attempted, or her window shut with no template", async () => {
+  const refusals: WhatsAppResult[] = [
+    { sent: false, error: "131026: undeliverable" },
+    { sent: false, error: "400: unknown" },
+    { sent: false, skipped: "whatsapp_not_configured" },
+    { sent: false, error: "Her 24-hour reply window has closed — send an approved template instead." },
+  ];
+  for (const refusal of refusals) {
+    const w = world({ text: () => refusal });
+    const r = await w.run();
+    assert.equal(r.items[0].action, "failed followup_day1", r.items[0].detail);
+    assert.deepEqual(w.claimRows(), [{ day: 1, claimed_at: null, sent_at: null, via: null, attempts: 1 }], r.items[0].detail);
+  }
+  // A template Meta refused frees it too, after the session text was refused for the shut window.
+  const tpl = world({
+    text: () => ({ sent: false, error: "131047: Re-engagement message" }),
+    template: () => ({ sent: false, error: "132001: Template name does not exist" }),
+    flags: { followup_templates_approved: true },
+  });
+  assert.equal((await tpl.run()).items[0].action, "failed followup_day1");
+  assert.deepEqual(tpl.claimRows(), [{ day: 1, claimed_at: null, sent_at: null, via: null, attempts: 1 }]);
+});
+
+test("Messages tab unreadable: no follow-up this run, nothing claimed, no budget taken; an empty tab is read as empty", async () => {
+  for (const dryRun of [false, true]) {
+    const w = world({ messages: null, dryRun });
+    const r = await w.run();
+    assert.deepEqual(r.skipped, { messages_unreadable: 1 });
+    assert.deepEqual(r.items, []);
+    assert.equal(w.seen.budgetAsked, 0);
+    assert.deepEqual(w.claimRows(), []);
+    nothingSent(w.seen);
+  }
+  // The other way: a tab read back empty is no messages, so an approved template still goes.
+  const empty = world({ messages: [], flags: { followup_templates_approved: true } });
+  assert.equal((await empty.run()).sent, 1);
 });
 
 // ── The stops, at the job ────────────────────────────────────────────────────

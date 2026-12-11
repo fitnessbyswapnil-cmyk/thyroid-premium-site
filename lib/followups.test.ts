@@ -29,6 +29,7 @@ import {
   type FollowupFacts,
 } from "./followups.ts";
 import { sqliteD1 } from "./sqlite-d1.testkit.ts";
+import { FOLLOW_UP_DAYS } from "./next-action.ts";
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
@@ -81,6 +82,17 @@ test("day 1, 3 and 7 fall on their own IST day after the anchor's day, and only 
   assert.equal(dueFollowup(Number.NaN, NOW), null);
   // A late-evening anchor still counts from its own IST day.
   assert.deepEqual(dueFollowup(DAY1 - 5 * MIN, DAY1 + HOUR), { n: 1, day: 1, at: DAY1 });
+});
+
+test("the follow-ups are the entries of FOLLOW_UP_DAYS: entry i is follow-up i + 1, due on its day and no other", () => {
+  const days: readonly number[] = FOLLOW_UP_DAYS;
+  const last = days[days.length - 1];
+  for (let d = 0; d <= last + 2; d++) {
+    const dayStart = DAY1 + (d - 1) * DAY;
+    const i = days.indexOf(d);
+    assert.deepEqual(dueFollowup(ANCHOR, dayStart + 12 * HOUR), i < 0 ? null : { n: i + 1, day: d, at: dayStart }, `day ${d}`);
+  }
+  assert.deepEqual(Object.keys(FOLLOWUP_BODIES).map(Number), [...days], "one wording per day in the list");
 });
 
 // ── The window and the template ──────────────────────────────────────────────
