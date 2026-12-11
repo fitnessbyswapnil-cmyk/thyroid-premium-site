@@ -10,13 +10,21 @@
  * payment link is read live from the saved links, so a link he replaces
  * reaches every open page. "Download PDF" prints the page (print styles
  * below: A4, the button hidden, the link written out under the pay button).
+ *
+ * A link preview (WhatsApp's card under the message), a crawler or a prefetch
+ * (lib/blocker-map countsAsOpen false) gets the page's title alone: no price,
+ * no link, no date. Her first real open is recorded after the response
+ * (after()), and a failed write never touches her page.
  */
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
+import { after } from "next/server";
 import { getLedgerDb } from "@/lib/ledger";
 import { readPaymentLinks } from "@/lib/payment-links";
-import { roadmapForPage } from "@/lib/roadmap";
-import { roadmapView } from "@/lib/roadmap-html";
+import { countsAsOpen } from "@/lib/blocker-map";
+import { markRoadmapOpened, roadmapForPage } from "@/lib/roadmap";
+import { roadmapView, type RoadmapView } from "@/lib/roadmap-html";
 import { COPY } from "@/lib/roadmap-copy";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { deskFontVariables } from "@/app/fonts/desk";
@@ -168,18 +176,43 @@ function Check() {
 
 const MARK_IN_TITLE = "12-week";
 
-/** Her page's content as of this request, or null for 404. */
-async function loadView(token: string) {
+/**
+ * Her page's content as of this request, or null for 404. `preview`: the
+ * request is not her opening it, so nothing more is read.
+ */
+async function loadView(token: string): Promise<RoadmapView | "preview" | null> {
   const db = await getLedgerDb();
+  if (!db) return null;
   const page = await roadmapForPage(db, token, Date.now());
-  return page ? roadmapView({ ...page, links: await readPaymentLinks(db) }) : null;
+  if (!page) return null;
+
+  const h = await headers();
+  if (!countsAsOpen(h.get("user-agent"), h.get("sec-purpose") ?? h.get("purpose"))) return "preview";
+  if (page.openedAt === null) {
+    after(() =>
+      markRoadmapOpened(db, token, Date.now()).catch((err) =>
+        console.error("[roadmap] opened_at not written:", err instanceof Error ? err.message : String(err)),
+      ),
+    );
+  }
+  return roadmapView({ price: page.price, extras: page.extras, callAt: page.callAt, links: await readPaymentLinks(db) });
 }
 
 export default async function RoadmapPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const v = await loadView(token);
   if (!v) notFound();
-  const [before, after] = v.title.includes(MARK_IN_TITLE) ? v.title.split(MARK_IN_TITLE) : [v.title, null];
+  if (v === "preview") {
+    return (
+      <div className={`${deskFontVariables} rm`}>
+        <style>{CSS}</style>
+        <main className="rm-sheet">
+          <h1 className="rm-title">{COPY.pageTitle}</h1>
+        </main>
+      </div>
+    );
+  }
+  const [before, rest] = v.title.includes(MARK_IN_TITLE) ? v.title.split(MARK_IN_TITLE) : [v.title, null];
 
   return (
     <div className={`${deskFontVariables} rm`}>
@@ -198,13 +231,13 @@ export default async function RoadmapPage({ params }: { params: Promise<{ token:
         </header>
 
         <h1 className="rm-title">
-          {after === null ? (
+          {rest === null ? (
             before
           ) : (
             <>
               {before}
               <mark>{MARK_IN_TITLE}</mark>
-              {after}
+              {rest}
             </>
           )}
         </h1>

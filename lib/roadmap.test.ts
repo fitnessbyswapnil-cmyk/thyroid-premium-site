@@ -27,6 +27,7 @@ import {
   isToken,
   latestSentByPhone,
   listRoadmapHolds,
+  markRoadmapOpened,
   markRoadmapSent,
   newToken,
   noteRoadmapWaiting,
@@ -251,7 +252,7 @@ test("a claim older than two minutes no longer blocks", async () => {
 
 // ── Her page ─────────────────────────────────────────────────────────────────
 
-test("her page: 404 for an unknown, unpriced or expired token; the first open is recorded", async () => {
+test("her page: 404 for an unknown, unpriced or expired token; reading it records nothing; markRoadmapOpened keeps her first open", async () => {
   const { db, sql, key } = await fresh();
   const row = (await ensureRoadmap(db, { bookingUid: "bk_1", phoneKey: key, callAt: NOW - DAY, now: NOW }))!;
   assert.equal(await roadmapForPage(db, "not-a-token", NOW), null);
@@ -261,11 +262,47 @@ test("her page: 404 for an unknown, unpriced or expired token; the first open is
 
   await holdRoadmap(db, "bk_1", { reason: "no_price", suggested: null, extras: ["demo_videos", "bogus" as never] });
   await confirmRoadmapPrice(db, "bk_1", 30000, NOW);
-  assert.deepEqual(await roadmapForPage(db, row.token, NOW + 1000), { price: 30000, extras: ["demo_videos"], callAt: NOW - DAY });
-  await roadmapForPage(db, row.token, NOW + 5000);
-  const opened = sql.prepare("SELECT opened_at FROM roadmaps WHERE booking_uid = 'bk_1'").get() as { opened_at: number };
-  assert.equal(opened.opened_at, NOW + 1000);
+  const openedAt = () => (sql.prepare("SELECT opened_at FROM roadmaps WHERE booking_uid = 'bk_1'").get() as { opened_at: number | null }).opened_at;
+  assert.deepEqual(await roadmapForPage(db, row.token, NOW + 1000), { price: 30000, extras: ["demo_videos"], callAt: NOW - DAY, openedAt: null });
+  assert.equal(openedAt(), null, "a read is not an open");
+
+  await markRoadmapOpened(db, row.token, NOW + 2000);
+  await markRoadmapOpened(db, row.token, NOW + 5000);
+  assert.equal(openedAt(), NOW + 2000);
+  assert.equal((await roadmapForPage(db, row.token, NOW + 6000))?.openedAt, NOW + 2000);
   assert.equal(await roadmapForPage(db, row.token, NOW + PAGE_DAYS * DAY), null, "expired");
+});
+
+test("/r: a link preview (WhatsApp, Meta's fetcher), a crawler or a prefetch gets the title alone; her open is written after the response, never for a preview", () => {
+  const page = read("app/r/[token]/page.tsx");
+  const load = page.slice(page.indexOf("async function loadView("), page.indexOf("export default async function RoadmapPage"));
+  assert.match(page, /import \{ countsAsOpen \} from "@\/lib\/blocker-map";/);
+  const gate = load.indexOf('if (!countsAsOpen(h.get("user-agent"), h.get("sec-purpose") ?? h.get("purpose"))) return "preview";');
+  assert.ok(gate > 0, "the preview gate is in loadView");
+  // After the token's own row (an unknown token still answers 404) ...
+  assert.ok(load.indexOf("roadmapForPage(") < gate && load.indexOf("if (!page) return null;") < gate);
+  // ... before the payment links and the view are read, and before her open is written.
+  for (const later of ["readPaymentLinks(", "roadmapView(", "after(", "markRoadmapOpened("]) {
+    assert.ok(load.indexOf(later) > gate, `${later} comes after the preview gate`);
+  }
+  // The write runs after the response, and a failed write is logged, never thrown at her page.
+  assert.match(load, /if \(page\.openedAt === null\) \{\s*after\(\(\) =>\s*markRoadmapOpened\(db, token, Date\.now\(\)\)\.catch\(\(err\) =>\s*console\.error\(/);
+  assert.equal(page.split("markRoadmapOpened(").length - 1, 1, "the page writes her open in one place only");
+  // lib/roadmap's page reader no longer writes.
+  const reader = read("lib/roadmap.ts");
+  const forPage = reader.slice(reader.indexOf("export async function roadmapForPage("), reader.indexOf("export async function markRoadmapOpened("));
+  assert.doesNotMatch(forPage, /UPDATE/);
+
+  const component = page.slice(page.indexOf("export default async function RoadmapPage"));
+  assert.ok(component.indexOf("if (!v) notFound();") < component.indexOf('if (v === "preview")'));
+  const branch = /if \(v === "preview"\) \{\s*return \(([\s\S]*?)\);\s*\}/.exec(component);
+  assert.ok(branch, "the page has a preview branch");
+  const expressions = [...branch[1].matchAll(/>\{([^}]*)\}</g)].map((m) => m[1]);
+  assert.deepEqual(expressions, ["CSS", "COPY.pageTitle"], "the preview prints the page title and nothing else");
+  assert.doesNotMatch(branch[1], /v\.|price|payUrl|token/);
+  assert.doesNotMatch(page, /generateMetadata/);
+  assert.match(page, /robots: \{ index: false, follow: false/);
+  assert.match(page, /referrer: "no-referrer"/);
 });
 
 // ── The desk and the follow-ups ──────────────────────────────────────────────

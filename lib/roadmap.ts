@@ -14,6 +14,7 @@
  *                        poll sends it under the same rules as any other
  *   markRoadmapSent      also for "I sent the link from my phone" (via phone)
  *   roadmapForPage       her page: the price, the extras, the call date
+ *   markRoadmapOpened    her page, after the response, on her first real open
  *   listRoadmapHolds     the desk's "Confirm price" items
  *   readSentRoadmaps     the follow-ups: when each one went, and its link
  *
@@ -527,11 +528,12 @@ export function latestSentByPhone(sent: readonly SentRoadmap[]): Map<string, Sen
   return out;
 }
 
-export type RoadmapPage = { price: number; extras: RoadmapExtraId[]; callAt: number | null };
+export type RoadmapPage = { price: number; extras: RoadmapExtraId[]; callAt: number | null; openedAt: number | null };
 
 /**
  * What her page shows, or null for 404: an unknown token, no price set yet,
- * or a page past its date. The first open is recorded.
+ * or a page past its date. `openedAt`: her first open, null until
+ * markRoadmapOpened records one.
  */
 export async function roadmapForPage(db: D1Database | null, token: string, now: number): Promise<RoadmapPage | null> {
   if (!db || !isToken(token)) return null;
@@ -542,10 +544,18 @@ export async function roadmapForPage(db: D1Database | null, token: string, now: 
     .first<Pick<RoadmapRow, "price" | "extras" | "call_at" | "expires_at" | "opened_at">>();
   if (!row || row.price == null || !isPriceTier(row.price)) return null;
   if (row.expires_at == null || row.expires_at <= now) return null;
-  if (row.opened_at == null) {
-    await db.prepare("UPDATE roadmaps SET opened_at = ?2 WHERE token = ?1 AND opened_at IS NULL").bind(token, now).run();
-  }
-  return { price: row.price, extras: parseExtras(row.extras), callAt: row.call_at };
+  return {
+    price: row.price,
+    extras: parseExtras(row.extras),
+    callAt: row.call_at,
+    openedAt: row.opened_at == null ? null : Number(row.opened_at),
+  };
+}
+
+/** Her first open of her page. A later open keeps the first time. */
+export async function markRoadmapOpened(db: D1Database, token: string, now: number): Promise<void> {
+  await ensureTable(db);
+  await db.prepare("UPDATE roadmaps SET opened_at = ?2 WHERE token = ?1 AND opened_at IS NULL").bind(token, now).run();
 }
 
 // ── Consent ──────────────────────────────────────────────────────────────────

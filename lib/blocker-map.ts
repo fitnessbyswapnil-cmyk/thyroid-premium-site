@@ -15,7 +15,9 @@
  *   the page   PURE. buildMapView turns her answers and her verified report
  *              values into what the page prints. Every sentence on it comes
  *              from lib/blocker-copy; the blockers are her roots from
- *              lib/root-cause buildFlow.
+ *              lib/root-cause buildFlow. A report value prints only under its
+ *              canonical name and a listed unit (pageMarkers), never the
+ *              words read off the file.
  *
  * A BOOKING is her phone key and her slot. The Leads sheet carries no Cal.com
  * booking uid, so a reschedule (a new slot) is a new booking with its own map.
@@ -35,7 +37,8 @@ import { hashKey } from "./journey-store.ts";
 import { PRODUCTION_HOST } from "./tracking-host.ts";
 import { CAL_SAME_SLOT_TOLERANCE_MS, phoneKey as phone10Of, sessionInstant } from "./reminder-plan.ts";
 import { answerColumns, answersFromRow, type LeadAnswers } from "./lead-score-100.ts";
-import { buildFlow, rootOfMarker, statusOf, type MarkerStatus } from "./root-cause.ts";
+import { buildFlow, rootOfMarker, statusOf, type Marker, type MarkerStatus } from "./root-cause.ts";
+import { libraryEntry, normalizeMarkerName } from "./precall-markers.ts";
 import { callWhen } from "./call-snapshot.ts";
 import type { VerifiedMarker } from "./report-markers.ts";
 import { BLOCKER_COPY, BLOCKER_ORDER, PAGE, SIGN_LABELS, type BlockerId } from "./blocker-copy.ts";
@@ -482,15 +485,74 @@ function rangeText(m: Pick<VerifiedMarker, "low" | "high">): string {
   return "";
 }
 
+const LIPID_UNITS = ["mg/dL", "mmol/L"];
+
+/**
+ * The units her page may print, by the canonical test name (lib/precall-markers
+ * short names). A unit off this list is not printed; the value and the lab's
+ * range beside it are in the same unit either way.
+ */
+const PAGE_UNITS: Readonly<Record<string, readonly string[]>> = {
+  TSH: ["µIU/mL", "mIU/L"],
+  T3: ["ng/dL", "ng/mL", "nmol/L"],
+  "Free T3": ["pg/mL", "pmol/L"],
+  T4: ["µg/dL", "nmol/L"],
+  "Free T4": ["ng/dL", "pmol/L"],
+  "Anti-TPO": ["IU/mL", "U/mL"],
+  "Vitamin D": ["ng/mL", "nmol/L"],
+  "Vitamin B12": ["pg/mL", "pmol/L"],
+  Ferritin: ["ng/mL", "µg/L"],
+  Iron: ["µg/dL", "µmol/L"],
+  HbA1c: ["%", "mmol/mol"],
+  "Fasting glucose": ["mg/dL", "mmol/L"],
+  "Total cholesterol": LIPID_UNITS,
+  LDL: LIPID_UNITS,
+  HDL: LIPID_UNITS,
+  VLDL: LIPID_UNITS,
+  "Non-HDL cholesterol": LIPID_UNITS,
+  Triglycerides: LIPID_UNITS,
+};
+
+/** "µIU/mL", "uIU/ml", "micro IU/mL" and "mcIU/mL" all read "uiu/ml". */
+const plainUnit = (u: string) =>
+  String(u ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/μ|micro|mc/g, "u");
+
+/**
+ * PURE. Her report values as her page may print them: each test under its
+ * canonical name from lib/precall-markers and a unit from PAGE_UNITS, never
+ * the name or unit read off the file. A test the library does not know is
+ * left off, and so is a second value of the same test (the first wins:
+ * lib/report-markers lists the newest report first).
+ */
+export function pageMarkers(markers: readonly VerifiedMarker[]): Marker[] {
+  const out: Marker[] = [];
+  const seen = new Set<string>();
+  for (const m of markers) {
+    const entry = libraryEntry(m.name);
+    if (!entry) continue;
+    const name = entry.short(normalizeMarkerName(m.name));
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const unit = (PAGE_UNITS[name] ?? []).find((u) => plainUnit(u) === plainUnit(m.unit)) ?? "";
+    out.push({ name, value: m.value, unit, low: m.low, high: m.high });
+  }
+  return out;
+}
+
 /**
  * PURE. Everything the page prints. Her blockers are her roots in map order
  * (her report's when any value is out of range, else her answers'), then the
  * most common ones, so there are always NAMED_COUNT named and SEALED_COUNT
  * sealed. Report rows come only from `markers`, which lib/report-markers
- * returns verified.
+ * returns verified, as pageMarkers names them; a test it leaves off plays no
+ * part in the page.
  */
 export function buildMapView(input: { name: string; answers: LeadAnswers; markers: readonly VerifiedMarker[]; callAt: number | null }): MapView {
-  const markers = input.markers.map((m) => ({ name: m.name, value: m.value, unit: m.unit, low: m.low, high: m.high }));
+  const markers = pageMarkers(input.markers);
   const flow = buildFlow({ name: input.name, answers: input.answers, markers });
   const own = flow.map.map((c) => c.id as BlockerId);
   const ranked = [...own, ...BLOCKER_ORDER.filter((id) => !own.includes(id))];
