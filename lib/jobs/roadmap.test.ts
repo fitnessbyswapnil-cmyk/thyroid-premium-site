@@ -9,6 +9,7 @@
  * through OWNER_TEST_PHONES for these tests only).
  */
 import test from "node:test";
+import { stopListOf } from "./types.ts";
 import assert from "node:assert/strict";
 import { sqliteD1 } from "../sqlite-d1.testkit.ts";
 import { CONSENTS_DDL } from "../consent.ts";
@@ -119,7 +120,7 @@ function harness(o: {
     takeSend: () => budget-- > 0,
     db: async () => store.db,
     sheet: { header: HEADER, rows: o.rows ?? [leadRow(LEAD), leadRow(OWNER)] },
-    optedOut: new Set(o.optedOut ?? []),
+    optedOut: stopListOf(o.optedOut ?? []),
     ...over,
   });
   const consent = async (p: { phone: string; leadId: string }, granted: 0 | 1) =>

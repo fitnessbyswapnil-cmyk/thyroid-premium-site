@@ -280,8 +280,9 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
         skip("test_identity");
         continue;
       }
-      if (ctx.optedOut.has(phone10)) {
-        skip("opted_out");
+      const stop = await ctx.optedOut([phone10]);
+      if (!stop || stop.has(phone10)) {
+        skip(stop ? "opted_out" : "stop_list_unreadable");
         continue;
       }
       if (lead?.paid) {

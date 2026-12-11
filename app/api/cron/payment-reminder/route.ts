@@ -800,18 +800,12 @@ export async function GET(req: NextRequest) {
     // each one is behind its own switch. A live run runs them only when the
     // worker variable AUTOMATION_JOBS is "on": they add outside calls and CPU
     // that the free plan's per-run limits do not leave room for. A dry run
-    // always plans them and sends nothing. The STOP list is read for every
-    // phone on the sheet; unreadable, no job runs.
+    // always plans them and sends nothing. Each job reads the STOP list for
+    // its own candidates only (unreadable: that job sends nothing).
     const runJobs = async (takeSend: () => boolean): Promise<JobResult[] | null> => {
       if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;
-      const phoneCol = byNameOr("Phone", freeNudgeColsBase.phone);
-      const optedOutAll = await optedOutSet(rows.map((r) => String(r[phoneCol] ?? "")));
-      if (!optedOutAll) {
-        console.warn("[payment-reminder] jobs skipped: the STOP list could not be read");
-        return [];
-      }
       const jobs = await runAllJobs({
-        now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows }, optedOut: optedOutAll,
+        now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows }, optedOut: (phones) => optedOutSet([...phones]),
       });
       for (const j of jobs) {
         if (j.error || j.sent || j.failed) {

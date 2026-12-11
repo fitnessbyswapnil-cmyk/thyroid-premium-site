@@ -11,6 +11,7 @@
  * Run: `npm test`
  */
 import { test } from "node:test";
+import { stopListOf } from "./types.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -141,7 +142,7 @@ const ctx = (db: D1Database | null, o: Partial<JobCtx> = {}): JobCtx => ({
   takeSend: () => true,
   db: async () => db,
   sheet: { header: HEADER, rows: ROWS },
-  optedOut: new Set(),
+  optedOut: stopListOf(),
   ...o,
 });
 const ON: Partial<Modes> = { sale_auto_record: "on", onboarding_auto: "on" };
@@ -321,7 +322,7 @@ test("a number that replied STOP gets no letter and no invite", async () => {
   const d1 = fakeD1();
   d1.pay("order_owner", OWNER.id, 20000, NOON - 2 * HOUR);
   const { deps, seen } = fakes({ modes: ON });
-  const run = await runSaleAutoJobs(ctx(d1.db, { optedOut: new Set([OWNER.phone]) }), deps);
+  const run = await runSaleAutoJobs(ctx(d1.db, { optedOut: stopListOf([OWNER.phone]) }), deps);
   assert.equal(seen.record.length, 1);
   assert.equal(seen.letters.length + seen.invites.length, 0);
   assert.deepEqual([run.skipped.letter_opted_out, run.skipped.invite_opted_out], [1, 1]);

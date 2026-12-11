@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { stopListOf } from "./types.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +30,7 @@ function setup() {
     },
     db: async () => d.db,
     sheet: { header: [], rows: [] },
-    optedOut: new Set(),
+    optedOut: stopListOf(),
     ...o,
   });
   const deps: HealthJobDeps = {

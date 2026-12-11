@@ -209,11 +209,14 @@ export async function runConfirmReminderJobs(ctx: JobCtx, deps: ConfirmReminderD
     const messages = await deps.readMessages();
     if (!messages) return note("Messages tab unreadable: nothing sent");
 
+    const optedOut = await ctx.optedOut(soon.flatMap((b) => b.phones));
+    if (!optedOut) return note("STOP list unreadable: nothing sent");
+
     const plan = planConfirmReminders({
       bookings: soon,
       messages,
       now: ctx.now,
-      optedOut: ctx.optedOut,
+      optedOut,
       covers: (b) => modeCovers(mode, { name: b.name, email: b.email, phone: b.phones[0] }, deps.ownerEmails),
     });
     result.skipped = plan.skipped;

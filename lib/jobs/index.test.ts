@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JOBS, runAllJobs } from "./index.ts";
-import { maskPhone, type JobCtx } from "./types.ts";
+import { maskPhone, type JobCtx, stopListOf } from "./types.ts";
 
 const ctx = (): JobCtx => ({
   now: Date.parse("2026-12-12T06:00:00Z"),
@@ -9,7 +9,7 @@ const ctx = (): JobCtx => ({
   takeSend: () => false,
   db: async () => null,
   sheet: { header: [], rows: [] },
-  optedOut: new Set(),
+  optedOut: stopListOf(),
 });
 
 test("every job runs once, in order, and one that throws does not stop the rest", async () => {
@@ -28,7 +28,7 @@ test("the poll runs the jobs: live only with AUTOMATION_JOBS on, every dry run, 
   const route = readFileSync(new URL("../../app/api/cron/payment-reminder/route.ts", import.meta.url), "utf8");
   assert.match(route, /import \{ runAllJobs, type JobResult \} from "@\/lib\/jobs";/);
   assert.match(route, /if \(!dryRun && process\.env\.AUTOMATION_JOBS !== "on"\) return null;/);
-  assert.match(route, /if \(!optedOutAll\) \{[\s\S]{0,200}?return \[\];/, "STOP list unreadable: no job runs");
+  assert.match(route, /optedOut: \(phones\) => optedOutSet\(\[\.\.\.phones\]\)/, "each job reads the STOP list for its own numbers");
   assert.match(route, /jobs: await runJobs\(\(\) => false\),/, "a dry run plans them with no budget");
   const live = route.indexOf("const jobs = await runJobs(takeSend);");
   assert.ok(live > 0, "the live run uses the run's own budget");

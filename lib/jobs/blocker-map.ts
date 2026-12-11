@@ -133,10 +133,15 @@ export async function runBlockerMapJobs(ctx: JobCtx, deps: BlockerMapDeps = BLOC
     // Live bookings still far enough ahead. Each is noted in D1 the first
     // time it is seen, whoever the switch covers, so "3 hours after booking"
     // holds from the booking and not from the day the switch was turned on.
+    const stop = await ctx.optedOut(bookings.filter((b) => !b.cancelled).map((b) => b.phone10));
+    if (!stop) {
+      for (let i = 0; i < bookings.length; i++) skip("stop_list_unreadable");
+      return result;
+    }
     const open: { b: SheetBooking; phoneKey: string }[] = [];
     for (const b of bookings) {
       if (b.cancelled) skip("cancelled");
-      else if (ctx.optedOut.has(b.phone10)) skip("opted_out");
+      else if (stop.has(b.phone10)) skip("opted_out");
       else if (b.slotAt - ctx.now < MIN_LEAD_MS) skip("too_close");
       else open.push({ b, phoneKey: await phoneKeyOf(b.phone10) });
     }

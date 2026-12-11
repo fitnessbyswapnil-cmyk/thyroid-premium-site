@@ -5,6 +5,7 @@
  * WhatsApp, Drive or Anthropic call is made.
  */
 import test from "node:test";
+import { stopListOf } from "./types.ts";
 import assert from "node:assert/strict";
 import { runReportReadJobs, herRows, type Fetched, type ReportReadDeps } from "./report-read.ts";
 import type { JobCtx } from "./types.ts";
@@ -147,7 +148,7 @@ async function world(o: {
     takeSend: () => true,
     db: async () => (calls.dbOpened++, db),
     sheet: SHEET,
-    optedOut: new Set(),
+    optedOut: stopListOf(),
   };
   return { db, rows, deps, ctx, calls, logs };
 }

@@ -404,7 +404,7 @@ async function onboard(ctx: JobCtx, db: D1Database, modes: Modes, deps: SaleAuto
       let skip = "";
       if (!hers) skip = "row_not_found";
       else if (!modeCovers(modes.onboarding_auto, who)) skip = "mode";
-      else if (ctx.optedOut.has(phone10)) skip = "opted_out";
+      else if ((await ctx.optedOut([phone10]))?.has(phone10) !== false) skip = "opted_out";
       else if (step === "letter" && !isSendableEmail(usableEmail(who.email))) skip = "no_email";
       if (skip) {
         count(r, `${step}_${skip}`);

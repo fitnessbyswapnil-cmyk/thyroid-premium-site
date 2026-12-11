@@ -3,6 +3,7 @@
  * both ways, against real SQLite and fake WhatsApp. Made-up people only.
  */
 import test from "node:test";
+import { stopListOf } from "./types.ts";
 import assert from "node:assert/strict";
 import { sqliteD1, type SqliteD1 } from "../sqlite-d1.testkit.ts";
 import { MODE_DEFAULTS, type Modes, type SendMode } from "../send-modes.ts";
@@ -94,7 +95,7 @@ function ctx(w: World, now: number, o: { rows?: string[][]; dryRun?: boolean; bu
     takeSend: () => budget-- > 0,
     db: async () => (o.noDb ? null : w.d1.db),
     sheet: { header: HEADER, rows: o.rows ?? [booked()] },
-    optedOut: new Set(o.optedOut ?? []),
+    optedOut: stopListOf(o.optedOut ?? []),
   };
 }
 

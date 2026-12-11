@@ -22,9 +22,20 @@ export type JobCtx = {
   db: () => Promise<D1Database | null>;
   /** The Leads sheet as this run read it: header row and data rows (sheet row = index + 2). */
   sheet: { header: string[]; rows: string[][] };
-  /** Phone digits (last 10) of everyone who replied STOP. */
-  optedOut: ReadonlySet<string>;
+  /**
+   * The STOP list for the numbers a job is about to message (lib/wa-optout
+   * optedOutSet): the last 10 digits of each that replied STOP, or null when
+   * the list cannot be read, and then that job sends nothing. Each job asks
+   * once, for its own candidates only.
+   */
+  optedOut: (phones: readonly string[]) => Promise<ReadonlySet<string> | null>;
 };
+
+/** For tests: a STOP list that always answers with these numbers. */
+export const stopListOf =
+  (phones: Iterable<string> = []) =>
+  async (): Promise<ReadonlySet<string>> =>
+    new Set(phones);
 
 export type JobResult = {
   job: string;

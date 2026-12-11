@@ -4,6 +4,7 @@
  * booking claims run on SQLite in memory. Every person is made up.
  */
 import { test } from "node:test";
+import { stopListOf } from "./types.ts";
 import assert from "node:assert/strict";
 import {
   planConfirmReminders,
@@ -80,7 +81,7 @@ function setup(o: {
     takeSend: () => budget-- > 0,
     db: async () => db,
     sheet: { header: [], rows: [] },
-    optedOut: new Set(o.optedOut ?? []),
+    optedOut: stopListOf(o.optedOut ?? []),
   };
   const claims = () => {
     if (!db) return [];

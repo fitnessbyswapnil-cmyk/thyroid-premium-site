@@ -224,11 +224,11 @@ test("the reminder cron filters every job once per run, before anything is sent"
   const cron = src("app/api/cron/payment-reminder/route.ts");
   const read = cron.indexOf("await optedOutSet(everyone)");
   assert.ok(read > 0, "one read for the whole run");
-  // One read for the jobs below; the automatic jobs (lib/jobs) read once more,
-  // inside runJobs, and only when they run.
-  assert.equal(cron.split("optedOutSet(").length - 1, 2, "one D1 read per run, plus one for the automatic jobs");
-  const jobsRead = cron.indexOf("const optedOutAll = await optedOutSet(");
-  assert.ok(jobsRead > cron.indexOf("const runJobs = async"), "the second read belongs to runJobs");
+  // One read for the jobs below; the automatic jobs (lib/jobs) are handed a
+  // reader inside runJobs, after its switch, and each asks for its own numbers.
+  assert.equal(cron.split("optedOutSet(").length - 1, 2, "one D1 read per run, plus the jobs' reader");
+  const jobsRead = cron.indexOf("optedOut: (phones) => optedOutSet([...phones])");
+  assert.ok(jobsRead > cron.indexOf("const runJobs = async"), "the reader belongs to runJobs");
   assert.ok(jobsRead > cron.indexOf('if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;'), "and only after its switch");
   for (const line of [
     'applyOptOut(freeNudgePlan.candidates, optedOut, "marketing")',
@@ -250,4 +250,12 @@ test("send-template refuses marketing to an opted-out number", () => {
   const check = s.indexOf("isMarketingTemplate(template)");
   assert.ok(check > 0 && check < s.indexOf("await sendWhatsAppTemplate("), "checked before the send");
   assert.match(s, /error: "opted_out"/);
+});
+
+test("a number Sheets hands back as 98xxxxxxxx.0 is found on the STOP list", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  await recordOptOut("919999900001", deps(o.db));
+  const set = await optedOutSet(["9999900001.0", "9999900002.0"], deps(o.db));
+  assert.deepEqual([...(set ?? [])], ["9999900001"]);
 });

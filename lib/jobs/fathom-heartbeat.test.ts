@@ -4,6 +4,7 @@
  * the phone in OWNER_TEST_PHONES.
  */
 import { test } from "node:test";
+import { stopListOf } from "./types.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -105,7 +106,7 @@ const ctxFor = (db: D1Database | null, over: Partial<JobCtx> = {}): JobCtx => ({
   },
   db: async () => db,
   sheet: SHEET,
-  optedOut: new Set(),
+  optedOut: stopListOf(),
   ...over,
 });
 

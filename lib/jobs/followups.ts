@@ -138,9 +138,14 @@ export async function runFollowupsJobs(ctx: JobCtx, deps: Partial<FollowupJobDep
     const db = await ctx.db();
     const modes = await d.readModes(db);
 
+    const stopList = await ctx.optedOut(people.map((p) => p.phone10));
+    if (!stopList) {
+      skip("stop_list_unreadable");
+      return res;
+    }
     const open: FollowupPerson[] = [];
     for (const p of people) {
-      const stop = standingStop({ ...p, optedOut: ctx.optedOut.has(p.phone10) });
+      const stop = standingStop({ ...p, optedOut: stopList.has(p.phone10) });
       if (stop) skip(stop);
       else if (!modeCovers(modes.followups_auto, { name: p.name, email: p.email, phone: p.phone10 }, d.ownerEmails)) skip(`mode_${modes.followups_auto}`);
       else open.push(p);
@@ -182,7 +187,7 @@ export async function runFollowupsJobs(ctx: JobCtx, deps: Partial<FollowupJobDep
       const decision = decideFollowup(
         {
           ...p,
-          optedOut: ctx.optedOut.has(p.phone10),
+          optedOut: stopList.has(p.phone10),
           anchorAt: a.at,
           link: a.amount ? payLinkFor(a.amount, links) : null,
           marks: marks.get(p.phone10) ?? {},

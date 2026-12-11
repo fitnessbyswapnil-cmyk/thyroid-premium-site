@@ -6,6 +6,7 @@
  * roadmap reader, once connected, is the only anchor. Made-up people only.
  */
 import test from "node:test";
+import { stopListOf } from "./types.ts";
 import assert from "node:assert/strict";
 import { runFollowupsJobs, type FollowupJobDeps } from "./followups.ts";
 import type { JobCtx } from "./types.ts";
@@ -91,7 +92,7 @@ function world(o: World = {}) {
     },
     db: async () => (o.noDb ? null : d1.db),
     sheet: { header: HEADER, rows: o.rows ?? [row()] },
-    optedOut: new Set(o.optedOut ?? []),
+    optedOut: stopListOf(o.optedOut ?? []),
   };
   const deps: Partial<FollowupJobDeps> = {
     roadmapSentAt: o.roadmap

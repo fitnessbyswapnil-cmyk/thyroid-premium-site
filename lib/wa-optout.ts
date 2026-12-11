@@ -244,7 +244,8 @@ const IN_CHUNK = 50;
 const TIMEOUT_MS = 2500;
 
 function digits10(s: string): string {
-  return String(s ?? "").replace(/\D/g, "").slice(-10);
+  // Sheets can hand back a number cell as "98xxxxxxxx.0".
+  return String(s ?? "").trim().replace(/\.0$/, "").replace(/\D/g, "").slice(-10);
 }
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const params = (n: number) => Array.from({ length: n }, (_, i) => `?${i + 1}`).join(", ");
