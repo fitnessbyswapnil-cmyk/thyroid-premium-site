@@ -1,13 +1,15 @@
 "use client";
 
 /**
- * /admin/root-cause — the Root Cause consultation for one booked woman: eight
- * steps (lib/root-cause) the owner reveals one at a time while sharing his
- * screen on the call, and saves as a PDF to send her afterwards.
+ * /admin/root-cause — the Root Cause consultation for one booked woman: a cover
+ * with what she told us, then five steps (lib/root-cause) the owner reveals one
+ * at a time while sharing his screen on the call, and saves as a PDF to send
+ * her afterwards. Step 3, the Root Cause Map, links each sign she ticked to the
+ * numbered root it comes from and ends on "1 + 2 + … = the handbrake".
  *
  * Built from her quiz answers (the newest full set on her rows). Until her
- * report has been read, step 3 says it is waiting and the chain comes from her
- * answers. The signs in step 2 are ticked live on the call; nothing is saved.
+ * report has been read, step 2 says it is waiting and the map comes from her
+ * answers. The signs in step 1 are ticked live on the call; nothing is saved.
  *
  * The page lists the calls of the next 2 days; ?for=<card key> opens one.
  * "Start presenting" hides everything but step 1; → or Space shows the next
@@ -17,7 +19,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { ClientCard } from "@/lib/next-action";
-import { buildFlow, ROOTS, type ChainNode, type MarkerRow } from "@/lib/root-cause";
+import { buildFlow, ROOTS, type MarkerRow } from "@/lib/root-cause";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { BodyMap } from "./BodyMap";
 import { readAdminKey } from "../adminKey";
@@ -35,17 +37,22 @@ const LINE = "#E6DACB";
 const GREEN = "#1B7F52";
 const AMBER = "#A85A0B";
 const YELLOW = "#FFD75E";
-const STEPS = 8;
+const STEPS = 5;
 
 const firstName = (name: string) => {
   const f = String(name ?? "").trim().split(/\s+/)[0] ?? "";
   return f ? f[0].toUpperCase() + f.slice(1).toLowerCase() : "";
 };
 
-/** A small drawn chevron for the chain, in place of a text arrow. */
-const Down = () => (
-  <svg className="rc-down" width="22" height="26" viewBox="0 0 22 26" aria-hidden="true">
-    <path d="M11 1v20M3 14l8 8 8-8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+/** A small drawn up or down arrow for a value above or below its range. */
+const Dir = ({ d }: { d: "low" | "high" }) => (
+  <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">
+    <path d={d === "high" ? "M5 11V1.5M1.5 5L5 1.5 8.5 5" : "M5 1v9.5M1.5 7L5 10.5 8.5 7"} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+const Check = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <path d="M2 6.4l2.6 2.6L10 3.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 const Tick = ({ on }: { on: boolean }) => (
@@ -59,7 +66,7 @@ const CSS = `
   .rc { font-family: ${FONT.sans}; color: ${INK}; font-variant-numeric: tabular-nums; }
   .rc ::selection { background: ${WASH}; color: ${WINE}; }
   .rc button:focus-visible, .rc a:focus-visible { outline: 3px solid ${RED}; outline-offset: 3px; }
-  .rc-flow { max-width: 1000px; margin: 0 auto; padding: 32px 28px 150px; }
+  .rc-flow { max-width: 1080px; margin: 0 auto; padding: 32px 28px 150px; }
 
   .rc-cover { background: #fff; border: 1px solid ${LINE}; border-radius: 28px; padding: 30px 34px 28px; box-shadow: 0 18px 40px -28px rgba(79,7,22,.35); margin-bottom: 44px; }
   .rc-cover-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-bottom: 20px; border-bottom: 1px solid ${LINE}; }
@@ -71,8 +78,10 @@ const CSS = `
   .rc-hero { font: 700 46px/1.08 ${FONT.serif}; margin: 26px 0 10px; letter-spacing: -.02em; text-wrap: balance; max-width: 820px; }
   .rc-hero mark { background: linear-gradient(transparent 58%, ${YELLOW} 58% 92%, transparent 92%); color: inherit; padding: 0 2px; }
   .rc-sub { font-size: 18px; color: ${INK2}; margin: 0 0 22px; max-width: 62ch; line-height: 1.5; }
-  .rc-sources { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 15px; color: ${INK2}; }
-  .rc-sources span { display: inline-flex; align-items: center; gap: 8px; }
+  .rc-tell { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .rc-tell div { background: ${SAND}; border-radius: 16px; padding: 12px 16px; }
+  .rc-tell span { display: block; font-size: 13.5px; color: ${INK2}; margin-bottom: 3px; }
+  .rc-tell b { font: 600 17px/1.35 ${FONT.serif}; color: ${WINE}; }
 
   .rc-step { position: relative; padding-left: 84px; margin-bottom: 52px; }
   .rc-step::before { content: ""; position: absolute; left: 29px; top: 70px; bottom: -48px; width: 2px; background: repeating-linear-gradient(${LINE} 0 7px, transparent 7px 13px); }
@@ -80,12 +89,6 @@ const CSS = `
   .rc-badge { position: absolute; left: 0; top: 0; width: 60px; height: 60px; border-radius: 50%; background: ${WINE}; color: #fff; font: 700 24px/60px ${FONT.serif}; text-align: center; box-shadow: 0 0 0 7px ${CREAM}, 0 10px 22px -12px rgba(79,7,22,.6); }
   .rc-title { font: 700 32px/1.15 ${FONT.serif}; margin: 10px 0 20px; letter-spacing: -.01em; text-wrap: balance; }
   .rc-panel { background: #fff; border: 1px solid ${LINE}; border-radius: 22px; padding: 20px 24px; }
-
-  .rc-intake { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; }
-  .rc-intake dt, .rc-intake dd { margin: 0; padding: 14px 0; border-bottom: 1px solid ${LINE}; }
-  .rc-intake dt { font-size: 15px; color: ${INK2}; padding-right: 16px; }
-  .rc-intake dd { font: 600 19px/1.35 ${FONT.serif}; color: ${WINE}; }
-  .rc-intake dt:nth-last-of-type(1), .rc-intake dd:last-of-type { border-bottom: 0; }
 
   .rc-chips { display: flex; flex-wrap: wrap; gap: 10px; }
   .rc-chip { font: 500 17px ${FONT.serif}; border-radius: 999px; padding: 11px 18px; border: 1.5px dashed ${LINE}; color: ${INK2}; background: #fff; cursor: pointer; transition: background-color .25s, border-color .25s, color .25s, transform .25s cubic-bezier(.2,.8,.2,1); display: inline-flex; align-items: center; gap: 8px; }
@@ -104,36 +107,53 @@ const CSS = `
   .rc-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: ${INK2}; margin-top: 8px; }
   .rc-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
   .rc-count { display: flex; align-items: baseline; gap: 14px; margin-bottom: 16px; }
-  .rc-count .big { font: 700 66px/1 ${FONT.serif}; color: ${RED}; letter-spacing: -.02em; }
+  .rc-count .big { white-space: nowrap; font: 700 66px/1 ${FONT.serif}; color: ${RED}; letter-spacing: -.02em; }
   .rc-count .big small { font-size: 26px; color: ${INK2}; }
   .rc-count p { margin: 0; font-size: 16px; color: ${INK2}; line-height: 1.45; }
-  .rc-grp + .rc-grp { margin-top: 14px; padding-top: 14px; border-top: 1px solid ${LINE}; }
+  .rc-grp + .rc-grp { padding-top: 4px; }
   .rc-grp h5 { font: 700 15px ${FONT.serif}; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
   .rc-grp h5 i { width: 10px; height: 10px; border-radius: 50%; }
-  .rc-mrow { display: grid; grid-template-columns: 1fr 84px 92px; gap: 10px; align-items: center; padding: 7px 0; font-size: 15px; }
-  .rc-mrow .v { font: 600 16px ${FONT.serif}; text-align: right; }
+  .rc-mrow { display: grid; grid-template-columns: 1fr 70px 74px; gap: 10px; align-items: center; padding: 7px 0; font-size: 15px; }
+  .rc-mrow .v { font: 600 16px ${FONT.serif}; display: inline-flex; justify-content: flex-end; align-items: center; gap: 4px; }
+  .rc-groups { columns: 2; column-gap: 34px; }
+  .rc-groups .rc-grp { break-inside: avoid; padding-bottom: 12px; }
   .rc-mini { position: relative; height: 8px; border-radius: 99px; background: linear-gradient(90deg, ${WASH} 0 22%, #E3F1E9 22% 78%, ${WASH} 78% 100%); }
   .rc-mini.one { background: ${SAND}; }
   .rc-mini i { position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid #fff; outline: 1px solid rgba(34,9,15,.18); }
   .rc-wait { font: 500 19px/1.5 ${FONT.serif}; color: ${WINE}; margin: 0 0 12px; }
   .rc-wait + p { margin: 0; font-size: 15px; color: ${INK2}; line-height: 1.5; }
 
-  .rc-chain { display: flex; flex-direction: column; align-items: center; color: ${INK3}; }
-  .rc-lane { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; width: 100%; }
-  .rc-node { background: #fff; border: 2px solid var(--c, ${LINE}); border-radius: 18px; padding: 14px 18px; text-align: center; min-width: 220px; max-width: 320px; flex: 1; box-shadow: 0 10px 24px -20px rgba(34,9,15,.5); }
-  .rc-node .t { font: 700 18px/1.25 ${FONT.serif}; color: var(--c, ${INK}); }
-  .rc-node .d { font-size: 15px; color: ${INK2}; margin-top: 5px; line-height: 1.45; }
-  .rc-node .n { display: inline-block; margin-top: 8px; font: 600 13px ${FONT.sans}; background: ${WASH}; color: ${RED}; border-radius: 999px; padding: 4px 11px; }
-  .rc-node.tail { --c: ${WINE}; max-width: 560px; }
-  .rc-node.end { background: ${SAND}; border-color: ${WINE}; max-width: 620px; }
-  .rc-node.end .t { color: ${WINE}; font-size: 21px; }
-  .rc-down { margin: 8px 0; }
+  .rc-mapgrid { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .rc-mapgrid.solo { grid-template-columns: 1fr; }
+  .rc-feel { background: #fff; border: 1px solid ${LINE}; border-radius: 20px; padding: 16px 18px; }
+  .rc-feel h4, .rc-roots-h { font: 700 16px ${FONT.serif}; color: ${WINE}; margin: 0 0 4px; }
+  .rc-feel ul { list-style: none; margin: 0; padding: 0; }
+  .rc-feel li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid ${LINE}; font: 500 16px/1.3 ${FONT.serif}; }
+  .rc-feel li:last-child { border-bottom: 0; }
+  .rc-feel li span:last-child { display: inline-flex; gap: 4px; flex: none; }
+  .rc-dot { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--c); color: #fff; font: 700 12px/22px ${FONT.serif}; text-align: center; flex: none; }
+  .rc-roots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .rc-roots.one { grid-template-columns: 1fr; }
+  .rc-root { background: #fff; border: 1px solid ${LINE}; border-left: 5px solid var(--c); border-radius: 18px; padding: 16px 18px 15px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 24px -22px rgba(34,9,15,.5); }
+  .rc-root h4 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 20px/1.2 ${FONT.serif}; color: ${INK}; }
+  .rc-root h4 .rc-dot { width: 28px; height: 28px; line-height: 28px; font-size: 14px; }
+  .rc-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rc-tag { font: 600 14px ${FONT.sans}; background: ${WASH}; color: ${RED}; border-radius: 999px; padding: 4px 11px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .rc-tag.told { background: ${SAND}; color: ${WINE}; }
+  .rc-tag small { font-weight: 500; font-size: 13px; }
+  .rc-root p { margin: 0; font-size: 15.5px; line-height: 1.5; color: ${INK2}; }
+  .rc-root .beh { margin-top: auto; padding-top: 10px; border-top: 1px solid ${LINE}; font-size: 14.5px; line-height: 1.45; }
+  .rc-root .beh b { color: ${WINE}; }
 
-  .rc-verdict { margin-left: -84px; background: ${WINE}; color: #fff; border-radius: 28px; padding: 40px 44px 42px 84px; position: relative; overflow: hidden; }
-  .rc-verdict::after { content: ""; position: absolute; right: -80px; top: -80px; width: 280px; height: 280px; border-radius: 50%; border: 44px solid rgba(255,255,255,.05); }
-  .rc-verdict .q { font: 500 17px ${FONT.serif}; color: #F2C9D0; }
-  .rc-verdict .a { font: 700 34px/1.22 ${FONT.serif}; margin-top: 10px; max-width: 30ch; text-wrap: balance; letter-spacing: -.01em; }
-  .rc-verdict .a mark { background: none; color: ${YELLOW}; }
+  .rc-bar { margin-top: 16px; background: ${WINE}; color: #fff; border-radius: 24px; padding: 22px 26px 24px; position: relative; overflow: hidden; }
+  .rc-bar::after { content: ""; position: absolute; right: -70px; top: -70px; width: 220px; height: 220px; border-radius: 50%; border: 36px solid rgba(255,255,255,.05); }
+  .rc-bar .q { font: 500 17px ${FONT.serif}; color: #F2C9D0; margin-bottom: 12px; }
+  .rc-eq { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; position: relative; z-index: 1; }
+  .rc-eq .p { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); border-radius: 999px; padding: 7px 14px 7px 8px; font: 600 16px ${FONT.serif}; display: inline-flex; align-items: center; gap: 8px; }
+  .rc-eq .p .rc-dot { box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
+  .rc-eq .op { font: 700 22px/1 ${FONT.serif}; color: #F2C9D0; }
+  .rc-eq .res { background: ${YELLOW}; color: ${WINE}; border-radius: 999px; padding: 9px 18px; font: 700 19px ${FONT.serif}; }
+  .rc-bar .solo { font: 700 30px/1.22 ${FONT.serif}; max-width: 30ch; text-wrap: balance; position: relative; z-index: 1; }
 
   .rc-pairs { display: grid; gap: 0; }
   .rc-pair { display: grid; grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1.4fr); align-items: center; gap: 10px; padding: 16px 0; border-bottom: 1px solid ${LINE}; }
@@ -141,13 +161,6 @@ const CSS = `
   .rc-pair .l { font: 600 18px ${FONT.serif}; }
   .rc-pair .ar { color: ${RED}; display: flex; justify-content: center; }
   .rc-pair .r { font-size: 16px; color: ${INK2}; line-height: 1.45; }
-
-  .rc-years { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; padding-top: 30px; }
-  .rc-years::before { content: ""; position: absolute; left: 8px; right: 8px; top: 9px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, #E9B8C0, ${RED}); }
-  .rc-yr { position: relative; }
-  .rc-yr::before { content: ""; position: absolute; top: -28px; left: 0; width: 17px; height: 17px; border-radius: 50%; background: var(--d); box-shadow: 0 0 0 5px ${CREAM}; }
-  .rc-yr b { display: block; font: 700 20px ${FONT.serif}; color: var(--d); }
-  .rc-yr p { margin: 6px 0 0; font-size: 16px; line-height: 1.5; color: ${INK2}; }
 
   .rc-pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   .rc-pil { border-radius: 22px; padding: 20px 20px 22px; border: 1px solid var(--b); background: var(--w); }
@@ -176,15 +189,12 @@ const CSS = `
     .rc-step { padding-left: 0; padding-top: 70px; }
     .rc-step::before { display: none; }
     .rc-title { font-size: 26px; }
-    .rc-report, .rc-years, .rc-pillars { grid-template-columns: 1fr; }
-    .rc-intake { grid-template-columns: 1fr; }
-    .rc-intake dt { padding-bottom: 0; border-bottom: 0; }
+    .rc-report, .rc-pillars, .rc-mapgrid, .rc-roots { grid-template-columns: 1fr; }
+    .rc-groups { columns: 1; }
     .rc-pair { grid-template-columns: 1fr; gap: 4px; }
     .rc-pair .ar { display: none; }
-    .rc-verdict { margin-left: 0; padding: 28px 24px; }
-    .rc-verdict .a { font-size: 26px; }
-    .rc-years::before { display: none; }
-    .rc-yr::before { position: static; display: block; margin-bottom: 8px; }
+    .rc-bar { padding: 20px 18px 22px; }
+    .rc-bar .solo { font-size: 24px; }
   }
   @page { size: A4; margin: 11mm; }
   @media print {
@@ -197,11 +207,13 @@ const CSS = `
     .rc-step::before { display: none; }
     .rc-badge { box-shadow: none; width: 52px; height: 52px; line-height: 52px; font-size: 21px; }
     .rc-title { break-after: avoid; margin-top: 8px; }
-    .rc-panel, .rc-intake div, .rc-chips, .rc-map, .rc-grp, .rc-node, .rc-verdict, .rc-pair, .rc-yr, .rc-pil, .rc-cover { break-inside: avoid; }
-    .rc-verdict { margin-left: -74px; padding-left: 74px; }
-    .rc-node, .rc-cover { box-shadow: none; }
-    .rc-node { min-width: 0; }
-    .rc-hero { font-size: 34px; } .rc-title { font-size: 24px; } .rc-count .big { font-size: 50px; } .rc-verdict .a { font-size: 26px; }
+    .rc-panel, .rc-chips, .rc-map, .rc-grp, .rc-feel, .rc-root, .rc-bar, .rc-pair, .rc-pil, .rc-cover { break-inside: avoid; }
+    .rc-root, .rc-cover { box-shadow: none; }
+    .rc-step[data-step="3"] { break-before: page; }
+    .rc-mapgrid { grid-template-columns: 1fr; }
+    .rc-feel ul { columns: 2; column-gap: 28px; }
+    .rc-feel li { break-inside: avoid; }
+    .rc-hero { font-size: 34px; } .rc-title { font-size: 24px; } .rc-count .big { font-size: 50px; } .rc-bar .solo { font-size: 24px; }
     .rc-chip:not([aria-pressed="true"]) { display: none; }
     .rc-pulse { animation: none; }
     .rc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -278,24 +290,12 @@ export default function RootCausePage() {
   const toggle = (label: string) => setFeels((f) => (f.includes(label) ? f.filter((x) => x !== label) : [...f, label]));
   const visible = (n: number) => !presenting || n <= shown;
   const signs = feels.length;
-  // The roots named in the verdict are lit in yellow on the wine band.
-  const verdictLine = (v: string) => {
-    const m = v.match(/^(Not willpower\. )(Your )(.+?)( (?:are|is) pulling.*)$/);
-    return m ? <>{m[1]}{m[2]}<mark>{m[3]}</mark>{m[4]}</> : v;
-  };
-
+  const dot = (n: number) => ({ "--c": flow?.map.find((c) => c.n === n)?.color ?? INK3 }) as React.CSSProperties;
   const mini = (m: MarkerRow) => {
     if (m.low === null || m.high === null || m.high <= m.low) return <div className="rc-mini one" />;
     const x = Math.max(4, Math.min(96, 22 + ((m.value - m.low) / (m.high - m.low)) * 56));
     return <div className="rc-mini"><i style={{ left: `${x}%`, background: m.status === "ok" ? GREEN : RED }} /></div>;
   };
-  const node = (n: ChainNode, cls: string, i: number) => (
-    <div key={i} className={`rc-node ${cls}`} style={n.root ? ({ "--c": ROOTS[n.root].color } as React.CSSProperties) : undefined}>
-      <div className="t">{n.title}</div>
-      <div className="d">{n.text}</div>
-      {n.tags.length ? <div className="n">{n.tags.join(" · ")}</div> : null}
-    </div>
-  );
   const step = (n: number, title: string, body: React.ReactNode) =>
     visible(n) ? (
       <section key={n} data-step={n} className={`rc-step${presenting && n === shown ? " rc-in" : ""}`}>
@@ -350,17 +350,12 @@ export default function RootCausePage() {
             </div>
             <h1 className="rc-hero">{flow.name}, let&apos;s find what is <mark>really holding your weight</mark></h1>
             <p className="rc-sub">Your answers, the signs you live with and your blood report, put together step by step.</p>
-            <div className="rc-sources">
-              <span><Tick on />Your quiz answers</span>
-              <span><Tick on={flow.report.state === "read"} />{flow.report.state === "read" ? "Your blood report" : flow.report.state === "waiting" ? "Your blood report, reading together" : "Your blood report, once you send it"}</span>
-              <span><Tick on={signs > 0} />The signs you tell me today</span>
-            </div>
+            {flow.facts.length ? (
+              <div className="rc-tell">{flow.facts.map((f) => <div key={f.label}><span>You told me · {f.label.toLowerCase()}</span><b>{f.value}</b></div>)}</div>
+            ) : null}
           </header>
 
-          {step(1, "Where you are today",
-            <dl className="rc-panel rc-intake">{flow.facts.map((f) => <Fragment key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></Fragment>)}</dl>)}
-
-          {step(2, "The signs you live with every day",
+          {step(1, "The signs you live with every day",
             <>
               <div className="rc-chips">{flow.symptoms.map((s) => (
                 <button key={s.label} type="button" className="rc-chip" aria-pressed={s.on} onClick={() => toggle(s.label)}><Tick on={s.on} />{s.label}</button>
@@ -368,7 +363,7 @@ export default function RootCausePage() {
               {signs ? <div className="rc-tally"><b>{signs}</b> of {flow.symptoms.length} signs. Your body has been telling you for a while.</div> : null}
             </>)}
 
-          {step(3, "What your body and your report show",
+          {step(2, "What your body and your report show",
             <div className="rc-report">
               <div className="rc-panel rc-map">
                 <BodyMap zones={flow.zones} />
@@ -378,17 +373,17 @@ export default function RootCausePage() {
                 {flow.report.state === "read" ? (
                   <>
                     <div className="rc-count"><div className="big">{flow.report.bad}<small> of {flow.report.total}</small></div><p>markers sit outside the healthy range printed on your own lab report.</p></div>
-                    {flow.report.groups.map((g) => (
+                    <div className="rc-groups">{flow.report.groups.map((g) => (
                       <div key={g.root} className="rc-grp">
                         <h5><i style={{ background: ROOTS[g.root].color }} />{ROOTS[g.root].name}</h5>
                         {g.rows.map((m) => (
                           <div key={m.name} className="rc-mrow">
                             <span>{m.name}</span>{mini(m)}
-                            <span className="v" style={{ color: m.status === "ok" ? GREEN : RED }}>{m.value}{m.status === "ok" ? " ✓" : m.status === "low" ? " ↓" : " ↑"}</span>
+                            <span className="v" style={{ color: m.status === "ok" ? GREEN : RED }}>{m.value} {m.status === "ok" ? <Check /> : <Dir d={m.status} />}</span>
                           </div>
                         ))}
                       </div>
-                    ))}
+                    ))}</div>
                   </>
                 ) : (
                   <>
@@ -401,36 +396,55 @@ export default function RootCausePage() {
               </div>
             </div>)}
 
-          {step(4, "How it all links together",
-            <div className="rc-chain">
-              {flow.chain.map((lane, i) => (
-                <Fragment key={i}>
-                  {i ? <Down /> : null}
-                  <div className="rc-lane">{lane.map((n, j) => node(n, "", j))}</div>
-                </Fragment>
-              ))}
-              {flow.tail.map((n, i) => (
-                <Fragment key={`t${i}`}>
-                  {flow.chain.length || i ? <Down /> : null}
-                  {node(n, i === flow.tail.length - 1 ? "tail end" : "tail", i)}
-                </Fragment>
-              ))}
-            </div>)}
+          {step(3, "Your root cause map",
+            <>
+              {flow.map.length ? (
+                <div className={`rc-mapgrid${flow.felt.length ? "" : " solo"}`}>
+                  {flow.felt.length ? (
+                    <div className="rc-feel">
+                      <h4>What you feel</h4>
+                      <ul>{flow.felt.map((x) => (
+                        <li key={x.label}><span>{x.label}</span><span>{x.nums.map((n) => <i key={n} className="rc-dot" style={dot(n)}>{n}</i>)}</span></li>
+                      ))}</ul>
+                    </div>
+                  ) : null}
+                  <div className={`rc-roots${flow.map.length === 1 ? " one" : ""}`}>
+                    {flow.map.map((c) => (
+                      <div key={c.id} className="rc-root" style={{ "--c": c.color } as React.CSSProperties}>
+                        <h4><i className="rc-dot">{c.n}</i>{c.name}</h4>
+                        <div className="rc-tags">{c.tags.map((t) => (
+                          <span key={t.label} className={`rc-tag${t.dir ? "" : " told"}`}>{t.label}{t.dir ? <><Dir d={t.dir} /><small>{t.dir}</small></> : null}</span>
+                        ))}</div>
+                        <p>{c.why}</p>
+                        {c.feels.length ? <div className="beh">This is behind your <b>{c.feels.map((f) => f.toLowerCase()).join(", ")}</b>.</div> : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <div className="rc-bar">
+                <div className="q">Why is {flow.name}&apos;s weight stuck? Not willpower.</div>
+                {flow.map.length ? (
+                  <div className="rc-eq">
+                    {flow.map.map((c, i) => (
+                      <Fragment key={c.id}>
+                        {i ? <span className="op" aria-hidden="true">+</span> : null}
+                        <span className="p"><i className="rc-dot" style={{ "--c": c.color } as React.CSSProperties}>{c.n}</i>{c.name}</span>
+                      </Fragment>
+                    ))}
+                    <span className="op" aria-hidden="true">=</span>
+                    <span className="res">The handbrake on your metabolism</span>
+                  </div>
+                ) : <div className="solo">{flow.verdict.replace(/^Not willpower\. /, "")}</div>}
+              </div>
+            </>)}
 
-          {step(5, "Your root cause, in one line",
-            <div className="rc-verdict"><div className="q">Why is {flow.name}&apos;s weight stuck?</div><div className="a">{verdictLine(flow.verdict)}</div></div>)}
-
-          {step(6, "Why it has not worked so far",
+          {step(4, "Why it has not worked so far",
             <div className="rc-panel rc-pairs">{flow.pairs.map(([l, r]) => (
               <div key={l} className="rc-pair"><div className="l">{l}</div><div className="ar"><svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true"><path d="M1 7h18M13 1l7 6-7 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></div><div className="r">{r}</div></div>
             ))}</div>)}
 
-          {step(7, "Where this road goes",
-            <div className="rc-years">{flow.future.map(([w, t], i) => (
-              <div key={w} className="rc-yr" style={{ "--d": ["#C9707E", "#B01030", WINE][i] } as React.CSSProperties}><b>In {w}</b><p>{t}</p></div>
-            ))}</div>)}
-
-          {step(8, "The way out, in this order",
+          {step(5, "The way out, in this order",
             <>
               <div className="rc-pillars">{flow.pillars.map((p, i) => (
                 <div key={p.name} className="rc-pil" style={{ "--c": [RED, AMBER, GREEN][i], "--w": [WASH, "#FBEEDC", "#E7F2EB"][i], "--b": ["#E1A9B0", "#EBC795", "#A9D3BB"][i] } as React.CSSProperties}>

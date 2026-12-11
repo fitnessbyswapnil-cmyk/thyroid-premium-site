@@ -113,7 +113,7 @@ export function BodyMap({ zones }: { zones: BodyZone[] }) {
               <circle cx={bx} cy={s.y} r="2.6" fill={c} />
               <text x={tx} y={y - 5} textAnchor={anchor} style={{ font: "700 17px var(--f-serif), Poppins, sans-serif" }} fill={INK}>{z.name}</text>
               <text x={tx} y={y + 14} textAnchor={anchor} style={{ font: "600 13.5px var(--f-sans), Inter, sans-serif" }} fill={c}>{wordOf(z.status)}</text>
-              {z.detail ? <text x={tx} y={y + 31} textAnchor={anchor} style={{ font: "500 13.5px var(--f-sans), Inter, sans-serif" }} fill={INK2}>{z.detail}</text> : null}
+              {z.detail ? <text x={tx} y={y + 31} textAnchor={anchor} style={{ font: "500 13.5px var(--f-sans), Inter, sans-serif" }} fill={INK2}>{z.detail.length > 24 ? z.detail.split(", ")[0] : z.detail}</text> : null}
             </g>
           );
         }),

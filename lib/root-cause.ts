@@ -1,17 +1,15 @@
 /**
  * lib/root-cause.ts — PURE. The words and the shape of the Root Cause
- * consultation: eight steps the owner reveals one at a time on the call, made
- * from her quiz answers, the numbers on her blood report and the signs she
- * feels.
+ * consultation: a cover with what she told us, then five steps the owner
+ * reveals one at a time on the call, made from her quiz answers, the numbers
+ * on her blood report and the signs she feels.
  *
- *  1. Where you are today      her quiz answers
- *  2. What your body says      the signs she feels (ticked live on the call)
- *  3. What your report shows   every marker against the lab's own range
- *  4. Connecting the dots      cause → effect, down to "the weight stays stuck"
- *  5. Your root cause          one line
- *  6. Why it has not worked    what she tried, and why it did not hold
- *  7. If nothing changes       6 months, 1 year, 3 years
- *  8. The way out              the three pillars, what and why only
+ *  1. The signs you live with   ticked live on the call
+ *  2. Body and report           the body map, every marker against the lab's own range
+ *  3. Your root cause map       each sign → the numbered root it comes from, each
+ *                               root with its markers, then 1 + 2 + … = the handbrake
+ *  4. Why it has not worked     what she tried, and why it did not hold
+ *  5. The way out               the three pillars, what and why only
  *
  * RED OR GREEN COMES FROM THE LAB'S RANGE: statusOf compares her value with
  * the low and high printed on her own report. Nothing here guesses a range.
@@ -36,8 +34,18 @@ export const ROOTS: Record<RootId, { name: string; color: string }> = {
   other: { name: "Other things to check", color: "#6B5E55" },
 };
 
-/** The order the chain reads in: what feeds the thyroid comes before it. */
-const CHAIN_ORDER: RootId[] = ["energy", "thyroid", "hormone", "sugar", "inflam", "fats"];
+/** The order her roots are numbered in on the map: the thyroid first. */
+const ROOT_ORDER: RootId[] = ["thyroid", "energy", "sugar", "hormone", "inflam", "fats"];
+
+/** What each root does to her weight, in her words. */
+const WHY: Record<Exclude<RootId, "other">, string> = {
+  thyroid: "Your thyroid is running slow, so your body burns less. That is why eating less has stopped moving the weight.",
+  energy: "Your body is short on the raw materials it needs to make energy and to run the thyroid. You feel drained, and the thyroid can't work at full speed.",
+  sugar: "Your body is struggling to handle sugar. It stores fat more easily, mostly around the belly, and the cravings keep coming.",
+  hormone: "Your hormones are shifting. Hormone changes and the thyroid often pull the weight up together.",
+  inflam: "Inflammation and stress keep the body in protect mode. It holds on to weight and water.",
+  fats: "Raised blood fats are a sign the metabolism has slowed. More dieting doesn't fix this; fixing the root does.",
+};
 
 // ── Markers ──────────────────────────────────────────────────────────────────
 
@@ -94,7 +102,10 @@ export const SYMPTOMS: ReadonlyArray<{ label: string; roots: RootId[] }> = [
 
 // ── The flow ─────────────────────────────────────────────────────────────────
 
-export type ChainNode = { root: RootId | null; title: string; text: string; tags: string[] };
+/** A chip on a root card: a marker outside its range, or something she told us. */
+export type MapTag = { label: string; dir: "low" | "high" | null };
+/** One numbered root on the map: its markers, why it holds the weight, and the signs it is behind. */
+export type MapRoot = { id: Exclude<RootId, "other">; n: number; name: string; color: string; why: string; tags: MapTag[]; feels: string[] };
 export type MarkerRow = Marker & { status: MarkerStatus };
 export type ReportState = "none" | "waiting" | "read";
 /** One place on the body map: flagged when it is one of her roots, ok when her report shows it in range. */
@@ -105,53 +116,37 @@ export type RootCauseFlow = {
   facts: { label: string; value: string }[];
   symptoms: { label: string; on: boolean; roots: RootId[] }[];
   report: { state: ReportState; bad: number; total: number; groups: { root: RootId; rows: MarkerRow[] }[] };
-  /** The roots she has, in chain order: from her report when it is read, else from her answers. */
+  /** The roots she has, in map order: from her report when it is read, else from her answers. */
   roots: RootId[];
   zones: BodyZone[];
-  chain: ChainNode[][];
-  tail: ChainNode[];
+  /** The numbered root cards of the map; empty when neither her report nor her answers show one. */
+  map: MapRoot[];
+  /** The ticked signs, each with the numbers of the map roots it is linked with. */
+  felt: { label: string; nums: number[] }[];
+  /** The line the map ends on when it has no roots. */
   verdict: string;
   pairs: [string, string][];
-  future: [string, string][];
   pillars: { name: string; text: string }[];
   /** For the owner only, never printed: what to ask and do on the call. */
   callSheet: string[];
 };
 
-const MARKER_LINKS: Record<Exclude<RootId, "other">, (rows: MarkerRow[]) => { title: string; text: string }> = {
-  energy: (rows) => ({
-    title: rows.some((r) => /ferritin|iron|ha?emoglobin|\bhb\b/i.test(r.name)) ? "Low iron and nutrient stores" : "Low vitamin stores",
-    text: "The thyroid needs iron and vitamins to make its hormone. With an empty tank, it can't work at full speed.",
-  }),
-  thyroid: (rows) => ({
-    title: rows.some((r) => /tpo|tg|thyroglobulin/i.test(r.name)) ? "Slow thyroid, with the immune system reacting to it" : "Slow thyroid",
-    text: "Less active thyroid hormone reaches your cells, so every cell burns less energy.",
-  }),
-  hormone: () => ({ title: "Hormones out of range", text: "Hormone shifts and the thyroid pull the weight up together." }),
-  sugar: () => ({ title: "Insulin stays high", text: "High insulin locks fat in storage and keeps the cravings coming." }),
-  inflam: () => ({ title: "Inflammation is up", text: "The body goes into protect mode and holds on to weight and water." }),
-  fats: () => ({ title: "Blood fats rising", text: "A sign the whole metabolism has slowed down." }),
-};
-
-/** The chain from her answers alone, used until her report is read. */
-function answerLinks(a: LeadAnswers): ChainNode[] {
-  const out: ChainNode[] = [];
+/** The roots her answers alone show, used until her report is read. */
+function answerRoots(a: LeadAnswers): { id: Exclude<RootId, "other">; why: string; tag: string }[] {
+  const out: { id: Exclude<RootId, "other">; why: string; tag: string }[] = [];
   const d = a.diagnosis ?? "";
   if (d === "Yes, hypothyroid and on medication") {
-    out.push({ root: "thyroid", title: "Thyroid on a tablet", text: "The tablet brings the report into range. It does not always move the weight.", tags: ["You told me: on medication"] });
+    out.push({ id: "thyroid", why: "The tablet brings the report into range. It does not always move the weight, because the body around the thyroid still runs slow.", tag: "on medication" });
   } else if (d === "Yes, hypothyroid but not on medication") {
-    out.push({ root: "thyroid", title: "Slow thyroid, nothing supporting it yet", text: "The thyroid is running slow and the plan has not been built around it. Your doctor decides on medication.", tags: ["You told me: diagnosed"] });
+    out.push({ id: "thyroid", why: "The thyroid is running slow and the plan has not been built around it. Your doctor decides on medication.", tag: "diagnosed" });
   } else if (d === "Not tested, but I think so") {
-    out.push({ root: "thyroid", title: "Thyroid signs, not yet tested", text: "Your answers match the pattern. A blood report shows the full picture.", tags: ["You told me: not tested yet"] });
+    out.push({ id: "thyroid", why: "Your answers match the pattern. A blood report shows the full picture.", tag: "not tested yet" });
   }
   if (a.age === "41 to 50" || a.age === "Over 50") {
-    out.push({ root: "hormone", title: "Hormones shifting after 40", text: "After 40, thyroid and hormone changes often overlap and pull the weight up together.", tags: [`You told me: ${a.age}`] });
+    out.push({ id: "hormone", why: "After 40, thyroid and hormone changes often overlap and pull the weight up together.", tag: a.age });
   }
   return out;
 }
-
-const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-const listOf = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] ?? "");
 
 export function buildFlow(input: {
   name: string;
@@ -165,11 +160,10 @@ export function buildFlow(input: {
   const name = input.name.trim() || "You";
 
   const facts = [
-    { label: "You want to lose", value: a.goal ?? "" },
-    { label: "Stuck for", value: a.stuck ?? "" },
     { label: "What happens", value: a.pattern ? `“${a.pattern}”` : "" },
+    { label: "Stuck for", value: a.stuck ?? "" },
+    { label: "You want to lose", value: a.goal ?? "" },
     { label: "Your thyroid", value: a.diagnosis ?? "" },
-    { label: "Tried before", value: a.tried === "No, never" ? "No coach or programme yet" : a.tried ? "Paid for help before" : "" },
   ].filter((f) => f.value);
 
   // The report: every marker with a status, grouped by root.
@@ -182,30 +176,24 @@ export function buildFlow(input: {
     const r = rootOfMarker(m.name);
     byRoot.set(r, [...(byRoot.get(r) ?? []), m]);
   }
-  const groupOrder: RootId[] = [...CHAIN_ORDER, "other"];
+  const groupOrder: RootId[] = [...ROOT_ORDER, "other"];
   const groups = groupOrder
     .filter((r) => byRoot.has(r))
     .map((r) => ({ root: r, rows: [...(byRoot.get(r) ?? [])].sort((x, y) => Number(x.status === "ok") - Number(y.status === "ok")) }));
   const reportState: ReportState = rows.length ? "read" : input.reportState ?? "none";
 
-  // The chain: her report's roots when it is read, else what her answers show.
-  let chain: ChainNode[][] = [];
-  let roots: RootId[];
-  if (bad.length) {
-    roots = groupOrder.filter((r) => bad.some((m) => rootOfMarker(m.name) === r));
-    const nodes = roots
-      .filter((r): r is Exclude<RootId, "other"> => r !== "other")
-      .map((r) => {
-        const mine = bad.filter((m) => rootOfMarker(m.name) === r);
-        const link = MARKER_LINKS[r](mine);
-        return { root: r, title: link.title, text: link.text, tags: mine.map((m) => `${m.name} ${m.value} ${m.status === "low" ? "↓" : "↑"}`) };
-      });
-    chain = nodes[0]?.root === "energy" && nodes.length > 1 ? [[nodes[0]], nodes.slice(1)] : [nodes];
-  } else {
-    const nodes = answerLinks(a);
-    roots = nodes.map((n) => n.root).filter((r): r is RootId => r !== null);
-    chain = nodes.length ? [nodes] : [];
-  }
+  // The map: her report's roots when it is read, else what her answers show.
+  const feels = new Set(input.feels ?? []);
+  const ticked = SYMPTOMS.filter((x) => feels.has(x.label));
+  const cards: Omit<MapRoot, "n" | "feels">[] = bad.length
+    ? ROOT_ORDER.filter((r): r is Exclude<RootId, "other"> => r !== "other" && bad.some((m) => rootOfMarker(m.name) === r)).map((id) => ({
+        id, name: ROOTS[id].name, color: ROOTS[id].color, why: WHY[id],
+        tags: bad.filter((m) => rootOfMarker(m.name) === id).map((m) => ({ label: `${m.name} ${m.value}`, dir: m.status === "low" ? ("low" as const) : ("high" as const) })),
+      }))
+    : answerRoots(a).map((x) => ({ id: x.id, name: ROOTS[x.id].name, color: ROOTS[x.id].color, why: x.why, tags: [{ label: `You told me: ${x.tag}`, dir: null }] }));
+  const map: MapRoot[] = cards.map((c, i) => ({ ...c, n: i + 1, feels: ticked.filter((x) => x.roots.includes(c.id)).map((x) => x.label) }));
+  const roots: RootId[] = bad.length ? groupOrder.filter((r) => bad.some((m) => rootOfMarker(m.name) === r)) : map.map((c) => c.id);
+  const felt = ticked.map((x) => ({ label: x.label, nums: map.filter((c) => x.roots.includes(c.id)).map((c) => c.n) }));
 
   const zoneNames: Record<BodyZone["id"], string> = {
     thyroid: "Thyroid", energy: "Iron and vitamins", fats: "Liver and blood fats",
@@ -215,23 +203,13 @@ export function buildFlow(input: {
     const mine = rows.filter((m) => rootOfMarker(m.name) === id);
     const off = mine.filter((m) => m.status !== "ok");
     if (roots.includes(id)) {
-      const told = chain.flat().find((n) => n.root === id)?.tags[0] ?? "";
+      const told = map.find((c) => c.id === id)?.tags[0]?.label ?? "";
       return { id, name: zoneNames[id], status: "flag", detail: off.length ? off.slice(0, 2).map((m) => m.name).join(", ") : told.replace(/^You told me: /, "") };
     }
     return mine.length ? { id, name: zoneNames[id], status: "ok", detail: "" } : { id, name: zoneNames[id], status: "none", detail: "" };
   });
 
-  const stuckWords = a.stuck ? lower(a.stuck) : "so long";
-  const tail: ChainNode[] = [
-    { root: null, title: "Your body burns less, and stores more", text: "Every cell is running in low-power mode.", tags: [] },
-    { root: null, title: "Eating less makes it save even more", text: "The body reads less food as a shortage and slows down further.", tags: [] },
-    { root: null, title: `The weight stays stuck for ${stuckWords}`, text: "Not because of willpower. Because of what is happening inside.", tags: [] },
-  ];
-
-  const rootWords = roots.filter((r) => r !== "other").map((r) => ROOTS[r].name.toLowerCase());
-  const verdict = bad.length && rootWords.length
-    ? `Not willpower. Your ${listOf(rootWords)} ${rootWords.length > 1 ? "are" : "is"} pulling the handbrake on your metabolism.`
-    : "Not willpower. A plan that was never built around your thyroid.";
+  const verdict = "Not willpower. A plan that was never built around your thyroid.";
 
   const pairs: [string, string][] = [["Eating less", "Your body reads it as a shortage and burns even less."]];
   if (a.tried && a.tried !== "No, never") pairs.push(["The help you paid for", "It treated the weight, not the root, so the result did not hold."]);
@@ -241,7 +219,6 @@ export function buildFlow(input: {
   if (roots.includes("energy")) pairs.push(["Pushing harder in workouts", "On an empty tank, it brings tiredness, not fat loss."]);
   if (roots.includes("sugar")) pairs.push(["Cutting out food", "With insulin high, the cravings come back stronger."]);
 
-  const feels = new Set(input.feels ?? []);
   const symptoms = SYMPTOMS.map((s) => ({ label: s.label, on: feels.has(s.label), roots: s.roots.filter((r) => roots.includes(r)) }));
 
   const ask: Partial<Record<RootId, string>> = {
@@ -258,13 +235,13 @@ export function buildFlow(input: {
       : reportState === "waiting"
         ? "Her report has come in but is not read yet. Open it before the call; never answer a number from memory."
         : "No report yet. Do not talk about any number. Ask her to send it after the call.",
-    "Probing first, with no screen. Share at the Flash Back, steps 1 to 6.",
-    "Step 2: ask yes or no for each sign and tap it live. Let her count them.",
-    ...roots.flatMap((r) => (ask[r] ? [`Step 4, ${ROOTS[r].name}: ask ${ask[r]}`] : [])),
-    "Step 4: point to each arrow and say it in one breath, top to bottom.",
-    "Step 5: ask, “In your own words, why is your weight stuck?” Let her say it back.",
-    "Step 7: don't read it. Ask, “What happens if this goes on for 3 more years?” and wait.",
-    "Stop sharing after step 8. Pillars, deliverables and the investment face to face.",
+    "Probing first, with no screen. Share at the Flash Back.",
+    "Step 1: ask yes or no for each sign and tap it live. Let her count them.",
+    ...map.flatMap((c) => (ask[c.id] ? [`Step 3, ${c.name}: ask ${ask[c.id]}`] : [])),
+    "Step 3: point to each sign, then to the numbered box it comes from. End on the bar and read it in one breath.",
+    "Then ask, “In your own words, why is your weight stuck?” Let her say it back.",
+    "Before step 4, show nothing: ask, “What happens if this goes on for 3 more years?” and wait.",
+    "Stop sharing after step 5. Deliverables and the investment face to face.",
   ];
 
   return {
@@ -274,15 +251,10 @@ export function buildFlow(input: {
     report: { state: reportState, bad: bad.length, total: rows.length, groups },
     roots,
     zones,
-    chain,
-    tail,
+    map,
+    felt,
     verdict,
     pairs,
-    future: [
-      ["6 months", "The tiredness and the cravings stay. A few more kilos, slowly."],
-      ["1 year", "Every diet feels harder than the last one, and the report keeps drifting."],
-      ["3 years", "The weight and the tiredness start to feel like who you are. They don't have to be."],
-    ],
     pillars: [
       { name: "Fix the Root", text: "Release the handbrake first: the thyroid and everything that feeds it." },
       { name: "Fuel the Body", text: "Indian home food that supports your thyroid. No starving, no guilt." },
