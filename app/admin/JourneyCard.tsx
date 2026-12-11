@@ -127,7 +127,7 @@ function SendAction({ t, card, action, hooks, variant, full, primary }: { t: Tok
         const r =
           path === "session"
             ? await post(hooks.adminKey, "/api/admin/messages", { phone: card.phone, text: plan.text })
-            : await post(hooks.adminKey, "/api/admin/send-template", { phone: card.phone, template: plan.template!.name, params: plan.template!.params });
+            : await post(hooks.adminKey, "/api/admin/send-template", { phone: card.phone, template: plan.template!.name, params: plan.template!.params, bookingUid: card.bookingUid });
         const j = (await r.json().catch(() => ({}))) as { error?: string; hint?: string };
         if (!r.ok) {
           const m = String(j.hint || j.error || `HTTP ${r.status}`);

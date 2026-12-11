@@ -69,6 +69,13 @@ phone" actions, each one his tap. The drafts `followup_day1_v1`,
 the business number once Meta approves them; they never send on their own,
 so they do not add to the five.
 
+**Changed in December 2026:** the follow-ups can now go from the poll
+(`lib/jobs/followups.ts`), first as a free message inside her open window,
+and as these templates only once they are approved and
+`followup_templates_approved` is on. That job runs only with the switch
+`followups_auto` at owner (his number only) or on; it starts at owner.
+Setting it to on reverses the 10-Nov rule above, and that is his decision.
+
 ## Why it is worded like this
 
 - The same words as the session message and the wa.me text. The code holds

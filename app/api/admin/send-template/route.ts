@@ -27,6 +27,12 @@
  * limit (#131049) blocked a marketing message to her in the last 24 hours. A
  * Utility template is never held. One D1 read, for a marketing template only.
  *
+ * ONCE PER BOOKING (confirm_reminder_v1): with `bookingUid` in the body the
+ * reminder is claimed in D1 under the same claim the poll's job uses
+ * (lib/jobs/confirm-reminder), so his tap and the automatic send never both
+ * go: a second one is refused with 409 already_sent. A send Meta refused
+ * frees the claim for a retry.
+ *
  * Auth: x-admin-key.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -34,6 +40,9 @@ import { checkAdminKey } from "../_lib";
 import { sendWhatsAppTemplate, toWhatsAppNumber } from "@/lib/whatsapp";
 import { isOptedOut, isMarketingTemplate } from "@/lib/wa-optout";
 import { CAP_HOLD_ERROR, CAP_HOLD_HINT, isCappedNow } from "@/lib/wa-cap";
+import { claimKind, releaseKind } from "@/lib/precall-story";
+import { CONFIRM_REMINDER_KIND, CONFIRM_REMINDER_TEMPLATE } from "@/lib/jobs/confirm-reminder";
+import { getLedgerDb } from "@/lib/ledger";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +51,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  let body: { phone?: string; template?: string; params?: string[]; language?: string };
+  let body: { phone?: string; template?: string; params?: string[]; language?: string; bookingUid?: string };
   try {
     body = await req.json();
   } catch {
@@ -87,9 +96,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const bookingUid = String(body.bookingUid ?? "").trim().slice(0, 100);
+  const claimDb = template === CONFIRM_REMINDER_TEMPLATE && bookingUid ? await getLedgerDb() : null;
+  if (claimDb && (await claimKind(claimDb, bookingUid, CONFIRM_REMINDER_KIND, Date.now())) === "duplicate") {
+    return NextResponse.json({ error: "already_sent", hint: "The reminder already went for this booking." }, { status: 409 });
+  }
+
   const result = await sendWhatsAppTemplate(phone, template, params, language);
 
   if (!result.sent) {
+    if (claimDb) await releaseKind(claimDb, bookingUid, CONFIRM_REMINDER_KIND);
     return NextResponse.json(
       { error: result.error || result.skipped || "send_failed", template, phone: `***${phone.slice(-4)}` },
       { status: 502 },
