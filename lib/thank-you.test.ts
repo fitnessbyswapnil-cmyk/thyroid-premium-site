@@ -153,10 +153,17 @@ function bodyOf(doc: string): string {
 
 test("every drafted template obeys the copy rules and declares its parameters honestly", () => {
   const dir = new URL("../docs/templates/", import.meta.url);
-  // These five; specs other work adds beside them carry their own tests.
-  const files = ["call_thank_you_v1.md", "confirm_reminder_v1.md", "followup_day1_v1.md", "followup_day3_v1.md", "followup_day7_v1.md"];
-  const present = readdirSync(dir);
-  for (const f of files) assert.ok(present.includes(f), `${f} is missing`);
+  // Every spec in the folder, by name: a new one is added here, so the copy
+  // rules below always run on it.
+  const files = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+  assert.deepEqual(files, [
+    "assessment_result_v3.md", "call_morning_of_v1.md", "call_starting_10m_v1.md", "call_thank_you_v1.md",
+    "confirm_reminder_v1.md", "followup_day1_v1.md", "followup_day3_v1.md", "followup_day7_v1.md",
+    "noshow_rebook_v1.md", "precall_map_ready_v1.md", "roadmap_ready_v1.md",
+  ]);
+  // assessment_result_v3 keeps the approved assessment_result_v2 body word for
+  // word (emoji, "/100", "of 7"), so only the checks every spec shares apply.
+  const keepsApprovedBody = new Set(["assessment_result_v3"]);
   const categories: Record<string, string> = {};
   for (const f of files) {
     const doc = readFileSync(new URL(f, dir), "utf8");
@@ -171,6 +178,7 @@ test("every drafted template obeys the copy rules and declares its parameters ho
     const body = bodyOf(doc);
     const params = [...new Set(body.match(/\{\{\d\}\}/g) ?? [])].sort();
     assert.deepEqual(params, Array.from({ length: declared }, (_, i) => `{{${i + 1}}}`), `${f}: parameters are {{1}}..{{${declared}}}`);
+    if (keepsApprovedBody.has(name)) continue;
     assert.match(body, /^Hi \{\{1\}\}, Swapnil here\./, `${f}: opens with her first name`);
     assert.doesNotMatch(body.trim(), /\}\}$/, `${f}: Meta refuses a body that ends on a parameter`);
     assert.doesNotMatch(body, /[—–]/, `${f}: no em or en dash`);
@@ -180,11 +188,17 @@ test("every drafted template obeys the copy rules and declares its parameters ho
     assert.doesNotMatch(body, /\n{3,}/, `${f}: at most one blank line between paragraphs`);
   }
   assert.deepEqual(categories, {
+    assessment_result_v3: "UTILITY",
+    call_morning_of_v1: "UTILITY",
+    call_starting_10m_v1: "UTILITY",
     call_thank_you_v1: "UTILITY",
     confirm_reminder_v1: "UTILITY",
     followup_day1_v1: "MARKETING",
     followup_day3_v1: "MARKETING",
     followup_day7_v1: "MARKETING",
+    noshow_rebook_v1: "UTILITY",
+    precall_map_ready_v1: "UTILITY",
+    roadmap_ready_v1: "UTILITY",
   });
   // The three follow-ups read differently.
   const bodies = ["followup_day1_v1", "followup_day3_v1", "followup_day7_v1"].map((n) => bodyOf(read(`docs/templates/${n}.md`)));
