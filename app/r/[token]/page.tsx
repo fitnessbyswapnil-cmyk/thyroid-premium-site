@@ -22,7 +22,7 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { getLedgerDb } from "@/lib/ledger";
 import { readPaymentLinks } from "@/lib/payment-links";
-import { countsAsOpen } from "@/lib/blocker-map";
+import { OPEN_IN_BROWSER, countsAsOpen } from "@/lib/blocker-map";
 import { markRoadmapOpened, roadmapForPage } from "@/lib/roadmap";
 import { roadmapView, type RoadmapView } from "@/lib/roadmap-html";
 import { COPY } from "@/lib/roadmap-copy";
@@ -208,6 +208,7 @@ export default async function RoadmapPage({ params }: { params: Promise<{ token:
         <style>{CSS}</style>
         <main className="rm-sheet">
           <h1 className="rm-title">{COPY.pageTitle}</h1>
+          <p>{OPEN_IN_BROWSER}</p>
         </main>
       </div>
     );

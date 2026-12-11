@@ -298,7 +298,7 @@ test("/r: a link preview (WhatsApp, Meta's fetcher), a crawler or a prefetch get
   const branch = /if \(v === "preview"\) \{\s*return \(([\s\S]*?)\);\s*\}/.exec(component);
   assert.ok(branch, "the page has a preview branch");
   const expressions = [...branch[1].matchAll(/>\{([^}]*)\}</g)].map((m) => m[1]);
-  assert.deepEqual(expressions, ["CSS", "COPY.pageTitle"], "the preview prints the page title and nothing else");
+  assert.deepEqual(expressions, ["CSS", "COPY.pageTitle", "OPEN_IN_BROWSER"], "the preview prints the page title and the fixed open-in-browser line, nothing else");
   assert.doesNotMatch(branch[1], /v\.|price|payUrl|token/);
   assert.doesNotMatch(page, /generateMetadata/);
   assert.match(page, /robots: \{ index: false, follow: false/);

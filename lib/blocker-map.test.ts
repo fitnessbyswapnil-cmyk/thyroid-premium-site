@@ -518,7 +518,7 @@ test("/map: a link preview (WhatsApp, Meta's fetcher), a crawler or a prefetch g
   assert.ok(branch, "the page has a preview branch");
   assert.ok(component.indexOf('if (view === "preview")') < component.indexOf("<BlockerMap"));
   const expressions = [...branch[1].matchAll(/>\{([^}]*)\}</g)].map((m) => m[1]);
-  assert.deepEqual(expressions, ["PAGE.title"], "the preview prints the page title and nothing else");
+  assert.deepEqual(expressions, ["PAGE.title", "OPEN_IN_BROWSER"], "the preview prints the page title and the fixed open-in-browser line, nothing else");
   assert.doesNotMatch(branch[1], /view\.|token|lead|marker/);
 
   // The title and the card a preview shows are fixed words, never hers.

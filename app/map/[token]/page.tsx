@@ -31,6 +31,7 @@ import { PAGE } from "@/lib/blocker-copy";
 import {
   buildMapView,
   callAtFor,
+  OPEN_IN_BROWSER,
   countsAsOpen,
   findMap,
   herLead,
@@ -120,6 +121,7 @@ export default async function MapPage({ params }: { params: Promise<{ token: str
       <main className={`${deskFontVariables} ${styles.page}`}>
         <div className={styles.col}>
           <h1 className={styles.title}>{PAGE.title}</h1>
+          <p>{OPEN_IN_BROWSER}</p>
         </div>
       </main>
     );

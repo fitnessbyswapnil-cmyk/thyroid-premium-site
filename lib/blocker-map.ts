@@ -253,6 +253,9 @@ export async function findMap(db: D1Database, token: unknown, now: number): Prom
  * (WhatsApp fetches the page to show a card under the message), crawlers and
  * browser prefetches are not, so they never set "Map opened".
  */
+/** The one line a link preview, a bot or an in-app browser that names itself as one sees on her page. */
+export const OPEN_IN_BROWSER = "Open this link in Chrome or Safari to see your page.";
+
 export function countsAsOpen(userAgent: string | null | undefined, purpose: string | null | undefined): boolean {
   const ua = String(userAgent ?? "");
   if (!ua.trim()) return false;
