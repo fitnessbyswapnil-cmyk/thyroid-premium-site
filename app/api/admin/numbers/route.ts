@@ -25,7 +25,7 @@ import { isoDate, readAdsCache } from "@/lib/ads-cache";
 import { readLeadsColumns } from "@/lib/leads-columns";
 import { getLedgerDb } from "@/lib/ledger";
 import { readStatuses } from "@/lib/wa-status";
-import { fathomHealthy } from "@/lib/fathom-health";
+import { fathomHealth } from "@/lib/fathom-health";
 import {
   healthDot, healthReport, readHealthAlertInputs, readHealthHeartbeats, waFailureRateOf,
   type AdsCacheView, type HealthReport,
@@ -48,7 +48,7 @@ async function healthOf(now: number, ads: AdsCacheView | null): Promise<HealthRe
       db,
       now,
       ads,
-      fathomHealthy,
+      fathomHealth,
       waFailureRate: async (t) => waFailureRateOf(await readStatuses(t - DAY_MS, { db: async () => db }), t),
     }),
     readHealthHeartbeats(db),

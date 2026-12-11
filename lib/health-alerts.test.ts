@@ -20,6 +20,7 @@ import {
   type StoredCheck,
 } from "./health-alerts.ts";
 import { POLL_HEARTBEAT_KEY, POLL_STALE_BANNER_MS } from "./poll-health.ts";
+import { INGEST_DUE_MS, RECENT_INGEST_MS, type FathomHealthReason } from "./fathom-health.ts";
 import { sqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
@@ -32,7 +33,7 @@ const HOUR = 60 * MIN;
 const healthy: HealthAlertInputs = {
   yesterdaySpend: 550,
   waFailureRate: 0.02,
-  fathomHealthy: true,
+  fathom: "ok",
   deadMetaEvents24h: 0,
   pollLastRunAt: NOW - 4 * MIN,
 };
@@ -48,7 +49,8 @@ test("each alert turns the dot red with its own reason", () => {
   const cases: [Partial<HealthAlertInputs>, string, RegExp][] = [
     [{ yesterdaySpend: 0 }, "ads", /Ads spent ₹0 yesterday/],
     [{ waFailureRate: 0.11 }, "whatsapp", /WhatsApp: 11% of messages failed in the last 24 hours/],
-    [{ fathomHealthy: false }, "fathom", /Fathom/],
+    [{ fathom: "ingest_stale" }, "fathom", /^Fathom: no recording has arrived in 7 days\.$/],
+    [{ fathom: "silent_after_slot" }, "fathom", /^Fathom: a held call has no recording 24 hours after it ended\.$/],
     [{ deadMetaEvents24h: 1 }, "meta", /Meta: 1 event failed for good/],
     [{ pollLastRunAt: NOW - POLL_STALE_BANNER_MS - MIN }, "cron", /Timed messages have not run since/],
     [{ pollLastRunAt: null }, "cron", /never reported a run/],
@@ -68,12 +70,33 @@ test("exactly 10% WhatsApp failures is not above 10%", () => {
 
 test("unknown never turns the dot red", () => {
   const d = healthDot(
-    { yesterdaySpend: null, waFailureRate: null, fathomHealthy: null, deadMetaEvents24h: null, pollLastRunAt: undefined },
+    { yesterdaySpend: null, waFailureRate: null, fathom: null, deadMetaEvents24h: null, pollLastRunAt: undefined },
     NOW,
   );
   assert.equal(d.dot, "green");
   assert.deepEqual(d.reasons, []);
   for (const k of HEALTH_CHECK_KEYS) assert.equal(d.checks[k], "unknown", k);
+});
+
+test("Fathom: only a real fault is red; unknown, a stale slot list and never ingested are unknown", () => {
+  const unknown: FathomHealthReason[] = ["unknown", "slots_unknown", "no_ingest"];
+  for (const fathom of unknown) {
+    const d = healthDot({ ...healthy, fathom }, NOW);
+    assert.equal(d.checks.fathom, "unknown", fathom);
+    assert.equal(d.dot, "green", fathom);
+    assert.deepEqual(d.reasons, [], fathom);
+  }
+  assert.equal(healthDot({ ...healthy, fathom: "ok" }, NOW).checks.fathom, "ok");
+  const stale = healthDot({ ...healthy, fathom: "ingest_stale" }, NOW);
+  const silent = healthDot({ ...healthy, fathom: "silent_after_slot" }, NOW);
+  assert.equal(stale.checks.fathom, "alert");
+  assert.equal(silent.checks.fathom, "alert");
+  assert.notEqual(stale.reasons[0], silent.reasons[0], "each fault has its own line");
+});
+
+test("Fathom's lines name the same spans lib/fathom-health judges by", () => {
+  assert.equal(RECENT_INGEST_MS, 7 * 24 * HOUR, "the ingest_stale line says 7 days");
+  assert.equal(INGEST_DUE_MS, 24 * HOUR, "the silent_after_slot line says 24 hours");
 });
 
 test("several alerts: reasons in check order", () => {
@@ -198,13 +221,13 @@ test("reader: heartbeat, dead events and the injected answers reach the dot", as
     db: d.db,
     now: NOW,
     ads: { daily: [{ date: "2026-12-11", spend: 0 }], asOf: new Date(NOW - HOUR).toISOString(), lastRefresh: null },
-    fathomHealthy: async () => true,
+    fathomHealth: async () => ({ healthy: true, reason: "ok" }),
     waFailureRate: async (now) => (now === NOW ? 0.25 : null),
   });
   assert.deepEqual(inputs, {
     yesterdaySpend: 0,
     waFailureRate: 0.25,
-    fathomHealthy: true,
+    fathom: "ok",
     deadMetaEvents24h: 1,
     pollLastRunAt: NOW - 3 * MIN,
   });
@@ -216,18 +239,29 @@ test("reader: no database, a throwing Fathom check and no rate supplied are all 
     db: null,
     now: NOW,
     ads: null,
-    fathomHealthy: async () => {
+    fathomHealth: async () => {
       throw new Error("down");
     },
   });
   assert.deepEqual(inputs, {
     yesterdaySpend: null,
     waFailureRate: null,
-    fathomHealthy: null,
+    fathom: null,
     deadMetaEvents24h: null,
     pollLastRunAt: undefined,
   });
   assert.equal(healthDot(inputs, NOW).dot, "green");
+});
+
+test("reader: Fathom's reason reaches the dot; never ingested stays unknown, a held call with no recording is red", async () => {
+  const dotFor = async (reason: FathomHealthReason) =>
+    healthDot(await readHealthAlertInputs({ db: null, now: NOW, ads: null, fathomHealth: async () => ({ healthy: false, reason }) }), NOW);
+  const never = await dotFor("no_ingest");
+  assert.equal(never.checks.fathom, "unknown");
+  assert.equal(never.dot, "green");
+  const silent = await dotFor("silent_after_slot");
+  assert.equal(silent.checks.fathom, "alert");
+  assert.deepEqual(silent.reasons, ["Fathom: a held call has no recording 24 hours after it ended."]);
 });
 
 test("nothing here can send: no Meta sender, no WhatsApp sender", () => {

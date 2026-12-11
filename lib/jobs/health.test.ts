@@ -35,7 +35,7 @@ function setup() {
   const deps: HealthJobDeps = {
     // Ads refreshed this morning; nothing spent yesterday.
     readAds: async () => ({ daily: [], asOf: null, lastRefresh: { at: new Date(SLOT - HOUR).toISOString(), error: "" } }),
-    fathomHealthy: async () => true,
+    fathomHealth: async () => ({ healthy: true, reason: "ok" }),
   };
   return { d, ctx, deps, sends: () => sendsTaken };
 }

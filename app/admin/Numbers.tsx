@@ -174,8 +174,8 @@ function Card({ t, children }: { t: Tokens; children: React.ReactNode }) {
   );
 }
 
-/** A label over its figure. `small` for a date, which would wrap at the figure size. */
-function Fig({ t, label, value, bad = false, small = false }: { t: Tokens; label: string; value: string | number | null; bad?: boolean; small?: boolean }) {
+/** A label over its figure, and an optional line under it. `small` for a date, which would wrap at the figure size. */
+function Fig({ t, label, value, bad = false, small = false, note }: { t: Tokens; label: string; value: string | number | null; bad?: boolean; small?: boolean; note?: string }) {
   return (
     <div style={{ minWidth: 0 }}>
       <dt style={{ fontSize: FS.sm, lineHeight: 1.4, color: t.ink2 }}>{label}</dt>
@@ -183,6 +183,7 @@ function Fig({ t, label, value, bad = false, small = false }: { t: Tokens; label
         color: bad ? t.clay : t.ink1, fontVariantNumeric: "tabular-nums" }}>
         {value === null || value === "" ? "—" : value}
       </dd>
+      {note ? <dd style={{ margin: "2px 0 0", fontSize: FS.sm, lineHeight: 1.4, color: t.ink2 }}>{note}</dd> : null}
     </div>
   );
 }
@@ -205,7 +206,6 @@ function Creatives({ t, rows }: { t: Tokens; rows: WindowNumbers["creatives"] })
                 <th scope="col" style={th(t)}>Creative</th>
                 <th scope="col" style={{ ...th(t, true), paddingLeft: 12 }}>Clients</th>
                 <th scope="col" style={{ ...th(t, true), paddingLeft: 12 }}>Leads</th>
-                <th scope="col" style={{ ...th(t, true), paddingLeft: 12 }}>Spend</th>
               </tr>
             </thead>
             <tbody>
@@ -214,7 +214,6 @@ function Creatives({ t, rows }: { t: Tokens; rows: WindowNumbers["creatives"] })
                   <th scope="row" style={{ ...td(t), fontWeight: 500, overflowWrap: "anywhere" }}>{c.name || "Unnamed"}</th>
                   <td style={{ ...td(t, true), paddingLeft: 12, fontWeight: 700 }}>{c.clients}</td>
                   <td style={{ ...td(t, true), paddingLeft: 12 }}>{c.leads}</td>
-                  <td style={{ ...td(t, true), paddingLeft: 12 }}>{rupees(c.spend)}</td>
                 </tr>
               ))}
             </tbody>
@@ -275,7 +274,8 @@ function Health({ t, h }: { t: Tokens; h: NumbersReply["health"] }) {
           <dl className="num-figs" style={{ margin: 0 }}>
             {CHECK_LABELS.map(([key, label]) => {
               const state = h.checks?.[key] ?? "unknown";
-              return <Fig key={key} t={t} label={label} value={STATE_WORDS[state]} bad={state === "alert"} small />;
+              const since = state === "alert" ? h.since?.[key] : undefined;
+              return <Fig key={key} t={t} label={label} value={STATE_WORDS[state]} bad={state === "alert"} small note={since ? `since ${when(since)} IST` : undefined} />;
             })}
           </dl>
         </div>

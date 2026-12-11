@@ -25,7 +25,7 @@ import {
 } from "../health-alerts.ts";
 import { readStatuses } from "../wa-status.ts";
 import { readAdsCache } from "../ads-cache.ts";
-import { fathomHealthy } from "../fathom-health.ts";
+import { fathomHealth, type FathomHealth } from "../fathom-health.ts";
 
 /** The poll fires every five minutes; this job runs on one slot in six. */
 export const POLL_SLOT_MS = 5 * 60_000;
@@ -36,7 +36,7 @@ export const isHealthSlot = (now: number): boolean => Math.floor(now / POLL_SLOT
 
 export type HealthJobDeps = {
   readAds: (sinceDate: string) => Promise<AdsCacheView | null>;
-  fathomHealthy: (now: number) => Promise<boolean>;
+  fathomHealth: (now: number) => Promise<FathomHealth>;
   /** WhatsApp failure rate over the 24 hours before `now`, 0..1. Absent: unknown. */
   waFailureRate?: (now: number) => Promise<number | null>;
 };
@@ -45,7 +45,7 @@ const DAY_MS = 86_400_000;
 
 const DEFAULT_DEPS: HealthJobDeps = {
   readAds: readAdsCache,
-  fathomHealthy,
+  fathomHealth,
   waFailureRate: async (now) => waFailureRateOf(await readStatuses(now - DAY_MS), now),
 };
 
@@ -62,7 +62,7 @@ export async function runHealthJobs(ctx: JobCtx, deps: HealthJobDeps = DEFAULT_D
       db,
       now: ctx.now,
       ads,
-      fathomHealthy: deps.fathomHealthy,
+      fathomHealth: deps.fathomHealth,
       waFailureRate: deps.waFailureRate,
     });
     const dot = healthDot(inputs, ctx.now);
