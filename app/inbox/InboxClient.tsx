@@ -26,6 +26,7 @@ import { readAdminKey, saveAdminKey, clearAdminKey, markOwnerDevice } from "../a
 import { LIGHT, DARK, FONT, FS, RADIUS, EASE, type Tokens } from "../admin/tokens";
 import { mediaSrc, useMediaPass, type MediaPass } from "@/app/admin/useMediaPass";
 import { canSaveToDrive } from "@/lib/admin-actions";
+import { explainFailure } from "@/lib/inbox-thread";
 
 /**
  * The palette is app/admin/tokens.ts, the measured system Today and Pipeline
@@ -196,7 +197,11 @@ function readMessage(m: WaMessage): ReadMessage {
     if (!lead) return { kind: "his", label: "", raw: "", body, buttons };
     const raw = lead[1];
     const rest = body.slice(lead[0].length);
-    if (/^delivery failed$/i.test(raw.trim())) return { kind: "failed", label: "Not delivered", raw, body: rest, buttons };
+    if (/^delivery failed$/i.test(raw.trim())) {
+      // Plain words for the codes the funnel meets (lib/inbox-thread); Meta's own text stays in `raw`'s title.
+      const plain = explainFailure(rest);
+      return { kind: "failed", label: plain.title, raw: rest.trim(), body: plain.body, buttons };
+    }
     return { kind: "auto", label: humanLabel(raw), raw, body: rest, buttons };
   }
   if (lead) {
@@ -222,7 +227,7 @@ function preview(m: WaMessage | undefined): string {
   switch (r.kind) {
     case "his": return `You: ${body}`;
     case "auto": return `Automation · ${r.label}${body ? `: ${body}` : ""}`;
-    case "failed": return `Not delivered${body ? `: ${body}` : ""}`;
+    case "failed": return r.label;
     case "tap": return `${r.label}${body ? `: ${body}` : ""}`;
     default: return r.label ? `${r.label}${body ? `: ${body}` : ""}` : body;
   }
@@ -508,7 +513,7 @@ function KindLabel({ r, t }: { r: ReadMessage; t: Tokens }) {
   }
   if (r.kind === "failed") {
     return (
-      <span style={{ ...base, color: t.clay }}>
+      <span title={r.raw} style={{ ...base, color: t.clay }}>
         <Icon name="alert" size={15} />
         {r.label}
       </span>

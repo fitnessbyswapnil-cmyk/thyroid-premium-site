@@ -20,6 +20,7 @@ import { readTags } from "@/lib/wa-tags";
 import { savedReportsFor } from "@/lib/report-save";
 import { canSaveToDrive } from "@/lib/admin-actions";
 import { optedOutSet } from "@/lib/wa-optout";
+import { orderThread } from "@/lib/inbox-thread";
 
 export const dynamic = "force-dynamic";
 
@@ -71,8 +72,9 @@ export async function GET(req: NextRequest) {
 
     const now = Date.now();
     const threads: Thread[] = [];
-    for (const [phone, msgs] of byPhone) {
-      msgs.sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    for (const [phone, unordered] of byPhone) {
+      // Time order by the real moment, each failure once (lib/inbox-thread).
+      const msgs = orderThread(unordered);
       const lastInbound = [...msgs].reverse().find((m) => m.direction === "in");
       const openedAt = lastInbound ? new Date(lastInbound.ts).getTime() : 0;
       const leftMs = openedAt ? Math.max(0, openedAt + WINDOW_MS - now) : 0;
@@ -90,7 +92,7 @@ export async function GET(req: NextRequest) {
     // One D1 batch for every thread. Unreadable: no flag shown, nothing else lost.
     const stopped = await optedOutSet(threads.map((t) => t.phone)).catch(() => null);
     if (stopped) for (const t of threads) t.optedOut = stopped.has(t.phone.replace(/\D/g, "").slice(-10));
-    threads.sort((a, b) => (a.lastTs < b.lastTs ? 1 : -1));
+    threads.sort((a, b) => (Date.parse(b.lastTs) || 0) - (Date.parse(a.lastTs) || 0));
     return NextResponse.json({
       threads,
       totalUnread: threads.reduce((n, t) => n + t.unread, 0),
