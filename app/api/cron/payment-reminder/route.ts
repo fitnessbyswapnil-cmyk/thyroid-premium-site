@@ -102,6 +102,7 @@ import {
 } from "@/lib/reminder-plan";
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
+import { runAllJobs, type JobResult } from "@/lib/jobs";
 import { CAP_HOLD_ERROR, readCapHold, splitByCap } from "@/lib/wa-cap";
 import { getLedgerDb, type D1Database } from "@/lib/ledger";
 import { readFlowStates, claimReportNudge } from "@/lib/wa-flow-state";
@@ -143,6 +144,9 @@ import {
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+/** The most messages one run sends (THE SEND BUDGET, in GET below). */
+const MAX_SENDS_PER_RUN = 8;
 
 const LEADS_SHEET = "Leads";
 
@@ -762,11 +766,39 @@ export async function GET(req: NextRequest) {
       wouldUseTemplate: template,
     });
 
+    // THE AUTOMATIC JOBS (lib/jobs): the Fathom heartbeat, sale record, roadmap,
+    // confirm reminder, report reading, Blocker Map, follow-ups and the health
+    // dot. They run after every message above, from the same send budget, and
+    // each one is behind its own switch. A live run runs them only when the
+    // worker variable AUTOMATION_JOBS is "on": they add outside calls and CPU
+    // that the free plan's per-run limits do not leave room for. A dry run
+    // always plans them and sends nothing. The STOP list is read for every
+    // phone on the sheet; unreadable, no job runs.
+    const runJobs = async (takeSend: () => boolean): Promise<JobResult[] | null> => {
+      if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;
+      const phoneCol = byNameOr("Phone", freeNudgeColsBase.phone);
+      const optedOutAll = await optedOutSet(rows.map((r) => String(r[phoneCol] ?? "")));
+      if (!optedOutAll) {
+        console.warn("[payment-reminder] jobs skipped: the STOP list could not be read");
+        return [];
+      }
+      const jobs = await runAllJobs({
+        now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows }, optedOut: optedOutAll,
+      });
+      for (const j of jobs) {
+        if (j.error || j.sent || j.failed) {
+          console.log(`[payment-reminder] job ${j.job} sent=${j.sent} failed=${j.failed}${j.error ? ` error=${j.error}` : ""}`);
+        }
+      }
+      return jobs;
+    };
+
     if (dryRun) {
       // Full detail, because the whole point of a dry run is to let you check
       // the list against the sheet by eye before any money is spent.
       return NextResponse.json({
         ...summary,
+        jobs: await runJobs(() => false),
         wouldWelcome: welcomePlan.candidates.map((c) => ({
           row: c.rowNumber, firstName: firstNameOf(c.name), phone: `***${c.phone.slice(-4)}`,
           ageMinutes: c.ageMinutes,
@@ -873,11 +905,14 @@ export async function GET(req: NextRequest) {
           `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)} ` +
           `reportNudge=${JSON.stringify(reportNudgePlan.skipped)}`,
       );
-      // Nothing for a lead this run, so the owner's alert has the whole budget
-      // (at most two alerts a run; it never throws).
+      // Nothing from the jobs above for a lead this run: the automatic jobs get
+      // the whole send budget, then the owner's alert (at most two alerts a
+      // run; it never throws).
+      let jobSends = MAX_SENDS_PER_RUN;
+      const jobs = await runJobs(() => (jobSends > 0 ? (jobSends--, true) : false));
       const ownerAlerts = await runJoinAlerts(startedCalls);
       await beat(0, false, new Set());
-      return NextResponse.json({ ...summary, sent: 0, failed: 0, ownerAlerts, results: [] });
+      return NextResponse.json({ ...summary, sent: 0, failed: 0, ownerAlerts, jobs, results: [] });
     }
 
     // Create every bookkeeping column before any send, so a send can never
@@ -954,8 +989,8 @@ export async function GET(req: NextRequest) {
     // the same messages again. So one run sends at most MAX_SENDS_PER_RUN, in
     // order of urgency, and leaves the rest unstamped for the next poll:
     // 8 x 4 + 6 + up to 5 stamp writes = 43, under 50. A deferred message is
-    // five minutes late, never lost and never doubled.
-    const MAX_SENDS_PER_RUN = 8;
+    // five minutes late, never lost and never doubled. The automatic jobs
+    // (lib/jobs) send from what is left of the same budget.
     let sendsLeft = MAX_SENDS_PER_RUN;
     let deferredForBudget = 0;
     const takeSend = (): boolean => {
@@ -1227,6 +1262,7 @@ export async function GET(req: NextRequest) {
     // The owner's "Did she join?" alert, LAST: every message to a lead has had
     // the budget first, and this asks the same budget (takeSend) for what is
     // left. Not counted in `sent`: it is not a message to a lead. Never throws.
+    const jobs = await runJobs(takeSend);
     const ownerAlerts = await runJoinAlerts(startedCalls, { takeSend });
 
     const sent = results.filter((r) => r.sent).length;
@@ -1237,7 +1273,7 @@ export async function GET(req: NextRequest) {
     // A send refused over the access token is the one failure the heartbeat names.
     await beat(sent, results.some((r) => !r.sent && isTokenError(r.detail)), welcomeStamped);
 
-    return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, ownerAlerts, deferredForBudget, results });
+    return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, ownerAlerts, deferredForBudget, jobs, results });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[payment-reminder] failed:", message);

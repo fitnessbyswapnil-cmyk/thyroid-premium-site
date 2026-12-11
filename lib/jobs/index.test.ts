@@ -22,3 +22,16 @@ test("a phone is never printed whole", () => {
   assert.equal(maskPhone("+91 99999 00001"), "…0001");
   assert.equal(maskPhone(""), "…");
 });
+
+test("the poll runs the jobs: live only with AUTOMATION_JOBS on, every dry run, and before the owner's alert", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync(new URL("../../app/api/cron/payment-reminder/route.ts", import.meta.url), "utf8");
+  assert.match(route, /import \{ runAllJobs, type JobResult \} from "@\/lib\/jobs";/);
+  assert.match(route, /if \(!dryRun && process\.env\.AUTOMATION_JOBS !== "on"\) return null;/);
+  assert.match(route, /if \(!optedOutAll\) \{[\s\S]{0,200}?return \[\];/, "STOP list unreadable: no job runs");
+  assert.match(route, /jobs: await runJobs\(\(\) => false\),/, "a dry run plans them with no budget");
+  const live = route.indexOf("const jobs = await runJobs(takeSend);");
+  assert.ok(live > 0, "the live run uses the run's own budget");
+  assert.ok(live < route.indexOf("const ownerAlerts = await runJoinAlerts(startedCalls, { takeSend });"), "jobs before the owner's alert");
+  assert.equal(route.match(/await runJobs\(/g)?.length, 3, "dry run, nothing-else-to-send, and the end of a live run");
+});

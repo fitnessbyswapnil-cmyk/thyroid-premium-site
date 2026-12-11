@@ -224,7 +224,12 @@ test("the reminder cron filters every job once per run, before anything is sent"
   const cron = src("app/api/cron/payment-reminder/route.ts");
   const read = cron.indexOf("await optedOutSet(everyone)");
   assert.ok(read > 0, "one read for the whole run");
-  assert.equal(cron.split("optedOutSet(").length - 1, 1, "exactly one D1 read per run");
+  // One read for the jobs below; the automatic jobs (lib/jobs) read once more,
+  // inside runJobs, and only when they run.
+  assert.equal(cron.split("optedOutSet(").length - 1, 2, "one D1 read per run, plus one for the automatic jobs");
+  const jobsRead = cron.indexOf("const optedOutAll = await optedOutSet(");
+  assert.ok(jobsRead > cron.indexOf("const runJobs = async"), "the second read belongs to runJobs");
+  assert.ok(jobsRead > cron.indexOf('if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;'), "and only after its switch");
   for (const line of [
     'applyOptOut(freeNudgePlan.candidates, optedOut, "marketing")',
     'applyOptOut(freeNudge2Plan.candidates, optedOut, "marketing")',

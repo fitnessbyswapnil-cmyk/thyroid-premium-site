@@ -68,7 +68,7 @@ test("the show-up stages draw on the same budget as every other send", () => {
 });
 
 test("the response says how many were left for the next poll", () => {
-  assert.match(CRON, /deferredForBudget, results \}\)/);
+  assert.match(CRON, /deferredForBudget, jobs, results \}\)/);
 });
 
 // Until 8-Dec-2026 this test held the worker's once-a-day run to a minute off
