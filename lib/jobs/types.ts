@@ -1,7 +1,8 @@
 /**
  * lib/jobs/types.ts — the shape every automatic job shares. Each job runs
  * inside the existing five-minute poll (app/api/cron/payment-reminder), after
- * the jobs that were there before it, with the run's own send budget.
+ * the jobs that were there before it, the owner's alert and the heartbeat,
+ * and only on a run that sent nothing else, with the run's own send budget.
  *
  * A job never throws to its caller: it catches its own errors and reports them
  * in its result, so one failing job cannot stop the others or the heartbeat.
@@ -29,6 +30,13 @@ export type JobCtx = {
    * once, for its own candidates only.
    */
   optedOut: (phones: readonly string[]) => Promise<ReadonlySet<string> | null>;
+  /**
+   * Cal.com's live bookings as this run already read them (no extra read):
+   * the start (epoch ms) of each, keyed by her lower-case email and by the
+   * last ten digits of her phone (lib/reminder-plan CallReminderCalGate).
+   * null or absent: Cal.com could not be read this run.
+   */
+  calBookings?: ReadonlyMap<string, readonly number[]> | null;
 };
 
 /** For tests: a STOP list that always answers with these numbers. */

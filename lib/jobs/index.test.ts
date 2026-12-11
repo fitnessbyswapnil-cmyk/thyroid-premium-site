@@ -23,15 +23,28 @@ test("a phone is never printed whole", () => {
   assert.equal(maskPhone(""), "…");
 });
 
-test("the poll runs the jobs: live only with AUTOMATION_JOBS on, every dry run, and before the owner's alert", async () => {
+test("the poll runs the jobs: live only with AUTOMATION_JOBS on, every dry run, and after the owner's alert and the heartbeat", async () => {
   const { readFileSync } = await import("node:fs");
   const route = readFileSync(new URL("../../app/api/cron/payment-reminder/route.ts", import.meta.url), "utf8");
   assert.match(route, /import \{ runAllJobs, type JobResult \} from "@\/lib\/jobs";/);
   assert.match(route, /if \(!dryRun && process\.env\.AUTOMATION_JOBS !== "on"\) return null;/);
   assert.match(route, /optedOut: \(phones\) => optedOutSet\(\[\.\.\.phones\]\)/, "each job reads the STOP list for its own numbers");
+  assert.match(route, /calBookings: callGate\?\.activeStarts \?\? null,/, "Cal.com's live bookings from the run's own read, null when it failed");
+  assert.equal(route.match(/fetchCalBookingState\(/g)?.length, 1, "no extra Cal.com read for the jobs");
   assert.match(route, /jobs: await runJobs\(\(\) => false\),/, "a dry run plans them with no budget");
-  const live = route.indexOf("const jobs = await runJobs(takeSend);");
-  assert.ok(live > 0, "the live run uses the run's own budget");
-  assert.ok(live < route.indexOf("const ownerAlerts = await runJoinAlerts(startedCalls, { takeSend });"), "jobs before the owner's alert");
+
+  // A run with messages: the alert, the heartbeat, then the jobs, and only when nothing asked the budget.
+  const alert = route.indexOf("const ownerAlerts = await runJoinAlerts(startedCalls, { takeSend });");
+  const beat = route.indexOf("await beat(sent, ");
+  const live = route.indexOf("const jobs = sendsLeft === MAX_SENDS_PER_RUN ? await runJobs(takeSend) : null;");
+  assert.ok(alert > 0 && beat > alert && live > beat, "jobs after the owner's alert and the heartbeat");
+  assert.ok(route.indexOf("return NextResponse.json", live) > live, "and before the run answers");
+
+  // Nothing for a lead: the same order, and no jobs on a run whose alert went.
+  const idleAlert = route.indexOf("const ownerAlerts = await runJoinAlerts(startedCalls);");
+  const idleBeat = route.indexOf("await beat(0, false, new Set());");
+  const idle = route.indexOf("const jobs = ownerAlerts.sent ? null : await runJobs(() => (jobSends > 0 ? (jobSends--, true) : false));");
+  assert.ok(idleAlert > 0 && idleBeat > idleAlert && idle > idleBeat, "idle run: jobs after the alert and the heartbeat");
+
   assert.equal(route.match(/await runJobs\(/g)?.length, 3, "dry run, nothing-else-to-send, and the end of a live run");
 });

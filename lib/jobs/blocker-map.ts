@@ -8,8 +8,10 @@
  *            3 hours ago and the call is at least 3 hours away.
  *   report   a verified report (lib/report-markers) and the call at least an
  *            hour away: once, worded "updated" when the quiz map went.
- * NEVER: a cancelled booking, a number that replied STOP (ctx.optedOut), under
- * an hour before the call, a woman the blocker_map switch does not cover
+ * NEVER: a cancelled booking, a slot her phone has no live Cal.com booking at
+ * (ctx.calBookings: the sheet can miss a move or a cancel; Cal.com unreadable:
+ * nothing at all), a number that replied STOP (ctx.optedOut), under an hour
+ * before the call, a woman the blocker_map switch does not cover
  * (lib/send-modes, "owner" = his test identities only), outside 09:00 to
  * 21:00 IST.
  *
@@ -27,18 +29,19 @@
  * poll tries again. An unknown outcome keeps the claim, so it never goes twice.
  * No database: nothing is sent.
  *
- * DRY RUN: reads the sheet rows it is given, D1, the report values and the
- * Messages tab; writes and sends nothing. `items` lists each woman who would
- * get a map now, which version, and how. Logs and items carry the last four
- * digits of her phone, never her name.
+ * DRY RUN: reads the sheet rows it is given, D1, which women have a verified
+ * report (one read for all of them) and the Messages tab; writes and sends
+ * nothing. `items` lists each woman who would get a map now, which version,
+ * and how. Logs and items carry the last four digits of her phone, never her
+ * name.
  */
 import { emptyResult, maskPhone, type JobCtx, type JobResult } from "./types.ts";
 import type { D1Database } from "../ledger.ts";
 import type { WhatsAppResult } from "../whatsapp.ts";
 import { readModes, modeCovers, type Modes, type SendMode } from "../send-modes.ts";
 import { readFlags, type Flags } from "../automation-flags.ts";
-import { getReportMarkers, type VerifiedMarker } from "../report-markers.ts";
-import { isWithinSendingHoursIST } from "../reminder-plan.ts";
+import { phoneKeysWithVerifiedReport } from "../report-markers.ts";
+import { CAL_SAME_SLOT_TOLERANCE_MS, isWithinSendingHoursIST } from "../reminder-plan.ts";
 import { replyWindow } from "../summary.ts";
 import { sendDidNotGo } from "../show-up.ts";
 import { callWhen } from "../call-snapshot.ts";
@@ -69,7 +72,8 @@ export type BlockerMapDeps = {
   readModes: (db: D1Database | null) => Promise<Modes>;
   readFlags: (db: D1Database | null) => Promise<Flags>;
   covers: (mode: SendMode, who: { name: string; email: string; phone: string }) => boolean;
-  reportMarkers: (phoneKey: string) => Promise<VerifiedMarker[]>;
+  /** Which of these phone keys have a verified report: one read for the whole run. */
+  verifiedReports: (db: D1Database, phoneKeys: readonly string[]) => Promise<ReadonlySet<string>>;
   /** The inbox's Messages tab, for her 24-hour window. */
   messages: () => Promise<InboxMessage[]>;
   sendText: (to: string, text: string) => Promise<WhatsAppResult>;
@@ -84,7 +88,7 @@ export const BLOCKER_MAP_DEPS: BlockerMapDeps = {
   readModes: (db) => readModes(db),
   readFlags: (db) => readFlags(db),
   covers: (mode, who) => modeCovers(mode, who),
-  reportMarkers: (phoneKey) => getReportMarkers(phoneKey),
+  verifiedReports: (db, phoneKeys) => phoneKeysWithVerifiedReport(db, phoneKeys),
   messages: async () => (await import("../wa-messages.ts")).readMessages(),
   sendText: async (to, text) => (await import("../whatsapp.ts")).sendWhatsAppText(to, text),
   sendTemplate: async (to, first, token) => {
@@ -111,6 +115,13 @@ const didNotGo = (r: WhatsAppResult) => sendDidNotGo(r) || WINDOW_SHUT.test(r.er
 
 type Due = { b: SheetBooking; phoneKey: string; version: "quiz" | "report"; updated: boolean };
 
+/** Her phone has a live Cal.com booking at the sheet's slot (the call reminders' same-slot tolerance). */
+const liveOnCal = (cal: ReadonlyMap<string, readonly number[]>, b: SheetBooking) =>
+  (cal.get(b.phone10) ?? []).some((start) => Math.abs(start - b.slotAt) <= CAL_SAME_SLOT_TOLERANCE_MS);
+
+/** Her report map has been claimed or sent for this booking. */
+const reportTaken = (m: BookingMaps) => !!m.report && (m.report.claimedAt != null || m.report.sentAt != null);
+
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export async function runBlockerMapJobs(ctx: JobCtx, deps: BlockerMapDeps = BLOCKER_MAP_DEPS): Promise<JobResult> {
@@ -121,6 +132,13 @@ export async function runBlockerMapJobs(ctx: JobCtx, deps: BlockerMapDeps = BLOC
   try {
     const bookings = bookingsFromSheet(ctx.sheet.header, ctx.sheet.rows, ctx.now);
     if (!bookings.length) return result;
+    // The map names her call's day and time, and the sheet can miss a move or
+    // a cancel: no Cal.com this run, no map.
+    const cal = ctx.calBookings;
+    if (!cal) {
+      for (let i = 0; i < bookings.length; i++) skip("cal_unavailable");
+      return result;
+    }
 
     const db = await ctx.db().catch(() => null);
     if (!db && !ctx.dryRun) {
@@ -133,7 +151,7 @@ export async function runBlockerMapJobs(ctx: JobCtx, deps: BlockerMapDeps = BLOC
     // Live bookings still far enough ahead. Each is noted in D1 the first
     // time it is seen, whoever the switch covers, so "3 hours after booking"
     // holds from the booking and not from the day the switch was turned on.
-    const stop = await ctx.optedOut(bookings.filter((b) => !b.cancelled).map((b) => b.phone10));
+    const stop = await ctx.optedOut(bookings.filter((b) => !b.cancelled && liveOnCal(cal, b)).map((b) => b.phone10));
     if (!stop) {
       for (let i = 0; i < bookings.length; i++) skip("stop_list_unreadable");
       return result;
@@ -141,6 +159,7 @@ export async function runBlockerMapJobs(ctx: JobCtx, deps: BlockerMapDeps = BLOC
     const open: { b: SheetBooking; phoneKey: string }[] = [];
     for (const b of bookings) {
       if (b.cancelled) skip("cancelled");
+      else if (!liveOnCal(cal, b)) skip("not_live_on_cal");
       else if (stop.has(b.phone10)) skip("opted_out");
       else if (b.slotAt - ctx.now < MIN_LEAD_MS) skip("too_close");
       else open.push({ b, phoneKey: await phoneKeyOf(b.phone10) });
@@ -162,11 +181,15 @@ export async function runBlockerMapJobs(ctx: JobCtx, deps: BlockerMapDeps = BLOC
       return result;
     }
 
+    // Quiz or report version: ONE read for every woman whose report map is
+    // not taken yet. No database (a dry run off Cloudflare): no reports.
+    const ask = covered.filter((o) => !reportTaken(mapsFor(maps, o.phoneKey, o.b.slotAt))).map((o) => o.phoneKey);
+    const withReport = db && ask.length ? await deps.verifiedReports(db, ask) : new Set<string>();
+
     const due: Due[] = [];
     for (const o of covered) {
       const m = mapsFor(maps, o.phoneKey, o.b.slotAt);
-      const reportTaken = !!m.report && (m.report.claimedAt != null || m.report.sentAt != null);
-      const verified = reportTaken ? false : (await deps.reportMarkers(o.phoneKey)).length > 0;
+      const verified = !reportTaken(m) && withReport.has(o.phoneKey);
       const d = decideMap({ now: ctx.now, slotAt: o.b.slotAt, seenAt: m.quiz?.createdAt ?? ctx.now, maps: m, verified });
       if ("skip" in d) skip(d.skip);
       else due.push({ ...o, version: d.send, updated: d.send === "report" && d.updated });

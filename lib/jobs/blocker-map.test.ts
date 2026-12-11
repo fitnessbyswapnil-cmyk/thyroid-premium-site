@@ -11,7 +11,7 @@ import { defaultFlags, type Flags } from "../automation-flags.ts";
 import type { VerifiedMarker } from "../report-markers.ts";
 import type { WhatsAppResult } from "../whatsapp.ts";
 import { MESSAGES } from "../blocker-copy.ts";
-import { findMap, mapUrl, phoneKeyOf, readBookingMaps, mapsFor } from "../blocker-map.ts";
+import { bookingsFromSheet, findMap, mapUrl, phoneKeyOf, readBookingMaps, mapsFor } from "../blocker-map.ts";
 import { runBlockerMapJobs, type BlockerMapDeps } from "./blocker-map.ts";
 import type { JobCtx } from "./types.ts";
 
@@ -37,6 +37,8 @@ type World = {
   mode: SendMode;
   flags: Partial<Flags>;
   markers: Map<string, VerifiedMarker[]>;
+  /** The phone keys of each verified-report read the job made. */
+  reportReads: string[][];
   inbox: { phone: string; direction: "in" | "out"; ts: string }[] | Error;
   reply: (s: Sent) => WhatsAppResult;
   tokens: number;
@@ -50,6 +52,7 @@ function world(over: Partial<World> = {}): World {
     mode: "on",
     flags: {},
     markers: new Map(),
+    reportReads: [],
     inbox: [],
     reply: () => ({ sent: true, messageId: "wamid.TEST" }),
     tokens: 0,
@@ -65,7 +68,10 @@ function deps(w: World): BlockerMapDeps {
     readModes: async () => ({ ...MODE_DEFAULTS, blocker_map: w.mode }) as Modes,
     readFlags: async () => ({ ...defaultFlags(), ...w.flags }),
     covers: (mode, who) => mode === "on" || (mode === "owner" && who.phone === OWNER_PHONE),
-    reportMarkers: async (pk) => w.markers.get(pk) ?? [],
+    verifiedReports: async (_db, keys) => {
+      w.reportReads.push([...keys]);
+      return new Set(keys.filter((k) => (w.markers.get(k) ?? []).length > 0));
+    },
     messages: async () => {
       if (w.inbox instanceof Error) throw w.inbox;
       return w.inbox;
@@ -87,19 +93,38 @@ function deps(w: World): BlockerMapDeps {
   };
 }
 
-function ctx(w: World, now: number, o: { rows?: string[][]; dryRun?: boolean; budget?: number; optedOut?: string[]; noDb?: boolean } = {}): JobCtx {
+/** Cal.com as the sheet says: every booked row's slot live under her phone. */
+const calOf = (rows: string[][]): Map<string, number[]> => {
+  const live = new Map<string, number[]>();
+  for (const b of bookingsFromSheet(HEADER, rows, 0)) if (!b.cancelled) live.set(b.phone10, [...(live.get(b.phone10) ?? []), b.slotAt]);
+  return live;
+};
+
+type CtxOpts = {
+  rows?: string[][];
+  dryRun?: boolean;
+  budget?: number;
+  optedOut?: string[];
+  noDb?: boolean;
+  /** Cal.com's live bookings; null: unreadable. Default: what the rows say. */
+  cal?: Map<string, number[]> | null;
+};
+
+function ctx(w: World, now: number, o: CtxOpts = {}): JobCtx {
   let budget = o.budget ?? 8;
+  const rows = o.rows ?? [booked()];
   return {
     now,
     dryRun: o.dryRun ?? false,
     takeSend: () => budget-- > 0,
     db: async () => (o.noDb ? null : w.d1.db),
-    sheet: { header: HEADER, rows: o.rows ?? [booked()] },
+    sheet: { header: HEADER, rows },
     optedOut: stopListOf(o.optedOut ?? []),
+    calBookings: o.cal === undefined ? calOf(rows) : o.cal,
   };
 }
 
-const run = (w: World, now: number, o: Parameters<typeof ctx>[2] = {}) => runBlockerMapJobs(ctx(w, now, o), deps(w));
+const run = (w: World, now: number, o: CtxOpts = {}) => runBlockerMapJobs(ctx(w, now, o), deps(w));
 
 /** The booking is first seen at T0; the quiz map is due 3 hours later. */
 async function seenAtT0(w: World, rows?: string[][]) {
@@ -261,6 +286,67 @@ test("sending hours: nothing outside 09:00 to 21:00 IST, and the map goes in the
   const nine = Date.parse("2026-12-17T03:30:00Z"); // 09:00 IST
   w.inbox = openWindow(nine);
   assert.equal((await run(w, nine)).sent, 1);
+});
+
+test("Cal.com unreadable: no map at all and no D1 read; readable, the same booking gets hers", async () => {
+  const w = world();
+  await seenAtT0(w);
+  const now = T0 + 3 * HOUR;
+  w.inbox = openWindow(now);
+  const reads = w.d1.reads();
+  const r = await run(w, now, { cal: null });
+  assert.equal(r.sent, 0);
+  assert.equal(r.skipped.cal_unavailable, 1);
+  assert.equal(w.d1.reads(), reads, "nothing read when Cal.com is not known");
+  assert.equal((await run(w, now)).sent, 1);
+});
+
+test("a move or cancel the sheet missed: no Cal.com booking at the sheet's slot, no map; at the slot, the map", async () => {
+  const w = world();
+  await seenAtT0(w);
+  const now = T0 + 3 * HOUR;
+  w.inbox = openWindow(now);
+  const moved = await run(w, now, { cal: new Map([[PHONE, [SLOT + 24 * HOUR]]]) });
+  assert.equal(moved.sent, 0);
+  assert.equal(moved.skipped.not_live_on_cal, 1, "she moved it: the old day and time are never sent");
+  const cancelled = await run(w, now, { cal: new Map([["9999900002", [SLOT]]]) });
+  assert.equal(cancelled.sent, 0);
+  assert.equal(cancelled.skipped.not_live_on_cal, 1, "she cancelled: someone else's booking does not count");
+  assert.equal(w.sent.length, 0);
+
+  const drift = await run(w, now, { cal: new Map([[PHONE, [SLOT + 4 * MIN]]]) });
+  assert.equal(drift.sent, 1, "the same slot, a few minutes of drift");
+  assert.equal(w.sent[0].text, MESSAGES.quiz("Test", "Friday, 18 December", "11:00 am", mapUrl("A".repeat(43))));
+});
+
+test("which version: ONE report read for every woman in the run, none for a report map already taken", async () => {
+  const rows = [booked(), booked("9999900002", "Test Lead Two"), booked("9999900003", "Test Lead Three")];
+  const pk2 = await phoneKeyOf("9999900002");
+  const w = world();
+  w.markers.set(pk2, verified());
+  w.inbox = [...openWindow(T0), ...openWindow(T0, "9999900002"), ...openWindow(T0, "9999900003")];
+  const r = await run(w, T0, { rows });
+  assert.equal(r.sent, 1, "the report map now; the two quiz maps wait 3 hours");
+  assert.equal(r.skipped.waiting, 2);
+  assert.equal(w.reportReads.length, 1);
+  assert.deepEqual(new Set(w.reportReads[0]), new Set(await Promise.all(["9999900001", "9999900002", "9999900003"].map(phoneKeyOf))));
+
+  w.reportReads = [];
+  await run(w, T0 + 3 * HOUR, { rows });
+  assert.equal(w.reportReads.length, 1);
+  assert.ok(!w.reportReads[0].includes(pk2), "her report map went: not asked again");
+});
+
+test("a failed report read sends nothing this run, then the next poll does", async () => {
+  const w = world();
+  w.inbox = openWindow(T0);
+  w.markers.set(await phoneKeyOf(PHONE), verified());
+  const broken: BlockerMapDeps = { ...deps(w), verifiedReports: async () => { throw new Error("D1 down"); } };
+  const r = await runBlockerMapJobs(ctx(w, T0), broken);
+  assert.equal(r.error, "D1 down");
+  assert.equal(r.sent, 0);
+  assert.equal(w.sent.length, 0);
+  assert.equal((await run(w, T0 + 5 * MIN)).sent, 1);
 });
 
 // ── How it reaches her ──────────────────────────────────────────────────────

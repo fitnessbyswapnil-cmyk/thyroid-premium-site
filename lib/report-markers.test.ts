@@ -13,6 +13,7 @@ import {
   claimRead,
   finishRead,
   getReportMarkers,
+  phoneKeysWithVerifiedReport,
   queueReportRead,
   queuedReads,
   readNotice,
@@ -156,6 +157,39 @@ test("only verified markers are ever returned: newest report first, one per test
   const her = await reportMarkersFor(key, { db: async () => o.db });
   assert.equal(her.status, "verified");
   assert.equal(her.markers.length, 2);
+});
+
+test("which phones have a verified report: one read per 50 phones, verified rows only", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const at = { now: NOW, model: "model-a" };
+  const tsh = [{ name: "TSH", value: 6.8, unit: "uIU/mL", low: 0.4, high: 4.2 }];
+  const keys = await Promise.all(Array.from({ length: 60 }, (_, i) => keyOf(`99999${String(i).padStart(5, "0")}`)));
+  // Verified: the first and the 55th (past the first 50). Queued: the second. Needs a check: the third.
+  for (const [i, f] of [[0, "FILEv0"], [54, "FILEv54"], [1, "FILEq1"], [2, "FILEn2"]] as const) await queued(o.db, { fileId: f, phoneKey: keys[i] });
+  await finishRead(o.db, "FILEv0", { status: "verified", reportDate: "2026-11-20", markers: tsh }, at);
+  await finishRead(o.db, "FILEv54", { status: "verified", reportDate: "2026-11-20", markers: tsh }, at);
+  await finishRead(o.db, "FILEn2", { status: "needs_check", reason: "name_mismatch" }, at);
+
+  let selects = 0;
+  const counted = { ...o.db, prepare: (sql: string) => (/^\s*SELECT/i.test(sql) && selects++, o.db.prepare(sql)) } as typeof o.db;
+  const got = await phoneKeysWithVerifiedReport(counted, [...keys, keys[0]]);
+  assert.deepEqual([...got].sort(), [keys[0], keys[54]].sort());
+  assert.equal(selects, 2, "60 phones: two reads");
+
+  selects = 0;
+  assert.equal((await phoneKeysWithVerifiedReport(counted, [])).size, 0);
+  assert.equal(selects, 0, "no phones: no read");
+  assert.deepEqual([...(await phoneKeysWithVerifiedReport(o.db, [keys[1], keys[2]]))], [], "queued and needs_check do not count");
+
+  const broken = {
+    ...o.db,
+    prepare: (sql: string) => {
+      if (/^\s*SELECT/i.test(sql)) throw new Error("D1 down");
+      return o.db.prepare(sql);
+    },
+  } as typeof o.db;
+  await assert.rejects(phoneKeysWithVerifiedReport(broken, [keys[0]]), /D1 down/, "a failed read is not an empty answer");
 });
 
 test("her status when nothing is verified: the newest report's, with its reason", async (t) => {
