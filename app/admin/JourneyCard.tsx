@@ -44,6 +44,7 @@ import { SALE_WORDS, saleRefusalText, saleSavedText } from "@/lib/sale-words";
 import { CONFIRM_SALE_WORDS } from "@/lib/confirm-sale";
 import { NO_QUIZ_ROW_LABEL } from "@/lib/sale-place";
 import { SCORECARD_KEYS, SCORECARD_LABEL, type ScorecardKey } from "@/lib/scorecard";
+import { callOutcomeBody, deskPost as post } from "./desk-post";
 
 export type CardHooks = {
   adminKey: string;
@@ -72,14 +73,6 @@ type Props = {
 };
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function post(adminKey: string, url: string, body: unknown) {
-  return fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-admin-key": adminKey },
-    body: JSON.stringify(body),
-  });
-}
 
 /** The click is the record (lib/journey-marks). A failure here costs the mark, never the message. */
 const recordMark = (adminKey: string, phone: string, kind: string, url = "") =>
@@ -347,7 +340,8 @@ function OnboardAction({ t, card, action, hooks, variant, full }: { t: Tokens; c
  * show-up rate and the checklist read. Since 2-Dec-2026 a yes also sends
  * CallHeld to Meta from that route, once per booking and under the rules in
  * lib/call-held; a no sends nothing. A sale is still recorded with "Did she
- * pay?".
+ * pay?". The body is ./desk-post callOutcomeBody, which Aaj's Joined and
+ * No-show send too.
  */
 function MarkCallControl({ t, card, hooks }: { t: Tokens; card: ClientCard; hooks: CardHooks }) {
   const once = useOnce();
@@ -361,12 +355,7 @@ function MarkCallControl({ t, card, hooks }: { t: Tokens; card: ClientCard; hook
       setBusy(attended ? "yes" : "no");
       setErr("");
       try {
-        const r = await post(hooks.adminKey, "/api/admin/call-outcome", {
-          bookingUid: card.bookingUid, attended, occurredAt: card.callAt,
-          name: card.name, email: card.email, phone: card.phone,
-          ...(attended ? { checks } : {}),
-          ...(attended && priced > 0 ? { pricePitched: priced } : {}),
-        });
+        const r = await post(hooks.adminKey, "/api/admin/call-outcome", callOutcomeBody(card, attended, { checks, pricePitched: priced }));
         const j = (await r.json().catch(() => ({}))) as { reason?: string; error?: string };
         if (!r.ok) throw new Error(j.reason || j.error || `HTTP ${r.status}`);
         hooks.onNotice?.(attended ? `Saved: ${card.name || "she"} attended.` : `Saved: ${card.name || "she"} did not join.`);
