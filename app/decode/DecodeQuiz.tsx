@@ -326,13 +326,14 @@ const RESUME_NOTE =
  * one, "not now"). One object, spread into each card, so the counter and the
  * button cannot differ from one result to the next.
  *
- * The counter (9-Dec-2026, WP-A14, QZ-06): the questions are step 1, picking
- * her time is step 2, the confirmation is step 3. It said "Step 1 of 3" here
- * while the tab title said "Step 1 of 2"; the title now carries no count.
+ * No step counter above the heading (11-Dec-2026): the "Your next step" list
+ * just above the card already numbers the steps, with picking her time as 1,
+ * so a second count here read as a contradiction. The empty eyebrow hides the
+ * line (ScheduleClient renders no eyebrow when it is "").
  */
 const BOOKING_CARD = {
   wrapper: "div",
-  eyebrow: "Step 2 of 3 · Pick your time",
+  eyebrow: "",
   heading: "Pick your time",
   subheading: "Check your name and number. Your calendar opens next, with them already filled in. Free, no card.",
   ctaLabel: "Book my free session",

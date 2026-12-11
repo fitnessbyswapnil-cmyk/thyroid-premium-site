@@ -314,12 +314,14 @@ export default function ScheduleClient({
   return (
     <Wrapper style={{ background: BG, ...(wrapper === "main" ? { minHeight: "100vh" } : null), padding: "28px 18px 64px" }}>
       <div style={{ maxWidth: 520, margin: "0 auto" }}>
-        <p style={{
-          fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase",
-          color: TEAL, fontWeight: 700, textAlign: "center", marginBottom: 12,
-        }}>
-          {eyebrow}
-        </p>
+        {eyebrow ? (
+          <p style={{
+            fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase",
+            color: TEAL, fontWeight: 700, textAlign: "center", marginBottom: 12,
+          }}>
+            {eyebrow}
+          </p>
+        ) : null}
 
         <h1 style={{
           fontFamily: "var(--font-display), Georgia, serif", fontSize: "clamp(27px,6.6vw,38px)",
