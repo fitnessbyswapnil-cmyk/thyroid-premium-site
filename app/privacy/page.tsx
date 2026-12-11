@@ -182,9 +182,9 @@ export default function PrivacyPolicyPage() {
           </li>
           <li className={LI}>
             <strong className={STRONG}>Anthropic</strong>: its AI assistant,
-            Claude, receives a blood report you have sent me, only when I ask
-            it to read the lab values, and the transcript of a recorded call,
-            only when I have switched call analysis on.
+            Claude, reads the lab values from a blood report you send me,
+            after I have told you on WhatsApp that it does, and the transcript
+            of a recorded call, only when I have switched call analysis on.
           </li>
         </ul>
 

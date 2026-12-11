@@ -269,18 +269,18 @@ test("the privacy policy names today's processors, not the retired ones, and no 
   }
 });
 
-// The page says what Anthropic is sent: a report he asks Claude to read
-// (lib/ai-jobs) and a call transcript when call analysis is on
-// (lib/call-extract). A third file that reaches Anthropic means the sentence
+// The page says what Anthropic is sent: a blood report she sends after the
+// WhatsApp message that says it is read (lib/report-read) and a call
+// transcript when call analysis is on (lib/call-extract). A third file that reaches Anthropic means the sentence
 // on the page has to be read again before this list grows.
 test("Anthropic is reached from exactly the two places the privacy policy describes", () => {
   const reach = SOURCES
     .filter((f) => !f.endsWith(".test.ts"))
     .filter((f) => /api\.anthropic\.com|@anthropic-ai\/sdk/.test(read(f)))
     .sort();
-  assert.deepEqual(reach, ["lib/call-extract.ts"]);
+  assert.deepEqual(reach, ["lib/call-extract.ts", "lib/report-read.ts"]);
   const p = read("app/privacy/page.tsx").replace(/\s+/g, " ");
-  assert.ok(p.includes("receives a blood report you have sent me, only when I ask it to read the lab values"));
+  assert.ok(p.includes("reads the lab values from a blood report you send me, after I have told you on WhatsApp that it does"));
   assert.ok(p.includes("the transcript of a recorded call, only when I have switched call analysis on"));
 });
 
