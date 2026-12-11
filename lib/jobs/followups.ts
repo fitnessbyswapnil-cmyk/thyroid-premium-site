@@ -37,6 +37,7 @@ import { payLinkFor, readPaymentLinks as readLinks, type PaymentLinks } from "..
 import { readCapHold as readHold } from "../wa-cap.ts";
 import { isWithinSendingHoursIST } from "../reminder-plan.ts";
 import { isWindowClosedError } from "../thank-you.ts";
+import { latestSentByPhone, readSentRoadmaps, type SentRoadmap } from "../roadmap.ts";
 import {
   callAnchorFor,
   claimFollowup,
@@ -54,7 +55,7 @@ import {
 } from "../followups.ts";
 
 export type FollowupJobDeps = {
-  /** lib/roadmap's reader: when her roadmap went (ms), or null. Left null until the lead connects it; her held call is the anchor meanwhile. */
+  /** lib/roadmap's reader: when her roadmap went (ms), or null. Null in place of the reader: her held call is the anchor. */
   roadmapSentAt: ((phoneKey: string) => Promise<number | null>) | null;
   /** The tier (₹) her roadmap carried, or null. */
   roadmapTier: ((phoneKey: string) => Promise<number | null>) | null;
@@ -74,9 +75,22 @@ export type FollowupJobDeps = {
   ownerEmails?: string[];
 };
 
-const LIVE: FollowupJobDeps = {
-  roadmapSentAt: null,
-  roadmapTier: null,
+/** The roadmaps sent in the last ROADMAP_LOOKBACK_DAYS, read once per run (lib/roadmap). */
+const ROADMAP_LOOKBACK_DAYS = 10;
+
+function roadmapReaders(ctx: JobCtx): Pick<FollowupJobDeps, "roadmapSentAt" | "roadmapTier"> {
+  let sent: Promise<Map<string, SentRoadmap>> | null = null;
+  const latest = async (phoneKey: string) => {
+    sent ??= ctx.db().then((db) => readSentRoadmaps(db, ctx.now - ROADMAP_LOOKBACK_DAYS * 86_400_000)).then(latestSentByPhone);
+    return (await sent).get(phoneKey) ?? null;
+  };
+  return {
+    roadmapSentAt: async (phoneKey) => (await latest(phoneKey))?.sentAt ?? null,
+    roadmapTier: async (phoneKey) => (await latest(phoneKey))?.price ?? null,
+  };
+}
+
+const LIVE: Omit<FollowupJobDeps, "roadmapSentAt" | "roadmapTier"> = {
   readCalls: async () => (await import("@/lib/crm-calls")).readCalls(),
   readMessages: async () => (await import("@/lib/wa-messages")).readMessages(),
   readMarks: (phones, db) => readJourneyMarks(phones, { db: async () => db }),
@@ -109,7 +123,7 @@ type Delivered = { sent: true; via: "session" | "template"; messageId: string } 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export async function runFollowupsJobs(ctx: JobCtx, deps: Partial<FollowupJobDeps> = {}): Promise<JobResult> {
-  const d: FollowupJobDeps = { ...LIVE, ...deps };
+  const d: FollowupJobDeps = { ...LIVE, ...roadmapReaders(ctx), ...deps };
   const res = emptyResult("followups");
   const skip = (reason: string) => {
     res.skipped[reason] = (res.skipped[reason] ?? 0) + 1;
