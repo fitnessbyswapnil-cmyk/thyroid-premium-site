@@ -425,11 +425,14 @@ async function onboard(ctx: JobCtx, db: D1Database, modes: Modes, deps: SaleAuto
         else invites++;
         continue;
       }
+      // The step first, the send budget second: a step another run holds uses
+      // no send. Out of budget: the letter goes back to pending for the next poll.
+      if (!(await takeStep(db, s.order_ref, step, ctx.now))) continue;
       if (step === "letter" && !ctx.takeSend()) {
+        await setStep(db, s.order_ref, step, "pending", s.letter_note ?? "", ctx.now);
         count(r, "send_budget");
         continue;
       }
-      if (!(await takeStep(db, s.order_ref, step, ctx.now))) continue;
 
       if (step === "letter") {
         letters++;

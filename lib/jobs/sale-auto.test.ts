@@ -357,6 +357,52 @@ test("a letter waits when the run's send budget is spent; the invite does not ne
   assert.deepEqual(d1.rows().map((r) => r.letter_state), ["pending"]);
 });
 
+test("a letter another run holds takes no send slot; one this run holds takes exactly one", async () => {
+  const d1 = fakeD1();
+  d1.pay("order_owner", OWNER.id, 20000, NOON - 2 * HOUR);
+  await runSaleAutoJobs(ctx(d1.db), fakes({ modes: { sale_auto_record: "owner" } }).deps);
+  d1.exec("UPDATE sale_auto SET letter_state = 'pending', letter_note = NULL, invite_state = 'pending', invite_note = NULL");
+
+  // Another run takes the letter between this run's read and its claim.
+  const held = fakes({ modes: ON });
+  let asked = 0;
+  const run = await runSaleAutoJobs(
+    ctx(d1.db, {
+      now: NOON + 5 * MIN,
+      takeSend: () => (asked++, true),
+      optedOut: async () => {
+        d1.exec("UPDATE sale_auto SET letter_state = 'working' WHERE letter_state = 'pending'");
+        return new Set<string>();
+      },
+    }),
+    held.deps,
+  );
+  assert.equal(asked, 0, "no send slot for a step this run does not hold");
+  assert.equal(held.seen.letters.length, 0);
+  assert.equal(run.skipped.send_budget, undefined);
+
+  const d2 = fakeD1();
+  d2.pay("order_owner", OWNER.id, 20000, NOON - 2 * HOUR);
+  const mine = fakes({ modes: ON });
+  let asked2 = 0;
+  await runSaleAutoJobs(ctx(d2.db, { takeSend: () => (asked2++, true) }), mine.deps);
+  assert.equal(asked2, 1, "the letter it holds asks the budget once; the invite never does");
+  assert.equal(mine.seen.letters.length, 1);
+});
+
+test("out of budget after taking the letter: it goes back to pending with its note, no try counted, and the next run sends it", async () => {
+  const d1 = fakeD1();
+  d1.pay("order_owner", OWNER.id, 20000, NOON - 2 * HOUR);
+  await runSaleAutoJobs(ctx(d1.db), fakes({ modes: { sale_auto_record: "owner" } }).deps);
+  d1.exec("UPDATE sale_auto SET letter_state = 'pending', letter_note = 'stopped', invite_state = 'pending', invite_note = NULL");
+  const { deps, seen } = fakes({ modes: ON });
+  await runSaleAutoJobs(ctx(d1.db, { now: NOON + 5 * MIN, takeSend: () => false }), deps);
+  assert.deepEqual(d1.rows().map((r) => [r.letter_state, r.letter_note, r.letter_tries]), [["pending", "stopped", 0]]);
+  await runSaleAutoJobs(ctx(d1.db, { now: NOON + 10 * MIN }), deps);
+  assert.equal(seen.letters.length, 1);
+  assert.deepEqual(d1.rows().map((r) => r.letter_state), ["sent"]);
+});
+
 test("a letter that could not be made is tried again, at most three times; one Google did not confirm is never sent again", async () => {
   const d1 = fakeD1();
   d1.pay("order_owner", OWNER.id, 20000, NOON - 2 * HOUR);

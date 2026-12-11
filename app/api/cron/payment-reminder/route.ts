@@ -796,16 +796,19 @@ export async function GET(req: NextRequest) {
 
     // THE AUTOMATIC JOBS (lib/jobs): the Fathom heartbeat, sale record, roadmap,
     // confirm reminder, report reading, Blocker Map, follow-ups and the health
-    // dot. They run after every message above, from the same send budget, and
-    // each one is behind its own switch. A live run runs them only when the
-    // worker variable AUTOMATION_JOBS is "on": they add outside calls and CPU
-    // that the free plan's per-run limits do not leave room for. A dry run
-    // always plans them and sends nothing. Each job reads the STOP list for
-    // its own candidates only (unreadable: that job sends nothing).
+    // dot. A live run runs them last, after the owner's alert and the
+    // heartbeat, so their outside calls can never starve either, and only on
+    // a run that sent nothing else: a run with messages leaves them for the
+    // next poll. Each one is behind its own switch, and a live run runs them
+    // only when the worker variable AUTOMATION_JOBS is "on". A dry run always
+    // plans them and sends nothing. Each job reads the STOP list for its own
+    // candidates only (unreadable: that job sends nothing). Cal.com's live
+    // bookings come from this run's read above (null when it failed).
     const runJobs = async (takeSend: () => boolean): Promise<JobResult[] | null> => {
       if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;
       const jobs = await runAllJobs({
         now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows }, optedOut: (phones) => optedOutSet([...phones]),
+        calBookings: callGate?.activeStarts ?? null,
       });
       for (const j of jobs) {
         if (j.error || j.sent || j.failed) {
@@ -927,13 +930,13 @@ export async function GET(req: NextRequest) {
           `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)} ` +
           `reportNudge=${JSON.stringify(reportNudgePlan.skipped)}`,
       );
-      // Nothing from the jobs above for a lead this run: the automatic jobs get
-      // the whole send budget, then the owner's alert (at most two alerts a
-      // run; it never throws).
-      let jobSends = MAX_SENDS_PER_RUN;
-      const jobs = await runJobs(() => (jobSends > 0 ? (jobSends--, true) : false));
+      // Nothing for a lead this run: the owner's alert (at most two a run; it
+      // never throws) and the heartbeat, then the automatic jobs with the whole
+      // send budget, unless an alert went (then they wait for the next poll).
       const ownerAlerts = await runJoinAlerts(startedCalls);
       await beat(0, false, new Set());
+      let jobSends = MAX_SENDS_PER_RUN;
+      const jobs = ownerAlerts.sent ? null : await runJobs(() => (jobSends > 0 ? (jobSends--, true) : false));
       return NextResponse.json({ ...summary, sent: 0, failed: 0, ownerAlerts, jobs, results: [] });
     }
 
@@ -1012,7 +1015,7 @@ export async function GET(req: NextRequest) {
     // order of urgency, and leaves the rest unstamped for the next poll:
     // 8 x 4 + 6 + up to 5 stamp writes = 43, under 50. A deferred message is
     // five minutes late, never lost and never doubled. The automatic jobs
-    // (lib/jobs) send from what is left of the same budget.
+    // (lib/jobs) get this budget only when nothing in the run has asked it.
     let sendsLeft = MAX_SENDS_PER_RUN;
     let deferredForBudget = 0;
     const takeSend = (): boolean => {
@@ -1305,10 +1308,10 @@ export async function GET(req: NextRequest) {
       await writeStamps(stageStamps);
     }
 
-    // The owner's "Did she join?" alert, LAST: every message to a lead has had
-    // the budget first, and this asks the same budget (takeSend) for what is
-    // left. Not counted in `sent`: it is not a message to a lead. Never throws.
-    const jobs = await runJobs(takeSend);
+    // The owner's "Did she join?" alert, after every message to a lead: they
+    // have had the budget first, and this asks the same budget (takeSend) for
+    // what is left. Not counted in `sent`: it is not a message to a lead.
+    // Never throws.
     const ownerAlerts = await runJoinAlerts(startedCalls, { takeSend });
 
     const sent = results.filter((r) => r.sent).length;
@@ -1318,6 +1321,11 @@ export async function GET(req: NextRequest) {
     );
     // A send refused over the access token is the one failure the heartbeat names.
     await beat(sent, results.some((r) => !r.sent && isTokenError(r.detail)), welcomeStamped);
+
+    // The automatic jobs, after the heartbeat, and only when nothing above
+    // asked the send budget (no message to a lead, no alert): then they have
+    // the whole budget. Otherwise they wait for the next poll.
+    const jobs = sendsLeft === MAX_SENDS_PER_RUN ? await runJobs(takeSend) : null;
 
     return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, ownerAlerts, deferredForBudget, jobs, results });
   } catch (err) {

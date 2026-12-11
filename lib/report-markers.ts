@@ -17,6 +17,9 @@
  * READERS
  *   getReportMarkers      the markers of her verified reports, newest first,
  *                         one per test name. Nothing unsure is ever returned.
+ *   phoneKeysWithVerifiedReport
+ *                         which of many phones have a verified report, in one
+ *                         read per 50 phones (the Blocker Map job).
  *   reportMarkersFor      her status for the Root Cause page.
  *   reportsNeedingCheck   the needs_check rows, for the desk's "Needs you".
  *
@@ -321,6 +324,28 @@ export async function getReportMarkers(phoneKey: string, deps: DbDeps = {}): Pro
     console.error("[report-markers] read failed:", errText(err));
     return [];
   }
+}
+
+/**
+ * The phone keys among these that have at least one verified report: one
+ * SELECT per 50 keys. Throws when D1 cannot be read, so the caller decides
+ * nothing from a failed read.
+ */
+export async function phoneKeysWithVerifiedReport(db: D1Database, phoneKeys: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  const keys = [...new Set(phoneKeys.filter(Boolean))];
+  if (!keys.length) return out;
+  await ensureTables(db);
+  for (let i = 0; i < keys.length; i += 50) {
+    const part = keys.slice(i, i + 50);
+    const marks = part.map((_, j) => `?${j + 1}`).join(", ");
+    const { results } = await db
+      .prepare(`SELECT DISTINCT phone_key FROM report_markers WHERE status = 'verified' AND phone_key IN (${marks})`)
+      .bind(...part)
+      .all<{ phone_key: string }>();
+    for (const r of results ?? []) out.add(String(r.phone_key));
+  }
+  return out;
 }
 
 export type HerReportStatus = {
