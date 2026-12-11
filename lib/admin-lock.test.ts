@@ -115,7 +115,7 @@ test("BEHAVIOUR: no other API route is behind the sign-in", () => {
 test("BEHAVIOUR: no public page is behind the sign-in", () => {
   const pages = walk("app", (n) => n === "page.tsx").map((f) => f.replace(/^app/, "").replace(/\/page\.tsx$/, "") || "/");
   const desk = pages.filter(behindDeskSignIn);
-  assert.deepEqual(desk, ["/admin/duet", "/admin", "/inbox"], "the desk pages and no other: /admin, its Duet list, /inbox (/crm is a redirect to /admin)");
+  assert.deepEqual(desk, ["/admin/duet", "/admin", "/admin/snapshot", "/inbox"], "the desk pages and no other: /admin, its Duet list, its pre-call snapshot, /inbox (/crm is a redirect to /admin)");
   for (const p of ["/", "/decode", "/session-booked", "/booking-confirmed", "/privacy"]) {
     assert.ok(pages.includes(p), `${p} is a real page`);
     assert.equal(behindDeskSignIn(p), false, p);

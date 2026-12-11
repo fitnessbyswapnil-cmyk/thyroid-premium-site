@@ -1,0 +1,68 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { bookingIsHers, callWhen, CALL_CHECKLIST, questionsFor, sharesDecision, SIGNS, signsOf, storyNameFor, toldOf } from "./call-snapshot.ts";
+
+const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+
+test("SOURCE: every sign and its line are the quiz's own words", () => {
+  const quiz = read("app/decode/DecodeQuiz.tsx");
+  const report = read("app/decode/ScoreReport.tsx");
+  assert.equal(SIGNS.length, 7);
+  for (const s of SIGNS) {
+    assert.ok(quiz.includes(`label: "${s.label}"`), `quiz has sign "${s.label}"`);
+    assert.ok(report.includes(`"${s.label}": "${s.why}"`), `result screen has the same line for "${s.label}"`);
+  }
+});
+
+test("BEHAVIOUR: signs come from her answers, at most four, in order", () => {
+  const a = { diagnosis: "Yes, hypothyroid and on medication", stuck: "More than 3 years", pattern: "I eat less, and the weight still goes up", tried: "Yes, under ₹10,000", goal: "15 to 20 kg", age: "41 to 50" };
+  const got = signsOf(a).map((s) => s.label);
+  assert.deepEqual(got, ["A thyroid diagnosis", "Weight stuck even on the tablet", "Stuck for more than a year", "Eating less did not move it"]);
+  assert.deepEqual(signsOf({ diagnosis: "No", stuck: "Less than 6 months" }), []);
+  assert.deepEqual(signsOf(null), []);
+});
+
+test("BEHAVIOUR: what she told me leaves out empty answers and never mentions money or a report", () => {
+  const lines = toldOf({ goal: "5 to 10 kg", tried: "Yes, more than ₹25,000", budget: "I can invest ₹50,000", timing: "This week" });
+  assert.deepEqual(lines.map((l) => l.label), ["You want to lose", "Before this", "You want to start"]);
+  assert.ok(!JSON.stringify(lines).includes("₹"), "no rupee amount on the PDF");
+  assert.equal(toldOf({ tried: "No, never" })[0].value, "No coach or programme yet");
+  assert.deepEqual(toldOf(undefined), []);
+});
+
+test("BEHAVIOUR: the story is chosen by her goal", () => {
+  assert.equal(storyNameFor({ goal: "More than 20 kg" }), "Namrata");
+  assert.equal(storyNameFor({ goal: "5 to 10 kg" }), "Vaidehi");
+  assert.equal(storyNameFor({ goal: "10 to 15 kg" }), "Surekha");
+  assert.equal(storyNameFor(null), "Surekha");
+  const wall = read("app/components/TransformationWall.tsx");
+  for (const n of ["Namrata", "Vaidehi", "Surekha"]) assert.ok(wall.includes(`name: "${n}"`), n);
+});
+
+test("BEHAVIOUR: a Meet link is used only for her own booking", () => {
+  const her = { name: "Asha Kulkarni", phoneKey: "9000000001" };
+  assert.deepEqual(bookingIsHers(her, { name: "asha k", phones: ["9000000001"] }), { ok: true, phone: true, name: true });
+  assert.equal(bookingIsHers(her, { name: "Meena Joshi", phones: ["9000000001"] }).ok, false, "another woman's name");
+  assert.equal(bookingIsHers(her, { name: "Asha", phones: ["9000000002"] }).ok, false, "another phone");
+  assert.equal(bookingIsHers({ name: "", phoneKey: "" }, { name: "", phones: [""] }).ok, false, "nothing to match");
+});
+
+test("BEHAVIOUR: call time is India time; checklist, questions, partner line", () => {
+  assert.deepEqual(callWhen(Date.parse("2026-12-11T05:30:00Z")), { day: "Friday, 11 December", time: "11:00 am" });
+  assert.deepEqual(callWhen(NaN), { day: "", time: "" });
+  assert.equal(CALL_CHECKLIST.length, 4);
+  assert.ok(CALL_CHECKLIST.some((x) => /quiet/i.test(x)) && CALL_CHECKLIST.some((x) => /internet/i.test(x)) && CALL_CHECKLIST.some((x) => /notebook and pen/i.test(x)));
+  assert.match(questionsFor({ goal: "10 to 15 kg" })[0], /10 to 15 kg/);
+  assert.equal(sharesDecision({ decision: "Yes, I decide on my own" }), false);
+  assert.equal(sharesDecision({ decision: "No, I need to discuss it with my spouse or family" }), true);
+});
+
+test("SOURCE: the snapshot never shows a price or asks for a report, and the link lookup is owner-only", () => {
+  const page = read("app/admin/snapshot/page.tsx") + read("lib/call-snapshot.ts");
+  assert.doesNotMatch(page, /30,000|₹\s?\d|blood report|your report/i);
+  const route = read("app/api/admin/booking-link/route.ts");
+  assert.match(route, /if \(!checkAdminKey\(req\)\) return NextResponse\.json\(\{ error: "unauthorized" \}, \{ status: 401 \}\);/);
+  assert.match(route, /if \(!check\.ok\) return/);
+  assert.ok(!read("lib/admin-key.ts").includes("/api/admin/booking-link"), "the Duet key cannot use it");
+});
