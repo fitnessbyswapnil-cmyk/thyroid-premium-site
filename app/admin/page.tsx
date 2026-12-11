@@ -162,6 +162,9 @@ export default function AdminShell() {
             <a href="/admin/snapshot" style={{ fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600, color: t.teal, textDecoration: "underline", textUnderlineOffset: 4 }}>
               Call PDFs
             </a>
+            <a href="/admin/root-cause" style={{ fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600, color: t.teal, textDecoration: "underline", textUnderlineOffset: 4 }}>
+              Root cause
+            </a>
             <a href="/inbox" style={{ fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600, color: t.teal, textDecoration: "underline", textUnderlineOffset: 4 }}>
               Inbox
             </a>
