@@ -8,6 +8,10 @@
  * 30 minutes after the call's end (start + Duration Min, else 60 minutes) up
  * to 7 days after it. Older calls are left alone.
  *
+ * Outside 9 am to 9 pm IST the job returns before it reads anything
+ * (outside_hours). The STOP list is read once for every covered number, and
+ * the recording consent once for every call that still needs a price.
+ *
  * FOR EACH, IN THIS ORDER, and the first that applies decides:
  *   no Indian 10-digit number              skipped (no_phone)
  *   mode `roadmap` does not cover her      skipped, nothing written (mode)
@@ -16,19 +20,24 @@
  *   a programme payment on her Leads row   skipped (paid)
  *   too early                              skipped (not_yet)
  *   already sent                           skipped (already_sent)
+ *   a claim from an earlier send is held   skipped (in_flight)
  *   no price yet: lib/roadmap decideRoadmap reads her recording consent, the
  *     facts from the transcript and any price typed on the desk. Hold → the
  *     row waits for his price tap (Needs you: Confirm price). Send → the price
  *     is set. A price read from the call more than 48 hours after it ended is
  *     held too (late), so he decides.
  *   no payment link for that price         waits (no_link)
- *   outside 9 am to 9 pm IST               waits (outside_hours)
  *   her window open                        the free-form message with the link
  *   window shut, roadmap_ready_v1 approved the template, with her token on its button
  *   window shut, template not approved     waits (window_closed); the desk
  *                                          shows her link to send by hand
  * Before each send: ctx.takeSend(), then the D1 claim, so a retry or a second
- * run never sends twice.
+ * run never sends twice. Meta said no (or her window had shut), or nothing
+ * was attempted: the claim is dropped and the next poll tries again. Any
+ * other failure (a timeout, a network error) keeps the claim: it may have
+ * reached her, so it never goes again by itself and the desk lists it to
+ * check by hand (lib/roadmap listRoadmapHolds, check_send). Once it went, a
+ * failed sent mark keeps the claim the same way.
  *
  * A dry run reads but writes nothing and sends nothing; its items say what
  * would happen to each call.
@@ -45,9 +54,10 @@ import { parseAmountCell } from "../payment-row.ts";
 import { replyWindow } from "../summary.ts";
 import { firstName } from "../draft-message.ts";
 import { isWithinSendingHoursIST } from "../reminder-plan.ts";
+import { sendDidNotGo } from "../show-up.ts";
 import { ROADMAP_TEMPLATE, roadmapMessage, roadmapTemplateParams } from "../roadmap-copy.ts";
 import {
-  callRecordingConsent,
+  callRecordingConsents,
   claimRoadmapSend,
   decideRoadmap,
   ensureRoadmap,
@@ -60,6 +70,7 @@ import {
   releaseRoadmapClaim,
   roadmapFacts,
   roadmapUrl,
+  type ConsentState,
   type RoadmapRow,
 } from "../roadmap.ts";
 
@@ -219,6 +230,8 @@ function blockedAsTest(who: { name: string; email: string; phone: string }): boo
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const isWindowClosedError = (error: string | undefined) => /131047|reply window has closed/i.test(error ?? "");
+/** Meta said no, her window had shut, or nothing was attempted: it did not reach her. */
+const didNotGo = (r: WhatsAppResult) => sendDidNotGo(r) || isWindowClosedError(r.error);
 
 /** Does the stored hold already say this? Then nothing is written. */
 function sameHold(row: RoadmapRow | undefined, d: { reason: string; suggested: number | null }) {
@@ -233,6 +246,11 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
     out.skipped[reason] = (out.skipped[reason] ?? 0) + 1;
   };
   try {
+    const now = ctx.now;
+    if (!isWithinSendingHoursIST(now)) {
+      skip("outside_hours");
+      return out;
+    }
     const d: RoadmapJobDeps = { ...liveDeps(), ...deps };
     const db = await ctx.db();
     if (!db) {
@@ -242,12 +260,55 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
     const modes = await d.modes(db);
     if (modes.roadmap === "off") return out;
 
-    const now = ctx.now;
     const due = heldCalls(await d.calls()).filter((c) => now <= c.endMs + LOOKBACK_MS);
     if (!due.length) return out;
 
     const leads = leadsByPhone(ctx.sheet);
-    const rows = await readRoadmaps(db, due.map((c) => c.bookingUid));
+    const covered: { call: HeldCall; phone10: string; lead: LeadFacts | undefined; who: { name: string; email: string; phone: string } }[] = [];
+    for (const call of due) {
+      const phone10 = indianPhone10(call.phone);
+      if (!phone10) {
+        skip("no_phone");
+        continue;
+      }
+      const lead = leads.get(phone10);
+      const who = { name: call.name || lead?.name || "", email: call.email || lead?.email || "", phone: phone10 };
+      if (!modeCovers(modes.roadmap, who)) {
+        skip("mode");
+        continue;
+      }
+      if (blockedAsTest(who)) {
+        skip("test_identity");
+        continue;
+      }
+      covered.push({ call, phone10, lead, who });
+    }
+    if (!covered.length) return out;
+
+    const stop = await ctx.optedOut(covered.map((c) => c.phone10));
+    if (!stop) {
+      for (let i = 0; i < covered.length; i++) skip("stop_list_unreadable");
+      return out;
+    }
+    const rows = await readRoadmaps(db, covered.map((c) => c.call.bookingUid));
+    const todo: ((typeof covered)[number] & { row: RoadmapRow | undefined; phoneKey: string; consent: ConsentState })[] = [];
+    for (const c of covered) {
+      const row = rows.get(c.call.bookingUid);
+      if (stop.has(c.phone10)) skip("opted_out");
+      else if (c.lead?.paid) skip("paid");
+      else if (now < c.call.endMs + WAIT_AFTER_END_MS) skip("not_yet");
+      else if (row?.status === "sent") skip("already_sent");
+      else if (row?.claimed_at != null) skip("in_flight");
+      else todo.push({ ...c, row, phoneKey: await phoneKeyOf(c.phone10), consent: "unknown" });
+    }
+    // Her recording consent, read once for every call that still needs a price.
+    const unpriced = todo.filter((t) => t.row?.status !== "ready" || t.row.price == null);
+    const consents = await callRecordingConsents(
+      db,
+      unpriced.map((t) => ({ phoneKey: t.phoneKey, leadIds: t.lead?.leadIds ?? [] })),
+    );
+    unpriced.forEach((t, i) => (t.consent = consents[i]));
+
     let links: PaymentLinks | null = null;
     let flags: Flags | null = null;
     let messages: { phone: string; direction: "in" | "out"; ts: string }[] | null | undefined;
@@ -263,49 +324,14 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
       return messages ? replyWindow(messages, phone10, now).open : false;
     };
 
-    for (const call of due) {
-      const phone10 = indianPhone10(call.phone);
-      if (!phone10) {
-        skip("no_phone");
-        continue;
-      }
-      const lead = leads.get(phone10);
-      const who = { name: call.name || lead?.name || "", email: call.email || lead?.email || "", phone: phone10 };
+    for (const { call, phone10, who, phoneKey, consent, row: rowRead } of todo) {
+      let row = rowRead;
       const tag = maskPhone(phone10);
-      if (!modeCovers(modes.roadmap, who)) {
-        skip("mode");
-        continue;
-      }
-      if (blockedAsTest(who)) {
-        skip("test_identity");
-        continue;
-      }
-      const stop = await ctx.optedOut([phone10]);
-      if (!stop || stop.has(phone10)) {
-        skip(stop ? "opted_out" : "stop_list_unreadable");
-        continue;
-      }
-      if (lead?.paid) {
-        skip("paid");
-        continue;
-      }
-      if (now < call.endMs + WAIT_AFTER_END_MS) {
-        skip("not_yet");
-        continue;
-      }
-      let row = rows.get(call.bookingUid);
-      if (row?.status === "sent") {
-        skip("already_sent");
-        continue;
-      }
-
       links ??= await d.links(db);
-      const phoneKey = await phoneKeyOf(phone10);
 
       // ── The price: set already (his tap, or an earlier run), or decided now.
       let price = row?.status === "ready" ? row.price : null;
       if (price == null) {
-        const consent = await callRecordingConsent(db, { phoneKey, leadIds: lead?.leadIds ?? [] });
         const decision = decideRoadmap({
           consent,
           facts: row ? roadmapFacts(row) : null,
@@ -342,10 +368,6 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
         skip("no_link");
         continue;
       }
-      if (!isWithinSendingHoursIST(now)) {
-        skip("outside_hours");
-        continue;
-      }
       const open = await windowOpen(phone10);
       flags ??= await d.flags(db);
       const approved = flags.roadmap_template_approved === true;
@@ -372,10 +394,11 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
       const first = firstName(who.name);
       const e164 = `91${phone10}`;
 
+      let via: "session" | "template" | null = null;
+      let problem = "";
+      let shut = false;
+      let unknown = false;
       try {
-        let via: "session" | "template" | null = null;
-        let problem = "";
-        let shut = false;
         if (open) {
           const text = roadmapMessage(first === "there" ? "" : first, url);
           const s = await d.sendText(e164, text);
@@ -388,32 +411,47 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
             }
           } else {
             shut = isWindowClosedError(s.error);
+            unknown = !didNotGo(s);
             problem = s.error || s.skipped || "no reason given";
           }
         }
-        if (!via && (!open || (shut && approved))) {
+        if (!via && !unknown && (!open || (shut && approved))) {
           const t = await d.sendTemplate(e164, roadmapTemplateParams(first, call.startMs), token);
           if (t.sent) via = "template";
-          else problem = t.error || t.skipped || "no reason given";
-        }
-        if (via) {
-          await markRoadmapSent(db, call.bookingUid, { via, now });
-          out.sent++;
-          out.items.push({ who: tag, action: `sent roadmap (${via === "session" ? "free-form" : ROADMAP_TEMPLATE})`, detail: `₹${price}` });
-        } else if (shut && !approved) {
-          // Her window had closed after all: she waits on the desk with her link.
-          await releaseRoadmapClaim(db, call.bookingUid, "window_closed");
-          out.items.push({ who: tag, action: "wait: window shut, template not approved", detail: `₹${price}` });
-          skip("window_closed");
-        } else {
-          await releaseRoadmapClaim(db, call.bookingUid, "send_failed");
-          out.failed++;
-          out.items.push({ who: tag, action: "send failed", detail: problem.slice(0, 120) });
+          else {
+            unknown = !didNotGo(t);
+            problem = t.error || t.skipped || "no reason given";
+          }
         }
       } catch (err) {
-        await releaseRoadmapClaim(db, call.bookingUid, "send_failed").catch(() => undefined);
+        unknown = true;
+        problem = errText(err);
+      }
+
+      const release = (reason: string) =>
+        releaseRoadmapClaim(db, call.bookingUid, reason).catch((err) =>
+          console.error("[roadmap] claim release failed (claim kept):", errText(err)),
+        );
+      if (via) {
+        out.sent++;
+        out.items.push({ who: tag, action: `sent roadmap (${via === "session" ? "free-form" : ROADMAP_TEMPLATE})`, detail: `₹${price}` });
+        // It went: if the mark fails, the claim stays, so no later poll sends it again.
+        await markRoadmapSent(db, call.bookingUid, { via, now }).catch((err) =>
+          console.error("[roadmap] sent, but the sent mark failed (claim kept):", errText(err)),
+        );
+      } else if (unknown) {
+        // It may have reached her: the claim stays and the desk lists it to check by hand.
         out.failed++;
-        out.items.push({ who: tag, action: "send failed", detail: errText(err).slice(0, 120) });
+        out.items.push({ who: tag, action: "send unsure: claim kept, check by hand", detail: problem.slice(0, 120) });
+      } else if (shut && !approved) {
+        // Her window had closed after all: she waits on the desk with her link.
+        await release("window_closed");
+        out.items.push({ who: tag, action: "wait: window shut, template not approved", detail: `₹${price}` });
+        skip("window_closed");
+      } else {
+        await release("send_failed");
+        out.failed++;
+        out.items.push({ who: tag, action: "send failed", detail: problem.slice(0, 120) });
       }
     }
   } catch (err) {

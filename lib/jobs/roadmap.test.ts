@@ -16,6 +16,7 @@ import { CONSENTS_DDL } from "../consent.ts";
 import { defaultModes, type Modes } from "../send-modes.ts";
 import { defaultFlags, type Flags } from "../automation-flags.ts";
 import type { WhatsAppResult } from "../whatsapp.ts";
+import type { D1Database } from "../ledger.ts";
 import type { JobCtx } from "./types.ts";
 import {
   confirmRoadmapPrice,
@@ -326,16 +327,75 @@ test("STOP, a programme payment, test data, too early: skipped before anything i
   assert.equal(h.sent.length, 0);
 });
 
-test("outside 9 am to 9 pm IST: priced, but nothing goes until morning", async () => {
+test("outside 9 am to 9 pm IST: nothing is read, written or sent", async () => {
   const night = Date.UTC(2026, 11, 12, 17, 0); // 22:30 IST
   const c = call(LEAD, { occurredAt: new Date(night - 3 * HOUR).toISOString() });
   const h = harness({ calls: [c], inbound: [LEAD.phone], now: night });
   await h.consent(LEAD, 1);
   await saveRoadmapFacts(h.store.db, { bookingUid: c.bookingUid, phone: c.phone, callAt: null, facts: factsFromExtraction(CLEAR), now: night });
-  const r = await runRoadmapJobs(h.ctx(), h.deps);
-  assert.equal(r.skipped.outside_hours, 1);
+  const reads = h.store.reads();
+  const writes = h.store.writes();
+  let asked = 0;
+  const r = await runRoadmapJobs(
+    h.ctx({
+      db: async () => {
+        asked++;
+        return h.store.db;
+      },
+      optedOut: async () => {
+        asked++;
+        return new Set<string>();
+      },
+    }),
+    {
+      ...h.deps,
+      modes: async () => {
+        asked++;
+        return defaultModes();
+      },
+    },
+  );
+  assert.deepEqual(r, { job: "roadmap", items: [], sent: 0, failed: 0, skipped: { outside_hours: 1 } });
+  assert.equal(asked, 0);
+  assert.equal(h.callsRead(), 0);
+  assert.equal(h.store.reads(), reads);
+  assert.equal(h.store.writes(), writes);
   assert.equal(h.sent.length, 0);
-  assert.equal((await readRoadmap(h.store.db, c.bookingUid))?.status, "ready");
+});
+
+test("STOP once for every covered number, and consent in one query for all the calls", async () => {
+  const people = [LEAD, { name: "Lead Two", phone: "9999900002", leadId: "dq_2" }, { name: "Lead Three", phone: "9999900003", leadId: "dq_3" }];
+  const calls = people.map((p) => call(p));
+  const h = harness({ calls, rows: people.map((p) => leadRow(p)) });
+  for (const p of people) await h.consent(p, 1);
+  let consentQueries = 0;
+  const counting: D1Database = {
+    ...h.store.db,
+    prepare: (q: string) => {
+      if (/FROM consents/.test(q)) consentQueries++;
+      return h.store.db.prepare(q);
+    },
+  };
+  const stopAsks: string[][] = [];
+  const r = await runRoadmapJobs(
+    h.ctx({
+      db: async () => counting,
+      optedOut: async (phones) => {
+        stopAsks.push([...phones]);
+        return new Set<string>();
+      },
+    }),
+    h.deps,
+  );
+  assert.equal(r.error, undefined);
+  assert.equal(r.skipped.held_not_read, 3, "consent was read for all three");
+  assert.equal(consentQueries, 1);
+  assert.deepEqual(stopAsks, [people.map((p) => p.phone)]);
+
+  // STOP list unreadable: nothing this run.
+  const none = await runRoadmapJobs(h.ctx({ optedOut: async () => null }), h.deps);
+  assert.deepEqual(none.skipped, { stop_list_unreadable: 3 });
+  assert.equal(h.sent.length, 0);
 });
 
 test("no send budget left: no claim is taken and nothing goes", async () => {
@@ -390,13 +450,13 @@ test("a free-form send refused because her window had closed falls through to th
   assert.equal((await readRoadmap(h.store.db, c.bookingUid))?.sent_via, "template");
 });
 
-test("a failed send drops the claim, counts as failed, and the next poll tries again", async () => {
+test("a Meta refusal drops the claim, counts as failed, and the next poll tries again", async () => {
   const c = call(LEAD);
   let fail = true;
   const h = harness({ calls: [c], inbound: [LEAD.phone] });
   h.deps.sendText = async (to, text) => {
     h.sent.push({ kind: "text", to, text });
-    return fail ? { sent: false, error: "(#131000) Something went wrong" } : { sent: true, messageId: "m" };
+    return fail ? { sent: false, error: "131000: Something went wrong" } : { sent: true, messageId: "m" };
   };
   await h.consent(LEAD, 1);
   await h.facts(c, CLEAR);
@@ -408,6 +468,88 @@ test("a failed send drops the claim, counts as failed, and the next poll tries a
   fail = false;
   const r2 = await runRoadmapJobs(h.ctx({ now: NOW + 5 * MIN }), h.deps);
   assert.equal(r2.sent, 1);
+});
+
+test("a timeout keeps the claim: no template after it, no second send on later polls, and the desk lists it", async () => {
+  const c = call(LEAD);
+  const h = harness({
+    calls: [c],
+    inbound: [LEAD.phone],
+    flags: { roadmap_template_approved: true },
+    textResult: { sent: false, error: "The operation was aborted due to timeout" },
+  });
+  await h.consent(LEAD, 1);
+  await h.facts(c, CLEAR);
+  const r = await runRoadmapJobs(h.ctx(), h.deps);
+  assert.equal(r.failed, 1);
+  assert.equal(r.sent, 0);
+  assert.deepEqual(h.sent.map((s) => s.kind), ["text"]);
+  let row = (await readRoadmap(h.store.db, c.bookingUid))!;
+  assert.equal(row.status, "ready");
+  assert.equal(row.claimed_at, NOW);
+
+  for (const later of [NOW + 5 * MIN, NOW + 3 * HOUR]) {
+    const again = await runRoadmapJobs(h.ctx({ now: later }), h.deps);
+    assert.equal(again.skipped.in_flight, 1);
+    assert.equal(again.sent + again.failed, 0);
+  }
+  assert.equal(h.sent.length, 1);
+  row = (await readRoadmap(h.store.db, c.bookingUid))!;
+  assert.equal(row.claimed_at, NOW);
+  const holds = await listRoadmapHolds(h.store.db, NOW + 5 * MIN);
+  assert.deepEqual(holds.map((x) => [x.kind, x.reason]), [["check_send", "send_unsure"]]);
+  assert.match(holds[0].url ?? "", /\/r\/[A-Za-z0-9_-]{43}$/);
+});
+
+test("a sender that throws leaves the outcome unknown: the claim stays", async () => {
+  const c = call(LEAD);
+  const h = harness({ calls: [c], inbound: [LEAD.phone] });
+  h.deps.sendText = async (to, text) => {
+    h.sent.push({ kind: "text", to, text });
+    throw new Error("fetch failed");
+  };
+  await h.consent(LEAD, 1);
+  await h.facts(c, CLEAR);
+  const r = await runRoadmapJobs(h.ctx(), h.deps);
+  assert.equal(r.failed, 1);
+  assert.equal(r.error, undefined);
+  assert.equal((await readRoadmap(h.store.db, c.bookingUid))?.claimed_at, NOW);
+  await runRoadmapJobs(h.ctx({ now: NOW + 5 * MIN }), h.deps);
+  assert.equal(h.sent.length, 1);
+});
+
+test("it went but the sent mark failed: the claim stays and no later poll sends it again", async () => {
+  const c = call(LEAD);
+  const h = harness({ calls: [c], inbound: [LEAD.phone] });
+  await h.consent(LEAD, 1);
+  await h.facts(c, CLEAR);
+  const markFails: D1Database = {
+    ...h.store.db,
+    prepare: (q: string) =>
+      /SET status = 'sent'/.test(q)
+        ? ({
+            bind: () => ({
+              run: async () => {
+                throw new Error("D1_ERROR: Network connection lost.");
+              },
+            }),
+          } as unknown as ReturnType<D1Database["prepare"]>)
+        : h.store.db.prepare(q),
+  };
+  const r = await runRoadmapJobs(h.ctx({ db: async () => markFails }), h.deps);
+  assert.equal(r.sent, 1);
+  assert.equal(r.error, undefined);
+  const row = (await readRoadmap(h.store.db, c.bookingUid))!;
+  assert.equal(row.status, "ready");
+  assert.equal(row.claimed_at, NOW);
+
+  // D1 works again; the later polls still send nothing.
+  for (const later of [NOW + 5 * MIN, NOW + 3 * HOUR]) {
+    const again = await runRoadmapJobs(h.ctx({ now: later }), h.deps);
+    assert.equal(again.skipped.in_flight, 1);
+  }
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual((await listRoadmapHolds(h.store.db, NOW + 5 * MIN)).map((x) => x.kind), ["check_send"]);
 });
 
 test("a price read from the call more than 48 hours after it ended waits for him (late)", async () => {
