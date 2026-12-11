@@ -131,6 +131,7 @@ import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { sameIstDay } from "@/lib/next-action";
 import { joinChecksDue, ownerAlertPhone, runJoinAlerts } from "@/lib/owner-alert";
 import { readModes } from "@/lib/send-modes";
+import { readFlags } from "@/lib/automation-flags";
 import { CALLS_SHEET, parseCallRows } from "@/lib/crm-calls";
 import {
   callOutcomesFrom,
@@ -1161,6 +1162,12 @@ export async function GET(req: NextRequest) {
     };
     for (const s of welcomePlan.settle) stampWelcome(s.rowNumber, s.outcome);
     for (const c of welcomeOptedOut) stampWelcome(c.rowNumber, WELCOME_OPTED_OUT);
+    // The flag for assessment_result_v3, her result with two quick replies
+    // (lib/automation-flags): read once per run, and only when a welcome may
+    // go. Unreadable reads as off, so she gets v2.
+    const resultButtonsApproved = welcomePlan.candidates.length
+      ? (await readFlags()).result_buttons_template_approved
+      : false;
     for (const c of welcomePlan.candidates) {
       // Out of budget: the row stays "due" and the next poll sends it.
       if (!takeSend()) continue;
@@ -1172,7 +1179,7 @@ export async function GET(req: NextRequest) {
       // nothing: both fallbacks ask her to book.
       const { result: r, template } = await sendQuizResult(
         c.phone, c.name, c.leadId, { score: c.score, markers: c.markers }, c.createdAt,
-        { resultOnly: c.resultOnly },
+        { resultOnly: c.resultOnly, buttonsApproved: resultButtonsApproved },
       );
       // Her utility result could not go and the marketing fallback is held
       // for 24 hours (lib/wa-cap.ts): the row stays due, as after any failure.

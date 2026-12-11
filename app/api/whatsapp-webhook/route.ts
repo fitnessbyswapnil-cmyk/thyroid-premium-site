@@ -69,6 +69,12 @@
  * need a new time" on call_waiting_v1 alerts the owner, and the second also
  * gets one line with a link to pick a new time. Trusted deliveries only, in
  * after(), once per tapped message.
+ *
+ * RESULT BUTTONS (lib/whatsapp runResultButtonReplies, switch result_reply,
+ * "owner" until he turns it on, 12-Dec-2026): a tap of "Book my call" or "I
+ * have a question" on assessment_result_v3 gets one line back. Trusted
+ * deliveries only, in after(), never to a number that replied STOP or while
+ * the STOP list cannot be read, once per tapped message.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -80,9 +86,19 @@ import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-si
 import { processWebhook, type WaWebhook } from "@/lib/wa-webhook";
 import { getLedgerDb } from "@/lib/ledger";
 import { recordTemplateMove } from "@/lib/wa-template-moves";
-import { FREE_CALL_BOOKING_URL, sendWhatsAppButtons, sendWhatsAppText, sendWhatsAppVideo, waTemplatesV3Mode } from "@/lib/whatsapp";
-import { leadIdByPhone, runWaitingReplies, waitingTapsOf } from "@/lib/waiting-nudge";
 import {
+  FREE_CALL_BOOKING_URL,
+  resultButtonTapsOf,
+  runResultButtonReplies,
+  sendWhatsAppButtons,
+  sendWhatsAppText,
+  sendWhatsAppVideo,
+  waTemplatesV3Mode,
+} from "@/lib/whatsapp";
+import { leadIdByPhone, newTimeLink, runWaitingReplies, waitingTapsOf } from "@/lib/waiting-nudge";
+import {
+  claimKind,
+  MAX_PER_REQUEST,
   PRECALL_STORY_ENV,
   precallInboundsOf,
   precallStoryMode,
@@ -370,6 +386,32 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     console.error("[waiting-reply] not scheduled:", err instanceof Error ? err.message : String(err));
+  }
+
+  // Her tap on "Book my call" or "I have a question" under her quiz result
+  // (assessment_result_v3), behind the switch result_reply, which is read
+  // inside the job: one line back, once per tapped message. Registered only
+  // for a trusted delivery that carries such a tap.
+  try {
+    const resultTaps = gate.trusted ? resultButtonTapsOf(body).slice(0, MAX_PER_REQUEST) : [];
+    if (resultTaps.length) {
+      after(async () => {
+        try {
+          await runResultButtonReplies(resultTaps, { trusted: gate.trusted }, {
+            readModes: sendModes,
+            isOptedOut: (phone) => isOptedOut(phone),
+            claim: async (uid, kind, at) => claimKind(await getLedgerDb(), uid, kind, at),
+            bookLink: async (phone) => newTimeLink(await leadIdByPhone(getSheetsClient, phone), FREE_CALL_BOOKING_URL),
+            sendText: sendWhatsAppText,
+            appendMessage,
+          });
+        } catch (err) {
+          console.error("[result-reply] threw (swallowed):", err instanceof Error ? err.message : String(err));
+        }
+      });
+    }
+  } catch (err) {
+    console.error("[result-reply] not scheduled:", err instanceof Error ? err.message : String(err));
   }
 
   // A booked lead wrote: tell the owner on his own number (lib/owner-alert).

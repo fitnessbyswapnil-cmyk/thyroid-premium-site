@@ -315,7 +315,7 @@ test("without a Gate Outcome column nobody is result-only", () => {
 
 test("result-only never falls back to a template that asks her to book", () => {
   const b = fnBody(WA, "sendQuizResult");
-  assert.match(b, /opts: \{ resultOnly\?: boolean \} = \{\}/);
+  assert.match(b, /opts: \{ resultOnly\?: boolean; buttonsApproved\?: boolean \} = \{\}/);
   // No score to send: the plain marketing welcome is the only other choice, so
   // she gets nothing, returned as skipped (the poll settles her row).
   const noScore = b.indexOf("if (!(leadId && personal.score && personal.markers)) {");
@@ -329,7 +329,7 @@ test("result-only never falls back to a template that asks her to book", () => {
 });
 
 test("the poll and quiz-lead both pass the result-only flag from the Gate Outcome", () => {
-  assert.match(CRON, /c\.createdAt,\s*\{ resultOnly: c\.resultOnly \},/);
+  assert.match(CRON, /c\.createdAt,\s*\{ resultOnly: c\.resultOnly, buttonsApproved: resultButtonsApproved \},/);
   assert.match(CRON, /planDelayedWelcomes\(\{[\s\S]*?gateOutcome: freeNudgeColsBase\.gateOutcome,[\s\S]*?\}\);/);
   assert.match(QUIZ, /Date\.now\(\),\s*\{ resultOnly: isMoneyGated\(payload\.gateOutcome\) \},/);
 });
