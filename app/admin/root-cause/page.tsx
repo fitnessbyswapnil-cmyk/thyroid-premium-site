@@ -7,9 +7,10 @@
  * her afterwards. Step 3, the Root Cause Map, links each sign she ticked to the
  * numbered root it comes from and ends on "1 + 2 + … = the handbrake".
  *
- * Built from her quiz answers (the newest full set on her rows). Until her
- * report has been read, step 2 says it is waiting and the map comes from her
- * answers. The signs in step 1 are ticked live on the call; nothing is saved.
+ * Built from her quiz answers (the newest full set on her rows), and from her
+ * report's numbers once the reader has verified them (/api/admin/report-markers).
+ * Until then, step 2 says it is waiting and the map comes from her answers.
+ * The signs in step 1 are ticked live on the call; nothing is saved.
  *
  * The page lists the calls of the next 2 days; ?for=<card key> opens one.
  * "Start presenting" hides everything but step 1; → or Space shows the next
@@ -19,7 +20,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { ClientCard } from "@/lib/next-action";
-import { buildFlow, ROOTS, type MarkerRow } from "@/lib/root-cause";
+import { buildFlow, ROOTS, type Marker, type MarkerRow } from "@/lib/root-cause";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { BodyMap } from "./BodyMap";
 import { readAdminKey } from "../adminKey";
@@ -257,9 +258,25 @@ export default function RootCausePage() {
   }, [cards, loadedAt]);
   const card = calls.find((c) => c.key === pick) ?? null;
 
+  // Her report's numbers once the reader has verified them (/api/admin/report-markers).
+  const [read, setRead] = useState<{ phone: string; markers: Marker[] } | null>(null);
+  const phone = card?.phone ?? "";
+  useEffect(() => {
+    if (!key || !phone) return;
+    let live = true;
+    fetch(`/api/admin/report-markers?phone=${encodeURIComponent(phone)}`, { headers: { "x-admin-key": key } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { status?: string; markers?: Marker[] } | null) => {
+        if (live && j?.status === "verified" && Array.isArray(j.markers)) setRead({ phone, markers: j.markers });
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [key, phone]);
+  const markers = read && read.phone === phone ? read.markers : undefined;
+
   const flow = useMemo(() => card
-    ? buildFlow({ name: firstName(card.name), answers: card.answers, reportState: card.report || card.reportPending ? "waiting" : "none", feels })
-    : null, [card, feels]);
+    ? buildFlow({ name: firstName(card.name), answers: card.answers, markers, reportState: card.report || card.reportPending ? "waiting" : "none", feels })
+    : null, [card, feels, markers]);
 
   const open = (k: string) => {
     setPick(k);
