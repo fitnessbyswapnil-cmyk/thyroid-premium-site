@@ -4,17 +4,31 @@
  * BK-03, WA-09). The five-minute poll (app/api/cron/payment-reminder) plans
  * and sends them; this file holds every rule so they can be tested with
  * fakes. The fourth message, his "She has not joined" tap, is
- * lib/waiting-nudge.
+ * lib/waiting-nudge: his tap only, never sent by the poll.
  *
  *   morning-of     08:30 to 10:00 IST on the day of her call, when the call is
  *                  two hours or more away and she did not book in the last six
  *                  hours: her slot time and a "Confirm my call" button.
  *   10 minutes     more than 4 and at most 15 minutes before her call: the
  *                  Google Meet link of that booking. No link, no message.
- *   no-show        2 to 24 hours after the slot of a call he marked as not
- *                  joined (app/api/admin/call-outcome), 09:00 to 21:00 IST
- *                  only: a button to pick a new time. Marking the call as
- *                  joined before it goes cancels it.
+ *   no-show        2 to 24 hours after the slot, 09:00 to 21:00 IST only: a
+ *                  button to pick a new time. Two ways in:
+ *                   - he marked the call as not joined
+ *                     (app/api/admin/call-outcome). Marking it as joined
+ *                     before the message goes cancels it.
+ *                   - he did not mark it, nothing in the Calls tab says she
+ *                     attended (no Fathom recording where she spoke, no
+ *                     "joined" from him), and lib/fathom-health says the
+ *                     Fathom pipeline is healthy. While it is not, nothing
+ *                     goes this way and noShowCasesForOwner lists the call
+ *                     for his "Needs you".
+ *
+ * NOTHING BEFORE META APPROVES. All three wait for the flag
+ * show_up_templates_approved (lib/automation-flags), which he turns on once
+ * WhatsApp Manager shows the three templates approved. Off, or unreadable: a
+ * live run plans none of them (a dry run plans them and counts each as
+ * notApproved), and no 1-hour reminder is dropped for a 10-minute message
+ * that cannot go.
  *
  *   24-hour rule   a booking under six hours old gets no 24-hour reminder yet
  *                  (she has just had the confirmation).
@@ -42,6 +56,9 @@
  * her health, her answers or her report. Logs carry the last four digits.
  */
 import type { D1Database } from "./ledger.ts";
+import { defaultFlags, readFlags, type Flags } from "./automation-flags.ts";
+import type { CallRow } from "./crm-calls.ts";
+import { fathomHealthy } from "./fathom-health.ts";
 import { istDayKey } from "./ist-day.ts";
 import { isOwnerTestIdentity } from "./owner-filter.ts";
 import {
@@ -403,6 +420,52 @@ export function planNoShowRebooks(opts: {
   return { sends, skipped };
 }
 
+/** Live free calls whose slot started 2 to 24 hours ago: the calls a rebook message could follow. */
+export function pastFreeCalls(bookings: readonly UpcomingBooking[] | null | undefined, now: number): UpcomingBooking[] {
+  return (bookings ?? []).filter((b) => {
+    const since = now - b.startMs;
+    return isLiveFreeCall(b) && b.phones.length > 0 && since >= NOSHOW_AFTER_MS && since <= NOSHOW_UNTIL_MS;
+  });
+}
+
+/**
+ * Booking uid → did she attend, from the Calls tab rows (lib/crm-calls
+ * parseCallRows): Fathom's recording or his Joined / No-show tap. A cell that
+ * is not Y or N is left out. Two rows for one booking: Y wins.
+ */
+export function callOutcomesFrom(rows: readonly Pick<CallRow, "bookingUid" | "attended">[]): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const r of rows) {
+    const uid = String(r.bookingUid ?? "").trim();
+    const attended = String(r.attended ?? "").trim().toUpperCase();
+    if (!uid || (attended !== "Y" && attended !== "N")) continue;
+    if (attended === "Y" || !out.has(uid)) out.set(uid, attended === "Y");
+  }
+  return out;
+}
+
+export type NoShowCase = { uid: string; slotMs: number; name: string; /** The last ten digits. */ phone: string };
+
+/**
+ * PURE. For the dashboard's "Needs you": the calls no rebook message follows
+ * on its own because lib/fathom-health says Fathom is not healthy. Each is a
+ * live free call whose slot started 2 to 24 hours ago and that has no row in
+ * the Calls tab (no recording, no tap from him). His Joined / No-show tap
+ * (app/api/admin/call-outcome) settles it: No-show stores a mark, and the
+ * rebook then goes the marked way. Empty while Fathom is healthy.
+ */
+export function noShowCasesForOwner(opts: {
+  bookings: readonly UpcomingBooking[] | null | undefined;
+  outcomes: ReadonlyMap<string, boolean>;
+  healthy: boolean;
+  now: number;
+}): NoShowCase[] {
+  if (opts.healthy) return [];
+  return pastFreeCalls(opts.bookings, opts.now)
+    .filter((b) => !opts.outcomes.has(b.uid))
+    .map((b) => ({ uid: b.uid, slotMs: b.startMs, name: b.name, phone: b.phones[0] }));
+}
+
 // ── What one run will send ───────────────────────────────────────────────────
 
 export type ShowUpSend = {
@@ -422,6 +485,8 @@ export type ShowUpSend = {
 
 type StageCounts = {
   toSend: number;
+  /** show_up_templates_approved is off (a dry run only: a live run does not plan the stage). */
+  notApproved: number;
   /** The stage's switch does not cover her. */
   modeOff: number;
   /** His own alert number, not as one of his test identities. */
@@ -439,13 +504,28 @@ type StageCounts = {
 export type ShowUpSummary = {
   /** The three switches as read this run. Null: not read (nothing could be due, or no need). */
   modes: { starting_10m: SendMode; morning_of: SendMode; noshow_rebook: SendMode } | null;
+  /** show_up_templates_approved as read this run. Null: not read. */
+  approved: boolean | null;
   /** 24-hour reminders not sent this run: the booking is under six hours old. */
   freshBooking: number;
   /** 1-hour reminders not sent: under 20 minutes left, the 10-minute message carries the link. */
   late1h: number;
   starting10m: StageCounts & { noUid: number; noMeetLink: number };
   morningOf: StageCounts & { noUid: number; freshBooking: number };
-  noShow: StageCounts & NoShowSkips & { marks: number | null; testIdentity: number };
+  noShow: StageCounts &
+    NoShowSkips & {
+      /** Calls he marked as not joined. Null: not read. */
+      marks: number | null;
+      /** Calls he did not mark, 2 to 24 hours after the slot (the Fathom way in). Null: not looked at. */
+      auto: number | null;
+      testIdentity: number;
+      /** The Fathom way in, held: lib/fathom-health says Fathom is not healthy. */
+      fathomUnhealthy: number;
+      /** The Fathom way in, held: the Calls tab could not be read. */
+      outcomeUnknown: number;
+      /** The Fathom way in, not sent: the Calls tab says she attended. */
+      attended: number;
+    };
 };
 
 export type ShowUpRun = {
@@ -458,7 +538,7 @@ export type ShowUpRun = {
   summary: ShowUpSummary;
 };
 
-const stageCounts = (): StageCounts => ({ toSend: 0, modeOff: 0, ownerNumber: 0, alreadySent: 0, optedOut: 0, held: 0, capHeld: 0 });
+const stageCounts = (): StageCounts => ({ toSend: 0, notApproved: 0, modeOff: 0, ownerNumber: 0, alreadySent: 0, optedOut: 0, held: 0, capHeld: 0 });
 
 function emptyRun(call24: CallReminderCandidate[], call1: CallReminderCandidate[]): ShowUpRun {
   return {
@@ -469,6 +549,7 @@ function emptyRun(call24: CallReminderCandidate[], call1: CallReminderCandidate[
     noShow: [],
     summary: {
       modes: null,
+      approved: null,
       freshBooking: 0,
       late1h: 0,
       starting10m: { ...stageCounts(), noUid: 0, noMeetLink: 0 },
@@ -476,6 +557,7 @@ function emptyRun(call24: CallReminderCandidate[], call1: CallReminderCandidate[
       noShow: {
         ...stageCounts(),
         marks: null,
+        auto: null,
         notDue: 0,
         outsideHours: 0,
         noBooking: 0,
@@ -483,6 +565,9 @@ function emptyRun(call24: CallReminderCandidate[], call1: CallReminderCandidate[
         rebooked: 0,
         noLeadId: 0,
         testIdentity: 0,
+        fathomUnhealthy: 0,
+        outcomeUnknown: 0,
+        attended: 0,
       },
     },
   };
@@ -515,6 +600,16 @@ export type ShowUpDeps = {
   /** lib/send-modes readModes: never throws, unreadable reads as off. */
   readModes: () => Promise<Modes>;
   db: () => Promise<D1Database | null>;
+  /** For the tests. Default: lib/automation-flags readFlags on `db`, where unreadable reads as off. */
+  readFlags?: () => Promise<Flags>;
+  /** For the tests. Default: lib/fathom-health fathomHealthy. */
+  fathomHealthy?: (now: number) => Promise<boolean>;
+  /**
+   * Booking uid → did she attend, from the Calls tab (callOutcomesFrom). Null:
+   * it could not be read. Not given: no rebook goes the Fathom way, only for
+   * the calls he marked. Asked only when such a rebook is otherwise ready to go.
+   */
+  readCallOutcomes?: () => Promise<ReadonlyMap<string, boolean> | null>;
   /** lib/owner-alert ownerAlertPhone(): "" when unset. */
   ownerAlertPhone?: string;
   /** For the tests; the live check reads OWNER_TEST_EMAILS. */
@@ -526,12 +621,14 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 /**
  * Plan the run: apply the two reminder rules and list who gets each of the
- * three messages. Reads the switches once and D1 at most twice more (calls he
- * marked as not joined; which planned bookings already had their message),
- * and only when something could be due. Makes no Cal.com call: it works from
- * the bookings the poll already read. Sends nothing, claims nothing. NEVER
- * THROWS: on any failure the reminders come back as they went in and no
- * show-up message is planned.
+ * three messages. Reads the switches and the approval flag once, and D1 at
+ * most three times more (calls he marked as not joined; which planned
+ * bookings already had their message, for the call-anchored stages and for
+ * the Fathom way in), and only when something could be due. Fathom's health
+ * and the Calls tab are asked only for a rebook that is otherwise ready to go.
+ * Makes no Cal.com call: it works from the bookings the poll already read.
+ * Sends nothing, claims nothing. NEVER THROWS: on any failure the reminders
+ * come back as they went in and no show-up message is planned.
  */
 export async function prepareShowUp(input: ShowUpInput, deps: ShowUpDeps): Promise<ShowUpRun> {
   const warn = deps.warn ?? ((l: string) => console.warn(l));
@@ -554,14 +651,26 @@ export async function prepareShowUp(input: ShowUpInput, deps: ShowUpDeps): Promi
     // Nothing can be due: no D1 read, no pass over the sheet.
     if (!morning && !soon && !late && !civilHour && !input.dryRun) return run;
 
-    const modes = await deps.readModes();
+    let db: D1Database | null | undefined;
+    const ledger = async () => (db === undefined ? (db = await deps.db().catch(() => null)) : db);
+
+    const [modes, flags] = await Promise.all([
+      deps.readModes(),
+      (deps.readFlags ? deps.readFlags() : ledger().then((d) => readFlags(d))).catch(() => defaultFlags()),
+    ]);
     run.summary.modes = { starting_10m: modes.starting_10m, morning_of: modes.morning_of, noshow_rebook: modes.noshow_rebook };
-    const planned = (stage: ShowUpStage) => modes[SHOW_UP_STAGES[stage].mode] !== "off" || input.dryRun;
+    const approved = flags.show_up_templates_approved === true;
+    run.summary.approved = approved;
+    const planned = (stage: ShowUpStage) => (approved && modes[SHOW_UP_STAGES[stage].mode] !== "off") || input.dryRun;
 
     const ownerKey = phoneKey(deps.ownerAlertPhone ?? "");
     const emailOfRow = (rowNumber: number) => cellOf(input.rows[rowNumber - 2], input.cols.email ?? -1);
     /** May this stage's message go to her? Counts why not. */
     const reaches = (stage: ShowUpStage, counts: StageCounts, who: { name: string; email: string; phone: string }): boolean => {
+      if (!approved) {
+        counts.notApproved++;
+        return false;
+      }
       if (!modeCovers(modes[SHOW_UP_STAGES[stage].mode], who, deps.ownerEmails)) {
         counts.modeOff++;
         return false;
@@ -578,7 +687,7 @@ export async function prepareShowUp(input: ShowUpInput, deps: ShowUpDeps): Promi
       phone: m.candidate.phone,
     });
 
-    if (late && modes.starting_10m !== "off") {
+    if (late && approved && modes.starting_10m !== "off") {
       const r = dropLateOneHour(input.call1, {
         bookings: bookings(),
         now,
@@ -644,9 +753,6 @@ export async function prepareShowUp(input: ShowUpInput, deps: ShowUpDeps): Promi
       }
     }
 
-    let db: D1Database | null | undefined;
-    const ledger = async () => (db === undefined ? (db = await deps.db().catch(() => null)) : db);
-
     // Bookings that already had their message leave the plan here, so they do
     // not take a place in the run's send budget on every poll of the window.
     const callAnchored = [...run.starting10m, ...run.morningOf];
@@ -670,9 +776,19 @@ export async function prepareShowUp(input: ShowUpInput, deps: ShowUpDeps): Promi
       const marks = await readNoShowMarks(await ledger(), now);
       const counts = run.summary.noShow;
       counts.marks = marks ? marks.length : null;
-      if (marks?.length) {
+      // The calls he did not mark. Without the ledger nothing could be claimed, so they wait too.
+      const marked = new Set((marks ?? []).map((m) => m.uid));
+      const auto: NoShowMark[] = marks
+        ? pastFreeCalls(bookings(), now)
+            .filter((b) => !marked.has(b.uid))
+            .map((b) => ({ uid: b.uid, slotMs: b.startMs }))
+        : [];
+      counts.auto = marks && bookings() ? auto.length : null;
+      const autoUids = new Set(auto.map((m) => m.uid));
+      const pending: ShowUpSend[] = [];
+      if (marks?.length || auto.length) {
         const p = planNoShowRebooks({
-          marks,
+          marks: [...(marks ?? []), ...auto],
           bookings: bookings(),
           rows: input.rows,
           cols: { leadId: input.leadIdCol, name: input.cols.name, phone: input.cols.phone },
@@ -689,7 +805,7 @@ export async function prepareShowUp(input: ShowUpInput, deps: ShowUpDeps): Promi
             counts.testIdentity++;
             continue;
           }
-          run.noShow.push({
+          (autoUids.has(pick.mark.uid) ? pending : run.noShow).push({
             stage: "noshow_rebook",
             uid: pick.mark.uid,
             phone: pick.phone,
@@ -702,6 +818,27 @@ export async function prepareShowUp(input: ShowUpInput, deps: ShowUpDeps): Promi
           });
         }
       }
+      // The Fathom way in: once per booking, then only with Fathom healthy and
+      // nothing in the Calls tab saying she attended.
+      const fathomWay = async (): Promise<ShowUpSend[]> => {
+        const had = await readShowUpClaims(await ledger(), pending.map((s) => s.uid), [NOSHOW_REBOOK_KIND]);
+        const ready = had ? pending.filter((s) => !had.has(claimKey(NOSHOW_REBOOK_KIND, s.uid))) : pending;
+        counts.alreadySent += pending.length - ready.length;
+        if (!ready.length) return [];
+        if (!(await (deps.fathomHealthy ?? fathomHealthy)(now).catch(() => false))) {
+          counts.fathomUnhealthy = ready.length;
+          return [];
+        }
+        const outcomes = deps.readCallOutcomes ? await deps.readCallOutcomes().catch(() => null) : null;
+        if (!outcomes) {
+          counts.outcomeUnknown = ready.length;
+          return [];
+        }
+        const notAttended = ready.filter((s) => outcomes.get(s.uid) !== true);
+        counts.attended = ready.length - notAttended.length;
+        return notAttended;
+      };
+      if (pending.length) run.noShow.push(...(await fathomWay()));
     }
 
     countToSend(run);
@@ -766,7 +903,7 @@ export function settleShowUpCap(run: ShowUpRun, held: ReadonlySet<string>): Show
   return run;
 }
 
-/** The dry run's lists, in the shape of the poll's wouldRemindCall1h, and the four skip counts. */
+/** The dry run's lists, in the shape of the poll's wouldRemindCall1h, and the skip counts. */
 export function showUpDryRun(run: ShowUpRun, now: number) {
   const describe = (s: ShowUpSend) => ({
     row: s.rowNumber,
@@ -785,7 +922,9 @@ export function showUpDryRun(run: ShowUpRun, now: number) {
       freshBooking: s.freshBooking + s.morningOf.freshBooking,
       noUid: s.starting10m.noUid + s.morningOf.noUid + s.noShow.noBooking,
       noMeetLink: s.starting10m.noMeetLink,
+      notApproved: s.starting10m.notApproved + s.morningOf.notApproved + s.noShow.notApproved,
       modeOff: s.starting10m.modeOff + s.morningOf.modeOff + s.noShow.modeOff,
+      fathomUnhealthy: s.noShow.fathomUnhealthy,
     },
   };
 }

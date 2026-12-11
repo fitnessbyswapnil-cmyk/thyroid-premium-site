@@ -562,3 +562,18 @@ test("the webhook handles her tap after the response, and only for a verified de
   const run = hook.indexOf("await runWaitingReplies(waitingTaps, { trusted: gate.trusted }, {", taps);
   assert.ok(taps > 0 && after > taps && run > after, "runWaitingReplies runs inside after()");
 });
+
+// ── Never automatic ──────────────────────────────────────────────────────────
+
+test("never sent by a timer: the poll and every job leave the waiting nudge alone", async () => {
+  const { readdirSync } = await import("node:fs");
+  const jobs = readdirSync(new URL("../lib/jobs/", import.meta.url))
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+    .map((f) => `lib/jobs/${f}`);
+  for (const path of ["app/api/cron/payment-reminder/route.ts", "lib/show-up.ts", ...jobs]) {
+    const code = src(path);
+    assert.doesNotMatch(code, /from "[^"]*waiting-nudge|runWaitingNudge|WAITING_TEMPLATE|"call_waiting_v1"|\/api\/admin\/waiting-nudge/, path);
+  }
+  // His tap is the one way in.
+  assert.match(src("app/api/admin/waiting-nudge/route.ts"), /const r = await runWaitingNudge\(uid, \{/);
+});

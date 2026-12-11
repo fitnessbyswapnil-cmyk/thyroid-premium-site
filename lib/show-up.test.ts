@@ -11,11 +11,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
+import { CALL_HEADER, parseCallRows } from "./crm-calls.ts";
 import { claimKind, PRECALL_CLAIMS_DDL } from "./precall-story.ts";
 import { formatSessionTimeIST, phoneKey, type CallReminderCalGate, type CallReminderCandidate, type SendOutcome } from "./reminder-plan.ts";
+import { defaultFlags, setFlag } from "./automation-flags.ts";
 import { allModesOff, MODE_DEFAULTS, type Modes } from "./send-modes.ts";
 import { UTILITY_TEMPLATES } from "./wa-optout.ts";
-import { isTemplateConfigError } from "./whatsapp.ts";
+import { SESSION_BOOKED_BASE } from "./waiting-nudge.ts";
+import { BOOKING_V3_CONFIRM_BUTTON, isTemplateConfigError } from "./whatsapp.ts";
 import {
   BOOKING_CLAIMS_KIND_AT_INDEX_SQL,
   bookingForSlot,
@@ -25,6 +28,9 @@ import {
   FRESH_BOOKING_MS,
   inMorningOfWindow,
   isFreshBooking,
+  callOutcomesFrom,
+  noShowCasesForOwner,
+  pastFreeCalls,
   MORNING_OF_KIND,
   MORNING_OF_TEMPLATE,
   NOSHOW_MARKED_KIND,
@@ -192,6 +198,15 @@ type World = {
   call1?: Person[];
   ownerAlertPhone?: string;
   calDown?: boolean;
+  /** show_up_templates_approved. Default: on. */
+  approved?: boolean;
+  /** Read show_up_templates_approved from `db` (lib/automation-flags) instead. */
+  realFlags?: boolean;
+  /** What lib/fathom-health answers. Default: not healthy (its placeholder). */
+  healthy?: boolean;
+  /** The Calls tab as booking uid → attended. Default: not wired. Null: unreadable. */
+  outcomes?: ReadonlyMap<string, boolean> | null;
+  spy?: { healthReads: number; outcomeReads: number };
 };
 
 async function plan(w: World, spy: { modeReads?: number } = {}): Promise<ShowUpRun> {
@@ -217,6 +232,20 @@ async function plan(w: World, spy: { modeReads?: number } = {}): Promise<ShowUpR
         return modesOf(w.modes);
       },
       db: async () => w.db ?? null,
+      // realFlags: the flag is read from `db`, as on the worker.
+      ...(w.realFlags ? {} : { readFlags: async () => ({ ...defaultFlags(), show_up_templates_approved: w.approved ?? true }) }),
+      fathomHealthy: async () => {
+        if (w.spy) w.spy.healthReads++;
+        return w.healthy ?? false;
+      },
+      ...(w.outcomes === undefined
+        ? {}
+        : {
+            readCallOutcomes: async () => {
+              if (w.spy) w.spy.outcomeReads++;
+              return w.outcomes ?? null;
+            },
+          }),
       ownerAlertPhone: w.ownerAlertPhone ?? "",
       ownerEmails: OWNER_EMAILS,
       warn: () => {},
@@ -825,6 +854,216 @@ test("the lazy index and migrations/0029 are the same statement", () => {
   assert.match(migration, /Apply with: npx wrangler d1 migrations apply thyroid-ledger --remote/);
 });
 
+// ── The rebook without his mark: Fathom healthy, no sign she attended ────────
+
+/** A call 10:00 IST that he did not mark, seen 2.5 hours later. */
+const fathomWorld = (db: D1Database, o: Partial<World> = {}): World => ({
+  now: ist(12, 30),
+  people: [lead(1, ist(10), { name: "Test Lead" })],
+  modes: { noshow_rebook: "on" },
+  db,
+  spy: { healthReads: 0, outcomeReads: 0 },
+  ...o,
+});
+
+test("Fathom gate, healthy: an unmarked call with no recording gets exactly one rebook, with her lead id, and never a second", async () => {
+  const d = await openDb();
+  const s = sender();
+  const w = fathomWorld(d.db, { healthy: true, outcomes: new Map() });
+  const run = await poll(w, s);
+  assert.equal(run.summary.noShow.marks, 0);
+  assert.equal(run.summary.noShow.auto, 1);
+  assert.deepEqual(s.sent.map((x) => [x.template, x.params, x.buttonParam, x.phone]), [["noshow_rebook_v1", ["Test"], "lead-id-1", "9000000001"]]);
+  assert.deepEqual(d.claims(NOSHOW_REBOOK_KIND).map((c) => c.uid), ["booking-uid-1"]);
+  // Later polls: already had it, so Fathom and the Calls tab are not asked again.
+  const later = fathomWorld(d.db, { now: ist(15), healthy: true, outcomes: new Map() });
+  const again = await poll(later, s);
+  assert.equal(s.sent.length, 1);
+  assert.equal(again.summary.noShow.alreadySent, 1);
+  assert.deepEqual(later.spy, { healthReads: 0, outcomeReads: 0 });
+});
+
+test("Fathom gate, not healthy: nothing is sent or claimed, the Calls tab is not read, and the call is counted for him", async () => {
+  const d = await openDb();
+  const s = sender();
+  const w = fathomWorld(d.db, { healthy: false, outcomes: new Map() });
+  const run = await poll(w, s);
+  assert.equal(s.sent.length, 0);
+  assert.deepEqual(d.claims(), []);
+  assert.equal(run.summary.noShow.fathomUnhealthy, 1);
+  assert.deepEqual(w.spy, { healthReads: 1, outcomeReads: 0 });
+  // The same call is what noShowCasesForOwner lists for "Needs you".
+  const cases = noShowCasesForOwner({ bookings: showUpBookings(w.people.map(rawOf)), outcomes: new Map(), healthy: false, now: w.now });
+  assert.deepEqual(cases, [{ uid: "booking-uid-1", slotMs: ist(10), name: "Test Lead", phone: "9000000001" }]);
+  // Healthy since: the next poll sends it.
+  await poll(fathomWorld(d.db, { now: ist(13), healthy: true, outcomes: new Map() }), s);
+  assert.equal(s.sent.length, 1);
+});
+
+test("Fathom gate: the Calls tab says she attended, nothing; it says she did not (Fathom heard only him), the rebook goes", async () => {
+  const d = await openDb();
+  const s = sender();
+  const attended = await poll(fathomWorld(d.db, { healthy: true, outcomes: new Map([["booking-uid-1", true]]) }), s);
+  assert.equal(attended.summary.noShow.attended, 1);
+  assert.equal(s.sent.length, 0);
+  assert.deepEqual(d.claims(), []);
+  const notAttended = await poll(fathomWorld(d.db, { healthy: true, outcomes: new Map([["booking-uid-1", false]]) }), s);
+  assert.equal(notAttended.summary.noShow.attended, 0);
+  assert.equal(s.sent.length, 1);
+});
+
+test("Fathom gate: the Calls tab not wired, or not readable, sends nothing", async () => {
+  const d = await openDb();
+  const s = sender();
+  const notWired = await poll(fathomWorld(d.db, { healthy: true }), s);
+  assert.equal(notWired.summary.noShow.outcomeUnknown, 1);
+  const unreadable = await poll(fathomWorld(d.db, { healthy: true, outcomes: null }), s);
+  assert.equal(unreadable.summary.noShow.outcomeUnknown, 1);
+  assert.equal(s.sent.length, 0);
+  assert.deepEqual(d.claims(), []);
+});
+
+test("Fathom gate: under 2 hours or over 24 hours after the slot, a cancelled call, or a new call booked: not even looked at", async () => {
+  const d = await openDb();
+  const s = sender();
+  const early = fathomWorld(d.db, { now: ist(11, 59), healthy: true, outcomes: new Map() });
+  assert.equal((await poll(early, s)).summary.noShow.auto, 0);
+  const late = fathomWorld(d.db, { now: ist(10, 1, 1), healthy: true, outcomes: new Map() });
+  assert.equal((await poll(late, s)).summary.noShow.auto, 0);
+  const cancelled = fathomWorld(d.db, { people: [lead(1, ist(10), { status: "cancelled" })], healthy: true, outcomes: new Map() });
+  assert.equal((await poll(cancelled, s)).summary.noShow.auto, 0);
+  const missed = lead(1, ist(10));
+  const rebooked = fathomWorld(d.db, { people: [missed, { ...lead(1, ist(18, 0, 1)), uid: "booking-uid-next" }], healthy: true, outcomes: new Map() });
+  assert.equal((await poll(rebooked, s)).summary.noShow.rebooked, 1);
+  assert.equal(s.sent.length, 0);
+  for (const w of [early, late, cancelled, rebooked]) assert.equal(w.spy?.healthReads, 0, "Fathom is not asked");
+});
+
+test("Fathom gate on only-me: a lead is left out before Fathom or the Calls tab is asked; his test booking gets one", async () => {
+  const d = await openDb();
+  const s = sender();
+  const real = lead(1, ist(10));
+  const his = lead(2, ist(10), { email: OWNER_EMAILS[0] });
+  const leadOnly = fathomWorld(d.db, { people: [real], modes: { noshow_rebook: "owner" }, healthy: true, outcomes: new Map() });
+  assert.equal((await poll(leadOnly, s)).summary.noShow.modeOff, 1);
+  assert.deepEqual(leadOnly.spy, { healthReads: 0, outcomeReads: 0 });
+  await poll(fathomWorld(d.db, { people: [real, his], modes: { noshow_rebook: "owner" }, healthy: true, outcomes: new Map() }), s);
+  assert.deepEqual(s.sent.map((x) => x.phone), [his.phone]);
+});
+
+test("his mark still works while Fathom is not healthy, and a marked call is never sent twice by the two ways", async () => {
+  const d = await openDb();
+  const s = sender();
+  const marked = lead(1, ist(10));
+  const unmarked = lead(2, ist(10));
+  await markNoShow(d.db, marked);
+  const sick = fathomWorld(d.db, { people: [marked, unmarked], healthy: false, outcomes: new Map() });
+  const run = await poll(sick, s);
+  assert.deepEqual([run.summary.noShow.marks, run.summary.noShow.auto, run.summary.noShow.fathomUnhealthy], [1, 1, 1]);
+  assert.deepEqual(s.sent.map((x) => x.uid), [marked.uid]);
+  // Fathom healthy since: the unmarked call goes; the marked one is not sent again.
+  await poll(fathomWorld(d.db, { now: ist(13), people: [marked, unmarked], healthy: true, outcomes: new Map() }), s);
+  assert.deepEqual(s.sent.map((x) => x.uid), [marked.uid, unmarked.uid]);
+});
+
+test("noShowCasesForOwner: only while Fathom is not healthy, only calls 2 to 24 hours old with no row in the Calls tab", () => {
+  const now = ist(12, 30);
+  const none = lead(1, ist(10));
+  const joined = lead(2, ist(10));
+  const marked = lead(3, ist(10));
+  const tooEarly = lead(4, ist(11));
+  const old = lead(5, ist(10, 0, -1));
+  const cancelled = lead(6, ist(10), { status: "cancelled" });
+  const bookings = showUpBookings([none, joined, marked, tooEarly, old, cancelled].map(rawOf));
+  const outcomes = new Map([[joined.uid, true], [marked.uid, false]]);
+  assert.deepEqual(noShowCasesForOwner({ bookings, outcomes, healthy: false, now }).map((c) => c.uid), [none.uid]);
+  assert.deepEqual(noShowCasesForOwner({ bookings, outcomes, healthy: true, now }), []);
+  assert.deepEqual(noShowCasesForOwner({ bookings: null, outcomes, healthy: false, now }), []);
+  assert.deepEqual(pastFreeCalls(bookings, now).map((b) => b.uid), [none.uid, joined.uid, marked.uid]);
+});
+
+test("callOutcomesFrom: the Calls tab by header, Y and N only, Y wins over N for one booking", () => {
+  const header = CALL_HEADER;
+  const row = (uid: string, attended: string) => header.map((h) => (h === "Booking UID" ? uid : h === "Attended" ? attended : ""));
+  const values = [header, row("booking-uid-1", "Y"), row("booking-uid-2", "N"), row("booking-uid-3", ""), row("booking-uid-4", "N"), row("booking-uid-4", "Y"), row("", "Y")];
+  assert.deepEqual(
+    [...callOutcomesFrom(parseCallRows(values)).entries()],
+    [["booking-uid-1", true], ["booking-uid-2", false], ["booking-uid-4", true]],
+  );
+});
+
+// ── Nothing before Meta approves the three templates ─────────────────────────
+
+test("show_up_templates_approved OFF: a live run plans none of the three, claims nothing, and the 1-hour reminder stays", async () => {
+  const d = await openDb();
+  const s = sender();
+  const morning = lead(1, ist(19));
+  const soon = lead(2, ist(9, 10));
+  const missed = lead(3, ist(6, 30));
+  const unmarked = lead(4, ist(6, 30));
+  await markNoShow(d.db, missed);
+  const before = d.counts.statements;
+  const w: World = {
+    now: ist(9),
+    people: [morning, soon, missed, unmarked],
+    modes: { morning_of: "on", starting_10m: "on", noshow_rebook: "on" },
+    db: d.db,
+    call1: [soon],
+    approved: false,
+    healthy: true,
+    outcomes: new Map(),
+    spy: { healthReads: 0, outcomeReads: 0 },
+  };
+  const run = await poll(w, s);
+  assert.equal(run.summary.approved, false);
+  assert.equal(showUpSends(run).length, 0);
+  assert.equal(run.call1.length, 1, "no 10-minute message can carry the link, so the 1-hour reminder goes");
+  assert.equal(run.summary.late1h, 0);
+  assert.equal(run.summary.noShow.marks, null, "the marks are not even read");
+  assert.equal(d.counts.statements, before, "no D1 read for a stage that cannot go");
+  assert.deepEqual(w.spy, { healthReads: 0, outcomeReads: 0 });
+  assert.equal(s.sent.length, 0);
+  assert.deepEqual(d.claims().map((c) => c.kind), [NOSHOW_MARKED_KIND]);
+
+  // Approved: the same poll sends all four.
+  const on = await poll({ ...w, approved: true, spy: undefined }, s);
+  assert.equal(on.summary.approved, true);
+  assert.equal(on.call1.length, 0);
+  assert.deepEqual(s.sent.map((x) => x.stage), ["starting_10m", "morning_of", "noshow_rebook", "noshow_rebook"]);
+});
+
+test("show_up_templates_approved OFF in a dry run: every stage is planned and each would-be send is counted as notApproved", async () => {
+  const d = await openDb();
+  const missed = lead(3, ist(6, 30));
+  await markNoShow(d.db, missed);
+  const run = await plan({
+    now: ist(9),
+    people: [lead(1, ist(19)), lead(2, ist(9, 10)), missed],
+    modes: { morning_of: "on", starting_10m: "on", noshow_rebook: "on" },
+    db: d.db,
+    approved: false,
+    dryRun: true,
+  });
+  assert.equal(showUpSends(run).length, 0);
+  assert.deepEqual([run.summary.starting10m.notApproved, run.summary.morningOf.notApproved, run.summary.noShow.notApproved], [1, 1, 1]);
+  assert.equal(showUpDryRun(run, ist(9)).showUpSkipped.notApproved, 3);
+});
+
+test("the flag is read from the ledger the poll already uses: off until he turns it on, unreadable is off", async () => {
+  const d = await openDb();
+  const w: World = { now: ist(9), people: [lead(1, ist(19))], modes: { morning_of: "on" }, db: d.db, realFlags: true };
+  const off = await plan(w);
+  assert.equal(off.summary.approved, false);
+  assert.equal(off.morningOf.length, 0);
+  await setFlag("show_up_templates_approved", true, d.db);
+  const on = await plan(w);
+  assert.equal(on.summary.approved, true);
+  assert.equal(on.morningOf.length, 1);
+  const noLedger = await plan({ ...w, db: null });
+  assert.equal(noLedger.summary.approved, false);
+  assert.equal(noLedger.morningOf.length, 0);
+});
+
 // ── Sending: the claim, the budget, a refusal ────────────────────────────────
 
 const sendOf = (n: number, stage: ShowUpSend["stage"] = "morning_of"): ShowUpSend => ({
@@ -960,6 +1199,141 @@ test("the dry run lists who would get each message, with the number masked", asy
   assert.deepEqual(on.wouldSendStarting10m, []);
   assert.deepEqual(on.wouldRebookNoShow, []);
   assert.deepEqual(d.claims(), [], "planning claims nothing");
+});
+
+// ── The three template specs (docs/templates) against what the code sends ────
+
+/** The fenced block under "## Body (exact)", as lib/thank-you.test.ts reads it. */
+const bodyOfDoc = (doc: string) => doc.match(/## Body \(exact\)\s*\n```text\n([\s\S]*?)\n```/)?.[1] ?? "";
+const rowOf_ = (doc: string, field: string) => doc.match(new RegExp(`^\\| ${field.replace(/[{}]/g, "\\$&")} \\| (.*) \\|$`, "m"))?.[1] ?? "";
+
+/** One poll that sends all three, so each spec is checked against a real send. */
+async function sentByStage() {
+  const d = await openDb();
+  const s = sender();
+  const morning = lead(1, ist(19), { name: "Test Lead" });
+  const soon = lead(2, ist(9, 10), { name: "Test Lead" });
+  const missed = lead(3, ist(6, 30), { name: "Test Lead" });
+  await markNoShow(d.db, missed);
+  await poll({ now: ist(9), people: [morning, soon, missed], modes: { morning_of: "on", starting_10m: "on", noshow_rebook: "on" }, db: d.db }, s);
+  const by = new Map(s.sent.map((x) => [x.stage, x]));
+  assert.equal(by.size, 3);
+  return { by, morning, missed };
+}
+
+test("each spec: a DRAFT for the right WABA, UTILITY, English, no header or footer, and the copy rules", () => {
+  for (const name of [MORNING_OF_TEMPLATE, STARTING_10M_TEMPLATE, NOSHOW_REBOOK_TEMPLATE]) {
+    const doc = src(`docs/templates/${name}.md`);
+    const body = bodyOfDoc(doc);
+    assert.match(doc, /\*\*DRAFT — NOT SUBMITTED\.\*\*/, name);
+    assert.match(doc, new RegExp(`\\| Name \\| \`${name}\` \\|`), name);
+    assert.match(doc, /WABA `976081968452524`/, name);
+    assert.equal(rowOf_(doc, "Category"), "UTILITY", name);
+    assert.equal(rowOf_(doc, "Language"), "English (`en`)", name);
+    assert.equal(rowOf_(doc, "Header"), "none", name);
+    assert.equal(rowOf_(doc, "Footer"), "none", name);
+    assert.match(body, /^Hi \{\{1\}\}, Swapnil here\./, name);
+    assert.doesNotMatch(body.trim(), /\}\}$/, `${name}: Meta refuses a body that ends on a parameter`);
+    assert.doesNotMatch(doc, /[–]/, `${name}: no en dash`);
+    assert.doesNotMatch(body, /[—–]/, `${name}: no em or en dash`);
+    assert.match(body, /^[\x20-\x7E\n]+$/, `${name}: plain ASCII`);
+    assert.doesNotMatch(body, /\n{3,}/, name);
+    assert.doesNotMatch(body.replace(/\{\{\d\}\}/g, ""), /\d|₹|\bRs\b|https?:|www\./i, `${name}: no number, no price, no hard-coded link`);
+    assert.doesNotMatch(body, /price|fee|offer|discount|free|rupee|payment|pay\b/i, `${name}: no price, no offer`);
+    assert.doesNotMatch(body, /\b(unlock\w*|elevat\w*|transform\w*|journey\w*|weigh\w*|dive into|last chance|guarantee\w*|cure\w*|revers\w*|heal\w*)\b/i, `${name}: banned words`);
+    assert.doesNotMatch(body, /story|testimonial|video|image|before and after|kg\b|inches|thyroid|report|tsh|diagnos|medicine/i, `${name}: logistics only`);
+  }
+});
+
+test("call_morning_of_v1: two values as the code sends them, the time without IST, and the webhook's Confirm my call button", async () => {
+  const { by, morning } = await sentByStage();
+  const doc = src("docs/templates/call_morning_of_v1.md");
+  const body = bodyOfDoc(doc);
+  const sent = by.get("morning_of")!;
+  assert.equal(sent.template, "call_morning_of_v1");
+  assert.deepEqual([...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1]), ["1", "2"]);
+  assert.equal(rowOf_(doc, "Body parameters"), String(sent.params.length));
+  assert.deepEqual(sent.params, ["Test", formatSessionTimeIST(morning.at)]);
+  assert.equal(sent.params[1], "7:00 pm");
+  assert.doesNotMatch(sent.params[1], /IST/);
+  assert.match(body, /today at \{\{2\}\} IST\./, "the body adds IST");
+  assert.equal(sent.buttonParam, undefined, "a quick reply takes no parameter");
+  assert.equal(rowOf_(doc, "Buttons"), `Quick reply: \`${BOOKING_V3_CONFIRM_BUTTON}\``);
+  assert.ok(BOOKING_V3_CONFIRM_BUTTON.length <= 25, "Meta's quick-reply limit");
+  assert.ok(body.includes(`tap ${BOOKING_V3_CONFIRM_BUTTON} below`));
+  assert.match(doc, /`\{\{1\}\}` = `Meera`, `\{\{2\}\}` = `7:00 pm`/);
+});
+
+test("call_starting_10m_v1: two values as the code sends them, the Meet link on its own line, no button", async () => {
+  const { by } = await sentByStage();
+  const doc = src("docs/templates/call_starting_10m_v1.md");
+  const body = bodyOfDoc(doc);
+  const sent = by.get("starting_10m")!;
+  assert.equal(sent.template, "call_starting_10m_v1");
+  assert.deepEqual([...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1]), ["1", "2"]);
+  assert.equal(rowOf_(doc, "Body parameters"), String(sent.params.length));
+  assert.deepEqual(sent.params, ["Test", MEET]);
+  assert.match(body, /\n\{\{2\}\}\n/, "the link sits on its own line");
+  assert.equal(rowOf_(doc, "Buttons"), "none");
+  assert.equal(sent.buttonParam, undefined);
+  assert.match(doc, /`\{\{2\}\}` = `https:\/\/meet\.google\.com\/abc-defg-hij`/);
+});
+
+test("noshow_rebook_v1: one value as the code sends it, and a dynamic URL button that takes her lead id", async () => {
+  const { by, missed } = await sentByStage();
+  const doc = src("docs/templates/noshow_rebook_v1.md");
+  const body = bodyOfDoc(doc);
+  const sent = by.get("noshow_rebook")!;
+  assert.equal(sent.template, "noshow_rebook_v1");
+  assert.deepEqual([...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1]), ["1"]);
+  assert.equal(rowOf_(doc, "Body parameters"), String(sent.params.length));
+  assert.deepEqual(sent.params, ["Test"]);
+  assert.equal(sent.buttonParam, missed.leadId, "her lead id fills the button's {{1}}");
+  const label = "Pick a new time";
+  assert.equal(rowOf_(doc, "Buttons"), `Visit website, dynamic URL: \`${label}\` → \`${SESSION_BOOKED_BASE}{{1}}\``);
+  assert.ok(label.length <= 25, "Meta's button text limit");
+  assert.ok(body.includes(`tap ${label} below`));
+  assert.match(body, /If you did join and I have this wrong, just reply here\./, "a way back for the call that did happen");
+  assert.doesNotMatch(body, /missed|no-show|did not (show|join|attend)/i, "never says she missed it");
+});
+
+// ── A dry run at a test slot ─────────────────────────────────────────────────
+
+test("a dry run at a test slot lists the right sends for all three, and sends, claims and stamps nothing", async () => {
+  const d = await openDb();
+  const now = ist(9);
+  const morning = lead(1, ist(19), { name: "Test Lead" });
+  const soon = lead(2, ist(9, 10), { name: "Test Lead" });
+  const marked = lead(3, ist(6, 30), { name: "Test Lead" });
+  const unrecorded = lead(4, ist(6, 30), { name: "Test Lead" });
+  const attended = lead(5, ist(6, 30), { name: "Test Lead" });
+  const tooSoon = lead(6, ist(10, 30), { name: "Test Lead" });
+  await markNoShow(d.db, marked);
+  const before = d.claims();
+  const w: World = {
+    now,
+    people: [morning, soon, marked, unrecorded, attended, tooSoon],
+    modes: { morning_of: "on", starting_10m: "on", noshow_rebook: "on" },
+    db: d.db,
+    dryRun: true,
+    healthy: true,
+    outcomes: new Map([[attended.uid, true]]),
+  };
+  const run = await plan(w);
+  const out = showUpDryRun(run, now);
+  const listed = (xs: { row: number; wouldUseTemplate: string }[]) => xs.map((x) => [x.row, x.wouldUseTemplate]);
+  const row = (p: Person) => w.people.indexOf(p) + 2;
+  assert.deepEqual(listed(out.wouldSendStarting10m), [[row(soon), "call_starting_10m_v1"]]);
+  assert.deepEqual(listed(out.wouldSendMorningOf), [[row(morning), "call_morning_of_v1"]], "10:30 is under two hours away");
+  assert.deepEqual(listed(out.wouldRebookNoShow), [[row(marked), "noshow_rebook_v1"], [row(unrecorded), "noshow_rebook_v1"]]);
+  assert.equal(run.summary.noShow.attended, 1);
+  assert.ok(out.wouldRebookNoShow.every((x) => x.phone.startsWith("***") && x.phone.length === 7), "numbers masked");
+  assert.deepEqual(d.claims(), before, "a dry run claims nothing");
+
+  // Fathom not healthy: only the call he marked is listed, and the count says why.
+  const sick = showUpDryRun(await plan({ ...w, healthy: false }), now);
+  assert.deepEqual(listed(sick.wouldRebookNoShow), [[row(marked), "noshow_rebook_v1"]]);
+  assert.equal(sick.showUpSkipped.fathomUnhealthy, 2);
 });
 
 // ── The poll and the call-outcome route (source) ─────────────────────────────

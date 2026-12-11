@@ -5,7 +5,11 @@
  * comes back to him.
  *
  * THE SEND (runWaitingNudge, POST /api/admin/waiting-nudge). It is his tap,
- * never a timer. It goes only when all of these hold, checked in this order:
+ * never a timer: the system cannot see who has joined a Meet, so a timed
+ * version would message women already on the call. Nothing in the poll
+ * (app/api/cron/payment-reminder) or lib/jobs sends it, and a test holds that;
+ * the 10-minute message (lib/show-up) carries the link before the call
+ * instead. It goes only when all of these hold, checked in this order:
  *   1. the switch waiting_nudge (lib/send-modes) is not off. It starts at
  *      "owner": only his own test identities;
  *   2. Cal.com returns the booking by its uid, and it is a live free call
