@@ -73,6 +73,7 @@ import {
 import { downloadMedia, isMediaId, whatsappToken, type MediaDownload } from "./wa-media.ts";
 import type { WaMessage } from "./wa-messages.ts";
 import type { UpcomingBooking } from "./precall-story.ts";
+import { queueReportRead } from "./report-markers.ts";
 
 /** Who is saving. See the header: the webhook's after(), the retry job, or his press. */
 export type ReportSavePath = "webhook" | "retry" | "manual";
@@ -741,6 +742,10 @@ async function saveOne(input: ReportSaveInput, d: ReportSaveDeps): Promise<Repor
       await recordSaved(db, {
         ...facts, kind: mediaKind(input.kind, mimeType), fileId: file.id, url: file.url, folderId: file.folderId ?? null, at: d.now(),
       }).catch(logged("D1 write"));
+      // Queued for the report reader (lib/jobs/report-read), which runs in the five-minute poll.
+      await queueReportRead(db, {
+        phoneKey: facts.phoneKey, fileId: file.id, mediaId, mime: mimeType, receivedAt: facts.receivedAt, now: d.now(),
+      }).catch(logged("D1 queue"));
     }
     return { saved: true, url: file.url, fileId: file.id, created: file.created, match };
   } catch (err) {

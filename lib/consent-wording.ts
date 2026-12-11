@@ -13,7 +13,7 @@
  */
 
 /** Every kind of consent the `consents` table holds. */
-export const CONSENT_KINDS = ["call_recording", "quiz_gate"] as const;
+export const CONSENT_KINDS = ["call_recording", "quiz_gate", "report_reading"] as const;
 
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
@@ -38,7 +38,18 @@ export const CONSENT_WORDING = {
     version: "gate-2026-12-a",
     text: "I am 18 or older. I agree that Swapnil can use my answers and reports to prepare my consultation and message me on WhatsApp. Privacy policy.",
   },
+  // One sentence inside the WhatsApp message that asks for her report
+  // (lib/confirm-reply.ts). A report she sends after that message went out is
+  // stored as a yes under this version (lib/jobs/report-read.ts); nothing else
+  // records this kind.
+  report_reading: {
+    version: "read-2026-12-a",
+    text: "When you send your report, our software reads the values so I can prepare your map before the call.",
+  },
 } as const satisfies Record<ConsentKind, ConsentWording | null>;
+
+/** The report-reading sentence, as the report-ask message carries it. */
+export const REPORT_READING_SENTENCE: string = CONSENT_WORDING.report_reading.text;
 
 /**
  * The words inside the quiz gate's sentence that are the link, and where the
