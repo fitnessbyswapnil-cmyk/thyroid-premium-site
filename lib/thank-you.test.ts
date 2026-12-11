@@ -1,16 +1,16 @@
 /**
  * The thank-you after her consultation call, every rule run against fakes:
  * the window decides session text or template, a shut window without an
- * approved template answers "send from your phone", nothing is sent twice for
- * one call or to test data, and the automatic path does nothing at all while
- * its switch is off. The two hooks are held to being additive: the routes'
- * replies are exactly what they were.
+ * approved template answers "send from your phone", and nothing is sent twice
+ * for one call or to test data. The automatic path is retired (its line opens
+ * the roadmap message): it reads and sends nothing. The two hooks are held to
+ * being additive: the routes' replies are exactly what they were.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  AUTO_MAX_AGE_MS, SAME_CALL_SLACK_MS, THANK_YOU_BODY, THANK_YOU_TEMPLATE,
+  SAME_CALL_SLACK_MS, THANK_YOU_BODY, THANK_YOU_TEMPLATE,
   autoThankYou, blockedAsTest, channelFor, isOwnerNumber, isWindowClosedError, markForThisCall, recipientOf,
   sendThankYou, thankYouReply, thankYouText,
   type Marks, type ThankYouDeps, type ThankYouOutcome,
@@ -153,10 +153,10 @@ function bodyOf(doc: string): string {
 
 test("every drafted template obeys the copy rules and declares its parameters honestly", () => {
   const dir = new URL("../docs/templates/", import.meta.url);
-  const files = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
-  assert.deepEqual(files, [
-    "call_thank_you_v1.md", "confirm_reminder_v1.md", "followup_day1_v1.md", "followup_day3_v1.md", "followup_day7_v1.md",
-  ]);
+  // These five; specs other work adds beside them carry their own tests.
+  const files = ["call_thank_you_v1.md", "confirm_reminder_v1.md", "followup_day1_v1.md", "followup_day3_v1.md", "followup_day7_v1.md"];
+  const present = readdirSync(dir);
+  for (const f of files) assert.ok(present.includes(f), `${f} is missing`);
   const categories: Record<string, string> = {};
   for (const f of files) {
     const doc = readFileSync(new URL(f, dir), "utf8");
@@ -326,10 +326,6 @@ test("an unreadable thread counts as shut: the approved template, else his phone
   const b = fake({ messagesFail: true, flags: { thank_you_template_approved: true } });
   assert.deepEqual(await sendThankYou(MEERA, b.deps), { done: true, via: "template", messageId: "wamid.TPL" });
   assert.equal(b.calls.sendText.length, 0);
-
-  const auto = fake({ messagesFail: true, flags: { thank_you_auto: true } });
-  assert.deepEqual(await autoThankYou(AUTO, auto.deps), { sent: false, reason: "window_unknown" });
-  sentNothing(auto.calls);
 });
 
 test("an approved template Meta refuses falls back to his phone, saying why", async () => {
@@ -360,7 +356,7 @@ test("WhatsApp unconfigured or failing is a 502 that still offers the words", as
 
 // ── Never twice ──────────────────────────────────────────────────────────────
 
-test("no double send: a mark for this call stops his tap and the automatic path", async () => {
+test("no double send: a mark for this call stops his tap", async () => {
   const marks: Marks = { thank_you_sent: { at: NOW - 30 * 60_000, url: "" } };
   const m = fake({ marks });
   const o = await sendThankYou(MEERA, m.deps);
@@ -371,10 +367,6 @@ test("no double send: a mark for this call stops his tap and the automatic path"
   assert.equal(reply.body.error, "already_sent");
   assert.equal(reply.body.sentAt, new Date(NOW - 30 * 60_000).toISOString());
   assert.equal("waText" in reply.body, false, "already sent is never one tap from sending it again by hand");
-
-  const a = fake({ marks, flags: { thank_you_auto: true } });
-  assert.deepEqual(await autoThankYou(AUTO, a.deps), { sent: false, reason: "already_sent" });
-  sentNothing(a.calls);
 });
 
 test("a thank-you from an earlier call does not block this one, when the call's time is known", async () => {
@@ -392,9 +384,6 @@ test("marks that cannot be read stop the send: 'never twice' cannot be checked",
   assert.deepEqual(o, { done: false, reason: "marks_unavailable" });
   assert.equal(thankYouReply(o).status, 503);
   sentNothing(m.calls);
-  const a = fake({ marks: new Error("D1 down"), flags: { thank_you_auto: true } });
-  assert.deepEqual(await autoThankYou(AUTO, a.deps), { sent: false, reason: "marks_unavailable" });
-  sentNothing(a.calls);
 });
 
 test("a double tap sends once", { timeout: 5000 }, async () => {
@@ -418,16 +407,13 @@ test("a double tap sends once", { timeout: 5000 }, async () => {
 
 // ── Test data ────────────────────────────────────────────────────────────────
 
-test("test identities are skipped on both paths; his own number goes through", async () => {
+test("test identities are skipped; his own number goes through", async () => {
   for (const who of [{ name: "Test User", phone: PHONE }, { name: "Meera", phone: "9999999999" }, { name: "Meera", phone: PHONE, email: "fitnessbyswapnil@gmail.com" }]) {
     const m = fake();
     const o = await sendThankYou({ ...who, when: CALL }, m.deps);
     assert.deepEqual(o, { done: false, reason: "test_identity" });
     assert.equal(thankYouReply(o).status, 422);
     sentNothing(m.calls);
-    const a = fake({ flags: { thank_you_auto: true } });
-    assert.deepEqual(await autoThankYou({ ...AUTO, ...who, email: who.email ?? "" }, a.deps), { sent: false, reason: "test_identity" });
-    sentNothing(a.calls);
   }
   const own = fake({ inboundFrom: "917987880954" });
   assert.equal((await sendThankYou({ name: "Swapnil", phone: "7987880954", email: "fitnessbyswapnil@gmail.com", when: CALL }, own.deps)).done, true);
@@ -442,74 +428,19 @@ test("a row with no usable number is a 400, with nothing read", async () => {
   assert.equal(m.calls.marks.length + m.calls.messages, 0);
 });
 
-// ── The automatic path ───────────────────────────────────────────────────────
+// ── The automatic path, retired ──────────────────────────────────────────────
 
-test("the automatic path does nothing but read the switch while thank_you_auto is off", async () => {
-  for (const flags of [{}, { thank_you_template_approved: true }]) {
-    const { deps, calls } = fake({ flags, inboundAgo: 2 * HOUR });
-    assert.deepEqual(await autoThankYou(AUTO, deps), { sent: false, reason: "flag_off" });
-    assert.equal(calls.flags, 1);
-    assert.equal(calls.marks.length, 0);
-    assert.equal(calls.messages, 0);
-    sentNothing(calls);
+test("the automatic thank-you is retired: it reads nothing and sends nothing", async () => {
+  for (const trigger of ["call-outcome", "fathom"] as const) {
+    assert.deepEqual(await autoThankYou({ ...AUTO, trigger }), { sent: false, reason: "retired" });
   }
+  // It takes no senders or readers at all, so it cannot send or read.
+  const line = read("lib/thank-you.ts").split("\n").find((l) => l.startsWith("export const autoThankYou"));
+  assert.ok(line);
+  assert.doesNotMatch(line.split("=>").slice(1).join("=>"), /send|read|flags|fetch|import|await/i, "the retired path calls nothing");
 });
 
-test("switched on: window open sends the session text; shut sends the approved template; shut otherwise sends nothing", async () => {
-  const open = fake({ flags: { thank_you_auto: true }, inboundAgo: 2 * HOUR });
-  assert.deepEqual(await autoThankYou(AUTO, open.deps), { sent: true, via: "session" });
-  assert.deepEqual(open.calls.sendText, [[E164, thankYouText("Meera Sharma")]]);
-  assert.deepEqual(open.calls.record, [PHONE]);
-  assert.equal(open.calls.logOut.length, 1);
-  assert.equal(open.calls.deferred, 0, "already after the response: logged inline");
-
-  const tpl = fake({ flags: { thank_you_auto: true, thank_you_template_approved: true }, inboundAgo: 30 * HOUR });
-  assert.deepEqual(await autoThankYou({ ...AUTO, trigger: "fathom" }, tpl.deps), { sent: true, via: "template" });
-  assert.deepEqual(tpl.calls.sendTemplate, [[E164, "Meera"]]);
-
-  const shut = fake({ flags: { thank_you_auto: true }, inboundAgo: 30 * HOUR });
-  assert.deepEqual(await autoThankYou(AUTO, shut.deps), { sent: false, reason: "window_closed" });
-  sentNothing(shut.calls);
-});
-
-test("the automatic path only thanks a fresh call, and never one whose summary has already gone", async () => {
-  const on = { flags: { thank_you_auto: true } };
-  const cases: [Partial<typeof AUTO>, string][] = [
-    [{ callStart: "" }, "no_call_time"],
-    [{ callStart: "not a date" }, "no_call_time"],
-    [{ callStart: new Date(NOW - AUTO_MAX_AGE_MS - 60_000).toISOString() }, "call_too_old"],
-    [{ callStart: new Date(NOW + 5 * HOUR).toISOString() }, "call_not_yet"],
-  ];
-  for (const [patch, reason] of cases) {
-    const { deps, calls } = fake(on);
-    assert.deepEqual(await autoThankYou({ ...AUTO, ...patch }, deps), { sent: false, reason }, reason);
-    sentNothing(calls);
-  }
-  const summarised = fake({ ...on, marks: { summary_sent: { at: NOW - 10 * 60_000, url: "https://drive/x" } } });
-  assert.deepEqual(await autoThankYou(AUTO, summarised.deps), { sent: false, reason: "summary_already_sent" });
-  sentNothing(summarised.calls);
-  // A summary from an earlier call is not this call's.
-  const earlier = fake({ ...on, marks: { summary_sent: { at: CALL_MS - 9 * 24 * HOUR, url: "" } } });
-  assert.deepEqual(await autoThankYou(AUTO, earlier.deps), { sent: true, via: "session" });
-});
-
-test("the automatic path never throws, whatever breaks", async () => {
-  const broken = fake({ flagsThrow: true });
-  assert.deepEqual(await autoThankYou(AUTO, broken.deps), { sent: false, reason: "error" });
-  const failing: Partial<ThankYouDeps> = {
-    ...fake({ flags: { thank_you_auto: true } }).deps,
-    sendText: async () => { throw new Error("socket hang up"); },
-  };
-  assert.deepEqual(await autoThankYou(AUTO, failing), { sent: false, reason: "error" });
-});
-
-test("she replied STOP: the automatic path sends nothing, his tap never uses the template", async () => {
-  // Automatic: nothing at all, whatever the window.
-  for (const inboundAgo of [2 * HOUR, 30 * HOUR]) {
-    const auto = fake({ flags: { thank_you_auto: true, thank_you_template_approved: true }, inboundAgo, optedOut: true });
-    assert.deepEqual(await autoThankYou(AUTO, auto.deps), { sent: false, reason: "opted_out" });
-    sentNothing(auto.calls);
-  }
+test("she replied STOP: his tap never uses the template", async () => {
   // His tap, window shut, template approved: refused rather than templated.
   const shut = fake({ flags: { thank_you_template_approved: true }, inboundAgo: 30 * HOUR, optedOut: true });
   assert.deepEqual(await sendThankYou(MEERA, shut.deps), { done: false, reason: "opted_out" });
@@ -525,9 +456,9 @@ test("she replied STOP: the automatic path sends nothing, his tap never uses the
   });
   assert.equal((await sendThankYou(MEERA, refused.deps)).done, false);
   assert.equal(refused.calls.sendTemplate.length, 0, "no template after STOP");
-  // A list that cannot be read is not an opt-out.
-  const unknown = fake({ flags: { thank_you_auto: true }, inboundAgo: 2 * HOUR, optedOut: null });
-  assert.deepEqual(await autoThankYou(AUTO, unknown.deps), { sent: true, via: "session" });
+  // A list that cannot be read is not an opt-out: the approved template still goes.
+  const unknown = fake({ flags: { thank_you_template_approved: true }, inboundAgo: 30 * HOUR, optedOut: null });
+  assert.deepEqual(await sendThankYou(MEERA, unknown.deps), { done: true, via: "template", messageId: "wamid.TPL" });
 });
 
 test("every outcome of his tap maps to the reply the route documents", () => {
