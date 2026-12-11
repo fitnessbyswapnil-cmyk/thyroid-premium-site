@@ -87,12 +87,13 @@ export type LeadRow = {
   paidAmount: number | null;
   score: number | null;
   /**
-   * Where `score` came from. "intent" = her Cal.com qualifying answers scored
-   * for likelihood to buy (lib/lead-score). "severity" = the quiz funnel's
-   * symptom score from the sheet, which says how bad her thyroid is, not
-   * whether she will pay. Intent wins when both exist.
+   * Where `score` came from. "lead" = the desk's Lead score from her /decode
+   * quiz answers plus whether she booked (lib/lead-score-100). "intent" = her
+   * Cal.com qualifying answers scored for likelihood to buy (lib/lead-score).
+   * "severity" = the quiz funnel's symptom score from the sheet, which says
+   * how bad her thyroid is, not whether she will pay. Lead wins, then intent.
    */
-  scoreBasis: "intent" | "severity" | null;
+  scoreBasis: "lead" | "intent" | "severity" | null;
   /** Qualifying questions answered, out of 10 — how much the intent score rests on. */
   scoreAnswered: number;
   showed: string; // "Y" | "N" | ""

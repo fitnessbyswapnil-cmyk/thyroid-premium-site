@@ -61,6 +61,7 @@
  */
 import { canonicalEmail, isOwnerPhone, isOwnerTest } from "./owner-filter.ts";
 import { SCORECARD_KEYS, labelFor } from "./scorecard.ts";
+import type { LeadAnswers } from "./lead-score-100.ts";
 
 /**
  * One payment of this much or more is programme revenue and a win (decision 2).
@@ -129,6 +130,8 @@ export type LeadRecord = {
   thyroidScore?: number | null;
   /** "UTM Content" — the ad that brought her, as the row holds it. Read only by outcomesByAd. */
   adId?: string;
+  /** Her quiz answers by header name (lib/lead-score-100): only for the desk's Lead score; never sent anywhere. */
+  answers?: LeadAnswers;
 };
 
 export type BookingRecord = {

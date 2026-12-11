@@ -235,7 +235,7 @@ function WomanRow({ t, c, adminKey }: { t: Tokens; c: ClientCard; adminKey: stri
           <div style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: SP[2], flexWrap: "wrap" }}>
               <p style={{ fontSize: FS.md, fontWeight: 700, color: t.ink1, margin: 0, lineHeight: 1.3 }}>{c.name || "No name"}</p>
-              <ScoreChip t={t} score={c.score} />
+              <ScoreChip t={t} score={c.score} band={c.lead?.band} parts={c.lead?.parts} />
             </div>
             {c.context && <p style={{ fontSize: FS.sm, color: t.ink2, margin: "2px 0 0", lineHeight: 1.45 }}>{c.context}</p>}
           </div>

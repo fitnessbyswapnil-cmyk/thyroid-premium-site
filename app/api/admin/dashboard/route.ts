@@ -20,6 +20,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { budgetAnswer, scoreBooking } from "@/lib/lead-score";
+import { answerColumns, answersFromRow, leadScore100 } from "@/lib/lead-score-100";
 import { checkAdminKey, getSheetsClient, fetchCalBookingState, SHEET_NAME, type LeadRow } from "../_lib";
 import { readMessages } from "@/lib/wa-messages";
 import { isTestIdentity, isWonRow } from "@/lib/metrics";
@@ -125,6 +126,9 @@ export async function GET(req: NextRequest) {
       msg3: col("Msg3 Sent", -1),
     };
 
+    // Where each /decode quiz answer sits in this sheet, found once by header.
+    const AC = answerColumns(hdr);
+
     const cell = (r: string[], i: number) => (r[i] ?? "").toString().trim();
 
     /**
@@ -194,6 +198,12 @@ export async function GET(req: NextRequest) {
       const calAnswers = emailKey ? cal.state.answers.get(emailKey) : undefined;
       const intent = calAnswers ? scoreBooking(calAnswers) : null;
       const sheetScore = num(cell(r, C.score));
+      const booked = calActive || (sheetBooked && !calCancelled);
+      // The desk's one Lead score (lib/lead-score-100), from her quiz answers
+      // plus whether she booked. Confirmed, report sent and replied are not
+      // known here, so they count as no: this list can read up to 15 points
+      // lower than the card on Today for the same woman.
+      const ls = leadScore100(answersFromRow(AC, r), { booked, confirmed: false, reportSent: false, replied: false });
       leads.push({
         row: i + 1,
         ts,
@@ -204,7 +214,7 @@ export async function GET(req: NextRequest) {
         email,
         source: cell(r, C.source).toLowerCase(),
         adId: cell(r, C.adId),
-        booked: calActive || (sheetBooked && !calCancelled),
+        booked,
         cancelled: calCancelled && !calActive,
         sessionDate: cell(r, C.sessionDate),
         tier: cell(r, C.quizTier) || codeWrittenTier(cell(r, C.tier)),
@@ -216,10 +226,12 @@ export async function GET(req: NextRequest) {
         budget: (C.budget >= 0 ? cell(r, C.budget) : "") || (calAnswers ? budgetAnswer(calAnswers) : ""),
         paid: C.paid >= 0 && cell(r, C.paid).toUpperCase() === "Y",
         paidAmount: C.paidAmount >= 0 ? num(cell(r, C.paidAmount)) : null,
-        // Intent beats severity: a woman who can pay Rs 50,000 and decides
-        // alone is a better call than one with worse symptoms and no budget.
-        score: intent?.score ?? sheetScore,
-        scoreBasis: intent?.score != null ? "intent" : sheetScore != null ? "severity" : null,
+        // The Lead score first; then the Cal.com intent score; then the
+        // sheet's severity score. Intent beats severity: a woman who can pay
+        // Rs 50,000 and decides alone is a better call than one with worse
+        // symptoms and no budget.
+        score: ls?.score ?? intent?.score ?? sheetScore,
+        scoreBasis: ls ? "lead" : intent?.score != null ? "intent" : sheetScore != null ? "severity" : null,
         scoreAnswered: intent?.answered ?? 0,
         // Always blank from here. Whether she joined has one record, the
         // Calls sheet: the Analytics screen fills this from

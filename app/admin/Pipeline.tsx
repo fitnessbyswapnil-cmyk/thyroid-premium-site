@@ -892,7 +892,7 @@ export default function Pipeline({ dark = false }: { dark?: boolean }) {
               <>
                 <div style={{ marginTop: 10, fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5, color: t.ink2, display: "flex", gap: "4px 18px", flexWrap: "wrap" }}>
                   {r.city ? <span>{r.city}</span> : null}
-                  {r.score != null ? <span style={mono(t)}>score {r.score}</span> : null}
+                  {r.score != null ? <span style={mono(t)}>lead {r.score}</span> : null}
                   {r.call?.pricePitched != null ? (
                     <span style={mono(t)}>
                       pitched {rupee(r.call.pricePitched)}

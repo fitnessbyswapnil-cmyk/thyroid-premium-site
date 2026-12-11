@@ -218,12 +218,13 @@ type Lead = {
   paidAmount: number | null;
   score: number | null;
   /**
-   * Where `score` came from. "intent" = her Cal.com qualifying answers scored
-   * for likelihood to buy (lib/lead-score). "severity" = the quiz funnel's
-   * symptom score from the sheet, which says how bad her thyroid is, not
-   * whether she will pay. Intent wins when both exist.
+   * Where `score` came from. "lead" = the desk's Lead score from her /decode
+   * quiz answers plus whether she booked (lib/lead-score-100). "intent" = her
+   * Cal.com qualifying answers scored for likelihood to buy (lib/lead-score).
+   * "severity" = the quiz funnel's symptom score from the sheet, which says
+   * how bad her thyroid is, not whether she will pay. Lead wins, then intent.
    */
-  scoreBasis: "intent" | "severity" | null;
+  scoreBasis: "lead" | "intent" | "severity" | null;
   /** Qualifying questions answered, out of 10 — how much the intent score rests on. */
   scoreAnswered: number;
   showed: string;
@@ -1984,7 +1985,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                       <div key={l.row} style={{ ...row, display: "flex", alignItems: "center", gap: SP[3], flexWrap: "wrap", minHeight: 56, boxSizing: "border-box", padding: "8px 12px 8px 16px" }}>
                         <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontWeight: 700, fontSize: FS.md, minWidth: 76 }}>{time}</span>
                         <span style={{ fontWeight: 600, fontSize: FS.md }}>{l.name || "—"}</span>
-                        <span style={{ fontSize: FS.sm, color: t.ink2 }}>score {l.score ?? "–"}</span>
+                        <span style={{ fontSize: FS.sm, color: t.ink2 }}>lead score {l.score ?? "–"}</span>
                         <span style={{ fontSize: FS.sm, fontWeight: 500, color: rc, marginLeft: "auto" }}>{rl}</span>
                         {l.phone && (
                           <a href={waHref(l.phone, buildTodayReminder(l))} target="_blank" rel="noreferrer"
@@ -2281,7 +2282,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                       <div style={{ display: "flex", flexDirection: "column", maxHeight: 480 }}>
                         <div style={{ padding: "8px 12px 8px 20px", borderBottom: `1px solid ${t.hairline}`, display: "flex", alignItems: "center", gap: SP[2], flexWrap: "wrap" }}>
                           <span style={{ fontSize: FS.md, fontWeight: 600 }}>{th.name || lead?.name || `+${th.phone}`}</span>
-                          {lead?.score != null && <span style={{ fontSize: FS.sm, color: t.ink2 }}>score {lead.score}</span>}
+                          {lead?.score != null && <span style={{ fontSize: FS.sm, color: t.ink2 }}>lead score {lead.score}</span>}
                           {lead?.paid && <span style={{ fontSize: FS.xs, fontWeight: 700, color: t.won }}>PAID</span>}
                           <span style={{ marginLeft: "auto", fontSize: FS.xs, fontWeight: 600, color: open ? t.teal : t.ink2 }}>
                             {open ? `${hrs > 0 ? `${hrs}h` : `${th.windowMinutesLeft}m`} free-reply window` : "window closed"}
@@ -2349,7 +2350,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
             <div style={{ ...card, overflowX: "auto", marginBottom: GAP_SECTION }}>
               <p style={sectionTitle}>Latest leads — tap to act</p>
               <div style={{ display: "flex", gap: SP[1], flexWrap: "wrap", marginBottom: SP[4] }}>
-                {["All", "₹20k ready", "Best 75+", "New", "Booked", "Cancelled", "No-show"].map((f) => (
+                {["All", "₹20k ready", "Hot 75+", "New", "Booked", "Cancelled", "No-show"].map((f) => (
                   <button
                     key={f}
                     onClick={() => setLeadFilter(f)}
@@ -2367,7 +2368,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: FS.base, lineHeight: 1.45, minWidth: 820 }}>
                 <thead>
                   <tr style={{ color: t.ink2, textAlign: "left" }}>
-                    {["When", "Name", "Score", "Budget", "Src", "Session", "Contact", "Outcome"].map((h) => (
+                    {["When", "Name", "Lead score", "Budget", "Src", "Session", "Contact", "Outcome"].map((h) => (
                       <th key={h} style={{ padding: "10px 10px", fontWeight: 600, fontSize: FS.sm, whiteSpace: "nowrap", borderBottom: `1px solid ${t.hairline}` }}>{h}</th>
                     ))}
                   </tr>
@@ -2378,7 +2379,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                       // Sorting follow-up by who can actually fund the programme
                       // is the whole point of asking the budget question.
                       if (leadFilter === "₹20k ready") return budgetRank(l.budget) === 3;
-                      if (leadFilter === "Best 75+") return (l.score ?? 0) >= 75;
+                      if (leadFilter === "Hot 75+") return (l.score ?? 0) >= 75;
                       // A cancelled lead has booked:false but is emphatically not
                       // "New" — she is further down the funnel than a fresh lead.
                       if (leadFilter === "New") return !l.booked && !l.cancelled && l.showed === "" && (l.closedAmt ?? 0) <= 0;
@@ -2407,7 +2408,9 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                           <span
                             style={{ color: scColor, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
                             title={
-                              l.scoreBasis === "intent"
+                              l.scoreBasis === "lead"
+                                ? "Lead score from her quiz answers and whether she booked. Confirmed, report and reply are not counted here, so it can read up to 15 lower than on Today."
+                                : l.scoreBasis === "intent"
                                 ? `Buying intent, from ${l.scoreAnswered} of 10 qualifying answers. Weighted on budget, decision-maker and urgency.`
                                 : l.scoreBasis === "severity"
                                   ? "Quiz symptom severity — how bad her thyroid is, not whether she will pay."

@@ -57,6 +57,7 @@ import { CONFIRM_SALE_WORDS } from "./confirm-sale.ts";
 import { NO_QUIZ_ROW_LABEL, NO_QUIZ_ROW_MESSAGE, markedElsewhere } from "./sale-place.ts";
 import type { Mark, MarkKind, Marks } from "./journey-marks.ts";
 import { isFreshIdeal } from "./ideal-client-fresh.ts";
+import { leadScore100, type LeadActions, type LeadAnswers, type LeadBand, type LeadScorePart } from "./lead-score-100.ts";
 
 // ── Owner-confirmable rules. One place each. ────────────────────────────────
 
@@ -175,6 +176,8 @@ export type CardFacts = {
   reportPending?: { mediaId: string; count: number } | null;
   /** Her quiz "Thyroid Score", 0-100, or null. */
   score?: number | null;
+  /** Her quiz answers (lib/lead-score-100), or null when none are on her rows. */
+  answers?: LeadAnswers | null;
   marks: Marks;
   inbox: InboxStats;
   /** Her item on lib/journey's needs-action list, and its place on it. */
@@ -278,8 +281,14 @@ export type ClientCard = {
   report: { url: string; count: number; mediaId?: string } | null;
   /** A report she sent that is not in Drive yet: opened through /api/admin/media. Null when `report` is set. */
   reportPending: { mediaId: string; count: number } | null;
-  /** Her quiz "Thyroid Score", 0-100, or null when she has none. */
+  /** Her Lead score, 0-100 (lib/lead-score-100); null when she answered fewer than three questions. */
   score: number | null;
+  /** Its band and the seven parts, for the chip's breakdown. */
+  lead: { band: LeadBand; parts: LeadScorePart[] } | null;
+  /** The thyroid-signs score her result showed her (0-100), kept for reference. */
+  thyroidScore: number | null;
+  /** Her quiz answers (lib/lead-score-100), for the Duet page. Null when none are on her rows. */
+  answers?: LeadAnswers | null;
   /** wa.me for the quiet WhatsApp link. */
   wa: string;
   /** The drop-off funnel (Today): the furthest of Lead … Paid she reached. */
@@ -433,6 +442,7 @@ export function factsOf(j: Journey, ctx: CardContext): CardFacts {
     report: report ? { url: report.url, count: report.count, savedAt: report.savedAt, mediaId: report.mediaId } : null,
     reportPending: !report && phone ? ctx.unsavedReports?.get(phone) ?? null : null,
     score: j.thyroidScore ?? null,
+    answers: j.answers ?? null,
     marks: (phone && ctx.marks?.get(phone)) || {},
     inbox: (phone && ctx.inbox?.get(phone)) || EMPTY_INBOX,
     action: q?.item ?? null,
@@ -1232,6 +1242,24 @@ function waitingReason(f: CardFacts, now: number): string {
   return STAGE_LABEL[f.stage];
 }
 
+/**
+ * What she did after the quiz, for her Lead score. Confirmed and report read
+ * the card's own Confirm and Report steps, so the score and the strip agree.
+ *  - booked: a booking that is not cancelled, or a call she came to.
+ *  - confirmed: the Confirm step is done (she replied after booking, or came to the call).
+ *  - reportSent: the Report step is done (in Drive), or a report she sent is still waiting for Drive.
+ *  - replied: she has written to the business number at least once.
+ */
+export function leadActionsOf(f: CardFacts, steps: readonly JourneyStep[]): LeadActions {
+  const done = (key: StepKey) => steps.some((s) => s.key === key && s.state === "done");
+  return {
+    booked: (!!f.booking && !f.booking.cancelled) || callDone(f),
+    confirmed: done("confirm"),
+    reportSent: done("report") || !!f.report || !!f.reportPending,
+    replied: f.inbox.lastIn > 0,
+  };
+}
+
 /** Everything the card shows, from the facts. */
 export function buildCard(f: CardFacts, now: number): ClientCard {
   const built: { action: CardAction; secondaryOnly: boolean }[] = [];
@@ -1258,6 +1286,8 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
   const r = reviewState(f, now);
   const callAt = finite(start) && (f.booking || f.call) ? new Date(start).toISOString() : "";
   const item = itemOf(f, primary ?? secondary[0] ?? null, callAt);
+  const steps = stepsOf(f, now);
+  const lead = leadScore100(f.answers, leadActionsOf(f, steps));
   return {
     key: f.key,
     name: f.name,
@@ -1267,7 +1297,7 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
     stageLabel: STAGE_LABEL[f.stage],
     context: contextLine(f, now),
     status: statusOf(f, primary, now),
-    steps: stepsOf(f, now),
+    steps,
     primary,
     secondary,
     urgency,
@@ -1278,7 +1308,10 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
     summaryDue: r ? { at: new Date(r.due).toISOString(), overdue: r.overdue } : null,
     report: f.report ? { url: f.report.url, count: f.report.count, mediaId: f.report.mediaId } : null,
     reportPending: f.report ? null : f.reportPending ?? null,
-    score: f.score ?? null,
+    score: lead?.score ?? null,
+    lead: lead ? { band: lead.band, parts: lead.parts } : null,
+    thyroidScore: f.score ?? null,
+    answers: f.answers ?? null,
     wa: f.draft?.wa || waPlain(f.phone),
     drop: dropStepOf(f),
     reached: reachedList(f.reached),
