@@ -10,7 +10,9 @@
  *  - an approval: the fact that Meta approved a drafted template, which the
  *    code cannot see. Shown read-only as "Draft, not submitted to Meta" until
  *    he confirms, in two taps, that WhatsApp Manager shows it approved;
- *  - reserved: shown disabled, "Coming later".
+ *  - reserved: kept out of view. The two reserved switches (follow-ups,
+ *    onboarding) are replaced by the followups_auto and onboarding_auto modes
+ *    below; their rows stay in ROWS so every FlagKey still has one.
  *
  * ROWS is keyed by FlagKey, so a switch added to lib/automation-flags without
  * a row here fails the type check rather than quietly not appearing.
@@ -186,7 +188,7 @@ const ROWS: Record<FlagKey, Row> = {
   onboarding_enabled: { kind: "later", label: "Onboarding messages", help: "Onboarding stays a button you press." },
 };
 
-const ORDER = Object.keys(ROWS) as FlagKey[];
+const ORDER = (Object.keys(ROWS) as FlagKey[]).filter((k) => ROWS[k].kind !== "later");
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -339,9 +341,6 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
     const row = ROWS[k];
     const on = flags?.[k] === true;
     const saving = busy === k;
-    if (row.kind === "later") {
-      return <div style={{ display: "flex", alignItems: "center", gap: 8 }}>{chip("Coming later", t.ink2, t.sunk)}{sw(k, false, true)}</div>;
-    }
     if (row.kind === "approval" && !on) {
       return chip(saving ? "Saving…" : "Draft, not submitted to Meta", t.ink2, t.sunk);
     }
@@ -449,7 +448,7 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
               <li key={k} style={{ borderTop: `1px solid ${t.hairline}`, padding: "16px 0" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: FS.md, fontWeight: 500, lineHeight: 1.35, color: row.kind === "later" ? t.ink2 : t.ink1 }}>{row.label}</div>
+                    <div style={{ fontSize: FS.md, fontWeight: 500, lineHeight: 1.35, color: t.ink1 }}>{row.label}</div>
                     <div style={{ fontSize: FS.sm, lineHeight: 1.5, color: t.ink2, marginTop: 4 }}>{row.help}</div>
                   </div>
                   <div style={{ flex: "none" }}>{control(k)}</div>

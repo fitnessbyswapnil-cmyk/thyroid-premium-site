@@ -90,7 +90,7 @@
 @media (max-width: 640px) {
   .desk-head { padding: 10px 14px !important; gap: 10px 14px !important; }
   .desk-head nav { order: 3; width: 100%; justify-content: space-between; }
-  .desk-head nav button { flex: 1; padding: 8px 10px !important; }
+  .desk-head nav button, .desk-head nav a { flex: 1; padding: 8px 10px !important; }
   .desk-clock { display: none; }
   .desk-body { padding: 20px 14px 72px !important; }
 }
@@ -111,3 +111,19 @@
   .letters-preview { position: static !important; }
   .letters-actions { position: static !important; }
 }
+
+/* Aaj: a call row is time | who and what is ready | Open call; a lead row is
+   who | Lead score | chips. On a phone the button and the chips take a row of
+   their own. */
+.aaj-call { display: grid; grid-template-columns: 92px minmax(0, 1fr) 148px; gap: 10px 18px; align-items: start; }
+.aaj-lead { display: grid; grid-template-columns: minmax(150px, 220px) 224px minmax(0, 1fr); gap: 8px 20px; align-items: center; }
+@media (max-width: 640px) {
+  .aaj-call { grid-template-columns: 76px minmax(0, 1fr); }
+  .aaj-call .aaj-go { grid-column: 1 / -1; }
+  .aaj-lead { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+
+/* Numbers: figures and answer lists in as many columns as fit. */
+.num-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 18px 24px; }
+@media (max-width: 640px) { .num-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
+.num-pays { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
