@@ -108,15 +108,17 @@ test("yesterday's spend: a clean refresh after midnight decides; a missing day i
   assert.equal(yesterdaySpendOf(null, NOW), null);
 });
 
-test("WhatsApp failure rate: failed over all messages; no messages is no rate", () => {
-  const rows = (failed: number, ok: number) => [
-    ...Array.from({ length: failed }, () => ({ status: "failed" })),
-    ...Array.from({ length: ok }, (_, i) => ({ status: ["sent", "delivered", "read"][i % 3] })),
+test("WhatsApp failure rate: failed and capped (#131049) over all messages in 24 hours; no messages is no rate", () => {
+  const rows = (failed: number, ok: number, capped = 0) => [
+    ...Array.from({ length: failed }, (_, i) => ({ messageId: `f${i}`, status: "failed" as const, statusAt: NOW - 1000, errorCode: 131026 })),
+    ...Array.from({ length: capped }, (_, i) => ({ messageId: `c${i}`, status: "failed" as const, statusAt: NOW - 1000, errorCode: 131049 })),
+    ...Array.from({ length: ok }, (_, i) => ({ messageId: `o${i}`, status: (["sent", "delivered", "read"] as const)[i % 3], statusAt: NOW - 1000, errorCode: null })),
   ];
-  assert.equal(waFailureRateOf(rows(1, 9)), 0.1);
-  assert.equal(healthDot({ ...healthy, waFailureRate: waFailureRateOf(rows(2, 8)) }, NOW).checks.whatsapp, "alert");
-  assert.equal(waFailureRateOf([]), null);
-  assert.equal(waFailureRateOf(null), null);
+  assert.equal(waFailureRateOf(rows(1, 9), NOW), 0.1);
+  assert.equal(waFailureRateOf(rows(1, 8, 1), NOW), 0.2, "the cap counts as a failure");
+  assert.equal(healthDot({ ...healthy, waFailureRate: waFailureRateOf(rows(2, 8), NOW) }, NOW).checks.whatsapp, "alert");
+  assert.equal(waFailureRateOf([], NOW), null);
+  assert.equal(waFailureRateOf(null, NOW), null);
 });
 
 // ── Since when ──────────────────────────────────────────────────────────────

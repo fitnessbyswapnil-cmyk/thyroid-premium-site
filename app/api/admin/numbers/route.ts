@@ -49,7 +49,7 @@ async function healthOf(now: number, ads: AdsCacheView | null): Promise<HealthRe
       now,
       ads,
       fathomHealthy,
-      waFailureRate: async (t) => waFailureRateOf(await readStatuses(t - DAY_MS, { db: async () => db })),
+      waFailureRate: async (t) => waFailureRateOf(await readStatuses(t - DAY_MS, { db: async () => db }), t),
     }),
     readHealthHeartbeats(db),
   ]);

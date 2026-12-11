@@ -46,7 +46,7 @@ const DAY_MS = 86_400_000;
 const DEFAULT_DEPS: HealthJobDeps = {
   readAds: readAdsCache,
   fathomHealthy,
-  waFailureRate: async (now) => waFailureRateOf(await readStatuses(now - DAY_MS)),
+  waFailureRate: async (now) => waFailureRateOf(await readStatuses(now - DAY_MS), now),
 };
 
 export async function runHealthJobs(ctx: JobCtx, deps: HealthJobDeps = DEFAULT_DEPS): Promise<JobResult> {

@@ -23,6 +23,7 @@
  *
  * Nothing here sends a message or a Meta event.
  */
+import { deliveryHealth, type StatusRowLike } from "./wa-delivery.ts";
 import type { D1Database } from "./ledger.ts";
 import { readHealthInputs, pollStatus, pollBannerText, type HealthInputs } from "./poll-health.ts";
 import { sumSpend } from "./ads-cache.ts";
@@ -131,12 +132,12 @@ export function yesterdaySpendOf(ads: AdsCacheView | null, now: number): number 
 // ── WhatsApp failures ───────────────────────────────────────────────────────
 
 /**
- * Failed ÷ all, over lib/wa-status rows (one per message, its latest status).
- * null when there are no rows: no message, no rate.
+ * Failed ÷ all over the last 24 hours, lib/wa-delivery deliveryHealth over
+ * lib/wa-status rows: a failure with any code, the #131049 marketing cap
+ * included. null when there are no rows: no message, no rate.
  */
-export function waFailureRateOf(rows: readonly { status: string }[] | null): number | null {
-  if (!rows || rows.length === 0) return null;
-  return rows.filter((r) => r.status === "failed").length / rows.length;
+export function waFailureRateOf(rows: readonly StatusRowLike[] | null, now: number): number | null {
+  return deliveryHealth(rows, now)?.failureRate ?? null;
 }
 
 // ── Since when ──────────────────────────────────────────────────────────────
