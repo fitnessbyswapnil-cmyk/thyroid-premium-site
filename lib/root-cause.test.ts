@@ -73,3 +73,22 @@ test("SOURCE: the flow never prices, prescribes or diagnoses", () => {
   const lib = readFileSync(new URL("./root-cause.ts", import.meta.url), "utf8");
   assert.doesNotMatch(lib, /fetch\(|appendMessage|sendWhatsApp|sheets/, "pure: nothing is read or sent");
 });
+
+test("the body map flags her roots, marks checked places ok and leaves the rest unchecked", () => {
+  const f = buildFlow({
+    name: "Test",
+    answers: { diagnosis: "Yes, hypothyroid and on medication" },
+    markers: [
+      { name: "TSH", value: 9.1, unit: "mIU/L", low: 0.4, high: 4.5 },
+      { name: "Vitamin B12", value: 410, unit: "pg/mL", low: 200, high: 900 },
+    ],
+  });
+  const z = Object.fromEntries(f.zones.map((x) => [x.id, x]));
+  assert.equal(z.thyroid.status, "flag");
+  assert.equal(z.thyroid.detail, "TSH");
+  assert.equal(z.energy.status, "ok", "B12 inside its range is shown as fine");
+  assert.equal(z.sugar.status, "none");
+  const q = buildFlow({ name: "Test", answers: { diagnosis: "Yes, hypothyroid and on medication", age: "41 to 50" } });
+  assert.deepEqual(q.zones.filter((x) => x.status === "flag").map((x) => x.id), ["thyroid", "hormone"]);
+  assert.ok(q.zones.every((x) => x.status !== "ok"), "without a report nothing is called fine");
+});

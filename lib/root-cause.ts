@@ -97,6 +97,8 @@ export const SYMPTOMS: ReadonlyArray<{ label: string; roots: RootId[] }> = [
 export type ChainNode = { root: RootId | null; title: string; text: string; tags: string[] };
 export type MarkerRow = Marker & { status: MarkerStatus };
 export type ReportState = "none" | "waiting" | "read";
+/** One place on the body map: flagged when it is one of her roots, ok when her report shows it in range. */
+export type BodyZone = { id: Exclude<RootId, "other">; name: string; status: "flag" | "ok" | "none"; detail: string };
 
 export type RootCauseFlow = {
   name: string;
@@ -105,6 +107,7 @@ export type RootCauseFlow = {
   report: { state: ReportState; bad: number; total: number; groups: { root: RootId; rows: MarkerRow[] }[] };
   /** The roots she has, in chain order: from her report when it is read, else from her answers. */
   roots: RootId[];
+  zones: BodyZone[];
   chain: ChainNode[][];
   tail: ChainNode[];
   verdict: string;
@@ -204,6 +207,20 @@ export function buildFlow(input: {
     chain = nodes.length ? [nodes] : [];
   }
 
+  const zoneNames: Record<BodyZone["id"], string> = {
+    thyroid: "Thyroid", energy: "Iron and vitamins", fats: "Liver and blood fats",
+    sugar: "Sugar and insulin", hormone: "Hormones", inflam: "Inflammation",
+  };
+  const zones: BodyZone[] = (Object.keys(zoneNames) as BodyZone["id"][]).map((id) => {
+    const mine = rows.filter((m) => rootOfMarker(m.name) === id);
+    const off = mine.filter((m) => m.status !== "ok");
+    if (roots.includes(id)) {
+      const told = chain.flat().find((n) => n.root === id)?.tags[0] ?? "";
+      return { id, name: zoneNames[id], status: "flag", detail: off.length ? off.slice(0, 2).map((m) => m.name).join(", ") : told.replace(/^You told me: /, "") };
+    }
+    return mine.length ? { id, name: zoneNames[id], status: "ok", detail: "" } : { id, name: zoneNames[id], status: "none", detail: "" };
+  });
+
   const stuckWords = a.stuck ? lower(a.stuck) : "so long";
   const tail: ChainNode[] = [
     { root: null, title: "Your body burns less, and stores more", text: "Every cell is running in low-power mode.", tags: [] },
@@ -256,6 +273,7 @@ export function buildFlow(input: {
     symptoms,
     report: { state: reportState, bad: bad.length, total: rows.length, groups },
     roots,
+    zones,
     chain,
     tail,
     verdict,
