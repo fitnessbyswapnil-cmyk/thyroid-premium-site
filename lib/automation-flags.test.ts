@@ -48,7 +48,7 @@ function fakeD1(opts: { failReads?: boolean } = {}) {
 
 const allOff = () => Object.fromEntries(FLAG_KEYS.map((k) => [k, false]));
 
-test("the six switches, all known, and the two reserved ones", () => {
+test("the ten switches, all known, and the two reserved ones", () => {
   assert.deepEqual([...FLAG_KEYS], [
     "thank_you_auto",
     "thank_you_template_approved",
@@ -56,6 +56,10 @@ test("the six switches, all known, and the two reserved ones", () => {
     "confirm_reminder_template_approved",
     "followups_enabled",
     "onboarding_enabled",
+    "precall_map_template_approved",
+    "roadmap_template_approved",
+    "show_up_templates_approved",
+    "result_buttons_template_approved",
   ]);
   for (const k of FLAG_KEYS) assert.ok(isFlagKey(k));
   for (const bad of ["", "thank_you", "flag:thank_you_auto", "THANK_YOU_AUTO", null, 1, undefined]) assert.equal(isFlagKey(bad), false);

@@ -18,6 +18,10 @@
  *    approved a template drafted in docs/templates. Until he says so, the
  *    message falls back to "Send from your phone" once her 24-hour window is
  *    shut, because sending an unapproved template fails the whole message.
+ *  - precall_map_template_approved, roadmap_template_approved,
+ *    show_up_templates_approved and result_buttons_template_approved are the
+ *    same kind of fact for precall_map_ready_v1, roadmap_ready_v1, the three
+ *    show-up templates and assessment_result_v3.
  *  - followups_enabled and onboarding_enabled are reserved. The owner decided
  *    (10-Nov-2026) that follow-ups and onboarding stay his click, so nothing
  *    reads them and the admin route refuses to turn them on (COMING_LATER).
@@ -38,6 +42,10 @@ export const FLAG_KEYS = [
   "confirm_reminder_template_approved",
   "followups_enabled",
   "onboarding_enabled",
+  "precall_map_template_approved",
+  "roadmap_template_approved",
+  "show_up_templates_approved",
+  "result_buttons_template_approved",
 ] as const;
 
 export type FlagKey = (typeof FLAG_KEYS)[number];
