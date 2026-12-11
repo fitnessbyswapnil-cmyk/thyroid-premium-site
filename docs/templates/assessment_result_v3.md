@@ -1,6 +1,6 @@
 # assessment_result_v3
 
-**DRAFT, NOT SUBMITTED.** Nothing in this file has been sent to Meta. It is
+**DRAFT — NOT SUBMITTED.** Nothing in this file has been sent to Meta. It is
 submitted only after the owner OKs the text, by him, in WhatsApp Manager on
 WABA `976081968452524` ("Heal Thyroid With Swapnil", +91 79784 60386). Check the
 WABA id **and** the phone before creating it.
@@ -16,7 +16,7 @@ money-gated woman (result-only): she keeps v2.
 | Name | `assessment_result_v3` |
 | Category | UTILITY |
 | Language | English (`en`) |
-| Body parameters | 4, exactly as v2 |
+| Body parameters | 4 |
 | `{{1}}` | her first name |
 | `{{2}}` | the date she completed the quiz, as she reads it, from `formatQuizDate` (e.g. "7 December 2026") |
 | `{{3}}` | her score out of 100 (the number she saw on screen) |
@@ -33,7 +33,7 @@ URL button, stop and tell the developer: the send then needs that index changed
 before the flag goes on. Quick replies take no parameter at send time; a tap
 comes back to the webhook as a `button` message whose text is the button text.
 
-## Body (exact, unchanged from v2)
+## Body (exact)
 
 ```text
 Hi {{1}}, here is your thyroid assessment result.

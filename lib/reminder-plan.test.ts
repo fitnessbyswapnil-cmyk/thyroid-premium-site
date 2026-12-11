@@ -1067,26 +1067,26 @@ test("each nudge's text is its approved words, her first name, then the page its
 
 test("window open: the text goes, is mirrored, and no template is sent", async () => {
   const f = nudgeFakes({ sent: true, messageId: "wamid.X" });
-  const r = await sendFreeNudge({ phone: "919999900001", name: "Test Lead", template: NUDGE1, channel: "text", capped: true }, f.deps);
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: true }, f.deps);
   assert.equal(r.via, "text");
   assert.equal(r.result.sent, true);
   assert.equal(r.mirrored, true);
-  assert.deepEqual(f.calls, ["text 919999900001 Hi Test, you"]);
+  assert.deepEqual(f.calls, ["text 919000000041 Hi Test, you"]);
   assert.ok(f.mirrored[0].startsWith(FREE_NUDGE_MIRROR_PREFIX + "Hi Test"));
 });
 
 test("text refused as outside the window: the template, from the run's budget", async () => {
   const f = nudgeFakes({ sent: false, error: "(#131047) Re-engagement message" });
-  const r = await sendFreeNudge({ phone: "919999900001", name: "Test Lead", template: NUDGE3, channel: "text", capped: false }, f.deps);
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE3, channel: "text", capped: false }, f.deps);
   assert.equal(r.via, "template");
   assert.equal(r.result.sent, true);
-  assert.deepEqual(f.calls.at(-1), `template 919999900001 ${NUDGE3} Test`);
+  assert.deepEqual(f.calls.at(-1), `template 919000000041 ${NUDGE3} Test`);
   assert.deepEqual(f.mirrored, [], "a template mirrors itself");
 });
 
 test("text refused as outside the window and she is held: nothing more this run", async () => {
   const f = nudgeFakes({ sent: false, error: "Her 24-hour reply window has closed" });
-  const r = await sendFreeNudge({ phone: "919999900001", name: "Test Lead", template: NUDGE1, channel: "text", capped: true }, f.deps);
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: true }, f.deps);
   assert.equal(r.via, "none");
   assert.equal(r.held, true);
   assert.equal(f.calls.length, 1, "only the text was tried");
@@ -1094,7 +1094,7 @@ test("text refused as outside the window and she is held: nothing more this run"
 
 test("text refused as outside the window with no budget left: nothing more this run", async () => {
   const f = nudgeFakes({ sent: false, error: "131047" }, undefined, 0);
-  const r = await sendFreeNudge({ phone: "919999900001", name: "Test Lead", template: NUDGE1, channel: "text", capped: false }, f.deps);
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: false }, f.deps);
   assert.equal(r.via, "none");
   assert.equal(r.held, false);
   assert.equal(f.calls.length, 1);
@@ -1102,7 +1102,7 @@ test("text refused as outside the window with no budget left: nothing more this 
 
 test("any other text failure is not retried as a template", async () => {
   const f = nudgeFakes({ sent: false, error: "network down" });
-  const r = await sendFreeNudge({ phone: "919999900001", name: "Test Lead", template: NUDGE1, channel: "text", capped: false }, f.deps);
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: false }, f.deps);
   assert.equal(r.via, "text");
   assert.equal(r.result.sent, false);
   assert.equal(f.calls.length, 1);
@@ -1110,15 +1110,15 @@ test("any other text failure is not retried as a template", async () => {
 
 test("window shut: the template as before, and no text is tried", async () => {
   const f = nudgeFakes({ sent: true });
-  const r = await sendFreeNudge({ phone: "919999900001", name: "Test Lead", template: NUDGE1, channel: "template", capped: false }, f.deps);
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "template", capped: false }, f.deps);
   assert.equal(r.via, "template");
-  assert.deepEqual(f.calls, [`template 919999900001 ${NUDGE1} Test`]);
+  assert.deepEqual(f.calls, [`template 919000000041 ${NUDGE1} Test`]);
 });
 
 test("a sender that throws is a failed send, never a thrown run", async () => {
   const f = nudgeFakes({ sent: true });
   const r = await sendFreeNudge(
-    { phone: "919999900001", name: "Test Lead", template: NUDGE1, channel: "text", capped: false },
+    { phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: false },
     { ...f.deps, sendText: async () => { throw new Error("boom"); } },
   );
   assert.equal(r.result.sent, false);
