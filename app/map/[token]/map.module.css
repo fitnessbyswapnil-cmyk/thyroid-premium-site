@@ -1,0 +1,515 @@
+/*
+ * Her Blocker Map, in the /decode clinic world: one cream ground, ink type,
+ * red for the numbers and the one button, green for "in range", the yellow
+ * marker-pen stroke under her call time, and one small wine block. Phone
+ * first (375 px); the print rules lay the same page on one A4 sheet for
+ * "Download PDF".
+ */
+
+.page {
+  --cream: #fbf7f0;
+  --red: #b01030;
+  --red-hover: #9a0d29;
+  --red-press: #860b23;
+  --wine: #4f0716;
+  /* The brand green (#1b7f52) one step deeper, for text on its own tint (5.7:1). */
+  --green-ink: #166b45;
+  --yellow: #ffd75e;
+  --ink: #22090f;
+  --ink2: #5b4e48;
+  --ink3: #76665f;
+  --hair: #ede3d8;
+  --sand: #f5eee3;
+  --red-tint: #fcedee;
+  --green-tint: #e6f2eb;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  flex: 1;
+  width: 100%;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--f-sans), Inter, system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.page ::selection {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.col {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 24px 20px 40px;
+}
+
+/* ── Who it is from ─────────────────────────────────────────────────────── */
+
+.coach {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--red);
+}
+
+.coachText {
+  margin: 0;
+  line-height: 1.3;
+}
+
+.coachText strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.coachText span {
+  display: block;
+  font-size: 13px;
+  color: var(--ink3);
+}
+
+/* ── Her name and her call ──────────────────────────────────────────────── */
+
+.title {
+  margin: 28px 0 14px;
+  font-family: var(--f-serif), Poppins, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: clamp(28px, 8.2vw, 38px);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.call {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 0 12px;
+  font-size: 17px;
+}
+
+.callLabel {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+/* The marker-pen stroke of /decode (.proof-cond): the bottom 42% of the line. */
+.mark {
+  background: linear-gradient(to top, var(--yellow) 0 42%, transparent 42%) no-repeat left / 100% 100%;
+  color: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0 0.08em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  animation: sweep 900ms var(--ease) 250ms both;
+}
+
+@keyframes sweep {
+  from {
+    background-size: 0% 100%;
+  }
+}
+
+.intro {
+  margin: 0;
+  max-width: 34ch;
+  color: var(--ink2);
+}
+
+/* ── Sections ───────────────────────────────────────────────────────────── */
+
+.section {
+  margin-top: 36px;
+}
+
+.h2 {
+  margin: 0 0 10px;
+  font-family: var(--f-serif), Poppins, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 19px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.h3 {
+  margin: 4px 0 4px;
+  font-family: var(--f-serif), Poppins, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+/* What she told me: her own words, under the gist of each question. */
+.signs {
+  margin: 0;
+}
+
+.sign {
+  padding: 12px 0;
+  border-top: 1px solid var(--hair);
+}
+
+.sign:last-child {
+  border-bottom: 1px solid var(--hair);
+}
+
+.sign dt {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink3);
+}
+
+.sign dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* The three named blockers. */
+.blockers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.blocker {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--hair);
+}
+
+.num {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+  font-family: var(--f-serif), Poppins, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.line {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: var(--ink2);
+}
+
+.basis,
+.basisQuiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.basis {
+  color: var(--wine);
+}
+
+.basisQuiet {
+  color: var(--ink3);
+  font-weight: 500;
+}
+
+.flags {
+  color: var(--red);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The two sealed ones. */
+.sealedBox {
+  margin-top: 4px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--sand);
+}
+
+.sealedHeading {
+  margin: 0 0 8px;
+  font-family: var(--f-serif), Poppins, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.sealed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sealed li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid rgba(34, 9, 15, 0.08);
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+.sealed li:first-child {
+  border-top: 0;
+}
+
+.sealed svg {
+  flex: none;
+  color: var(--wine);
+}
+
+.sealedLine {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--ink2);
+}
+
+/* Her report: value and the lab's own range, out-of-range rows first. */
+.report {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reportRow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--hair);
+}
+
+.reportRow:last-child {
+  border-bottom: 1px solid var(--hair);
+}
+
+.marker {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.value {
+  justify-self: end;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.range {
+  font-size: 13px;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ok,
+.off {
+  justify-self: end;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.off {
+  background: var(--red-tint);
+  color: var(--red);
+}
+
+.ok {
+  background: var(--green-tint);
+  color: var(--green-ink);
+}
+
+.note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink3);
+}
+
+/* ── What to bring: the one wine block ─────────────────────────────────── */
+
+.bring {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 36px;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--wine);
+  color: var(--cream);
+}
+
+.bring svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--yellow);
+}
+
+.bring p {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+/* ── Download ──────────────────────────────────────────────────────────── */
+
+.print {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 20px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--red);
+  color: #fff;
+  font-family: var(--f-serif), Poppins, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 16px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(34, 9, 15, 0.08), 0 10px 24px -14px rgba(176, 16, 48, 0.55);
+  transition: background-color 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.print:hover {
+  background: var(--red-hover);
+}
+
+.print:active {
+  background: var(--red-press);
+  transform: translateY(1px);
+}
+
+.print:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.footer {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hair);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark {
+    animation: none;
+  }
+  .print {
+    transition: none;
+  }
+}
+
+/* ── Download PDF: the same page on one A4 sheet ───────────────────────── */
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  .page {
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  .col {
+    max-width: none;
+    padding: 0;
+  }
+
+  .print {
+    display: none;
+  }
+
+  .mark {
+    animation: none;
+  }
+
+  .title {
+    margin: 14px 0 8px;
+    font-size: 26px;
+  }
+
+  .call {
+    font-size: 14px;
+    margin-bottom: 6px;
+  }
+
+  .section,
+  .bring {
+    margin-top: 16px;
+  }
+
+  .h2 {
+    font-size: 15px;
+    margin-bottom: 6px;
+  }
+
+  .sign,
+  .blocker,
+  .reportRow {
+    padding: 6px 0;
+  }
+
+  .sign dd {
+    font-size: 13.5px;
+  }
+
+  .line,
+  .marker,
+  .value {
+    font-size: 12.5px;
+  }
+
+  .sealedBox,
+  .bring {
+    padding: 10px 12px;
+  }
+
+  .section,
+  .blocker,
+  .reportRow,
+  .sealedBox,
+  .bring {
+    break-inside: avoid;
+  }
+
+  .footer {
+    margin-top: 14px;
+    padding-top: 8px;
+  }
+}
