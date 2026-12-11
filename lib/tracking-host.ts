@@ -76,12 +76,16 @@ export function isTrackingUrl(url?: string | null): boolean {
  * too, every dashboard session was recorded for Microsoft and the owner was
  * counted as a site visitor in Meta. No tracking snippet runs here now.
  *
+ * The private client pages are on the same list: her Blocker Map (/map/<token>)
+ * and her roadmap (/r/<token>). Their address is the only key to her page, so
+ * no tracking snippet may see it.
+ *
  * A whole path segment matches: /admin and /admin/x are internal, while
  * /administrator would not be. Add a path here whenever a new operator page
  * ships; lib/operator-pages-untracked.test.ts runs the real snippet against
  * each of these paths.
  */
-export const INTERNAL_PATHS = ["/admin", "/crm", "/inbox"] as const;
+export const INTERNAL_PATHS = ["/admin", "/crm", "/inbox", "/map", "/r"] as const;
 
 /** True for an operator page's path (see INTERNAL_PATHS). */
 export function isInternalPath(pathname?: string | null): boolean {
