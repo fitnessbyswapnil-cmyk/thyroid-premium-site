@@ -121,7 +121,9 @@ import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { sameIstDay } from "@/lib/next-action";
 import { joinChecksDue, ownerAlertPhone, runJoinAlerts } from "@/lib/owner-alert";
 import { readModes } from "@/lib/send-modes";
+import { CALLS_SHEET, parseCallRows } from "@/lib/crm-calls";
 import {
+  callOutcomesFrom,
   prepareShowUp,
   runShowUpStage,
   settleShowUpCap,
@@ -461,7 +463,17 @@ export async function GET(req: NextRequest) {
         gate: callGate, raw: cal?.state.pollBookings ?? null, activePhones: cal?.state.activePhones ?? null,
         call24: call24Plan.candidates, call1: call1Plan.candidates,
       },
-      { readModes: () => readModes(), db: getLedgerDb, ownerAlertPhone: ownerAlertPhone() },
+      {
+        readModes: () => readModes(),
+        db: getLedgerDb,
+        ownerAlertPhone: ownerAlertPhone(),
+        // The Calls tab, read at most once a run and only when a rebook for an
+        // unmarked call is otherwise ready: did Fathom record her as attended.
+        readCallOutcomes: async () => {
+          const r = await sheets.spreadsheets.values.get({ spreadsheetId, range: `${CALLS_SHEET}!A1:BZ` });
+          return callOutcomesFrom(parseCallRows((r.data.values as string[][]) ?? []));
+        },
+      },
     );
     call24Plan.candidates = showUp.call24;
     call1Plan.candidates = showUp.call1;
