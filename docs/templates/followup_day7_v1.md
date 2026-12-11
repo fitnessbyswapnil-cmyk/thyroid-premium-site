@@ -33,21 +33,29 @@ You can reply here any time with a question. Wishing you good health.
 
 ## Its job
 
-Day 7: a respectful last note. It says plainly that this is the last one,
+Day 7 after her roadmap: a respectful last note. It says plainly that this is the last one,
 accepts a "not now", and leaves the door open with the link and an
 invitation to reply. No discount, no deadline, no medical claim.
 
 ## When it is sent
 
-Never automatically. His tap on the follow-up card. Until this template is
-approved and `followup_templates_approved` is on, that tap is "Send from
-your phone". After approval, the same tap sends it from the business number
-when her 24-hour window is shut, through `POST /api/admin/send-template` with
-`params: [firstName, payLinkFor(her quoted price)]`. No link for her price:
-do not use the template (Meta rejects an empty parameter).
+Automatically, by the same rules as `followup_day1_v1.md` (switch
+`followups_auto`), on the IST day
+7 days after the day her roadmap went (until the roadmap reader is
+connected: after her held, priced call), between 9 am and 9 pm IST and only
+on that day. Her window open: these exact words as a session message (the
+main path). Shut: this template, once approved and
+`followup_templates_approved` is on, and not while #131049 holds marketing
+templates to her. Never when she paid, replied STOP, wrote that she is not
+interested, cancelled or booked another call, and never when his tap already
+sent it (the `followup_3` mark).
 
-Cashfree links can carry an expiry date. The words promise only that she can
-reply any time, not that this link will still work months later.
+His tap on the desk card does the same step by hand, through
+`POST /api/admin/send-template` with
+`params: [firstName, payLinkFor(her quoted price)]` when her window is shut.
+The code holds these words in `FOLLOWUP_BODIES` (`lib/followups.ts`); a test
+fails if they differ. No link for her price: nothing is sent automatically
+(Meta rejects an empty parameter).
 
 ## The link is `{{2}}`, not a URL button
 
@@ -55,5 +63,7 @@ Same reason as `followup_day1_v1.md`.
 
 ## MARKETING caveats
 
-The per-recipient cap (#131049) fails after a message id is returned. Check
-her thread to see whether it arrived.
+A payment link for something she has not bought makes this MARKETING. The
+per-recipient cap (#131049) fails after a message id is returned, which is
+why the session message inside her window is the main path. Check her thread
+to see whether it arrived.
