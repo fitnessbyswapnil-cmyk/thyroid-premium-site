@@ -13,6 +13,7 @@ import {
   istYesterday,
   readHealthAlertInputs,
   readHealthHeartbeats,
+  waFailureRateOf,
   writeHealthHeartbeats,
   yesterdaySpendOf,
   type HealthAlertInputs,
@@ -107,6 +108,17 @@ test("yesterday's spend: a clean refresh after midnight decides; a missing day i
   assert.equal(yesterdaySpendOf(null, NOW), null);
 });
 
+test("WhatsApp failure rate: failed over all messages; no messages is no rate", () => {
+  const rows = (failed: number, ok: number) => [
+    ...Array.from({ length: failed }, () => ({ status: "failed" })),
+    ...Array.from({ length: ok }, (_, i) => ({ status: ["sent", "delivered", "read"][i % 3] })),
+  ];
+  assert.equal(waFailureRateOf(rows(1, 9)), 0.1);
+  assert.equal(healthDot({ ...healthy, waFailureRate: waFailureRateOf(rows(2, 8)) }, NOW).checks.whatsapp, "alert");
+  assert.equal(waFailureRateOf([]), null);
+  assert.equal(waFailureRateOf(null), null);
+});
+
 // ── Since when ──────────────────────────────────────────────────────────────
 
 test("only a stored check whose state changed is written, and the cron check never is", () => {
@@ -185,7 +197,7 @@ test("reader: heartbeat, dead events and the injected answers reach the dot", as
     now: NOW,
     ads: { daily: [{ date: "2026-12-11", spend: 0 }], asOf: new Date(NOW - HOUR).toISOString(), lastRefresh: null },
     fathomHealthy: async () => true,
-    waFailureRate: async () => 0.25,
+    waFailureRate: async (now) => (now === NOW ? 0.25 : null),
   });
   assert.deepEqual(inputs, {
     yesterdaySpend: 0,

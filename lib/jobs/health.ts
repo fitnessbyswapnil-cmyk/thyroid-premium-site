@@ -19,9 +19,11 @@ import {
   istYesterday,
   readHealthAlertInputs,
   readHealthHeartbeats,
+  waFailureRateOf,
   writeHealthHeartbeats,
   type AdsCacheView,
 } from "../health-alerts.ts";
+import { readStatuses } from "../wa-status.ts";
 import { readAdsCache } from "../ads-cache.ts";
 import { fathomHealthy } from "../fathom-health.ts";
 
@@ -35,11 +37,17 @@ export const isHealthSlot = (now: number): boolean => Math.floor(now / POLL_SLOT
 export type HealthJobDeps = {
   readAds: (sinceDate: string) => Promise<AdsCacheView | null>;
   fathomHealthy: (now: number) => Promise<boolean>;
-  /** WhatsApp failure rate over the last 24 hours, 0..1. Absent: unknown. */
-  waFailureRate?: () => Promise<number | null>;
+  /** WhatsApp failure rate over the 24 hours before `now`, 0..1. Absent: unknown. */
+  waFailureRate?: (now: number) => Promise<number | null>;
 };
 
-const DEFAULT_DEPS: HealthJobDeps = { readAds: readAdsCache, fathomHealthy };
+const DAY_MS = 86_400_000;
+
+const DEFAULT_DEPS: HealthJobDeps = {
+  readAds: readAdsCache,
+  fathomHealthy,
+  waFailureRate: async (now) => waFailureRateOf(await readStatuses(now - DAY_MS)),
+};
 
 export async function runHealthJobs(ctx: JobCtx, deps: HealthJobDeps = DEFAULT_DEPS): Promise<JobResult> {
   const out = emptyResult("health");

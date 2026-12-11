@@ -128,6 +128,17 @@ export function yesterdaySpendOf(ads: AdsCacheView | null, now: number): number 
   return sumSpend(ads.daily, day, day);
 }
 
+// ── WhatsApp failures ───────────────────────────────────────────────────────
+
+/**
+ * Failed ÷ all, over lib/wa-status rows (one per message, its latest status).
+ * null when there are no rows: no message, no rate.
+ */
+export function waFailureRateOf(rows: readonly { status: string }[] | null): number | null {
+  if (!rows || rows.length === 0) return null;
+  return rows.filter((r) => r.status === "failed").length / rows.length;
+}
+
 // ── Since when ──────────────────────────────────────────────────────────────
 
 export type StoredCheck = { state: CheckState; since: number };
@@ -223,8 +234,8 @@ export type HealthAlertDeps = {
   /** The ad-spend cache as lib/ads-cache readAdsCache returned it (null: none). */
   ads: AdsCacheView | null;
   fathomHealthy: (now: number) => Promise<boolean>;
-  /** WhatsApp failure rate over the last 24 hours, 0..1. Absent: the check is unknown. */
-  waFailureRate?: () => Promise<number | null>;
+  /** WhatsApp failure rate over the 24 hours before `now`, 0..1. Absent: the check is unknown. */
+  waFailureRate?: (now: number) => Promise<number | null>;
 };
 
 /** Everything healthDot needs: one D1 batch (lib/poll-health) plus the two injected readers. Never throws. */
@@ -232,7 +243,7 @@ export async function readHealthAlertInputs(d: HealthAlertDeps): Promise<HealthA
   const [base, fathom, rate] = await Promise.all([
     readHealthInputs(d.db, d.now).catch((): HealthInputs | null => null),
     d.fathomHealthy(d.now).then((ok) => ok === true, () => null),
-    d.waFailureRate ? d.waFailureRate().catch(() => null) : Promise.resolve(null),
+    d.waFailureRate ? d.waFailureRate(d.now).catch(() => null) : Promise.resolve(null),
   ]);
   return {
     yesterdaySpend: yesterdaySpendOf(d.ads, d.now),

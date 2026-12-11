@@ -1,0 +1,296 @@
+/**
+ * lib/numbers.ts — PURE. The Numbers tab: the weekly look, for 7 and 30 days.
+ *
+ * It defines no business number. Every count is read from the function that
+ * already defines it, so this tab can never disagree with another:
+ *
+ *  FUNNEL (Leads → Booked → Confirmed → Showed → Paid). Women whose first
+ *  Leads-sheet row falls in the window, and how far each got: lib/journey
+ *  funnelOf for Leads, Booked, Showed (its "attended") and Paid (its "won"),
+ *  and Today's drop-off rule (lib/next-action inDropBar) for Confirmed: she
+ *  booked and wrote on WhatsApp after booking, or got further. A later step
+ *  counts every earlier one, so each step is at most the one before.
+ *
+ *  COSTS. Today's own rule (app/api/admin/today): spend ÷ lib/metrics
+ *  summarize().booked (the Booked tile, bookings MADE in the window) and
+ *  spend ÷ summarize().won (women with programme money dated in the window).
+ *  Spend is the ad cache's days in the window, as lib/ads-cache cachedSpend
+ *  adds them: no cached day in the window is "no figure", not ₹0.
+ *
+ *  CREATIVES. lib/metrics outcomesByAd, clients first: the best creative is
+ *  the one that brought paying clients, not the one that brought leads.
+ *
+ *  WHO PAYS. The women behind summarize().won (programme money dated in the
+ *  window, test identities left out), by city, age band, profession, who
+ *  decides on money, and days from her first row to her first programme
+ *  payment. Read from her own quiz answers; a question she was never asked
+ *  is "Unknown".
+ *
+ * Nothing here is sent anywhere. Meta never receives any of it.
+ */
+import { outcomesByAd, paymentsOf, summarize, windowFor, type Dataset, type Window } from "./metrics.ts";
+import { funnelOf, type FunnelStage, type Journey } from "./journey.ts";
+import { dropStepOf, factsOf, inboxStats, inDropBar, type InboxStats } from "./next-action.ts";
+import { NO_AD_LABEL } from "./ad-outcomes.ts";
+import { isoDate, sumSpend } from "./ads-cache.ts";
+import type { HealthReport } from "./health-alerts.ts";
+
+/** The two windows the tab shows, in days. */
+export const NUMBERS_WINDOWS = [7, 30] as const;
+
+const DAY_MS = 86_400_000;
+
+// ── The response ────────────────────────────────────────────────────────────
+
+export type NumbersFunnel = { leads: number; booked: number; confirmed: number; showed: number; paid: number };
+
+export type CreativeRow = {
+  /** "UTM Content" as her rows hold it; NO_AD_LABEL for women whose rows name no ad. */
+  creative: string;
+  leads: number;
+  booked: number;
+  held: number;
+  clients: number;
+  revenue: number;
+};
+
+export type Bucket = { label: string; clients: number };
+
+export type WhoPays = {
+  /** Equals the window's `clients`. */
+  clients: number;
+  city: Bucket[];
+  ageBand: Bucket[];
+  profession: Bucket[];
+  decides: Bucket[];
+  /** Whole days from her first row to her first programme payment, smallest first. */
+  daysToPay: number[];
+  medianDaysToPay: number | null;
+};
+
+export type WindowNumbers = {
+  days: number;
+  funnel: NumbersFunnel;
+  /** Ad spend in the window, ₹. null: nothing cached for these days. */
+  spend: number | null;
+  /** lib/metrics summarize().booked: bookings made in the window. */
+  bookedCalls: number;
+  /** lib/metrics summarize().won: women with programme money dated in the window. */
+  clients: number;
+  /** lib/metrics summarize().revenue: programme money collected in the window. */
+  revenue: number;
+  costPerBookedCall: number | null;
+  costPerClient: number | null;
+  /** Clients first, then revenue, bookings, leads. */
+  creatives: CreativeRow[];
+  /** The creative with the most clients; null when no named ad brought one. */
+  bestCreative: string | null;
+  whoPays: WhoPays;
+};
+
+/** GET /api/admin/numbers. */
+export type NumbersResponse = {
+  generatedAt: string;
+  /** One per NUMBERS_WINDOWS entry, in that order. */
+  windows: WindowNumbers[];
+  /** When the ad spend shown was fetched (lib/ads-cache). */
+  spendAsOf: string | null;
+  health: HealthReport;
+};
+
+// ── Her answers, as the tab groups them ─────────────────────────────────────
+
+export const UNKNOWN = "Unknown";
+
+/** The quiz's age options (app/decode DecodeQuiz). */
+export const AGE_BANDS = ["Under 30", "30 to 35", "36 to 40", "41 to 50", "Over 50"] as const;
+
+/** Her quiz Age answer as one of AGE_BANDS; a bare age (older forms) is put in its band. */
+export function ageBandOf(raw: string | undefined): string {
+  const v = String(raw ?? "").trim();
+  if (!v) return UNKNOWN;
+  const named = AGE_BANDS.find((b) => b.toLowerCase() === v.toLowerCase());
+  if (named) return named;
+  const n = /^\d{2}$/.test(v) ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return UNKNOWN;
+  return n < 30 ? "Under 30" : n <= 35 ? "30 to 35" : n <= 40 ? "36 to 40" : n <= 50 ? "41 to 50" : "Over 50";
+}
+
+export const DECIDES_ALONE = "On her own";
+export const DECIDES_WITH_FAMILY = "With spouse or family";
+
+/** "Yes, I decide on my own" / "No, I need to discuss it with my spouse or family". */
+export function decidesOf(raw: string | undefined): string {
+  const v = String(raw ?? "").trim().toLowerCase();
+  if (!v) return UNKNOWN;
+  if (/^yes\b|on my own|myself/.test(v)) return DECIDES_ALONE;
+  if (/^no\b|spouse|family|husband|partner|discuss/.test(v)) return DECIDES_WITH_FAMILY;
+  return UNKNOWN;
+}
+
+/**
+ * Her profession: the "Profession" cell, else the "Work: …" part of the
+ * "Weight Struggles" cell, where the /decode quiz writes it
+ * ("Report: … | Work: Homemaker | Pattern score: …").
+ */
+export function professionOf(professionCell: string | undefined, strugglesCell: string | undefined): string {
+  const own = String(professionCell ?? "").trim();
+  if (own) return own;
+  const work = String(strugglesCell ?? "").match(/\bWork:\s*([^|]*)/)?.[1]?.trim() ?? "";
+  return work && work !== "—" && work !== "-" ? work : "";
+}
+
+/** The two Leads-sheet columns her profession is read from, by header name. */
+export const PROFESSION_HEADERS = ["Profession", "Weight Struggles"] as const;
+
+/**
+ * Sheet row → profession, from lib/leads-columns readLeadsColumns of
+ * PROFESSION_HEADERS (rows[0] is sheet row 2). Rows with none are left out.
+ */
+export function professionByRowOf(read: { index: Record<string, number>; rows: string[][] }): Map<number, string> {
+  const [professionAt, strugglesAt] = PROFESSION_HEADERS.map((h) => read.index[h] ?? -1);
+  const out = new Map<number, string>();
+  read.rows.forEach((row, i) => {
+    const p = professionOf(professionAt >= 0 ? row[professionAt] : "", strugglesAt >= 0 ? row[strugglesAt] : "");
+    if (p) out.set(i + 2, p);
+  });
+  return out;
+}
+
+// ── Building it ─────────────────────────────────────────────────────────────
+
+const ms = (iso: string | null | undefined) => {
+  const t = Date.parse(String(iso ?? ""));
+  return Number.isFinite(t) ? t : NaN;
+};
+const inWindow = (iso: string | null | undefined, w: Window) => {
+  const t = ms(iso);
+  return Number.isFinite(t) && (w.from === null || t >= w.from) && t < w.to;
+};
+
+/** Spend over the last `days`, the way cachedSpend adds it. null: no cached day in the window. */
+export function spendFor(daily: readonly { date: string; spend: number }[] | null, days: number, now: number): number | null {
+  if (!daily) return null;
+  const from = isoDate(now - days * DAY_MS);
+  const to = isoDate(now);
+  const rows = daily.filter((r) => r.date >= from);
+  return rows.length ? sumSpend(rows, from, to) : null;
+}
+
+/** Buckets largest first, Unknown last; labels grouped whatever their case. */
+function bucketsOf(labels: string[]): Bucket[] {
+  const byKey = new Map<string, Bucket>();
+  for (const raw of labels) {
+    const label = raw.trim() || UNKNOWN;
+    const key = label.toLowerCase();
+    const b = byKey.get(key) ?? { label, clients: 0 };
+    b.clients++;
+    byKey.set(key, b);
+  }
+  return [...byKey.values()].sort(
+    (a, b) => Number(a.label === UNKNOWN) - Number(b.label === UNKNOWN) || b.clients - a.clients || a.label.localeCompare(b.label),
+  );
+}
+
+function median(xs: number[]): number | null {
+  if (!xs.length) return null;
+  const mid = Math.floor(xs.length / 2);
+  return xs.length % 2 ? xs[mid] : Math.round((xs[mid - 1] + xs[mid]) / 2);
+}
+
+function funnelFor(journeys: Journey[], inbox: Map<string, InboxStats>, w: Window, now: number): NumbersFunnel {
+  const steps = funnelOf(journeys, w);
+  const n = (stage: FunnelStage) => steps.find((s) => s.stage === stage)?.n ?? 0;
+  const confirmed = journeys.filter(
+    (j) =>
+      !!j.reached.booked &&
+      inDropBar({ drop: dropStepOf(factsOf(j, { now, inbox })), firstLeadAt: j.firstLeadAt }, "confirmed", w),
+  ).length;
+  return { leads: n("new"), booked: n("booked"), confirmed, showed: n("attended"), paid: n("won") };
+}
+
+function whoPaysFor(
+  journeys: Journey[],
+  data: Dataset,
+  w: Window,
+  professionOfRow: (row: number) => string,
+): WhoPays {
+  const byKey = new Map<string, Journey>();
+  for (const j of journeys) for (const k of j.keys) byKey.set(k, j);
+  // Every woman with programme money dated in the window (summarize()'s `won`),
+  // with her FIRST programme payment ever, which her days to pay run to.
+  const first = new Map<string, { j: Journey | null; at: number }>();
+  const inWin = new Set<string>();
+  for (const p of paymentsOf(data.leads)) {
+    if (p.kind !== "programme") continue;
+    const j = byKey.get(p.person) ?? null;
+    const id = j?.id ?? p.person;
+    const at = ms(p.at);
+    const prev = first.get(id);
+    if (!prev || at < prev.at) first.set(id, { j, at });
+    if (inWindow(p.at, w)) inWin.add(id);
+  }
+  const payers = [...inWin].map((id) => first.get(id)!);
+  const newestFirst = (j: Journey | null) => [...(j?.person.rows ?? [])].reverse();
+  const daysToPay = payers
+    .map(({ j, at }) => Math.floor((at - ms(j?.firstLeadAt ?? j?.reached.new?.at)) / DAY_MS))
+    .filter((d) => Number.isFinite(d) && d >= 0)
+    .sort((a, b) => a - b);
+  return {
+    clients: payers.length,
+    city: bucketsOf(payers.map(({ j }) => j?.answers?.city || j?.city || "")),
+    ageBand: bucketsOf(payers.map(({ j }) => ageBandOf(j?.answers?.age))),
+    profession: bucketsOf(payers.map(({ j }) => newestFirst(j).map((r) => professionOfRow(r.row)).find(Boolean) ?? "")),
+    decides: bucketsOf(payers.map(({ j }) => decidesOf(j?.answers?.decision))),
+    daysToPay,
+    medianDaysToPay: median(daysToPay),
+  };
+}
+
+function creativesFor(rows: ReturnType<typeof outcomesByAd>[number]): { creatives: CreativeRow[]; bestCreative: string | null } {
+  const creatives = rows
+    .map((o) => ({ creative: o.key || NO_AD_LABEL, leads: o.leads, booked: o.booked, held: o.held, clients: o.clients, revenue: o.revenue }))
+    .sort(
+      (a, b) =>
+        b.clients - a.clients || b.revenue - a.revenue || b.booked - a.booked || b.leads - a.leads || a.creative.localeCompare(b.creative),
+    );
+  const best = creatives.find((c) => c.clients > 0 && c.creative !== NO_AD_LABEL);
+  return { creatives, bestCreative: best ? best.creative : null };
+}
+
+export type NumbersInput = {
+  data: Dataset;
+  /** lib/journey-source loadJourneys().journeys, built from the same `data`. */
+  journeys: Journey[];
+  now: number;
+  /** The ad cache's daily rows (lib/ads-cache readAdsCache), or null when there is none. */
+  daily: readonly { date: string; spend: number }[] | null;
+  /** Her profession by Leads-sheet row ("" when none). */
+  professionOfRow: (row: number) => string;
+};
+
+/** Both windows of the tab. */
+export function numbersOf(input: NumbersInput): WindowNumbers[] {
+  const { data, journeys, now, daily, professionOfRow } = input;
+  const windows = NUMBERS_WINDOWS.map((d) => windowFor(d, now));
+  const byAd = outcomesByAd(data, windows, now);
+  // Confirmed reads only when she last wrote in, so the thread is reduced to that.
+  const inbox = inboxStats((data.messages ?? []).map((m) => ({ phone: m.phone, at: m.at, dir: m.dir, manual: m.manual })));
+  return NUMBERS_WINDOWS.map((days, i) => {
+    const w = windows[i];
+    const s = summarize(data, w, now);
+    const spend = spendFor(daily, days, now);
+    return {
+      days,
+      funnel: funnelFor(journeys, inbox, w, now),
+      spend,
+      bookedCalls: s.booked,
+      clients: s.won,
+      revenue: s.revenue,
+      costPerBookedCall: spend !== null && s.booked > 0 ? Math.round(spend / s.booked) : null,
+      costPerClient: spend !== null && s.won > 0 ? Math.round(spend / s.won) : null,
+      ...creativesFor(byAd[i]),
+      whoPays: whoPaysFor(journeys, data, w, professionOfRow),
+    };
+  });
+}
