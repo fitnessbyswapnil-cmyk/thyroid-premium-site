@@ -55,6 +55,8 @@ import { sendCallHeld } from "@/lib/call-held";
 import { extractCall, failedCount, EXTRACT_MODEL } from "@/lib/call-extract";
 import { writeCall, type CallFields } from "@/lib/crm-calls";
 import { recordFathomIngest } from "@/lib/fathom-health";
+import { getLedgerDb } from "@/lib/ledger";
+import { callRecordingConsent, factsFromExtraction, phoneKeyOf, saveRoadmapFacts } from "@/lib/roadmap";
 import { autoThankYou } from "@/lib/thank-you";
 import { refusalStatus } from "@/lib/webhook-gate";
 
@@ -171,10 +173,16 @@ async function processMeeting(meeting: ReturnType<typeof normaliseMeeting>) {
   let attended = record.attended;
   let fields: CallFields = record.fields;
 
-  // 4. The full AI call analysis — ONLY when a key is configured. It is the
+  // 4. The full AI call analysis — ONLY when a key is configured AND her
+  //    answer to the recording question on the booking card is yes
+  //    (lib/roadmap callRecordingConsent; no answer or no is no). It is the
   //    slow, paid part and the reason for after(). If it fails, the
-  //    transcript-based record above stands and CallHeld still goes.
-  if ((process.env.ANTHROPIC_API_KEY ?? "").trim()) {
+  //    transcript-based record above stands and CallHeld still goes. The
+  //    price and extras it reads are kept for her roadmap (lib/roadmap).
+  const hasKey = !!(process.env.ANTHROPIC_API_KEY ?? "").trim();
+  const ledger = hasKey ? await getLedgerDb() : null;
+  const consent = hasKey ? await callRecordingConsent(ledger, { phoneKey: await phoneKeyOf(fields.phone ?? "") }) : "unknown";
+  if (hasKey && consent === "granted") {
     try {
       const started = Date.now();
       const x = await extractCall({
@@ -207,12 +215,23 @@ async function processMeeting(meeting: ReturnType<typeof normaliseMeeting>) {
         scorecard: JSON.stringify(x.scorecard),
         extractedBy: EXTRACT_MODEL,
       };
+      if (ledger) {
+        await saveRoadmapFacts(ledger, {
+          bookingUid: match.uid,
+          phone: fields.phone ?? "",
+          callAt: Date.parse(meeting.startedAt || "") || null,
+          facts: factsFromExtraction(x),
+          now: Date.now(),
+        }).catch((err) => console.error(`[fathom-webhook] roadmap facts not saved uid=${match.uid}:`, err instanceof Error ? err.message : String(err)));
+      }
     } catch (err) {
       console.error(
         `[fathom-webhook] AI analysis failed uid=${match.uid} — keeping the transcript-based record:`,
         err instanceof Error ? err.message : String(err),
       );
     }
+  } else if (hasKey) {
+    console.log(`[fathom-webhook] recording consent ${consent}: attendance from the transcript only uid=${match.uid}`);
   } else {
     console.log(`[fathom-webhook] no ANTHROPIC_API_KEY — recorded attendance from the transcript only uid=${match.uid}`);
   }
