@@ -84,6 +84,7 @@ import {
   type FreeBookingNudgeColumns,
   type ReminderCandidate,
   isWithinSendingHoursIST,
+  sendFreeNudge,
   FREE_NUDGE_STAGE1,
   FREE_NUDGE_STAGE2,
   planCallReminder1h,
@@ -102,7 +103,15 @@ import {
 } from "@/lib/reminder-plan";
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
-import { CAP_HOLD_ERROR, readCapHold, splitByCap } from "@/lib/wa-cap";
+import { runAllJobs, type JobResult } from "@/lib/jobs";
+import {
+  CAP_HOLD_ERROR,
+  openWindowPhones,
+  readCapHold,
+  splitByCap,
+  splitMarketingByWindow,
+  windowMessagesFrom,
+} from "@/lib/wa-cap";
 import { getLedgerDb, type D1Database } from "@/lib/ledger";
 import { readFlowStates, claimReportNudge } from "@/lib/wa-flow-state";
 import { appendMessage } from "@/lib/wa-messages";
@@ -115,13 +124,17 @@ import {
   WELCOME_OPTED_OUT,
   WELCOME_LIMIT,
   WELCOME_MAX_AGE_HOURS,
+  WELCOME_NURTURE_MAX_AGE_HOURS,
   type WelcomeCandidate,
 } from "@/lib/welcome-plan";
 import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { sameIstDay } from "@/lib/next-action";
 import { joinChecksDue, ownerAlertPhone, runJoinAlerts } from "@/lib/owner-alert";
 import { readModes } from "@/lib/send-modes";
+import { readFlags } from "@/lib/automation-flags";
+import { CALLS_SHEET, parseCallRows } from "@/lib/crm-calls";
 import {
+  callOutcomesFrom,
   prepareShowUp,
   runShowUpStage,
   settleShowUpCap,
@@ -141,6 +154,9 @@ import {
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+/** The most messages one run sends (THE SEND BUDGET, in GET below). */
+const MAX_SENDS_PER_RUN = 8;
 
 const LEADS_SHEET = "Leads";
 
@@ -461,7 +477,17 @@ export async function GET(req: NextRequest) {
         gate: callGate, raw: cal?.state.pollBookings ?? null, activePhones: cal?.state.activePhones ?? null,
         call24: call24Plan.candidates, call1: call1Plan.candidates,
       },
-      { readModes: () => readModes(), db: getLedgerDb, ownerAlertPhone: ownerAlertPhone() },
+      {
+        readModes: () => readModes(),
+        db: getLedgerDb,
+        ownerAlertPhone: ownerAlertPhone(),
+        // The Calls tab, read at most once a run and only when a rebook for an
+        // unmarked call is otherwise ready: did Fathom record her as attended.
+        readCallOutcomes: async () => {
+          const r = await sheets.spreadsheets.values.get({ spreadsheetId, range: `${CALLS_SHEET}!A1:BZ` });
+          return callOutcomesFrom(parseCallRows((r.data.values as string[][]) ?? []));
+        },
+      },
     );
     call24Plan.candidates = showUp.call24;
     call1Plan.candidates = showUp.call1;
@@ -537,13 +563,31 @@ export async function GET(req: NextRequest) {
     );
     settleShowUpCap(showUp, capHold);
     const welcomeCap = splitByCap(welcomePlan.candidates.filter(welcomeNeedsMarketing), capHold);
-    const nudge1Cap = splitByCap(freeNudgePlan.candidates, capHold);
-    const nudge2Cap = splitByCap(freeNudge2Plan.candidates, capHold);
+    // The free nudges look at her 24-hour window first (lib/wa-cap
+    // splitMarketingByWindow): open, the same words go as free-form text, which
+    // no cap holds and Meta does not charge; shut, the template as before,
+    // unless the cap holds her. ONE Sheets read of the Messages tab, only on a
+    // civil-hour run with a nudge to send. Unreadable: every nudge takes the
+    // template path, as before.
+    const nudgePhones = [...freeNudgePlan.candidates, ...freeNudge2Plan.candidates].map((c) => c.phone);
+    const windowOpen = nudgePhones.length && isWithinSendingHoursIST(runAt)
+      ? openWindowPhones(
+          await sheets.spreadsheets.values
+            .get({ spreadsheetId, range: "Messages!A2:C" })
+            .then((r) => windowMessagesFrom(r.data.values as unknown[][]))
+            .catch(() => null),
+          nudgePhones,
+          runAt,
+        )
+      : null;
+    const nudge1Split = splitMarketingByWindow(freeNudgePlan.candidates, windowOpen, capHold);
+    const nudge2Split = splitMarketingByWindow(freeNudge2Plan.candidates, windowOpen, capHold);
+    const textNudge = new Set([...nudge1Split.text, ...nudge2Split.text]);
     welcomePlan.candidates = welcomePlan.candidates.filter((c) => !welcomeCap.held.includes(c));
-    freeNudgePlan.candidates = nudge1Cap.keep;
-    freeNudge2Plan.candidates = nudge2Cap.keep;
+    freeNudgePlan.candidates = freeNudgePlan.candidates.filter((c) => !nudge1Split.held.includes(c));
+    freeNudge2Plan.candidates = freeNudge2Plan.candidates.filter((c) => !nudge2Split.held.includes(c));
     // Counts only. `welcome` also counts a marketing fallback held at send time.
-    const heldForCap = { welcome: welcomeCap.held.length, stage1: nudge1Cap.held.length, stage2: nudge2Cap.held.length };
+    const heldForCap = { welcome: welcomeCap.held.length, stage1: nudge1Split.held.length, stage2: nudge2Split.held.length };
 
     // WA_TEMPLATES_V3 (lib/whatsapp): which template each 1h reminder tries.
     // Unset: today's call_reminder_1h for everyone and NO extra read. Set and
@@ -623,7 +667,7 @@ export async function GET(req: NextRequest) {
       console.warn(
         `[payment-reminder] welcomes held: Cal.com recent bookings unavailable ` +
           `(${cal?.status.recent || cal?.status.error || "fetchCalBookingState threw"}) — ` +
-          `${welcomePlan.skipped.calUnavailable} not sent this run; they expire after ${WELCOME_MAX_AGE_HOURS} h`,
+          `${welcomePlan.skipped.calUnavailable} not sent this run; they expire after ${WELCOME_MAX_AGE_HOURS} h (${WELCOME_NURTURE_MAX_AGE_HOURS} h for "not now")`,
       );
     }
     if (optedOut === null && welcomeOpt.held) {
@@ -750,11 +794,36 @@ export async function GET(req: NextRequest) {
       wouldUseTemplate: template,
     });
 
+    // THE AUTOMATIC JOBS (lib/jobs): the Fathom heartbeat, sale record, roadmap,
+    // confirm reminder, report reading, Blocker Map, follow-ups and the health
+    // dot. A live run runs them last, after the owner's alert and the
+    // heartbeat, so their outside calls can never starve either, and only on
+    // a run that sent nothing else: a run with messages leaves them for the
+    // next poll. Each one is behind its own switch, and a live run runs them
+    // only when the worker variable AUTOMATION_JOBS is "on". A dry run always
+    // plans them and sends nothing. Each job reads the STOP list for its own
+    // candidates only (unreadable: that job sends nothing). Cal.com's live
+    // bookings come from this run's read above (null when it failed).
+    const runJobs = async (takeSend: () => boolean): Promise<JobResult[] | null> => {
+      if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;
+      const jobs = await runAllJobs({
+        now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows }, optedOut: (phones) => optedOutSet([...phones]),
+        calBookings: callGate?.activeStarts ?? null,
+      });
+      for (const j of jobs) {
+        if (j.error || j.sent || j.failed) {
+          console.log(`[payment-reminder] job ${j.job} sent=${j.sent} failed=${j.failed}${j.error ? ` error=${j.error}` : ""}`);
+        }
+      }
+      return jobs;
+    };
+
     if (dryRun) {
       // Full detail, because the whole point of a dry run is to let you check
       // the list against the sheet by eye before any money is spent.
       return NextResponse.json({
         ...summary,
+        jobs: await runJobs(() => false),
         wouldWelcome: welcomePlan.candidates.map((c) => ({
           row: c.rowNumber, firstName: firstNameOf(c.name), phone: `***${c.phone.slice(-4)}`,
           ageMinutes: c.ageMinutes,
@@ -861,11 +930,14 @@ export async function GET(req: NextRequest) {
           `calls24=${JSON.stringify(call24Plan.skipped)} calls1=${JSON.stringify(call1Plan.skipped)} ` +
           `reportNudge=${JSON.stringify(reportNudgePlan.skipped)}`,
       );
-      // Nothing for a lead this run, so the owner's alert has the whole budget
-      // (at most two alerts a run; it never throws).
+      // Nothing for a lead this run: the owner's alert (at most two a run; it
+      // never throws) and the heartbeat, then the automatic jobs with the whole
+      // send budget, unless an alert went (then they wait for the next poll).
       const ownerAlerts = await runJoinAlerts(startedCalls);
       await beat(0, false, new Set());
-      return NextResponse.json({ ...summary, sent: 0, failed: 0, ownerAlerts, results: [] });
+      let jobSends = MAX_SENDS_PER_RUN;
+      const jobs = ownerAlerts.sent ? null : await runJobs(() => (jobSends > 0 ? (jobSends--, true) : false));
+      return NextResponse.json({ ...summary, sent: 0, failed: 0, ownerAlerts, jobs, results: [] });
     }
 
     // Create every bookkeeping column before any send, so a send can never
@@ -942,8 +1014,8 @@ export async function GET(req: NextRequest) {
     // the same messages again. So one run sends at most MAX_SENDS_PER_RUN, in
     // order of urgency, and leaves the rest unstamped for the next poll:
     // 8 x 4 + 6 + up to 5 stamp writes = 43, under 50. A deferred message is
-    // five minutes late, never lost and never doubled.
-    const MAX_SENDS_PER_RUN = 8;
+    // five minutes late, never lost and never doubled. The automatic jobs
+    // (lib/jobs) get this budget only when nothing in the run has asked it.
     let sendsLeft = MAX_SENDS_PER_RUN;
     let deferredForBudget = 0;
     const takeSend = (): boolean => {
@@ -1087,6 +1159,12 @@ export async function GET(req: NextRequest) {
     };
     for (const s of welcomePlan.settle) stampWelcome(s.rowNumber, s.outcome);
     for (const c of welcomeOptedOut) stampWelcome(c.rowNumber, WELCOME_OPTED_OUT);
+    // The flag for assessment_result_v3, her result with two quick replies
+    // (lib/automation-flags): read once per run, and only when a welcome may
+    // go. Unreadable reads as off, so she gets v2.
+    const resultButtonsApproved = welcomePlan.candidates.length
+      ? (await readFlags()).result_buttons_template_approved
+      : false;
     for (const c of welcomePlan.candidates) {
       // Out of budget: the row stays "due" and the next poll sends it.
       if (!takeSend()) continue;
@@ -1098,7 +1176,7 @@ export async function GET(req: NextRequest) {
       // nothing: both fallbacks ask her to book.
       const { result: r, template } = await sendQuizResult(
         c.phone, c.name, c.leadId, { score: c.score, markers: c.markers }, c.createdAt,
-        { resultOnly: c.resultOnly },
+        { resultOnly: c.resultOnly, buttonsApproved: resultButtonsApproved },
       );
       // Her utility result could not go and the marketing fallback is held
       // for 24 hours (lib/wa-cap.ts): the row stays due, as after any failure.
@@ -1192,17 +1270,35 @@ export async function GET(req: NextRequest) {
       for (const c of stage.candidates) {
         // Out of budget: left unstamped, so the next poll picks her up.
         if (!takeSend()) continue;
-        const r = await sendTryingLanguages((language) =>
-          sendWhatsAppTemplate(c.phone, stage.template, [firstNameOf(c.name)], language, c.leadId || undefined),
+        // Her window open: the same words as free-form text; a window that
+        // shut in between falls back to the template (lib/reminder-plan
+        // sendFreeNudge), unless the cap holds her.
+        const out = await sendFreeNudge(
+          {
+            phone: c.phone, name: c.name, template: stage.template,
+            channel: textNudge.has(c) ? "text" : "template",
+            capped: capHold.has(c.phone.replace(/\D/g, "").slice(-10)),
+          },
+          {
+            sendText: (to, text) => sendWhatsAppText(to, text),
+            sendTemplate: (to, name, params) =>
+              sendTryingLanguages((language) => sendWhatsAppTemplate(to, name, params, language, c.leadId || undefined)),
+            mirror: (to, text, messageId) =>
+              appendMessage({ ts: new Date().toISOString(), phone: toWhatsAppNumber(to), direction: "out", text, messageId, name: "", read: true }),
+            takeSend,
+          },
         );
+        const r = out.result;
         results.push({
           job: stage.job, row: c.rowNumber, phone: `***${c.phone.slice(-4)}`,
-          sent: r.sent, template: stage.template, detail: r.error || r.skipped,
+          sent: r.sent, template: out.via === "text" ? `${stage.template} (text)` : stage.template, detail: r.error || r.skipped,
         });
         if (r.sent) {
           stageStamps.push({ range: `${LEADS_SHEET}!${colLetter(stage.sentCol)}${c.rowNumber}`, values: [["Y"]] });
           stageStamps.push({ range: `${LEADS_SHEET}!${colLetter(stage.atCol)}${c.rowNumber}`, values: [[stampedAt]] });
-        } else if (isTemplateMissing(r.error) || isTemplateConfigError(r.error)) {
+        } else if (out.held) {
+          heldForCap[stage.job === "free_booking_nudge" ? "stage1" : "stage2"]++;
+        } else if (out.via === "template" && (isTemplateMissing(r.error) || isTemplateConfigError(r.error))) {
           // Not yet approved by Meta. Nothing was stamped, so every woman in
           // this stage is picked up again by the next run.
           console.warn(`[payment-reminder] ${stage.template} not sendable yet (${r.error}) — stage halted, rows left unstamped`);
@@ -1212,9 +1308,10 @@ export async function GET(req: NextRequest) {
       await writeStamps(stageStamps);
     }
 
-    // The owner's "Did she join?" alert, LAST: every message to a lead has had
-    // the budget first, and this asks the same budget (takeSend) for what is
-    // left. Not counted in `sent`: it is not a message to a lead. Never throws.
+    // The owner's "Did she join?" alert, after every message to a lead: they
+    // have had the budget first, and this asks the same budget (takeSend) for
+    // what is left. Not counted in `sent`: it is not a message to a lead.
+    // Never throws.
     const ownerAlerts = await runJoinAlerts(startedCalls, { takeSend });
 
     const sent = results.filter((r) => r.sent).length;
@@ -1225,7 +1322,12 @@ export async function GET(req: NextRequest) {
     // A send refused over the access token is the one failure the heartbeat names.
     await beat(sent, results.some((r) => !r.sent && isTokenError(r.detail)), welcomeStamped);
 
-    return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, ownerAlerts, deferredForBudget, results });
+    // The automatic jobs, after the heartbeat, and only when nothing above
+    // asked the send budget (no message to a lead, no alert): then they have
+    // the whole budget. Otherwise they wait for the next poll.
+    const jobs = sendsLeft === MAX_SENDS_PER_RUN ? await runJobs(takeSend) : null;
+
+    return NextResponse.json({ ...summary, sent, failed: results.length - sent, reportNudgeNotClaimed, ownerAlerts, deferredForBudget, jobs, results });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[payment-reminder] failed:", message);

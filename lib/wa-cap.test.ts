@@ -11,7 +11,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CAP_HOLD_ERROR, CAP_HOLD_HINT, capKeyOf, heldAmong, isCappedNow, readCapHold, splitByCap } from "./wa-cap.ts";
+import {
+  CAP_HOLD_ERROR,
+  CAP_HOLD_HINT,
+  capKeyOf,
+  heldAmong,
+  isCappedNow,
+  openWindowPhones,
+  readCapHold,
+  splitByCap,
+  splitMarketingByWindow,
+  windowMessagesFrom,
+} from "./wa-cap.ts";
 import { CAP_HOLD_MS, MARKETING_CAP_CODE, cappedKeys } from "./wa-delivery.ts";
 import { recordStatuses } from "./wa-status.ts";
 import { hashKey } from "./journey-store.ts";
@@ -167,8 +178,11 @@ test("the poll holds the two free nudges and a marketing-only welcome, before an
   assert.ok(hold > 0 && hold < firstSendLoop, "the hold is settled before the first send");
   assert.ok(hold > CRON.indexOf("const nudge2Opt = applyOptOut("), "after the STOP list, on what it left");
   const block = CRON.slice(hold, CRON.indexOf("const heldForCap = {", hold));
-  assert.match(block, /freeNudgePlan\.candidates = nudge1Cap\.keep;/);
-  assert.match(block, /freeNudge2Plan\.candidates = nudge2Cap\.keep;/);
+  // Her open window first (free-form text, never held), then the cap.
+  assert.match(block, /const nudge1Split = splitMarketingByWindow\(freeNudgePlan\.candidates, windowOpen, capHold\);/);
+  assert.match(block, /const nudge2Split = splitMarketingByWindow\(freeNudge2Plan\.candidates, windowOpen, capHold\);/);
+  assert.match(block, /freeNudgePlan\.candidates = freeNudgePlan\.candidates\.filter\(\(c\) => !nudge1Split\.held\.includes\(c\)\);/);
+  assert.match(block, /freeNudge2Plan\.candidates = freeNudge2Plan\.candidates\.filter\(\(c\) => !nudge2Split\.held\.includes\(c\)\);/);
   assert.match(block, /welcomePlan\.candidates = welcomePlan\.candidates\.filter\(\(c\) => !welcomeCap\.held\.includes\(c\)\);/);
   // The welcome that is held up front is only the one with no score to send:
   // every other welcome tries her utility result first.
@@ -180,7 +194,8 @@ test("the poll never holds a call reminder or the report reminder: the utility l
   const hold = CRON.indexOf("const capHold = await readCapHold(");
   const block = CRON.slice(hold, CRON.indexOf("const heldForCap = {", hold));
   assert.doesNotMatch(block, /call24Plan|call1Plan|reportNudgePlan|nudgeBase/);
-  assert.equal(CRON.split("splitByCap(").length - 1, 3, "three lists are split: the welcome, stage 1, stage 2");
+  assert.equal(CRON.split("splitByCap(").length - 1, 1, "the welcome is split by the cap alone");
+  assert.equal(CRON.split("splitMarketingByWindow(").length - 1, 2, "stage 1 and stage 2: her window first, then the cap");
   // The reminder templates are Utility, so the rule would not hold them either.
   for (const t of ["call_reminder_24h", "call_reminder_24h_v2", "call_reminder_1h", "call_reminder_1h_v2", "assessment_result_v2"]) {
     assert.equal(isMarketingTemplate(t), false, t);
@@ -351,4 +366,53 @@ test("the hold sits between her utility result and the marketing chain, and nowh
   const marketing = body.indexOf("sendWelcomeLeadWithLink(");
   assert.ok(utility > 0 && hold > utility && hold < marketing);
   assert.equal(body.split("await heldForCap()").length - 1, 2, "asked at the two places a marketing template can start");
+});
+
+// ── Her open window before any marketing template (12-Dec-2026) ────────────
+
+const at = (hoursAgo: number) => new Date(NOW - hoursAgo * HOUR).toISOString();
+
+test("the Messages tab's first three columns read as replyWindow reads them", () => {
+  const rows = windowMessagesFrom([
+    [at(1), "+91 99999 00001", "in"],
+    [at(2), "919999900002", "out"],
+    ["", "919999900003", "in"],
+    [at(3), "", "in"],
+    [at(4), "919999900004"],
+  ]);
+  assert.deepEqual(rows, [
+    { ts: at(1), phone: "919999900001", direction: "in" },
+    { ts: at(2), phone: "919999900002", direction: "out" },
+    { ts: at(4), phone: "919999900004", direction: "in" },
+  ]);
+  assert.deepEqual(windowMessagesFrom(null), []);
+});
+
+test("her window is open only after a message FROM her in the last 24 hours", () => {
+  const messages = windowMessagesFrom([
+    [at(2), "919999900001", "in"], // wrote 2 h ago: open
+    [at(1), "919999900002", "out"], // only we wrote: shut
+    [at(25), "919999900003", "in"], // wrote 25 h ago: shut
+  ]);
+  const open = openWindowPhones(messages, ["9999900001", "9999900002", "9999900003", "9999900004"], NOW);
+  assert.deepEqual([...(open ?? [])], ["9999900001"]);
+  assert.equal(openWindowPhones(null, ["9999900001"], NOW), null, "unreadable tab: unknown");
+  assert.deepEqual([...(openWindowPhones(messages, [], NOW) ?? [])], []);
+});
+
+test("open window: text, even when she is held for the cap; shut: the cap decides", () => {
+  const items = [BLOCKED, FREE, OTHER_ERROR];
+  const open = new Set([BLOCKED.phone]);
+  const held = new Set([BLOCKED.phone, FREE.phone]);
+  const split = splitMarketingByWindow(items, open, held);
+  assert.deepEqual(split.text, [BLOCKED], "open window wins over the hold");
+  assert.deepEqual(split.held, [FREE], "shut and held: nothing this run");
+  assert.deepEqual(split.template, [OTHER_ERROR], "shut and not held: the template as before");
+});
+
+test("window unknown: every send takes the template path, the hold still applies", () => {
+  const split = splitMarketingByWindow([BLOCKED, FREE], null, new Set([BLOCKED.phone]));
+  assert.deepEqual(split.text, []);
+  assert.deepEqual(split.held, [BLOCKED]);
+  assert.deepEqual(split.template, [FREE]);
 });

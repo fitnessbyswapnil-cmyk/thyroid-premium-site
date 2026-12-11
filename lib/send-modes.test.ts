@@ -64,9 +64,13 @@ const OWNER_EMAILS = ["owner@example.com"];
 const OWNER = { name: "Test Owner", email: "owner@example.com", phone: "9999900009" };
 const LEAD = { name: "Test Lead", email: "lead@example.com", phone: "9999900001" };
 
-const LEAD_MODES = ["confirm_text", "partner_ask", "morning_of", "starting_10m", "waiting_nudge", "noshow_rebook"] as const;
+const LEAD_MODES = [
+  "confirm_text", "partner_ask", "morning_of", "starting_10m", "waiting_nudge", "noshow_rebook",
+  "blocker_map", "roadmap", "followups_auto", "confirm_reminder_auto", "sale_auto_record", "onboarding_auto",
+  "result_reply",
+] as const;
 
-test("the switches: the two to the owner's number start off, the six to a lead start on only-me, none starts on", () => {
+test("the switches: the two to the owner's number start off, the thirteen about a lead start on only-me, none starts on", () => {
   assert.deepEqual([...MODE_KEYS], ["owner_alerts", "nightly_summary", ...LEAD_MODES]);
   assert.deepEqual(defaultModes(), {
     owner_alerts: "off",
@@ -77,6 +81,13 @@ test("the switches: the two to the owner's number start off, the six to a lead s
     starting_10m: "owner",
     waiting_nudge: "owner",
     noshow_rebook: "owner",
+    blocker_map: "owner",
+    roadmap: "owner",
+    followups_auto: "owner",
+    confirm_reminder_auto: "owner",
+    sale_auto_record: "owner",
+    onboarding_auto: "owner",
+    result_reply: "owner",
   });
   for (const k of ["owner_alerts", "nightly_summary"] as const) assert.equal(MODE_DEFAULTS[k], "off", `${k} must ship off`);
   for (const k of LEAD_MODES) assert.equal(MODE_DEFAULTS[k], "owner", `${k} must ship on only-me`);

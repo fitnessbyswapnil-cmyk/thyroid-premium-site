@@ -152,23 +152,28 @@ test("a row 1 with no Status title falls back to the position every writer of St
 // ── The route, read as source ───────────────────────────────────────────────
 
 const MARK = code("app/api/admin/mark/route.ts");
+/** The route's sale path, which it hands every sale to. */
+const SALE = code("lib/record-sale-core.ts");
 
 test("/api/admin/mark makes the check once, for a sale only, after the identity check and before any column or cell", () => {
-  const check = 'if (isSale && !rowHasQuiz(cols.header, who.values)) {\n      return NextResponse.json({ error: NO_QUIZ_ROW_ERROR, message: NO_QUIZ_ROW_MESSAGE }, { status: 409 });\n    }';
-  assert.equal(MARK.split(check).length - 1, 1, "exactly one check");
-  assert.equal((MARK.match(/rowHasQuiz\(/g) ?? []).length, 1);
-  const at = MARK.indexOf(check);
-  const post = MARK.indexOf("export async function POST");
-  // After the identity check of the outcome path, on the row that check read.
-  const identity = MARK.lastIndexOf("if (!who.ok) return identityRefused(who);", at);
-  assert.ok(identity > post);
-  assert.equal(MARK.slice(identity, at).trim(), "if (!who.ok) return identityRefused(who);");
+  // The route hands a sale, and only a sale, to recordProgrammeSale; the check is there.
+  assert.match(MARK, /if \(isSale\) \{\n\s+return reply\(\n\s+await recordProgrammeSale\(/);
+  assert.doesNotMatch(MARK, /rowHasQuiz|NO_QUIZ_ROW/);
+  const check = "if (!rowHasQuiz(cols.header, who.values)) {\n      return { status: 409, body: { error: NO_QUIZ_ROW_ERROR, message: NO_QUIZ_ROW_MESSAGE } };\n    }";
+  assert.equal(SALE.split(check).length - 1, 1, "exactly one check");
+  assert.equal((SALE.match(/rowHasQuiz\(/g) ?? []).length, 1);
+  const at = SALE.indexOf(check);
+  const start = SALE.indexOf("export async function recordProgrammeSale");
+  // After the identity check, on the row that check read.
+  const identity = SALE.lastIndexOf("if (!who.ok) return identityRefusal(who);", at);
+  assert.ok(identity > start);
+  assert.equal(SALE.slice(identity, at).trim(), "if (!who.ok) return identityRefusal(who);");
   // Nothing that resolves a column (which can add a header) or writes a cell sits between the sheet being opened and the check.
-  const opened = MARK.lastIndexOf("const cols = await openLeadsColumns(", at);
-  assert.doesNotMatch(MARK.slice(opened, at), /cols\.resolve\(|writeRowCells\(|\.update\(|\.append\(|sendWin/);
+  const opened = SALE.lastIndexOf("const cols = await openLeadsColumns(", at);
+  assert.doesNotMatch(SALE.slice(opened, at), /cols\.resolve\(|writeRowCells\(|\.update\(|\.append\(|sendWin/);
   // And everything that writes or sends a sale comes after it.
-  for (const later of ["const col = await cols.resolve(HEADERS[field]);", "const plan = planSaleWrite({", "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells });", "meta = await sendWinToMeta("]) {
-    assert.ok(MARK.indexOf(later, at) > at, later);
+  for (const later of ["const col = await cols.resolve(CLOSED_HEADER);", "const plan = planSaleWrite({", "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName, row, cells });", "meta = await sendWinToMeta("]) {
+    assert.ok(SALE.indexOf(later, at) > at, later);
   }
 });
 
@@ -176,7 +181,7 @@ test("only a sale is checked: every other field, and clearing a sale, are writte
   // A sale is "closed" with an amount above 0. An empty value or 0 is not one.
   assert.match(MARK, /const isSale = field === "closed" && Number\.isFinite\(amount\) && amount > 0;/);
   // The path every other field takes writes the value only, and has no place check in it.
-  const plain = MARK.slice(MARK.indexOf("if (!isSale) {"), MARK.indexOf("let metaSentCell"));
+  const plain = MARK.slice(MARK.indexOf("if (isSale) {"));
   assert.match(plain, /await writeRowCells\(\{ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells: \[\{ index: col\.index, value \}\] \}\);\s+return NextResponse\.json\(\{ ok: true \}\);/);
   assert.doesNotMatch(plain, /rowHasQuiz|NO_QUIZ_ROW/);
   // The data-correction path ("paid", "remindersent") is not a sale either.
@@ -185,14 +190,16 @@ test("only a sale is checked: every other field, and clearing a sale, are writte
 });
 
 test("the check adds no read of the sheet, no sender and no event, and the sender is untouched", () => {
-  // The route's own reads are the ones it had: row 1 (openLeadsColumns) and her row (checkRowIdentity).
-  assert.doesNotMatch(MARK, /spreadsheets\.values\.(get|batchGet)\(/);
-  assert.equal((MARK.match(/await openLeadsColumns\(/g) ?? []).length, 2);
-  assert.equal((MARK.match(/await checkRowIdentity\(/g) ?? []).length, 2);
+  // The route's own reads are the ones it had: row 1 (openLeadsColumns) and her row (checkRowIdentity),
+  // on its two paths and on the sale path in lib/record-sale-core.
+  for (const src of [MARK, SALE]) assert.doesNotMatch(src, /spreadsheets\.values\.(get|batchGet)\(/);
+  assert.equal((MARK.match(/await openLeadsColumns\(/g) ?? []).length + (SALE.match(/await openLeadsColumns\(/g) ?? []).length, 3);
+  assert.equal((MARK.match(/await checkRowIdentity\(/g) ?? []).length + (SALE.match(/await checkRowIdentity\(/g) ?? []).length, 3);
   // One place that sends a sale, one event builder, the same id.
-  assert.equal((MARK.match(/sendWinOnce\(\{/g) ?? []).length, 1);
-  assert.equal((MARK.match(/return sendProgramConversion\(\{/g) ?? []).length, 1);
-  assert.match(MARK, /eventId: programEventId\(seed\),/);
+  assert.doesNotMatch(MARK, /sendWinOnce|sendProgramConversion/);
+  assert.equal((SALE.match(/sendWinOnce\(\{/g) ?? []).length, 1);
+  assert.equal((SALE.match(/return sendProgramConversion\(\{/g) ?? []).length, 1);
+  assert.match(SALE, /eventId: programEventId\(seed\),/);
   const lib = code("lib/leads-mark.ts");
   const added = lib.slice(lib.indexOf("export const STATUS_TITLE"), lib.indexOf("export function programmeCloseCells"));
   assert.doesNotMatch(added, /sheets\.|await |send|console\./);

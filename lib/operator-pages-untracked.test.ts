@@ -12,8 +12,8 @@ import { INTERNAL_PATHS, PRODUCTION_HOST, inlineHostGuard, isInternalPath } from
 
 const root = join(import.meta.dirname, "..");
 const FUNNEL = ["/", "/decode", "/decode/quiz", "/webinar", "/webinar/confirmed", "/privacy", "/payment", "/booking-confirmed"];
-const OPERATOR = ["/admin", "/admin/", "/admin/today", "/crm", "/crm/x", "/inbox", "/inbox/thread"];
-const LOOKALIKES = ["/administrator", "/admins", "/crm-guide", "/inboxes", "/decode/admin"];
+const OPERATOR = ["/admin", "/admin/", "/admin/today", "/crm", "/crm/x", "/inbox", "/inbox/thread", "/map/AAAA", "/r/AAAA", "/r"];
+const LOOKALIKES = ["/administrator", "/admins", "/crm-guide", "/inboxes", "/decode/admin", "/maps", "/refund-policy", "/robots.txt", "/decode/r/AAAA"];
 
 type Loc = { hostname: string; pathname?: string };
 const passes = (loc: Loc) =>
@@ -45,10 +45,16 @@ test("isInternalPath and the inline guard agree on every path", () => {
 // Pipeline tab of /admin. It is still an operator path, so it stays on the
 // list and stays untracked (the OPERATOR cases above run it).
 const REDIRECTED_OPERATOR_PATHS: Record<string, string> = { "/crm": "/admin#pipeline" };
+// The private client pages have no page of their own, only one per token.
+const TOKEN_PAGES = new Set(["/map", "/r"]);
 
 test("every operator path is a real page or a redirect to one, so a rename cannot leave one tracked", () => {
   const config = readFileSync(join(root, "next.config.ts"), "utf8");
   for (const path of INTERNAL_PATHS) {
+    if (TOKEN_PAGES.has(path)) {
+      assert.ok(existsSync(join(root, "app", path, "[token]", "page.tsx")), `app${path}/[token]/page.tsx`);
+      continue;
+    }
     const to = REDIRECTED_OPERATOR_PATHS[path];
     if (!to) {
       assert.ok(existsSync(join(root, "app", path, "page.tsx")), `app${path}/page.tsx`);

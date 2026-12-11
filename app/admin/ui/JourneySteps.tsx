@@ -28,6 +28,10 @@
  * missed one, counted back from the last; the rest stay dots, named in their
  * tooltip and to screen readers. `compact` keeps only the dots and says the
  * current step in words beside them, which is what a row in a list wants.
+ *
+ * StepChips draws the same nodes with a short label beside each one, for a
+ * row that names every step in a word ("Booked", "Map opened") instead of a
+ * track: Aaj's call and lead rows. Read-only; it wraps on a narrow screen.
  */
 import { useEffect, useState, type JSX } from "react";
 import { FONT, FS, type Tokens } from "../tokens";
@@ -47,6 +51,9 @@ const SR_ONLY: React.CSSProperties = {
   position: "absolute", width: 1, height: 1, padding: 0, margin: -1,
   overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0,
 };
+
+const sayStep = (s: JourneyStep) => `: ${SAY[s.state]}${s.hint ? `, ${s.hint}` : ""}`;
+const tip = (s: JourneyStep) => `${s.label}${sayStep(s)}`;
 
 function Node({ t, state, size }: { t: Tokens; state: StepState; size: number }) {
   const base: React.CSSProperties = {
@@ -127,8 +134,6 @@ export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client jo
           : null;
   const hint = focus?.step?.hint;
 
-  const sayStep = (s: JourneyStep) => `: ${SAY[s.state]}${s.hint ? `, ${s.hint}` : ""}`;
-  const tip = (s: JourneyStep) => `${s.label}${sayStep(s)}`;
   const text: React.CSSProperties = { fontFamily: FONT.sans, fontSize: FS.base, lineHeight: 1.5 };
   const parts: React.ReactNode[] = [];
   if (compact && focus) {
@@ -228,5 +233,28 @@ export function JourneySteps({ t, steps, compact = false, ariaLabel = "Client jo
       </ol>
       {summary ? <div style={{ marginTop: 10 }}>{summary}</div> : null}
     </div>
+  );
+}
+
+export function StepChips({ t, steps, ariaLabel }: { t: Tokens; steps: JourneyStep[]; ariaLabel: string }): JSX.Element {
+  return (
+    <ul role="list" aria-label={ariaLabel} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 14px", minWidth: 0 }}>
+      {steps.map((s) => (
+        <li
+          key={s.key}
+          title={tip(s)}
+          style={{
+            display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap",
+            fontFamily: FONT.sans, fontSize: FS.sm, lineHeight: 1.4,
+            fontWeight: s.state === "done" ? 500 : 400,
+            color: s.state === "missed" ? t.clay : s.state === "done" ? t.ink1 : t.ink2,
+          }}
+        >
+          <Node t={t} state={s.state} size={14} />
+          {s.label}
+          <span style={SR_ONLY}>{sayStep(s)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -117,6 +117,8 @@ import {
   type ReportAnswer,
 } from "./wa-flow-state.ts";
 import { isConfirmSentence } from "./business-whatsapp.ts";
+import { REPORT_READING_SENTENCE } from "./consent-wording.ts";
+import { recordReportReadingNotice } from "./report-markers.ts";
 import { allModesOff, modeCovers, type Modes, type SendMode } from "./send-modes.ts";
 import {
   DECIDES_SHARED_KIND,
@@ -187,10 +189,12 @@ function meetLine(meet: string): string {
 }
 
 /**
- * The one sentence the report request carries about how her numbers may be
- * read (WA-06). Said once, where the report is first asked for.
+ * The one sentence the report request carries about how her numbers are read
+ * (WA-06): the report_reading consent wording (lib/consent-wording). Said
+ * once, where the report is first asked for. A report she sends after this
+ * message went counts as her consent to the reading (lib/jobs/report-read).
  */
-export const REPORT_AI_LINE = "I may use a private AI tool to read the numbers.";
+export const REPORT_AI_LINE = REPORT_READING_SENTENCE;
 
 /** B: her first Confirm tap. Sent with REPORT_BUTTONS. */
 export function firstTapText(first: string, when: string, meet: string): string {
@@ -719,6 +723,9 @@ export async function runConfirmReplies(
           result = "sent_first";
           if (r.sent) {
             text = `${text}\n[buttons] ${buttons.map((b) => b.title).join(" | ")}`;
+            // The message carrying the reading sentence went: from now on a
+            // report she sends is read (lib/report-markers).
+            await recordReportReadingNotice(ledger, tap.phone, now);
           } else if (r.rejected && !r.windowClosed) {
             // Meta refused the button message itself: one answer still goes,
             // without the question.

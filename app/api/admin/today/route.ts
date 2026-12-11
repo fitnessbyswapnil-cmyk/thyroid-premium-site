@@ -11,6 +11,12 @@
  *                     the tiles that are counts of those cards, and this
  *                     week's drop-off funnel. Every list above still goes out
  *                     unchanged; its rows also carry her card.
+ *   6. Aaj          — what only the Aaj tab reads (app/admin/aaj-model, shaped
+ *                     by lib/aaj-feed): its status line, the last 7 days'
+ *                     leads, the "Needs you" items only the server can decide
+ *                     (a roadmap's price, a priced roadmap to send by hand, a
+ *                     report to check), the calls to ask
+ *                     about now while Fathom is down, and each card's map.
  *
  * WHY THE SECOND COST NUMBER EXISTS
  * The consultation is free (D1, 28-Nov-2026), and a booked call is what the ads
@@ -38,7 +44,7 @@ import { readCalls } from "@/lib/crm-calls";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
 import { decisionBadge, findColumn } from "@/lib/decision-maker";
 import { dmPresenceRate, type PresenceRecord } from "@/lib/dm-presence";
-import { cachedSpend } from "@/lib/ads-cache";
+import { cachedSpend, readAdsCache } from "@/lib/ads-cache";
 import { savedReportsForPhones, unsavedReportsForPhones } from "@/lib/report-save";
 import { readMarks } from "@/lib/journey-marks";
 import { doneTodayOf } from "@/lib/desk-done";
@@ -56,10 +62,20 @@ import { getLedgerDb } from "@/lib/ledger";
 import { pollStatus, readPollHeartbeat } from "@/lib/poll-health";
 import { headerIndex } from "@/lib/leads-columns";
 import { IDENTITY_TITLES, saleStatusColumn } from "@/lib/leads-mark";
-import { payAsks, paymentsToConfirm, saleLeads, type PayAsk, type PayAsksDebug, type PayColumns } from "@/lib/pay-asks";
+import { payAsks, saleLeads, type PayAsk, type PayAsksDebug, type PayColumns } from "@/lib/pay-asks";
 import { readTemplateMoves } from "@/lib/wa-template-moves";
 import { templateMoveLines } from "@/lib/wa-template-category";
 import { UTILITY_TEMPLATES } from "@/lib/wa-optout";
+import { saleCardsForOwner } from "@/lib/jobs/sale-auto";
+import { readStatuses } from "@/lib/wa-status";
+import { fathomHealth } from "@/lib/fathom-health";
+import { healthDot, istYesterday, readHealthAlertInputs, waFailureRateOf } from "@/lib/health-alerts";
+import { phoneKeyOf, readMapChips, type MapChip } from "@/lib/blocker-map";
+import { listRoadmapHolds } from "@/lib/roadmap";
+import { reportsNeedingCheck } from "@/lib/report-markers";
+import { callOutcomesFrom, noShowCasesForOwner } from "@/lib/show-up";
+import { PRICE_TIERS } from "@/lib/payment-links";
+import { aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf } from "@/lib/aaj-feed";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -85,6 +101,26 @@ export async function GET(req: NextRequest) {
   // runs while the sheet loads.
   const messagesP = readMessages().catch((e) => {
     console.error("[today] messages read failed (swallowed):", e instanceof Error ? e.message : String(e));
+    return null;
+  });
+
+  // Aaj's status line: yesterday's ad spend (India's day) and the health dot,
+  // built the way GET /api/admin/numbers builds its dot (lib/health-alerts).
+  // D1 only, started now so it runs while the sheet loads. Fathom's verdict is
+  // also what the no-show list below reads. Unreadable: null, no figures.
+  const fathomP = fathomHealth(now);
+  const aajStatusP = (async () => {
+    const db = await getLedgerDb();
+    const inputs = await readHealthAlertInputs({
+      db,
+      now,
+      ads: await readAdsCache(istYesterday(now)),
+      fathomHealth: () => fathomP,
+      waFailureRate: async (t) => waFailureRateOf(await readStatuses(t - 86400000, { db: async () => db }), t),
+    });
+    return { adSpendYesterday: inputs.yesterdaySpend, health: aajHealthOf(healthDot(inputs, now)) };
+  })().catch((e) => {
+    console.error("[today] status read failed (swallowed):", e instanceof Error ? e.message : String(e));
     return null;
   });
 
@@ -391,6 +427,7 @@ export async function GET(req: NextRequest) {
   }
   const shown = new Set<string>();
   const maybe = new Set<string>();
+  const callTomorrow = new Set<string>();
   const queueAt = new Map(J.needsAction.items.map((item, index) => [item.personId, { item, index }]));
   for (const id of queueAt.keys()) shown.add(id);
   for (const c of callsToday) shown.add(c.personId);
@@ -434,6 +471,11 @@ export async function GET(req: NextRequest) {
     else if (j.call?.attended === true && now - start <= 14 * DAY_MS) maybe.add(j.id);
     else if (j.state === "booked" && start > now && start - now <= 7 * DAY_MS) maybe.add(j.id);
     else if (j.won && Number.isFinite(wonAt) && now - wonAt <= 14 * DAY_MS) maybe.add(j.id);
+    // Aaj lists tomorrow's calls (IST date) as well: each gets a card, and its badge below.
+    if (j.state === "booked" && !j.booking!.cancelled && sameIstDay(start, now + DAY_MS)) {
+      shown.add(j.id);
+      callTomorrow.add(j.id);
+    }
   }
   // "This week: where clients drop off": lib/journey's cohort, first sheet row in the last 7 days.
   const week = windowFor(7, now);
@@ -445,7 +487,16 @@ export async function GET(req: NextRequest) {
   const phones = [
     ...new Set([...cardIds, ...cohort.map((j) => j.id)].map((id) => digits10(byId.get(id)?.phone ?? "")).filter((p) => p.length === 10)),
   ];
-  const [marks, reports, unsavedReports, flags, links, confirmSales] = await Promise.all([
+  // Aaj's report checks are for women with a live booking from the last
+  // fortnight on: every saved photo is queued for the reader, so anyone else's
+  // would only be noise. Their phone keys and the screen's are hashed once.
+  const booked = J.journeys.filter((j) => j.booking && !j.booking.cancelled && Date.parse(j.booking.startAt) >= now - 14 * DAY_MS);
+  const keyOfPhone = new Map(
+    await Promise.all(
+      [...new Set([...phones, ...booked.map((j) => digits10(j.phone))])].filter((p) => p.length === 10).map(async (p) => [p, await phoneKeyOf(p)] as const),
+    ),
+  );
+  const [marks, reports, unsavedReports, flags, links, confirmSales, mapChips, roadmapHolds, reportChecks] = await Promise.all([
     readMarks(phones),
     savedReportsForPhones(phones).catch((e) => {
       console.error("[today] saved reports lookup failed (swallowed):", e instanceof Error ? e.message : String(e));
@@ -458,12 +509,22 @@ export async function GET(req: NextRequest) {
     readFlags().catch(() => null),
     readPaymentLinks().catch(() => ({})),
     // "Confirm this sale" (lib/pay-asks): Cashfree payments of a programme
-    // amount that he has not answered. ONE D1 statement and no sheet read: the
-    // Leads rows are the ones already in memory, and they are only walked when
-    // a payment is waiting. Null (no database, or no answer) shows no card.
+    // amount that he has not answered, less those the sale job records itself
+    // (lib/jobs/sale-auto). D1 only, no sheet read: the Leads rows are the ones
+    // already in memory, and they are only walked when a payment is waiting.
+    // Null (no database, or no answer) shows no card.
     getLedgerDb()
-      .then((db) => paymentsToConfirm(db, () => saleLeads(rows, payColumns), now))
+      .then((db) => saleCardsForOwner(db, () => saleLeads(rows, payColumns), now))
       .catch(() => null),
+    // Her Blocker Map, sent and opened (lib/blocker-map), for every phone on
+    // this screen at once. Unreadable: no map chips.
+    getLedgerDb()
+      .then((db) => (db ? readMapChips(db, phones.map((p) => keyOfPhone.get(p) ?? "").filter(Boolean), now) : new Map<string, MapChip>()))
+      .catch(() => new Map<string, MapChip>()),
+    // Roadmaps waiting for his price (lib/roadmap): one D1 read, [] when unreadable.
+    getLedgerDb().then((db) => listRoadmapHolds(db, now)).catch(() => []),
+    // Reports the reader would not pass (lib/report-markers): one D1 read, [] when unreadable.
+    reportsNeedingCheck({ limit: 50 }).catch(() => []),
   ]);
   const msgRows = await messagesP;
   const inbox = inboxStats(
@@ -485,6 +546,12 @@ export async function GET(req: NextRequest) {
   });
   const badges = new Map<string, Badge>();
   for (const c of callsToday) if (c.badge) badges.set(c.personId, c.badge);
+  // Tomorrow's calls past the next 24 hours: the same badge, from her row.
+  for (const id of callTomorrow) {
+    const r = badges.has(id) ? undefined : rowAt(byId.get(id)?.leadRow ?? null);
+    const badge = r ? decisionBadge(cell(r, C.decisionMaker), cell(r, C.partnerOnCall)) : null;
+    if (badge) badges.set(id, badge);
+  }
   const ctx = {
     now,
     marks,
@@ -507,9 +574,35 @@ export async function GET(req: NextRequest) {
     const card = buildCard(factsOf(j, ctx), now);
     if (shown.has(id) || card.primary || card.secondary.length) built.push(card);
   }
-  const cards = sortCards(built);
+  // Each card also carries her Blocker Map's times (Aaj's Map chip).
+  const mapOf = (phone: string) => mapMarksOf(mapChips.get(keyOfPhone.get(digits10(phone)) ?? ""));
+  const cards = sortCards(built).map((c) => ({ ...c, map: mapOf(c.phone) }));
   const cardOf = new Map(cards.map((c) => [c.key, c]));
   const dropBars = dropOffFunnel(cohort.map((j) => ({ drop: dropStepOf(factsOf(j, ctx)), firstLeadAt: j.firstLeadAt })), week);
+  // Aaj's "Leads, last 7 days": the same cohort, each as a short row. A woman
+  // with no card on this screen gets hers built here, never shown as a card.
+  const leads7d = cohort.map((j) => aajLeadOf(cardOf.get(j.id) ?? buildCard(factsOf(j, ctx), now), mapOf(j.phone)));
+  // Aaj's "Needs you" items only the server can decide: a roadmap waiting for
+  // his price or to be sent by hand (named and numbered from her booking), and
+  // a report to check, for the women with a live booking. Questions she asked
+  // are not listed yet.
+  const nameOfKey = new Map(booked.map((j) => [keyOfPhone.get(digits10(j.phone)) ?? "", j.name] as const).filter(([k]) => k));
+  const asks = [
+    ...roadmapHolds.flatMap((h) => {
+      const j = byUid.get(h.bookingUid);
+      return priceAskOf(h, j?.name ?? "", PRICE_TIERS) ?? sendAskOf(h, j?.name ?? "", j?.phone ?? "") ?? [];
+    }),
+    ...reportAsksOf(reportChecks, nameOfKey),
+  ];
+  // Calls 2 to 24 hours old that no recording or tap has settled while Fathom
+  // is not healthy (lib/show-up): Aaj asks "Did she join?" now, not after a day.
+  const noShowUids = noShowCasesForOwner({
+    bookings: showUpBookingsOf(metricsData.bookings),
+    outcomes: callOutcomesFrom(metricsData.calls.map((c) => ({ bookingUid: c.bookingUid, attended: c.attended === null ? "" : c.attended ? "Y" : "N" }))),
+    healthy: (await fathomP).healthy,
+    now,
+  }).map((c) => c.uid);
+  const aajStatus = await aajStatusP;
   // Paid this week: lib/metrics' wins over the same seven days.
   const weekSummary = summarize(metricsData, week, now);
 
@@ -587,6 +680,16 @@ export async function GET(req: NextRequest) {
     cardCounts: cardCounts(cards, now),
     dropFunnel: { days: 7, bars: dropBars },
     week: { won: weekSummary.won, revenue: weekSummary.revenue },
+    // The Aaj tab (app/admin/aaj-model): its status line, its leads list, the
+    // "Needs you" items only the server can decide, and the calls to ask about now.
+    status: {
+      adSpendYesterday: aajStatus?.adSpendYesterday ?? null,
+      collectedThisMonth: month.revenue,
+      health: aajStatus?.health ?? null,
+    },
+    leads7d,
+    asks,
+    noShowUids,
     caveats: [
       spend === null ? "No ad spend cached yet (the hourly refresh fills it), so no cost-per figures." : null,
       heuristicUsed

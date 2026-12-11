@@ -187,3 +187,69 @@ export function outcomesByTemplate(rows: StatusRowLike[], byId: Map<string, stri
   }
   return [...out.values()].sort((a, b) => b.tracked - a.tracked || a.name.localeCompare(b.name));
 }
+
+/** The window deliveryHealth looks back over. */
+export const DELIVERY_HEALTH_WINDOW_MS = 24 * 3_600_000;
+
+export type DeliveryHealth = {
+  /** Start of the window, ms. */
+  sinceMs: number;
+  /** Messages whose latest status falls in the window. */
+  tracked: number;
+  /** Reached her phone: delivered or read. */
+  delivered: number;
+  /** Accepted by Meta, no delivery or failure yet. */
+  pending: number;
+  /** Dropped by Meta's marketing cap (#131049). */
+  capped: number;
+  /** Failed with any other code. */
+  failed: number;
+  /** Each count over `tracked`, 0 to 1. Null when nothing was tracked. */
+  deliveredRate: number | null;
+  cappedRate: number | null;
+  failedRate: number | null;
+  /** capped + failed over tracked: the share that will never arrive. */
+  failureRate: number | null;
+};
+
+/**
+ * PURE. Every WhatsApp message's outcome over the last 24 hours (the
+ * window), from D1 wa_status rows (lib/wa-status readStatuses). Each row is
+ * one message's latest state, so every message lands in exactly one of
+ * delivered, pending, capped and failed. Null rows (the read failed, or no
+ * database) answer null: unknown, never "all fine".
+ */
+export function deliveryHealth(
+  rows: readonly StatusRowLike[] | null,
+  now: number,
+  windowMs: number = DELIVERY_HEALTH_WINDOW_MS,
+): DeliveryHealth | null {
+  if (!rows) return null;
+  const sinceMs = now - windowMs;
+  let tracked = 0;
+  let delivered = 0;
+  let pending = 0;
+  let capped = 0;
+  let failed = 0;
+  for (const s of rows) {
+    if (!(s.statusAt >= sinceMs && s.statusAt <= now)) continue;
+    tracked++;
+    if (s.status === "delivered" || s.status === "read") delivered++;
+    else if (s.status === "sent") pending++;
+    else if (s.errorCode === MARKETING_CAP_CODE) capped++;
+    else failed++;
+  }
+  const rate = (n: number) => (tracked ? Math.round((n / tracked) * 1000) / 1000 : null);
+  return {
+    sinceMs,
+    tracked,
+    delivered,
+    pending,
+    capped,
+    failed,
+    deliveredRate: rate(delivered),
+    cappedRate: rate(capped),
+    failedRate: rate(failed),
+    failureRate: rate(capped + failed),
+  };
+}

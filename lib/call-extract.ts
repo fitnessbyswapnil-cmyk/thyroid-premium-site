@@ -18,10 +18,16 @@
  *  - the ten scorecard checks, which came out of reading 22 of these calls. They
  *    are what turns "lost — spouse" into "lost, and you cut the price at 1:04:12
  *    before she had objected to anything".
+ *  - `programme_totals_quoted`, `price_clear` and `roadmap_extras_named`, for her
+ *    post-call roadmap (lib/roadmap): its payment link must be for the price he
+ *    actually said, so it goes by itself only when exactly one total was said,
+ *    plainly. The extras are ids only; every sentence she reads is fixed in
+ *    lib/roadmap-copy.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { ROADMAP_EXTRA_IDS } from "./roadmap-copy.ts";
 
 /** Model is pinned here so a change is one line and shows up in the row. */
 export const EXTRACT_MODEL = "claude-opus-5";
@@ -81,6 +87,9 @@ export const CallExtractionSchema = z.object({
   agreed_callback_at: z.string(),
   summary: z.string(),
   scorecard: ScorecardSchema,
+  programme_totals_quoted: z.array(z.number()),
+  price_clear: z.boolean(),
+  roadmap_extras_named: z.array(z.enum(ROADMAP_EXTRA_IDS)),
 });
 
 export type CallExtraction = z.infer<typeof CallExtractionSchema>;
@@ -117,6 +126,20 @@ Definitions you must apply exactly:
 - agreed_callback_at: a specific time SHE committed to, e.g. "2.30 pm today".
   "" if the call ended without a named time.
 - summary: three sentences maximum. What happened, where it turned, how it ended.
+- programme_totals_quoted: every DIFFERENT full-programme total he states, in
+  rupees, in the order said. A total is what the whole programme costs. An
+  instalment, a token amount, a per-month figure or "pay X today" is not a total;
+  splitting the same total into parts adds nothing here. A lower total offered
+  later is a second entry. [] if no price was said out loud.
+- price_clear: true only when exactly one total was stated, he said it plainly as
+  a rupee figure, and nothing later on the tape could leave her thinking the
+  total is something else. When in doubt, false.
+- roadmap_extras_named: which of these he promised her out loud on this call, by
+  id. Only what he clearly said; [] when none.
+    indian_meals: meals built from the Indian food she already eats
+    home_or_gym: workouts she can do at home or in a gym
+    demo_videos: demo videos for the exercises
+    app_access: her plan in an app as well as a PDF
 
 The scorecard judges the COACH, not the client. For each check return passed plus
 short evidence (a quote or a timecode). Judge strictly — when in doubt, fail it:

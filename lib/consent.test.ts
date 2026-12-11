@@ -33,7 +33,7 @@ const base = { leadId: LEAD, kind: "call_recording", granted: true, phone: `+91 
 // ── The words ───────────────────────────────────────────────────────────────
 
 test("the recording question is the approved sentence, and its version travels with it", () => {
-  assert.deepEqual(CONSENT_KINDS, ["call_recording", "quiz_gate"]);
+  assert.deepEqual(CONSENT_KINDS, ["call_recording", "quiz_gate", "report_reading"]);
   // Changing the sentence means changing the version in the same commit: old
   // rows must keep naming the words she actually saw.
   assert.deepEqual(CONSENT_WORDING.call_recording, {

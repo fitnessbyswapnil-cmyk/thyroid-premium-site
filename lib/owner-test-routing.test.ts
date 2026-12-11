@@ -190,10 +190,12 @@ const QUIZ = read("app/api/quiz-lead/route.ts");
 const CAL = read("app/api/cal-webhook/route.ts");
 const EVENTS = read("app/api/events/route.ts");
 const MARK = read("app/api/admin/mark/route.ts");
+/** The mark route's sale path, which it hands every sale to. */
+const SALE = read("lib/record-sale-core.ts");
 const CONVERSION = read("lib/meta-conversion.ts");
 
 test("no sender reads META_TEST_EVENT_CODE directly any more", () => {
-  for (const [f, src] of Object.entries({ QUIZ, CAL, EVENTS, MARK, CONVERSION })) {
+  for (const [f, src] of Object.entries({ QUIZ, CAL, EVENTS, MARK, SALE, CONVERSION })) {
     assert.doesNotMatch(src, /process\.env\.META_TEST_EVENT_CODE/, `${f} must ask metaRoutingFor, not read the env`);
   }
 });
@@ -251,12 +253,13 @@ test("/api/events: a real visitor's PageView never carries a test code; the owne
 // that status WITHOUT stamping (tested on the fake sheet in
 // lib/leads-header.test.ts).
 test("admin/mark skips the owner's own sale without stamping, and passes the code otherwise", () => {
-  const skip = MARK.indexOf('if (!routing.send) return { skipped: "owner_test_skipped" };');
+  assert.match(MARK, /await recordProgrammeSale\(/, "the route hands every sale to lib/record-sale-core");
+  const skip = SALE.indexOf('if (!routing.send) return { skipped: "owner_test_skipped" };');
   assert.ok(skip > 0, "owner rows are skipped");
-  assert.ok(skip < MARK.indexOf("return sendProgramConversion({"), "before the send");
-  assert.ok(MARK.lastIndexOf("send: async (lead) => {", skip) > 0, "inside sendWinOnce's send, so the stamp never runs for it");
-  assert.match(MARK, /metaRoutingFor\(\{\s*name: lead\.name,\s*phone: normalizeSheetPhone\(lead\.phone\) \|\| lead\.phone,\s*email: lead\.email,/);
-  assert.match(MARK, /\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),/);
+  assert.ok(skip < SALE.indexOf("return sendProgramConversion({"), "before the send");
+  assert.ok(SALE.lastIndexOf("send: async (lead) => {", skip) > 0, "inside sendWinOnce's send, so the stamp never runs for it");
+  assert.match(SALE, /metaRoutingFor\(\{\s*name: lead\.name,\s*phone: normalizeSheetPhone\(lead\.phone\) \|\| lead\.phone,\s*email: lead\.email,/);
+  assert.match(SALE, /\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),/);
 });
 
 // ── TRK-05: the server tells the browser ──────────────────────────────────────

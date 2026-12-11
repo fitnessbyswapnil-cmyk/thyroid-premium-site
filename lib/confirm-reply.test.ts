@@ -235,7 +235,7 @@ test("the replies, word for word", () => {
       `🔗 Google Meet: ${MEET}\n\n` +
       "One quick question before we talk:\n" +
       "📄 Do you have a recent thyroid blood report (TSH, T3, T4)?\n\n" +
-      "I may use a private AI tool to read the numbers.",
+      "When you send your report, our software reads the values so I can prepare your map before the call.",
   );
   assert.equal(
     laterTapText("Priya", WHEN_OLD, MEET, false),
@@ -272,8 +272,8 @@ test("the replies, word for word", () => {
   assert.equal(istClockTime(Date.parse("2026-12-09T18:40:00Z")), "12:10 am IST");
 });
 
-test("the report request says once that a private AI tool may read the numbers, and no other reply says it", () => {
-  const LINE = "I may use a private AI tool to read the numbers.";
+test("the report request says once that our software reads the values, and no other reply says it", () => {
+  const LINE = "When you send your report, our software reads the values so I can prepare your map before the call.";
   assert.equal(REPORT_AI_LINE, LINE);
   for (const [first, meet] of [["Priya", MEET], ["there", ""], ["", RESCHEDULED_NO_MEET_LINK]] as const) {
     const t = firstTapText(first, WHEN_OLD, meet);
@@ -1516,4 +1516,25 @@ test("neither new path reaches Meta's Conversions API or adds a template", () =>
   assert.doesNotMatch(lib, /from\s+"\.\/(server-tracking|meta-[\w-]+|capi[\w-]*)\.ts"/);
   assert.doesNotMatch(lib, /sendWhatsAppTemplate|sendTemplate\(/, "free-form replies only: her own message opened the window");
   assert.match(lib, /askPartnerOnce\(tap, plan\.booking, ledger, modes, deps, now\)/);
+});
+
+test("the reading notice is recorded only when the message carrying the reading sentence went", async (t) => {
+  const notices = (sqlite: { prepare(sql: string): { all(...a: unknown[]): unknown[] } }) => {
+    try {
+      return sqlite.prepare("SELECT phone_key FROM report_read_notices").all().length;
+    } catch {
+      return 0; // table not created: nothing recorded
+    }
+  };
+  const sent = await openDb();
+  if (!sent) return t.skip("node:sqlite unavailable");
+  await mapConfirmation(sent.db);
+  assert.deepEqual(results(await runConfirmReplies(tapsFrom(tapMsg()), ON, harness(sent.db).deps)), ["sent_first"]);
+  assert.equal(notices(sent.sqlite), 1, "B with the sentence went: notice recorded");
+
+  const refused = await openDb();
+  if (!refused) return;
+  const h = harness(refused.db, { buttons: { sent: false, rejected: true, error: "131009: bad parameter" } });
+  assert.deepEqual(results(await runConfirmReplies(tapsFrom(tapMsg()), ON, h.deps)), ["sent_first_as_text"]);
+  assert.equal(notices(refused.sqlite), 0, "the plain reply carries no sentence: no notice");
 });

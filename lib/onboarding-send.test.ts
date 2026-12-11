@@ -20,8 +20,13 @@ import {
   parseLetterIds,
   readLetterStatus,
   releaseLetterClaim,
+  autoLetterInput,
+  sendAutoLetter,
+  type AutoLetterDeps,
 } from "./onboarding-send.ts";
 import { hashKey } from "./journey-store.ts";
+import { BridgeError, type ResolvedBridgeConfig } from "./drive.ts";
+import { buildLetter, letterEmail, type LetterInput } from "./onboarding-letter.ts";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 
 const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
@@ -274,4 +279,133 @@ test("every function works on a database where the migration was never applied",
   await releaseLetterClaim(h.db, "x");
   await markLetterSent(h.db, "x", { fileId: FILE, messageId: "M", now: NOW });
   assert.deepEqual(h.rows(), []);
+});
+
+// ── The letter without his form ──────────────────────────────────────────────
+
+const QUIZ: Record<string, string> = {
+  Name: "Test Owner",
+  Phone: "9999900009",
+  Email: "owner@example.com",
+  City: "Test City",
+  Goal: "5 to 10 kg",
+};
+const AUTO_NOW = Date.parse("2026-12-12T06:30:00.000Z");
+const autoInput = (over: Partial<Parameters<typeof autoLetterInput>[0]> = {}): LetterInput =>
+  autoLetterInput({ fields: QUIZ, amount: 20000, orderRef: "order_test_1", paidAtMs: AUTO_NOW - 3_600_000, recordedAt: AUTO_NOW, now: AUTO_NOW, ...over });
+
+test("auto letter: the form is filled from her quiz row and the sale, and makes a letter with no errors", () => {
+  const input = autoInput();
+  assert.equal(input.letterDate, "2026-12-12");
+  assert.deepEqual(input.client, { name: "Test Owner", phone: "+91 99999 00009", email: "owner@example.com", location: "Test City" });
+  assert.equal(input.programme.fee, 20000);
+  assert.equal(input.programme.startDate, "2026-12-13");
+  assert.equal(input.programme.months, 3);
+  assert.deepEqual(input.payments, [{ ref: "order_test_1", date: "2026-12-12", amount: 20000, source: "cashfree", checked: false }]);
+  assert.equal(input.balanceDueDate, "");
+  assert.equal(input.note, "", "no words of its own");
+  const built = buildLetter(input);
+  assert.deepEqual(built.errors, []);
+  assert.equal(built.model.paidInFull, true);
+  // Days are his calendar's: 01:30 on 13 Dec in India is still the 13th.
+  const late = autoInput({ recordedAt: Date.parse("2026-12-12T20:00:00.000Z"), paidAtMs: Date.parse("2026-12-12T19:00:00.000Z") });
+  assert.equal(late.programme.startDate, "2026-12-14");
+  assert.equal(late.payments[0].date, "2026-12-13");
+});
+
+const BRIDGE: ResolvedBridgeConfig = { url: "https://bridge.invalid/exec", secret: "aaaaaaaaaaaaaaaa", folderId: "FOLDERaaaaaaaaaa", missing: [], source: "stored" };
+
+function letterFakes(db: D1Database, o: { render?: () => Promise<Uint8Array>; send?: () => Promise<{ messageId: string }>; missing?: string[] } = {}) {
+  const calls: string[] = [];
+  const saved: Record<string, unknown>[] = [];
+  const mails: Record<string, unknown>[] = [];
+  const deps: AutoLetterDeps = {
+    db,
+    bridge: async () => {
+      calls.push("bridge");
+      return { ...BRIDGE, missing: o.missing ?? [] };
+    },
+    render: async () => {
+      calls.push("render");
+      return o.render ? o.render() : new Uint8Array([37, 80, 68, 70]);
+    },
+    save: async (input) => {
+      calls.push("save");
+      saved.push(input);
+      return { id: FILE };
+    },
+    send: async (input) => {
+      calls.push("send");
+      mails.push(input);
+      return o.send ? o.send() : { messageId: "MSG_TEST" };
+    },
+    now: () => AUTO_NOW,
+  };
+  return { deps, calls, saved, mails };
+}
+
+test("auto letter: made, saved in her folder, claimed, emailed once with the letter's own email, and recorded", async (t) => {
+  const h = await openDb();
+  if (!h) return t.skip("node:sqlite is not available");
+  const f = letterFakes(h.db);
+  const input = autoInput();
+  assert.deepEqual(await sendAutoLetter(input, "owner@example.com", f.deps), { state: "sent", note: "" });
+  assert.deepEqual(f.calls, ["bridge", "render", "save", "send"]);
+  const model = buildLetter(input).model;
+  assert.equal(f.saved[0].dedupeKey, model.id);
+  assert.equal(f.saved[0].replace, true);
+  assert.equal(f.saved[0].mimeType, "application/pdf");
+  assert.equal(f.saved[0].phone, "9999900009");
+  const mail = letterEmail(model);
+  assert.deepEqual(f.mails[0], { to: "owner@example.com", subject: mail.subject, textBody: mail.text, htmlBody: mail.html, fileId: FILE, name: "", phone: "9999900009" });
+  const [row] = h.rows();
+  assert.equal(row.letter_id, model.id);
+  assert.equal(row.sent_at, AUTO_NOW);
+  assert.equal(row.send_count, 1);
+  assert.equal(row.gmail_message_id, "MSG_TEST");
+
+  // The same letter again: the claim says it went, and nothing is emailed.
+  const again = letterFakes(h.db);
+  assert.deepEqual(await sendAutoLetter(input, "owner@example.com", again.deps), { state: "sent", note: "already_sent" });
+  assert.equal(again.mails.length, 0);
+});
+
+test("auto letter: a printer that is busy sends nothing and takes no claim; Drive not connected is a failure, not a retry", async (t) => {
+  const h = await openDb();
+  if (!h) return t.skip("node:sqlite is not available");
+  const busy = letterFakes(h.db, { render: async () => Promise.reject(Object.assign(new Error("busy"), { code: "renderer_busy" })) });
+  assert.deepEqual(await sendAutoLetter(autoInput(), "owner@example.com", busy.deps), { state: "retry", note: "renderer_busy" });
+  assert.deepEqual(busy.calls, ["bridge", "render"]);
+  assert.deepEqual(await readLetterStatus(h.db, [buildLetter(autoInput()).model.id]), {}, "no claim taken");
+  const unset = letterFakes(h.db, { missing: ["DRIVE_BRIDGE_URL"] });
+  assert.deepEqual(await sendAutoLetter(autoInput(), "owner@example.com", unset.deps), { state: "failed", note: "not_configured" });
+  assert.deepEqual(unset.calls, ["bridge"]);
+});
+
+test("auto letter: Google not confirming keeps the claim (it may have gone); a refusal releases it", async (t) => {
+  const h = await openDb();
+  if (!h) return t.skip("node:sqlite is not available");
+  const timeout = letterFakes(h.db, { send: async () => Promise.reject(new BridgeError("timeout")) });
+  assert.deepEqual(await sendAutoLetter(autoInput(), "owner@example.com", timeout.deps), { state: "unsure", note: "timeout" });
+  assert.equal(h.rows()[0].claimed_at, AUTO_NOW);
+  assert.equal(h.rows()[0].sent_at, null);
+  const next = letterFakes(h.db);
+  assert.deepEqual(await sendAutoLetter(autoInput(), "owner@example.com", next.deps), { state: "retry", note: "in_flight" });
+  assert.equal(next.mails.length, 0);
+
+  const h2 = await openDb();
+  if (!h2) return;
+  const refused = letterFakes(h2.db, { send: async () => Promise.reject(new BridgeError("file_not_allowed")) });
+  assert.deepEqual(await sendAutoLetter(autoInput(), "owner@example.com", refused.deps), { state: "failed", note: "file_not_allowed" });
+  assert.equal(h2.rows()[0].claimed_at, null);
+});
+
+test("auto letter: a form that does not make a letter, or an address that is not one, sends nothing", async (t) => {
+  const h = await openDb();
+  if (!h) return t.skip("node:sqlite is not available");
+  const f = letterFakes(h.db);
+  const noName = autoInput({ fields: { ...QUIZ, Name: "" } });
+  assert.deepEqual(await sendAutoLetter(noName, "owner@example.com", f.deps), { state: "failed", note: "letter_invalid" });
+  assert.deepEqual(await sendAutoLetter(autoInput(), "owner@example.com, other@example.com", f.deps), { state: "failed", note: "bad_recipient" });
+  assert.deepEqual(f.calls, []);
 });

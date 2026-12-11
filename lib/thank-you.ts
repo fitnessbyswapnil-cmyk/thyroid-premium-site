@@ -1,12 +1,13 @@
 /**
  * lib/thank-you.ts — the short WhatsApp thank-you after her consultation call.
  *
- * Two ways in, one set of rules:
- *  - his click on Today (POST /api/admin/thank-you), and
- *  - automatically, ONLY while the switch thank_you_auto is on (default off),
- *    when he marks a call attended (/api/admin/call-outcome) or Fathom hears
- *    her on it (/api/fathom-webhook, the CallHeld path). Both run inside
- *    after(), so neither changes the reply its route already gives.
+ * One way in: his click on Today (POST /api/admin/thank-you).
+ *
+ * THE AUTOMATIC THANK-YOU IS RETIRED (12-Dec-2026). Its line now opens the
+ * roadmap message that goes after a held call (lib/roadmap), so she gets one
+ * message after her call, not two. autoThankYou stays, sending nothing and
+ * reading nothing, so the two hooks that call it (/api/admin/call-outcome,
+ * /api/fathom-webhook) are unchanged; thank_you_auto is no longer read.
  *
  * HOW IT REACHES HER
  *  - Her 24-hour window open (she wrote to us in the last 24 hours, computed
@@ -33,14 +34,10 @@
  *    which is how he tries it.
  *  - Never a price, a link or a promise. The words are THANK_YOU_BODY, the
  *    same for the session message, the wa.me text and the template.
- *  - The automatic path never thanks a call more than two days old: marking
- *    old calls attended (the backlog in "Mark your calls") must not message
- *    women about a call from weeks ago. And it skips a call whose summary has
- *    already gone, since this message says the summary is on its way.
- *  - She replied STOP (lib/wa-optout): the automatic path sends nothing, and
- *    his click never uses the template (its category is not known, so it
- *    counts as marketing). A session message inside her open window is his
- *    own reply and still goes, like one typed in the inbox.
+ *  - She replied STOP (lib/wa-optout): his click never uses the template (its
+ *    category is not known, so it counts as marketing). A session message
+ *    inside her open window is his own reply and still goes, like one typed
+ *    in the inbox.
  *  - Every send is logged as an outbound message: the session text through
  *    lib/wa-messages, as /api/admin/messages does, and the template by
  *    sendWhatsAppTemplate's own inbox mirror. Her thread is NOT marked read:
@@ -82,10 +79,6 @@ export function thankYouText(name: string): string {
 }
 
 const HOUR = 3_600_000;
-/** The automatic path thanks a call up to this long after its start. */
-export const AUTO_MAX_AGE_MS = 48 * HOUR;
-/** ...and up to this long before it: a call marked attended a little early. */
-export const AUTO_EARLY_MS = 1 * HOUR;
 /** A mark made this long before a call's start (or later) belongs to that call. */
 export const SAME_CALL_SLACK_MS = 6 * HOUR;
 
@@ -265,18 +258,16 @@ async function windowOf(phone10: string, d: ThankYouDeps): Promise<{ open: boole
 }
 
 /** The bookkeeping after a send that went: the mark first, so a second press sees it. */
-async function afterSent(r: Recipient, text: string, sent: { via: "session" | "template"; messageId?: string }, d: ThankYouDeps, inline: boolean) {
+async function afterSent(r: Recipient, text: string, sent: { via: "session" | "template"; messageId?: string }, d: ThankYouDeps) {
   await d.record(r.phone10);
   if (sent.via !== "session") return; // the template mirrors itself into the inbox
-  const log = async () => {
+  await d.defer(async () => {
     try {
       await d.logOut({ phone: r.e164, text, messageId: sent.messageId ?? "" });
     } catch (err) {
       console.error("[thank-you] sent but failed to log:", errText(err));
     }
-  };
-  if (inline) await log();
-  else await d.defer(log);
+  });
 }
 
 export type ManualInput = { name?: string; phone?: string; email?: string; bookingUid?: string; when?: string };
@@ -318,7 +309,7 @@ export async function sendThankYou(input: ManualInput, deps: Partial<ThankYouDep
 
     const sent = await deliver(r, text, firstName(input.name ?? ""), channel, flags.thank_you_template_approved && !stopped, d);
     if (sent.sent) {
-      await afterSent(r, text, sent, d, false);
+      await afterSent(r, text, sent, d);
       console.log(`[thank-you] sent via=${sent.via} trigger=manual to=${masked(r.phone10)} uid=${input.bookingUid || "-"}`);
       return { done: true, via: sent.via, ...(sent.messageId ? { messageId: sent.messageId } : {}) };
     }
@@ -346,65 +337,10 @@ export type AutoInput = {
 export type AutoResult = { sent: true; via: "session" | "template" } | { sent: false; reason: string };
 
 /**
- * The automatic thank-you. Does NOTHING but read one switch while
- * thank_you_auto is off. Never throws, so a hook can await it or hand it to
- * after() without a guard of its own.
+ * The automatic thank-you, retired: it reads nothing, sends nothing and never
+ * throws. The thank-you line is now the start of her roadmap message.
  */
-export async function autoThankYou(input: AutoInput, deps: Partial<ThankYouDeps> = {}): Promise<AutoResult> {
-  const skip = (reason: string): AutoResult => {
-    if (reason !== "flag_off") console.log(`[thank-you] auto skipped reason=${reason} trigger=${input.trigger} uid=${input.bookingUid || "-"}`);
-    return { sent: false, reason };
-  };
-  try {
-    const d: ThankYouDeps = { ...liveDeps(), ...deps };
-    const flags = await d.flags();
-    if (!flags.thank_you_auto) return skip("flag_off");
-
-    const r = recipientOf(input.phone);
-    if (!r) return skip("no_phone");
-    if (blockedAsTest({ name: input.name, email: input.email, phone10: r.phone10 })) return skip("test_identity");
-    // Automatic, so it never goes to a woman who replied STOP.
-    if ((await d.optedOut(r.phone10).catch(() => null)) === true) return skip("opted_out");
-    const callStart = parseCallStart(input.callStart);
-    if (callStart === null) return skip("no_call_time");
-    const now = d.now();
-    if (now - callStart > AUTO_MAX_AGE_MS) return skip("call_too_old");
-    if (callStart - now > AUTO_EARLY_MS) return skip("call_not_yet");
-
-    if (inFlight.has(r.phone10)) return skip("in_progress");
-    inFlight.add(r.phone10);
-    try {
-      let marks: Marks;
-      try {
-        marks = (await d.marks(r.phone10)) ?? {};
-      } catch (err) {
-        console.error("[thank-you] marks read failed (nothing sent):", errText(err));
-        return skip("marks_unavailable");
-      }
-      if (markForThisCall(marks.thank_you_sent, callStart)) return skip("already_sent");
-      if (markForThisCall(marks.summary_sent, callStart)) return skip("summary_already_sent");
-
-      const window = await windowOf(r.phone10, d);
-      const channel = channelFor(window, flags.thank_you_template_approved);
-      if (channel === "phone") return skip(window.known ? "window_closed" : "window_unknown");
-
-      const text = thankYouText(input.name);
-      const sent = await deliver(r, text, firstName(input.name), channel, flags.thank_you_template_approved, d);
-      if (!sent.sent) {
-        if (sent.windowClosed) return skip(sent.templateError ? `template_failed: ${sent.templateError}` : "window_closed");
-        return skip(sent.notConfigured ? "whatsapp_not_configured" : `send_failed: ${sent.detail}`);
-      }
-      await afterSent(r, text, sent, d, true);
-      console.log(`[thank-you] sent via=${sent.via} trigger=${input.trigger} to=${masked(r.phone10)} uid=${input.bookingUid || "-"}`);
-      return { sent: true, via: sent.via };
-    } finally {
-      inFlight.delete(r.phone10);
-    }
-  } catch (err) {
-    console.error(`[thank-you] auto failed (swallowed) trigger=${input.trigger}:`, errText(err));
-    return { sent: false, reason: "error" };
-  }
-}
+export const autoThankYou: (input: AutoInput) => Promise<AutoResult> = async () => ({ sent: false, reason: "retired" });
 
 // ── The reply the route gives ────────────────────────────────────────────────
 

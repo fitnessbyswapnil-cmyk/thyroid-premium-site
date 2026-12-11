@@ -10,7 +10,9 @@
  *  - an approval: the fact that Meta approved a drafted template, which the
  *    code cannot see. Shown read-only as "Draft, not submitted to Meta" until
  *    he confirms, in two taps, that WhatsApp Manager shows it approved;
- *  - reserved: shown disabled, "Coming later".
+ *  - reserved: kept out of view. The two reserved switches (follow-ups,
+ *    onboarding) are replaced by the followups_auto and onboarding_auto modes
+ *    below; their rows stay in ROWS so every FlagKey still has one.
  *
  * ROWS is keyed by FlagKey, so a switch added to lib/automation-flags without
  * a row here fails the type check rather than quietly not appearing.
@@ -87,7 +89,49 @@ const MODE_ROWS: Record<ModeKey, ModeRow> = {
   },
   noshow_rebook: {
     label: "No-show rebook",
-    help: "Two hours after a call you marked as not joined, one message with a button to pick a new time, between 9 am and 9 pm only. Marking the call as joined before then cancels it. Needs the template noshow_rebook_v1 approved. Only me: just for your own test bookings.",
+    help: "Two to 24 hours after a call, between 9 am and 9 pm: when you marked it as not joined, or when Fathom is working and has no sign she attended. Marking the call as joined before then cancels it. Needs the three show-up templates approved. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  blocker_map: {
+    label: "Blocker Map before the call",
+    help: "Before her call, one message with the private link to her Blocker Map. Outside her 24-hour window it needs the template precall_map_ready_v1 approved. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  roadmap: {
+    label: "Roadmap after the call",
+    help: "After a held call with no payment, one message with her roadmap and the payment link for the price you said. Outside her window it needs roadmap_ready_v1 approved. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  followups_auto: {
+    label: "Follow-ups by themselves",
+    help: "Day 1, 3 and 7 after the roadmap, the follow-up with the same payment link goes by itself. Stops on payment, STOP or a no. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  confirm_reminder_auto: {
+    label: "Confirm reminder by itself",
+    help: "A booking two hours old and not confirmed, with the call more than 6 hours away, gets the confirm reminder once. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  sale_auto_record: {
+    label: "Record a sale by itself",
+    help: "A payment that matches exactly one lead at one of your prices is recorded as a sale, as your Paid tap does. Anything unclear still waits for you. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  onboarding_auto: {
+    label: "Onboarding by itself",
+    help: "After a recorded sale, her onboarding letter and the ThyroWell invite go without your tap. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  result_reply: {
+    label: "Reply to the result buttons",
+    help: "When she taps Book my call or I have a question under her quiz result, she gets one line back: the link to pick her time, or that you will reply yourself. Needs the template assessment_result_v3 approved. Only me: just for your own test bookings.",
     choices: ["off", "owner", "on"],
     to: "lead",
   },
@@ -122,11 +166,35 @@ const ROWS: Record<FlagKey, Row> = {
     help: "Lets the reminder asking her to reply YES go from the business number after her window shuts.",
     template: "confirm_reminder_v1",
   },
+  precall_map_template_approved: {
+    kind: "approval",
+    label: "Blocker Map template",
+    help: "Lets the Blocker Map link reach her after her 24-hour window shuts.",
+    template: "precall_map_ready_v1",
+  },
+  roadmap_template_approved: {
+    kind: "approval",
+    label: "Roadmap template",
+    help: "Lets the roadmap link reach her after her 24-hour window shuts.",
+    template: "roadmap_ready_v1",
+  },
+  show_up_templates_approved: {
+    kind: "approval",
+    label: "Show-up templates",
+    help: "Meta has approved the morning-of, 10-minutes-before and no-show rebook templates.",
+    template: "call_morning_of_v1, call_starting_10m_v1 and noshow_rebook_v1",
+  },
+  result_buttons_template_approved: {
+    kind: "approval",
+    label: "Result with buttons",
+    help: "Lets her quiz result go with the Book my call and I have a question buttons.",
+    template: "assessment_result_v3",
+  },
   followups_enabled: { kind: "later", label: "Automatic follow-ups", help: "Follow-ups stay one tap each, sent by you." },
   onboarding_enabled: { kind: "later", label: "Onboarding messages", help: "Onboarding stays a button you press." },
 };
 
-const ORDER = Object.keys(ROWS) as FlagKey[];
+const ORDER = (Object.keys(ROWS) as FlagKey[]).filter((k) => ROWS[k].kind !== "later");
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -279,9 +347,6 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
     const row = ROWS[k];
     const on = flags?.[k] === true;
     const saving = busy === k;
-    if (row.kind === "later") {
-      return <div style={{ display: "flex", alignItems: "center", gap: 8 }}>{chip("Coming later", t.ink2, t.sunk)}{sw(k, false, true)}</div>;
-    }
     if (row.kind === "approval" && !on) {
       return chip(saving ? "Saving…" : "Draft, not submitted to Meta", t.ink2, t.sunk);
     }
@@ -389,7 +454,7 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
               <li key={k} style={{ borderTop: `1px solid ${t.hairline}`, padding: "16px 0" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: FS.md, fontWeight: 500, lineHeight: 1.35, color: row.kind === "later" ? t.ink2 : t.ink1 }}>{row.label}</div>
+                    <div style={{ fontSize: FS.md, fontWeight: 500, lineHeight: 1.35, color: t.ink1 }}>{row.label}</div>
                     <div style={{ fontSize: FS.sm, lineHeight: 1.5, color: t.ink2, marginTop: 4 }}>{row.help}</div>
                   </div>
                   <div style={{ flex: "none" }}>{control(k)}</div>

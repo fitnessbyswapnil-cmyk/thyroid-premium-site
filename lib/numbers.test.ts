@@ -1,0 +1,273 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  DECIDES_ALONE,
+  DECIDES_WITH_FAMILY,
+  NUMBERS_WINDOWS,
+  UNKNOWN,
+  ageBandOf,
+  decidesOf,
+  numbersOf,
+  professionByRowOf,
+  professionOf,
+  spendFor,
+  type WindowNumbers,
+} from "./numbers.ts";
+import { journeysOf } from "./journey.ts";
+import { NO_AD_LABEL } from "./ad-outcomes.ts";
+import { summarize, windowFor, type BookingRecord, type CallRecord, type Dataset, type LeadRecord, type MessageEvent } from "./metrics.ts";
+
+const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
+
+// 12-Dec-2026 10:00 IST.
+const NOW = Date.parse("2026-12-12T04:30:00Z");
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const iso = (t: number) => new Date(t).toISOString();
+
+let rowNo = 1;
+const lead = (o: Partial<LeadRecord> & { phone: string; name: string }): LeadRecord => ({
+  row: ++rowNo,
+  createdAt: iso(NOW - 2 * DAY),
+  email: "",
+  paid: false,
+  paidAmount: null,
+  paidAt: "",
+  closedAmt: null,
+  closedAt: "",
+  programmeValue: null,
+  programmeCollected: null,
+  ...o,
+});
+const booking = (o: Partial<BookingRecord> & { uid: string; phone: string; name: string }): BookingRecord => ({
+  createdAt: iso(NOW - 2 * DAY),
+  startAt: iso(NOW - DAY),
+  cancelled: false,
+  email: "",
+  ...o,
+});
+const call = (bookingUid: string, attended: boolean, at: number): CallRecord => ({ bookingUid, occurredAt: iso(at), attended, scorecard: null });
+const msg = (phone: string, at: number, dir: "in" | "out"): MessageEvent => ({ phone, at: iso(at), dir, manual: true, mediaType: "" });
+
+/*
+ * Made-up women, all on 99999 000xx:
+ *  01 Lead One    7d: quiz 3d ago (ad_a), booked, wrote in, joined, paid ₹30,000 12h ago
+ *  02 Lead Two    7d: quiz 5d ago (ad_b), booked, wrote in, did not join
+ *  03 Lead Three  7d: quiz 6d ago (ad_a), booked, wrote only BEFORE booking, call tomorrow
+ *  04 Lead Four   7d: quiz 2d ago, no ad, nothing more
+ *  05 Lead Five   30d: quiz 20d ago (ad_b), booked, joined, sale marked ₹25,000 10d ago
+ *  07 Lead Seven  quiz 40d ago, no ad, paid ₹15,000 5d ago
+ *  Test Owner     the owner's test identity: paid, and in no figure
+ */
+const A = lead({
+  name: "Lead One", phone: "9999900001", createdAt: iso(NOW - 3 * DAY), adId: "ad_a",
+  paid: true, paidAmount: 30000, paidAt: iso(NOW - 12 * HOUR),
+  answers: { age: "36 to 40", city: "Pune", decision: "Yes, I decide on my own" },
+});
+const B = lead({
+  name: "Lead Two", phone: "9999900002", createdAt: iso(NOW - 5 * DAY), adId: "ad_b",
+  answers: { age: "41 to 50", city: "Mumbai", decision: "No, I need to discuss it with my spouse or family" },
+});
+const C = lead({ name: "Lead Three", phone: "9999900003", createdAt: iso(NOW - 6 * DAY), adId: "ad_a" });
+const D = lead({ name: "Lead Four", phone: "9999900004", createdAt: iso(NOW - 2 * DAY) });
+const E = lead({
+  name: "Lead Five", phone: "9999900005", createdAt: iso(NOW - 20 * DAY), adId: "ad_b",
+  closedAmt: 25000, programmeValue: 25000, closedAt: iso(NOW - 10 * DAY),
+  answers: { age: "52", city: "PUNE" },
+});
+const G = lead({ name: "Lead Seven", phone: "9999900007", createdAt: iso(NOW - 40 * DAY), paid: true, paidAmount: 15000, paidAt: iso(NOW - 5 * DAY) });
+const OWNER = lead({
+  name: "Test Owner", phone: "9999900009", email: "owner@example.com", createdAt: iso(NOW - 3 * DAY), adId: "ad_a",
+  paid: true, paidAmount: 30000, paidAt: iso(NOW - 3 * DAY),
+});
+
+const data: Dataset = {
+  leads: [A, B, C, D, E, G, OWNER],
+  bookings: [
+    booking({ uid: "bk-a", name: "Lead One", phone: "9999900001", createdAt: iso(NOW - 2 * DAY), startAt: iso(NOW - DAY) }),
+    booking({ uid: "bk-b", name: "Lead Two", phone: "9999900002", createdAt: iso(NOW - 4 * DAY), startAt: iso(NOW - 3 * DAY) }),
+    booking({ uid: "bk-c", name: "Lead Three", phone: "9999900003", createdAt: iso(NOW - 5 * DAY), startAt: iso(NOW + DAY) }),
+    booking({ uid: "bk-e", name: "Lead Five", phone: "9999900005", createdAt: iso(NOW - 18 * DAY), startAt: iso(NOW - 15 * DAY) }),
+    booking({ uid: "bk-o", name: "Test Owner", phone: "9999900009", email: "owner@example.com", createdAt: iso(NOW - 3 * DAY) }),
+  ],
+  calls: [call("bk-a", true, NOW - DAY), call("bk-b", false, NOW - 3 * DAY), call("bk-e", true, NOW - 15 * DAY)],
+  messages: [
+    msg("9999900001", NOW - 1.5 * DAY, "in"),
+    msg("9999900002", NOW - 3.5 * DAY, "in"),
+    msg("9999900003", NOW - 5.5 * DAY, "in"),
+    msg("9999900003", NOW - 4 * DAY, "out"),
+  ],
+};
+
+const professions = new Map<number, string>([
+  [A.row, "Homemaker"],
+  [E.row, "Teacher / educator"],
+]);
+
+const daily = [
+  { date: "2026-11-20", spend: 1000 },
+  { date: "2026-12-04", spend: 100 },
+  { date: "2026-12-05", spend: 200 },
+  { date: "2026-12-11", spend: 300 },
+];
+
+const build = (d: typeof daily | null = daily) =>
+  numbersOf({ data, journeys: journeysOf(data, { now: NOW }), now: NOW, daily: d, professionOfRow: (r) => professions.get(r) ?? "" });
+
+const [w7, w30] = build();
+
+test("two windows, 7 and 30 days, in that order", () => {
+  assert.deepEqual(NUMBERS_WINDOWS, [7, 30]);
+  assert.deepEqual(build().map((w) => w.days), [7, 30]);
+});
+
+test("funnel: Leads → Booked → Confirmed → Showed → Paid, each step at most the one before", () => {
+  assert.deepEqual(w7.funnel, { leads: 4, booked: 3, confirmed: 2, showed: 1, paid: 1 });
+  assert.deepEqual(w30.funnel, { leads: 5, booked: 4, confirmed: 3, showed: 2, paid: 2 });
+  for (const w of [w7, w30]) {
+    const f = w.funnel;
+    assert.ok(f.leads >= f.booked && f.booked >= f.confirmed && f.confirmed >= f.showed && f.showed >= f.paid, JSON.stringify(f));
+  }
+});
+
+test("a message before booking does not confirm her; one after does", () => {
+  // Lead Three wrote in only before she booked: booked, not confirmed.
+  const later = { ...data, messages: [...(data.messages ?? []), msg("9999900003", NOW - HOUR, "in")] };
+  const [x7] = numbersOf({ data: later, journeys: journeysOf(later, { now: NOW }), now: NOW, daily, professionOfRow: () => "" });
+  assert.equal(x7.funnel.confirmed, w7.funnel.confirmed + 1);
+});
+
+test("booked calls, clients and revenue are lib/metrics summarize, unchanged", () => {
+  for (const w of [w7, w30]) {
+    const s = summarize(data, windowFor(w.days, NOW), NOW);
+    assert.equal(w.bookedCalls, s.booked);
+    assert.equal(w.clients, s.won);
+    assert.equal(w.revenue, s.revenue);
+    assert.equal(w.whoPays.clients, s.won, "who pays covers exactly the clients counted");
+  }
+  assert.deepEqual([w7.bookedCalls, w7.clients, w7.revenue], [3, 2, 45000]);
+  assert.deepEqual([w30.bookedCalls, w30.clients, w30.revenue], [4, 3, 70000]);
+});
+
+test("costs: the window's cached spend over booked calls and over clients, rounded", () => {
+  assert.equal(w7.spend, 500);
+  assert.equal(w7.costPerBookedCall, 167);
+  assert.equal(w7.costPerClient, 250);
+  assert.equal(w30.spend, 1600);
+  assert.equal(w30.costPerBookedCall, 400);
+  assert.equal(w30.costPerClient, 533);
+});
+
+test("no cached spend is no figure, never ₹0", () => {
+  const [n7] = build(null);
+  assert.equal(n7.spend, null);
+  assert.equal(n7.costPerBookedCall, null);
+  assert.equal(n7.costPerClient, null);
+  assert.equal(spendFor([{ date: "2026-11-01", spend: 50 }], 7, NOW), null, "only older days cached");
+  assert.equal(spendFor([], 7, NOW), null);
+});
+
+test("creatives: clients first; the best is the named ad that brought clients", () => {
+  const pick = (w: WindowNumbers) => w.creatives.map((c) => [c.creative, c.clients, c.revenue]);
+  assert.deepEqual(pick(w7), [
+    ["ad_a", 1, 30000],
+    [NO_AD_LABEL, 1, 15000],
+    ["ad_b", 0, 0],
+  ]);
+  assert.equal(w7.bestCreative, "ad_a");
+  assert.equal(w30.creatives[0].creative, "ad_a");
+  assert.equal(w30.creatives.find((c) => c.creative === "ad_b")?.clients, 1);
+});
+
+test("who pays, 7 days: her own answers, Unknown for a question never asked", () => {
+  const wp = w7.whoPays;
+  assert.deepEqual(wp.city, [{ label: "Pune", clients: 1 }, { label: UNKNOWN, clients: 1 }]);
+  assert.deepEqual(wp.ageBand, [{ label: "36 to 40", clients: 1 }, { label: UNKNOWN, clients: 1 }]);
+  assert.deepEqual(wp.profession, [{ label: "Homemaker", clients: 1 }, { label: UNKNOWN, clients: 1 }]);
+  assert.deepEqual(wp.decides, [{ label: DECIDES_ALONE, clients: 1 }, { label: UNKNOWN, clients: 1 }]);
+  // Lead One: 3 days to 12 hours ago = 2 whole days. Lead Seven: 40 days to 5 days ago = 35.
+  assert.deepEqual(wp.daysToPay, [2, 35]);
+  assert.equal(wp.medianDaysToPay, 19);
+});
+
+test("who pays, 30 days: cities grouped whatever their case, a bare age put in its band", () => {
+  const wp = w30.whoPays;
+  assert.deepEqual(wp.city, [{ label: "Pune", clients: 2 }, { label: UNKNOWN, clients: 1 }]);
+  assert.deepEqual(wp.ageBand, [
+    { label: "36 to 40", clients: 1 },
+    { label: "Over 50", clients: 1 },
+    { label: UNKNOWN, clients: 1 },
+  ]);
+  assert.deepEqual(wp.profession.map((b) => b.label), ["Homemaker", "Teacher / educator", UNKNOWN]);
+  assert.deepEqual(wp.decides, [{ label: DECIDES_ALONE, clients: 1 }, { label: UNKNOWN, clients: 2 }]);
+  assert.deepEqual(wp.daysToPay, [2, 10, 35]);
+  assert.equal(wp.medianDaysToPay, 10);
+});
+
+test("the owner's test identity is in no figure", () => {
+  const all = JSON.stringify(build());
+  assert.doesNotMatch(all, /Test Owner|9999900009|owner@example\.com/);
+  assert.equal(w7.funnel.leads, 4);
+});
+
+test("answers as the quiz words them", () => {
+  assert.equal(ageBandOf("Under 30"), "Under 30");
+  assert.equal(ageBandOf("over 50"), "Over 50");
+  assert.equal(ageBandOf("29"), "Under 30");
+  assert.equal(ageBandOf("35"), "30 to 35");
+  assert.equal(ageBandOf("40"), "36 to 40");
+  assert.equal(ageBandOf("50"), "41 to 50");
+  assert.equal(ageBandOf(""), UNKNOWN);
+  assert.equal(ageBandOf("forty"), UNKNOWN);
+  assert.equal(decidesOf("Yes, I decide on my own"), DECIDES_ALONE);
+  assert.equal(decidesOf("No, I need to discuss it with my spouse or family"), DECIDES_WITH_FAMILY);
+  assert.equal(decidesOf("maybe"), UNKNOWN);
+  assert.equal(decidesOf(undefined), UNKNOWN);
+});
+
+test("profession: its own column first, else the Work part of Weight Struggles", () => {
+  assert.equal(professionOf("Business owner / entrepreneur", "Report: Yes | Work: Homemaker"), "Business owner / entrepreneur");
+  assert.equal(professionOf("", "Report: Yes | Work: Corporate / IT professional | Pattern score: 60/100 (4/7)"), "Corporate / IT professional");
+  assert.equal(professionOf("", "Report: Yes | Work: — | Pattern score: 60/100 (4/7)"), "");
+  assert.equal(professionOf(undefined, "Tired all day"), "");
+  // Columns found by header name, wherever they sit; rows[0] is sheet row 2.
+  const map = professionByRowOf({
+    index: { Profession: 7, "Weight Struggles": 3 },
+    rows: [
+      Object.assign([], { 3: "Report: No | Work: Homemaker | Pattern score: 40/100 (3/7)" }),
+      Object.assign([], { 7: "Doctor / healthcare" }),
+      [],
+    ],
+  });
+  assert.deepEqual([...map], [[2, "Homemaker"], [3, "Doctor / healthcare"]]);
+  assert.equal(professionByRowOf({ index: { Profession: -1, "Weight Struggles": -1 }, rows: [["x"]] }).size, 0);
+});
+
+// ── The route ───────────────────────────────────────────────────────────────
+
+const code = (p: string) => read(p).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+test("GET /api/admin/numbers: owner key, the one metrics source, nothing sent or written", () => {
+  const src = code("app/api/admin/numbers/route.ts");
+  assert.match(src, /if \(!checkAdminKey\(req\)\) return NextResponse\.json\(\{ error: "unauthorized" \}, \{ status: 401 \}\)/);
+  assert.match(src, /export async function GET\(/);
+  assert.doesNotMatch(src, /export async function (POST|PUT|PATCH|DELETE)\b/);
+  assert.match(src, /loadJourneys\(/);
+  assert.match(src, /numbersOf\(/);
+  assert.match(src, /readLeadsColumns\(/, "profession read by header name, not a fixed range");
+  assert.doesNotMatch(src, /15000|15_000|paidAmount|closedAmt/, "no second revenue rule");
+  assert.doesNotMatch(src, /server-tracking|sendCAPIEvent|sendWhatsApp|writeHealthHeartbeats|values\.update|values\.append/);
+  const admin = read("lib/admin-key.ts");
+  assert.doesNotMatch(admin, /\/api\/admin\/numbers/, "the Duet key does not open it");
+});
+
+test("lib/numbers defines no business number of its own", () => {
+  const src = code("lib/numbers.ts");
+  assert.doesNotMatch(src, /15000|15_000|PROGRAMME_MIN_AMOUNT|closedAmt|paidAmount|isTestIdentity/);
+  assert.match(src, /summarize\(/);
+  assert.match(src, /funnelOf\(/);
+  assert.match(src, /outcomesByAd\(/);
+  assert.match(src, /paymentsOf\(/);
+});

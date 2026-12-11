@@ -136,7 +136,7 @@ export default function DuetDesk() {
         const { r, j } =
           m.path === "session"
             ? await post("/api/admin/messages", { phone: c.phone, text: m.text })
-            : await post("/api/admin/send-template", { phone: c.phone, template: m.template, params: m.params });
+            : await post("/api/admin/send-template", { phone: c.phone, template: m.template, params: m.params, bookingUid: c.bookingUid });
         if (!r.ok) return say(c.key, false, `Not sent: ${String(j.hint || j.error || `HTTP ${r.status}`)}. Leave this one for Swapnil.`);
         return await afterSend(c, m.path === "session" ? "Sent from the business number. Marked done." : `Template ${m.template} sent. Marked done.`);
       }

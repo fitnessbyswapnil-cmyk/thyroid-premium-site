@@ -49,6 +49,21 @@ export const SEND_MODES: readonly SendMode[] = ["off", "owner", "on"];
  *    message with the link and two buttons (lib/waiting-nudge).
  *  - noshow_rebook: two hours after a call he marked as not joined, one
  *    message with a button to pick a new time (lib/show-up).
+ *  - blocker_map: before her call, one message with the private link to her
+ *    Blocker Map page (lib/blocker-map).
+ *  - roadmap: after a held call that has not been paid, one message with the
+ *    private link to her roadmap and payment link (lib/roadmap).
+ *  - followups_auto: the day 1, 3 and 7 follow-ups after the roadmap, sent by
+ *    the system instead of his tap (lib/followups).
+ *  - confirm_reminder_auto: a booking two hours old and not confirmed gets
+ *    confirm_reminder_v1 once, without his tap (lib/jobs/confirm-reminder).
+ *  - sale_auto_record: a programme payment matched to exactly one lead at a
+ *    configured price is recorded as a sale without his tap (lib/jobs/sale-auto).
+ *  - onboarding_auto: after a recorded sale, the onboarding letter and the
+ *    ThyroWell invite go without his tap (lib/jobs/sale-auto).
+ *  - result_reply: her tap on "Book my call" or "I have a question" under
+ *    assessment_result_v3 gets one line back (lib/whatsapp
+ *    runResultButtonReplies, from the WhatsApp webhook).
  * Every one after the first two reaches a lead, so it starts at "owner": only
  * his own test identities, until he has seen it on his own phone.
  */
@@ -61,6 +76,13 @@ export const MODE_DEFAULTS = {
   starting_10m: "owner",
   waiting_nudge: "owner",
   noshow_rebook: "owner",
+  blocker_map: "owner",
+  roadmap: "owner",
+  followups_auto: "owner",
+  confirm_reminder_auto: "owner",
+  sale_auto_record: "owner",
+  onboarding_auto: "owner",
+  result_reply: "owner",
 } as const satisfies Record<string, SendMode>;
 
 export type ModeKey = keyof typeof MODE_DEFAULTS;

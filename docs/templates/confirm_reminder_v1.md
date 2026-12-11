@@ -38,11 +38,19 @@ so everything after it can go as free session messages.
 
 ## When it is sent
 
-Never automatically. His tap ("Send reminder") on a not-confirmed card.
-Until this template is approved and `confirm_reminder_template_approved` is
-on, that tap is "Send from your phone". After approval, the same tap sends it
-from the business number when her window is shut, through
-`POST /api/admin/send-template` with `params: [firstName, sessionWhen]`.
+Two ways, never both for one booking:
+
+- **His tap** ("Send reminder") on a not-confirmed card. Until this template
+  is approved and `confirm_reminder_template_approved` is on, that tap is
+  "Send from your phone". After approval, the same tap sends it from the
+  business number when her window is shut, through
+  `POST /api/admin/send-template` with `params: [firstName, sessionWhen]` and
+  her `bookingUid`.
+- **The poll** (`lib/jobs/confirm-reminder.ts`), only with the same flag on
+  and the switch `confirm_reminder_auto` set to owner (his number only) or on.
+
+Both claim the booking first (`booking_claims`, kind `confirm_reminder`), so
+the second one is refused. A send Meta refuses frees the claim.
 
 ## Why it is worded like this
 
