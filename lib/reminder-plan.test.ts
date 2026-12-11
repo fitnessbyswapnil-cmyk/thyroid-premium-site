@@ -1017,3 +1017,110 @@ test("another woman at the same time is still reminded", () => {
   const plan = planConfirmed({ rows, cols: CRCOLS, now: NOW, withinHours: 24, notWithinHours: 2 });
   assert.equal(plan.candidates.length, 1);
 });
+
+// ── the free nudges inside her open window (12-Dec-2026) ────────────────────
+// Window open: the template's own words as free-form text, mirrored to her
+// inbox. Meta refusing the text as outside the window: the template, unless
+// she is held for #131049. Window shut: the template, as before.
+
+import {
+  freeNudgeText,
+  sendFreeNudge,
+  FREE_NUDGE_LINK,
+  FREE_NUDGE_MIRROR_PREFIX,
+  FREE_NUDGE_TEXT,
+  type SendOutcome,
+} from "./reminder-plan.ts";
+
+const NUDGE1 = "free_booking_nudge_v1";
+const NUDGE3 = "free_booking_nudge_day3_v1";
+
+function nudgeFakes(text: SendOutcome, template: SendOutcome = { sent: true, messageId: "wamid.T" }, budget = 1) {
+  const calls: string[] = [];
+  const mirrored: string[] = [];
+  let left = budget;
+  return {
+    calls,
+    mirrored,
+    deps: {
+      sendText: async (phone: string, body: string) => { calls.push(`text ${phone} ${body.slice(0, 12)}`); return text; },
+      sendTemplate: async (phone: string, name: string, params: string[]) => { calls.push(`template ${phone} ${name} ${params.join("|")}`); return template; },
+      mirror: async (_phone: string, body: string) => { mirrored.push(body); },
+      takeSend: () => left-- > 0,
+    },
+  };
+}
+
+test("each nudge's text is its approved words, her first name, then the page its button opens", () => {
+  const t = freeNudgeText(NUDGE1, "Test Lead");
+  assert.ok(t.startsWith("Hi Test, you took the thyroid quiz"));
+  assert.ok(t.endsWith(`\n\n${FREE_NUDGE_LINK}`));
+  assert.ok(!t.includes("{{"));
+  assert.ok(freeNudgeText(NUDGE3, "Test Lead").startsWith("Hi Test, one thing I hear"));
+  assert.equal(freeNudgeText("some_other_template", "Test Lead"), "", "no text for a template it does not know");
+  assert.deepEqual(Object.keys(FREE_NUDGE_TEXT).sort(), [NUDGE3, NUDGE1].sort());
+  for (const body of Object.values(FREE_NUDGE_TEXT)) {
+    assert.ok(!/\b(cure|reverse|heal)\b/i.test(body), "no banned words");
+    assert.ok(!/30,?000/.test(body), "no price");
+  }
+});
+
+test("window open: the text goes, is mirrored, and no template is sent", async () => {
+  const f = nudgeFakes({ sent: true, messageId: "wamid.X" });
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: true }, f.deps);
+  assert.equal(r.via, "text");
+  assert.equal(r.result.sent, true);
+  assert.equal(r.mirrored, true);
+  assert.deepEqual(f.calls, ["text 919000000041 Hi Test, you"]);
+  assert.ok(f.mirrored[0].startsWith(FREE_NUDGE_MIRROR_PREFIX + "Hi Test"));
+});
+
+test("text refused as outside the window: the template, from the run's budget", async () => {
+  const f = nudgeFakes({ sent: false, error: "(#131047) Re-engagement message" });
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE3, channel: "text", capped: false }, f.deps);
+  assert.equal(r.via, "template");
+  assert.equal(r.result.sent, true);
+  assert.deepEqual(f.calls.at(-1), `template 919000000041 ${NUDGE3} Test`);
+  assert.deepEqual(f.mirrored, [], "a template mirrors itself");
+});
+
+test("text refused as outside the window and she is held: nothing more this run", async () => {
+  const f = nudgeFakes({ sent: false, error: "Her 24-hour reply window has closed" });
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: true }, f.deps);
+  assert.equal(r.via, "none");
+  assert.equal(r.held, true);
+  assert.equal(f.calls.length, 1, "only the text was tried");
+});
+
+test("text refused as outside the window with no budget left: nothing more this run", async () => {
+  const f = nudgeFakes({ sent: false, error: "131047" }, undefined, 0);
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: false }, f.deps);
+  assert.equal(r.via, "none");
+  assert.equal(r.held, false);
+  assert.equal(f.calls.length, 1);
+});
+
+test("any other text failure is not retried as a template", async () => {
+  const f = nudgeFakes({ sent: false, error: "network down" });
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: false }, f.deps);
+  assert.equal(r.via, "text");
+  assert.equal(r.result.sent, false);
+  assert.equal(f.calls.length, 1);
+});
+
+test("window shut: the template as before, and no text is tried", async () => {
+  const f = nudgeFakes({ sent: true });
+  const r = await sendFreeNudge({ phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "template", capped: false }, f.deps);
+  assert.equal(r.via, "template");
+  assert.deepEqual(f.calls, [`template 919000000041 ${NUDGE1} Test`]);
+});
+
+test("a sender that throws is a failed send, never a thrown run", async () => {
+  const f = nudgeFakes({ sent: true });
+  const r = await sendFreeNudge(
+    { phone: "919000000041", name: "Test Lead", template: NUDGE1, channel: "text", capped: false },
+    { ...f.deps, sendText: async () => { throw new Error("boom"); } },
+  );
+  assert.equal(r.result.sent, false);
+  assert.equal(r.result.error, "boom");
+});

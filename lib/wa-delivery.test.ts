@@ -205,3 +205,54 @@ test("cappedKeys fails open: no database, or a read that throws, is an empty set
   }
   assert.equal(errors.length, 1, "logged once");
 });
+
+// ── deliveryHealth: the last 24 hours, for the health check ─────────────────
+
+import { deliveryHealth, DELIVERY_HEALTH_WINDOW_MS, type StatusRowLike } from "./wa-delivery.ts";
+
+const H_NOW = Date.parse("2026-12-12T06:00:00Z");
+const st = (id: string, status: StatusRowLike["status"], hoursAgo: number, errorCode: number | null = null): StatusRowLike =>
+  ({ messageId: `wamid.${id}`, status, statusAt: H_NOW - hoursAgo * 3_600_000, errorCode });
+
+test("deliveryHealth: each message counted once, as delivered, pending, capped or failed", () => {
+  const h = deliveryHealth([
+    st("a", "delivered", 1),
+    st("b", "read", 2),
+    st("c", "sent", 3),
+    st("d", "failed", 4, MARKETING_CAP_CODE),
+    st("e", "failed", 5, 131026),
+    st("f", "failed", 6, null),
+    st("g", "delivered", 25), // before the window
+    st("h", "failed", 30, MARKETING_CAP_CODE), // before the window
+  ], H_NOW);
+  assert.ok(h);
+  assert.equal(h.sinceMs, H_NOW - DELIVERY_HEALTH_WINDOW_MS);
+  assert.deepEqual(
+    { tracked: h.tracked, delivered: h.delivered, pending: h.pending, capped: h.capped, failed: h.failed },
+    { tracked: 6, delivered: 2, pending: 1, capped: 1, failed: 2 },
+  );
+  assert.equal(h.deliveredRate, 0.333);
+  assert.equal(h.cappedRate, 0.167);
+  assert.equal(h.failedRate, 0.333);
+  assert.equal(h.failureRate, 0.5);
+});
+
+test("deliveryHealth: an all-delivered day has a failure rate of 0", () => {
+  const h = deliveryHealth([st("a", "delivered", 1), st("b", "read", 23.9)], H_NOW);
+  assert.equal(h?.failureRate, 0);
+  assert.equal(h?.deliveredRate, 1);
+});
+
+test("deliveryHealth: nothing tracked gives counts of 0 and no rates; an unreadable store is unknown", () => {
+  const empty = deliveryHealth([], H_NOW);
+  assert.equal(empty?.tracked, 0);
+  assert.equal(empty?.failureRate, null);
+  assert.equal(deliveryHealth(null, H_NOW), null);
+});
+
+test("deliveryHealth: the window can be changed, and a status stamped after now is ignored", () => {
+  const rows = [st("a", "failed", 2, MARKETING_CAP_CODE), st("b", "delivered", 0.5), st("c", "delivered", -1)];
+  const h = deliveryHealth(rows, H_NOW, 3_600_000);
+  assert.equal(h?.tracked, 1);
+  assert.equal(h?.capped, 0);
+});

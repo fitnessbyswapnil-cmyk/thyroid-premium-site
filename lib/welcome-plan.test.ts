@@ -15,11 +15,21 @@ import { sendQuizResult } from "./whatsapp.ts";
 import {
   planDelayedWelcomes,
   formatQuizDate,
+  welcomeMaxAgeHours,
+  WELCOME_ANY_HOUR_HOURS,
   WELCOME_DELAY_MINUTES,
   WELCOME_MAX_AGE_HOURS,
+  WELCOME_NURTURE_MAX_AGE_HOURS,
   WELCOME_DUE,
   type WelcomeColumns,
 } from "./welcome-plan.ts";
+import {
+  planFreeBookingNudges,
+  FREE_NUDGE_STAGE1,
+  FREE_NUDGE_STAGE1_MIN_HOURS,
+  FREE_NUDGE_STAGE2_MIN_HOURS,
+  type FreeBookingNudgeColumns,
+} from "./reminder-plan.ts";
 
 const COLS: WelcomeColumns = {
   createdAt: 0, leadId: 1, name: 2, phone: 3, email: 4,
@@ -371,4 +381,133 @@ test("without result-only the chain still falls back exactly as before", async (
     assert.ok(templates.includes("welcome_lead_score_v2"));
     assert.ok(templates.includes("welcome_lead_v2"));
   });
+});
+
+// ── A held welcome is sent late, not dropped (12-Dec-2026) ──────────────────
+//
+// The 40-hour silence: a welcome held for six hours (Cal.com unreadable, the
+// STOP list unreadable, the send budget, a poll that did not run) used to be
+// stamped "expired", on the idea that the next-morning nudge takes over. That
+// nudge leaves out a "not now" woman (her first is day 3) and a money-gated
+// one (none at all), so nothing reached her for 72 hours or more.
+
+const DAY = Date.parse("2026-12-01T06:00:00.000Z"); // 11:30 IST, a sending hour
+const NIGHT = Date.parse("2026-12-01T18:00:00.000Z"); // 23:30 IST, not one
+const hoursBefore = (now: number, h: number) => new Date(now - h * 3_600_000).toISOString();
+const lateRow = (now: number, hours: number, gate: string, phone = "919999900001") => [
+  hoursBefore(now, hours), "dq_1_test", "Test Lead", phone, "", "", "", WELCOME_DUE, "43", "3", gate,
+];
+const planAt = (now: number, rows: string[][], cal: typeof OPEN_CAL | null = OPEN_CAL) =>
+  planDelayedWelcomes({ rows, cols: GATED_COLS, now, cal, limit: 10 });
+
+test("reproduced: a 'not now' woman whose welcome was held 7 h is planned no nudge before day 3", () => {
+  // Held through her first six hours: Cal.com could not be read.
+  const sixHoursIn = DAY - 3_600_000;
+  const held = planAt(sixHoursIn, [lateRow(sixHoursIn, 6, "nurture_timing")], null);
+  assert.equal(held.skipped.calUnavailable, 1);
+  assert.deepEqual(held.settle, [], "held, not settled");
+
+  // At 40 h the next-morning nudge does not plan her: only the welcome can reach her.
+  const NUDGE_COLS: FreeBookingNudgeColumns = {
+    createdAt: 0, name: 2, phone: 3, email: 4, bookingStatus: 5, sessionDate: 6, paid: 11, nudgeSent: 12, gateOutcome: 10,
+  };
+  const at40 = planFreeBookingNudges({ rows: [lateRow(DAY, 40, "nurture_timing")], cols: NUDGE_COLS, now: DAY, cal: OPEN_CAL, ...FREE_NUDGE_STAGE1 });
+  assert.equal(at40.candidates.length, 0);
+  assert.equal(at40.skipped.nurtureTiming, 1);
+
+  // The fix: an hour later, and at 40 h, her welcome is still sent.
+  assert.equal(planAt(DAY, [lateRow(DAY, 7, "nurture_timing")]).candidates.length, 1);
+  const p40 = planAt(DAY, [lateRow(DAY, 40, "nurture_timing")]);
+  assert.equal(p40.candidates.length, 1);
+  assert.equal(p40.skipped.expired, 0);
+});
+
+test("a late welcome goes in sending hours and waits through the night, still due", () => {
+  const day = planAt(DAY, [lateRow(DAY, 8, "eligible")]);
+  assert.equal(day.candidates.length, 1);
+  assert.equal(day.candidates[0].name, "Test Lead");
+
+  const night = planAt(NIGHT, [lateRow(NIGHT, 8, "eligible")]);
+  assert.equal(night.candidates.length, 0);
+  assert.equal(night.skipped.waitsForDay, 1);
+  assert.deepEqual(night.settle, [], "left due for the morning");
+});
+
+test("inside its first hours a welcome still goes at any hour", () => {
+  const p = planAt(NIGHT, [lateRow(NIGHT, WELCOME_ANY_HOUR_HOURS - 0.5, "eligible")]);
+  assert.equal(p.candidates.length, 1);
+  assert.equal(p.skipped.waitsForDay, 0);
+});
+
+test("a woman the next-morning nudge reaches: the welcome expires 6 h before it", () => {
+  assert.equal(WELCOME_MAX_AGE_HOURS, FREE_NUDGE_STAGE1_MIN_HOURS - 6);
+  assert.equal(planAt(DAY, [lateRow(DAY, WELCOME_MAX_AGE_HOURS - 0.1, "eligible")]).candidates.length, 1);
+  const p = planAt(DAY, [lateRow(DAY, WELCOME_MAX_AGE_HOURS + 0.1, "eligible")]);
+  assert.equal(p.candidates.length, 0);
+  assert.deepEqual(p.settle, [{ rowNumber: 2, outcome: "expired" }]);
+  // A row from before the Gate Outcome column is treated the same way.
+  assert.equal(planAt(DAY, [lateRow(DAY, WELCOME_MAX_AGE_HOURS + 0.1, "")]).skipped.expired, 1);
+});
+
+test("'not now' and money-gated women keep theirs until 6 h before day 3", () => {
+  assert.equal(WELCOME_NURTURE_MAX_AGE_HOURS, FREE_NUDGE_STAGE2_MIN_HOURS - 6);
+  for (const gate of ["nurture_timing", "nurture_money"]) {
+    const kept = planAt(DAY, [lateRow(DAY, WELCOME_NURTURE_MAX_AGE_HOURS - 0.1, gate)]);
+    assert.equal(kept.candidates.length, 1, gate);
+    assert.equal(kept.candidates[0].resultOnly, gate === "nurture_money", "money-gated stays result-only");
+    const gone = planAt(DAY, [lateRow(DAY, WELCOME_NURTURE_MAX_AGE_HOURS + 0.1, gate)]);
+    assert.deepEqual(gone.settle, [{ rowNumber: 2, outcome: "expired" }], gate);
+  }
+});
+
+test("welcomeMaxAgeHours reads her Gate Outcome", () => {
+  assert.equal(welcomeMaxAgeHours("eligible"), WELCOME_MAX_AGE_HOURS);
+  assert.equal(welcomeMaxAgeHours(""), WELCOME_MAX_AGE_HOURS);
+  assert.equal(welcomeMaxAgeHours("nurture_timing"), WELCOME_NURTURE_MAX_AGE_HOURS);
+  assert.equal(welcomeMaxAgeHours("nurture_money"), WELCOME_NURTURE_MAX_AGE_HOURS);
+  assert.equal(welcomeMaxAgeHours("eligible", 3), 3, "the caller's override applies to eligible women");
+});
+
+// ── assessment_result_v3 (12-Dec-2026) ──────────────────────────────────────
+
+import {
+  resultTemplateFor,
+  resultButtonOf,
+  resultButtonReply,
+  ASSESSMENT_RESULT_V2,
+  ASSESSMENT_RESULT_V3,
+  RESULT_BOOK_BUTTON,
+  RESULT_QUESTION_BUTTON,
+} from "./welcome-plan.ts";
+
+test("v3 goes only when its flag is on, and never to a money-gated woman", () => {
+  assert.equal(resultTemplateFor({ buttonsApproved: true, resultOnly: false }), ASSESSMENT_RESULT_V3);
+  assert.equal(resultTemplateFor({ buttonsApproved: false, resultOnly: false }), ASSESSMENT_RESULT_V2);
+  assert.equal(resultTemplateFor({ buttonsApproved: true, resultOnly: true }), ASSESSMENT_RESULT_V2);
+  assert.equal(resultTemplateFor({ buttonsApproved: false, resultOnly: true }), ASSESSMENT_RESULT_V2);
+});
+
+test("v3's spec names the same four params and button as v2, and both quick replies", () => {
+  const spec = readFileSync(join(import.meta.dirname, "..", "docs/templates/assessment_result_v3.md"), "utf8");
+  assert.match(spec, /\| Category \| UTILITY \|/);
+  for (const p of ["{{1}}", "{{2}}", "{{3}}", "{{4}}"]) assert.ok(spec.includes(p), p);
+  assert.ok(spec.includes(`"${RESULT_BOOK_BUTTON}"`));
+  assert.ok(spec.includes(`"${RESULT_QUESTION_BUTTON}"`));
+  assert.ok(spec.includes("View my result"));
+});
+
+test("a tap is matched to its button however WhatsApp spaced or cased it; other text is not", () => {
+  assert.equal(resultButtonOf("Book my call"), "book");
+  assert.equal(resultButtonOf("  book  MY call "), "book");
+  assert.equal(resultButtonOf("I have a question"), "question");
+  assert.equal(resultButtonOf("Confirm my call"), null);
+  assert.equal(resultButtonOf(undefined), null);
+});
+
+test("each button gets one fixed line; the book reply carries the link it is given", () => {
+  const link = "https://www.swapnilumbarkarfitness.in/session-booked?leadId=dq_1_test";
+  const book = resultButtonReply("book", link);
+  assert.ok(book.includes(link));
+  assert.ok(!/\b(cure|reverse|heal)\b/i.test(book));
+  assert.equal(resultButtonReply("question", link).includes("http"), false);
 });
