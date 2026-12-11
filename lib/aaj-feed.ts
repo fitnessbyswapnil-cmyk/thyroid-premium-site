@@ -8,13 +8,16 @@
  *   aajLeadOf          a journey card as one row of "Leads, last 7 days"
  *   mapMarksOf         her Blocker Map's sent and opened times (lib/blocker-map readMapChips)
  *   priceAskOf         a roadmap waiting for his price tap (lib/roadmap listRoadmapHolds)
+ *   sendAskOf          a priced roadmap that cannot go by itself, to send by hand
  *   reportAsksOf       reports the reader would not pass (lib/report-markers
  *                      reportsNeedingCheck), one per woman, newest first
  *   aajHealthOf        lib/health-alerts' dot as Aaj's { ok, reasons }
  *   showUpBookingsOf   the route's Cal.com bookings in the shape lib/show-up
  *                      noShowCasesForOwner reads
  */
-import type { AajLead, MapMarks, PriceAsk, ReportAsk } from "../app/admin/aaj-model.ts";
+import type { AajLead, MapMarks, PriceAsk, ReportAsk, SendAsk } from "../app/admin/aaj-model.ts";
+import { draftWaLink, firstName } from "./draft-message.ts";
+import { roadmapMessage } from "./roadmap-copy.ts";
 import type { ClientCard } from "./next-action.ts";
 import type { MapChip } from "./blocker-map.ts";
 import type { HoldReason, RoadmapHold } from "./roadmap.ts";
@@ -26,6 +29,9 @@ import type { UpcomingBooking } from "./precall-story.ts";
 
 /** Where a price tap goes: app/api/admin/roadmap/confirm, body { bookingUid, tier }. */
 export const ROADMAP_CONFIRM_URL = "/api/admin/roadmap/confirm";
+
+/** Where "Sent by hand" goes: app/api/admin/roadmap/sent, body { bookingUid }. */
+export const ROADMAP_SENT_URL = "/api/admin/roadmap/sent";
 
 /** Why her roadmap waits for his price, one line per lib/roadmap hold reason. */
 export const HOLD_REASON_LABEL: Record<HoldReason | "late", string> = {
@@ -87,6 +93,28 @@ export function priceAskOf(hold: RoadmapHold, name: string, tiers: readonly numb
     said: null,
     tiers: [...tiers],
     post: { url: ROADMAP_CONFIRM_URL, body: { bookingUid: hold.bookingUid } },
+  };
+}
+
+/**
+ * A priced roadmap that cannot go by itself (kind "waiting": her window is
+ * shut, or the price has no payment link) as a "send" ask: why, wa.me with
+ * her number and the roadmap message carrying her page (lib/roadmap-copy, the
+ * words the job sends), and "Sent by hand" posting { bookingUid }. Null for a
+ * roadmap waiting for its price (kind "confirm_price").
+ */
+export function sendAskOf(hold: RoadmapHold, name: string, phone: string): SendAsk | null {
+  if (hold.kind !== "waiting" || !hold.url) return null;
+  const first = firstName(name);
+  return {
+    kind: "send",
+    key: `send:${hold.bookingUid}`,
+    name,
+    why: hold.reason === "no_link"
+      ? `No payment link saved for ${hold.price ? rupees(hold.price) : "this price"}: add it in Settings, or send by hand.`
+      : "Her WhatsApp window is shut: send her plan from your phone.",
+    wa: draftWaLink(phone, roadmapMessage(first === "there" ? "" : first, hold.url)),
+    post: { url: ROADMAP_SENT_URL, body: { bookingUid: hold.bookingUid } },
   };
 }
 
