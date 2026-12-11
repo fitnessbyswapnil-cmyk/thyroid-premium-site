@@ -186,10 +186,9 @@ test("one step model from the score to the calendar", () => {
   const steps = (next.match(/\{ title: /g) ?? []).length - 2;
   assert.equal(steps, 3);
 
-  // The booking card on every result screen: one counter, the same words on
-  // each. Since 9-Dec-2026 (WP-A14, QZ-06) it counts the funnel: the questions
-  // were step 1, picking her time is step 2, the confirmation is step 3. It
-  // said "Step 1 of 3" until then, under a tab title that said "Step 1 of 2".
+  // The booking card on every result screen: the same words on each, and no
+  // counter. It said "Step 1 of 3" until 9-Dec-2026, then "Step 2 of 3" until
+  // 11-Dec-2026, beside a list that numbered picking her time as step 1.
   const quiz = code(read("app/decode/DecodeQuiz.tsx"));
   const uses = (quiz.match(/<ScheduleClient\b/g) ?? []).length;
   assert.ok(uses >= 3, "the three result screens each carry a booking card");
@@ -200,12 +199,14 @@ test("one step model from the score to the calendar", () => {
   const cardAt = quiz.indexOf("const BOOKING_CARD = {");
   assert.ok(cardAt > -1, "BOOKING_CARD was not found; rewrite this test, do not delete it");
   const card = quiz.slice(cardAt, quiz.indexOf("} as const;", cardAt));
-  assert.match(card, /\n  eyebrow: "Step 2 of 3 · Pick your time",\n/);
+  // Since 11-Dec-2026 the card carries no counter: the "Your next step" list
+  // above it numbers the steps, and a second count read as a contradiction.
+  assert.match(card, /\n  eyebrow: "",\n/);
   assert.match(card, /\n  heading: "Pick your time",\n/);
   assert.match(card, /\n  ctaLabel: "Book my free session",\n/);
   // And no second count anywhere in the quiz: that line is the only
   // "Step N of M". The question screens said "Step 1 of 2" until 30-Nov.
-  assert.deepEqual(quiz.match(/Step \d+ of \d+/g), ["Step 2 of 3"], "the quiz header counts no steps of its own");
+  assert.equal(quiz.match(/Step \d+ of \d+/g), null, "the quiz carries no step counter");
   // The tab title carries no count at all.
   const quizPage = code(read("app/decode/quiz/page.tsx"));
   assert.match(quizPage, /title: "Book your consultation \| Swapnil Umbarkar",/);
@@ -221,13 +222,16 @@ test("one step model from the score to the calendar", () => {
     assert.doesNotMatch(live, /\bsteps?\s*\d+\s*(?:of|\/)\s*2\b/i, `${f}: a step counter that says "of 2"`);
     assert.deepEqual(
       live.match(/\bStep \d+ of \d+/gi) ?? [],
-      f === "app/decode/DecodeQuiz.tsx" ? ["Step 2 of 3"] : [],
-      `${f}: the booking card's line is the funnel's one step counter`,
+      [],
+      `${f}: no "Step N of M" counter on the quiz or booking screens`,
     );
   }
   // The booking card's own default (never shown: the quiz always passes the
   // line above) carries no count either.
-  assert.doesNotMatch(code(read("app/schedule/ScheduleClient.tsx")), /Step \d/);
+  const schedule = code(read("app/schedule/ScheduleClient.tsx"));
+  assert.doesNotMatch(schedule, /Step \d/);
+  // An empty eyebrow draws nothing, so no blank line sits above the heading.
+  assert.match(schedule, /\{eyebrow \? \(/);
 
   // /session-booked: the result screen's list of three, on its first, as
   // before. This bar mirrors NextSteps above and is unchanged by WP-A14.

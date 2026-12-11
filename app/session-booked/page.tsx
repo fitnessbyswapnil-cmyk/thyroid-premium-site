@@ -20,8 +20,8 @@ import { recordingOkLabel } from "@/lib/consent-wording";
 // app/decode/ScoreReport.tsx): this calendar is the first of them, picking her
 // time. Until 30-Nov this page showed a four-step bar (profile, details, time,
 // confirmed) left over from the paid flow, with her on step 3.
-// 9-Dec-2026 (WP-A14): the booking card's own line now counts the funnel
-// instead ("Step 2 of 3 · Pick your time": questions, time, confirmation).
+// The booking card above the calendar carries no step counter of its own
+// (removed 11-Dec-2026); the "Your next step" list numbers the steps.
 // This bar and the list it mirrors are unchanged.
 const STEPS = [
   { id: 1, label: "Pick your time" },
