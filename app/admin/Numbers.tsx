@@ -23,7 +23,8 @@ import { DARK, FONT, FS, LIGHT, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { markOwnerDevice } from "./adminKey";
-import { CLIENTS_EXPORT_URL, NUMBERS_URL, clientsFileName, type NumbersReply, type Share, type WindowNumbers } from "./numbers-types";
+import { CLIENTS_EXPORT_URL, NUMBERS_URL, clientsFileName, numbersReplyFrom, type NumbersReply, type Share, type WindowNumbers } from "./numbers-types";
+import type { NumbersResponse } from "@/lib/numbers";
 import { rupees } from "./aaj-model";
 
 type Win = "d7" | "d30";
@@ -52,7 +53,7 @@ export default function Numbers({ adminKey, dark = false }: { adminKey: string; 
       if (r.status === 404) throw new Error("The numbers are not switched on yet. They appear here once the numbers feed is live.");
       if (!r.ok) throw new Error(`The numbers could not load (HTTP ${r.status}).`);
       markOwnerDevice();
-      setD((await r.json()) as NumbersReply);
+      setD(numbersReplyFrom((await r.json()) as NumbersResponse));
     } catch (e) {
       setErr(message(e));
     } finally {
@@ -250,36 +251,33 @@ function Shares({ t, title, rows }: { t: Tokens; title: string; rows: Share[] | 
   );
 }
 
+const CHECK_LABELS: [string, string][] = [
+  ["ads", "Ads spent yesterday"],
+  ["whatsapp", "WhatsApp delivery, 24 hours"],
+  ["fathom", "Fathom recordings"],
+  ["meta", "Meta events, 24 hours"],
+  ["cron", "Five-minute job"],
+];
+const STATE_WORDS = { ok: "Fine", alert: "Needs a look", unknown: "Not known" } as const;
+
 function Health({ t, h }: { t: Tokens; h: NumbersReply["health"] }) {
-  const group = (title: string, figs: React.ReactNode) => (
-    <div style={{ display: "grid", gap: 10 }}>
-      <h3 style={{ margin: 0, fontSize: FS.md, fontWeight: 600 }}>{title}</h3>
-      <dl className="num-figs" style={{ margin: 0 }}>{figs}</dl>
-    </div>
-  );
   return (
-    <Block t={t} title="System health">
+    <Block t={t} title="System health" note={h.dot === "green" ? "Every check is fine." : undefined}>
       <Card t={t}>
-        <div style={{ display: "grid", gap: 22 }}>
-          {h.whatsapp ? group(`WhatsApp, last ${h.whatsapp.hours} hours`, (
-            <>
-              <Fig t={t} label="Delivered" value={h.whatsapp.delivered} />
-              <Fig t={t} label="Capped by Meta" value={h.whatsapp.capped} bad={h.whatsapp.capped > 0} />
-              <Fig t={t} label="Failed" value={h.whatsapp.failed} bad={h.whatsapp.failed > 0} />
-            </>
-          )) : null}
-          {h.meta ? group(`Meta events, last ${h.meta.days} days`, (
-            <>
-              <Fig t={t} label="Sent" value={h.meta.sent} />
-              <Fig t={t} label="Failed" value={h.meta.failed} bad={h.meta.failed > 0} />
-            </>
-          )) : null}
-          {group("Recordings and timed jobs", (
-            <>
-              <Fig t={t} label="Last Fathom recording" value={when(h.fathom?.lastIngestAt)} small />
-              <Fig t={t} label="Five-minute job, last run" value={when(h.cron?.lastRunAt)} bad={h.cron?.stale === true} small />
-            </>
-          ))}
+        <div style={{ display: "grid", gap: 18 }}>
+          {h.reasons.length ? (
+            <ul role="list" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 6 }}>
+              {h.reasons.map((r) => (
+                <li key={r} style={{ fontSize: FS.base, lineHeight: 1.45, color: t.clay, fontWeight: 600 }}>{r}</li>
+              ))}
+            </ul>
+          ) : null}
+          <dl className="num-figs" style={{ margin: 0 }}>
+            {CHECK_LABELS.map(([key, label]) => {
+              const state = h.checks?.[key] ?? "unknown";
+              return <Fig key={key} t={t} label={label} value={STATE_WORDS[state]} bad={state === "alert"} small />;
+            })}
+          </dl>
         </div>
       </Card>
     </Block>

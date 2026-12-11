@@ -1,17 +1,18 @@
 /**
- * app/admin/numbers-types.ts — the shape the Numbers tab reads from
- * GET /api/admin/numbers (lib/numbers), and where it fetches the paying
- * clients' CSV. Types, two addresses and the file name only, safe for the
- * browser and for a test.
+ * app/admin/numbers-types.ts — the shape the Numbers tab reads, made from
+ * GET /api/admin/numbers (lib/numbers NumbersResponse) by numbersReplyFrom,
+ * and where it fetches the paying clients' CSV. Types, one pure function, two
+ * addresses and the file name, safe for the browser and for a test.
  *
  * The tab reads every field with care for it being absent, so a reply that
  * lacks a block costs that block, not the tab.
  */
+import type { NumbersResponse, WindowNumbers as ServerWindow } from "../../lib/numbers.ts";
 
 export const NUMBERS_URL = "/api/admin/numbers";
 
 /** The paying clients for a Custom Audience as CSV: phone, email and value only. Owner key only. */
-export const CLIENTS_EXPORT_URL = "/api/admin/numbers?export=clients";
+export const CLIENTS_EXPORT_URL = "/api/admin/audience-export";
 
 /** The saved file's name: neutral, the year only. */
 export const clientsFileName = (now: Date) => `Clients ${now.getFullYear()}.csv`;
@@ -47,12 +48,47 @@ export type NumbersReply = {
     /** Whole days from her first lead row to her payment. */
     daysToPay: { median: number | null; min: number | null; max: number | null };
   };
+  /** lib/health-alerts: one dot, the reasons it is red, and each check's state. */
   health: {
-    whatsapp: { hours: number; delivered: number; capped: number; failed: number };
-    meta: { days: number; sent: number; failed: number };
-    /** The last Fathom recording that came in. */
-    fathom: { lastIngestAt: string | null };
-    /** The five-minute job's last finished run. */
-    cron: { lastRunAt: string | null; stale: boolean };
+    dot: "green" | "red";
+    reasons: string[];
+    checks: Record<string, "ok" | "alert" | "unknown">;
   };
 };
+
+const DAY_MS = 86_400_000;
+
+/**
+ * PURE. The tab's shape from the server's: the 7- and 30-day windows by their
+ * length, "Who pays" from the 30-day window, and the health dot as it is.
+ */
+export function numbersReplyFrom(r: NumbersResponse): NumbersReply {
+  const win = (days: number): WindowNumbers => {
+    const w = r.windows.find((x) => x.days === days);
+    if (!w) return { funnel: { leads: 0, booked: 0, confirmed: 0, showed: 0, paid: 0 }, spend: null, costPerBookedCall: null, costPerClient: null, creatives: [] };
+    return {
+      funnel: w.funnel,
+      spend: w.spend,
+      costPerBookedCall: w.costPerBookedCall,
+      costPerClient: w.costPerClient,
+      creatives: w.creatives.map((c) => ({ name: c.creative, clients: c.clients, leads: c.leads, spend: null })),
+    };
+  };
+  const d30: ServerWindow | undefined = r.windows.find((x) => x.days === 30);
+  const shares = (rows: { label: string; clients: number }[] | undefined): Share[] => (rows ?? []).map((b) => ({ label: b.label, count: b.clients }));
+  const days = d30?.whoPays.daysToPay ?? [];
+  return {
+    generatedAt: r.generatedAt,
+    windows: { d7: win(7), d30: win(30) },
+    whoPays: {
+      clients: d30?.whoPays.clients ?? 0,
+      since: new Date(Date.parse(r.generatedAt) - 30 * DAY_MS).toISOString(),
+      city: shares(d30?.whoPays.city),
+      ageBand: shares(d30?.whoPays.ageBand),
+      profession: shares(d30?.whoPays.profession),
+      decides: shares(d30?.whoPays.decides),
+      daysToPay: { median: d30?.whoPays.medianDaysToPay ?? null, min: days.length ? days[0] : null, max: days.length ? days[days.length - 1] : null },
+    },
+    health: { dot: r.health.dot, reasons: r.health.reasons, checks: r.health.checks },
+  };
+}
