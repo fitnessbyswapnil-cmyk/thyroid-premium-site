@@ -21,10 +21,36 @@
  * PRIVACY (migrations/0001): no raw name, phone or email in D1. Her phone is
  * stored as phone_key (lib/journey-store hashKey of "p:" + 10 digits); her
  * address is checked here and passed through, never stored.
+ *
+ * THE LETTER WITHOUT HIS FORM (lib/jobs/sale-auto, switch onboarding_auto)
+ *   autoLetterInput  her letter's form, filled from her quiz row and the
+ *                    payment the job recorded
+ *   sendAutoLetter   the PDF route's steps, then the send route's: build,
+ *                    print, save to her folder, claim, email, record
+ * The same functions as the two routes, in the same order; nothing about the
+ * letter or the email is written here.
  */
 import type { D1Database } from "./ledger.ts";
 import { hashKey } from "./journey-store.ts";
-import { LETTER_MAX_BODY, LETTER_MAX_SENDER_NAME, LETTER_MAX_SUBJECT, digits10 } from "./drive.ts";
+import {
+  BridgeError,
+  LETTER_MAX_BODY,
+  LETTER_MAX_SENDER_NAME,
+  LETTER_MAX_SUBJECT,
+  digits10,
+  type BridgeConfig,
+  type ResolvedBridgeConfig,
+} from "./drive.ts";
+import {
+  buildLetter,
+  emptyLetterInput,
+  letterEmail,
+  letterFileName,
+  quizClient,
+  quizStartingPoint,
+  type LetterInput,
+} from "./onboarding-letter.ts";
+import { onboardingLetterHtml } from "./onboarding-letter-html.ts";
 
 /** A claim younger than this blocks a second press. */
 export const CLAIM_TTL_MS = 2 * 60 * 1000;
@@ -220,4 +246,149 @@ export async function readLetterStatus(db: D1Database, letterIds: string[]): Pro
     out[String(r.letter_id)] = { sentAt: r.sent_at == null ? null : Number(r.sent_at), sendCount: Number(r.send_count ?? 0) };
   }
   return out;
+}
+
+// ── The letter without his form ──────────────────────────────────────────────
+
+const DAY_MS = 86_400_000;
+const IST_OFFSET_MS = 330 * 60_000;
+/** A time as a calendar day in India, YYYY-MM-DD. */
+const istDay = (ms: number) => new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
+
+/** Bridge answers after which the email may already have gone (the send route's MAYBE_SENT). */
+export const LETTER_MAYBE_SENT: ReadonlySet<string> = new Set(["timeout", "no_id"]);
+
+/**
+ * PURE. Her letter's form as the Letters tab would hold it after "Load":
+ * her name, phone, email, city and starting point from her quiz row (header
+ * title -> value), the programme preset, the fee and one payment from the
+ * sale. The letter is dated `now`; the programme starts the day after the
+ * sale was recorded (`recordedAt`), on his calendar.
+ */
+export function autoLetterInput(o: {
+  fields: Record<string, string>;
+  amount: number;
+  orderRef: string;
+  paidAtMs: number;
+  recordedAt: number;
+  now: number;
+}): LetterInput {
+  const input = emptyLetterInput(istDay(o.now));
+  return {
+    ...input,
+    client: quizClient(o.fields),
+    programme: { ...input.programme, fee: o.amount, startDate: istDay(o.recordedAt + DAY_MS) },
+    payments: [{ ref: o.orderRef, date: istDay(o.paidAtMs), amount: o.amount, source: "cashfree", checked: false }],
+    startingPoint: quizStartingPoint(o.fields),
+  };
+}
+
+export type AutoLetterOutcome =
+  /** The email went (or had already gone: note "already_sent"). */
+  | { state: "sent"; note: string }
+  /** Nothing went; the next poll may try again. */
+  | { state: "retry"; note: string }
+  /** Nothing went, and trying again will not help. */
+  | { state: "failed"; note: string }
+  /** Google did not confirm the email: it may have gone. Never tried again by itself. */
+  | { state: "unsure"; note: string };
+
+export type AutoLetterDeps = {
+  db: D1Database;
+  /** lib/bridge-settings liveBridgeConfig. */
+  bridge: () => Promise<ResolvedBridgeConfig>;
+  /** lib/pdf-render renderPdf. Throws an error with a `code`. */
+  render: (html: string) => Promise<Uint8Array>;
+  /** lib/drive saveClientFile. */
+  save: (input: { name: string; phone: string; fileName: string; mimeType: string; base64: string; dedupeKey: string; replace?: boolean }, cfg: BridgeConfig) => Promise<{ id: string }>;
+  /** lib/drive sendClientLetter. */
+  send: (input: { to: string; subject: string; textBody: string; htmlBody: string; fileId: string; name: string; phone?: string }, cfg: BridgeConfig) => Promise<{ messageId: string }>;
+  now: () => number;
+};
+
+const codeOf = (err: unknown) => {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code ? code : "failed";
+};
+
+/**
+ * Make her letter, save it in her Drive folder, and email it from his Gmail,
+ * once. The letter is claimed (claimLetterSend) after it is saved and before
+ * the email goes, as the desk's Send does. Never throws.
+ */
+export async function sendAutoLetter(input: LetterInput, to: string, deps: AutoLetterDeps): Promise<AutoLetterOutcome> {
+  const built = buildLetter(input);
+  if (built.errors.length) return { state: "failed", note: "letter_invalid" };
+  const phone10 = digits10(String(input.client.phone ?? ""));
+  if (phone10.length !== 10) return { state: "failed", note: "need_phone" };
+  if (!isSendableEmail(to)) return { state: "failed", note: "bad_recipient" };
+  const model = built.model;
+
+  let cfg: ResolvedBridgeConfig;
+  try {
+    cfg = await deps.bridge();
+  } catch {
+    return { state: "retry", note: "bridge_settings" };
+  }
+  if (cfg.missing.length) return { state: "failed", note: "not_configured" };
+
+  let fileId: string;
+  try {
+    const pdf = await deps.render(onboardingLetterHtml(model));
+    const saved = await deps.save(
+      {
+        name: model.fullName,
+        phone: phone10,
+        fileName: letterFileName(model),
+        mimeType: "application/pdf",
+        base64: Buffer.from(pdf).toString("base64"),
+        dedupeKey: model.id,
+        replace: true,
+      },
+      cfg,
+    );
+    fileId = saved.id;
+  } catch (err) {
+    // Nothing was emailed. Saving again replaces the same file (dedupeKey).
+    return { state: "retry", note: codeOf(err) };
+  }
+
+  let claim: ClaimResult;
+  try {
+    claim = await claimLetterSend(deps.db, model.id, phone10, deps.now(), false);
+  } catch {
+    return { state: "retry", note: "claim_failed" };
+  }
+  if (!claim.ok) {
+    if (claim.reason === "already_sent") return { state: "sent", note: "already_sent" };
+    if (claim.reason === "in_flight") return { state: "retry", note: "in_flight" };
+    return { state: "failed", note: "wrong_client" };
+  }
+
+  const mail = letterEmail(model);
+  let messageId: string;
+  try {
+    // No sender name: Gmail shows his account's own.
+    ({ messageId } = await deps.send(
+      { to, subject: mail.subject, textBody: mail.text, htmlBody: mail.html, fileId, name: "", phone: phone10 },
+      cfg,
+    ));
+  } catch (err) {
+    const code = err instanceof BridgeError ? err.code : codeOf(err);
+    // The claim stays: the email may have gone, and the desk's button waits out its 2 minutes.
+    if (LETTER_MAYBE_SENT.has(code)) return { state: "unsure", note: code };
+    try {
+      await releaseLetterClaim(deps.db, model.id);
+    } catch {
+      // The claim lapses by itself after CLAIM_TTL_MS.
+    }
+    return { state: "failed", note: code };
+  }
+
+  try {
+    await markLetterSent(deps.db, model.id, { fileId, messageId, now: deps.now() });
+  } catch {
+    return { state: "sent", note: "unrecorded" };
+  }
+  return { state: "sent", note: "" };
 }

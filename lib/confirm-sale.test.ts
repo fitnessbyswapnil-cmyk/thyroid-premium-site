@@ -4,12 +4,10 @@
  *
  * The card adds no sender and no event. These tests take a payment from D1 to
  * the card, from the card to the request its button posts, and that request
- * through the sale route's own steps, using the route's own functions
- * unchanged: parsePaidAt, saleRefusal, openLeadsColumns, checkRowIdentity,
- * planSaleWrite, writeRowCells, sendWinOnce, metaRoutingFor,
- * sendProgramConversion. The route file itself cannot be loaded here (it needs
- * the Next.js runtime), so `postSale` below repeats its sale branch line for
- * line, and a test at the end pins the route to that order.
+ * through the sale route's own code: `postSale` below parses the body as the
+ * route does and calls lib/record-sale-core recordProgrammeSale, the route's
+ * sale path, unchanged. A test at the end pins the route to that call
+ * (lib/mark-purchase-payload.test.ts runs the route file itself).
  *
  * Nothing here reaches Meta, Google, Cashfree, Cal.com or WhatsApp. The sheet
  * is an in-memory fake, the D1 is in-memory SQLite, and `fetch` is replaced
@@ -32,13 +30,11 @@ import {
 import { paymentsToConfirm, saleLeads, type PayColumns } from "./pay-asks.ts";
 import { headerIndex } from "./leads-columns.ts";
 import {
-  CLOSED_HEADER, IDENTITY_TITLES, META_SENT_HEADER, checkRowIdentity, openLeadsColumns, rowHasQuiz, saleStatusColumn, sendWinOnce, writeRowCells,
+  CLOSED_HEADER, IDENTITY_TITLES, META_SENT_HEADER, checkRowIdentity, openLeadsColumns, saleStatusColumn, writeRowCells,
 } from "./leads-mark.ts";
-import { NO_QUIZ_ROW_ERROR, NO_QUIZ_ROW_MESSAGE } from "./sale-place.ts";
 import { ROW_CHANGED_ERROR, markRequestBody, rowIdentity } from "./mark-identity.ts";
-import { metaRoutingFor } from "./owner-filter.ts";
 import { META_ATTRIBUTION_WINDOW_DAYS } from "./payment-date.ts";
-import { RECORD_ONLY_STATUS, SALE_REFUSAL_REPLY, parsePaidAt, planSaleWrite, saleRefusal } from "./record-only-sale.ts";
+import { RECORD_ONLY_STATUS, parsePaidAt } from "./record-only-sale.ts";
 import { SALE_WORDS, saleRefusalText, saleSavedText } from "./sale-words.ts";
 import { ACTION_LABEL, type ActionItem } from "./journey.ts";
 import { buildCard, type CardFacts, type PaidAsk } from "./next-action.ts";
@@ -52,7 +48,8 @@ globalThis.fetch = (async (_url: string, init: { body: string }) => {
   posted.push(JSON.parse(init.body));
   return new Response(JSON.stringify({ events_received: 1 }), { status: 200 });
 }) as unknown as typeof fetch;
-const { normalizeSheetPhone, programEventId, sendProgramConversion } = await import("./meta-conversion.ts");
+const { programEventId } = await import("./meta-conversion.ts");
+const { recordProgrammeSale } = await import("./record-sale-core.ts");
 
 const NOW = Date.now();
 const HOUR = 3_600_000;
@@ -175,10 +172,11 @@ function fakeD1() {
   return { db: db as unknown as D1Database, addPayment };
 }
 
-// ── The sale branch of POST /api/admin/mark, step for step ──────────────────
+// ── The sale branch of POST /api/admin/mark ────────────────────────────────
 
 type Reply = { status: number; body: { ok?: boolean; error?: string; message?: string; meta?: { status: string } } };
 
+/** The route's sale branch: its body parsing, then lib/record-sale-core recordProgrammeSale, as the route calls it. */
 async function postSale(s: FakeSheet, raw: Record<string, unknown>, nowMs: number): Promise<Reply> {
   // What a browser sends and the route parses: JSON, nothing else.
   const body = JSON.parse(JSON.stringify(raw)) as { row?: number; leadId?: string; phoneLast4?: string; field?: string; value?: string; rail?: string; paidAt?: string; collected?: number; recordOnly?: boolean };
@@ -189,55 +187,21 @@ async function postSale(s: FakeSheet, raw: Record<string, unknown>, nowMs: numbe
   if (body.field !== "closed" || !/^\d{0,8}(\.\d{1,2})?$/.test(value)) return { status: 400, body: { error: "bad_value" } };
   const amount = parseFloat(value);
   if (!(Number.isFinite(amount) && amount > 0)) throw new Error("postSale only repeats the sale branch");
-  const paidAtMs = parsePaidAt(body.paidAt);
-  const recordOnly = body.recordOnly === true;
-  const refused = saleRefusal({ paidAtMs, nowMs, recordOnly });
-  if (refused) return SALE_REFUSAL_REPLY[refused];
-
-  const cols = await openLeadsColumns({ sheets: s.sheets, ...SHEET });
-  const who = await checkRowIdentity({ sheets: s.sheets, ...SHEET, row, header: cols.header, sent });
-  if (!who.ok) return { status: 409, body: { error: ROW_CHANGED_ERROR } };
-  if (!rowHasQuiz(cols.header, who.values)) return { status: 409, body: { error: NO_QUIZ_ROW_ERROR, message: NO_QUIZ_ROW_MESSAGE } };
-  const col = await cols.resolve(CLOSED_HEADER);
-  if (!col.ok) return { status: 500, body: { error: "sheet_write_failed" } };
-
-  let metaSentCell = "";
-  let seed = `row${row}`;
-  if (recordOnly) {
-    const hers = who.values;
-    const cellAt = (title: string) => {
-      const i = headerIndex(cols.header, title);
-      return i >= 0 ? hers[i] ?? "" : "";
-    };
-    metaSentCell = cellAt(META_SENT_HEADER);
-    seed = cellAt("Lead ID") || seed;
-  }
-  const plan = planSaleWrite({
-    amount, paidAtMs, nowMs, recordOnly, metaSentCell,
-    eventId: programEventId(seed),
-    collected: Number(body.collected),
-    rail: body.rail === undefined ? undefined : String(body.rail),
-    closedCell: value,
-  });
-  if (plan.action === "refuse") return SALE_REFUSAL_REPLY[plan.error];
-  const cells: { index: number; value: string }[] = [];
-  for (const [title, v] of plan.cells) {
-    const c = title === CLOSED_HEADER ? col : await cols.resolve(title);
-    if (c.ok) cells.push({ index: c.index, value: v });
-    else if (title === META_SENT_HEADER) return { status: 500, body: { error: "sheet_write_failed" } };
-  }
-  await writeRowCells({ sheets: s.sheets, ...SHEET, row, cells });
-  if (!plan.sendToMeta) return { status: 200, body: { ok: true, meta: { status: RECORD_ONLY_STATUS } } };
-
-  const meta = await sendWinOnce({
-    sheets: s.sheets, ...SHEET, row, amount, cols, identity: sent,
-    send: async (lead) => {
-      const routing = metaRoutingFor({ name: lead.name, phone: normalizeSheetPhone(lead.phone) || lead.phone, email: lead.email });
-      if (!routing.send) return { skipped: "owner_test_skipped" };
-      return sendProgramConversion({ ...lead, amount, closedAtMs: plan.closedAtMs, ...(routing.testCode ? { testCode: routing.testCode } : {}) }, nowMs);
+  const reply = await recordProgrammeSale(
+    {
+      row,
+      sent,
+      amount,
+      value,
+      paidAtMs: parsePaidAt(body.paidAt),
+      recordOnly: body.recordOnly === true,
+      collected: Number(body.collected),
+      rail: body.rail === undefined ? undefined : String(body.rail),
+      nowMs,
     },
-  });
-  return { status: 200, body: { ok: true, meta: { status: meta.status } } };
+    { open: async () => ({ sheets: s.sheets, sheetId: SHEET.spreadsheetId }), sheetName: SHEET.sheetName },
+  );
+  return reply as Reply;
 }
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -654,28 +618,46 @@ test("every file in app/ that posts a mark is one of the three known files", () 
   assert.deepEqual(found.sort(), ["app/admin/AnalyticsDashboard.tsx", "app/admin/ConfirmSaleCard.tsx", "app/admin/JourneyCard.tsx"]);
 });
 
-test("the sale route still runs the steps postSale repeats, in that order, and still sends from one place", () => {
+test("the sale route hands a sale to recordProgrammeSale as postSale does, and the core still runs its steps in order and sends from one place", () => {
   const MARK = code("app/api/admin/mark/route.ts");
-  const order = [
-    "const paidAtMs = isSale ? parsePaidAt(body.paidAt) : null;",
-    "const refused = saleRefusal({ paidAtMs, nowMs, recordOnly });",
-    "const cols = await openLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME });",
-    // WP-R4 put the one-place check between the identity check and the first column: nothing else moved.
-    "const who = await checkRowIdentity({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, header: cols.header, sent });\n    if (!who.ok) return identityRefused(who);\n    if (isSale && !rowHasQuiz(cols.header, who.values)) {\n      return NextResponse.json({ error: NO_QUIZ_ROW_ERROR, message: NO_QUIZ_ROW_MESSAGE }, { status: 409 });\n    }\n    const col = await cols.resolve(HEADERS[field]);",
-    "const plan = planSaleWrite({",
-    "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells });",
-    "if (!plan.sendToMeta) {",
-    "meta = await sendWinToMeta(sheets, sheetId, cols, row, amount, plan.closedAtMs, nowMs, sent);",
+  const handOff = [
+    "const isSale = field === \"closed\" && Number.isFinite(amount) && amount > 0;",
+    "await recordProgrammeSale(",
+    "paidAtMs: parsePaidAt(body.paidAt),",
+    "recordOnly: body.recordOnly === true,",
+    "collected: Number(body.collected),",
+    "rail: body.rail === undefined ? undefined : String(body.rail),",
+    "nowMs: Date.now(),",
+    "{ open: getSheetsClient, sheetName: SHEET_NAME },",
   ];
   let from = MARK.indexOf("export async function POST");
-  for (const step of order) {
+  for (const step of handOff) {
     const i = MARK.indexOf(step, from);
-    assert.ok(i >= 0, `the route no longer has, in order: ${step.split("\n")[0]}`);
+    assert.ok(i >= 0, `the route no longer has, in order: ${step}`);
     from = i + step.length;
   }
-  assert.equal((MARK.match(/sendWinOnce\(\{/g) ?? []).length, 1);
-  assert.equal((MARK.match(/return sendProgramConversion\(\{/g) ?? []).length, 1);
-  assert.match(MARK, /rail: body\.rail === undefined \? undefined : String\(body\.rail\),/);
+  assert.equal((MARK.match(/recordProgrammeSale\(/g) ?? []).length, 1);
+  assert.doesNotMatch(MARK, /sendWinOnce|sendProgramConversion|planSaleWrite/, "the route itself no longer sends or plans a sale");
+
+  const CORE = code("lib/record-sale-core.ts");
+  const order = [
+    "const refused = saleRefusal({ paidAtMs, nowMs, recordOnly });",
+    "const cols = await openLeadsColumns({ sheets, spreadsheetId: sheetId, sheetName });",
+    // WP-R4 put the one-place check between the identity check and the first column: nothing else moved.
+    "const who = await checkRowIdentity({ sheets, spreadsheetId: sheetId, sheetName, row, header: cols.header, sent });\n    if (!who.ok) return identityRefusal(who);\n    if (!rowHasQuiz(cols.header, who.values)) {\n      return { status: 409, body: { error: NO_QUIZ_ROW_ERROR, message: NO_QUIZ_ROW_MESSAGE } };\n    }\n    const col = await cols.resolve(CLOSED_HEADER);",
+    "const plan = planSaleWrite({",
+    "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName, row, cells });",
+    "if (!plan.sendToMeta) {",
+    "meta = await sendWinToMeta(sheets, sheetId, sheetName, cols, row, amount, plan.closedAtMs, nowMs, sent);",
+  ];
+  from = CORE.indexOf("export async function recordProgrammeSale");
+  for (const step of order) {
+    const i = CORE.indexOf(step, from);
+    assert.ok(i >= 0, `lib/record-sale-core no longer has, in order: ${step.split("\n")[0]}`);
+    from = i + step.length;
+  }
+  assert.equal((CORE.match(/sendWinOnce\(\{/g) ?? []).length, 1);
+  assert.equal((CORE.match(/return sendProgramConversion\(\{/g) ?? []).length, 1);
 });
 
 // ── "Did she pay?" on a card whose call nobody has marked ───────────────────

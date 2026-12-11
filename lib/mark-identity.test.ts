@@ -275,6 +275,8 @@ test("the route's order on a refused row: the check comes first, so no cell and 
 // ── The route and the desk, read as source ──────────────────────────────────
 
 const MARK = read("app/api/admin/mark/route.ts");
+/** The mark route's sale path (lib/record-sale-core), which the route hands every sale to. */
+const SALE = read("lib/record-sale-core.ts");
 
 test("/api/admin/mark checks the row before it resolves a column or writes, on both of its paths", () => {
   const checks = [...MARK.matchAll(/const who = await checkRowIdentity\(\{[^}]*\bsent \}\);\n\s+if \(!who\.ok\) return identityRefused\(who\);/g)];
@@ -287,14 +289,22 @@ test("/api/admin/mark checks the row before it resolves a column or writes, on b
     const before = MARK.slice(MARK.lastIndexOf("await openLeadsColumns(", c.index!), c.index!);
     assert.doesNotMatch(before, /cols\.resolve\(|writeRowCells\(|\.update\(|\.append\(/);
   }
-  assert.match(MARK, /if \(c\.reason === "identity_columns"\) return NextResponse\.json\(\{ error: "identity_columns_missing" \}, \{ status: 503 \}\)/);
-  assert.match(MARK, /return NextResponse\.json\(\{ error: ROW_CHANGED_ERROR \}, \{ status: 409 \}\)/);
+  // The sale path makes the same check, in lib/record-sale-core, with the same replies.
+  const sale = [...SALE.matchAll(/const who = await checkRowIdentity\(\{[^}]*\bsent \}\);\n\s+if \(!who\.ok\) return identityRefusal\(who\);/g)];
+  assert.equal(sale.length, 1, "the sale path");
+  const afterSale = SALE.slice(sale[0].index! + sale[0][0].length);
+  assert.ok(afterSale.search(/cols\.resolve\(|writeRowCells\(/) >= 0, "a column is resolved after the check");
+  const beforeSale = SALE.slice(SALE.lastIndexOf("await openLeadsColumns(", sale[0].index!), sale[0].index!);
+  assert.doesNotMatch(beforeSale, /cols\.resolve\(|writeRowCells\(|\.update\(|\.append\(/);
+  assert.match(SALE, /if \(c\.reason === "identity_columns"\) return \{ status: 503, body: \{ error: "identity_columns_missing" \} \};/);
+  assert.match(SALE, /return \{ status: 409, body: \{ error: ROW_CHANGED_ERROR \} \};/);
+  assert.match(MARK, /function identityRefused\(c: Extract<RowIdentityCheck, \{ ok: false \}>\) \{\n\s+return reply\(identityRefusal\(c\)\);/);
 });
 
 test("/api/admin/mark hands the identity to the sender, and never logs the digits", () => {
-  assert.match(MARK, /meta = await sendWinToMeta\(sheets, sheetId, cols, row, amount, plan\.closedAtMs, nowMs, sent\)/);
-  assert.match(MARK, /return sendWinOnce\(\{[\s\S]{0,200}?\bidentity,/);
-  for (const line of MARK.split("\n").filter((l) => /console\.(log|warn|error)/.test(l))) {
+  assert.match(SALE, /meta = await sendWinToMeta\(sheets, sheetId, sheetName, cols, row, amount, plan\.closedAtMs, nowMs, sent\)/);
+  assert.match(SALE, /return sendWinOnce\(\{[\s\S]{0,200}?\bidentity,/);
+  for (const line of [...MARK.split("\n"), ...SALE.split("\n")].filter((l) => /console\.(log|warn|error)/.test(l))) {
     assert.doesNotMatch(line, /phoneLast4|sent\b|body\./, line.trim());
   }
   const LIB = read("lib/leads-mark.ts");

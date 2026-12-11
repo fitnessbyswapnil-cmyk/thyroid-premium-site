@@ -207,13 +207,19 @@ test("each refusal has its status, its body and its words; each save says what h
 const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 const MARK = read("app/api/admin/mark/route.ts");
 const POST = MARK.slice(MARK.indexOf("export async function POST"));
+/** The route's sale path, which it hands every sale to. */
+const CORE = read("lib/record-sale-core.ts");
 
 test("the sale route refuses before it opens the sheet, and a record-only sale returns before the sender", () => {
   // From where the sale is recognised: the data-fix fields above it open the sheet for their own writes.
   const from = POST.indexOf('const amount = field === "closed" ? parseFloat(value) : NaN;');
   assert.ok(from >= 0);
-  const sale = POST.slice(from);
-  assert.ok(!sale.slice(0, sale.indexOf("const refused = saleRefusal(")).includes("getSheetsClient"), "nothing is read before the two rules");
+  const handOff = POST.slice(from, POST.indexOf("return reply(", from));
+  assert.ok(!handOff.includes("getSheetsClient"), "the route reads nothing before it hands the sale on");
+  assert.match(POST.slice(from), /if \(isSale\) \{\n\s+return reply\(\n\s+await recordProgrammeSale\(/);
+  // The sheet is opened inside recordProgrammeSale, after the two rules.
+  const sale = CORE.slice(CORE.indexOf("export async function recordProgrammeSale"));
+  assert.ok(sale.indexOf("const refused = saleRefusal(") < sale.indexOf("await sheet.open()"), "nothing is read before the two rules");
   const order = (...needles: string[]) => {
     const at = needles.map((n) => sale.indexOf(n));
     at.forEach((i, k) => assert.ok(i >= 0, `not found: ${needles[k]}`));
@@ -223,29 +229,34 @@ test("the sale route refuses before it opens the sheet, and a record-only sale r
     "const refused = saleRefusal({ paidAtMs, nowMs, recordOnly });",
     "const cols = await openLeadsColumns(",
     // SEC-05: whose row it is, checked before a header is added or a cell is written.
-    "const who = await checkRowIdentity({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, header: cols.header, sent });",
-    "if (!who.ok) return identityRefused(who);",
-    "const col = await cols.resolve(HEADERS[field]);",
+    "const who = await checkRowIdentity({ sheets, spreadsheetId: sheetId, sheetName, row, header: cols.header, sent });",
+    "if (!who.ok) return identityRefusal(who);",
+    "const col = await cols.resolve(CLOSED_HEADER);",
     "const plan = planSaleWrite({",
-    "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, row, cells });",
+    "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName, row, cells });",
     "if (!plan.sendToMeta) {",
-    "return NextResponse.json({ ok: true, meta: { status: RECORD_ONLY_STATUS } });",
+    "return { status: 200, body: { ok: true, meta: { status: RECORD_ONLY_STATUS } } };",
     // The same call as before, with who the desk says the row is as its last argument.
-    "meta = await sendWinToMeta(sheets, sheetId, cols, row, amount, plan.closedAtMs, nowMs, sent);",
+    "meta = await sendWinToMeta(sheets, sheetId, sheetName, cols, row, amount, plan.closedAtMs, nowMs, sent);",
   );
   // The sale and its programme cells go in one write: there is no second write between the plan and the send.
-  const salePath = POST.slice(POST.indexOf("const plan = planSaleWrite({"));
+  const salePath = sale.slice(sale.indexOf("const plan = planSaleWrite({"));
   assert.equal(salePath.split("writeRowCells(").length - 1, 1);
   // Only a sale reads the tick, and only `true` turns it on.
-  assert.match(POST, /const recordOnly = isSale && body\.recordOnly === true;/);
-  assert.match(POST, /const paidAtMs = isSale \? parsePaidAt\(body\.paidAt\) : null;/);
+  const handed = POST.slice(POST.indexOf("if (isSale) {"), POST.indexOf("{ open: getSheetsClient, sheetName: SHEET_NAME },"));
+  assert.match(handed, /recordOnly: body\.recordOnly === true,/);
+  assert.match(handed, /paidAtMs: parsePaidAt\(body\.paidAt\),/);
+  assert.equal(POST.split("body.recordOnly").length - 1, 1);
 });
 
 test("the route hands the sender its own clock, and the sender is still called from one place", () => {
-  assert.match(MARK, /return sendProgramConversion\(\{\s*\.\.\.lead,\s*amount,\s*closedAtMs,\s*\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),\s*\}, nowMs\);/);
-  assert.equal(MARK.split("sendProgramConversion(").length - 1, 1);
-  assert.equal(POST.split("sendWinToMeta(").length - 1, 1);
+  assert.match(CORE, /return sendProgramConversion\(\{\s*\.\.\.lead,\s*amount,\s*closedAtMs,\s*\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),\s*\}, nowMs\);/);
+  assert.equal(CORE.split("sendProgramConversion(").length - 1, 1);
+  assert.equal(MARK.split("sendProgramConversion(").length - 1, 0);
+  const sale = CORE.slice(CORE.indexOf("export async function recordProgrammeSale"));
+  assert.equal(sale.split("sendWinToMeta(").length - 1, 1);
   assert.equal(POST.split("Date.now()").length - 1, 1, "one clock for the whole request");
+  assert.equal(CORE.split("Date.now()").length - 1, 0, "the sale path reads the caller's clock, never its own");
 });
 
 test("the card posts the tick, and Analytics no longer enters sales", () => {

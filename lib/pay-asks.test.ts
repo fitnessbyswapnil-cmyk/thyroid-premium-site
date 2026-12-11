@@ -19,9 +19,12 @@ import { CALL_MINUTES } from "./next-action.ts";
 import { claimKind } from "./precall-story.ts";
 import { NOT_A_SALE_KIND, PAYMENT_HANDLED_KIND } from "./confirm-sale.ts";
 import {
-  CONFIRM_SALE_DAYS, PAID_STATUS, PAY_ASK_DAYS, payAsks, paymentsToConfirm, saleLeads, saleLeadsOfRecords, salesToConfirm,
-  type PayBooking, type PayCall, type PayColumns, type PaymentRow,
+  AUTO_SALE_SETTLE_MS, CONFIRM_SALE_DAYS, PAID_STATUS, PAY_ASK_DAYS, payAsks, payColumnsOf, paymentsToConfirm, planAutoSales, readDuePayments,
+  saleLeads, saleLeadsOfRecords, salesToConfirm,
+  type AutoSaleDecision, type PayBooking, type PayCall, type PayColumns, type PaymentRow,
 } from "./pay-asks.ts";
+import { PRICE_TIERS } from "./payment-links.ts";
+import type { SendMode } from "./send-modes.ts";
 
 const NOW = Date.parse("2026-12-08T09:00:00.000Z");
 const HOUR = 3_600_000;
@@ -510,4 +513,117 @@ test("the Today feed reads Status the way the sale route does, and hands noQuizR
   assert.match(today, /\.\.\.\(p\.noQuizRow \? \{ noQuizRow: true \} : \{\}\)/);
   // The feed's own "decide" list is the asks themselves, so each entry carries noQuizRow.
   assert.match(today, /decide: decide\.slice\(0, 20\)\.map\(\(p\) => \(\{ \.\.\.p, cardKey: decideKey\.get\(p\) \?\? "" \}\)\)/);
+});
+
+// ── 3. Recorded without his tap (pure) ──────────────────────────────────────
+
+const OWNER_EMAILS = ["owner@example.com"];
+const OWNER: Lead = { id: "dq_fixture_owner", name: "Test Owner", phone: "9999900009", email: "owner@example.com" };
+const AUTO_ROWS = [...ROWS, leadRow(OWNER)];
+const AUTO_LEADS = saleLeads(AUTO_ROWS, COLUMNS);
+const HOURS_2 = 2 * HOUR;
+const plan = (payments: PaymentRow[], o: { mode?: SendMode; leads?: typeof LEADS; claimed?: string[] } = {}) =>
+  planAutoSales({
+    payments, leads: o.leads ?? AUTO_LEADS, now: NOW, mode: o.mode ?? "on", ownerEmails: OWNER_EMAILS,
+    ...(o.claimed ? { claimed: new Set(o.claimed) } : {}),
+  });
+/** Each decision as [action, order ref, reason or her row]. */
+const brief = (ds: AutoSaleDecision[]) =>
+  ds.map((d) => (d.action === "record" || d.action === "wait" ? [d.action, d.orderRef, d.lead.row] : [d.action, d.orderRef, d.reason]));
+
+test("auto: a payment of exactly a programme price, her lead id on one quiz row, is recorded on that row", () => {
+  for (const tier of PRICE_TIERS) {
+    const [d] = plan([pay(`order_${tier}`, ASHA.id, tier, HOURS_2)]);
+    assert.equal(d.action, "record", String(tier));
+    if (d.action !== "record") continue;
+    assert.equal(d.lead.row, rowOf(ASHA));
+    assert.equal(d.lead.leadId, ASHA.id);
+    assert.equal(d.lead.phoneLast4, "0001");
+    assert.equal(d.payment.amount, tier);
+  }
+});
+
+test("auto: an amount that is not exactly a price stays a card", () => {
+  for (const amount of [15000.5, 17500, 19999, 20001, 40000]) {
+    assert.deepEqual(brief(plan([pay("order_x", ASHA.id, amount, HOURS_2)])), [["hold", "order_x", "not_a_tier"]], String(amount));
+  }
+  // Below the programme bar: neither a card nor a sale, as before.
+  assert.deepEqual(plan([pay("order_small", ASHA.id, 10000, HOURS_2)]), []);
+});
+
+test("auto: no lead id, an unknown one, two rows with it, or a row with no quiz behind it stays a card", () => {
+  assert.deepEqual(brief(plan([pay("order_none", null, 20000, HOURS_2), pay("order_unknown", "dq_fixture_nobody", 20000, 3 * HOUR)])), [
+    ["hold", "order_none", "no_lead"],
+    ["hold", "order_unknown", "no_lead"],
+  ]);
+  const twice = saleLeads([leadRow(ASHA), leadRow({ ...ASHA, name: "Asha Example Again" })], COLUMNS);
+  assert.deepEqual(brief(plan([pay("order_a", ASHA.id, 20000, HOURS_2)], { leads: twice })), [["hold", "order_a", "several_rows"]]);
+  const orphan = saleLeads([leadRow(ORPHAN)], COLUMNS);
+  assert.deepEqual(brief(plan([pay("order_o", ORPHAN.id, 20000, HOURS_2)], { leads: orphan })), [["hold", "order_o", "no_quiz_row"]]);
+});
+
+test("auto: a second payment with her lead id in the window, of any amount, holds both", () => {
+  // A fee paid in two parts: the 5,000 is below the card bar and still counts.
+  assert.deepEqual(brief(plan([pay("order_part1", ASHA.id, 15000, 3 * HOUR), pay("order_part2", ASHA.id, 5000, HOURS_2)])), [
+    ["hold", "order_part1", "several_payments"],
+  ]);
+  assert.deepEqual(brief(plan([pay("order_1", ASHA.id, 20000, 3 * HOUR), pay("order_2", ASHA.id, 20000, HOURS_2)])), [
+    ["hold", "order_2", "several_payments"],
+    ["hold", "order_1", "several_payments"],
+  ]);
+  // One he answered still counts; another woman's payment does not.
+  assert.equal(plan([pay("order_1", ASHA.id, 20000, 3 * HOUR), pay("order_old", ASHA.id, 20000, DAY, { answered_at: NOW })])[0].action, "hold");
+  assert.equal(plan([pay("order_1", ASHA.id, 20000, 3 * HOUR), pay("order_b", BINA.id, 20000, 3 * HOUR)])[0].action, "record");
+});
+
+test("auto: older than Meta's 7 days stays a card; under 30 minutes waits for the next poll", () => {
+  assert.deepEqual(brief(plan([pay("order_old", ASHA.id, 20000, 8 * DAY)])), [["hold", "order_old", "too_old"]]);
+  assert.equal(plan([pay("order_6d", ASHA.id, 20000, 6 * DAY)])[0].action, "record");
+  assert.deepEqual(brief(plan([pay("order_new", ASHA.id, 20000, AUTO_SALE_SETTLE_MS - 1)])), [["wait", "order_new", rowOf(ASHA)]]);
+  assert.equal(plan([pay("order_new", ASHA.id, 20000, AUTO_SALE_SETTLE_MS)])[0].action, "record");
+});
+
+test("auto: the switch. off holds every payment; owner records his own test payment and holds a real woman's", () => {
+  const payments = [pay("order_asha", ASHA.id, 20000, HOURS_2), pay("order_owner", OWNER.id, 20000, 3 * HOUR)];
+  assert.deepEqual(brief(plan(payments, { mode: "off" })), [["hold", "order_asha", "mode"], ["hold", "order_owner", "mode"]]);
+  assert.deepEqual(brief(plan(payments, { mode: "owner" })), [["hold", "order_asha", "mode"], ["record", "order_owner", AUTO_ROWS.length + 1]]);
+  assert.deepEqual(brief(plan(payments, { mode: "on" })), [["record", "order_asha", rowOf(ASHA)], ["record", "order_owner", AUTO_ROWS.length + 1]]);
+});
+
+test("auto: a settled lead and test data (not his) get neither a card nor a sale; a payment the job holds is not decided again", () => {
+  assert.deepEqual(brief(plan([pay("order_c", CHITRA.id, 20000, HOURS_2)])), [["skip", "order_c", "settled"]]);
+  assert.deepEqual(brief(plan([pay("order_t", TESTER.id, 20000, HOURS_2)])), [["skip", "order_t", "test_data"]]);
+  assert.deepEqual(brief(plan([pay("order_a", ASHA.id, 20000, HOURS_2)], { claimed: ["order_a"] })), [["hold", "order_a", "claimed"]]);
+});
+
+test("auto: every payment that gets a card is decided, and nothing is recorded that would not have had a card or is not his own", () => {
+  const payments = [
+    pay("order_asha", ASHA.id, 20000, HOURS_2), pay("order_bina", BINA.id, 17500, 3 * HOUR), pay("order_c", CHITRA.id, 30000, DAY),
+    pay("order_none", null, 25000, 2 * DAY), pay("order_t", TESTER.id, 20000, DAY), pay("order_owner", OWNER.id, 25000, DAY),
+    pay("order_old", BINA.id, 20000, 9 * DAY),
+  ];
+  const cards = salesToConfirm({ payments, leads: AUTO_LEADS, now: NOW }).map((c) => c.orderRef);
+  const decided = plan(payments);
+  assert.deepEqual(decided.map((d) => d.orderRef).filter((r) => cards.includes(r)), cards, "each card is decided");
+  for (const d of decided) {
+    if (d.action === "record") assert.ok(cards.includes(d.orderRef) || d.orderRef === "order_owner", d.orderRef);
+    if (d.action === "skip") assert.ok(!cards.includes(d.orderRef), d.orderRef);
+  }
+});
+
+test("payColumnsOf finds the columns by title, as the Today feed hands them in", () => {
+  assert.deepEqual(payColumnsOf(HEADER), COLUMNS);
+  const shifted = ["Extra", ...HEADER];
+  assert.equal(payColumnsOf(shifted).identity.leadId, 2);
+  assert.equal(payColumnsOf(["Timestamp"]).closed, -1);
+});
+
+test("readDuePayments hands back payments of any amount when asked, and paymentsToConfirm still lists programme amounts only", async () => {
+  const d1 = fakeD1();
+  d1.addPayment("order_part", ASHA.id, 5000, DAY);
+  d1.addPayment("order_full", ASHA.id, 15000, 2 * DAY);
+  assert.deepEqual((await readDuePayments(d1.db, NOW, 1))?.map((p) => p.order_ref), ["order_part", "order_full"]);
+  assert.deepEqual((await readDuePayments(d1.db, NOW))?.map((p) => p.order_ref), ["order_full"]);
+  assert.deepEqual((await paymentsToConfirm(d1.db, LEADS, NOW))?.map((s) => s.orderRef), ["order_full"]);
+  assert.equal(await readDuePayments(null, NOW), null);
 });
