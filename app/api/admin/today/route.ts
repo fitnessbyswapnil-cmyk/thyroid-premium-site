@@ -14,7 +14,8 @@
  *   6. Aaj          — what only the Aaj tab reads (app/admin/aaj-model, shaped
  *                     by lib/aaj-feed): its status line, the last 7 days'
  *                     leads, the "Needs you" items only the server can decide
- *                     (a roadmap's price, a report to check), the calls to ask
+ *                     (a roadmap's price, a priced roadmap to send by hand, a
+ *                     report to check), the calls to ask
  *                     about now while Fathom is down, and each card's map.
  *
  * WHY THE SECOND COST NUMBER EXISTS
@@ -74,7 +75,7 @@ import { listRoadmapHolds } from "@/lib/roadmap";
 import { reportsNeedingCheck } from "@/lib/report-markers";
 import { callOutcomesFrom, noShowCasesForOwner } from "@/lib/show-up";
 import { PRICE_TIERS } from "@/lib/payment-links";
-import { aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, showUpBookingsOf } from "@/lib/aaj-feed";
+import { aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf } from "@/lib/aaj-feed";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -582,11 +583,15 @@ export async function GET(req: NextRequest) {
   // with no card on this screen gets hers built here, never shown as a card.
   const leads7d = cohort.map((j) => aajLeadOf(cardOf.get(j.id) ?? buildCard(factsOf(j, ctx), now), mapOf(j.phone)));
   // Aaj's "Needs you" items only the server can decide: a roadmap waiting for
-  // his price (named from her booking), and a report to check, for the women
-  // with a live booking. Questions she asked are not listed yet.
+  // his price or to be sent by hand (named and numbered from her booking), and
+  // a report to check, for the women with a live booking. Questions she asked
+  // are not listed yet.
   const nameOfKey = new Map(booked.map((j) => [keyOfPhone.get(digits10(j.phone)) ?? "", j.name] as const).filter(([k]) => k));
   const asks = [
-    ...roadmapHolds.flatMap((h) => priceAskOf(h, byUid.get(h.bookingUid)?.name ?? "", PRICE_TIERS) ?? []),
+    ...roadmapHolds.flatMap((h) => {
+      const j = byUid.get(h.bookingUid);
+      return priceAskOf(h, j?.name ?? "", PRICE_TIERS) ?? sendAskOf(h, j?.name ?? "", j?.phone ?? "") ?? [];
+    }),
     ...reportAsksOf(reportChecks, nameOfKey),
   ];
   // Calls 2 to 24 hours old that no recording or tap has settled while Fathom

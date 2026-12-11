@@ -9,8 +9,9 @@
  *                is ready (Confirmed · Report · Map · Partner joining), and
  *                one button that opens the call page.
  *   Needs you    exceptions only, five in sight: a sale to confirm, a price
- *                to confirm, a question she is waiting on, a call nobody can
- *                say she joined, a report to check.
+ *                to confirm, a priced plan to send by hand, a question she is
+ *                waiting on, a call nobody can say she joined, a report to
+ *                check.
  *   Leads        everyone whose first quiz row is in the last 7 days, with
  *                where she has got to. Read-only.
  *
@@ -42,6 +43,8 @@ const LEADS_VISIBLE = 12;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** A link the feed hands over is followed only inside this site. */
 const sameSite = (href: string | null | undefined) => (href && href.startsWith("/") && !href.startsWith("//") ? href : null);
+/** Or to a WhatsApp chat. */
+const waOnly = (href: string | null | undefined) => (href && href.startsWith("https://wa.me/") ? href : null);
 
 export default function Aaj({ adminKey, dark = false }: { adminKey: string; dark?: boolean }) {
   const t = (dark ? DARK : LIGHT) as unknown as Tokens;
@@ -261,6 +264,8 @@ function Needs({ t, needs, hooks, nowMs }: { t: Tokens; needs: Need[]; hooks: Ca
                 <OutcomeItem t={t} card={n.card} hooks={hooks} nowMs={nowMs} onAnswered={() => answer(n.key)} />
               ) : n.kind === "price" ? (
                 <PriceItem t={t} need={n} hooks={hooks} onAnswered={() => answer(n.key)} />
+              ) : n.kind === "send" ? (
+                <SendItem t={t} need={n} hooks={hooks} onAnswered={() => answer(n.key)} />
               ) : n.kind === "question" ? (
                 <AskItem t={t} title={`${n.name || "She"} asked something only you can answer`} why={n.why} links={[{ label: "Open chat", href: sameSite(n.chat) ?? "/inbox" }]} />
               ) : n.kind === "report" ? (
@@ -373,6 +378,44 @@ function PriceItem({ t, need, hooks, onAnswered }: { t: Tokens; need: Extract<Ne
             {rupees(amount)}
           </Button>
         ))}
+      </div>
+      {err ? <div style={{ marginTop: 8 }}><Line t={t} tone="bad">{err}</Line></div> : null}
+    </div>
+  );
+}
+
+/** Her plan is priced but cannot go by itself: he sends it from his phone, then says so. */
+function SendItem({ t, need, hooks, onAnswered }: { t: Tokens; need: Extract<Need, { kind: "send" }>; hooks: CardHooks; onAnswered: () => void }) {
+  const once = useOnce();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const url = need.post.url.startsWith("/api/admin/") ? need.post.url : null;
+  const wa = waOnly(need.wa);
+  const sent = () =>
+    once("sent", async () => {
+      if (!url) return;
+      setBusy(true);
+      setErr("");
+      try {
+        const r = await deskPost(hooks.adminKey, url, need.post.body);
+        const j = (await r.json().catch(() => ({}))) as { reason?: string; error?: string };
+        if (!r.ok) throw new Error(j.reason || j.error || `HTTP ${r.status}`);
+        hooks.onNotice?.(`Saved: plan sent to ${need.name || "her"} by hand.`);
+        hooks.onChanged();
+        onAnswered();
+      } catch (e) {
+        setErr(message(e));
+      } finally {
+        setBusy(false);
+      }
+    });
+  return (
+    <div>
+      <div style={itemTitle(t)}>{need.name ? `Send ${need.name} her plan` : "Send her plan"}</div>
+      <p style={itemWhy(t)}>{need.why}</p>
+      <div style={buttonRow}>
+        {wa ? <Button t={t} variant="secondary" size="sm" href={wa} target="_blank">Open WhatsApp</Button> : null}
+        <Button t={t} variant="secondary" size="sm" busy={busy} disabled={!url} onClick={() => void sent()}>Sent by hand</Button>
       </div>
       {err ? <div style={{ marginTop: 8 }}><Line t={t} tone="bad">{err}</Line></div> : null}
     </div>

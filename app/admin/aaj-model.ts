@@ -46,14 +46,18 @@ export type AajLead = Pick<AajCard, "key" | "name" | "stage" | "score" | "lead" 
  * Needs-you items only the server can decide (lib/aaj-feed).
  *  price     her roadmap waits for the price (lib/roadmap): one tap on a tier
  *            posts `{ ...post.body, tier }` to `post.url`.
+ *  send      her roadmap is priced but cannot go by itself (lib/roadmap
+ *            "waiting"): `wa` opens her chat with the message and her page,
+ *            and "Sent by hand" posts `post.body` to `post.url`.
  *  report    the report reader was not sure (lib/report-markers).
  *  question  she asked what the system must not answer: price, medicine,
  *            lab values. `chat` opens her thread. Not in the feed yet.
  */
 export type PriceAsk = { kind: "price"; key: string; name: string; why: string; said: number | null; tiers: number[]; post: { url: string; body: Record<string, unknown> } };
 export type ReportAsk = { kind: "report"; key: string; name: string; why: string; reportUrl: string | null; chat: string };
+export type SendAsk = { kind: "send"; key: string; name: string; why: string; wa: string; post: { url: string; body: Record<string, unknown> } };
 export type QuestionAsk = { kind: "question"; key: string; name: string; why: string; chat: string };
-export type ServerAsk = PriceAsk | ReportAsk | QuestionAsk;
+export type ServerAsk = PriceAsk | SendAsk | ReportAsk | QuestionAsk;
 
 /** The status line's own figures; the health dot is lib/health-alerts'. */
 export type AajStatus = {
@@ -134,7 +138,8 @@ export const asksOutcome = (c: ClientCard) => [c.primary, ...c.secondary].some((
 
 /**
  * The exceptions, in the order he takes them: money waiting (a sale to
- * confirm, a roadmap waiting for its price), then a question she is waiting
+ * confirm, a roadmap waiting for its price, a priced roadmap to send by
+ * hand), then a question she is waiting
  * on, then calls nobody can say she joined (newest first: CallHeld reaches
  * Meta only inside its 7 days), then reports to check. A call is asked about
  * a day after it, or at once when the feed lists it in noShowUids.
@@ -148,7 +153,7 @@ export function needsOf(f: AajFeed, now: number): Need[] {
     .filter((c) => asksOutcome(c) && !!c.bookingUid && (now - at(c.callAt) >= OUTCOME_UNKNOWN_AFTER_MS || early.has(c.bookingUid)))
     .sort((a, b) => at(b.callAt) - at(a.callAt))
     .map((card) => ({ kind: "outcome", key: `outcome:${card.key}`, card }));
-  return [...sales, ...of("price"), ...of("question"), ...outcomes, ...of("report")];
+  return [...sales, ...of("price"), ...of("send"), ...of("question"), ...outcomes, ...of("report")];
 }
 
 /** Women whose first quiz row is in the last 7 days, newest first. */

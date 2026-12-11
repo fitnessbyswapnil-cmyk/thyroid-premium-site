@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  HOLD_REASON_LABEL, REPORT_REASON_LABEL, ROADMAP_CONFIRM_URL,
-  aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, showUpBookingsOf,
+  HOLD_REASON_LABEL, REPORT_REASON_LABEL, ROADMAP_CONFIRM_URL, ROADMAP_SENT_URL,
+  aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf,
 } from "./aaj-feed.ts";
+import { roadmapMessage } from "./roadmap-copy.ts";
 import { NEEDS_CHECK_REASONS } from "./report-read.ts";
 import { PRICE_TIERS } from "./payment-links.ts";
 import { callOutcomesFrom, noShowCasesForOwner } from "./show-up.ts";
@@ -70,6 +71,56 @@ test("price: no suggestion, no 'Suggested'; an unknown reason has a plain line; 
   assert.equal(priceAskOf(hold({ reason: "no_consent", suggested: null }), "", PRICE_TIERS)?.why, HOLD_REASON_LABEL.no_consent);
   assert.equal(priceAskOf(hold({ reason: "something_new", suggested: null }), "", PRICE_TIERS)?.why, "Her roadmap waits for the price.");
   assert.equal(priceAskOf(hold({ kind: "waiting", reason: "window_closed", price: 25000, url: "https://example.invalid/r/x" }), "", PRICE_TIERS), null);
+});
+
+// ── Send-by-hand asks ───────────────────────────────────────────────────────
+
+const PAGE = "https://example.invalid/r/test-token";
+const waiting = (o: Partial<RoadmapHold> = {}) =>
+  hold({ kind: "waiting", reason: "window_closed", suggested: null, price: 25000, url: PAGE, ...o });
+
+test("send: a priced roadmap whose window is shut is one ask: the reason, wa.me with her number and page, and Sent by hand", () => {
+  const ask = sendAskOf(waiting(), "Test Lead", "9999900001");
+  assert.ok(ask);
+  assert.equal(ask.kind, "send");
+  assert.equal(ask.key, "send:uid_test_1");
+  assert.equal(ask.name, "Test Lead");
+  assert.equal(ask.why, "Her WhatsApp window is shut: send her plan from your phone.");
+  const wa = new URL(ask.wa);
+  assert.equal(wa.origin + wa.pathname, "https://wa.me/919999900001");
+  assert.equal(wa.searchParams.get("text"), roadmapMessage("Test", PAGE), "the words the job itself sends");
+  assert.ok(wa.searchParams.get("text")!.includes(PAGE));
+  assert.deepEqual(ask.post, { url: "/api/admin/roadmap/sent", body: { bookingUid: "uid_test_1" } });
+  assert.ok(existsSync(join(ROOT, "app", ROADMAP_SENT_URL, "route.ts")), "the route exists");
+});
+
+test("send: no payment link names the price; no number leaves wa.me empty; a price-tap hold is not a send ask", () => {
+  assert.equal(sendAskOf(waiting({ reason: "no_link" }), "Test Lead", "9999900001")?.why, "No payment link saved for ₹25,000: add it in Settings, or send by hand.");
+  assert.equal(sendAskOf(waiting(), "Test Lead", "")?.wa, "");
+  assert.ok(new URL(sendAskOf(waiting(), "", "9999900001")!.wa).searchParams.get("text")!.startsWith("Hi, thank you"), "no name, no 'Hi there'");
+  assert.equal(sendAskOf(hold(), "Test Lead", "9999900001"), null);
+  // The price-tap ask is unchanged by it.
+  assert.equal(priceAskOf(hold(), "Test Lead", PRICE_TIERS)?.key, "price:uid_test_1");
+});
+
+test("Needs you: a send ask comes after the price asks and before reports", () => {
+  const asks = [
+    priceAskOf(hold({ bookingUid: "uid_a" }), "Test Lead", PRICE_TIERS)!,
+    sendAskOf(waiting({ bookingUid: "uid_b" }), "Example Two", "9999900002")!,
+    { kind: "report" as const, key: "report:file_c", name: "Test Lead", why: "", reportUrl: null, chat: "/inbox" },
+  ];
+  assert.deepEqual(needsOf({ asks: [asks[2], asks[1], asks[0]] }, NOW).map((n) => n.key), ["price:uid_a", "send:uid_b", "report:file_c"]);
+});
+
+test("Sent by hand posts the ask's body, her booking uid, through the desk's one POST", () => {
+  const aaj = code("app/admin/Aaj.tsx");
+  assert.match(aaj, /deskPost\(hooks\.adminKey, url, need\.post\.body\)/);
+  assert.match(aaj, /onClick=\{\(\) => void sent\(\)\}>Sent by hand</);
+  assert.match(aaj, /href=\{wa\} target="_blank">Open WhatsApp</);
+  assert.match(aaj, /n\.kind === "send" \? \(\s*<SendItem /);
+  // The route names and numbers her from her booking, the join the price ask uses.
+  const today = code("app/api/admin/today/route.ts");
+  assert.match(today, /const j = byUid\.get\(h\.bookingUid\);\s*return priceAskOf\(h, j\?\.name \?\? "", PRICE_TIERS\) \?\? sendAskOf\(h, j\?\.name \?\? "", j\?\.phone \?\? ""\) \?\? \[\];/);
 });
 
 // ── Report asks ─────────────────────────────────────────────────────────────
