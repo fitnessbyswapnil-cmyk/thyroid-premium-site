@@ -28,10 +28,13 @@
  * (clearMark) and the reply is { ok: true, kind, undone: true }. Only Done and
  * Skip can be undone; undo with any other kind is 400 bad_kind.
  *
+ * The Duet key (DUET_DESK_KEY) may record only DUET_MARK_KINDS (lib/admin-key.ts).
+ *
  * Sends nothing to anyone, and nothing to Meta. Auth: x-admin-key.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { checkAdminKey } from "../_lib";
+import { checkAdminKey, deskKeyRoleOf } from "../_lib";
+import { DUET_MARK_KINDS } from "@/lib/admin-key";
 import { recordMark, clearMark, type MarkKind } from "@/lib/journey-marks";
 
 export const dynamic = "force-dynamic";
@@ -65,6 +68,9 @@ export async function POST(req: NextRequest) {
   if (phone.length !== 10) return NextResponse.json({ error: "need_phone", hint: "Her 10-digit number is how the step is kept." }, { status: 400 });
   const kind = String(body.kind ?? "");
   const undo = body.undo === true;
+  if (deskKeyRoleOf(req) === "duet" && !DUET_MARK_KINDS.has(kind)) {
+    return NextResponse.json({ error: "not_for_duet", hint: "This step is the owner's to record." }, { status: 403 });
+  }
 
   if (DESK_KINDS.has(kind)) {
     // Undo deletes the Done/Skip mark; clearMark never throws.

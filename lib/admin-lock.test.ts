@@ -51,12 +51,15 @@ const routeFile = (address: string) => `app${address}/route.ts`;
 
 // ── The key: one place, the header only ──────────────────────────────────────
 
-test("SOURCE: checkAdminKey is the header against ADMIN_DASH_KEY through the one comparison, and nothing else reads that secret", () => {
+test("SOURCE: checkAdminKey is the header against ADMIN_DASH_KEY and DUET_DESK_KEY through the one comparison, and nothing else reads either secret", () => {
   const lib = code("app/api/admin/_lib.ts");
-  assert.match(lib, /export function checkAdminKey\(req: NextRequest\): boolean \{\s*return adminKeyMatches\(req\.headers\.get\("x-admin-key"\), process\.env\.ADMIN_DASH_KEY\);\s*\}/);
-  const readers = [...walk("app", (n) => /\.tsx?$/.test(n)), ...walk("lib", (n) => /\.ts$/.test(n) && !n.endsWith(".test.ts"))]
-    .filter((f) => /ADMIN_DASH_KEY/.test(code(f)));
-  assert.deepEqual(readers, ["app/api/admin/_lib.ts"], "one reader of the secret");
+  // The header, the owner key and the Duet key go to deskKeyRole (lib/admin-key.ts), and nowhere else.
+  assert.match(lib, /return deskKeyRole\(req\.headers\.get\("x-admin-key"\), process\.env\.ADMIN_DASH_KEY, process\.env\.DUET_DESK_KEY\);/);
+  // The owner key opens everything; the Duet key opens only what duetMayUse allows; anything else opens nothing.
+  assert.match(lib, /export function checkAdminKey\(req: NextRequest\): boolean \{\s*const role = deskKeyRoleOf\(req\);\s*if \(role === "owner"\) return true;\s*if \(role !== "duet"\) return false;[\s\S]*?const ok = duetMayUse\(req\.method, path\);[\s\S]*?return ok;\s*\}/);
+  const files = [...walk("app", (n) => /\.tsx?$/.test(n)), ...walk("lib", (n) => /\.ts$/.test(n) && !n.endsWith(".test.ts"))];
+  assert.deepEqual(files.filter((f) => /ADMIN_DASH_KEY/.test(code(f))), ["app/api/admin/_lib.ts"], "one reader of the owner key");
+  assert.deepEqual(files.filter((f) => /DUET_DESK_KEY/.test(code(f))), ["app/api/admin/_lib.ts"], "one reader of the Duet key");
 });
 
 test("SOURCE: no route reads a key from the address", () => {
@@ -112,7 +115,7 @@ test("BEHAVIOUR: no other API route is behind the sign-in", () => {
 test("BEHAVIOUR: no public page is behind the sign-in", () => {
   const pages = walk("app", (n) => n === "page.tsx").map((f) => f.replace(/^app/, "").replace(/\/page\.tsx$/, "") || "/");
   const desk = pages.filter(behindDeskSignIn);
-  assert.deepEqual(desk, ["/admin", "/inbox"], "the two desk pages and no other (/crm is a redirect to /admin)");
+  assert.deepEqual(desk, ["/admin/duet", "/admin", "/inbox"], "the desk pages and no other: /admin, its Duet list, /inbox (/crm is a redirect to /admin)");
   for (const p of ["/", "/decode", "/session-booked", "/booking-confirmed", "/privacy"]) {
     assert.ok(pages.includes(p), `${p} is a real page`);
     assert.equal(behindDeskSignIn(p), false, p);

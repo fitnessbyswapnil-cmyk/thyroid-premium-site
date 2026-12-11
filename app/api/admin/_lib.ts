@@ -16,13 +16,27 @@ import {
 import { readRecentCalWindow } from "@/lib/cal-recent-window";
 import { startedCallsOf } from "@/lib/owner-alert";
 import type { UpcomingBooking } from "@/lib/precall-story";
-import { adminKeyMatches } from "@/lib/admin-key";
+import { deskKeyRole, duetMayUse, type DeskKeyRole } from "@/lib/admin-key";
 
 export const SHEET_NAME = "Leads";
 
-/** The x-admin-key header against ADMIN_DASH_KEY, nothing else (lib/admin-key.ts). */
+/** Which desk key the x-admin-key header holds: ADMIN_DASH_KEY ("owner"), DUET_DESK_KEY ("duet"), or neither (lib/admin-key.ts). */
+export function deskKeyRoleOf(req: NextRequest): DeskKeyRole {
+  return deskKeyRole(req.headers.get("x-admin-key"), process.env.ADMIN_DASH_KEY, process.env.DUET_DESK_KEY);
+}
+
+/**
+ * The owner key opens every desk route. The Duet key opens only the routes in
+ * DUET_ROUTES, and each use is logged with its method and path.
+ */
 export function checkAdminKey(req: NextRequest): boolean {
-  return adminKeyMatches(req.headers.get("x-admin-key"), process.env.ADMIN_DASH_KEY);
+  const role = deskKeyRoleOf(req);
+  if (role === "owner") return true;
+  if (role !== "duet") return false;
+  const path = new URL(req.url).pathname;
+  const ok = duetMayUse(req.method, path);
+  console.log(`[duet-key] ${req.method} ${path} ${ok ? "allowed" : "refused"}`);
+  return ok;
 }
 
 export async function getSheetsClient() {
