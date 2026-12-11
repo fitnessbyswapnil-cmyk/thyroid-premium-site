@@ -515,7 +515,7 @@ export async function saleCardsForOwner(
   db: D1Database | null,
   leads: LeadsInput,
   now: number,
-  read: { modes?: (db: D1Database) => Promise<Modes> } = {},
+  read: { modes?: (db: D1Database) => Promise<Modes>; jobsOn?: boolean } = {},
 ): Promise<ConfirmSale[] | null> {
   try {
     if (!db) return null;
@@ -525,7 +525,10 @@ export async function saleCardsForOwner(
     if (cards.length === 0) return cards;
     const [modes, rows] = await Promise.all([(read.modes ?? readStoredModes)(db), readSaleAutoRows(db, cards.map((c) => c.orderRef))]);
     const theJobs = new Set<string>();
-    for (const d of planAutoSales({ payments, leads, now, mode: modes.sale_auto_record, claimed: new Set(rows.keys()) })) {
+    // The job records only on a poll that runs the jobs (AUTOMATION_JOBS=on);
+    // until then every payment keeps its card, whatever the stored mode says.
+    const jobsOn = read.jobsOn ?? process.env.AUTOMATION_JOBS === "on";
+    for (const d of jobsOn ? planAutoSales({ payments, leads, now, mode: modes.sale_auto_record, claimed: new Set(rows.keys()) }) : []) {
       if (d.action === "record" || d.action === "wait") theJobs.add(d.orderRef);
     }
     for (const [ref, row] of rows) {

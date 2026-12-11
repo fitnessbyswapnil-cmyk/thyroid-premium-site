@@ -31,7 +31,7 @@
  * reminder is claimed in D1 under the same claim the poll's job uses
  * (lib/jobs/confirm-reminder), so his tap and the automatic send never both
  * go: a second one is refused with 409 already_sent. A send Meta refused
- * frees the claim for a retry.
+ * frees the claim for a retry; a timeout keeps it.
  *
  * Auth: x-admin-key.
  */
@@ -41,6 +41,7 @@ import { sendWhatsAppTemplate, toWhatsAppNumber } from "@/lib/whatsapp";
 import { isOptedOut, isMarketingTemplate } from "@/lib/wa-optout";
 import { CAP_HOLD_ERROR, CAP_HOLD_HINT, isCappedNow } from "@/lib/wa-cap";
 import { claimKind, releaseKind } from "@/lib/precall-story";
+import { sendDidNotGo } from "@/lib/show-up";
 import { CONFIRM_REMINDER_KIND, CONFIRM_REMINDER_TEMPLATE } from "@/lib/jobs/confirm-reminder";
 import { getLedgerDb } from "@/lib/ledger";
 
@@ -105,7 +106,9 @@ export async function POST(req: NextRequest) {
   const result = await sendWhatsAppTemplate(phone, template, params, language);
 
   if (!result.sent) {
-    if (claimDb) await releaseKind(claimDb, bookingUid, CONFIRM_REMINDER_KIND);
+    // Freed only when Meta answered no or nothing was tried; a timeout may
+    // still have reached her, so the claim stays (as in the poll's job).
+    if (claimDb && sendDidNotGo(result)) await releaseKind(claimDb, bookingUid, CONFIRM_REMINDER_KIND);
     return NextResponse.json(
       { error: result.error || result.skipped || "send_failed", template, phone: `***${phone.slice(-4)}` },
       { status: 502 },

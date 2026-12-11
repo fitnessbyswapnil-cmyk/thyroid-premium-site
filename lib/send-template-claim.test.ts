@@ -25,3 +25,7 @@ test("both desk screens send the booking id with a template", () => {
   assert.match(src("app/admin/JourneyCard.tsx"), /"\/api\/admin\/send-template", \{[^}]*bookingUid: card\.bookingUid \}/);
   assert.match(src("app/admin/duet/page.tsx"), /"\/api\/admin\/send-template", \{[^}]*bookingUid: c\.bookingUid \}/);
 });
+
+test("send-template: the claim is freed only when Meta said no or nothing was tried (a timeout keeps it)", () => {
+  assert.match(route, /if \(claimDb && sendDidNotGo\(result\)\) await releaseKind\(claimDb, bookingUid, CONFIRM_REMINDER_KIND\)/);
+});

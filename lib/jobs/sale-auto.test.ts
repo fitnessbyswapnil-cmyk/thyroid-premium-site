@@ -413,10 +413,13 @@ test("his cards: the payments the job will record are not listed; ambiguous ones
   d1.pay("order_odd", OWNER.id, 17500, NOON - 3 * HOUR);
   const leads = saleLeads(ROWS, payColumnsOf(HEADER));
   const cards = (mode: Modes["sale_auto_record"], now = NOON) =>
-    saleCardsForOwner(d1.db, leads, now, { modes: async () => ({ ...allModesOff(), sale_auto_record: mode }) });
+    saleCardsForOwner(d1.db, leads, now, { modes: async () => ({ ...allModesOff(), sale_auto_record: mode }), jobsOn: true });
   // The owner's own payments never get a card (lib/pay-asks), so only hers shows.
   assert.deepEqual((await cards("off"))?.map((c) => c.orderRef), ["order_asha"]);
   assert.deepEqual((await cards("on"))?.map((c) => c.orderRef), [], "the job records it");
+  // The poll is not running the jobs (AUTOMATION_JOBS not on): the switch alone hides nothing.
+  const jobsOff = await saleCardsForOwner(d1.db, leads, NOON, { modes: async () => ({ ...allModesOff(), sale_auto_record: "on" }), jobsOn: false });
+  assert.deepEqual(jobsOff?.map((c) => c.orderRef), ["order_asha"], "her card stays while no job runs");
   // Taken by a run that has not answered: hidden for CLAIM_STALE_MS, then his again.
   d1.exec(SALE_AUTO_DDL);
   d1.exec("INSERT INTO sale_auto (order_ref, lead_id, amount, paid_at, sale_state, claimed_at, updated_at) VALUES ('order_asha', ?, 20000, ?, 'claimed', ?, ?)", ASHA.id, NOON - 2 * HOUR, NOON, NOON);
