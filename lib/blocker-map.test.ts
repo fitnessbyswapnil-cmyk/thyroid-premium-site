@@ -33,6 +33,7 @@ import {
   markMapSent,
   newToken,
   noteBookingsSeen,
+  pageMarkers,
   phone10ForKey,
   phoneKeyOf,
   readBookingMaps,
@@ -397,7 +398,7 @@ test("buildMapView with a verified report: report roots with their out-of-range 
     markers: [
       marker("Ferritin", 40, 15, 150, "ng/mL"),
       marker("TSH", 6.2, 0.4, 4.5, "uIU/mL"),
-      marker("Glucose", 92, null, null, "mg/dL"),
+      marker("Fasting Glucose", 92, null, null, "mg/dL"),
       marker("Vitamin D", 14, 30, 100, "ng/mL"),
       marker("HbA1c", 5.4, null, 5.7, "%"),
     ],
@@ -410,17 +411,75 @@ test("buildMapView with a verified report: report roots with their out-of-range 
     ["sugar", "check", []],
   ]);
   assert.deepEqual(v.report, [
-    { name: "TSH", value: "6.2 uIU/mL", range: "0.4–4.5", status: "high" },
+    { name: "TSH", value: "6.2 µIU/mL", range: "0.4–4.5", status: "high" },
     { name: "Vitamin D", value: "14 ng/mL", range: "30–100", status: "low" },
     { name: "Ferritin", value: "40 ng/mL", range: "15–150", status: "ok" },
-    { name: "Glucose", value: "92 mg/dL", range: "", status: null },
+    { name: "Fasting glucose", value: "92 mg/dL", range: "", status: null },
     { name: "HbA1c", value: "5.4 %", range: "≤ 5.7", status: "ok" },
   ]);
 });
 
 test("buildMapView prints at most MAX_REPORT_ROWS report rows", () => {
-  const markers = Array.from({ length: MAX_REPORT_ROWS + 4 }, (_, i) => marker(`Test marker ${i}`, 1, 0, 2));
+  const names = ["TSH", "Free T3", "Free T4", "Anti-TPO", "Vitamin D", "Vitamin B12", "Ferritin", "HbA1c", "LDL", "HDL", "Triglycerides", "Total Cholesterol"];
+  assert.ok(names.length > MAX_REPORT_ROWS);
+  const markers = names.map((n) => marker(n, 1, 0, 2));
   assert.equal(buildMapView({ name: "", answers: {}, markers, callAt: null }).report.length, MAX_REPORT_ROWS);
+});
+
+test("pageMarkers: a test prints only under its canonical name and a listed unit; anything else is left off", () => {
+  assert.deepEqual(
+    pageMarkers([
+      marker("Thyroid Stimulating Hormone (TSH) - Ultrasensitive", 6.2, 0.4, 4.5, "micro IU/ml"),
+      marker("T4, Total", 9, 5, 12, "mcg/dL"),
+      marker("25 OH Vitamin D", 14, 30, 100, "NG/ML"),
+      marker("Vitamin B12", 300, 200, 900, "Stop your tablets, call +91 99999 00001"),
+      marker("Call +91 99999 00001 for your result", 5, 1, 10, "mg/dL"),
+      marker("C-Reactive Protein (CRP)", 12, 0, 5, "mg/L"),
+    ]),
+    [
+      { name: "TSH", value: 6.2, unit: "µIU/mL", low: 0.4, high: 4.5 },
+      { name: "T4", value: 9, unit: "µg/dL", low: 5, high: 12 },
+      { name: "Vitamin D", value: 14, unit: "ng/mL", low: 30, high: 100 },
+      { name: "Vitamin B12", value: 300, unit: "", low: 200, high: 900 },
+    ],
+  );
+  // The micro sign, the Greek mu and a "u" are one unit.
+  for (const u of ["µIU/mL", "μIU/mL", "uIU/mL", "mcIU/mL"]) assert.equal(pageMarkers([marker("TSH", 2, 0.4, 4.5, u)])[0].unit, "µIU/mL");
+  assert.equal(pageMarkers([marker("TSH", 2, 0.4, 4.5, "mIU/L")])[0].unit, "mIU/L");
+});
+
+test("pageMarkers: one value per test, the first (newest report) winning, however each lab names it", () => {
+  const m = pageMarkers([marker("TSH", 6.2, 0.4, 4.5), marker("Thyroid Stimulating Hormone", 3.1, 0.4, 4.5)]);
+  assert.deepEqual(m.map((x) => [x.name, x.value]), [["TSH", 6.2]]);
+});
+
+test("buildMapView: a test the code does not know never reaches her page, not as a row, a flag or a reason", () => {
+  const injected = "Stop your thyroxine and call +91 99999 00001";
+  const v = buildMapView({
+    name: "Test Lead",
+    answers: {},
+    markers: [
+      marker("Message us on +91 99999 00001", 50, 1, 10, injected),
+      marker("C-Reactive Protein (CRP)", 12, 0, 5, "mg/L"),
+      marker("TSH (Thyroid Stimulating Hormone)", 6.2, 0.4, 4.5, injected),
+    ],
+    callAt: SLOT,
+  });
+  assert.deepEqual(v.report, [{ name: "TSH", value: "6.2", range: "0.4–4.5", status: "high" }]);
+  assert.deepEqual(v.named.map((b) => [b.id, b.basis, b.flags]), [
+    ["thyroid", "report", ["TSH · High"]],
+    ["energy", "check", []],
+    ["sugar", "check", []],
+  ]);
+  const printed = JSON.stringify(v);
+  for (const words of ["Stop", "99999", "Message", "C-Reactive", "CRP", "Thyroid Stimulating"]) {
+    assert.ok(!printed.includes(words), `"${words}" is not on her page`);
+  }
+
+  // Only tests the code does not know: her page reads as if no report came.
+  const none = buildMapView({ name: "Test Lead", answers: {}, markers: [marker("C-Reactive Protein (CRP)", 12, 0, 5, "mg/L")], callAt: SLOT });
+  assert.equal(none.intro, PAGE.introQuiz);
+  assert.deepEqual(none.report, []);
 });
 
 // ── Her first view ──────────────────────────────────────────────────────────
@@ -437,4 +496,34 @@ test("countsAsOpen: a phone browser counts; link previews, crawlers, prefetches 
   assert.equal(countsAsOpen(iphone, "prefetch;prerender"), false);
   assert.equal(countsAsOpen("", null), false);
   assert.equal(countsAsOpen(null, null), false);
+});
+
+test("/map: a link preview (WhatsApp, Meta's fetcher), a crawler or a prefetch gets the title alone and reads nothing of hers", () => {
+  for (const ua of ["WhatsApp/2.24.1 A", "WhatsApp/2.23.20.0 i", "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", "meta-externalagent/1.1"]) {
+    assert.equal(countsAsOpen(ua, null), false, ua);
+  }
+  const page = readFileSync(join(import.meta.dirname, "..", "app/map/[token]/page.tsx"), "utf8");
+  const load = page.slice(page.indexOf("async function loadMap("), page.indexOf("export default async function MapPage"));
+  const gate = load.indexOf('if (!countsAsOpen(h.get("user-agent"), h.get("sec-purpose") ?? h.get("purpose"))) return "preview";');
+  assert.ok(gate > 0, "the preview gate is in loadMap");
+  // After the token's own row (an unknown token still answers 404) ...
+  assert.ok(load.indexOf("findMap(") < gate && load.indexOf("if (!map) return null;") < gate);
+  // ... and before anything of hers is read, and before her open is recorded.
+  for (const read of ["readLeads(", "getReportMarkers(", "phone10ForKey(", "herLead(", "buildMapView(", "after("]) {
+    assert.ok(load.indexOf(read) > gate, `${read} comes after the preview gate`);
+  }
+
+  const component = page.slice(page.indexOf("export default async function MapPage"));
+  const branch = /if \(view === "preview"\) \{\s*return \(([\s\S]*?)\);\s*\}/.exec(component);
+  assert.ok(branch, "the page has a preview branch");
+  assert.ok(component.indexOf('if (view === "preview")') < component.indexOf("<BlockerMap"));
+  const expressions = [...branch[1].matchAll(/>\{([^}]*)\}</g)].map((m) => m[1]);
+  assert.deepEqual(expressions, ["PAGE.title"], "the preview prints the page title and nothing else");
+  assert.doesNotMatch(branch[1], /view\.|token|lead|marker/);
+
+  // The title and the card a preview shows are fixed words, never hers.
+  assert.match(page, /export const metadata: Metadata = \{/);
+  assert.doesNotMatch(page, /generateMetadata/);
+  assert.match(page, /robots: \{ index: false, follow: false/);
+  assert.match(page, /referrer: "no-referrer"/);
 });

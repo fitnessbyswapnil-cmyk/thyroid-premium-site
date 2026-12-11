@@ -9,8 +9,10 @@
  * values from lib/report-markers (verified only). Every sentence comes from
  * lib/blocker-copy.
  *
- * Her first real view sets "Map opened" after the response (after()); a link
- * preview, a crawler or a prefetch does not (countsAsOpen).
+ * A link preview (WhatsApp's card under the message), a crawler or a prefetch
+ * (countsAsOpen false) gets the page's title alone: nothing of hers is read
+ * past the token's row, and nothing of hers is in the answer. Her first real
+ * view sets "Map opened" after the response (after()).
  *
  * Never indexed, never followed, no referrer sent. The page itself is
  * ./BlockerMap; "Download PDF" is the browser's print (./PrintButton).
@@ -67,9 +69,10 @@ async function readLeads(): Promise<string[][]> {
 /**
  * The map this token opens, or null when there is none to open (the page
  * answers 404). `failed`: the map exists but the Leads sheet could not be read.
+ * `preview`: the request is not her opening it, so nothing more is read.
  * Her first real view is recorded after the response.
  */
-async function loadMap(token: string): Promise<MapView | "failed" | null> {
+async function loadMap(token: string): Promise<MapView | "failed" | "preview" | null> {
   if (!isMapToken(token)) return null;
   const db = await getLedgerDb();
   if (!db) return null;
@@ -78,7 +81,8 @@ async function loadMap(token: string): Promise<MapView | "failed" | null> {
   if (!map) return null;
 
   const h = await headers();
-  if (map.openedAt === null && countsAsOpen(h.get("user-agent"), h.get("sec-purpose") ?? h.get("purpose"))) {
+  if (!countsAsOpen(h.get("user-agent"), h.get("sec-purpose") ?? h.get("purpose"))) return "preview";
+  if (map.openedAt === null) {
     after(() =>
       markMapOpened(db, map.tokenHash, Date.now()).catch((err) =>
         console.error("[map] opened_at not written:", err instanceof Error ? err.message : String(err)),
@@ -111,6 +115,15 @@ export default async function MapPage({ params }: { params: Promise<{ token: str
   const { token } = await params;
   const view = await loadMap(token);
   if (!view) notFound();
+  if (view === "preview") {
+    return (
+      <main className={`${deskFontVariables} ${styles.page}`}>
+        <div className={styles.col}>
+          <h1 className={styles.title}>{PAGE.title}</h1>
+        </div>
+      </main>
+    );
+  }
   if (view === "failed") {
     return (
       <main className={`${deskFontVariables} ${styles.page}`}>
