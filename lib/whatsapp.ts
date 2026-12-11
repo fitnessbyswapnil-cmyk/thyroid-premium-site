@@ -30,7 +30,9 @@
 import { appendMessage } from './wa-messages.ts'
 import { optOutSkip } from './wa-optout.ts'
 import { CAP_HOLD_ERROR, isCappedNow } from './wa-cap.ts'
-import { formatQuizDate } from './welcome-plan.ts'
+import { formatQuizDate, resultButtonOf, resultButtonReply, resultTemplateFor } from './welcome-plan.ts'
+import { modeCovers, type Modes, type SendMode } from './send-modes.ts'
+import type { WaWebhook } from './wa-webhook.ts'
 import { isOwnerTestIdentity } from './owner-filter.ts'
 
 const GRAPH_VERSION = 'v21.0'
@@ -376,6 +378,10 @@ export async function sendWelcomeLeadWithLink(
  * score out of 100, markers out of 7. The button's {{1}} is her lead id.
  * Wording rules: docs/templates/approved/assessment_result_v2.md (and v1.md).
  *
+ * `template` is assessment_result_v3 when resultTemplateFor (lib/welcome-plan)
+ * picks it: the same body, params and URL button, plus two quick replies
+ * (docs/templates/assessment_result_v3.md).
+ *
  * A woman who replied STOP does not get it: she asked for her result once, but
  * STOP means no automated message she did not book a call for, so it is asked
  * as 'marketing' here even though Meta bills it as utility.
@@ -388,13 +394,14 @@ export async function sendAssessmentResult(
   leadId: string,
   result: { score: string; markers: string; completedOn: string },
   languageOverride?: string,
+  template: string = ASSESSMENT_RESULT_TEMPLATE,
 ): Promise<WhatsAppResult> {
   const skip = await optOutSkip(phone, 'marketing')
   if (skip) return { sent: false, skipped: skip }
   const firstName = (fullName || '').trim().split(/\s+/)[0] || 'there'
   return sendWhatsAppTemplate(
     phone,
-    ASSESSMENT_RESULT_TEMPLATE,
+    template,
     [firstName, result.completedOn, result.score, result.markers],
     languageOverride,
     leadId,
@@ -407,7 +414,10 @@ export async function sendAssessmentResult(
  * fallback), so both always choose the same way:
  *
  *   1. assessment_result_v2 (utility) when her lead id, score and markers are
- *      all known;
+ *      all known, or assessment_result_v3 (v2 plus two quick replies) when
+ *      `buttonsApproved` (the flag result_buttons_template_approved) is on and
+ *      she is not result-only (resultTemplateFor, lib/welcome-plan). A v3
+ *      refused on a template CONFIG error goes again as v2, never silence;
  *   2. welcome_lead_score_v2 (marketing) only if (1) fails on a template
  *      CONFIG error (missing template, wrong parameter count), which keeps
  *      failing until a human fixes it;
@@ -439,7 +449,7 @@ export async function sendQuizResult(
   leadId: string,
   personal: { score: string; markers: string },
   completedAtMs: number,
-  opts: { resultOnly?: boolean } = {},
+  opts: { resultOnly?: boolean; buttonsApproved?: boolean } = {},
   cap: { capped?: (phone: string) => Promise<boolean> } = {},
 ): Promise<{ result: WhatsAppResult; template: string }> {
   const resultOnly = opts.resultOnly === true
@@ -450,10 +460,19 @@ export async function sendQuizResult(
     return { result: await sendWelcomeLead(phone, fullName), template: 'welcome_lead_v2' }
   }
   const completedOn = formatQuizDate(completedAtMs)
+  const chosen = resultTemplateFor({ buttonsApproved: opts.buttonsApproved === true, resultOnly })
+  let used = chosen
   let r = await sendTryingLanguages((language) =>
-    sendAssessmentResult(phone, fullName, leadId, { ...personal, completedOn }, language),
+    sendAssessmentResult(phone, fullName, leadId, { ...personal, completedOn }, language, chosen),
   )
-  if (r.sent || !isTemplateConfigError(r.error)) return { result: r, template: ASSESSMENT_RESULT_TEMPLATE }
+  // v3 not sendable (not approved, wrong button order): v2, never silence.
+  if (!r.sent && chosen !== ASSESSMENT_RESULT_TEMPLATE && isTemplateConfigError(r.error)) {
+    used = `${ASSESSMENT_RESULT_TEMPLATE} (v3 fallback)`
+    r = await sendTryingLanguages((language) =>
+      sendAssessmentResult(phone, fullName, leadId, { ...personal, completedOn }, language),
+    )
+  }
+  if (r.sent || !isTemplateConfigError(r.error)) return { result: r, template: used }
   if (resultOnly) {
     return {
       result: { sent: false, skipped: `result only: ${r.error ?? 'utility template not sendable'}`.slice(0, 120) },
@@ -470,6 +489,153 @@ export async function sendQuizResult(
   if (r.sent || !isTemplateConfigError(r.error)) return { result: r, template: 'welcome_lead_score_v2 (fallback)' }
 
   return { result: await sendWelcomeLead(phone, fullName), template: 'welcome_lead_v2 (fallback)' }
+}
+
+// ── Her tap on a quick reply of assessment_result_v3 ────────────────────────
+//
+// "Book my call" and "I have a question" come back to the webhook as `button`
+// messages. Each gets one free-form line (resultButtonReply, lib/welcome-plan):
+// her tap opened her 24-hour window. It goes only for a delivery whose
+// signature was verified, while the switch result_reply (lib/send-modes)
+// covers her, to a number that has not replied STOP (an unreadable STOP list
+// sends nothing), and once per tapped message: the D1 claim (booking_claims,
+// uid = her message id, kind "result_reply") is won before the send.
+
+/** booking_claims kind: her tap on a v3 quick reply was answered (uid = her message id). */
+export const RESULT_REPLY_KIND = 'result_reply'
+
+export type ResultButtonTap = {
+  /** Digits as Meta sent them (91XXXXXXXXXX), used to reply. */
+  phone: string
+  button: 'book' | 'question'
+  /** Her WhatsApp profile name ("" when none). Never logged. */
+  name: string
+  /** Her message id, the once-only key. */
+  messageId: string
+}
+
+/** Every v3 quick-reply tap in one delivery, once per message id, in order. Never throws. */
+export function resultButtonTapsOf(body: WaWebhook | null | undefined): ResultButtonTap[] {
+  const out: ResultButtonTap[] = []
+  const seen = new Set<string>()
+  const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '')
+  for (const e of Array.isArray(body?.entry) ? body!.entry : []) {
+    for (const c of Array.isArray(e?.changes) ? e.changes : []) {
+      const contacts = Array.isArray(c?.value?.contacts) ? c.value!.contacts : []
+      for (const m of Array.isArray(c?.value?.messages) ? c.value!.messages : []) {
+        const button = m && typeof m === 'object' ? resultButtonOf(m.button?.text) : null
+        const phone = digits(m?.from)
+        const messageId = String(m?.id ?? '').trim()
+        if (!button || !phone || seen.has(messageId)) continue
+        if (messageId) seen.add(messageId)
+        const name = String(contacts.find((x) => digits(x?.wa_id) === phone)?.profile?.name ?? '')
+        out.push({ phone, button, name, messageId })
+      }
+    }
+  }
+  return out
+}
+
+export type ResultReplyResult =
+  | 'sent'
+  | 'send_failed'
+  | 'untrusted'
+  /** The switch is off, or could not be read. */
+  | 'switch_off'
+  /** The switch is "owner" and she is not one of his test identities. */
+  | 'not_covered'
+  | 'opted_out'
+  /** The STOP list could not be read. */
+  | 'optout_unknown'
+  | 'already_handled'
+  /** No D1, or the claim could not be written. */
+  | 'no_ledger'
+
+export type ResultReplyDeps = {
+  /** lib/send-modes readModes: never throws, unreadable reads as off. */
+  readModes: () => Promise<Modes>
+  /** lib/wa-optout isOptedOut: null when the STOP list cannot be read. */
+  isOptedOut: (phone: string) => Promise<boolean | null>
+  /** lib/precall-story claimKind on the ledger. */
+  claim: (uid: string, kind: string, at: number) => Promise<'claimed' | 'duplicate' | 'unclaimed'>
+  /** Where "Book my call" sends her. May throw: FREE_CALL_BOOKING_URL then. */
+  bookLink: (phone: string) => Promise<string>
+  sendText: (to: string, text: string) => Promise<WhatsAppResult>
+  /** Mirror of what we sent, for the Messages tab. */
+  appendMessage: (m: { ts: string; phone: string; direction: 'out'; text: string; messageId: string; name: string; read: boolean }) => Promise<unknown>
+  ownerEmails?: string[]
+  now?: () => number
+}
+
+export type ResultReplyOutcome = { phone4: string; button: ResultButtonTap['button']; result: ResultReplyResult }
+
+/** Each tap: check, claim once for her message, send the one line, mirror it. Never throws. */
+export async function runResultButtonReplies(
+  taps: ResultButtonTap[],
+  ctx: { trusted: boolean },
+  deps: ResultReplyDeps,
+): Promise<ResultReplyOutcome[]> {
+  const out: ResultReplyOutcome[] = []
+  const note = (tap: ResultButtonTap, result: ResultReplyResult) => {
+    out.push({ phone4: tap.phone.slice(-4), button: tap.button, result })
+    console.log(`[result-reply] ***${tap.phone.slice(-4)} ${tap.button} ${result}`)
+  }
+  if (!taps.length) return out
+  if (!ctx.trusted) {
+    for (const tap of taps) note(tap, 'untrusted')
+    return out
+  }
+  const mode: SendMode = await deps.readModes().then((m) => m.result_reply, () => 'off' as const)
+  if (mode !== 'on' && mode !== 'owner') {
+    for (const tap of taps) note(tap, 'switch_off')
+    return out
+  }
+  const now = (deps.now ?? Date.now)()
+  for (const tap of taps) {
+    try {
+      if (!modeCovers(mode, { name: tap.name, phone: tap.phone }, deps.ownerEmails)) {
+        note(tap, 'not_covered')
+        continue
+      }
+      const optedOut = await deps.isOptedOut(tap.phone).catch(() => null)
+      if (optedOut !== false) {
+        note(tap, optedOut === true ? 'opted_out' : 'optout_unknown')
+        continue
+      }
+      const claim = await deps.claim(tap.messageId, RESULT_REPLY_KIND, now).catch(() => 'unclaimed' as const)
+      if (claim !== 'claimed') {
+        note(tap, claim === 'duplicate' ? 'already_handled' : 'no_ledger')
+        continue
+      }
+      const link = tap.button === 'book' ? await deps.bookLink(tap.phone).catch(() => FREE_CALL_BOOKING_URL) : ''
+      const text = resultButtonReply(tap.button, link)
+      const r = await deps
+        .sendText(tap.phone, text)
+        .catch((e): WhatsAppResult => ({ sent: false, error: e instanceof Error ? e.message : String(e) }))
+      // A refused send keeps the claim: the route answers Meta 200, so there is no retry to wait for.
+      if (!r.sent) {
+        note(tap, 'send_failed')
+        continue
+      }
+      note(tap, 'sent')
+      await deps
+        .appendMessage({
+          ts: new Date(now).toISOString(),
+          phone: tap.phone,
+          direction: 'out',
+          text: `[result reply] ${text}`,
+          messageId: r.messageId ?? '',
+          name: '',
+          read: true,
+        })
+        .catch((e) =>
+          console.error(`[result-reply] ***${tap.phone.slice(-4)} sent, but the Messages tab mirror failed:`, e instanceof Error ? e.message : String(e)),
+        )
+    } catch (err) {
+      console.error(`[result-reply] ***${tap.phone.slice(-4)} threw (swallowed):`, err instanceof Error ? err.message : String(err))
+    }
+  }
+  return out
 }
 
 /**

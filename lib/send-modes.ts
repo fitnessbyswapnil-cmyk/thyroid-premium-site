@@ -61,6 +61,9 @@ export const SEND_MODES: readonly SendMode[] = ["off", "owner", "on"];
  *    configured price is recorded as a sale without his tap (lib/jobs/sale-auto).
  *  - onboarding_auto: after a recorded sale, the onboarding letter and the
  *    ThyroWell invite go without his tap (lib/jobs/sale-auto).
+ *  - result_reply: her tap on "Book my call" or "I have a question" under
+ *    assessment_result_v3 gets one line back (lib/whatsapp
+ *    runResultButtonReplies, from the WhatsApp webhook).
  * Every one after the first two reaches a lead, so it starts at "owner": only
  * his own test identities, until he has seen it on his own phone.
  */
@@ -79,6 +82,7 @@ export const MODE_DEFAULTS = {
   confirm_reminder_auto: "owner",
   sale_auto_record: "owner",
   onboarding_auto: "owner",
+  result_reply: "owner",
 } as const satisfies Record<string, SendMode>;
 
 export type ModeKey = keyof typeof MODE_DEFAULTS;

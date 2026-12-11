@@ -89,7 +89,7 @@ const MODE_ROWS: Record<ModeKey, ModeRow> = {
   },
   noshow_rebook: {
     label: "No-show rebook",
-    help: "Two hours after a call you marked as not joined, one message with a button to pick a new time, between 9 am and 9 pm only. Marking the call as joined before then cancels it. Needs the template noshow_rebook_v1 approved. Only me: just for your own test bookings.",
+    help: "Two to 24 hours after a call, between 9 am and 9 pm: when you marked it as not joined, or when Fathom is working and has no sign she attended. Marking the call as joined before then cancels it. Needs the three show-up templates approved. Only me: just for your own test bookings.",
     choices: ["off", "owner", "on"],
     to: "lead",
   },
@@ -126,6 +126,12 @@ const MODE_ROWS: Record<ModeKey, ModeRow> = {
   onboarding_auto: {
     label: "Onboarding by itself",
     help: "After a recorded sale, her onboarding letter and the ThyroWell invite go without your tap. Only me: just for your own test bookings.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
+  result_reply: {
+    label: "Reply to the result buttons",
+    help: "When she taps Book my call or I have a question under her quiz result, she gets one line back: the link to pick her time, or that you will reply yourself. Needs the template assessment_result_v3 approved. Only me: just for your own test bookings.",
     choices: ["off", "owner", "on"],
     to: "lead",
   },

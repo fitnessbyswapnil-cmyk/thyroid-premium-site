@@ -185,5 +185,5 @@ test("the cron's free nudges read the same Gate Outcome column for the money gat
   // The planner skips nurture_money before any stage rule (lib/reminder-plan.ts),
   // and the welcome planner is handed the same column for its result-only send.
   assert.match(ROUTE, /gateOutcome: freeNudgeColsBase\.gateOutcome,/);
-  assert.match(ROUTE, /\{ resultOnly: c\.resultOnly \},/);
+  assert.match(ROUTE, /\{ resultOnly: c\.resultOnly, buttonsApproved: resultButtonsApproved \},/);
 });
