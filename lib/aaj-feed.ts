@@ -98,19 +98,22 @@ export function priceAskOf(hold: RoadmapHold, name: string, tiers: readonly numb
 
 /**
  * A priced roadmap that cannot go by itself (kind "waiting": her window is
- * shut, or the price has no payment link) as a "send" ask: why, wa.me with
+ * shut, or the price has no payment link; kind "check_send": a send was tried
+ * and WhatsApp did not confirm it) as a "send" ask: why, wa.me with
  * her number and the roadmap message carrying her page (lib/roadmap-copy, the
  * words the job sends), and "Sent by hand" posting { bookingUid }. Null for a
  * roadmap waiting for its price (kind "confirm_price").
  */
 export function sendAskOf(hold: RoadmapHold, name: string, phone: string): SendAsk | null {
-  if (hold.kind !== "waiting" || !hold.url) return null;
+  if ((hold.kind !== "waiting" && hold.kind !== "check_send") || !hold.url) return null;
   const first = firstName(name);
   return {
     kind: "send",
     key: `send:${hold.bookingUid}`,
     name,
-    why: hold.reason === "no_link"
+    why: hold.kind === "check_send"
+      ? "WhatsApp did not confirm her plan went: check her chat, and send it by hand if it is not there."
+      : hold.reason === "no_link"
       ? `No payment link saved for ${hold.price ? rupees(hold.price) : "this price"}: add it in Settings, or send by hand.`
       : "Her WhatsApp window is shut: send her plan from your phone.",
     wa: draftWaLink(phone, roadmapMessage(first === "there" ? "" : first, hold.url)),

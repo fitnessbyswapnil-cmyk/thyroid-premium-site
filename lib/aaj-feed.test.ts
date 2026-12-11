@@ -97,6 +97,10 @@ test("send: a priced roadmap whose window is shut is one ask: the reason, wa.me 
 test("send: no payment link names the price; no number leaves wa.me empty; a price-tap hold is not a send ask", () => {
   assert.equal(sendAskOf(waiting({ reason: "no_link" }), "Test Lead", "9999900001")?.why, "No payment link saved for ₹25,000: add it in Settings, or send by hand.");
   assert.equal(sendAskOf(waiting(), "Test Lead", "")?.wa, "");
+  // A send whose outcome WhatsApp never confirmed: the same item, asking him to check her chat first.
+  const unsure = sendAskOf(waiting({ kind: "check_send", reason: "send_unsure" }), "Test Lead", "9999900001");
+  assert.equal(unsure?.why, "WhatsApp did not confirm her plan went: check her chat, and send it by hand if it is not there.");
+  assert.equal(unsure?.post.url, "/api/admin/roadmap/sent");
   assert.ok(new URL(sendAskOf(waiting(), "", "9999900001")!.wa).searchParams.get("text")!.startsWith("Hi, thank you"), "no name, no 'Hi there'");
   assert.equal(sendAskOf(hold(), "Test Lead", "9999900001"), null);
   // The price-tap ask is unchanged by it.
