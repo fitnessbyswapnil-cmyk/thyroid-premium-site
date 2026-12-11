@@ -67,7 +67,7 @@ import { templateMoveLines } from "@/lib/wa-template-category";
 import { UTILITY_TEMPLATES } from "@/lib/wa-optout";
 import { saleCardsForOwner } from "@/lib/jobs/sale-auto";
 import { readStatuses } from "@/lib/wa-status";
-import { fathomHealthy } from "@/lib/fathom-health";
+import { fathomHealth } from "@/lib/fathom-health";
 import { healthDot, istYesterday, readHealthAlertInputs, waFailureRateOf } from "@/lib/health-alerts";
 import { phoneKeyOf, readMapChips, type MapChip } from "@/lib/blocker-map";
 import { listRoadmapHolds } from "@/lib/roadmap";
@@ -107,14 +107,14 @@ export async function GET(req: NextRequest) {
   // built the way GET /api/admin/numbers builds its dot (lib/health-alerts).
   // D1 only, started now so it runs while the sheet loads. Fathom's verdict is
   // also what the no-show list below reads. Unreadable: null, no figures.
-  const fathomP = fathomHealthy(now);
+  const fathomP = fathomHealth(now);
   const aajStatusP = (async () => {
     const db = await getLedgerDb();
     const inputs = await readHealthAlertInputs({
       db,
       now,
       ads: await readAdsCache(istYesterday(now)),
-      fathomHealthy: () => fathomP,
+      fathomHealth: () => fathomP,
       waFailureRate: async (t) => waFailureRateOf(await readStatuses(t - 86400000, { db: async () => db }), t),
     });
     return { adSpendYesterday: inputs.yesterdaySpend, health: aajHealthOf(healthDot(inputs, now)) };
@@ -594,7 +594,7 @@ export async function GET(req: NextRequest) {
   const noShowUids = noShowCasesForOwner({
     bookings: showUpBookingsOf(metricsData.bookings),
     outcomes: callOutcomesFrom(metricsData.calls.map((c) => ({ bookingUid: c.bookingUid, attended: c.attended === null ? "" : c.attended ? "Y" : "N" }))),
-    healthy: await fathomP,
+    healthy: (await fathomP).healthy,
     now,
   }).map((c) => c.uid);
   const aajStatus = await aajStatusP;

@@ -5,7 +5,10 @@
  * FIVE CHECKS, each "ok", "alert" or "unknown":
  *   ads       yesterday's ad spend (India's calendar day) was ₹0
  *   whatsapp  more than 10% of WhatsApp messages failed over the last 24 hours
- *   fathom    lib/fathom-health says a held call has no recording 24 hours on
+ *   fathom    lib/fathom-health's reason: "ingest_stale" (no recording in 7
+ *             days) and "silent_after_slot" (a held call with no recording 24
+ *             hours after it ended) are alerts; "unknown", "slots_unknown" and
+ *             "no_ingest" (nothing ever ingested) are unknown
  *   meta      a Meta event was given up on ('dead') in the last 24 hours,
  *             the same count GET /api/health reads (lib/poll-health)
  *   cron      the five-minute job has not reported a run in 20 minutes, the
@@ -25,6 +28,7 @@
  */
 import { deliveryHealth, type StatusRowLike } from "./wa-delivery.ts";
 import type { D1Database } from "./ledger.ts";
+import type { FathomHealth, FathomHealthReason } from "./fathom-health.ts";
 import { readHealthInputs, pollStatus, pollBannerText, type HealthInputs } from "./poll-health.ts";
 import { sumSpend } from "./ads-cache.ts";
 
@@ -44,8 +48,8 @@ export type HealthAlertInputs = {
   yesterdaySpend: number | null;
   /** Failed ÷ sent WhatsApp messages over the last 24 hours, 0..1. null: unknown. */
   waFailureRate: number | null;
-  /** lib/fathom-health fathomHealthy. null: it could not be asked. */
-  fathomHealthy: boolean | null;
+  /** lib/fathom-health fathomHealth's reason. null: it could not be asked. */
+  fathom: FathomHealthReason | null;
   /** Meta events gone 'dead' in the last 24 hours. null: unreadable. */
   deadMetaEvents24h: number | null;
   /**
@@ -65,6 +69,12 @@ export type HealthDot = {
 /** HealthDot plus, for each check in alert, when it went red (ISO). */
 export type HealthReport = HealthDot & { since: Partial<Record<HealthCheckKey, string>> };
 
+/** The Fathom reasons that turn the check red, each with its line. Every other reason is unknown. */
+const FATHOM_ALERT_LINES: Partial<Record<FathomHealthReason, string>> = {
+  ingest_stale: "Fathom: no recording has arrived in 7 days.",
+  silent_after_slot: "Fathom: a held call has no recording 24 hours after it ended.",
+};
+
 /** The dot from the five inputs. */
 export function healthDot(i: HealthAlertInputs, now: number): HealthDot {
   const checks = {} as Record<HealthCheckKey, CheckState>;
@@ -82,8 +92,8 @@ export function healthDot(i: HealthAlertInputs, now: number): HealthDot {
   set("whatsapp", rate === null || !Number.isFinite(rate) ? "unknown" : rate > WA_FAILURE_ALERT_RATE ? "alert" : "ok",
     `WhatsApp: ${Math.round((rate ?? 0) * 100)}% of messages failed in the last 24 hours.`);
 
-  set("fathom", i.fathomHealthy === null ? "unknown" : i.fathomHealthy ? "ok" : "alert",
-    "Fathom: a held call has no recording 24 hours later.");
+  const fathomLine = i.fathom === null ? undefined : FATHOM_ALERT_LINES[i.fathom];
+  set("fathom", i.fathom === "ok" ? "ok" : fathomLine ? "alert" : "unknown", fathomLine ?? "");
 
   const dead = i.deadMetaEvents24h;
   set("meta", dead === null || !Number.isFinite(dead) ? "unknown" : dead > 0 ? "alert" : "ok",
@@ -234,7 +244,8 @@ export type HealthAlertDeps = {
   now: number;
   /** The ad-spend cache as lib/ads-cache readAdsCache returned it (null: none). */
   ads: AdsCacheView | null;
-  fathomHealthy: (now: number) => Promise<boolean>;
+  /** lib/fathom-health fathomHealth, or a fake of it. */
+  fathomHealth: (now: number) => Promise<FathomHealth>;
   /** WhatsApp failure rate over the 24 hours before `now`, 0..1. Absent: the check is unknown. */
   waFailureRate?: (now: number) => Promise<number | null>;
 };
@@ -243,13 +254,13 @@ export type HealthAlertDeps = {
 export async function readHealthAlertInputs(d: HealthAlertDeps): Promise<HealthAlertInputs> {
   const [base, fathom, rate] = await Promise.all([
     readHealthInputs(d.db, d.now).catch((): HealthInputs | null => null),
-    d.fathomHealthy(d.now).then((ok) => ok === true, () => null),
+    d.fathomHealth(d.now).then((h) => h.reason).catch(() => null),
     d.waFailureRate ? d.waFailureRate(d.now).catch(() => null) : Promise.resolve(null),
   ]);
   return {
     yesterdaySpend: yesterdaySpendOf(d.ads, d.now),
     waFailureRate: typeof rate === "number" ? rate : null,
-    fathomHealthy: fathom,
+    fathom,
     deadMetaEvents24h: base ? base.deadMetaEvents : null,
     pollLastRunAt: base ? (base.heartbeat?.at ?? null) : undefined,
   };

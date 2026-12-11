@@ -27,7 +27,7 @@ export type WindowNumbers = {
   costPerBookedCall: number | null;
   costPerClient: number | null;
   /** Ad creatives in the window, ranked by programme clients (not by leads). */
-  creatives: { name: string; clients: number; leads: number; spend: number | null }[];
+  creatives: { name: string; clients: number; leads: number }[];
 };
 
 /** How many paying clients gave each answer, largest first. */
@@ -48,11 +48,13 @@ export type NumbersReply = {
     /** Whole days from her first lead row to her payment. */
     daysToPay: { median: number | null; min: number | null; max: number | null };
   };
-  /** lib/health-alerts: one dot, the reasons it is red, and each check's state. */
+  /** lib/health-alerts: one dot, the reasons it is red, each check's state, and since when each red check has been red. */
   health: {
     dot: "green" | "red";
     reasons: string[];
     checks: Record<string, "ok" | "alert" | "unknown">;
+    /** For a check in alert, when it went red (ISO). A check without one has no stored time yet. */
+    since: Partial<Record<string, string>>;
   };
 };
 
@@ -71,7 +73,7 @@ export function numbersReplyFrom(r: NumbersResponse): NumbersReply {
       spend: w.spend,
       costPerBookedCall: w.costPerBookedCall,
       costPerClient: w.costPerClient,
-      creatives: w.creatives.map((c) => ({ name: c.creative, clients: c.clients, leads: c.leads, spend: null })),
+      creatives: w.creatives.map((c) => ({ name: c.creative, clients: c.clients, leads: c.leads })),
     };
   };
   const d30: ServerWindow | undefined = r.windows.find((x) => x.days === 30);
@@ -89,6 +91,6 @@ export function numbersReplyFrom(r: NumbersResponse): NumbersReply {
       decides: shares(d30?.whoPays.decides),
       daysToPay: { median: d30?.whoPays.medianDaysToPay ?? null, min: days.length ? days[0] : null, max: days.length ? days[days.length - 1] : null },
     },
-    health: { dot: r.health.dot, reasons: r.health.reasons, checks: r.health.checks },
+    health: { dot: r.health.dot, reasons: r.health.reasons, checks: r.health.checks, since: r.health.since ?? {} },
   };
 }

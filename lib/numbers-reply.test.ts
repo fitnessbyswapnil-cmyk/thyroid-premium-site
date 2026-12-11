@@ -33,12 +33,18 @@ test("the Numbers tab reads the server's reply: windows by length, who pays from
   const r = numbersReplyFrom(reply);
   assert.equal(r.windows.d7.funnel.leads, 7);
   assert.equal(r.windows.d30.funnel.leads, 30);
-  assert.deepEqual(r.windows.d7.creatives, [{ name: "Test Ad", clients: 1, leads: 5, spend: null }]);
+  assert.deepEqual(r.windows.d7.creatives, [{ name: "Test Ad", clients: 1, leads: 5 }]);
   assert.equal(r.whoPays.clients, 1);
   assert.deepEqual(r.whoPays.city, [{ label: "Testville", count: 1 }]);
   assert.deepEqual(r.whoPays.daysToPay, { median: 5, min: 2, max: 9 });
   assert.equal(r.whoPays.since, "2026-11-12T06:00:00.000Z");
-  assert.deepEqual(r.health, { dot: "red", reasons: ["Ads spent ₹0 yesterday."], checks: reply.health.checks });
+  assert.deepEqual(r.health, { dot: "red", reasons: ["Ads spent ₹0 yesterday."], checks: reply.health.checks, since: {} });
+});
+
+test("since when: each red check's start time is carried to the tab as the server sent it", () => {
+  const since = { ads: "2026-12-11T18:30:00.000Z" };
+  const r = numbersReplyFrom({ ...reply, health: { ...reply.health, since } });
+  assert.deepEqual(r.health.since, since);
 });
 
 test("a window the server left out reads as empty, not as a crash", () => {
