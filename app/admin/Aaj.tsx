@@ -351,7 +351,7 @@ function PriceItem({ t, need, hooks, onAnswered }: { t: Tokens; need: Extract<Ne
       setBusy(amount);
       setErr("");
       try {
-        const r = await deskPost(hooks.adminKey, url, { ...need.post.body, amount });
+        const r = await deskPost(hooks.adminKey, url, { ...need.post.body, tier: amount });
         const j = (await r.json().catch(() => ({}))) as { reason?: string; error?: string };
         if (!r.ok) throw new Error(j.reason || j.error || `HTTP ${r.status}`);
         hooks.onNotice?.(`Saved: ${rupees(amount)} for ${need.name || "her"}.`);
