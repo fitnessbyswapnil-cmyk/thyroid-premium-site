@@ -8,6 +8,7 @@ import {
   NUMBERS_WINDOWS,
   UNKNOWN,
   ageBandOf,
+  byBandFor,
   decidesOf,
   numbersOf,
   professionByRowOf,
@@ -17,6 +18,7 @@ import {
 } from "./numbers.ts";
 import { journeysOf } from "./journey.ts";
 import { NO_AD_LABEL } from "./ad-outcomes.ts";
+import { BAND_CUTOFFS, type LeadAnswers } from "./lead-score-100.ts";
 import { summarize, windowFor, type BookingRecord, type CallRecord, type Dataset, type LeadRecord, type MessageEvent } from "./metrics.ts";
 
 const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
@@ -204,6 +206,107 @@ test("who pays, 30 days: cities grouped whatever their case, a bare age put in i
   assert.deepEqual(wp.decides, [{ label: DECIDES_ALONE, clients: 1 }, { label: UNKNOWN, clients: 2 }]);
   assert.deepEqual(wp.daysToPay, [2, 10, 35]);
   assert.equal(wp.medianDaysToPay, 10);
+});
+
+// ── By band ─────────────────────────────────────────────────────────────────
+
+// Scores with the booking's 5 points: 85, 69 and 21.
+const HOT: LeadAnswers = { budget: "₹30,000 to ₹50,000", timing: "This week", decision: "Yes, I decide on my own" };
+const WARM: LeadAnswers = { budget: "₹30,000 to ₹50,000", timing: "In a month or two", decision: "Yes, I decide on my own" };
+const COOL: LeadAnswers = { budget: "Not right now", timing: "Just exploring", decision: "Yes, I decide on my own" };
+
+type Woman = { answers?: LeadAnswers; bookedAgo?: number | null; cancelled?: boolean; attended?: boolean; paid?: boolean; price?: number };
+
+/** Made-up women, one booking each unless bookedAgo is null, read back as journeys. */
+const womenOf = (list: Woman[]) => {
+  const phone = (i: number) => `99999000${String(i + 10).padStart(2, "0")}`;
+  const ago = (o: Woman) => (o.bookedAgo ?? 3) * DAY;
+  return journeysOf(
+    {
+      leads: list.map((o, i) =>
+        lead({
+          name: `Band Lead ${i}`, phone: phone(i), createdAt: iso(NOW - ago(o) - HOUR), answers: o.answers,
+          ...(o.paid ? { paid: true, paidAmount: 30000, paidAt: iso(NOW - DAY) } : {}),
+        }),
+      ),
+      bookings: list.flatMap((o, i) =>
+        o.bookedAgo === null
+          ? []
+          : [booking({ uid: `band-${i}`, name: `Band Lead ${i}`, phone: phone(i), createdAt: iso(NOW - ago(o)), startAt: iso(NOW - 2 * DAY), cancelled: !!o.cancelled })],
+      ),
+      calls: list.flatMap((o, i) =>
+        o.attended === undefined ? [] : [{ ...call(`band-${i}`, o.attended, NOW - 2 * DAY), ...(o.price ? { pricePitched: o.price } : {}) }],
+      ),
+      messages: [],
+    },
+    { now: NOW },
+  );
+};
+const week = windowFor(7, NOW);
+const bandRows = (list: Woman[]) => byBandFor(womenOf(list), week).rows.map((r) => [r.band, r.booked, r.showed, r.paid]);
+
+test("by band: four rows, always Hot, Warm, Cool, No score", () => {
+  const empty = [["Hot", 0, 0, 0], ["Warm", 0, 0, 0], ["Cool", 0, 0, 0], ["No score", 0, 0, 0]];
+  assert.deepEqual(bandRows([]), empty);
+  assert.deepEqual(bandRows([{ answers: HOT, bookedAgo: 8 }]), empty, "booked before the window");
+});
+
+test("by band: booked, came and paid are counted in her own band", () => {
+  assert.deepEqual(
+    bandRows([
+      { answers: HOT, attended: true, paid: true },
+      { answers: HOT, attended: true },
+      { answers: HOT, attended: false },
+      { answers: WARM, attended: true },
+      { answers: COOL },
+      { attended: true },
+      { answers: { city: "Pune" } },
+    ]),
+    [["Hot", 3, 2, 1], ["Warm", 1, 1, 0], ["Cool", 1, 0, 0], ["No score", 2, 1, 0]],
+  );
+});
+
+test("by band: a payment without a booking is not a booking; a cancelled booking is one", () => {
+  assert.deepEqual(bandRows([{ answers: HOT, bookedAgo: null, paid: true }, { answers: HOT, cancelled: true }])[0], ["Hot", 1, 0, 0]);
+});
+
+test("by band: she paid and her call was never marked: came, so paid is never more than came", () => {
+  assert.deepEqual(bandRows([{ answers: HOT, paid: true }, { answers: HOT }])[0], ["Hot", 2, 1, 1]);
+});
+
+test("by band: a shared decision with no partner on the call is not Hot", () => {
+  const shared: LeadAnswers = {
+    budget: "₹30,000 to ₹50,000", timing: "This week", tried: "More than ₹25,000",
+    decision: "No, I need to discuss it with my spouse or family",
+  };
+  const rows = bandRows([{ answers: { ...shared, partner: "No" } }, { answers: shared }, { answers: { ...shared, partner: "Yes" } }]);
+  assert.deepEqual(rows.map((r) => r[1]), [1, 2, 0, 0], "only the one whose partner is joining");
+});
+
+test("by band: fixed cutoffs under 20 scores, set from the bookings at 20", () => {
+  const list: Woman[] = [
+    ...Array.from({ length: 6 }, () => ({ answers: WARM })),
+    ...Array.from({ length: 13 }, () => ({ answers: COOL })),
+    { bookedAgo: 3 }, // no answers: no score, not in the sample
+  ];
+  const under = byBandFor(womenOf(list), week);
+  assert.deepEqual(under.cutoffs, { ...BAND_CUTOFFS, from: 19, fixed: true });
+  assert.deepEqual(under.rows.map((r) => r.booked), [0, 6, 13, 1]);
+
+  const at = byBandFor(womenOf([...list, { answers: WARM }]), week);
+  assert.equal(at.cutoffs.from, 20);
+  assert.equal(at.cutoffs.fixed, false);
+  assert.ok(at.cutoffs.hot < BAND_CUTOFFS.hot && at.cutoffs.warm <= at.cutoffs.hot, JSON.stringify(at.cutoffs));
+  assert.equal(at.rows[0].booked, 7, "the same scores now lead the list");
+});
+
+test("by band: both windows carry it, and its women are the booked calls (one booking each here)", () => {
+  for (const w of [w7, w30]) {
+    const sum = (k: "booked" | "showed" | "paid") => w.byBand.rows.reduce((n, r) => n + r[k], 0);
+    assert.equal(sum("booked"), w.bookedCalls);
+    assert.equal(sum("showed"), w.funnel.showed);
+    assert.equal(sum("paid"), w.funnel.paid);
+  }
 });
 
 test("the owner's test identity is in no figure", () => {

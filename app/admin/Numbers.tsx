@@ -9,6 +9,8 @@
  *                 creatives ranked by the clients they brought (not leads).
  *   Who pays      city, age band, profession, decides alone or with family,
  *                 and days from first lead to payment.
+ *   Score check   booked, came and paid by Lead-score band, 7 or 30 days, with
+ *                 the cutoffs the bands were read against.
  *   Health        WhatsApp delivered / capped / failed, Meta events sent /
  *                 failed, Fathom's last recording, the five-minute job.
  *   Export        the paying clients as a CSV for a Custom Audience: phone,
@@ -23,7 +25,7 @@ import { DARK, FONT, FS, LIGHT, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { markOwnerDevice } from "./adminKey";
-import { CLIENTS_EXPORT_URL, NUMBERS_URL, clientsFileName, numbersReplyFrom, type NumbersReply, type Share, type WindowNumbers } from "./numbers-types";
+import { CLIENTS_EXPORT_URL, NUMBERS_URL, clientsFileName, cutoffsLine, numbersReplyFrom, paidOfCame, tooFewToJudge, type NumbersReply, type Share, type WindowNumbers } from "./numbers-types";
 import type { NumbersResponse } from "@/lib/numbers";
 import { rupees } from "./aaj-model";
 
@@ -143,6 +145,12 @@ export default function Numbers({ adminKey, dark = false }: { adminKey: string; 
             </Block>
           ) : null}
 
+          {w?.byBand ? (
+            <Block t={t} title="Does the score work?" note={`Women who booked in the last ${win === "d7" ? 7 : 30} days, by Lead score. Calls you have not marked are missing from Came.`}>
+              <Bands t={t} b={w.byBand} />
+            </Block>
+          ) : null}
+
           {d.health ? <Health t={t} h={d.health} /> : null}
         </>
       )}
@@ -220,6 +228,43 @@ function Creatives({ t, rows }: { t: Tokens; rows: WindowNumbers["creatives"] })
           </table>
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Booked, came and paid for each Lead-score band, then the cutoffs in use. The headers may wrap on a phone, the figures never do. */
+function Bands({ t, b }: { t: Tokens; b: NonNullable<WindowNumbers["byBand"]> }) {
+  const head: React.CSSProperties = { ...th(t, true), paddingLeft: 12, verticalAlign: "bottom" };
+  const cell: React.CSSProperties = { ...td(t, true), paddingLeft: 12, whiteSpace: "nowrap" };
+  const line: React.CSSProperties = { margin: "12px 0 0", fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 };
+  return (
+    <Card t={t}>
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead>
+            <tr>
+              <th scope="col" style={{ ...th(t), verticalAlign: "bottom" }}>Band</th>
+              <th scope="col" style={head}>Booked</th>
+              <th scope="col" style={head}>Came</th>
+              <th scope="col" style={head}>Paid</th>
+              <th scope="col" style={head}>Paid of came</th>
+            </tr>
+          </thead>
+          <tbody>
+            {b.rows.map((r) => (
+              <tr key={r.band}>
+                <th scope="row" style={{ ...td(t), fontWeight: 500, whiteSpace: "nowrap" }}>{r.band}</th>
+                <td style={cell}>{r.booked}</td>
+                <td style={cell}>{r.showed}</td>
+                <td style={cell}>{r.paid}</td>
+                <td style={{ ...cell, fontWeight: 700 }}>{paidOfCame(r)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p style={line}>{cutoffsLine(b.cutoffs)}</p>
+      {tooFewToJudge(b.rows) ? <p style={{ ...line, marginTop: 4, fontWeight: 600, color: t.ink1 }}>Too few calls to judge yet.</p> : null}
     </Card>
   );
 }

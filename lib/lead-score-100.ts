@@ -40,8 +40,15 @@
  * sales yet: none of the paying clients so far took this quiz. Recheck them
  * once about twenty quiz leads have a call outcome.
  *
+ * THE BANDS are set from the scores of women who booked: the top 30% are Hot,
+ * the bottom 20% Cool, the rest Warm. Under 20 booked scores, the fixed
+ * cutoffs 75 and 55 are used. The partner cap: a woman who shares the money
+ * decision is shown as Warm at most unless her partner is joining the call.
+ * The cap changes the band only, never the score.
+ *
  * Nothing here is sent anywhere. Meta never receives the score or the answers.
  */
+import { classifyDecisionRole, classifyPartnerOnCall } from "./decision-maker.ts";
 
 /** Her answers, as the Leads sheet stores them (the quiz's own labels). */
 export type LeadAnswers = {
@@ -77,10 +84,50 @@ export type LeadScore100 = {
   parts: LeadScorePart[];
 };
 
-export const BAND_CUTOFFS = { hot: 75, warm: 55 } as const;
+export type BandCutoffs = { hot: number; warm: number };
 
-export function bandFor(score: number): LeadBand {
-  return score >= BAND_CUTOFFS.hot ? "Hot" : score >= BAND_CUTOFFS.warm ? "Warm" : "Cool";
+/** The fixed cutoffs, used until there are enough booked scores to set them from. */
+export const BAND_CUTOFFS: BandCutoffs = { hot: 75, warm: 55 };
+
+export function bandFor(score: number, cutoffs: BandCutoffs = BAND_CUTOFFS): LeadBand {
+  return score >= cutoffs.hot ? "Hot" : score >= cutoffs.warm ? "Warm" : "Cool";
+}
+
+/** Share of booked women in each band when the cutoffs come from his own bookings. */
+export const BAND_SHARES = { hot: 0.3, cool: 0.2 } as const;
+
+/** Fewest booked scores before the cutoffs are set from them. */
+export const MIN_BAND_SAMPLE = 20;
+
+/** How many of n a share comes to, rounded. Whole percents keep the count exact. */
+const shareCount = (share: number, n: number) => Math.round((Math.round(share * 100) * n) / 100);
+
+/**
+ * Cutoffs from the scores of women who booked: the top 30% are Hot, the bottom
+ * 20% are Cool, the rest Warm. A score equal to a cutoff takes the higher band.
+ * With fewer than MIN_BAND_SAMPLE scores the fixed BAND_CUTOFFS stand.
+ */
+export function bandCutoffsFrom(scores: readonly number[]): BandCutoffs & { from: number; fixed: boolean } {
+  const s = scores.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+  if (s.length < MIN_BAND_SAMPLE) return { ...BAND_CUTOFFS, from: s.length, fixed: true };
+  const hot = s[s.length - shareCount(BAND_SHARES.hot, s.length)];
+  const warm = Math.min(hot, s[shareCount(BAND_SHARES.cool, s.length)]);
+  return { hot, warm, from: s.length, fixed: false };
+}
+
+/**
+ * True when someone else shares her money decision and is not confirmed for the
+ * call (no, unsure or blank). Both answers are read by lib/decision-maker; a
+ * decision that is blank or not recognised is not capped.
+ */
+export function partnerCapped(answers: LeadAnswers | null | undefined): boolean {
+  return classifyDecisionRole(answers?.decision ?? "") === "shared" && classifyPartnerOnCall(answers?.partner ?? "") !== "yes";
+}
+
+/** Her band from her score, the cutoffs in use and the partner cap. */
+export function bandOf(score: number, answers: LeadAnswers | null | undefined, cutoffs: BandCutoffs = BAND_CUTOFFS): LeadBand {
+  const band = bandFor(score, cutoffs);
+  return band === "Hot" && partnerCapped(answers) ? "Warm" : band;
 }
 
 const norm = (s: string | undefined) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -190,7 +237,11 @@ export const ACTION_POINTS = { booked: 5, confirmed: 5, reportSent: 5, replied: 
 const ANSWER_SHARE = 80;
 
 /** Her Lead score, or null when fewer than three questions were answered. */
-export function leadScore100(answers: LeadAnswers | null | undefined, actions: LeadActions): LeadScore100 | null {
+export function leadScore100(
+  answers: LeadAnswers | null | undefined,
+  actions: LeadActions,
+  cutoffs: BandCutoffs = BAND_CUTOFFS,
+): LeadScore100 | null {
   const a = answers ?? {};
   let earned = 0;
   let available = 0;
@@ -225,7 +276,7 @@ export function leadScore100(answers: LeadAnswers | null | undefined, actions: L
   });
 
   const score = Math.max(0, Math.min(100, Math.round(earned * scale) + action));
-  return { score, band: bandFor(score), parts };
+  return { score, band: bandOf(score, a, cutoffs), parts };
 }
 
 /** The Leads sheet headers her answers live under, first match wins (rightmost copy of each). */

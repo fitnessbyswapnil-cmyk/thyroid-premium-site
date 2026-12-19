@@ -4,7 +4,8 @@
  * Aaj — the desk's first screen: what today holds and what is waiting on him.
  *
  *   Status line  calls today, yesterday's ad spend, clients this month, money
- *                collected this month, and one health dot.
+ *                collected this month, calls not marked (a press opens the
+ *                first one in Needs you), and one health dot.
  *   Calls        today's and tomorrow's calls: time, name, Lead score, what
  *                is ready (Confirmed · Report · Map · Partner joining), and
  *                one button that opens the call page.
@@ -35,7 +36,7 @@ import { useOnce } from "./RowTools";
 import { callOutcomeBody, deskPost } from "./desk-post";
 import {
   callChips, callsOf, dayLabel, dayWord, istClock, leadChips, leadsOf, needsOf, rupees, statusOf,
-  NEEDS_VISIBLE, type AajCard, type AajFeed, type AajLead, type Need, type StatusLine,
+  bandLine, notMarkedOf, outcomeKey, NEEDS_VISIBLE, type AajCard, type AajFeed, type AajLead, type Need, type StatusLine,
 } from "./aaj-model";
 
 const LEADS_VISIBLE = 12;
@@ -89,10 +90,33 @@ export default function Aaj({ adminKey, dark = false }: { adminKey: string; dark
 
   const hooks: CardHooks = useMemo(() => ({ adminKey, onChanged: scheduleReload, onNotice: setNotice, desk: true }), [adminKey, scheduleReload]);
 
-  const status = useMemo(() => (feed ? statusOf(feed) : null), [feed]);
+  // Answered in this visit: gone at once, not after the reload.
+  const [answered, setAnswered] = useState<Set<string>>(() => new Set());
+  const answer = useCallback((key: string) => setAnswered((s) => new Set(s).add(key)), []);
+
+  const status = useMemo(() => (feed ? statusOf(feed, answered) : null), [feed, answered]);
   const calls = useMemo(() => (feed ? callsOf(feed, nowMs) : []), [feed, nowMs]);
-  const needs = useMemo(() => (feed ? needsOf(feed, nowMs) : []), [feed, nowMs]);
+  const needs = useMemo(() => (feed ? needsOf(feed, nowMs).filter((n) => !answered.has(n.key)) : []), [feed, nowMs, answered]);
   const leads = useMemo(() => (feed ? leadsOf(feed, nowMs) : []), [feed, nowMs]);
+
+  // "N calls not marked" opens the first of them: the whole Needs list when it
+  // sits past the visible ones, then the page moves to it, and focus with it.
+  const [allNeeds, setAllNeeds] = useState(false);
+  const [goTo, setGoTo] = useState<{ key: string } | null>(null);
+  const openNotMarked = () => {
+    const first = feed ? notMarkedOf(feed, answered)[0] : undefined;
+    if (!first) return;
+    const key = outcomeKey(first);
+    if (needs.findIndex((n) => n.key === key) >= NEEDS_VISIBLE) setAllNeeds(true);
+    setGoTo({ key });
+  };
+  useEffect(() => {
+    const row = goTo ? document.getElementById(needRowId(goTo.key)) : null;
+    if (!row) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+    row.focus({ preventScroll: true });
+  }, [goTo]);
 
   return (
     <div style={{ display: "grid", gap: 36, fontFamily: FONT.sans, color: t.ink1 }}>
@@ -106,7 +130,7 @@ export default function Aaj({ adminKey, dark = false }: { adminKey: string; dark
           </Button>
         </div>
         {err ? <Line t={t} tone="bad">{err}</Line> : null}
-        {status ? <Status t={t} s={status} /> : busy ? <Line t={t}>Loading today…</Line> : null}
+        {status ? <Status t={t} s={status} onNotMarked={openNotMarked} /> : busy ? <Line t={t}>Loading today…</Line> : null}
         {notice ? (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", borderRadius: RADIUS.cell, background: t.sunk, fontSize: FS.base, lineHeight: 1.5 }}>
             <span style={{ flex: 1 }}>{notice}</span>
@@ -121,9 +145,12 @@ export default function Aaj({ adminKey, dark = false }: { adminKey: string; dark
             <Calls t={t} calls={calls} nowMs={nowMs} />
           </Section>
           <Section t={t} title="Needs you" count={needs.length}>
-            <Needs t={t} needs={needs} hooks={hooks} nowMs={nowMs} />
+            <Needs t={t} needs={needs} all={allNeeds} setAll={setAllNeeds} onAnswered={answer} hooks={hooks} nowMs={nowMs} />
           </Section>
           <Section t={t} title="Leads, last 7 days" count={leads.length}>
+            {feed.bandCutoffs ? (
+              <p style={{ margin: "0 0 8px", fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 }}>{bandLine(feed.bandCutoffs)}</p>
+            ) : null}
             <Leads t={t} leads={leads} nowMs={nowMs} />
           </Section>
         </>
@@ -176,13 +203,14 @@ function Empty({ t, children }: { t: Tokens; children: React.ReactNode }) {
 
 // ── Status line ─────────────────────────────────────────────────────────────
 
-function Status({ t, s }: { t: Tokens; s: StatusLine }) {
+function Status({ t, s, onNotMarked }: { t: Tokens; s: StatusLine; onNotMarked: () => void }) {
   const figure = (value: string, label: string, bad = false) => (
     <span style={{ whiteSpace: "nowrap" }}>
       <b style={{ fontWeight: 700, color: bad ? t.clay : t.ink1, fontVariantNumeric: "tabular-nums" }}>{value}</b>{" "}
       <span style={{ color: bad ? t.clay : t.ink2 }}>{label}</span>
     </span>
   );
+  const notMarked = figure(s.notMarked === null ? "—" : String(s.notMarked), s.notMarked === 1 ? "call not marked" : "calls not marked", !!s.notMarked);
   const dot = s.health === null ? t.ink3 : s.health.ok ? t.won : t.clay;
   const healthWords = s.health === null ? "No health report yet" : s.health.ok ? "Everything is running" : s.health.reasons.join(" · ") || "Something needs a look";
   return (
@@ -193,6 +221,13 @@ function Status({ t, s }: { t: Tokens; s: StatusLine }) {
         {figure(rupees(s.adSpendYesterday), "ads yesterday", s.adSpendYesterday === 0)}
         {figure(s.clients ? `${s.clients.closed} of ${s.clients.ceiling}` : "—", "clients this month")}
         {figure(rupees(s.collectedThisMonth), "collected this month")}
+        {/* The padding is the tap height; the margin takes it back, so the line keeps its height. */}
+        {s.notMarked ? (
+          <button type="button" onClick={onNotMarked} style={{ margin: "-10px 0", padding: "10px 0", border: 0, background: "transparent", font: "inherit", cursor: "pointer",
+            textDecoration: "underline", textDecorationColor: t.clay, textUnderlineOffset: 4 }}>
+            {notMarked}
+          </button>
+        ) : notMarked}
       </p>
       <p style={{ margin: 0, display: "flex", alignItems: "baseline", gap: 8, fontSize: FS.base, color: s.health && !s.health.ok ? t.clay : t.ink2 }}>
         <span aria-hidden="true" style={{ flex: "none", width: 9, height: 9, borderRadius: RADIUS.chip, background: dot, transform: "translateY(-1px)" }} />
@@ -242,16 +277,17 @@ function Calls({ t, calls, nowMs }: { t: Tokens; calls: AajCard[]; nowMs: number
 
 // ── Needs you ───────────────────────────────────────────────────────────────
 
-function Needs({ t, needs, hooks, nowMs }: { t: Tokens; needs: Need[]; hooks: CardHooks; nowMs: number }) {
-  const [all, setAll] = useState(false);
-  // Answered in this visit: gone at once, not after the reload.
-  const [answered, setAnswered] = useState<Set<string>>(() => new Set());
-  const open = needs.filter((n) => !answered.has(n.key));
-  if (open.length === 0) return <Empty t={t}>Nothing needs you. The system has everything else.</Empty>;
-  const shown = all ? open : open.slice(0, NEEDS_VISIBLE);
+/** A Needs you row's element id, for the status line's "not marked" button. */
+const needRowId = (key: string) => `need-${key}`;
+
+/** `needs` are the open ones: an item answered in this visit has already left. */
+function Needs({ t, needs, all, setAll, onAnswered, hooks, nowMs }: {
+  t: Tokens; needs: Need[]; all: boolean; setAll: (all: boolean) => void; onAnswered: (key: string) => void; hooks: CardHooks; nowMs: number;
+}) {
+  if (needs.length === 0) return <Empty t={t}>Nothing needs you. The system has everything else.</Empty>;
+  const shown = all ? needs : needs.slice(0, NEEDS_VISIBLE);
   const sales = shown.flatMap((n) => (n.kind === "sale" ? [n.sale] : []));
   const rows = shown.filter((n) => n.kind !== "sale");
-  const answer = (key: string) => setAnswered((s) => new Set(s).add(key));
   return (
     <div style={{ display: "grid", gap: 16 }}>
       {/* The sale cards bring their own top margin; the grid gap already spaces them. */}
@@ -259,13 +295,14 @@ function Needs({ t, needs, hooks, nowMs }: { t: Tokens; needs: Need[]; hooks: Ca
       {rows.length ? (
         <List t={t} label="Waiting on you">
           {rows.map((n, i) => (
-            <li key={n.key} style={rowStyle(t, i === 0)}>
+            // Focus can be moved to a row; its ring sits inside, as the list clips its edges.
+            <li key={n.key} id={needRowId(n.key)} tabIndex={-1} style={{ ...rowStyle(t, i === 0), outlineOffset: -3 }}>
               {n.kind === "outcome" ? (
-                <OutcomeItem t={t} card={n.card} hooks={hooks} nowMs={nowMs} onAnswered={() => answer(n.key)} />
+                <OutcomeItem t={t} card={n.card} hooks={hooks} nowMs={nowMs} onAnswered={() => onAnswered(n.key)} />
               ) : n.kind === "price" ? (
-                <PriceItem t={t} need={n} hooks={hooks} onAnswered={() => answer(n.key)} />
+                <PriceItem t={t} need={n} hooks={hooks} onAnswered={() => onAnswered(n.key)} />
               ) : n.kind === "send" ? (
-                <SendItem t={t} need={n} hooks={hooks} onAnswered={() => answer(n.key)} />
+                <SendItem t={t} need={n} hooks={hooks} onAnswered={() => onAnswered(n.key)} />
               ) : n.kind === "question" ? (
                 <AskItem t={t} title={`${n.name || "She"} asked something only you can answer`} why={n.why} links={[{ label: "Open chat", href: sameSite(n.chat) ?? "/inbox" }]} />
               ) : n.kind === "report" ? (
@@ -276,10 +313,10 @@ function Needs({ t, needs, hooks, nowMs }: { t: Tokens; needs: Need[]; hooks: Ca
           ))}
         </List>
       ) : null}
-      {open.length > NEEDS_VISIBLE ? (
+      {needs.length > NEEDS_VISIBLE ? (
         <div>
-          <Button t={t} variant="quiet" size="sm" ariaExpanded={all} onClick={() => setAll((x) => !x)}>
-            {all ? "Show fewer" : `Show ${open.length - NEEDS_VISIBLE} more`}
+          <Button t={t} variant="quiet" size="sm" ariaExpanded={all} onClick={() => setAll(!all)}>
+            {all ? "Show fewer" : `Show ${needs.length - NEEDS_VISIBLE} more`}
           </Button>
         </div>
       ) : null}
@@ -292,7 +329,7 @@ const itemWhy = (t: Tokens): React.CSSProperties => ({ margin: "4px 0 0", fontSi
 const buttonRow: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 12 };
 
 /**
- * A call more than a day old that nobody has marked. Joined and No-show are
+ * A call that nobody has marked (./aaj-model needsOf says when it is asked). Joined and No-show are
  * the old card's "Did she join?" with nothing ticked: the same route, the
  * same body (./desk-post). A joined call sends CallHeld from that route.
  */

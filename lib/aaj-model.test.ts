@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  callChips, callsOf, leadChips, leadsOf, mapChip, needsOf, partnerChip, rupees, statusOf,
+  bandLine, callChips, callsOf, leadChips, leadsOf, mapChip, needsOf, notMarkedOf, partnerChip, rupees, statusOf,
   NEEDS_VISIBLE, type AajCard, type AajFeed,
 } from "../app/admin/aaj-model.ts";
 import { CLIENTS_EXPORT_URL, NUMBERS_URL, clientsFileName } from "../app/admin/numbers-types.ts";
@@ -82,6 +82,44 @@ test("Needs you: sales, prices, questions, unmarked calls a day old, then report
   assert.equal(NEEDS_VISIBLE, 5);
 });
 
+test("Not marked: a call from 2 hours old is counted and is in Needs you, and a card that does not ask is not counted", () => {
+  const threeHours = card({ name: "Test Lead", callAt: iso(NOW - 3 * HOUR), bookingUid: "u_3h", primary: markCall });
+  const twoDays = card({ name: "Test Lead Two", callAt: iso(NOW - 2 * DAY), bookingUid: "u_2d", primary: markCall });
+  // Read as a no-show, or paid, with no outcome recorded: her card has no "Did she join?", and none is added.
+  const readAsNoShow = card({ name: "Test Lead Three", callAt: iso(NOW - 4 * DAY), bookingUid: "u_4d", stage: "no_show" });
+  const paid = card({ name: "Test Lead Five", callAt: iso(NOW - 4 * HOUR), bookingUid: "u_paid", stage: "won" });
+  const rebooked = card({ name: "Test Lead Four", callAt: iso(NOW + DAY), bookingUid: "u_new" });
+  const oneHour = card({ callAt: iso(NOW - HOUR), bookingUid: "u_1h", primary: markCall });
+  const feed: AajFeed = {
+    cards: [readAsNoShow, paid, rebooked, twoDays, oneHour, threeHours],
+    // "u_old" is the earlier booking of the woman who booked again.
+    unmarkedUids: ["u_3h", "u_paid", "u_2d", "u_old", "u_4d"],
+  };
+  const counted = notMarkedOf(feed).map((c) => c.bookingUid);
+  assert.deepEqual(counted, ["u_3h", "u_2d"], "newest first");
+  assert.equal(statusOf(feed).notMarked, 2);
+  assert.deepEqual(needsOf(feed, NOW).flatMap((x) => (x.kind === "outcome" ? [x.card.bookingUid] : [])), counted, "every call counted is in the list");
+});
+
+test("Not marked: an answered call leaves the count at once and the next one is first", () => {
+  const a = card({ callAt: iso(NOW - 3 * HOUR), bookingUid: "u_a", primary: markCall });
+  const b = card({ callAt: iso(NOW - 2 * DAY), bookingUid: "u_b", primary: markCall });
+  const feed: AajFeed = { cards: [a, b], unmarkedUids: ["u_a", "u_b"] };
+  const answered = new Set([needsOf(feed, NOW)[0].key]);
+  assert.equal(statusOf(feed, answered).notMarked, 1);
+  assert.deepEqual(notMarkedOf(feed, answered).map((c) => c.bookingUid), ["u_b"]);
+  assert.equal(statusOf({ cards: [a], unmarkedUids: [] }).notMarked, 0, "none open is 0");
+  assert.equal(statusOf({ cards: [a] }).notMarked, null, "a feed that does not say is not 0");
+});
+
+test("Band line: the cutoffs in words, set from bookings or fixed, and never a backwards range", () => {
+  assert.equal(bandLine(undefined), "");
+  assert.equal(bandLine({ hot: 68, warm: 58, from: 24, fixed: false }), "Hot 68+ · Warm 58–67 · Cool below 58 · set from 24 booked scores: top 30% Hot");
+  assert.equal(bandLine({ hot: 75, warm: 55, from: 9, fixed: true }), "Hot 75+ · Warm 55–74 · Cool below 55 · fixed cutoffs until 20 booked scores (9 so far)");
+  assert.equal(bandLine({ hot: 60, warm: 60, from: 20, fixed: false }), "Hot 60+ · Cool below 60 · set from 20 booked scores");
+  assert.equal(bandLine({ hot: 60, warm: 59, from: 20, fixed: false }), "Hot 60+ · Warm 59 · Cool below 59 · set from 20 booked scores: top 30% Hot");
+});
+
 test("Leads: first quiz row in the last 7 days, newest first, from leads7d when the feed has it", () => {
   const a = card({ firstLeadAt: iso(NOW - 2 * HOUR), name: "Test Lead" });
   const b = card({ firstLeadAt: iso(NOW - 6 * DAY), name: "Test Lead Two" });
@@ -94,9 +132,9 @@ test("Leads: first quiz row in the last 7 days, newest first, from leads7d when 
 test("Status line: figures when the feed has them, a dash when it does not", () => {
   const s = statusOf({ cardCounts: { callsToday: 2 }, capacity: { closed: 3, ceiling: 7 },
     status: { adSpendYesterday: 3983, collectedThisMonth: 45000, health: { ok: true, reasons: [] } } });
-  assert.deepEqual(s, { callsToday: 2, adSpendYesterday: 3983, clients: { closed: 3, ceiling: 7 }, collectedThisMonth: 45000, health: { ok: true, reasons: [] } });
+  assert.deepEqual(s, { callsToday: 2, adSpendYesterday: 3983, clients: { closed: 3, ceiling: 7 }, collectedThisMonth: 45000, notMarked: null, health: { ok: true, reasons: [] } });
   const bare = statusOf({});
-  assert.deepEqual(bare, { callsToday: null, adSpendYesterday: null, clients: null, collectedThisMonth: null, health: null });
+  assert.deepEqual(bare, { callsToday: null, adSpendYesterday: null, clients: null, collectedThisMonth: null, notMarked: null, health: null });
   assert.equal(rupees(bare.adSpendYesterday), "—");
   assert.equal(rupees(3983), "₹3,983");
   assert.equal(rupees(0), "₹0");

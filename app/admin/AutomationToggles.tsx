@@ -10,9 +10,10 @@
  *  - an approval: the fact that Meta approved a drafted template, which the
  *    code cannot see. Shown read-only as "Draft, not submitted to Meta" until
  *    he confirms, in two taps, that WhatsApp Manager shows it approved;
- *  - reserved: kept out of view. The two reserved switches (follow-ups,
- *    onboarding) are replaced by the followups_auto and onboarding_auto modes
- *    below; their rows stay in ROWS so every FlagKey still has one.
+ *  - reserved: kept out of view. Follow-ups and onboarding are replaced by the
+ *    followups_auto and onboarding_auto modes below; band_routing has no
+ *    booking step reading it yet. Their rows stay in ROWS so every FlagKey
+ *    still has one.
  *
  * ROWS is keyed by FlagKey, so a switch added to lib/automation-flags without
  * a row here fails the type check rather than quietly not appearing.
@@ -192,6 +193,7 @@ const ROWS: Record<FlagKey, Row> = {
   },
   followups_enabled: { kind: "later", label: "Automatic follow-ups", help: "Follow-ups stay one tap each, sent by you." },
   onboarding_enabled: { kind: "later", label: "Onboarding messages", help: "Onboarding stays a button you press." },
+  band_routing: { kind: "later", label: "Call length by lead band", help: "Hot leads book the 60-minute call, Warm and Cool leads the 15-minute call. Off: everyone books 60 minutes." },
 };
 
 const ORDER = (Object.keys(ROWS) as FlagKey[]).filter((k) => ROWS[k].kind !== "later");

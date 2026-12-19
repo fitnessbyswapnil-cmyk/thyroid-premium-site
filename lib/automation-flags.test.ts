@@ -48,7 +48,7 @@ function fakeD1(opts: { failReads?: boolean } = {}) {
 
 const allOff = () => Object.fromEntries(FLAG_KEYS.map((k) => [k, false]));
 
-test("the ten switches, all known, and the two reserved ones", () => {
+test("the eleven switches, all known, and the three reserved ones", () => {
   assert.deepEqual([...FLAG_KEYS], [
     "thank_you_auto",
     "thank_you_template_approved",
@@ -60,10 +60,11 @@ test("the ten switches, all known, and the two reserved ones", () => {
     "roadmap_template_approved",
     "show_up_templates_approved",
     "result_buttons_template_approved",
+    "band_routing",
   ]);
   for (const k of FLAG_KEYS) assert.ok(isFlagKey(k));
   for (const bad of ["", "thank_you", "flag:thank_you_auto", "THANK_YOU_AUTO", null, 1, undefined]) assert.equal(isFlagKey(bad), false);
-  assert.deepEqual([...COMING_LATER].sort(), ["followups_enabled", "onboarding_enabled"]);
+  assert.deepEqual([...COMING_LATER].sort(), ["band_routing", "followups_enabled", "onboarding_enabled"]);
 });
 
 test("every switch defaults to off: no database, a fresh database, and the migrated one", async () => {
@@ -148,7 +149,8 @@ test("the admin screen has a row for every switch, and the route refuses the res
   const ui = readFileSync(new URL("../app/admin/AutomationToggles.tsx", import.meta.url), "utf8");
   for (const k of FLAG_KEYS) assert.match(ui, new RegExp(`\\b${k}:\\s*\\{`), `AutomationToggles has no row for ${k}`);
   assert.match(ui, /Draft, not submitted to Meta/);
-  // The reserved switches keep their rows but are not shown: the send modes replaced them.
+  // The reserved switches keep their rows but are not shown.
+  for (const k of COMING_LATER) assert.match(ui, new RegExp(`\\b${k}:\\s*\\{\\s*kind: "later"`), `${k} is reserved but its row is shown`);
   assert.match(ui, /const ORDER = \(Object\.keys\(ROWS\) as FlagKey\[\]\)\.filter\(\(k\) => ROWS\[k\]\.kind !== "later"\);/);
   assert.doesNotMatch(ui, /import\s+\{[^}]*\}\s+from\s+"@\/lib\/automation-flags"/, "the client may import types only");
   const route = readFileSync(new URL("../app/api/admin/automation/route.ts", import.meta.url), "utf8");
