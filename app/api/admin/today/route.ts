@@ -16,7 +16,8 @@
  *                     leads, the "Needs you" items only the server can decide
  *                     (a roadmap's price, a priced roadmap to send by hand, a
  *                     report to check), the calls to ask
- *                     about now while Fathom is down, and each card's map.
+ *                     about now while Fathom is down, the calls not marked in
+ *                     the last 7 days, and each card's map.
  *
  * WHY THE SECOND COST NUMBER EXISTS
  * The consultation is free (D1, 28-Nov-2026), and a booked call is what the ads
@@ -75,6 +76,7 @@ import { listRoadmapHolds } from "@/lib/roadmap";
 import { reportsNeedingCheck } from "@/lib/report-markers";
 import { callOutcomesFrom, noShowCasesForOwner } from "@/lib/show-up";
 import { PRICE_TIERS } from "@/lib/payment-links";
+import { bandCutoffsFrom, bandOf } from "@/lib/lead-score-100";
 import { aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf } from "@/lib/aaj-feed";
 
 export const dynamic = "force-dynamic";
@@ -220,6 +222,14 @@ export async function GET(req: NextRequest) {
   // Of those, the calls that started within the last 7 days.
   const WEEK_MS = 7 * 86_400_000;
   const unmarkedWeek = unmarked.filter((b) => now - Date.parse(b.startAt) <= WEEK_MS).length;
+  // And the ones Aaj counts as "not marked" and asks about: started 2 hours to
+  // 7 days ago, newest first, from the same list.
+  const unmarkedUids = unmarked
+    .filter((b) => {
+      const since = now - Date.parse(b.startAt);
+      return since >= 2 * 3_600_000 && since <= WEEK_MS;
+    })
+    .map((b) => b.uid);
   const markView = markWindow(req.nextUrl.searchParams.get("markDays"));
   const toMark = callsToMark(unmarked, markView, now)
     .map((b) => ({
@@ -568,20 +578,32 @@ export async function GET(req: NextRequest) {
     templates: { followups: !!flags?.followup_templates_approved, reminder: !!flags?.confirm_reminder_template_approved },
   };
   const built: ClientCard[] = [];
+  // Every card built here by journey id, with or without something to do.
+  const cardById = new Map<string, ClientCard>();
   for (const id of cardIds) {
     const j = byId.get(id);
     if (!j) continue;
     const card = buildCard(factsOf(j, ctx), now);
+    cardById.set(id, card);
     if (shown.has(id) || card.primary || card.secondary.length) built.push(card);
   }
   // Each card also carries her Blocker Map's times (Aaj's Map chip).
   const mapOf = (phone: string) => mapMarksOf(mapChips.get(keyOfPhone.get(digits10(phone)) ?? ""));
-  const cards = sortCards(built).map((c) => ({ ...c, map: mapOf(c.phone) }));
+  // Hot, Warm and Cool are read against the scores of the women who booked on
+  // this screen and in the 7-day cohort (lib/lead-score-100 bandCutoffsFrom):
+  // the top 30% are Hot. Until there are 20 such scores the fixed cutoffs stand.
+  const cohortCards = cohort.map((j) => cardById.get(j.id) ?? buildCard(factsOf(j, ctx), now));
+  const bookedScores = new Map<string, number>();
+  for (const c of [...built, ...cohortCards]) if (c.bookingUid && c.score !== null) bookedScores.set(c.key, c.score);
+  const bandCutoffs = bandCutoffsFrom([...bookedScores.values()]);
+  const reband = (c: ClientCard): ClientCard =>
+    c.lead && c.score !== null ? { ...c, lead: { ...c.lead, band: bandOf(c.score, c.answers, bandCutoffs) } } : c;
+  const cards = sortCards(built.map(reband)).map((c) => ({ ...c, map: mapOf(c.phone) }));
   const cardOf = new Map(cards.map((c) => [c.key, c]));
   const dropBars = dropOffFunnel(cohort.map((j) => ({ drop: dropStepOf(factsOf(j, ctx)), firstLeadAt: j.firstLeadAt })), week);
   // Aaj's "Leads, last 7 days": the same cohort, each as a short row. A woman
   // with no card on this screen gets hers built here, never shown as a card.
-  const leads7d = cohort.map((j) => aajLeadOf(cardOf.get(j.id) ?? buildCard(factsOf(j, ctx), now), mapOf(j.phone)));
+  const leads7d = cohort.map((j, i) => aajLeadOf(cardOf.get(j.id) ?? reband(cohortCards[i]), mapOf(j.phone)));
   // Aaj's "Needs you" items only the server can decide: a roadmap waiting for
   // his price or to be sent by hand (named and numbered from her booking), and
   // a report to check, for the women with a live booking. Questions she asked
@@ -641,6 +663,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     generatedAt: new Date(now).toISOString(),
+    // The Hot / Warm cutoffs the bands on this screen were read against.
+    bandCutoffs,
     window: { days, since: new Date(since).toISOString() },
     // The headline numbers and the call checklist, from lib/metrics — the same
     // objects /api/admin/metrics returns to the other tabs.
@@ -690,6 +714,7 @@ export async function GET(req: NextRequest) {
     leads7d,
     asks,
     noShowUids,
+    unmarkedUids,
     caveats: [
       spend === null ? "No ad spend cached yet (the hourly refresh fills it), so no cost-per figures." : null,
       heuristicUsed

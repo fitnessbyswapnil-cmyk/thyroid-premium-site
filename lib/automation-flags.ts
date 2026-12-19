@@ -25,6 +25,9 @@
  *  - followups_enabled and onboarding_enabled are reserved. The owner decided
  *    (10-Nov-2026) that follow-ups and onboarding stay his click, so nothing
  *    reads them and the admin route refuses to turn them on (COMING_LATER).
+ *  - band_routing is reserved too: which call a lead books from her band (Hot
+ *    the 60-minute call, Warm and Cool the 15-minute one, lib/booking-routing).
+ *    No booking step reads it yet.
  *
  * Client components must not import this file (it reaches the D1 binding
  * through lib/ledger). They import its types only, which are erased.
@@ -46,13 +49,14 @@ export const FLAG_KEYS = [
   "roadmap_template_approved",
   "show_up_templates_approved",
   "result_buttons_template_approved",
+  "band_routing",
 ] as const;
 
 export type FlagKey = (typeof FLAG_KEYS)[number];
 export type Flags = Record<FlagKey, boolean>;
 
-/** Reserved switches: shown as "Coming later", never turned on from the admin. */
-export const COMING_LATER: ReadonlySet<FlagKey> = new Set<FlagKey>(["followups_enabled", "onboarding_enabled"]);
+/** Reserved switches: kept out of view, never turned on from the admin. */
+export const COMING_LATER: ReadonlySet<FlagKey> = new Set<FlagKey>(["followups_enabled", "onboarding_enabled", "band_routing"]);
 
 export const FLAG_PREFIX = "flag:";
 const ON = "on";

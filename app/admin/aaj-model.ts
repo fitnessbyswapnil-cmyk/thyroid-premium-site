@@ -6,7 +6,9 @@
  *
  *   statusOf   the status line: calls today, yesterday's ad spend, clients
  *              this month against the ceiling, money collected this month,
- *              and one health dot with its reasons.
+ *              calls not marked, and one health dot with its reasons.
+ *   notMarkedOf  the calls that "not marked" figure counts; each one is also
+ *              in needsOf.
  *   callsOf    calls today and tomorrow (IST), soonest first.
  *   needsOf    the exceptions, in the order he takes them, at most
  *              NEEDS_VISIBLE in sight.
@@ -19,6 +21,7 @@
  */
 import { dayWord, sameIstDay, type ClientCard, type JourneyStep } from "../../lib/next-action.ts";
 import { pollBannerText, type PollStatus } from "../../lib/poll-health.ts";
+import { MIN_BAND_SAMPLE } from "../../lib/lead-score-100.ts";
 import type { ConfirmSale } from "../../lib/confirm-sale.ts";
 
 const MIN = 60_000;
@@ -80,7 +83,22 @@ export type AajFeed = {
   asks?: ServerAsk[];
   /** Booking uids of calls 2 to 24 hours old that only his tap can settle while Fathom is down (lib/show-up noShowCasesForOwner). */
   noShowUids?: string[];
+  /** Booking uids of calls 2 hours to 7 days old with no recorded outcome, newest first (lib/metrics callsWithoutOutcome). */
+  unmarkedUids?: string[];
+  /** The Hot / Warm cutoffs the bands were read against (lib/lead-score-100 bandCutoffsFrom). */
+  bandCutoffs?: { hot: number; warm: number; from: number; fixed: boolean };
 };
+
+/** One line under Leads saying what Hot and Warm mean right now. */
+export function bandLine(c: AajFeed["bandCutoffs"]): string {
+  if (!c) return "";
+  // Equal cutoffs leave no scores between Hot and Cool, and more than 30% can be Hot.
+  const noWarm = c.warm >= c.hot;
+  const warm = noWarm ? "" : ` · Warm ${c.warm === c.hot - 1 ? c.warm : `${c.warm}–${c.hot - 1}`}`;
+  const base = `Hot ${c.hot}+${warm} · Cool below ${c.warm}`;
+  if (c.fixed) return `${base} · fixed cutoffs until ${MIN_BAND_SAMPLE} booked scores (${c.from} so far)`;
+  return `${base} · set from ${c.from} booked scores${noWarm ? "" : ": top 30% Hot"}`;
+}
 
 export type Need =
   | { kind: "sale"; key: string; sale: ConfirmSale }
@@ -92,6 +110,8 @@ export type StatusLine = {
   adSpendYesterday: number | null;
   clients: { closed: number; ceiling: number } | null;
   collectedThisMonth: number | null;
+  /** How many calls notMarkedOf lists; null when the feed does not say. */
+  notMarked: number | null;
   /** null: nothing has reported on health, which is not the same as healthy. */
   health: { ok: boolean; reasons: string[] } | null;
 };
@@ -110,7 +130,26 @@ function allCards(f: AajFeed): AajCard[] {
   return [...seen.values()];
 }
 
-export function statusOf(f: AajFeed): StatusLine {
+/** A call's key in Needs you. */
+export const outcomeKey = (c: AajCard) => `outcome:${c.key}`;
+const newestCallFirst = (a: AajCard, b: AajCard) => at(b.callAt) - at(a.callAt);
+
+/**
+ * The calls the status line counts as not marked, newest first: the cards
+ * that ask "Did she join?" about a booking in unmarkedUids, less the needs
+ * already `answered` in this visit. Left out: a booking no card here is about
+ * (she has booked again since), and a card that does not ask (she paid, or it
+ * reads as a no-show). So every call counted can be opened in Needs you, and
+ * the count adds no Joined or No-show button a card did not have.
+ */
+export function notMarkedOf(f: AajFeed, answered: ReadonlySet<string> = new Set()): AajCard[] {
+  const uids = new Set(f.unmarkedUids ?? []);
+  return allCards(f)
+    .filter((c) => asksOutcome(c) && uids.has(c.bookingUid) && !answered.has(outcomeKey(c)))
+    .sort(newestCallFirst);
+}
+
+export function statusOf(f: AajFeed, answered?: ReadonlySet<string>): StatusLine {
   // Until the feed carries the health verdict, the one health signal it has
   // is the five-minute job's heartbeat (lib/poll-health).
   const poll = pollBannerText(f.poll);
@@ -119,6 +158,7 @@ export function statusOf(f: AajFeed): StatusLine {
     adSpendYesterday: f.status?.adSpendYesterday ?? null,
     clients: f.capacity ?? null,
     collectedThisMonth: f.status?.collectedThisMonth ?? null,
+    notMarked: f.unmarkedUids ? notMarkedOf(f, answered).length : null,
     health: f.status?.health ?? (poll ? { ok: false, reasons: [poll] } : null),
   };
 }
@@ -142,17 +182,18 @@ export const asksOutcome = (c: ClientCard) => [c.primary, ...c.secondary].some((
  * hand), then a question she is waiting
  * on, then calls nobody can say she joined (newest first: CallHeld reaches
  * Meta only inside its 7 days), then reports to check. A call is asked about
- * a day after it, or at once when the feed lists it in noShowUids.
+ * a day after it, or at once when the feed lists it in noShowUids or
+ * unmarkedUids. Only a card with a "Did she join?" button is ever asked about.
  */
 export function needsOf(f: AajFeed, now: number): Need[] {
   const asks = f.asks ?? [];
   const of = <K extends ServerAsk["kind"]>(k: K) => asks.filter((a): a is Extract<ServerAsk, { kind: K }> => a.kind === k);
   const sales: Need[] = (f.confirmSales ?? []).map((sale) => ({ kind: "sale", key: `sale:${sale.orderRef}`, sale }));
-  const early = new Set(f.noShowUids ?? []);
+  const early = new Set([...(f.noShowUids ?? []), ...(f.unmarkedUids ?? [])]);
   const outcomes: Need[] = allCards(f)
     .filter((c) => asksOutcome(c) && !!c.bookingUid && (now - at(c.callAt) >= OUTCOME_UNKNOWN_AFTER_MS || early.has(c.bookingUid)))
-    .sort((a, b) => at(b.callAt) - at(a.callAt))
-    .map((card) => ({ kind: "outcome", key: `outcome:${card.key}`, card }));
+    .sort(newestCallFirst)
+    .map((card) => ({ kind: "outcome", key: outcomeKey(card), card }));
   return [...sales, ...of("price"), ...of("send"), ...of("question"), ...outcomes, ...of("report")];
 }
 

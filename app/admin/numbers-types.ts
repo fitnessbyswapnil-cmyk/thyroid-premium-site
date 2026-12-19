@@ -1,13 +1,15 @@
 /**
  * app/admin/numbers-types.ts — the shape the Numbers tab reads, made from
  * GET /api/admin/numbers (lib/numbers NumbersResponse) by numbersReplyFrom,
- * and where it fetches the paying clients' CSV. Types, one pure function, two
- * addresses and the file name, safe for the browser and for a test.
+ * and where it fetches the paying clients' CSV. Types, pure functions (the
+ * reply's shape and the words of "Does the score work?"), two addresses and the
+ * file name, safe for the browser and for a test.
  *
  * The tab reads every field with care for it being absent, so a reply that
  * lacks a block costs that block, not the tab.
  */
-import type { NumbersResponse, WindowNumbers as ServerWindow } from "../../lib/numbers.ts";
+import { MIN_BAND_SAMPLE } from "../../lib/lead-score-100.ts";
+import type { BandRow, ByBand, NumbersResponse, WindowNumbers as ServerWindow } from "../../lib/numbers.ts";
 
 export const NUMBERS_URL = "/api/admin/numbers";
 
@@ -28,6 +30,8 @@ export type WindowNumbers = {
   costPerClient: number | null;
   /** Ad creatives in the window, ranked by programme clients (not by leads). */
   creatives: { name: string; clients: number; leads: number }[];
+  /** Women who booked in the window, by Lead-score band; null when the reply has none. */
+  byBand: ByBand | null;
 };
 
 /** How many paying clients gave each answer, largest first. */
@@ -67,13 +71,14 @@ const DAY_MS = 86_400_000;
 export function numbersReplyFrom(r: NumbersResponse): NumbersReply {
   const win = (days: number): WindowNumbers => {
     const w = r.windows.find((x) => x.days === days);
-    if (!w) return { funnel: { leads: 0, booked: 0, confirmed: 0, showed: 0, paid: 0 }, spend: null, costPerBookedCall: null, costPerClient: null, creatives: [] };
+    if (!w) return { funnel: { leads: 0, booked: 0, confirmed: 0, showed: 0, paid: 0 }, spend: null, costPerBookedCall: null, costPerClient: null, creatives: [], byBand: null };
     return {
       funnel: w.funnel,
       spend: w.spend,
       costPerBookedCall: w.costPerBookedCall,
       costPerClient: w.costPerClient,
       creatives: w.creatives.map((c) => ({ name: c.creative, clients: c.clients, leads: c.leads })),
+      byBand: w.byBand ?? null,
     };
   };
   const d30: ServerWindow | undefined = r.windows.find((x) => x.days === 30);
@@ -93,4 +98,25 @@ export function numbersReplyFrom(r: NumbersResponse): NumbersReply {
     },
     health: { dot: r.health.dot, reasons: r.health.reasons, checks: r.health.checks, since: r.health.since ?? {} },
   };
+}
+
+/** PURE. Paid out of came as "40%", at most 100%; a dash when nobody came. */
+export function paidOfCame({ showed, paid }: Pick<BandRow, "showed" | "paid">): string {
+  return showed > 0 ? `${Math.min(100, Math.round((paid / showed) * 100))}%` : "—";
+}
+
+/** PURE. The cutoffs the bands were read against, and how many booked scores they come from. */
+export function cutoffsLine({ hot, warm, from, fixed }: ByBand["cutoffs"]): string {
+  const top = hot - 1;
+  const warmPart = warm > top ? "" : warm === top ? `Warm ${warm}, ` : `Warm ${warm} to ${top}, `;
+  const source = fixed ? `Fixed cutoffs until there are ${MIN_BAND_SAMPLE} booked scores (${from} so far).` : `Set from ${from} booked scores.`;
+  return `Hot ${hot}+, ${warmPart}Cool below ${warm}. ${source}`;
+}
+
+/** Fewest Hot women who came before the table says anything about the score. */
+export const MIN_HOT_CAME = 10;
+
+/** PURE. True while too few Hot women came to the call to judge the score. */
+export function tooFewToJudge(rows: readonly BandRow[]): boolean {
+  return (rows.find((r) => r.band === "Hot")?.showed ?? 0) < MIN_HOT_CAME;
 }

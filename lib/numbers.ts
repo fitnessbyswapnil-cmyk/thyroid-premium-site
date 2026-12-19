@@ -26,12 +26,16 @@
  *  payment. Read from her own quiz answers; a question she was never asked
  *  is "Unknown".
  *
+ *  BY BAND. Women whose first booking was made in the window, by Lead-score
+ *  band (lib/lead-score-100), and how many came and paid. See byBandFor.
+ *
  * Nothing here is sent anywhere. Meta never receives any of it.
  */
 import { outcomesByAd, paymentsOf, summarize, windowFor, type Dataset, type Window } from "./metrics.ts";
 import { funnelOf, type FunnelStage, type Journey } from "./journey.ts";
 import { dropStepOf, factsOf, inboxStats, inDropBar, type InboxStats } from "./next-action.ts";
 import { NO_AD_LABEL } from "./ad-outcomes.ts";
+import { bandCutoffsFrom, bandOf, leadScore100, type LeadBand } from "./lead-score-100.ts";
 import { isoDate, sumSpend } from "./ads-cache.ts";
 import type { HealthReport } from "./health-alerts.ts";
 
@@ -68,6 +72,16 @@ export type WhoPays = {
   medianDaysToPay: number | null;
 };
 
+/** One Lead-score band: women who booked, came to the call and paid. */
+export type BandRow = { band: LeadBand | "No score"; booked: number; showed: number; paid: number };
+
+/** Women who booked, by Lead-score band, to check that Hot women pay more often than Warm. */
+export type ByBand = {
+  rows: BandRow[];
+  /** The cutoffs the bands were read against (lib/lead-score-100 bandCutoffsFrom). */
+  cutoffs: { hot: number; warm: number; from: number; fixed: boolean };
+};
+
 export type WindowNumbers = {
   days: number;
   funnel: NumbersFunnel;
@@ -86,6 +100,7 @@ export type WindowNumbers = {
   /** The creative with the most clients; null when no named ad brought one. */
   bestCreative: string | null;
   whoPays: WhoPays;
+  byBand: ByBand;
 };
 
 /** GET /api/admin/numbers. */
@@ -209,6 +224,44 @@ function funnelFor(journeys: Journey[], inbox: Map<string, InboxStats>, w: Windo
   return { leads: n("new"), booked: n("booked"), confirmed, showed: n("attended"), paid: n("won") };
 }
 
+/**
+ * Women who booked in the window, by Lead-score band, with how many came to the
+ * call and how many paid.
+ *
+ * Booked: her first booking was MADE in the window (lib/journey reached.booked),
+ * cancelled later or not, test identities left out, as the Booked tile counts
+ * them. The tile counts bookings and this counts women, so a second booking
+ * adds to the tile only. A booked step inferred from a payment (she never
+ * booked) is not a booking and is left out.
+ *
+ * Came and paid are the funnel's Showed and Paid: a call recorded or marked as
+ * attended, or a price named or a programme payment, which prove the call. So a
+ * woman who paid counts as came even when her call was never marked, and paid is
+ * never more than came. A woman who did not pay and whose call was never marked
+ * is not in came, so paid out of came reads high until every call is marked.
+ *
+ * The score here reads her quiz answers and the booking only (what she did
+ * after booking is not counted), so the band can sit one step below the one Aaj
+ * shows for the same woman.
+ */
+export function byBandFor(journeys: Journey[], w: Window): ByBand {
+  const booked = journeys.filter((j) => j.reached.booked?.inferred === false && inWindow(j.reached.booked.at, w));
+  const scored = booked.map((j) => ({
+    j,
+    score: leadScore100(j.answers, { booked: true, confirmed: false, reportSent: false, replied: false })?.score ?? null,
+  }));
+  const cutoffs = bandCutoffsFrom(scored.flatMap((x) => (x.score === null ? [] : [x.score])));
+  const order: BandRow["band"][] = ["Hot", "Warm", "Cool", "No score"];
+  const rows = new Map(order.map((band) => [band, { band, booked: 0, showed: 0, paid: 0 } as BandRow]));
+  for (const { j, score } of scored) {
+    const row = rows.get(score === null ? "No score" : bandOf(score, j.answers, cutoffs))!;
+    row.booked++;
+    if (j.reached.attended) row.showed++;
+    if (j.reached.won) row.paid++;
+  }
+  return { rows: order.map((b) => rows.get(b)!), cutoffs };
+}
+
 function whoPaysFor(
   journeys: Journey[],
   data: Dataset,
@@ -291,6 +344,7 @@ export function numbersOf(input: NumbersInput): WindowNumbers[] {
       costPerClient: spend !== null && s.won > 0 ? Math.round(spend / s.won) : null,
       ...creativesFor(byAd[i]),
       whoPays: whoPaysFor(journeys, data, w, professionOfRow),
+      byBand: byBandFor(journeys, w),
     };
   });
 }
