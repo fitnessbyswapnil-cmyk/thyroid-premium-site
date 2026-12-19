@@ -143,8 +143,8 @@ test("the homepage has a footer with the privacy link, in this page's own ink", 
 test("the confirmation page lets her move the slot, as Cal.com does", () => {
   const live = code(read("app/booking-confirmed/page.tsx"));
   assert.doesNotMatch(live, /rescheduling is not\s+possible/);
-  // Since 7-Dec-2026 the line sits under "This hour is kept only for you."
-  assert.match(live, /If something comes up, reschedule from your confirmation email so\s+someone else can take the slot\./);
+  // Since 19-Dec-2026 one short line at the foot of the page.
+  assert.match(live, /Can&rsquo;t make it\? Reschedule from your confirmation email\./);
 });
 
 test("the confirmation page carries no untraceable quotes, no em dash, and a video that waits for her tap", () => {
@@ -152,7 +152,7 @@ test("the confirmation page carries no untraceable quotes, no em dash, and a vid
   // Priya M. (Pune) and Rekha S. (Mumbai) could not be traced to a real client.
   assert.doesNotMatch(live, /Priya M\.|Rekha S\.|QUOTES/);
   assert.doesNotMatch(live, /—/, "no em dash in the page's copy");
-  assert.match(live, /One last step: confirm on WhatsApp/);
+  assert.match(live, /One last step<[\s\S]*Confirm on WhatsApp/);
   const video = live.slice(live.indexOf("<video"), live.indexOf("/>", live.indexOf("<video")));
   assert.match(video, /preload="none"/);
   assert.doesNotMatch(video, /autoPlay/);
