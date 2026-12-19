@@ -1,13 +1,18 @@
 "use client";
 
 import { useEffect, useState, useRef, Suspense } from "react";
-import { motion } from "framer-motion";
+import localFont from "next/font/local";
+import Image from "next/image";
+import "../decode/premium/base.css";
+import "../decode/premium/video.css";
+import "./booked.css";
 import { claimScheduleOnce, trackSchedule } from "../lib/analytics";
 import { clarityTag } from "../lib/clarity";
 import { reportsWhatsAppHref, confirmCallWhatsAppHref } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import { STORIES } from "../components/VideoTestimonial";
 import { recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
+import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { handoffStore, readHandoff, scheduleDecision, type BookingHandoff } from "@/lib/booking-handoff";
 
 // ── Show-up commitment page ──────────────────────────────────────────────────
@@ -16,13 +21,16 @@ import { handoffStore, readHandoff, scheduleDecision, type BookingHandoff } from
 // a bare address (lib/booking-handoff, TRK-02).
 //
 // This page's job is converting the booking into a COMMITMENT: she confirms,
-// shows up, and arrives ready. Since 7-Dec-2026 (owner-approved, Aakash
-// Varma's "call booked" page), in this order: her slot and the calendar link;
-// the main action, confirming on WhatsApp (her message also opens WhatsApp's
-// reply window, so the prep can reach her); the hour is hers, and where to
-// move it; bring whoever decides with her; the four before-your-call steps
-// with the reports button; Kshama's story to watch. PRICE-NEUTRAL: zero
-// pricing language.
+// shows up, and arrives ready. Since 19-Dec-2026 (owner: the /decode look, very
+// little text) it is one screen and a short tail: her slot with the calendar
+// link, the one red button (confirming on WhatsApp, which also opens WhatsApp's
+// reply window so the prep can reach her), three things to do before the call,
+// Kshama's story, and where to move the slot. PRICE-NEUTRAL: zero pricing
+// language.
+//
+// THE LOOK: the classes `theme-clinic decode-premium` and the three faces are
+// /decode's own (app/decode/layout.tsx, app/decode/premium/base.css); what is
+// particular to this page is in booked.css, scoped to `.booked`.
 //
 // WHO SEES IT: every booking. Every CTA on the site, the homepage's included,
 // goes to /decode/quiz (app/context/ScarcityProvider), whose booking card
@@ -127,15 +135,45 @@ function gcalHref(dateStr: string, timeStr: string): string {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-// Short, practical, zero-hoop checklist (owner instruction): quiet place,
-// pen & paper, stable internet — plus the reports ask, which is the single
-// strongest predictor of a productive (and closeable) call.
-const BEFORE_CALL = [
-  { n: "1", title: "Be in a quiet place, 5 minutes early", body: "Your Google Meet link is in your email." },
-  { n: "2", title: "Keep a pen and paper ready", body: "You'll want to note down what we find." },
-  { n: "3", title: "Stable internet connection", body: "WiFi or strong 4G/5G. Video works best." },
-  { n: "4", title: "Send your thyroid reports on WhatsApp", body: "TSH, T3, T4 if you have them. No reports? Come anyway." },
-] as const;
+// The calendar leaf's parts, from the same display date: "Saturday, 12 July
+// 2026" → { month: "Jul", day: "12", weekday: "Saturday" }. Null when the date
+// does not read that way; the slot then shows the date as plain text.
+function leafOf(dateStr: string): { month: string; day: string; weekday: string } | null {
+  const d = dateStr.match(/(\d{1,2})\s+([A-Za-z]+)\s+\d{4}/);
+  if (!d || MONTHS[d[2].toLowerCase()] == null) return null;
+  return { month: d[2].slice(0, 3), day: d[1], weekday: dateStr.match(/^[A-Za-z]+(?=,)/)?.[0] ?? "" };
+}
+
+// /decode's faces, declared with the options app/decode/layout.tsx uses for the
+// same files so the build emits one copy of each.
+const poppins = localFont({
+  src: [{ path: "../fonts/poppins-700.woff2", weight: "700", style: "normal" }],
+  display: "swap",
+  variable: "--font-dp-head",
+  adjustFontFallback: "Arial",
+});
+const inter = localFont({
+  src: [{ path: "../fonts/inter-var.woff2", weight: "400 700", style: "normal" }],
+  display: "swap",
+  variable: "--font-dp-body",
+});
+
+/** 24px line icons, one stroke weight. */
+function Icon({ d, size = 22 }: { d: string; size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
+const ICON = {
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  chat: "M4 20l1.3-4A8 8 0 1 1 8 18.7z",
+  report: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
+  family: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c0-3 2.5-5 6-5s6 2 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.9.7 3 2.4 3 4.6",
+  go: "M9 5l7 7-7 7",
+} as const;
 
 // "Watch this before the call": Kshama's story, the same file, poster and
 // words as on /decode (app/components/VideoTestimonial). A plain <video> with
@@ -152,7 +190,10 @@ function BookingConfirmedInner() {
   const dispName = show ? name : "";
   const dispDate = show ? date : "";
   const dispTime = show ? time : "";
+  const leaf = leafOf(dispDate);
   const scheduleFiredRef = useRef(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
 
   // "Bring your family" only when someone decides the money with her: her
   // /decode quiz answer, kept on this device (lib/booked-page-family). Unknown
@@ -196,207 +237,160 @@ function BookingConfirmedInner() {
   const firstName = dispName ? dispName.split(" ")[0] : "";
 
   return (
-    <main
-      className="relative min-h-screen overflow-hidden"
-      style={{ background: "var(--bg-page)", color: "var(--t1)" }}
-    >
-      {/* Ambient brand tints — champagne gold on confirm */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 z-0">
-        <div
-          className="absolute left-1/2 top-0 h-[500px] w-[700px] -translate-x-1/2 rounded-full blur-[120px]"
-          style={{ background: "radial-gradient(ellipse, rgba(184,147,74,0.12) 0%, transparent 70%)" }}
-        />
-        <div className="absolute bottom-0 left-0 h-[300px] w-[300px] rounded-full blur-[110px]" style={{ background: "rgba(163, 114, 32,0.09)" }} />
-        <div className="absolute bottom-0 right-0 h-[300px] w-[300px] rounded-full blur-[110px]" style={{ background: "rgba(184,147,74,0.08)" }} />
-      </div>
-
-      <div
-        className="relative z-10 mx-auto max-w-[560px] px-5 pb-20 pt-12 transition-all duration-700"
-        style={{
-          opacity: show ? 1 : 0,
-          transform: show ? "translateY(0)" : "translateY(18px)",
-        }}
-      >
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-5"
-        >
-          {/* ── 1. Confirmation: her name, the slot, the calendar ── */}
-          <div className="flex justify-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#a07c33]/25 bg-[#a07c33]/10 px-4 py-2 shadow-[0_0_24px_rgba(4,120,87,0.1)]">
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                <path d="M2 6.5l2.5 2.5 5.5-5.5" stroke="#96661a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <main className={`theme-clinic decode-premium booked ${poppins.variable} ${inter.variable}`}>
+      <div className="bk-wrap" data-show={show}>
+        {/* ── 1. Her slot, and the one action ── */}
+        <section className="bk-hero">
+          <div className="bk-face">
+            <span className="bk-face__window">
+              <Image src={COACH_IMAGE} alt={COACH_NAME} width={118} height={118} priority />
+            </span>
+            <span className="bk-tick" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 6.5l2.5 2.5 5.5-5.5" />
               </svg>
-              <span className="text-[0.66rem] font-bold uppercase tracking-[0.2em] text-[#96661a]">
-                Call booked
-              </span>
-            </div>
+            </span>
           </div>
 
-          <div className="rounded-[24px] border border-[#a07c33]/15 bg-[#a07c33]/[0.06] p-6 text-center">
-            <h1 className="mb-3 text-[1.7rem] font-black leading-tight tracking-[-0.04em] text-[#241f1a]">
-              {firstName ? (
-                <>You&apos;re booked, {firstName} <span aria-hidden>✓</span></>
-              ) : (
-                <>Your session is booked <span aria-hidden>✓</span></>
-              )}
-            </h1>
+          <h1 className="bk-h1">
+            {firstName ? (
+              <>You&rsquo;re <span className="decode-gold">booked</span>, {firstName}</>
+            ) : (
+              <>Your call is <span className="decode-gold">booked</span></>
+            )}
+          </h1>
 
-            {(dispDate || dispTime) ? (
-              <div className="mx-auto grid max-w-[380px] grid-cols-2 gap-3 text-left">
-                {dispDate && (
-                  <div className="rounded-xl border border-[#96661a]/10 bg-white p-3.5">
-                    <p className="mb-1 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-[#8a6d2f]">Date</p>
-                    <p className="text-[0.85rem] font-semibold leading-snug text-[#241f1a]">{dispDate}</p>
+          <div className="decode-card bk-slot">
+            {dispDate || dispTime ? (
+              <div className="bk-slot__row">
+                {leaf && (
+                  <div className="bk-leaf" aria-hidden="true">
+                    <span className="bk-leaf__month">{leaf.month}</span>
+                    <span className="bk-leaf__day">{leaf.day}</span>
                   </div>
                 )}
-                {dispTime && (
-                  <div className="rounded-xl border border-[#96661a]/10 bg-white p-3.5">
-                    <p className="mb-1 text-[0.6rem] font-bold uppercase tracking-[0.15em] text-[#8a6d2f]">Time</p>
-                    <p className="text-[0.85rem] font-semibold text-[#241f1a]">{dispTime}</p>
-                    <p className="mt-0.5 text-[0.65rem] text-[#857c6d]">India Standard Time</p>
-                  </div>
-                )}
+                <div>
+                  <p className="bk-slot__date">
+                    {leaf && <span className="sr-only">{dispDate}</span>}
+                    <span aria-hidden={leaf ? true : undefined}>{leaf ? leaf.weekday : dispDate}</span>
+                  </p>
+                  {dispTime && (
+                    <p className="bk-slot__time">
+                      {dispTime} <abbr title="India Standard Time">IST</abbr>
+                    </p>
+                  )}
+                  <p className="bk-slot__date">60 min on Google Meet</p>
+                </div>
               </div>
             ) : (
-              <p className="text-[0.82rem] leading-relaxed text-[#6b6157]">
-                Your session details and Google Meet link are in your confirmation email.
-              </p>
+              <p className="bk-slot__plain">Your time and Google Meet link are in your email.</p>
             )}
-
-            <a
-              href={gcalHref(dispDate, dispTime)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-ghost mx-auto mt-4 flex w-full items-center justify-center"
-            >
-              <span className="cta-label">Add to Google Calendar</span>
-            </a>
+            {/* Only with a slot: without one the entry would carry no date. */}
+            {dispDate && dispTime && (
+              <a className="bk-cal" href={gcalHref(dispDate, dispTime)} target="_blank" rel="noopener noreferrer">
+                <Icon d={ICON.calendar} size={18} />
+                Add to Google Calendar
+              </a>
+            )}
           </div>
 
-          {/* ── 2. The main action: confirm on WhatsApp ── */}
-          <div className="rounded-[24px] border border-[#96661a]/25 bg-[#96661a]/[0.08] p-6 text-center">
-            <h2 className="mb-4 text-[1.25rem] font-black leading-tight tracking-[-0.03em] text-[#241f1a]">
-              One last step: confirm on WhatsApp
-            </h2>
+          <p className="bk-step">One last step</p>
+          <a
+            href={confirmHref(dispName, dispDate, dispTime)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="cta-button bk-confirm"
+          >
+            <Icon d={ICON.chat} />
+            Confirm on WhatsApp
+          </a>
+          {/* Where the join link comes (BK-01). */}
+          <p className="bk-note">
+            Your Meet link reaches you on WhatsApp 1 hour before. It is also in your email.
+          </p>
+        </section>
 
-            <a
-              href={confirmHref(dispName, dispDate, dispTime)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="cta-button w-full"
-            >
-              <span className="cta-label">Confirm on WhatsApp</span>
-            </a>
+        <div className="bk-more">
+          {/* ── 2. Before the call ── */}
+          <section aria-labelledby="bk-before">
+            <h2 id="bk-before" className="bk-h2">Before our call</h2>
+            <ul className="decode-card bk-list">
+              <li>
+                <a className="bk-item" href={reportsHref(dispName, dispDate)} target="_blank" rel="noopener noreferrer">
+                  <span className="bk-item__icon"><Icon d={ICON.report} /></span>
+                  <span>
+                    Send your thyroid reports
+                    <small>No reports? Come anyway.</small>
+                  </span>
+                  <span className="bk-item__go"><Icon d={ICON.go} size={18} /></span>
+                </a>
+              </li>
+              <li className="bk-item">
+                <span className="bk-item__icon"><Icon d={ICON.pen} /></span>
+                <span>Quiet place, pen and paper</span>
+              </li>
+              {/* Whoever decides with her (hidden when she decides alone). */}
+              {familyBlock && (
+                <li className="bk-item">
+                  <span className="bk-item__icon"><Icon d={ICON.family} /></span>
+                  <span>
+                    Bring your husband or family
+                    <small>If they decide with you.</small>
+                  </span>
+                </li>
+              )}
+            </ul>
+          </section>
 
-            <p className="mx-auto mt-3 max-w-[40ch] text-[0.78rem] leading-relaxed text-[#6b6157]">
-              This also lets me send you your prep before the call.
-            </p>
-
-            {/* Where the join link comes, and what to tell him (BK-01). */}
-            <p className="mx-auto mt-3 max-w-[40ch] text-[0.78rem] leading-relaxed text-[#6b6157]">
-              Your Google Meet link will reach you on WhatsApp 1 hour before the call. It is also in your email now.
-            </p>
-            <p className="mx-auto mt-2 max-w-[40ch] text-[0.78rem] leading-relaxed text-[#6b6157]">
-              When you message me, tell me the one thing you most want fixed. I will start the call there.
-            </p>
-          </div>
-
-          {/* ── 3. The hour is hers, and where to move it ── */}
-          <div className="rounded-[24px] border border-[#8a6d2f]/20 bg-[#8a6d2f]/[0.06] px-5 py-4 text-center">
-            <p className="text-[0.92rem] font-bold leading-snug text-[#241f1a]">
-              This hour is kept only for you.
-            </p>
-            <p className="mx-auto mt-1 max-w-[42ch] text-[0.76rem] leading-relaxed text-[#6b6157]">
-              If something comes up, reschedule from your confirmation email so
-              someone else can take the slot.
-            </p>
-          </div>
-
-          {/* ── 4. Whoever decides with her (hidden when she decides alone) ── */}
-          {familyBlock && (
-            <div className="rounded-[24px] border border-[#96661a]/10 bg-white px-5 py-4">
-              <p className="text-[0.92rem] font-bold leading-snug text-[#241f1a]">
-                Bring your husband or family if they decide with you
-              </p>
-              <p className="mt-1 text-[0.76rem] leading-relaxed text-[#6b6157]">
-                They are welcome to join. If my coaching is right for you, you
-                can start straight after the call, so it helps when whoever
-                decides with you hears it too.
-              </p>
-            </div>
-          )}
-
-          {/* ── 5. Before your call: short and practical ── */}
-          <div className="rounded-[24px] border border-[#96661a]/10 bg-white p-5">
-            <p className="mb-3 text-[0.62rem] font-bold uppercase tracking-[0.2em] text-[#6b6157]">
-              Before your call
-            </p>
-            <div className="space-y-3">
-              {BEFORE_CALL.map((s) => (
-                <div key={s.n} className="flex items-start gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#96661a]/25 bg-[#96661a]/10 text-[0.8rem] font-black text-[#8a5d12]">
-                    {s.n}
-                  </div>
-                  <div>
-                    <p className="text-[0.85rem] font-semibold text-[#241f1a]">{s.title}</p>
-                    <p className="text-[0.74rem] leading-relaxed text-[#6b6157]">{s.body}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <a
-              href={reportsHref(dispName, dispDate)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-ghost mx-auto mt-4 flex w-full items-center justify-center"
-            >
-              <span className="cta-label">Send My Reports on WhatsApp</span>
-            </a>
-
-            <p className="mx-auto mt-3 max-w-[40ch] text-center text-[0.74rem] leading-relaxed text-[#6b6157]">
-              I go through your reports and answers before the call, so our
-              hour starts on your case.
-            </p>
-          </div>
-
-          {/* ── 6. Watch this before the call ── */}
+          {/* ── 3. Kshama's story ── */}
           {KSHAMA && (
-            <div className="rounded-[24px] border border-[#96661a]/10 bg-white p-5">
-              <p className="mb-1.5 text-[0.62rem] font-bold uppercase tracking-[0.2em] text-[#6b6157]">
-                Watch this before the call
-              </p>
-              <p className="mb-3 text-[0.95rem] font-bold leading-snug text-[#241f1a]">
-                {KSHAMA.headlineSentence}
-              </p>
-              <video
-                src={KSHAMA.src}
-                poster={KSHAMA.poster}
-                preload="none"
-                controls
-                playsInline
-                aria-label={`${KSHAMA.name} tells her story`}
-                className="block w-full rounded-[16px] bg-[#241f1a] object-cover"
-                style={{ aspectRatio: KSHAMA.aspect }}
-              />
-              <p className="mt-2.5 text-[0.72rem] leading-relaxed text-[#6b6157]">
-                <span className="font-semibold text-[#241f1a]">{KSHAMA.name}</span>
-                {" · "}
-                {KSHAMA.detail}
-              </p>
-            </div>
+            <section className="bk-story" aria-labelledby="bk-story">
+              <h2 id="bk-story" className="bk-h2">{KSHAMA.name.split(" ")[0]}&rsquo;s story</h2>
+              <div className="vt-p-card">
+                <div className="vt-p-head">
+                  <p className="vt-p-headline">&ldquo;{KSHAMA.headlineSentence}&rdquo;</p>
+                </div>
+                <div className="vt-p-media bk-media" data-playing={playing}>
+                  <video
+                    ref={videoRef}
+                    src={KSHAMA.src}
+                    poster={KSHAMA.poster}
+                    preload="none"
+                    controls={playing}
+                    playsInline
+                    onPlay={() => setPlaying(true)}
+                    aria-label={`${KSHAMA.name} tells her story`}
+                  />
+                  {!playing && (
+                    <button
+                      type="button"
+                      className="bk-play"
+                      aria-label={`Play ${KSHAMA.name}'s story`}
+                      onClick={() => { void videoRef.current?.play().catch(() => setPlaying(true)); }}
+                    >
+                      <span className="vt-p-play" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+                      </span>
+                    </button>
+                  )}
+                </div>
+                <div className="vt-p-foot">
+                  <p className="vt-p-caption">
+                    <span className="vt-p-name">{KSHAMA.name}</span>
+                    {" · "}
+                    {KSHAMA.detail}
+                  </p>
+                </div>
+              </div>
+            </section>
           )}
+        </div>
 
-          {/* Trust footer */}
-          <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 pt-2">
-            {["Private & confidential", "100+ thyroid women coached", "ACE & INFS qualified"].map((item) => (
-              <span key={item} className="text-[0.65rem] text-[#6b6157]">{item}</span>
-            ))}
-          </div>
-        </motion.div>
+        {/* ── 4. Where to move the slot, and who he is ── */}
+        <div className="bk-end">
+          <p className="bk-foot">Can&rsquo;t make it? Reschedule from your confirmation email.</p>
+          <p className="bk-foot">{["100+ thyroid women coached", "ACE & INFS qualified"].join(" · ")}</p>
+        </div>
       </div>
     </main>
   );

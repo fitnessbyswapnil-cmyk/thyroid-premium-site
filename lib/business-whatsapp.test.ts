@@ -121,16 +121,16 @@ test("isConfirmSentence: anything without the marker is not it", () => {
   assert.equal(isConfirmSentence(undefined), false);
 });
 
-test("the booked page says where the Meet link comes and what to tell him, and the calendar entry says the same", () => {
+// 19-Dec-2026, changed on purpose with the page (owner: very little text): one
+// short line says where the link comes; the "tell me the one thing" line went.
+test("the booked page says where the Meet link comes, and the calendar entry says the same", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
   const flat = page.replace(/\s+/g, " ");
   const button = flat.indexOf("href={confirmHref(dispName, dispDate, dispTime)}");
-  const first = flat.indexOf("Your Google Meet link will reach you on WhatsApp 1 hour before the call. It is also in your email now.");
-  const second = flat.indexOf("When you message me, tell me the one thing you most want fixed. I will start the call there.");
-  assert.ok(button > 0 && first > button && second > first, "both lines, in order, under the Confirm on WhatsApp button");
+  const line = "Your Meet link reaches you on WhatsApp 1 hour before. It is also in your email.";
+  assert.ok(button > 0 && flat.indexOf(line) > button, "the line sits under the Confirm on WhatsApp button");
   assert.ok(
     flat.includes('"Your Google Meet link is in your confirmation email, and it reaches you on WhatsApp 1 hour before the call. Keep your reports handy."'),
     "the calendar details",
   );
-  for (const line of [flat.slice(first, first + 110), flat.slice(second, second + 100)]) assert.doesNotMatch(line, /[–—]/, "no en or em dash");
 });
