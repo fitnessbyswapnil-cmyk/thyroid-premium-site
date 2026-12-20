@@ -38,6 +38,8 @@ export async function confirmRoadmapPrice(...args) {
   globalThis.__roadmapFakes.calls.push(["confirmRoadmapPrice", ...args]);
   return globalThis.__roadmapFakes.confirmReply;
 }
+export async function readRoadmap(db, uid) { return globalThis.__roadmapFakes.rows[uid] ?? null; }
+export async function phoneKeyOf(phone) { return "key:" + String(phone).replace(/\\D/g, "").slice(-10); }
 export async function markRoadmapSent(...args) {
   globalThis.__roadmapFakes.calls.push(["markRoadmapSent", ...args]);
   return globalThis.__roadmapFakes.sentReply;
@@ -80,13 +82,13 @@ const DUET_KEY = "d".repeat(32);
 const DB = { fake: "ledger" };
 const UID = "uid_test_roadmap_1";
 
-type Fakes = { db: object | null; calls: unknown[][]; confirmReply: unknown; sentReply: boolean };
+type Fakes = { db: object | null; calls: unknown[][]; confirmReply: unknown; sentReply: boolean; rows: Record<string, { phone_key: string }> };
 const fakes = (): Fakes => (globalThis as unknown as { __roadmapFakes: Fakes }).__roadmapFakes;
 
 beforeEach(() => {
   process.env.ADMIN_DASH_KEY = OWNER_KEY;
   process.env.DUET_DESK_KEY = DUET_KEY;
-  (globalThis as unknown as { __roadmapFakes: Fakes }).__roadmapFakes = { db: DB, calls: [], confirmReply: { ok: true }, sentReply: true };
+  (globalThis as unknown as { __roadmapFakes: Fakes }).__roadmapFakes = { db: DB, calls: [], confirmReply: { ok: true }, sentReply: true, rows: { [UID]: { phone_key: "key:9000000001" } } };
 });
 
 type Post = (req: Request) => Promise<Response>;
@@ -150,6 +152,21 @@ test("confirm: bad JSON or no booking uid is a 400; no ledger is a 503; nothing 
   fakes().db = null;
   assert.deepEqual(await reply(await POST(post("/api/admin/roadmap/confirm", { bookingUid: UID, tier: 25000 }, OWNER_KEY))), { status: 503, body: { error: "no_database" } });
   assert.deepEqual(fakes().calls, []);
+});
+
+test("confirm: with a phone, the price is set only when the plan is for that number", async () => {
+  const POST = await confirmRoute();
+  const send = async (phone: unknown, bookingUid = UID) => reply(await POST(post("/api/admin/roadmap/confirm", { bookingUid, tier: 25000, phone }, OWNER_KEY)));
+  for (const other of ["9000000002", "", null, 12]) {
+    const r = await send(other);
+    assert.equal(r.status, 409, String(other));
+    assert.equal(r.body.error, "phone_mismatch");
+  }
+  assert.deepEqual(fakes().calls, []);
+  for (const hers of ["9000000001", "+91 90000 00001"]) assert.deepEqual(await send(hers), { status: 200, body: { ok: true } });
+  assert.equal(fakes().calls.length, 2);
+  fakes().confirmReply = { ok: false, reason: "not_found" };
+  assert.deepEqual(await send("9000000001", "uid_test_none"), { status: 404, body: { error: "not_found" } });
 });
 
 // ── sent ────────────────────────────────────────────────────────────────────

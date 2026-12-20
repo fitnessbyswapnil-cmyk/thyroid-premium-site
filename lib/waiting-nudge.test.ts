@@ -236,6 +236,20 @@ test("waiting_nudge ON: his tap sends exactly one, with her first name and the M
   assert.equal(w.calls.sends.length, 1);
 });
 
+test("with a phone: it goes only when the booking's number is that one, and a mismatch claims nothing", async () => {
+  const d = await openDb();
+  for (const phone of ["9000000002", "", "null"]) {
+    const w = nudgeWorld({ db: d.db });
+    assert.deepEqual(await runWaitingNudge(UID, { ...w.deps, phone }), { ok: false, reason: "phone_mismatch" }, phone);
+    assert.equal(w.calls.sends.length, 0);
+  }
+  assert.deepEqual(d.claims(), []);
+  const w = nudgeWorld({ db: d.db });
+  assert.deepEqual(await runWaitingNudge(UID, { ...w.deps, phone: `+91 ${PHONE}` }), { ok: true });
+  assert.equal(w.calls.sends.length, 1);
+  assert.match(src("app/api/admin/waiting-nudge/route.ts"), /body\?\.phone === undefined \? \{\} : \{ phone: String\(body\.phone\) \}/, "no phone in the body: none is asked for");
+});
+
 test("two taps at the same moment: one message", async () => {
   const d = await openDb();
   const w = nudgeWorld({ db: d.db });

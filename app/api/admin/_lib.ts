@@ -39,6 +39,27 @@ export function checkAdminKey(req: NextRequest): boolean {
   return ok;
 }
 
+/**
+ * A request for one desk route carrying the owner key, for code on this server
+ * that runs a desk route in-process (app/api/desk-mcp/handlers.ts). `path` is
+ * the route under /api/admin. Null when ADMIN_DASH_KEY is unset. The host is a
+ * placeholder: the request is handed to the route's function, never fetched.
+ */
+export function ownerDeskRequest(
+  path: string,
+  call: { method: string; query?: Record<string, string | number | undefined>; body?: unknown },
+): NextRequest | null {
+  const key = process.env.ADMIN_DASH_KEY;
+  if (!key) return null;
+  const url = new URL(`https://desk.invalid/api/admin/${path}`);
+  for (const [name, value] of Object.entries(call.query ?? {})) if (value !== undefined) url.searchParams.set(name, String(value));
+  return new NextRequest(url, {
+    method: call.method,
+    headers: { "x-admin-key": key, "content-type": "application/json" },
+    ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
+  });
+}
+
 export async function getSheetsClient() {
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
   const key = process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n");

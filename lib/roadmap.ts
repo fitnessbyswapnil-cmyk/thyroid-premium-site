@@ -407,7 +407,11 @@ export async function claimRoadmapSend(db: D1Database, bookingUid: string, now: 
   return changed(res);
 }
 
-/** It went (or he sent the link from his own phone): record when and how, and drop the claim. */
+/**
+ * It went (or he sent the link from his own phone): record when and how, and
+ * drop the claim. By hand (phone) it is refused while a send that began less
+ * than CLAIM_TTL_MS ago holds the claim.
+ */
 export async function markRoadmapSent(
   db: D1Database,
   bookingUid: string,
@@ -417,9 +421,10 @@ export async function markRoadmapSent(
   const res = await db
     .prepare(
       `UPDATE roadmaps SET status = 'sent', sent_at = ?2, sent_via = ?3, claimed_at = NULL, hold_reason = NULL
-        WHERE booking_uid = ?1 AND status = 'ready'`,
+        WHERE booking_uid = ?1 AND status = 'ready'
+          AND (?3 <> 'phone' OR claimed_at IS NULL OR claimed_at <= ?4)`,
     )
-    .bind(bookingUid, sent.now, sent.via)
+    .bind(bookingUid, sent.now, sent.via, sent.now - CLAIM_TTL_MS)
     .run();
   return changed(res);
 }
