@@ -2,7 +2,7 @@
  * /api/admin/automation — the switches in lib/automation-flags (on / off) and
  * the three-way modes in lib/send-modes (off / owner / on).
  *
- *   GET                    -> 200 { flags, stored, modes, ownerAlertPhone, ownerTestList, switches }
+ *   GET                    -> 200 { flags, stored, modes, ownerAlertPhone, ownerTestList, switches, jobsOn }
  *                             stored:false = no D1 here (every switch and mode off)
  *                             ownerAlertPhone: "set" | "unset", never the number
  *                             ownerTestList = { emails, phones }: how many entries the Worker settings
@@ -10,6 +10,7 @@
  *                             switches: the mode of the two message switches set in
  *                             Cloudflare (lib/env-switches), read-only: mode words
  *                             only, never a value. Also on the 503 read_failed answer.
+ *                             jobsOn: whether the five-minute poll runs its jobs.
  *   POST { key, on }       -> 200 { flags, stored: true, modes, ownerAlertPhone }
  *   POST { mode, value }   -> 200 { flags, stored: true, modes, ownerAlertPhone }
  *
@@ -26,7 +27,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey } from "../_lib";
 import { COMING_LATER, NO_DATABASE_HINT, defaultFlags, isFlagKey, loadFlags, setFlag } from "@/lib/automation-flags";
-import { envSwitchStatus } from "@/lib/env-switches";
+import { envSwitchStatus, timedJobsOn } from "@/lib/env-switches";
 import { allModesOff, isModeKey, isSendMode, loadModes, setMode } from "@/lib/send-modes";
 import { ownerAlertPhoneStatus } from "@/lib/owner-alert";
 import { getLedgerDb } from "@/lib/ledger";
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest) {
   try {
     const all = await readAll();
     const ownerTestList = ownerTestListCounts();
-    return NextResponse.json(all.stored ? { ...all, ownerTestList, switches } : { ...all, ownerTestList, switches, hint: NO_DATABASE_HINT });
+    return NextResponse.json({ ...all, ownerTestList, switches, jobsOn: timedJobsOn(), ...(all.stored ? {} : { hint: NO_DATABASE_HINT }) });
   } catch (err) {
     console.error("[admin/automation] read failed:", errText(err));
     return fail(503, { error: "read_failed", ...allOff(), switches, hint: "The switches could not be read just now. Reload in a moment." });

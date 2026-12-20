@@ -167,6 +167,8 @@ export type WaitingRefusal =
   | "before_start"
   | "too_late"
   | "no_phone"
+  /** The caller named a number, and the booking has another one. */
+  | "phone_mismatch"
   /** The switch is "owner" and she is not one of his test identities. */
   | "not_covered"
   /** His own alert number, not as one of his test identities. */
@@ -232,6 +234,7 @@ export const WAITING_REFUSALS: Readonly<Record<WaitingRefusal, { status: number;
   before_start: { status: 409, hint: "Her call has not started yet." },
   too_late: { status: 409, hint: "More than 30 minutes have passed since her slot started." },
   no_phone: { status: 409, hint: "This booking has no WhatsApp number." },
+  phone_mismatch: { status: 409, hint: "This booking has another of her numbers, so nothing was sent. Send it from your website." },
   not_covered: { status: 409, hint: "The switch is on Only me, and this is not one of your test bookings." },
   owner_number: { status: 409, hint: "This booking carries your own alert number." },
   opted_out: { status: 409, hint: "She replied STOP, so no message goes to her." },
@@ -247,6 +250,8 @@ export const WAITING_REFUSALS: Readonly<Record<WaitingRefusal, { status: number;
 // ── The send: running it (I/O injected) ──────────────────────────────────────
 
 export type WaitingNudgeDeps = {
+  /** The number the caller means. When given, the booking's number must be the same (last 10 digits). */
+  phone?: string;
   /** lib/send-modes readModes: never throws, unreadable reads as off. */
   readModes: () => Promise<Modes>;
   readBooking: (uid: string) => Promise<UpcomingBooking | "not_found" | null>;
@@ -283,6 +288,7 @@ export async function runWaitingNudge(bookingUid: string, deps: WaitingNudgeDeps
     const booking = await deps.readBooking(uid).catch(() => null);
     const key = booking && booking !== "not_found" ? (booking.phones[0] ?? "") : "";
     const phone4 = key.slice(-4);
+    if (deps.phone !== undefined && key && phoneKey(deps.phone) !== key) return refuse("phone_mismatch", phone4);
     const now = (deps.now ?? Date.now)();
     const decision = decideWaitingNudge({
       booking,

@@ -74,7 +74,7 @@ const clean = (list: string[]) => {
   return out;
 };
 
-/** Every phone that has tags. Empty map when the tab does not exist yet. */
+/** Every phone that has tags. Empty map when the tab does not exist yet; throws when it cannot be read. */
 export async function readTags(): Promise<Map<string, string[]>> {
   const { sheets, spreadsheetId } = getSheets();
   const map = new Map<string, string[]>();
@@ -89,8 +89,10 @@ export async function readTags(): Promise<Map<string, string[]>> {
       const tags = clean(String(r[1] ?? "").split(","));
       map.set(phone, tags);
     }
-  } catch {
-    return map; // tab not created yet
+  } catch (err) {
+    // The tab is not created yet: nobody has a tag. Any other failure is the caller's to answer.
+    if (String(err).includes("Unable to parse range")) return map;
+    throw err;
   }
   return map;
 }

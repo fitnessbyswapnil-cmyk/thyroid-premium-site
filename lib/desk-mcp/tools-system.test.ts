@@ -1,0 +1,93 @@
+/**
+ * The settings and report tools of the desk connection: what each one calls,
+ * and that the reports come back as counts.
+ *
+ * Nothing here calls a route. Every name and number is made up.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { COMING_LATER, FLAG_KEYS } from "../automation-flags.ts";
+import { CREATIVES_MAX, SYSTEM_TOOLS } from "./tools-system.ts";
+import type { Args, RouteCall } from "./types.ts";
+
+const tool = (name: string) => SYSTEM_TOOLS.find((t) => t.name === name)!;
+const call = (name: string, args: Args = {}) => tool(name).to(args) as RouteCall;
+
+test("the nine tools, by name; only the two that save write, and none reaches a woman", () => {
+  assert.deepEqual(SYSTEM_TOOLS.map((t) => t.name), [
+    "automation_get", "automation_set", "payment_links_get", "payment_links_set", "numbers", "retention", "send_health",
+    "whatsapp_status", "drive_status",
+  ]);
+  assert.deepEqual(SYSTEM_TOOLS.filter((t) => t.writes).map((t) => t.name), ["automation_set", "payment_links_set"]);
+  assert.deepEqual(SYSTEM_TOOLS.filter((t) => t.reaches), []);
+});
+
+test("SOURCE: each tool calls a method its route has", () => {
+  const args: Record<string, Args> = { automation_set: { key: "thank_you_auto", on: true }, payment_links_set: { amount: 15000, url: "" } };
+  for (const t of SYSTEM_TOOLS) {
+    const c = call(t.name, args[t.name]);
+    const src = readFileSync(join(import.meta.dirname, "../../app/api/admin", c.route, "route.ts"), "utf8");
+    assert.match(src, new RegExp(`export async function ${c.method}\\(`), `${t.name}: ${c.method} ${c.route}`);
+    assert.equal(c.method, t.writes ? "POST" : "GET", t.name);
+  }
+});
+
+test("one switch or one mode at a time", () => {
+  assert.deepEqual(call("automation_set", { key: "thank_you_auto", on: false }).body, { key: "thank_you_auto", on: false });
+  assert.deepEqual(call("automation_set", { mode: "owner_alerts", value: "owner" }).body, { mode: "owner_alerts", value: "owner" });
+  for (const bad of [{}, { key: "thank_you_auto" }, { mode: "owner_alerts" }, { key: "thank_you_auto", value: "on" }, { key: "thank_you_auto", on: true, mode: "owner_alerts", value: "on" }]) {
+    const r = tool("automation_set").to(bad);
+    assert.ok("ok" in r && r.ok === false && r.hint, JSON.stringify(bad));
+  }
+});
+
+test("the switches offered are the ones his Settings screen shows", () => {
+  const keys = tool("automation_set").input.properties!.key.enum!;
+  assert.equal(keys.length, FLAG_KEYS.length - COMING_LATER.size);
+  for (const k of COMING_LATER) assert.ok(!keys.includes(k), k);
+});
+
+test("a payment link is sent as typed, and an empty one removes it", () => {
+  assert.deepEqual(call("payment_links_set", { amount: 20000, url: "" }).body, { amount: 20000, url: "" });
+});
+
+test("numbers keeps every figure and cuts only the tail of the ads", () => {
+  const ads = Array.from({ length: CREATIVES_MAX + 3 }, (_, i) => ({ creative: `Ad ${i}`, clients: 0 }));
+  const out = tool("numbers").shape!({ generatedAt: "t", spendAsOf: null, health: { dot: "green" }, windows: [{ days: 7, creatives: ads }, { days: 30, spend: 5 }] }, {}) as {
+    windows: Args[]; health: unknown;
+  };
+  assert.deepEqual(out.health, { dot: "green" });
+  assert.equal((out.windows[0].creatives as unknown[]).length, CREATIVES_MAX);
+  assert.equal(out.windows[0].moreCreatives, 3);
+  assert.deepEqual(out.windows[1], { days: 30, spend: 5, creatives: [], moreCreatives: 0 });
+});
+
+test("retention answers counts, without the list of women", () => {
+  const report = {
+    line: "Retention (report only): 4 message rows…", messageRows: 4, folders: null, people: 1, perRun: { messageRows: 4, folders: 0 },
+    kept: { client: 2 }, list: [{ name: "Asha", last4: "0001" }], more: 0, limits: { nonClientDays: 180, unmatchedFolderDays: 30 },
+  };
+  const out = tool("retention").shape!({ ok: true, checkedAt: "t", report }, {}) as Args;
+  assert.deepEqual(Object.keys(out).sort(), ["checkedAt", "folders", "kept", "limits", "line", "messageRows", "people", "perRun"]);
+  assert.equal(out.folders, null, "not checked stays not checked");
+  assert.doesNotMatch(JSON.stringify(out), /Asha|0001/);
+});
+
+test("the WhatsApp check leaves out its setup details and the sheet's own error text", () => {
+  const out = tool("whatsapp_status").shape!({
+    sending: "ok", receiving: "unknown", optedOut: 2, delivery: null, automations: [], inbox: { readable: false },
+    env: { token: true }, webhook: { callbackUrl: "x" }, signatureMode: "enforce", templateLanguage: "en",
+    actions: ["Set A.", "Inbox unreadable — check Google Sheets env vars. (sheet-id-here)"],
+  }, {}) as Args;
+  assert.deepEqual(Object.keys(out).sort(), ["actions", "automations", "delivery", "inbox", "optedOut", "receiving", "sending"]);
+  assert.equal(out.delivery, null, "unreadable stays null, never zero");
+  assert.deepEqual((out.actions as string[])[0], "Set A.");
+  assert.doesNotMatch(JSON.stringify(out), /sheet-id-here/);
+});
+
+test("send_health keeps a part that could not be read as null", () => {
+  const out = tool("send_health").shape!({ ok: true, generatedAt: "t", windowHours: 24, meta: null, schedule: { bookings: 1 }, lines: ["a"] }, {});
+  assert.deepEqual(out, { generatedAt: "t", windowHours: 24, meta: null, schedule: { bookings: 1 }, lines: ["a"] });
+});

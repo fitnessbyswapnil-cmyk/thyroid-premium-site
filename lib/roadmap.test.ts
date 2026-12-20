@@ -15,6 +15,7 @@ import { CONSENTS_DDL } from "./consent.ts";
 import { hashKey } from "./journey-store.ts";
 import type { PaymentLinks } from "./payment-links.ts";
 import {
+  CLAIM_TTL_MS,
   PAGE_DAYS,
   ROADMAPS_DDL,
   callRecordingConsent,
@@ -254,6 +255,24 @@ test("a claim is never taken over, however old, and his tap cannot re-price it; 
   assert.equal((await readRoadmap(db, "bk_1"))?.price, 15000);
   await releaseRoadmapClaim(db, "bk_1", "send_failed");
   assert.equal(await claimRoadmapSend(db, "bk_1", NOW + DAY), true);
+});
+
+test("sent by hand is refused while a send holds a fresh claim; the send's own mark is not, and an old claim is his to settle", async () => {
+  const { db, key } = await fresh();
+  for (const uid of ["bk_1", "bk_2", "bk_3"]) {
+    await ensureRoadmap(db, { bookingUid: uid, phoneKey: key, callAt: NOW, now: NOW });
+    await readyRoadmap(db, uid, { price: 15000, extras: [], by: "auto", now: NOW });
+  }
+  assert.equal(await claimRoadmapSend(db, "bk_1", NOW), true);
+  assert.equal(await markRoadmapSent(db, "bk_1", { via: "phone", now: NOW + 1000 }), false);
+  assert.equal(await markRoadmapSent(db, "bk_1", { via: "session", now: NOW + 2000 }), true);
+  assert.equal((await readRoadmap(db, "bk_1"))?.sent_via, "session");
+
+  assert.equal(await claimRoadmapSend(db, "bk_2", NOW), true);
+  assert.equal(await markRoadmapSent(db, "bk_2", { via: "phone", now: NOW + CLAIM_TTL_MS - 1 }), false);
+  assert.equal(await markRoadmapSent(db, "bk_2", { via: "phone", now: NOW + CLAIM_TTL_MS }), true);
+
+  assert.equal(await markRoadmapSent(db, "bk_3", { via: "phone", now: NOW }), true, "no claim");
 });
 
 // ── Her page ─────────────────────────────────────────────────────────────────

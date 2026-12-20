@@ -29,6 +29,7 @@ import Aaj from "./Aaj";
 import Numbers from "./Numbers";
 import { AutomationToggles } from "./AutomationToggles";
 import { PaymentLinksCard } from "./PaymentLinksCard";
+import { ConnectClaude } from "./ConnectClaude";
 import { LIGHT, DARK, FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { readAdminKey, saveAdminKey, clearAdminKey, ADMIN_KEY_EVENT } from "./adminKey";
 
@@ -209,6 +210,7 @@ function Settings({ t, adminKey, dark, onTheme }: { t: Tokens; adminKey: string;
       {/* Both bring their own card and heading. */}
       <AutomationToggles t={t} apiKey={adminKey} />
       <PaymentLinksCard t={t} apiKey={adminKey} />
+      <ConnectClaude t={t} apiKey={adminKey} />
       <section aria-label="This device" style={{ display: "grid", gap: 14 }}>
         <h2 style={h2}>This device</h2>
         <div style={{ ...panel, display: "grid", gap: 16 }}>

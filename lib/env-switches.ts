@@ -11,7 +11,9 @@
  * a value is there but it is not one of the two accepted words ("On", "on "
  * with a space, "true"): that is how a typo shows.
  *
- * NOTHING ELSE LEAVES THIS FILE. The result holds the two names, a mode word
+ * timedJobsOn says whether the worker variable AUTOMATION_JOBS is "on".
+ *
+ * NOTHING ELSE LEAVES THIS FILE. The result of envSwitchStatus holds the two names, a mode word
  * and a boolean each: never a raw value, and never any other name from the
  * environment. Do not add a name here without the marker test in
  * lib/env-switches.test.ts covering it.
@@ -31,6 +33,9 @@ export type EnvSwitchStatus = {
 
 /** The raw environment, or any object shaped like it. Only the two names above are read. */
 export type EnvLike = Record<string, string | undefined>;
+
+/** Whether the five-minute poll runs its jobs (app/api/cron/payment-reminder). */
+export const timedJobsOn = (env: EnvLike = process.env): boolean => env.AUTOMATION_JOBS === "on";
 
 const isSet = (raw: string | undefined): boolean => typeof raw === "string" && raw !== "";
 

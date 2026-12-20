@@ -9,7 +9,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { envSwitchStatus, type EnvSwitchStatus } from "./env-switches.ts";
+import { readFileSync } from "node:fs";
+import { envSwitchStatus, timedJobsOn, type EnvSwitchStatus } from "./env-switches.ts";
 import { ENV_SWITCHES_TITLE, envSwitchLines } from "./env-switch-lines.ts";
 import { PRECALL_STORY_ENV, precallStoryMode } from "./precall-story.ts";
 import { WA_TEMPLATES_V3_ENV, waTemplatesV3Mode } from "./whatsapp.ts";
@@ -160,4 +161,10 @@ test("with nothing set, as on a local dev server, both lines read OFF", () => {
     "New booked-call messages: OFF.",
     "Pre-call story: OFF.",
   ]);
+});
+
+test("jobsOn: only the exact word on, read from AUTOMATION_JOBS and answered by the automation route", () => {
+  for (const v of [undefined, "", "off", "On", "on ", "true"]) assert.equal(timedJobsOn({ AUTOMATION_JOBS: v }), false, String(v));
+  assert.equal(timedJobsOn({ AUTOMATION_JOBS: "on" }), true);
+  assert.match(readFileSync(new URL("../app/api/admin/automation/route.ts", import.meta.url), "utf8"), /switches, jobsOn: timedJobsOn\(\)/);
 });

@@ -1,5 +1,5 @@
 /**
- * POST /api/admin/waiting-nudge   { bookingUid }
+ * POST /api/admin/waiting-nudge   { bookingUid, phone? }
  *
  * His "She has not joined" tap on Today, while he waits on a call. It sends
  * her ONE WhatsApp (template call_waiting_v1: her first name, the Google Meet
@@ -9,6 +9,9 @@
  * the booking live, the slot started at most 30 minutes ago, she has not
  * replied STOP, the booking has a Meet link, and this booking has not had the
  * message already.
+ *
+ * With `phone`, the booking's number must be that one (last 10 digits), or
+ * nothing is claimed or sent (409 phone_mismatch).
  *
  *   200 { ok: true }                      sent
  *   4xx / 502 { ok: false, reason, hint } not sent, and why, in one plain line
@@ -31,15 +34,16 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   if (!checkAdminKey(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  let body: { bookingUid?: unknown };
+  let body: { bookingUid?: unknown; phone?: unknown };
   try {
-    body = (await req.json()) as { bookingUid?: unknown };
+    body = (await req.json()) as { bookingUid?: unknown; phone?: unknown };
   } catch {
     return NextResponse.json({ error: "invalid json" }, { status: 400 });
   }
   const uid = typeof body?.bookingUid === "string" ? body.bookingUid.trim() : "";
 
   const r = await runWaitingNudge(uid, {
+    ...(body?.phone === undefined ? {} : { phone: String(body.phone) }),
     readModes: () => readModes(),
     readBooking: (bookingUid) => readCalBookingByUid({ apiKey: process.env.CAL_API_KEY, uid: bookingUid }),
     isOptedOut: (phone) => isOptedOut(phone),
