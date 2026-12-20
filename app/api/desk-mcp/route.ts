@@ -5,8 +5,8 @@
  *   POST         one JSON-RPC message (lib/desk-mcp/rpc.ts)
  *   GET, DELETE  405
  *
- * Auth: `Authorization: Bearer <key>`, the key made on /admin
- * (lib/desk-mcp/key.ts). It is outside the desk's browser sign-in, because
+ * Auth: `Authorization: Bearer <token>`, which Claude gets when the owner
+ * presses Allow on /admin/connect (lib/desk-mcp/sign-in.ts). It is outside the desk's browser sign-in, because
  * Claude has no browser session, like the cron routes and the webhooks.
  *
  * A tool does its work through the desk route that already does it

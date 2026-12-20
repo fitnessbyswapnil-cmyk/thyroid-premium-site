@@ -1,13 +1,14 @@
 /**
- * /api/admin/desk-key — the key his Claude desk uses to reach /api/desk-mcp
- * (lib/desk-mcp/key.ts). "Connect your Claude desk" in Settings calls it.
+ * /api/admin/desk-connection — the connection between his Claude desk and this
+ * website (/api/desk-mcp). Settings and /admin/connect call it.
  *
  *   GET    -> 200 { exists, createdAt, lastUsedAt }   times in epoch ms, or null
- *   POST   -> 200 { key, exists, createdAt, lastUsedAt }   makes a key, replacing any
- *             other. This answer is the only place the key ever appears: what is
- *             stored is its hash.
+ *   POST   -> 200 { to }   he pressed Allow. Body: { ask }, the query string
+ *             Claude opened /admin/connect with. `to` is Claude's own address
+ *             with a one-time code (lib/desk-mcp/sign-in.ts).
  *   DELETE -> 200 { exists: false, createdAt: null, lastUsedAt: null }
  *
+ *   400 { error: "bad_ask", hint }
  *   401 { error: "unauthorized", hint }
  *   403 { error: "owner_only", hint }     any desk key but the owner's
  *   503 { error: "read_failed" | "save_failed", hint }
@@ -16,7 +17,9 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, deskKeyRoleOf } from "../_lib";
-import { deskKeyStatus, mintDeskKey, revokeDeskKey } from "@/lib/desk-mcp/key";
+import { readAsk } from "@/lib/desk-mcp/ask";
+import { deskKeyStatus, revokeDeskKey } from "@/lib/desk-mcp/key";
+import { allowSignIn } from "@/lib/desk-mcp/sign-in";
 
 export const dynamic = "force-dynamic";
 
@@ -25,13 +28,13 @@ const answer = (body: Record<string, unknown>, status = 200) =>
 
 /** The refusal for anyone but the owner, or null when it is him. */
 function refused(req: NextRequest): NextResponse | null {
-  if (!checkAdminKey(req)) return answer({ error: "unauthorized", hint: "The admin key is missing or wrong." }, 401);
+  if (!checkAdminKey(req)) return answer({ error: "unauthorized", hint: "That password is not right." }, 401);
   if (deskKeyRoleOf(req) !== "owner") return answer({ error: "owner_only", hint: "Only the owner can do this." }, 403);
   return null;
 }
 
 function failed(what: string, err: unknown, error: "read_failed" | "save_failed", hint: string): NextResponse {
-  console.error(`[admin/desk-key] ${what} failed:`, err instanceof Error ? err.message : String(err));
+  console.error(`[admin/desk-connection] ${what} failed:`, err instanceof Error ? err.message : String(err));
   return answer({ error, hint }, 503);
 }
 
@@ -41,19 +44,20 @@ export async function GET(req: NextRequest) {
   try {
     return answer({ ...(await deskKeyStatus()) });
   } catch (err) {
-    return failed("read", err, "read_failed", "The key could not be checked just now. Try again in a moment.");
+    return failed("read", err, "read_failed", "The connection could not be checked just now. Try again in a moment.");
   }
 }
 
 export async function POST(req: NextRequest) {
   const no = refused(req);
   if (no) return no;
+  const body = (await req.json().catch(() => null)) as { ask?: unknown } | null;
+  const ask = typeof body?.ask === "string" ? readAsk(body.ask) : null;
+  if (!ask) return answer({ error: "bad_ask", hint: "This did not come from Claude. Go back to Claude and press Connect again." }, 400);
   try {
-    const key = await mintDeskKey();
-    console.log("[admin/desk-key] a new key was made");
-    return answer({ key, exists: true, createdAt: Date.now(), lastUsedAt: null });
+    return answer({ to: await allowSignIn(ask) });
   } catch (err) {
-    return failed("make", err, "save_failed", "No key was made. Try again in a moment.");
+    return failed("allow", err, "save_failed", "That did not work. Press Allow again in a moment.");
   }
 }
 
@@ -62,9 +66,9 @@ export async function DELETE(req: NextRequest) {
   if (no) return no;
   try {
     await revokeDeskKey();
-    console.log("[admin/desk-key] the key was turned off");
+    console.log("[admin/desk-connection] the connection was turned off");
     return answer({ exists: false, createdAt: null, lastUsedAt: null });
   } catch (err) {
-    return failed("turn off", err, "save_failed", "The key could not be turned off. Try again in a moment.");
+    return failed("turn off", err, "save_failed", "The connection could not be turned off. Try again in a moment.");
   }
 }
