@@ -21,8 +21,8 @@ Its §0 also flags an open PR (#116) containing a SECOND quiz implementation tha
 is not on `main` — the live quiz is the 7-question one at `/assessment`.
 
 It records what the seven templates do and when they fire, decisions that were
-already argued out and settled (notably: why the Cashfree hosted form is NOT the
-payment path, and why ads optimise for Schedule rather than Lead), the bugs that
+already argued out and settled (notably: the six Cashfree forms ARE how the programme
+fee is paid, and why ads optimise for Schedule rather than Lead), the bugs that
 were found and the failure modes behind them, and what is still open. It exists so
 those are not re-derived or re-broken.
 

@@ -1,19 +1,27 @@
 /**
  * lib/payment-links.ts — SERVER ONLY. His Cashfree payment link for each
  * programme price, pasted once on the dashboard and stored in D1 (table
- * settings, keys "paylink:<amount>").
+ * settings, keys "paylink:<amount>"), and one for the ₹2,000 token
+ * (TOKEN_AMOUNT, key "paylink:2000").
  *
  * The follow-ups after a call where he quoted a price carry the link for
  * THAT price (payLinkFor). Exact tier only: a woman quoted ₹20,000 is never
  * sent the ₹25,000 link because it was the nearest one saved. No link for
  * her price means the draft goes without one and the card asks for it.
+ * The token is not a price: it is never a tier, never in `links`, and
+ * payLinkFor never gives it.
  *
  * WHAT IS ACCEPTED (paymentLinkProblem says why anything else is not)
  *  - https only, on payments.cashfree.com, cashfree.com or the cfre.in short
  *    links, with a path: the domain alone is not a link to pay.
- *  - NOT a Cashfree payment FORM (/forms). lib/cashfree-payload normalises
- *    form webhooks to payment:null, so money paid through a form is never
- *    recorded here (docs/whatsapp-automation-session-2026-08.md §2).
+ *  - A Cashfree payment form with its code: /forms/<code> or
+ *    /forms?code=<code>. /forms alone opens no form. Money paid through a form
+ *    is recorded: Cashfree sends it as a gateway order
+ *    (docs/whatsapp-automation-session-2026-08.md §2).
+ *  - When a form on payments.cashfree.com is SAVED, its page is read once
+ *    (formPageProblem): no form at that address, or a form that charges
+ *    another amount, is refused. A page that cannot be read, or that shows no
+ *    fixed amount, does not stop the save.
  *  - NOT a test or sandbox link, and NOT the merchant dashboard's own address:
  *    both are easy to copy by mistake and neither takes her money.
  *  - Stored values are checked again on the way out, so a bad row can never
@@ -31,16 +39,26 @@
 import { getLedgerDb, type D1Database } from "./ledger.ts";
 import { SETTINGS_TABLE_SQL } from "./bridge-settings.ts";
 
-export const PRICE_TIERS = [15000, 20000, 25000, 30000] as const;
+export const PRICE_TIERS = [15000, 20000, 25000, 30000, 40000] as const;
 export type PriceTier = (typeof PRICE_TIERS)[number];
-export type TierKey = "15000" | "20000" | "25000" | "30000";
+export type TierKey = `${PriceTier}`;
 export type PaymentLinks = Partial<Record<TierKey, string>>;
+
+/** The token, in rupees: a part of her programme fee. Its link is saved apart from the prices. */
+export const TOKEN_AMOUNT = 2000;
+/** The amounts a link can be saved for. */
+export type LinkAmount = PriceTier | typeof TOKEN_AMOUNT;
 
 export const PAYLINK_PREFIX = "paylink:";
 const MAX_LEN = 500;
 
 const ALLOWED_HOSTS = new Set(["payments.cashfree.com", "cashfree.com", "www.cashfree.com", "cfre.in", "www.cfre.in"]);
 const DASHBOARD_HOSTS = new Set(["merchant.cashfree.com", "dashboard.cashfree.com"]);
+
+const FORM_HOST = "payments.cashfree.com";
+const FORM_PAGE_TIMEOUT_MS = 4000;
+const FORM_PAGE_MAX_BYTES = 200_000;
+const FORM_PAGE_MAX_REDIRECTS = 3;
 
 const NO_DB =
   "There is no D1 database here (the LEDGER binding exists only on the Cloudflare worker), so a link cannot be stored. Save it on the live dashboard.";
@@ -61,6 +79,8 @@ export function isPriceTier(n: unknown): n is PriceTier {
 
 /** "₹20,000" */
 export const tierLabel = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
+const isFormPath = (u: URL) => /^\/forms(\/|$)/i.test(u.pathname);
 
 /**
  * Why a pasted link will not do, in words he can act on, or null when it
@@ -87,8 +107,8 @@ export function paymentLinkProblem(raw: string): string | null {
     return "That is your Cashfree dashboard's own address, which asks her to log in. Open the link in Cashfree and copy its share link.";
   }
   if (!ALLOWED_HOSTS.has(host)) return "That is not a Cashfree link. It should be on payments.cashfree.com or cfre.in.";
-  if (/^\/forms(\/|$)/i.test(u.pathname)) {
-    return "That is a Cashfree payment FORM, and form payments are never recorded here. Make a Payment Link in Cashfree (Payment Links, Create Link) and paste that.";
+  if (isFormPath(u) && !/^\/forms\/[\w-]+\/?$/i.test(u.pathname) && !(/^\/forms\/?$/i.test(u.pathname) && /^[\w-]+$/.test(u.searchParams.get("code") ?? ""))) {
+    return "That link does not say which form. Open the form in Cashfree and copy its whole link.";
   }
   if ((u.pathname === "/" || u.pathname === "") && !u.search) return "That is Cashfree's home page, not a link to pay. Paste the link itself.";
   return null;
@@ -102,6 +122,58 @@ export function payLinkFor(amountRupees: number, links: PaymentLinks | null | un
   if (!isPriceTier(amountRupees) || !links) return null;
   const url = links[String(amountRupees) as TierKey];
   return typeof url === "string" && url && !paymentLinkProblem(url) ? url.trim() : null;
+}
+
+/**
+ * The start of a form's page, or null when it cannot be read: not a 200, a
+ * redirect away from payments.cashfree.com, too slow, or no answer.
+ */
+async function readFormPage(url: string, fetchPage: typeof fetch): Promise<string | null> {
+  try {
+    const signal = AbortSignal.timeout(FORM_PAGE_TIMEOUT_MS);
+    let at = new URL(url);
+    for (let hop = 0; hop <= FORM_PAGE_MAX_REDIRECTS; hop++) {
+      const res = await fetchPage(at.href, { redirect: "manual", signal, headers: { accept: "text/html" } });
+      const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (next) {
+        await res.body?.cancel();
+        at = new URL(next, at);
+        if (at.protocol !== "https:" || at.host !== FORM_HOST) return null;
+        continue;
+      }
+      if (res.status !== 200 || !res.body) {
+        await res.body?.cancel();
+        return null;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      for (let size = 0; size < FORM_PAGE_MAX_BYTES; ) {
+        const { done, value } = await reader.read();
+        if (done) return text;
+        const part = value.subarray(0, FORM_PAGE_MAX_BYTES - size);
+        size += part.length;
+        text += decoder.decode(part, { stream: true });
+      }
+      await reader.cancel();
+      return text;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Why a form's page does not fit this amount, or null when it does or does not say. */
+export function formPageProblem(page: string, amount: number): string | null {
+  if (page.includes("No request found with code")) {
+    return "Cashfree has no form at that address yet. Finish the form in Cashfree, then paste its link again.";
+  }
+  const charges = [...page.matchAll(/"?field_type"?:\s*"AMOUNT"\s*,\s*"?meta_data"?:\s*\{[^{}]*?\bamount"?:\s*(?:"(\d+(?:\.\d+)?)"|(\d+(?:\.\d+)?))\s*[,}]/g)]
+    .map((m) => Number(m[1] ?? m[2]))
+    .filter((n) => n > 0);
+  if (!charges.length || charges.includes(amount)) return null;
+  return `That form charges ${tierLabel(charges[0])}, not ${tierLabel(amount)}. Paste the link of the ${tierLabel(amount)} form.`;
 }
 
 /** Keyed by the binding, so a test's fresh database gets its table too. */
@@ -122,13 +194,15 @@ async function linksDb(db: D1Database | null | undefined): Promise<D1Database | 
 }
 
 /**
- * The saved links, for the admin route. Throws when the database cannot be
+ * The saved links, and the token's ("" when none), for the admin route.
+ * Throws when the database cannot be
  * read, so the card can say so. `stored: false` means there is no database.
  */
-export async function loadPaymentLinks(db?: D1Database | null): Promise<{ links: PaymentLinks; stored: boolean }> {
+export async function loadPaymentLinks(db?: D1Database | null): Promise<{ links: PaymentLinks; tokenUrl: string; stored: boolean }> {
   const links: PaymentLinks = {};
+  let tokenUrl = "";
   const d = await linksDb(db);
-  if (!d) return { links, stored: false };
+  if (!d) return { links, tokenUrl, stored: false };
   await ensureTable(d);
   const { results } = await d
     .prepare("SELECT key, value FROM settings WHERE key LIKE ?1")
@@ -137,9 +211,11 @@ export async function loadPaymentLinks(db?: D1Database | null): Promise<{ links:
   for (const row of results ?? []) {
     const amount = Number(String(row?.key ?? "").slice(PAYLINK_PREFIX.length));
     const url = String(row?.value ?? "").trim();
-    if (isPriceTier(amount) && url && !paymentLinkProblem(url)) links[String(amount) as TierKey] = url;
+    if (!url || paymentLinkProblem(url)) continue;
+    if (isPriceTier(amount)) links[String(amount) as TierKey] = url;
+    else if (amount === TOKEN_AMOUNT) tokenUrl = url;
   }
-  return { links, stored: true };
+  return { links, tokenUrl, stored: true };
 }
 
 /** The saved links, for code that drafts a message. NEVER THROWS: a failed read is "no links". */
@@ -153,13 +229,14 @@ export async function readPaymentLinks(db?: D1Database | null): Promise<PaymentL
 }
 
 /**
- * Save the link for one price, or remove it with an empty string. Throws a
- * PaymentLinkError for an unknown price, a link that fails the check, or
- * nowhere to store it.
+ * Save the link for one price or the token, or remove it with an empty
+ * string. Throws a PaymentLinkError for an unknown price, a link that fails
+ * the check, a form that is not there or charges another amount, or nowhere
+ * to store it.
  */
-export async function setPaymentLink(amount: PriceTier, url: string, db?: D1Database | null): Promise<void> {
-  if (!isPriceTier(amount)) {
-    throw new PaymentLinkError("unknown_price", `Links are kept for ${PRICE_TIERS.map(tierLabel).join(", ")} only.`);
+export async function setPaymentLink(amount: LinkAmount, url: string, db?: D1Database | null, fetchPage: typeof fetch = fetch): Promise<void> {
+  if (!isPriceTier(amount) && amount !== TOKEN_AMOUNT) {
+    throw new PaymentLinkError("unknown_price", `Links are kept for ${PRICE_TIERS.map(tierLabel).join(", ")} and the ${tierLabel(TOKEN_AMOUNT)} token only.`);
   }
   const value = String(url ?? "").trim();
   if (value) {
@@ -168,6 +245,12 @@ export async function setPaymentLink(amount: PriceTier, url: string, db?: D1Data
   }
   const d = await linksDb(db);
   if (!d) throw new PaymentLinkError("no_database", NO_DB);
+  const u = value ? new URL(value) : null;
+  if (u && u.host === FORM_HOST && isFormPath(u)) {
+    const page = await readFormPage(u.href, fetchPage);
+    const problem = page === null ? null : formPageProblem(page, amount);
+    if (problem) throw new PaymentLinkError("invalid_link", problem);
+  }
   await ensureTable(d);
   const key = `${PAYLINK_PREFIX}${amount}`;
   if (!value) {

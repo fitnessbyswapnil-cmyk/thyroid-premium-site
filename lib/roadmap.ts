@@ -11,7 +11,8 @@
  *   lib/jobs/roadmap.ts  ensureRoadmap, then holdRoadmap or readyRoadmap,
  *                        then claim, send, markRoadmapSent
  *   confirmRoadmapPrice  his one tap on the desk: the price he said; the next
- *                        poll sends it under the same rules as any other
+ *                        poll sends it under the same rules as any other, or,
+ *                        by hand, the poll leaves it and he sends it (BY_HAND)
  *   markRoadmapSent      also for "I sent the link from my phone" (via phone)
  *   roadmapForPage       her page: the price, the extras, the call date
  *   markRoadmapOpened    her page, after the response, on her first real open
@@ -49,6 +50,12 @@ export const PAGE_DAYS = 30;
  * whether her message went is not known: the desk lists it to check by hand.
  */
 export const CLAIM_TTL_MS = 2 * MINUTE;
+/**
+ * hold_reason of a priced roadmap he sends himself. The job never sends it and
+ * never changes the mark; it stays until markRoadmapSent, or until he sets the
+ * price again without it.
+ */
+export const BY_HAND = "by_hand";
 /** How far back the desk lists calls that still wait for a price. */
 export const HOLD_LIST_DAYS = 7;
 
@@ -301,10 +308,22 @@ export async function readRoadmaps(db: D1Database, bookingUids: readonly string[
   return out;
 }
 
+/** Puts a plan he sends by hand, not sent yet, under another number of hers. Answers the row as it is after. */
+export async function moveRoadmapPhone(db: D1Database, bookingUid: string, phoneKey: string): Promise<RoadmapRow | null> {
+  await ensureTable(db);
+  await db
+    .prepare(`UPDATE roadmaps SET phone_key = ?2 WHERE booking_uid = ?1 AND status = 'ready' AND hold_reason = '${BY_HAND}' AND claimed_at IS NULL`)
+    .bind(bookingUid, phoneKey)
+    .run();
+  return readRoadmap(db, bookingUid);
+}
+
 /**
  * The facts read from her call's transcript. Call it only after
  * callRecordingConsent said "granted"; the job checks consent again before it
  * uses them. Facts arriving after the call was held are used on the next poll.
+ * After his own price tap, also once her plan was sent, they only add the
+ * extras he named to a page that names none.
  */
 export async function saveRoadmapFacts(
   db: D1Database,
@@ -316,10 +335,12 @@ export async function saveRoadmapFacts(
   const res = await db
     .prepare(
       `INSERT INTO roadmaps (booking_uid, token, phone_key, call_at, facts, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-       ON CONFLICT(booking_uid) DO UPDATE SET facts = excluded.facts
-       WHERE roadmaps.status IN ('new', 'held')`,
+       ON CONFLICT(booking_uid) DO UPDATE SET facts = excluded.facts,
+         extras = CASE WHEN roadmaps.priced_by = 'owner' THEN ?7 ELSE roadmaps.extras END
+       WHERE roadmaps.status IN ('new', 'held')
+          OR (roadmaps.priced_by = 'owner' AND COALESCE(roadmaps.extras, '[]') = '[]')`,
     )
-    .bind(call.bookingUid, newToken(), phoneKey, call.callAt, JSON.stringify(call.facts), call.now)
+    .bind(call.bookingUid, newToken(), phoneKey, call.callAt, JSON.stringify(call.facts), call.now, JSON.stringify(call.facts.extras))
     .run();
   return changed(res);
 }
@@ -344,21 +365,26 @@ export async function holdRoadmap(
   return changed(res);
 }
 
-/** The price is set (read from the call, or his tap): her page opens, the message waits for its turn. */
+/**
+ * The price is set (read from the call, or his tap): her page opens, the
+ * message waits for its turn, or for him (byHand). A price read from the call
+ * never replaces one he sends by hand.
+ */
 export async function readyRoadmap(
   db: D1Database,
   bookingUid: string,
-  set: { price: number; extras: RoadmapExtraId[] | null; by: "auto" | "owner"; now: number },
+  set: { price: number; extras: RoadmapExtraId[] | null; by: "auto" | "owner"; now: number; byHand?: boolean },
 ): Promise<boolean> {
   if (!isPriceTier(set.price)) return false;
   await ensureTable(db);
   const res = await db
     .prepare(
       `UPDATE roadmaps SET status = 'ready', price = ?2, extras = COALESCE(?3, extras), priced_by = ?4,
-              hold_reason = NULL, expires_at = ?5
-        WHERE booking_uid = ?1 AND status IN ('new', 'held', 'ready') AND claimed_at IS NULL`,
+              hold_reason = ?6, expires_at = ?5
+        WHERE booking_uid = ?1 AND status IN ('new', 'held', 'ready') AND claimed_at IS NULL
+          AND (?4 = 'owner' OR COALESCE(hold_reason, '') <> '${BY_HAND}')`,
     )
-    .bind(bookingUid, set.price, set.extras ? JSON.stringify(set.extras) : null, set.by, set.now + PAGE_DAYS * DAY)
+    .bind(bookingUid, set.price, set.extras ? JSON.stringify(set.extras) : null, set.by, set.now + PAGE_DAYS * DAY, set.byHand ? BY_HAND : null)
     .run();
   return changed(res);
 }
@@ -367,11 +393,16 @@ export type ConfirmResult = { ok: true } | { ok: false; reason: "not_a_tier" | "
 
 /**
  * His one tap: the price he said on the call. The next poll sends it, with
- * the mode, STOP, sending hours and her window checked as for any send.
+ * the mode, STOP, sending hours and her window checked as for any send. With
+ * byHand it never goes by itself: he sends it. The extras read from the call
+ * go on her page when she agreed to the recording.
  */
-export async function confirmRoadmapPrice(db: D1Database, bookingUid: string, tier: number, now: number): Promise<ConfirmResult> {
+export async function confirmRoadmapPrice(db: D1Database, bookingUid: string, tier: number, now: number, byHand = false): Promise<ConfirmResult> {
   if (!isPriceTier(tier)) return { ok: false, reason: "not_a_tier" };
-  if (await readyRoadmap(db, bookingUid, { price: tier, extras: null, by: "owner", now })) return { ok: true };
+  const before = await readRoadmap(db, bookingUid);
+  const named = (before && roadmapFacts(before)?.extras) || [];
+  const extras = before && named.length && (await callRecordingConsent(db, { phoneKey: before.phone_key })) === "granted" ? named : null;
+  if (await readyRoadmap(db, bookingUid, { price: tier, extras, by: "owner", now, byHand })) return { ok: true };
   const row = await readRoadmap(db, bookingUid);
   if (!row) return { ok: false, reason: "not_found" };
   if (row.status === "sent") return { ok: false, reason: "already_sent" };
@@ -384,7 +415,7 @@ export async function noteRoadmapWaiting(db: D1Database, bookingUid: string, rea
   await db
     .prepare(
       `UPDATE roadmaps SET hold_reason = ?2
-        WHERE booking_uid = ?1 AND status = 'ready' AND COALESCE(hold_reason, '') <> COALESCE(?2, '')`,
+        WHERE booking_uid = ?1 AND status = 'ready' AND COALESCE(hold_reason, '') NOT IN (COALESCE(?2, ''), '${BY_HAND}')`,
     )
     .bind(bookingUid, reason)
     .run();
@@ -393,14 +424,15 @@ export async function noteRoadmapWaiting(db: D1Database, bookingUid: string, rea
 /**
  * Take the claim before a send. One statement decides, so two runs cannot
  * both win. A claim already there is never taken over, however old: its send
- * may have gone (see CLAIM_TTL_MS).
+ * may have gone (see CLAIM_TTL_MS). One he sends by hand is never claimed.
  */
 export async function claimRoadmapSend(db: D1Database, bookingUid: string, now: number): Promise<boolean> {
   await ensureTable(db);
   const res = await db
     .prepare(
       `UPDATE roadmaps SET claimed_at = ?2
-        WHERE booking_uid = ?1 AND status = 'ready' AND claimed_at IS NULL`,
+        WHERE booking_uid = ?1 AND status = 'ready' AND claimed_at IS NULL
+          AND COALESCE(hold_reason, '') <> '${BY_HAND}'`,
     )
     .bind(bookingUid, now)
     .run();
@@ -448,7 +480,7 @@ export type RoadmapHold = {
    * confirm_price: waits for his price tap (reason: a HoldReason or "late").
    * waiting: priced, but it cannot go by itself (reason "window_closed": her
    * window is shut and the template is not approved; "no_link": that price
-   * has no payment link saved).
+   * has no payment link saved; BY_HAND: he said he sends it himself).
    * check_send: a send was tried and whether it reached her is not known
    * (reason "send_unsure"). It never goes again by itself: he looks in her
    * chat, and sends her link from his phone only if it is not there.
@@ -465,10 +497,11 @@ export type RoadmapHold = {
  * The desk's "Confirm price" items, newest call first: calls from the last
  * HOLD_LIST_DAYS that wait for his price tap, priced ones that cannot go by
  * themselves, and claims older than CLAIM_TTL_MS (a send whose outcome is not
- * known). Name and number come from the Calls tab by booking uid.
+ * known). One he sends by hand is listed for as long as her page is open,
+ * however old the call. Name and number come from the Calls tab by booking uid.
  * [] when D1 cannot be read.
  */
-export async function listRoadmapHolds(db: D1Database | null, now: number, limit = 20): Promise<RoadmapHold[]> {
+export async function listRoadmapHolds(db: D1Database | null, now: number, limit = 60): Promise<RoadmapHold[]> {
   if (!db) return [];
   try {
     await ensureTable(db);
@@ -476,11 +509,11 @@ export async function listRoadmapHolds(db: D1Database | null, now: number, limit
       .prepare(
         `SELECT booking_uid, phone_key, call_at, status, hold_reason, suggested, price, token, claimed_at FROM roadmaps
           WHERE (status = 'held'
-                 OR (status = 'ready' AND (hold_reason IN ('window_closed', 'no_link') OR claimed_at <= ?3)))
-            AND call_at >= ?1
+                 OR (status = 'ready' AND (hold_reason IN ('window_closed', 'no_link', '${BY_HAND}') OR claimed_at <= ?3)))
+            AND (call_at >= ?1 OR (hold_reason = '${BY_HAND}' AND expires_at > ?4))
           ORDER BY call_at DESC LIMIT ?2`,
       )
-      .bind(now - HOLD_LIST_DAYS * DAY, limit, now - CLAIM_TTL_MS)
+      .bind(now - HOLD_LIST_DAYS * DAY, limit, now - CLAIM_TTL_MS, now)
       .all<RoadmapRow>();
     return (res.results ?? []).map((r) => {
       const unsure = r.status === "ready" && r.claimed_at != null && r.claimed_at <= now - CLAIM_TTL_MS;

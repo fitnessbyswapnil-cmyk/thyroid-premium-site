@@ -20,6 +20,7 @@ import type { D1Database } from "../ledger.ts";
 import type { JobCtx } from "./types.ts";
 import {
   confirmRoadmapPrice,
+  ensureRoadmap,
   factsFromExtraction,
   listRoadmapHolds,
   phoneKeyOf,
@@ -326,6 +327,22 @@ test("STOP, a programme payment, test data, too early: skipped before anything i
   assert.deepEqual(r.skipped, { opted_out: 1, not_yet: 1, paid: 1, test_identity: 1 });
   assert.equal(h.store.writes(), 0);
   assert.equal(h.sent.length, 0);
+});
+
+test("the ₹2,000 token paid, not the fee: her plan never goes at the full price, priced or not; a ₹299 payment does not stop it", async () => {
+  for (const [paid, skipped, sent] of [["2000", { part_paid: 1 }, 0], ["299", {}, 1]] as const) {
+    const c = call(LEAD);
+    const h = harness({ calls: [c], inbound: [LEAD.phone], rows: [leadRow(LEAD), leadRow(LEAD, paid)] });
+    await ensureRoadmap(h.store.db, { bookingUid: c.bookingUid, phoneKey: await phoneKeyOf(LEAD.phone), callAt: CALL_AT, now: NOW });
+    assert.deepEqual(await confirmRoadmapPrice(h.store.db, c.bookingUid, 30000, NOW), { ok: true });
+    const r = await runRoadmapJobs(h.ctx(), h.deps);
+    assert.deepEqual([r.skipped, r.sent, h.sent.length], [skipped, sent, sent], paid);
+  }
+  // The token on her older row counts when a newer row of hers shows no payment.
+  assert.equal(leadsByPhone({ header: HEADER, rows: [leadRow(LEAD, "2000"), leadRow(LEAD)] }).get(LEAD.phone)?.partPaid, true);
+  const unpriced = harness({ calls: [call(LEAD)], rows: [leadRow(LEAD, "2000")] });
+  assert.deepEqual((await runRoadmapJobs(unpriced.ctx(), unpriced.deps)).skipped, { part_paid: 1 });
+  assert.equal(unpriced.store.writes(), 0);
 });
 
 test("outside 9 am to 9 pm IST: nothing is read, written or sent", async () => {

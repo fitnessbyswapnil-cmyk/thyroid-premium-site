@@ -9,6 +9,7 @@
  *   mapMarksOf         her Blocker Map's sent and opened times (lib/blocker-map readMapChips)
  *   priceAskOf         a roadmap waiting for his price tap (lib/roadmap listRoadmapHolds)
  *   sendAskOf          a priced roadmap that cannot go by itself, to send by hand
+ *   planMayGo          whether her plan may still be offered to send: not paid, no STOP, not muted
  *   reportAsksOf       reports the reader would not pass (lib/report-markers
  *                      reportsNeedingCheck), one per woman, newest first
  *   aajHealthOf        lib/health-alerts' dot as Aaj's { ok, reasons }
@@ -20,7 +21,8 @@ import { draftWaLink, firstName } from "./draft-message.ts";
 import { roadmapMessage } from "./roadmap-copy.ts";
 import type { ClientCard } from "./next-action.ts";
 import type { MapChip } from "./blocker-map.ts";
-import type { HoldReason, RoadmapHold } from "./roadmap.ts";
+import { TOKEN_AMOUNT } from "./payment-links.ts";
+import { BY_HAND, type HoldReason, type RoadmapHold } from "./roadmap.ts";
 import type { ReportNeedingCheck } from "./report-markers.ts";
 import type { NeedsCheckReason } from "./report-read.ts";
 import type { HealthDot } from "./health-alerts.ts";
@@ -98,7 +100,7 @@ export function priceAskOf(hold: RoadmapHold, name: string, tiers: readonly numb
 
 /**
  * A priced roadmap that cannot go by itself (kind "waiting": her window is
- * shut, or the price has no payment link; kind "check_send": a send was tried
+ * shut, the price has no payment link, or he sends it himself; kind "check_send": a send was tried
  * and WhatsApp did not confirm it) as a "send" ask: why, wa.me with
  * her number and the roadmap message carrying her page (lib/roadmap-copy, the
  * words the job sends), and "Sent by hand" posting { bookingUid }. Null for a
@@ -113,12 +115,34 @@ export function sendAskOf(hold: RoadmapHold, name: string, phone: string): SendA
     name,
     why: hold.kind === "check_send"
       ? "WhatsApp did not confirm her plan went: check her chat, and send it by hand if it is not there."
+      : hold.reason === BY_HAND
+      ? `${hold.price ? `Her price is ${rupees(hold.price)}` : "Her price is set"}: her plan is ready for you to send.`
       : hold.reason === "no_link"
       ? `No payment link saved for ${hold.price ? rupees(hold.price) : "this price"}: add it in Settings, or send by hand.`
       : "Her WhatsApp window is shut: send her plan from your phone.",
+    page: hold.url,
+    price: hold.price,
     wa: draftWaLink(phone, roadmapMessage(first === "there" ? "" : first, hold.url)),
     post: { url: ROADMAP_SENT_URL, body: { bookingUid: hold.bookingUid } },
   };
+}
+
+/** Her numbers (10 digits) among a journey's identity keys. */
+export const phonesOf = (keys: readonly string[]) => keys.filter((k) => k.startsWith("p:")).map((k) => k.slice(2));
+
+/**
+ * Whether her plan, which carries the full price, may still be offered to
+ * send. Not when she is won or paid a part of the fee (TOKEN_AMOUNT or more),
+ * and not when any of her numbers is on the STOP list or on his do-not-message
+ * list. A list that could not be read (null) offers nothing.
+ */
+export function planMayGo(
+  her: { won: boolean; keys: readonly string[]; person: { rows: readonly { paidAmount: number | null }[] } },
+  stopped: ReadonlySet<string> | null,
+  muted: ReadonlySet<string> | null,
+): boolean {
+  if (her.won || her.person.rows.some((r) => (r.paidAmount ?? 0) >= TOKEN_AMOUNT)) return false;
+  return !!stopped && !!muted && !phonesOf(her.keys).some((p) => stopped.has(p) || muted.has(p));
 }
 
 /**

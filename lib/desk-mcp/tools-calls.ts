@@ -15,13 +15,15 @@
  *  record_sale           { ok, meta: { status } }  "record_only", "sent", "already_sent", "in_flight"; any
  *                        other status: in the sheet, and Meta did not take it
  *  record_old_sale       { ok, meta: { status: "record_only" } }
- *  mark_lead, answer_sale_card, confirm_roadmap_price, roadmap_sent   { ok }
+ *  mark_lead, answer_sale_card, roadmap_sent   { ok }
+ *  confirm_roadmap_price { ok, url, price, hasLink }   url: her plan page. hasLink: a payment link is saved for
+ *                        that price. A refusal with already_sent carries data: { url, price }, what went.
  *
  *  open_cards            { asOf, sales, prices, sends, reports, unsavedReports, unmarked, askNow }
  *    sales               { kind: "match", orderRef, amount, paidAt, first, row, leadId, phoneLast4, old }
  *                        { kind: "unmatched", orderRef, amount, paidAt, old }   old: past Meta's 7 days
  *    prices              { bookingUid, name, phone, why, suggested: number | null, tiers: number[] }
- *    sends               { bookingUid, name, phone, why, planUrl }
+ *    sends               { bookingUid, name, phone, why, planUrl, price }
  *    reports             { name, why }
  *    unsavedReports      { name, phone, mediaId, count }
  *    unmarked            booking uids of calls 2 hours to 7 days old with no outcome, newest first
@@ -107,14 +109,8 @@ const uids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 const cut = (v: unknown, n: number) => str(v).slice(0, n);
 const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-/** The address of her plan page, from the wa.me link the desk's "send" item carries. "" without one. */
-function planUrlOf(wa: unknown): string {
-  try {
-    return new URL(str(wa)).searchParams.get("text")?.match(/https?:\/\/\S+/)?.[0] ?? "";
-  } catch {
-    return "";
-  }
-}
+/** Her 10 digits, from the wa.me link the desk's "send" item carries. "" without one. */
+const phoneOfWa = (wa: unknown): string => str(wa).match(/^https:\/\/wa\.me\/91(\d{10})(?:\?|$)/)?.[1] ?? "";
 
 /** GET /api/admin/today, cut to the items the Google Sheet cannot show. */
 export function openCards(data: unknown): unknown {
@@ -131,7 +127,7 @@ export function openCards(data: unknown): unknown {
   const asks = (kind: string) => list(f.asks).filter((a) => a.kind === kind);
   const askOf = (a: Row) => {
     const uid = str(rec(rec(a.post).body).bookingUid);
-    return { bookingUid: uid, name: str(a.name), phone: phoneOf.get(uid) ?? "", why: str(a.why) };
+    return { bookingUid: uid, name: str(a.name), phone: phoneOf.get(uid) ?? phoneOfWa(a.wa), why: str(a.why) };
   };
   return {
     asOf: str(f.generatedAt),
@@ -145,7 +141,7 @@ export function openCards(data: unknown): unknown {
       const suggested = Number(str(a.why).match(/Suggested: ₹([\d,]+)/)?.[1]?.replace(/,/g, ""));
       return { ...askOf(a), suggested: suggested || null, tiers: a.tiers };
     }),
-    sends: asks("send").map((a) => ({ ...askOf(a), planUrl: planUrlOf(a.wa) })),
+    sends: asks("send").map((a) => ({ ...askOf(a), planUrl: str(a.page), price: numOrNull(a.price) })),
     reports: asks("report").map((a) => ({ name: str(a.name), why: str(a.why) })),
     unsavedReports: cards.flatMap((c) => {
       const p = rec(c.reportPending);
@@ -386,15 +382,27 @@ const TOOLS: readonly DeskTool[] = [
   {
     name: "confirm_roadmap_price",
     title: "Set the price on her plan",
-    description: "Sets the price on a plan that waits for it. Her plan then goes to her on WhatsApp at the next five-minute run. phone is the number on that booking. Only when he asks for this himself.",
+    description:
+      "Sets the price on her plan and answers with her plan page's address. With byHand nothing goes to her by itself: the plan waits in open_cards until he sends it and roadmap_sent records it. Without byHand her plan goes to her on WhatsApp by itself, at the next five-minute run that its switch, the sending hours and her window allow. With callAt, a call that has no plan yet gets one. phone is the number on that booking. Only when he asks for this himself.",
     input: input(
-      { bookingUid, tier: { type: "integer", description: "The price, in rupees", enum: PRICE_TIERS }, phone },
+      {
+        bookingUid,
+        tier: { type: "integer", description: "The price, in rupees", enum: PRICE_TIERS },
+        phone,
+        callAt: { type: "string", description: "When the call started: an ISO time with its zone, at most 30 days ago", minLength: 16, maxLength: 40 },
+        byHand: { type: "boolean", description: "true: he sends her plan himself" },
+      },
       ["bookingUid", "tier", "phone"],
     ),
     writes: true,
     reaches: (a) => str(a.phone),
     hints: { no_answer: "It is not clear whether the price was saved. Reload and check before you press again." },
-    to: (a) => hasUid(a, { tier: a.tier, phone: str(a.phone) }, "roadmap/confirm"),
+    to: (a) =>
+      hasUid(
+        a,
+        { tier: a.tier, phone: str(a.phone), ...(a.callAt !== undefined ? { callAt: str(a.callAt) } : {}), ...(a.byHand === true ? { byHand: true } : {}) },
+        "roadmap/confirm",
+      ),
   },
   {
     name: "roadmap_sent",

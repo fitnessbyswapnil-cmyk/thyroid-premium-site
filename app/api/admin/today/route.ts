@@ -66,7 +66,8 @@ import { IDENTITY_TITLES, saleStatusColumn } from "@/lib/leads-mark";
 import { payAsks, saleLeads, type PayAsk, type PayAsksDebug, type PayColumns } from "@/lib/pay-asks";
 import { readTemplateMoves } from "@/lib/wa-template-moves";
 import { templateMoveLines } from "@/lib/wa-template-category";
-import { UTILITY_TEMPLATES } from "@/lib/wa-optout";
+import { UTILITY_TEMPLATES, optedOutSet } from "@/lib/wa-optout";
+import { messagesOffSet } from "@/lib/messages-off";
 import { saleCardsForOwner } from "@/lib/jobs/sale-auto";
 import { readStatuses } from "@/lib/wa-status";
 import { fathomHealth } from "@/lib/fathom-health";
@@ -77,7 +78,7 @@ import { reportsNeedingCheck } from "@/lib/report-markers";
 import { callOutcomesFrom, noShowCasesForOwner } from "@/lib/show-up";
 import { PRICE_TIERS } from "@/lib/payment-links";
 import { bandCutoffsFrom, bandOf } from "@/lib/lead-score-100";
-import { aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf } from "@/lib/aaj-feed";
+import { aajHealthOf, aajLeadOf, mapMarksOf, phonesOf, planMayGo, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf } from "@/lib/aaj-feed";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -607,12 +608,18 @@ export async function GET(req: NextRequest) {
   // Aaj's "Needs you" items only the server can decide: a roadmap waiting for
   // his price or to be sent by hand (named and numbered from her booking), and
   // a report to check, for the women with a live booking. Questions she asked
-  // are not listed yet.
+  // are not listed yet. A plan to send leaves the list once she paid, said
+  // STOP or is on his do-not-message list (lib/aaj-feed planMayGo).
   const nameOfKey = new Map(booked.map((j) => [keyOfPhone.get(digits10(j.phone)) ?? "", j.name] as const).filter(([k]) => k));
+  const planPhones = roadmapHolds.flatMap((h) => phonesOf(byUid.get(h.bookingUid)?.keys ?? []));
+  const [planStops, planMuted] = planPhones.length ? await Promise.all([optedOutSet(planPhones), messagesOffSet()]) : [new Set<string>(), new Set<string>()];
   const asks = [
     ...roadmapHolds.flatMap((h) => {
       const j = byUid.get(h.bookingUid);
-      return priceAskOf(h, j?.name ?? "", PRICE_TIERS) ?? sendAskOf(h, j?.name ?? "", j?.phone ?? "") ?? [];
+      const price = priceAskOf(h, j?.name ?? "", PRICE_TIERS);
+      if (price) return price;
+      if (j && !planMayGo(j, planStops, planMuted)) return [];
+      return sendAskOf(h, j?.name ?? "", j?.phone ?? "") ?? [];
     }),
     ...reportAsksOf(reportChecks, nameOfKey),
   ];

@@ -162,7 +162,14 @@ test("a plan's price is one of his prices, and Sent by hand names the booking", 
   assert.deepEqual(go("confirm_roadmap_price", { bookingUid: "uid_test_1", tier: 25000, phone: PHONE }), {
     route: "roadmap/confirm", method: "POST", body: { bookingUid: "uid_test_1", tier: 25000, phone: PHONE },
   });
-  assert.notEqual(problemWith(tool("confirm_roadmap_price").input, { bookingUid: "uid_test_1", tier: 22000, phone: PHONE }), null);
+  for (const tier of [22000, 2000]) assert.notEqual(problemWith(tool("confirm_roadmap_price").input, { bookingUid: "uid_test_1", tier, phone: PHONE }), null);
+  const callAt = ago(1);
+  assert.deepEqual(go("confirm_roadmap_price", { bookingUid: "uid_test_1", tier: 40000, phone: PHONE, callAt, byHand: true }).body, {
+    bookingUid: "uid_test_1", tier: 40000, phone: PHONE, callAt, byHand: true,
+  });
+  assert.deepEqual(go("confirm_roadmap_price", { bookingUid: "uid_test_1", tier: 25000, phone: PHONE, byHand: false }).body, {
+    bookingUid: "uid_test_1", tier: 25000, phone: PHONE,
+  });
   assert.deepEqual(go("roadmap_sent", { bookingUid: "uid_test_1" }), { route: "roadmap/sent", method: "POST", body: { bookingUid: "uid_test_1" } });
 });
 
@@ -194,13 +201,21 @@ test("open_cards keeps the ids the buttons need and drops the rest of the feed",
       { kind: "unmatched", orderRef: "order_test_2", amount: 20000, paidAt: "2026-12-10T06:00:00.000Z", old: true },
     ],
     prices: [{ bookingUid: "uid_price", name: "Test One", phone: PHONE, why: "More than one price was said on the call. Suggested: ₹25,000.", suggested: 25000, tiers: [...PRICE_TIERS] }],
-    sends: [{ bookingUid: "uid_send", name: "Test Two", phone: "9999900002", why: "Her WhatsApp window is shut: send her plan from your phone.", planUrl: "https://example.com/r/made-up" }],
+    sends: [{ bookingUid: "uid_send", name: "Test Two", phone: "9999900002", why: "Her WhatsApp window is shut: send her plan from your phone.", planUrl: "https://example.com/r/made-up", price: 25000 }],
     reports: [{ name: "Test Three", why: "No date on report." }],
     unsavedReports: [{ name: "Test One", phone: PHONE, mediaId: "123456", count: 2 }],
     unmarked: ["uid_u"],
     askNow: ["uid_n"],
   });
   assert.ok(!JSON.stringify(data).includes("SECRET"));
+});
+
+test("a plan to send by hand keeps her number when no list of the feed carries her booking", () => {
+  const hold: RoadmapHold = { bookingUid: "uid_old", phoneKey: "k", callAt: 1, kind: "waiting", reason: "by_hand", suggested: null, price: 25000, url: "https://example.com/r/made-up" };
+  const sends = (phone: string) => (openCards({ asks: [sendAskOf(hold, "Test Two", phone)] }) as { sends: unknown }).sends;
+  const row = { bookingUid: "uid_old", name: "Test Two", why: "Her price is ₹25,000: her plan is ready for you to send." };
+  assert.deepEqual(sends("9999900002"), [{ ...row, phone: "9999900002", planUrl: "https://example.com/r/made-up", price: 25000 }]);
+  assert.deepEqual(sends(""), [{ ...row, phone: "", planUrl: "https://example.com/r/made-up", price: 25000 }]);
 });
 
 test("an empty feed gives empty lists", () => {

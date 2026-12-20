@@ -357,6 +357,8 @@ test("Messages tab unreadable: no follow-up this run, nothing claimed, no budget
 test("every stop holds at the job, both ways, before her thread or the Calls tab is read", async () => {
   const cases: [string, World][] = [
     ["paid", { rows: [row(), row({ date: "", paid: "20000" })] }],
+    // The ₹2,000 token, on any of her rows: the full-price link is not hers to get.
+    ["part_paid", { rows: [row(), row({ date: "", paid: "2000" })] }],
     ["opted_out", { optedOut: [LEAD] }],
     ["messages_off", { messagesOff: [LEAD] }],
     ["messages_off_unreadable", { messagesOff: null }],

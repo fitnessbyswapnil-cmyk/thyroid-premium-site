@@ -9,8 +9,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { D1Database } from "./ledger.ts";
 import {
-  PAYLINK_PREFIX, PRICE_TIERS, PaymentLinkError, isPriceTier, loadPaymentLinks, payLinkFor, paymentLinkProblem,
-  readPaymentLinks, setPaymentLink, tierLabel, type PriceTier,
+  PAYLINK_PREFIX, PRICE_TIERS, PaymentLinkError, TOKEN_AMOUNT, formPageProblem, isPriceTier, loadPaymentLinks, payLinkFor,
+  paymentLinkProblem, readPaymentLinks, setPaymentLink, tierLabel, type LinkAmount, type PriceTier,
 } from "./payment-links.ts";
 import { readFlags, setFlag } from "./automation-flags.ts";
 
@@ -46,20 +46,23 @@ function fakeD1(opts: { failReads?: boolean } = {}) {
 const LINK_20 = "https://payments.cashfree.com/links/o1a2b3c4d5";
 const SHORT_25 = "https://cfre.in/AbC123";
 
-test("the four prices, and nothing else is a price", () => {
-  assert.deepEqual([...PRICE_TIERS], [15000, 20000, 25000, 30000]);
+test("the five prices, and nothing else is a price", () => {
+  assert.deepEqual([...PRICE_TIERS], [15000, 20000, 25000, 30000, 40000]);
   for (const n of PRICE_TIERS) assert.ok(isPriceTier(n));
-  for (const bad of [0, 299, 19999, 20000.5, 35000, Number.NaN, "20000", null]) assert.equal(isPriceTier(bad), false, String(bad));
+  for (const bad of [0, 299, TOKEN_AMOUNT, 19999, 20000.5, 35000, Number.NaN, "20000", null]) assert.equal(isPriceTier(bad), false, String(bad));
   assert.equal(tierLabel(20000), "₹20,000");
 });
 
-test("a Cashfree Payment Link is accepted, live or short", () => {
+test("a Cashfree Payment Link is accepted, live or short, and a form link with its code", () => {
   for (const ok of [
     LINK_20,
     SHORT_25,
     "https://payments.cashfree.com/links?code=thyroid20k",
     "https://www.cashfree.com/links/abc",
     "  https://payments.cashfree.com/links/o1a2b3  ",
+    "https://payments.cashfree.com/forms/made-up-20k",
+    "https://payments.cashfree.com/forms/made-up-20k/",
+    "https://payments.cashfree.com/forms?code=made-up-20k",
   ]) {
     assert.equal(paymentLinkProblem(ok), null, ok);
   }
@@ -77,8 +80,13 @@ test("everything else is refused, each with a reason he can act on", () => {
     ["https://payments-test.cashfree.com/links/x", /TEST link/],
     ["https://sandbox.cashfree.com/links/x", /TEST link/],
     ["https://merchant.cashfree.com/merchants/pg/payment-links/x", /dashboard/],
-    ["https://payments.cashfree.com/forms?code=thyroid-session", /payment FORM/],
-    ["https://payments.cashfree.com/forms/thyroid-session", /payment FORM/],
+    ["https://payments.cashfree.com/forms", /does not say which form/],
+    ["https://payments.cashfree.com/forms/", /does not say which form/],
+    ["https://payments.cashfree.com/forms?code=", /does not say which form/],
+    ["https://payments.cashfree.com/forms?id=3", /does not say which form/],
+    ["https://payments-test.cashfree.com/forms/made-up-20k", /TEST link/],
+    ["https://merchant.cashfree.com/forms/made-up-20k", /dashboard/],
+    ["https://evil.example/forms/made-up-20k", /not a Cashfree link/],
     ["https://payments.cashfree.com/", /home page/],
     ["https://user:pw@payments.cashfree.com/links/x", /login or a port/],
     ["https://payments.cashfree.com:8443/links/x", /login or a port/],
@@ -96,18 +104,20 @@ test("payLinkFor gives the link for exactly her price, and never a neighbour's",
   const links = { "20000": LINK_20, "25000": SHORT_25 };
   assert.equal(payLinkFor(20000, links), LINK_20);
   assert.equal(payLinkFor(25000, links), SHORT_25);
-  for (const n of [15000, 30000, 19999, 20001, 20000.5, 22500, 0, Number.NaN, 299]) assert.equal(payLinkFor(n, links), null, String(n));
+  for (const n of [15000, 30000, 19999, 20001, 20000.5, 22500, 0, Number.NaN, 299, TOKEN_AMOUNT]) assert.equal(payLinkFor(n, links), null, String(n));
   assert.equal(payLinkFor(20000, null), null);
   assert.equal(payLinkFor(20000, undefined), null);
   // A bad value that somehow got stored never reaches a message.
-  assert.equal(payLinkFor(20000, { "20000": "https://payments.cashfree.com/forms?code=x" }), null);
+  assert.equal(payLinkFor(20000, { "20000": "https://payments.cashfree.com/forms" }), null);
+  // The token's link is never given for a price, even when it sits among them.
+  assert.equal(payLinkFor(TOKEN_AMOUNT, { "2000": LINK_20 } as Record<string, string>), null);
   assert.equal(payLinkFor(20000, { "20000": "javascript:alert(1)" }), null);
 });
 
 test("no database: nothing to read, and saving says why instead of pretending", async () => {
   assert.deepEqual(await readPaymentLinks(null), {});
   assert.deepEqual(await readPaymentLinks(), {});
-  assert.deepEqual(await loadPaymentLinks(null), { links: {}, stored: false });
+  assert.deepEqual(await loadPaymentLinks(null), { links: {}, tokenUrl: "", stored: false });
   await assert.rejects(setPaymentLink(20000, LINK_20, null), (e: unknown) => e instanceof PaymentLinkError && e.code === "no_database");
 });
 
@@ -134,10 +144,120 @@ test("an unknown price or a bad link is refused before anything is written", asy
   const d = fakeD1();
   await assert.rejects(setPaymentLink(22500 as PriceTier, LINK_20, d.db), (e: unknown) => e instanceof PaymentLinkError && e.code === "unknown_price");
   await assert.rejects(
-    setPaymentLink(20000, "https://payments.cashfree.com/forms?code=thyroid-session", d.db),
-    (e: unknown) => e instanceof PaymentLinkError && e.code === "invalid_link" && /payment FORM/.test(e.message),
+    setPaymentLink(20000, "https://payments.cashfree.com/forms", d.db),
+    (e: unknown) => e instanceof PaymentLinkError && e.code === "invalid_link" && /which form/.test(e.message),
   );
   assert.deepEqual(await readPaymentLinks(d.db), {});
+});
+
+test("the token's link is saved under paylink:2000, apart from the prices", async () => {
+  const d = fakeD1();
+  await setPaymentLink(TOKEN_AMOUNT, SHORT_25, d.db);
+  await setPaymentLink(20000, LINK_20, d.db);
+  assert.deepEqual(d.rows().map((r) => r.key), ["paylink:2000", "paylink:20000"]);
+  assert.deepEqual(await loadPaymentLinks(d.db), { links: { "20000": LINK_20 }, tokenUrl: SHORT_25, stored: true });
+  assert.deepEqual(await readPaymentLinks(d.db), { "20000": LINK_20 });
+  await setPaymentLink(TOKEN_AMOUNT, "", d.db);
+  assert.deepEqual(await loadPaymentLinks(d.db), { links: { "20000": LINK_20 }, tokenUrl: "", stored: true });
+});
+
+// ── A form's own page, read once on save ────────────────────────────────────
+
+const FORM = "https://payments.cashfree.com/forms/made-up-form";
+/** The two shapes a form page shows: its fixed amounts, or that there is no such form. */
+const formPage = (...amounts: (number | null)[]) =>
+  `<html><script>const d={amount:null,fields:[${amounts
+    .map((a) => `{field_name:"Fee",field_type:"AMOUNT",meta_data:{amount:${a},url:""}}`)
+    .join(",")},{field_type:"CUSTOMER_PHONE",meta_data:{}}]}</script></html>`;
+const NO_FORM = `<script>const d={error:true,message:"No request found with code made-up-form"}</script>`;
+
+/** Saves FORM for `amount` with this page in place of Cashfree's. */
+async function saveForm(amount: LinkAmount, answer: (url: string, init?: RequestInit) => Response | Promise<Response>, url = FORM) {
+  const d = fakeD1();
+  const asked: { url: string; init?: RequestInit }[] = [];
+  const fetchPage = (async (u: string, init?: RequestInit) => {
+    asked.push({ url: u, init });
+    return answer(u, init);
+  }) as unknown as typeof fetch;
+  const refused = await setPaymentLink(amount, url, d.db, fetchPage).then(() => "", (e: unknown) => {
+    assert.ok(e instanceof PaymentLinkError && e.code === "invalid_link");
+    return e.message;
+  });
+  const { links, tokenUrl } = await loadPaymentLinks(d.db);
+  return { refused, saved: (amount === TOKEN_AMOUNT ? tokenUrl : links[String(amount) as keyof typeof links]) ?? "", asked };
+}
+
+test("a form that charges exactly this price is saved, its page read once", async () => {
+  for (const amount of [...PRICE_TIERS, TOKEN_AMOUNT] as const) {
+    const r = await saveForm(amount, () => new Response(formPage(amount)));
+    assert.deepEqual([r.refused, r.saved, r.asked.length], ["", FORM, 1], String(amount));
+    assert.equal(r.asked[0].init?.redirect, "manual");
+    assert.ok(r.asked[0].init?.signal instanceof AbortSignal);
+  }
+  // One of several amounts is enough.
+  assert.equal((await saveForm(20000, () => new Response(formPage(15000, 20000)))).saved, FORM);
+  // The same fields written as JSON.
+  assert.match(formPageProblem('{"field_type":"AMOUNT","meta_data":{"amount":15000}}', 20000) ?? "", /charges ₹15,000/);
+  assert.match(formPageProblem('{"field_type":"AMOUNT","meta_data":{"amount":"15000"}}', 20000) ?? "", /charges ₹15,000/);
+});
+
+test("a form that is not there, or that charges another amount, is refused and not saved", async () => {
+  const none = await saveForm(20000, () => new Response(NO_FORM));
+  assert.deepEqual([none.refused, none.saved], ["Cashfree has no form at that address yet. Finish the form in Cashfree, then paste its link again.", ""]);
+  const other = await saveForm(25000, () => new Response(formPage(20000)));
+  assert.deepEqual([other.refused, other.saved], ["That form charges ₹20,000, not ₹25,000. Paste the link of the ₹25,000 form.", ""]);
+  const token = await saveForm(TOKEN_AMOUNT, () => new Response(formPage(15000)));
+  assert.equal(token.refused, "That form charges ₹15,000, not ₹2,000. Paste the link of the ₹2,000 form.");
+});
+
+test("a page that cannot be read, or shows no fixed amount, does not stop the save", async () => {
+  const cases: Record<string, () => Response | Promise<Response>> = {
+    "no answer": () => Promise.reject(new TypeError("fetch failed")),
+    "too slow": () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+    "another status": () => new Response(NO_FORM, { status: 503 }),
+    "an amount she types": () => new Response(formPage(null)),
+    "an amount of 0": () => new Response(formPage(0)),
+    "an amount written with a comma": () => new Response('{"field_type":"AMOUNT","meta_data":{"amount":"15,000"}}'),
+    "an amount cut off in the middle": () => new Response('{"field_type":"AMOUNT","meta_data":{"amount":150'),
+    "no amount field": () => new Response("<html></html>"),
+    "the amount past the part that is read": () => new Response(" ".repeat(200_000) + formPage(15000)),
+  };
+  for (const [name, answer] of Object.entries(cases)) {
+    const r = await saveForm(20000, answer);
+    assert.deepEqual([r.refused, r.saved], ["", FORM], name);
+  }
+});
+
+test("a page that never answers is given up after 4 seconds", async () => {
+  const from = Date.now();
+  // The timer keeps the process alive: AbortSignal.timeout does not.
+  const alive = setInterval(() => {}, 1000);
+  const r = await saveForm(20000, (_url, init) => new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))));
+  clearInterval(alive);
+  assert.equal(r.saved, FORM);
+  const took = Date.now() - from;
+  assert.ok(took >= 3900 && took < 8000, `${took} ms`);
+});
+
+test("a redirect is followed only within payments.cashfree.com", async () => {
+  const to = (location: string) => new Response(null, { status: 302, headers: { location } });
+  const inside = await saveForm(25000, (u) => (u === FORM ? new Response(formPage(20000)) : to("/forms/made-up-form")), "https://payments.cashfree.com/forms?code=made-up-form");
+  assert.match(inside.refused, /charges ₹20,000/);
+  assert.deepEqual(inside.asked.map((a) => a.url), ["https://payments.cashfree.com/forms?code=made-up-form", FORM]);
+  for (const away of ["https://evil.example/forms/made-up-form", "http://payments.cashfree.com/forms/made-up-form"]) {
+    const r = await saveForm(25000, () => to(away));
+    assert.deepEqual([r.refused, r.saved, r.asked.length], ["", FORM, 1], away);
+  }
+  const loop = await saveForm(25000, () => to(FORM));
+  assert.deepEqual([loop.saved, loop.asked.length], [FORM, 4]);
+});
+
+test("a Payment Link, a removal and a save with no database read no page", async () => {
+  for (const url of [LINK_20, SHORT_25, ""]) assert.equal((await saveForm(20000, () => new Response(NO_FORM), url)).asked.length, 0, url);
+  let asked = 0;
+  const fetchPage = (async () => { asked++; return new Response(NO_FORM); }) as unknown as typeof fetch;
+  await assert.rejects(setPaymentLink(20000, FORM, null, fetchPage), (e: unknown) => e instanceof PaymentLinkError && e.code === "no_database");
+  assert.equal(asked, 0);
 });
 
 test("a stored row that fails the check, or a stray key, is never handed out", async () => {
@@ -163,6 +283,12 @@ test("links and switches live side by side in one settings table without touchin
   await setFlag("thank_you_auto", true, d.db);
   assert.equal((await readFlags(d.db)).thank_you_auto, true);
   assert.deepEqual(await readPaymentLinks(d.db), { "30000": LINK_20 });
+});
+
+test("the call card and the paid form offer every price", () => {
+  const card = readFileSync(new URL("../app/admin/JourneyCard.tsx", import.meta.url), "utf8");
+  assert.ok(card.includes(`[0, ${PRICE_TIERS.join(", ")}].map(`));
+  assert.ok(card.includes(`[ask.pitched] : [${PRICE_TIERS.join(", ")}];`));
 });
 
 test("the card draws its rows from the server's list and imports types only", () => {

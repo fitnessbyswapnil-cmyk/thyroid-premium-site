@@ -50,7 +50,7 @@ export type AajLead = Pick<AajCard, "key" | "name" | "stage" | "score" | "lead" 
  *  price     her roadmap waits for the price (lib/roadmap): one tap on a tier
  *            posts `{ ...post.body, tier }` to `post.url`.
  *  send      her roadmap is priced but cannot go by itself (lib/roadmap
- *            "waiting"): `wa` opens her chat with the message and her page,
+ *            "waiting"): `page` is her page, `wa` opens her chat with the message,
  *            and "Sent by hand" posts `post.body` to `post.url`.
  *  report    the report reader was not sure (lib/report-markers).
  *  question  she asked what the system must not answer: price, medicine,
@@ -58,7 +58,7 @@ export type AajLead = Pick<AajCard, "key" | "name" | "stage" | "score" | "lead" 
  */
 export type PriceAsk = { kind: "price"; key: string; name: string; why: string; said: number | null; tiers: number[]; post: { url: string; body: Record<string, unknown> } };
 export type ReportAsk = { kind: "report"; key: string; name: string; why: string; reportUrl: string | null; chat: string };
-export type SendAsk = { kind: "send"; key: string; name: string; why: string; wa: string; post: { url: string; body: Record<string, unknown> } };
+export type SendAsk = { kind: "send"; key: string; name: string; why: string; page: string; price: number | null; wa: string; post: { url: string; body: Record<string, unknown> } };
 export type QuestionAsk = { kind: "question"; key: string; name: string; why: string; chat: string };
 export type ServerAsk = PriceAsk | SendAsk | ReportAsk | QuestionAsk;
 

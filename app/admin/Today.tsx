@@ -750,7 +750,7 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             </div>
             <div style={{ height: 1, background: t.hairline, margin: "16px 0 12px" }} />
             <div style={{ fontSize: FS.xs, color: t.ink2 }}>
-              {(a?.programmeCloses ?? 0) === 0 ? "No closes in window — too young to judge" : "Against ₹15,000–30,000 per client"}
+              {(a?.programmeCloses ?? 0) === 0 ? "No closes in window — too young to judge" : "Against ₹15,000–40,000 per client"}
             </div>
           </div>
         </div>
