@@ -3,10 +3,11 @@
  * to it, how much they may send, and how the answer is written. Plain Request
  * and Response, so the tests run it as the worker does.
  *
- * The key is checked before anything in the body is read. No CORS header is
- * ever sent: Claude calls from its own servers, not from a page.
+ * The token is checked before anything in the body is read, and a refusal names
+ * the document that tells Claude how to sign in. No CORS header is ever sent: Claude calls from its own servers, not from a page.
  */
 import { BAD_JSON, handleRpc, type RpcDeps } from "./rpc.ts";
+import { RESOURCE_METADATA } from "./sign-in.ts";
 
 export const MAX_BODY_BYTES = 256 * 1024;
 const CLAUDE_ORIGINS: readonly string[] = ["https://claude.ai", "https://claude.com"];
@@ -26,7 +27,7 @@ export async function answerPost(
   deps: { verify: (authorization: string | null) => Promise<boolean>; rpc: RpcDeps },
 ): Promise<Response> {
   if (!(await deps.verify(req.headers.get("authorization")))) {
-    return json(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+    return json(401, { error: "unauthorized" }, { "www-authenticate": `Bearer resource_metadata="${RESOURCE_METADATA}"` });
   }
   const origin = req.headers.get("origin");
   if (origin !== null && !CLAUDE_ORIGINS.includes(origin)) return json(403, { error: "origin_not_allowed" });

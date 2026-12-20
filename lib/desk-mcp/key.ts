@@ -1,15 +1,16 @@
 /**
- * lib/desk-mcp/key.ts — SERVER ONLY. The key of the desk connection
+ * lib/desk-mcp/key.ts — SERVER ONLY. The token of the desk connection
  * (/api/desk-mcp).
  *
- * mintDeskKey makes it, returns it once and stores only its SHA-256 hash, in
- * D1 (table settings, beside the Drive pairing). Claude sends it back as
- * `Authorization: Bearer <key>` and verifyDeskKey compares the hashes through
- * the desk's one comparison (lib/admin-key.ts). There is one key at a time:
- * making a new one replaces the old one, and revoking leaves none.
+ * When the owner allows the connection (lib/desk-mcp/sign-in.ts), mintDeskKey
+ * makes the token, returns it once for Claude and stores only its SHA-256 hash,
+ * in D1 (table settings, beside the Drive pairing). Claude sends it back as
+ * `Authorization: Bearer <token>` and verifyDeskKey compares the hashes through
+ * the desk's one comparison (lib/admin-key.ts). There is one token at a time:
+ * connecting again replaces it, and revoking leaves none. Nobody is shown it.
  *
- * verifyDeskKey answers false for every doubt: no database, no stored key, a
- * read that failed, a header of any other shape. The key is never logged.
+ * verifyDeskKey answers false for every doubt: no database, no stored token, a
+ * read that failed, a header of any other shape. The token is never logged.
  *
  * Each function takes an optional database for the tests; with no argument it
  * uses the worker's binding, getLedgerDb().
@@ -20,11 +21,13 @@ import { getLedgerDb, type D1Database } from "../ledger.ts";
 
 const HASH_KEY = "desk_mcp_key_hash";
 const USED_KEY = "desk_mcp_key_used";
+/** The row of a sign-in he has allowed and Claude has not finished yet (lib/desk-mcp/sign-in.ts). */
+export const CODE_KEY = "desk_mcp_code";
 const PREFIX = "desk_";
 /** "Last used" is written at most this often, so reading the desk does not write on every call. */
 const USED_EVERY_MS = 5 * 60_000;
 
-const UPSERT_SQL =
+export const UPSERT_SQL =
   "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3) " +
   "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
 
@@ -37,9 +40,9 @@ async function openDb(db: D1Database | null | undefined): Promise<D1Database | n
   return d;
 }
 
-async function needDb(db: D1Database | null | undefined): Promise<D1Database> {
+export async function needDb(db: D1Database | null | undefined): Promise<D1Database> {
   const d = await openDb(db);
-  if (!d) throw new Error("There is no D1 database here (the LEDGER binding exists only on the Cloudflare worker), so the desk key cannot be stored.");
+  if (!d) throw new Error("There is no D1 database here (the LEDGER binding exists only on the Cloudflare worker), so the desk connection cannot be stored.");
   return d;
 }
 
@@ -49,16 +52,26 @@ const readRow = (d: D1Database): Promise<Row | null> =>
       "(SELECT updated_at FROM settings WHERE key = ?2) AS used",
   ).bind(HASH_KEY, USED_KEY).first<Row>();
 
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function sha256(text: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 }
 
-/** Make a key, replacing any other, and return it. It cannot be read again. Throws when it could not be stored. */
+const base64url = (bytes: Uint8Array): string =>
+  btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** 32 random bytes, as 43 letters, digits, - and _. */
+export const randomToken = (): string => base64url(crypto.getRandomValues(new Uint8Array(32)));
+
+export const sha256Base64url = async (text: string): Promise<string> => base64url(await sha256(text));
+
+export async function sha256Hex(text: string): Promise<string> {
+  return [...(await sha256(text))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Make a token, replacing any other, and return it. It cannot be read again. Throws when it could not be stored. */
 export async function mintDeskKey(db?: D1Database | null): Promise<string> {
   const d = await needDb(db);
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const key = PREFIX + btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const key = PREFIX + randomToken();
   await d.batch([
     d.prepare(UPSERT_SQL).bind(HASH_KEY, await sha256Hex(key), Date.now()),
     d.prepare("DELETE FROM settings WHERE key = ?1").bind(USED_KEY),
@@ -66,13 +79,13 @@ export async function mintDeskKey(db?: D1Database | null): Promise<string> {
   return key;
 }
 
-/** Forget the key: the connection refuses everyone until a new one is made. Throws when it could not be removed. */
+/** Forget the token and any sign-in half done: the connection refuses everyone until he allows it again. Throws when it could not be removed. */
 export async function revokeDeskKey(db?: D1Database | null): Promise<void> {
   const d = await needDb(db);
-  await d.prepare("DELETE FROM settings WHERE key IN (?1, ?2)").bind(HASH_KEY, USED_KEY).run();
+  await d.prepare("DELETE FROM settings WHERE key IN (?1, ?2, ?3)").bind(HASH_KEY, USED_KEY, CODE_KEY).run();
 }
 
-/** Whether a key exists, when it was made and when it was last used (to within five minutes). Throws when it cannot be read. */
+/** Whether the connection is on, since when, and when it was last used (to within five minutes). Throws when it cannot be read. */
 export async function deskKeyStatus(db?: D1Database | null): Promise<DeskKeyStatus> {
   const d = await openDb(db);
   const row = d ? await readRow(d) : null;
@@ -80,7 +93,7 @@ export async function deskKeyStatus(db?: D1Database | null): Promise<DeskKeyStat
   return { exists: true, createdAt: row.created, lastUsedAt: row.used };
 }
 
-/** True only for `Bearer <the current key>`. Never throws. */
+/** True only for `Bearer <the current token>`. Never throws. */
 export async function verifyDeskKey(header: string | null | undefined, db?: D1Database | null): Promise<boolean> {
   const given = /^Bearer +([A-Za-z0-9_-]{20,200})$/i.exec(String(header ?? "").trim())?.[1];
   if (!given) return false;
@@ -96,7 +109,7 @@ export async function verifyDeskKey(header: string | null | undefined, db?: D1Da
     }
     return true;
   } catch {
-    console.error("[desk-mcp] the key could not be checked");
+    console.error("[desk-mcp] the token could not be checked");
     return false;
   }
 }

@@ -82,7 +82,7 @@ test("without the key every method is a 401, before the body is read", async () 
     for (const body of [ask("initialize"), ask("ping"), ask("tools/list"), ask("tools/call", { name: "send" }), { jsonrpc: "2.0", method: "notifications/initialized" }, "{not json"]) {
       const r = await post(body, headers, check);
       assert.equal(r.res.status, 401);
-      assert.equal(r.res.headers.get("www-authenticate"), "Bearer");
+      assert.equal(r.res.headers.get("www-authenticate"), 'Bearer resource_metadata="https://www.swapnilumbarkarfitness.in/.well-known/oauth-protected-resource/api/desk-mcp"');
       assert.deepEqual(r.json, { error: "unauthorized" });
     }
   }
