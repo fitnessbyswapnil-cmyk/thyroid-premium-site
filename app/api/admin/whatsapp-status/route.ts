@@ -20,6 +20,9 @@
  * reached her phone, how many she read, and how many failed, by Meta error
  * code (131049 = the marketing frequency cap). Null when D1 cannot be read.
  *
+ * TEMPLATES (lib/wa-template-list): every template with its status and category
+ * as Meta reports them now. Null when Meta could not be asked.
+ *
  * Auth: x-admin-key, same as the rest of /api/admin/*.
  * Secrets are NEVER returned — only whether they are present.
  */
@@ -31,6 +34,7 @@ import { readStatuses } from "@/lib/wa-status";
 import { countOptedOut } from "@/lib/wa-optout";
 import { templateById, outcomesByTemplate, type MessageLike } from "@/lib/wa-delivery";
 import { signatureModeOf } from "@/lib/wa-signature";
+import { readTemplateList } from "@/lib/wa-template-list";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +52,7 @@ export async function GET(req: NextRequest) {
   const now = Date.now();
   const statusesP = readStatuses(now - 30 * 86400000);
   const optedOutP = countOptedOut();
+  const templatesP = readTemplateList();
   let allMsgs: MessageLike[] = [];
 
   // Inbound state. A missing Messages tab is the specific signature of a
@@ -96,6 +101,7 @@ export async function GET(req: NextRequest) {
     ? { d7: outcomesByTemplate(statuses, ids, now - 7 * 86400000), d30: outcomesByTemplate(statuses, ids, now - 30 * 86400000) }
     : null;
   const optedOut = await optedOutP;
+  const templates = await templatesP;
 
   const automations = [...byTemplate.entries()]
     .map(([name, v]) => ({ name, count: v.count, lastAt: v.lastAt }))
@@ -144,6 +150,7 @@ export async function GET(req: NextRequest) {
     signatureMode: signatureModeOf(process.env.WHATSAPP_SIGNATURE_MODE),
     delivery,
     optedOut,
+    templates,
     webhook: {
       callbackUrl: `${APP_URL}/api/whatsapp-webhook`,
       subscribeTo: "messages",

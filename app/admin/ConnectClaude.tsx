@@ -15,7 +15,7 @@ import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 
 type Status = { exists: boolean; createdAt: number | null; lastUsedAt: number | null };
 
-const CONNECTOR_NAME = "Swapnil Desk";
+const CONNECTOR_NAME = "Swapnilumbarkarfitness MCP";
 const CONNECTOR_URL = "https://www.swapnilumbarkarfitness.in/api/desk-mcp";
 const CLAUDE_CONNECTORS = "https://claude.ai/customize/connectors";
 

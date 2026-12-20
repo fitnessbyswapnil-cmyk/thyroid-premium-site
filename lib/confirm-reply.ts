@@ -437,6 +437,8 @@ export type ReplyDeps = {
   /** Cal.com upcoming bookings; null = unreadable. The route shares one read per request. */
   readBookings: () => Promise<UpcomingBooking[] | null>;
   isOptedOut: (phone: string) => Promise<boolean | null>;
+  /** His do-not-message list (lib/messages-off): true gets no reply. null: it could not be read, and the reply goes. */
+  isMessagesOff: (phone: string) => Promise<boolean | null>;
   db: () => Promise<D1Database | null>;
   sendText: (to: string, text: string) => Promise<StorySendResult>;
   appendMessage: PrecallStoryDeps["appendMessage"];
@@ -493,6 +495,7 @@ function storyDeps(
   return {
     readBookings: cached.bookings,
     isOptedOut: async () => cached.optedOut,
+    isMessagesOff: deps.isMessagesOff,
     db: cached.db,
     sendVideo: deps.sendVideo,
     sendText: deps.sendText,
@@ -512,6 +515,8 @@ export type ConfirmSkip =
   | "not_confirm_tap"
   | "window_closed"
   | "opted_out"
+  /** She is on his do-not-message list. */
+  | "messages_off"
   | "not_covered"
   /** A typed confirm sentence while the switch confirm_text is off or unreadable. */
   | "text_switch_off"
@@ -686,6 +691,10 @@ export async function runConfirmReplies(
         note({ phone4, result: "opted_out" });
         continue;
       }
+      if ((await deps.isMessagesOff(tap.phone).catch(() => null)) === true) {
+        note({ phone4, result: "messages_off" });
+        continue;
+      }
 
       const ledger = await db();
       const mapped = tap.contextId ? await lookupMessage(ledger, tap.contextId) : null;
@@ -798,6 +807,8 @@ export type AnswerSkip =
   | "window_closed"
   | "not_covered"
   | "opted_out"
+  /** She is on his do-not-message list: her answer is kept, no reply goes. */
+  | "messages_off"
   | "already_replied"
   | "same_answer";
 
@@ -877,6 +888,10 @@ export async function runReportAnswers(
         note({ phone4, answer, result: "same_answer" });
         continue;
       }
+      if ((await deps.isMessagesOff(tap.phone).catch(() => null)) === true) {
+        note({ phone4, answer, result: "messages_off" });
+        continue;
+      }
       const text = REPORT_ANSWER_TEXT[answer];
       const r = await safeSend(() => deps.sendText(tap.phone, text));
       if (!r.sent) {
@@ -912,6 +927,8 @@ export type PartnerAnswerSkip =
   | "window_closed"
   | "not_covered"
   | "opted_out"
+  /** She is on his do-not-message list: her answer is kept, no reply goes. */
+  | "messages_off"
   | "already_replied";
 
 export type PartnerAnswerOutcome = {
@@ -1005,6 +1022,10 @@ export async function runPartnerAnswers(
         note({ phone4, answer, write, result: "recorded" });
         continue;
       }
+      if ((await deps.isMessagesOff(tap.phone).catch(() => null)) === true) {
+        note({ phone4, answer, write, result: "messages_off" });
+        continue;
+      }
       const r = await safeSend(() => deps.sendText(tap.phone, text));
       if (!r.sent) {
         error(`[partner-answer] ***${phone4} not sent: ${r.skipped ?? r.error ?? "unknown"}`);
@@ -1036,7 +1057,9 @@ export type AckOutcome = {
     | "no_phone"
     | "window_closed"
     | "not_covered"
-    | "opted_out";
+    | "opted_out"
+    /** She is on his do-not-message list: the report is noted, no thank-you goes. */
+    | "messages_off";
   /** markReportReceived: won = her first report. */
   received?: "won" | "taken" | "unclaimed";
   story?: PrecallOutcome["result"];
@@ -1076,6 +1099,7 @@ export async function runReportAck(
     const received = await markReportReceived(ledger, phone, now);
     const optedOut = await deps.isOptedOut(phone).catch(() => null);
     if (optedOut === true && optOutBlocks("booking")) return done({ phone4, result: "opted_out", received });
+    if ((await deps.isMessagesOff(phone).catch(() => null)) === true) return done({ phone4, result: "messages_off", received });
 
     const outcome: AckOutcome = { phone4, result: "ack_unclaimed", received };
     const ack = await claimReportAck(ledger, phone, now);

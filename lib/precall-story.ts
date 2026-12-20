@@ -393,6 +393,8 @@ export type PrecallSkip =
   | "window_closed"
   | "optout_unknown"
   | "opted_out"
+  /** She is on his do-not-message list (lib/messages-off). */
+  | "messages_off"
   | "cal_unavailable"
   | "no_booking"
   | "call_too_close"
@@ -588,13 +590,16 @@ export async function releaseStory(db: D1Database | null, uid: string): Promise<
   return releaseKind(db, uid, STORY_CLAIM_KIND);
 }
 
-/** Free a claimKind row (the send it guarded did not go). Never throws. */
-export async function releaseKind(db: D1Database | null, uid: string, kind: string): Promise<boolean> {
+/**
+ * Free a claimKind row (the send it guarded did not go). With `at`, only the
+ * row that was claimed with that same `at`. Never throws.
+ */
+export async function releaseKind(db: D1Database | null, uid: string, kind: string, at?: number): Promise<boolean> {
   if (!db || !uid) return false;
   try {
     await within(
       D1_TIMEOUT_MS,
-      db.prepare("DELETE FROM booking_claims WHERE uid = ?1 AND kind = ?2").bind(uid, kind).run(),
+      db.prepare("DELETE FROM booking_claims WHERE uid = ?1 AND kind = ?2 AND at = COALESCE(?3, at)").bind(uid, kind, at ?? null).run(),
     );
     return true;
   } catch (err) {
@@ -618,6 +623,8 @@ export type StorySendResult = {
 export type PrecallStoryDeps = {
   readBookings: () => Promise<UpcomingBooking[] | null>;
   isOptedOut: (phone: string) => Promise<boolean | null>;
+  /** His do-not-message list (lib/messages-off): true gets nothing. null: it could not be read, and the message goes. */
+  isMessagesOff: (phone: string) => Promise<boolean | null>;
   db: () => Promise<D1Database | null>;
   sendVideo: (to: string, link: string, caption: string) => Promise<StorySendResult>;
   sendText: (to: string, text: string) => Promise<StorySendResult>;
@@ -777,6 +784,10 @@ export async function runPrecallStory(
         note({ phone4, result: "v3_flow" });
         continue;
       }
+      if ((await deps.isMessagesOff(inbound.phone).catch(() => null)) === true) {
+        note({ phone4, result: "messages_off" });
+        continue;
+      }
       const optedOut = await deps.isOptedOut(inbound.phone).catch(() => null);
       const base = { mode: ctx.mode, trusted: ctx.trusted, inbound, optedOut, now };
       // Everything except the marker first: the marker is read only for a
@@ -828,6 +839,7 @@ export async function sendPrecallStoryOnce(
   try {
     const early = inboundSkip(ctx.mode, ctx.trusted, inbound, now);
     if (early) return done({ phone4, result: early });
+    if ((await deps.isMessagesOff(inbound.phone).catch(() => null)) === true) return done({ phone4, result: "messages_off" });
     const optedOut = await deps.isOptedOut(inbound.phone).catch(() => null);
     const base = { mode: ctx.mode, trusted: ctx.trusted, inbound, optedOut, now };
     const pre = decidePrecallStory({
@@ -934,6 +946,8 @@ export type RescheduleSkip =
   | "stop_message"
   | "window_closed"
   | "opted_out"
+  /** She is on his do-not-message list: he is told of her tap, no reply goes. */
+  | "messages_off"
   | "not_owner_test"
   | "already_replied";
 
@@ -992,6 +1006,8 @@ export function decideRescheduleReply(input: RescheduleDecisionInput): Reschedul
 export type RescheduleDeps = {
   readBookings: () => Promise<UpcomingBooking[] | null>;
   isOptedOut: (phone: string) => Promise<boolean | null>;
+  /** His do-not-message list (lib/messages-off): true gets nothing. null: it could not be read, and the message goes. */
+  isMessagesOff: (phone: string) => Promise<boolean | null>;
   db: () => Promise<D1Database | null>;
   sendText: (to: string, text: string) => Promise<StorySendResult>;
   appendMessage: PrecallStoryDeps["appendMessage"];
@@ -1078,6 +1094,10 @@ export async function runRescheduleReplies(
         await deps.onAsked(tap, decision.booking).catch((e) =>
           error(`[reschedule-reply] ***${phone4} owner alert threw (swallowed): ${errText(e)}`),
         );
+      }
+      if ((await deps.isMessagesOff(tap.phone).catch(() => null)) === true) {
+        note({ phone4, uid, result: "messages_off" });
+        continue;
       }
 
       const r = await deps.sendText(tap.phone, decision.text).catch(

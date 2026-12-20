@@ -104,7 +104,7 @@ test("a claim that cannot be written is a refusal", async () => {
 
 test("which failures surely did not reach her", () => {
   const no: [number, string][] = [
-    [400, "empty_message"], [409, "already_sent"], [503, "opt_out_list_unreadable"], [502, "whatsapp_not_configured"],
+    [400, "empty_message"], [409, "already_sent"], [503, "opt_out_list_unreadable"], [502, "whatsapp_not_configured"], [502, "messages_off"],
     [502, "131026: Message undeliverable"], [502, "Her 24-hour reply window has closed, send a template"],
   ];
   for (const [s, e] of no) assert.equal(surelyNotSent(s, e), true, e);

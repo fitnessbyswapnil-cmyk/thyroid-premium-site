@@ -211,6 +211,7 @@ const tap = (o: Partial<ResultButtonTap> = {}): ResultButtonTap => ({
 type World = {
   mode?: SendMode;
   optedOut?: boolean | null;
+  messagesOff?: boolean | null;
   db?: D1Database | null;
   bookLink?: (phone: string) => Promise<string>;
   send?: WhatsAppResult;
@@ -228,6 +229,7 @@ async function world(w: World = {}) {
       optOutReads++;
       return w.optedOut === undefined ? false : w.optedOut;
     },
+    isMessagesOff: async () => (w.messagesOff === undefined ? false : w.messagesOff),
     claim: (uid, kind, at) => claimKind(db, uid, kind, at),
     bookLink: w.bookLink ?? (async () => BOOK_LINK),
     sendText: async (to, text) => {
@@ -454,4 +456,13 @@ test("the poll reads the flag once, only when a welcome may go, and passes it to
 
 test("quiz-lead (guarded) passes no flag, so its instant send stays v2", () => {
   assert.doesNotMatch(QUIZ, /buttonsApproved|readFlags|automation-flags/);
+});
+
+test("on his do-not-message list: nothing claimed or sent; a list that cannot be read lets her one reply go", async () => {
+  const off = await world({ messagesOff: true });
+  assert.deepEqual(results(await quietly(() => runResultButtonReplies([tap()], { trusted: true }, off.deps))), ["messages_off"]);
+  assert.deepEqual([off.sends, off.claims()], [[], []]);
+  const unread = await world({ messagesOff: null });
+  await quietly(() => runResultButtonReplies([tap()], { trusted: true }, unread.deps));
+  assert.equal(unread.sends.length, 1);
 });

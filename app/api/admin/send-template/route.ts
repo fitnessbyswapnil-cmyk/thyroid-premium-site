@@ -27,25 +27,42 @@
  * limit (#131049) blocked a marketing message to her in the last 24 hours. A
  * Utility template is never held. One D1 read, for a marketing template only.
  *
- * ONCE PER BOOKING (confirm_reminder_v1): with `bookingUid` in the body the
- * reminder is claimed in D1 under the same claim the poll's job uses
- * (lib/jobs/confirm-reminder), so his tap and the automatic send never both
- * go: a second one is refused with 409 already_sent. A send Meta refused
- * frees the claim for a retry; a timeout keeps it.
+ * ONCE PER BOOKING (confirm_reminder_v1, noshow_rebook_v1): with `bookingUid`
+ * in the body the message is claimed in D1 under the same claim the poll uses
+ * (lib/jobs/confirm-reminder, lib/show-up), so his tap and the automatic send
+ * never both go: a second one is refused with 409 already_sent. A send Meta
+ * refused frees the claim for a retry; a timeout keeps it. noshow_rebook_v1
+ * is not sent (503) when its claim could not be written; a claim that was
+ * stored after all is taken back, and only his own.
+ *
+ * HER BOOKING LINK (noshow_rebook_v1): the button ends in her lead id, read
+ * here from the Leads tab by her number. With no lead id nothing is sent: 409
+ * no_booking_link. Its language is found as the poll finds it.
+ *
+ * 409 messages_off: she is on his do-not-message list (lib/messages-off, asked by
+ * the sender), so nothing went and the claim is freed.
  *
  * Auth: x-admin-key.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { checkAdminKey } from "../_lib";
-import { sendWhatsAppTemplate, toWhatsAppNumber } from "@/lib/whatsapp";
+import { checkAdminKey, getSheetsClient } from "../_lib";
+import { sendTryingLanguages, sendWhatsAppTemplate, toWhatsAppNumber } from "@/lib/whatsapp";
 import { isOptedOut, isMarketingTemplate } from "@/lib/wa-optout";
 import { CAP_HOLD_ERROR, CAP_HOLD_HINT, isCappedNow } from "@/lib/wa-cap";
 import { claimKind, releaseKind } from "@/lib/precall-story";
-import { sendDidNotGo } from "@/lib/show-up";
+import { NOSHOW_REBOOK_KIND, NOSHOW_REBOOK_TEMPLATE, sendDidNotGo } from "@/lib/show-up";
 import { CONFIRM_REMINDER_KIND, CONFIRM_REMINDER_TEMPLATE } from "@/lib/jobs/confirm-reminder";
 import { getLedgerDb } from "@/lib/ledger";
+import { MESSAGES_OFF, MESSAGES_OFF_HINT } from "@/lib/messages-off";
+import { leadIdByPhone } from "@/lib/waiting-nudge";
 
 export const dynamic = "force-dynamic";
+
+/** The templates that go once per booking: the claim each one takes, and what is said when it already went. */
+const ONCE_PER_BOOKING = new Map([
+  [CONFIRM_REMINDER_TEMPLATE, { kind: CONFIRM_REMINDER_KIND, went: "The reminder already went for this booking." }],
+  [NOSHOW_REBOOK_TEMPLATE, { kind: NOSHOW_REBOOK_KIND, went: "The message to pick a new time already went for this booking." }],
+]);
 
 export async function POST(req: NextRequest) {
   if (!checkAdminKey(req)) {
@@ -98,17 +115,59 @@ export async function POST(req: NextRequest) {
   }
 
   const bookingUid = String(body.bookingUid ?? "").trim().slice(0, 100);
-  const claimDb = template === CONFIRM_REMINDER_TEMPLATE && bookingUid ? await getLedgerDb() : null;
-  if (claimDb && (await claimKind(claimDb, bookingUid, CONFIRM_REMINDER_KIND, Date.now())) === "duplicate") {
-    return NextResponse.json({ error: "already_sent", hint: "The reminder already went for this booking." }, { status: 409 });
+  const rebook = template === NOSHOW_REBOOK_TEMPLATE;
+  if (rebook && !bookingUid) {
+    return NextResponse.json({ error: "need_booking", hint: "The booking she missed was not named, so nothing was sent." }, { status: 400 });
   }
 
-  const result = await sendWhatsAppTemplate(phone, template, params, language);
+  let leadId = "";
+  if (rebook) {
+    try {
+      leadId = await leadIdByPhone(getSheetsClient, phone);
+    } catch (err) {
+      console.error("[send-template] lead id not read:", err instanceof Error ? err.message : String(err));
+      return NextResponse.json(
+        { error: "sheet_read_failed", hint: "Her booking link could not be read from the Google Sheet just now, so nothing was sent. Try again in a minute." },
+        { status: 503 },
+      );
+    }
+    if (!leadId) {
+      return NextResponse.json(
+        { error: "no_booking_link", hint: "Her number is not in the Leads sheet with a lead ID, so the booking button would not work. Nothing was sent. Write to her yourself." },
+        { status: 409 },
+      );
+    }
+  }
+
+  const once = bookingUid ? ONCE_PER_BOOKING.get(template) : undefined;
+  const claimDb = once ? await getLedgerDb() : null;
+  const claimedAt = Date.now();
+  const claim = once ? await claimKind(claimDb, bookingUid, once.kind, claimedAt) : null;
+  if (once && claim === "duplicate") {
+    return NextResponse.json({ error: "already_sent", hint: once.went }, { status: 409 });
+  }
+  if (once && rebook && claim === "unclaimed") {
+    await releaseKind(claimDb, bookingUid, once.kind, claimedAt);
+    return NextResponse.json(
+      { error: "claim_failed", hint: "It could not be checked whether this already went to her, so nothing was sent. Try again in a minute." },
+      { status: 503 },
+    );
+  }
+
+  const result = rebook
+    ? await sendTryingLanguages((lang) => sendWhatsAppTemplate(phone, template, params, lang, leadId))
+    : await sendWhatsAppTemplate(phone, template, params, language);
 
   if (!result.sent) {
-    // Freed only when Meta answered no or nothing was tried; a timeout may
-    // still have reached her, so the claim stays (as in the poll's job).
-    if (claimDb && sendDidNotGo(result)) await releaseKind(claimDb, bookingUid, CONFIRM_REMINDER_KIND);
+    // Freed only when Meta answered no or nothing was tried; a timeout or a
+    // server error may still have reached her, so the claim stays (as in the poll's job).
+    if (once && sendDidNotGo(result)) await releaseKind(claimDb, bookingUid, once.kind, claimedAt);
+    if (result.skipped === MESSAGES_OFF) {
+      return NextResponse.json(
+        { error: MESSAGES_OFF, hint: MESSAGES_OFF_HINT, template, phone: `***${phone.slice(-4)}` },
+        { status: 409 },
+      );
+    }
     return NextResponse.json(
       { error: result.error || result.skipped || "send_failed", template, phone: `***${phone.slice(-4)}` },
       { status: 502 },

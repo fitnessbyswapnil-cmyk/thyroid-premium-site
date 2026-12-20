@@ -149,6 +149,7 @@ async function world(o: {
     db: async () => (calls.dbOpened++, db),
     sheet: SHEET,
     optedOut: stopListOf(),
+    messagesOff: new Set(),
   };
   return { db, rows, deps, ctx, calls, logs };
 }

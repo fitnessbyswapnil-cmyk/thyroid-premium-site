@@ -15,6 +15,7 @@
  *                                                  sends waText from his phone (wa.me)
  *   409 { error: "already_sent", sentAt, hint }    thanked for this call already
  *   409 { error: "in_progress", hint }             a double tap
+ *   409 { error: "messages_off", hint }            she is on his do-not-message list
  *   422 { error: "test_identity", hint }           test data; his own number passes
  *   400 { error: "bad_json" | "need_phone", hint }
  *   503 { error: "marks_unavailable", hint }       could not check, so nothing sent

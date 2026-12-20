@@ -105,6 +105,7 @@ type CtxOpts = {
   dryRun?: boolean;
   budget?: number;
   optedOut?: string[];
+  messagesOff?: string[] | null;
   noDb?: boolean;
   /** Cal.com's live bookings; null: unreadable. Default: what the rows say. */
   cal?: Map<string, number[]> | null;
@@ -120,6 +121,7 @@ function ctx(w: World, now: number, o: CtxOpts = {}): JobCtx {
     db: async () => (o.noDb ? null : w.d1.db),
     sheet: { header: HEADER, rows },
     optedOut: stopListOf(o.optedOut ?? []),
+    messagesOff: o.messagesOff === null ? null : new Set(o.messagesOff ?? []),
     calBookings: o.cal === undefined ? calOf(rows) : o.cal,
   };
 }
@@ -503,4 +505,15 @@ test("the job never throws: a failure becomes result.error", async () => {
   const r = await runBlockerMapJobs(ctx(w, T0), broken);
   assert.equal(r.error, "D1 down");
   assert.equal(r.sent, 0);
+});
+
+test("his do-not-message list: no map to her; unreadable, the map waits and then goes", async () => {
+  const w = world();
+  await seenAtT0(w);
+  w.inbox = openWindow(T0 + 3 * HOUR);
+  const off = await run(w, T0 + 3 * HOUR, { messagesOff: [PHONE] });
+  assert.deepEqual([off.sent, off.skipped.messages_off, off.skipped.opted_out], [0, 1, undefined]);
+  const unread = await run(w, T0 + 3 * HOUR, { messagesOff: null });
+  assert.deepEqual([unread.sent, unread.skipped.messages_off_unreadable], [0, 1]);
+  assert.equal((await run(w, T0 + 3 * HOUR)).sent, 1);
 });

@@ -122,6 +122,7 @@ function harness(o: {
     db: async () => store.db,
     sheet: { header: HEADER, rows: o.rows ?? [leadRow(LEAD), leadRow(OWNER)] },
     optedOut: stopListOf(o.optedOut ?? []),
+    messagesOff: new Set(),
     ...over,
   });
   const consent = async (p: { phone: string; leadId: string }, granted: 0 | 1) =>
@@ -581,4 +582,11 @@ test("calls older than 7 days are left alone; no database or a failing read neve
     },
   });
   assert.equal(broken.error, "Sheets down");
+});
+
+test("his do-not-message list: skipped before anything is written; unreadable, nothing this run", async () => {
+  const h = harness({ calls: [call(LEAD)], inbound: [LEAD.phone] });
+  assert.deepEqual((await runRoadmapJobs(h.ctx({ messagesOff: new Set([LEAD.phone]) }), h.deps)).skipped, { messages_off: 1 });
+  assert.deepEqual((await runRoadmapJobs(h.ctx({ messagesOff: null }), h.deps)).skipped, { messages_off_unreadable: 1 });
+  assert.deepEqual([h.store.writes(), h.sent.length], [0, 0]);
 });

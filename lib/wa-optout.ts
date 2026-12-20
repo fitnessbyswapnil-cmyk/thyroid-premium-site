@@ -243,7 +243,8 @@ export type OptOutDeps = { db?: () => Promise<D1Database | null>; now?: () => nu
 const IN_CHUNK = 50;
 const TIMEOUT_MS = 2500;
 
-function digits10(s: string): string {
+/** Her number's last 10 digits, the form both lists compare by. */
+export function digits10(s: string): string {
   // Sheets can hand back a number cell as "98xxxxxxxx.0".
   return String(s ?? "").trim().replace(/\.0$/, "").replace(/\D/g, "").slice(-10);
 }
@@ -258,7 +259,8 @@ async function ensureTable(db: D1Database): Promise<void> {
   ready.add(db);
 }
 
-function within<T>(ms: number, work: Promise<T>): Promise<T> {
+/** Rejects when `work` has not answered after `ms`. */
+export function within<T>(ms: number, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);

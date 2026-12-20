@@ -34,6 +34,7 @@ import { modeCovers, readModes, type Modes } from "../send-modes.ts";
 import { claimKind, isLiveFreeCall, readUpcomingCalBookings, releaseKind, type UpcomingBooking } from "../precall-story.ts";
 import { firstNameOf, isWithinSendingHoursIST, phoneKey, type SendOutcome } from "../reminder-plan.ts";
 import { confirmationWhen } from "../booking-state.ts";
+import { sendDidNotGo } from "../show-up.ts";
 import { isTemplateConfigError, sendTryingLanguages, sendWhatsAppTemplate } from "../whatsapp.ts";
 import { google } from "../google.ts";
 import { googleClientOptions } from "../google-fetch.ts";
@@ -78,9 +79,11 @@ export function planConfirmReminders(input: {
   messages: readonly MessageLine[];
   now: number;
   optedOut: ReadonlySet<string>;
+  /** His do-not-message list (lib/messages-off). */
+  messagesOff: ReadonlySet<string>;
   covers: (b: UpcomingBooking) => boolean;
 }): ConfirmReminderPlan {
-  const { bookings, messages, now, optedOut, covers } = input;
+  const { bookings, messages, now, optedOut, messagesOff, covers } = input;
   const skipped: Record<string, number> = {};
   const skip = (why: string) => {
     skipped[why] = (skipped[why] ?? 0) + 1;
@@ -112,6 +115,7 @@ export function planConfirmReminders(input: {
     if (b.phones.some((p) => (lastIn.get(p) ?? 0) > made)) { skip("confirmed"); continue; }
     if (b.phones.some((p) => (lastByHand.get(p) ?? 0) > made)) { skip("alreadyReminded"); continue; }
     if (b.phones.some((p) => optedOut.has(p))) { skip("optedOut"); continue; }
+    if (b.phones.some((p) => messagesOff.has(p))) { skip("messagesOff"); continue; }
     if (!covers(b)) { skip("modeOff"); continue; }
     if (due.some((c) => c.phone === phone)) { skip("laterCall"); continue; }
     due.push({
@@ -124,11 +128,6 @@ export function planConfirmReminders(input: {
     });
   }
   return { candidates: due, skipped };
-}
-
-/** Meta answered no, or nothing was attempted: the message did not go (lib/show-up sendDidNotGo). */
-function didNotGo(r: SendOutcome): boolean {
-  return !r.sent && (!!r.skipped || /^\s*\d+:/.test(r.error ?? ""));
 }
 
 export type ConfirmReminderDeps = {
@@ -211,12 +210,14 @@ export async function runConfirmReminderJobs(ctx: JobCtx, deps: ConfirmReminderD
 
     const optedOut = await ctx.optedOut(soon.flatMap((b) => b.phones));
     if (!optedOut) return note("STOP list unreadable: nothing sent");
+    if (!ctx.messagesOff) return note("do-not-message list unreadable: nothing sent");
 
     const plan = planConfirmReminders({
       bookings: soon,
       messages,
       now: ctx.now,
       optedOut,
+      messagesOff: ctx.messagesOff,
       covers: (b) => modeCovers(mode, { name: b.name, email: b.email, phone: b.phones[0] }, deps.ownerEmails),
     });
     result.skipped = plan.skipped;
@@ -246,7 +247,7 @@ export async function runConfirmReminderJobs(ctx: JobCtx, deps: ConfirmReminderD
       }
       result.failed++;
       result.items.push({ who, action: "send failed", detail: (r.error || r.skipped || "").slice(0, 120) });
-      if (didNotGo(r)) await deps.release(db, c.uid, CONFIRM_REMINDER_KIND);
+      if (sendDidNotGo(r)) await deps.release(db, c.uid, CONFIRM_REMINDER_KIND);
       if (deps.isConfigError(r.error)) {
         note("template not sendable: stopped for this run");
         break;

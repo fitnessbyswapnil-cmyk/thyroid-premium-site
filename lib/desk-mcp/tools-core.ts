@@ -3,12 +3,13 @@
  * no desk route behind them: is it there, and the no-message list
  * (lib/desk-mcp/guard.ts).
  */
+import { readLastIn } from "../inbox-last-in.ts";
 import type { D1Database } from "../ledger.ts";
 import { listKey, readNoMessage, setNoMessage, syncNoMessage } from "./guard.ts";
 import type { Args, DeskTool, ToolAnswer } from "./types.ts";
 
 /** Raised by hand when a tool's name, arguments or answer change. */
-export const DESK_VERSION = "1.0.0";
+export const DESK_VERSION = "1.1.0";
 
 export type CoreTool = Pick<DeskTool, "name" | "title" | "description" | "input" | "writes"> & {
   /** May throw when the database fails: the caller turns that into an answer. */
@@ -22,12 +23,14 @@ export const CORE_TOOLS: readonly CoreTool[] = [
   {
     name: "desk_status",
     title: "Is the desk connected?",
-    description: "Says the connection works, its version, whether the do-not-message list is saved, and how many numbers are on it.",
+    description:
+      "Says the connection works, its version, whether the do-not-message list is saved, how many numbers are on it, that the website's automatic WhatsApp messages keep to it too (automatic), and when a WhatsApp message last came in (lastMessageAt, 0 when never).",
     input: { type: "object", properties: {}, additionalProperties: false },
     writes: false,
     run: async (_args, db) => {
       const { listSet, phones } = await readNoMessage(db);
-      return { ok: true, data: { version: DESK_VERSION, listSet, blocked: phones.length } };
+      const lastMessageAt = await readLastIn(db);
+      return { ok: true, data: { version: DESK_VERSION, listSet, blocked: phones.length, automatic: true, lastMessageAt } };
     },
   },
   {

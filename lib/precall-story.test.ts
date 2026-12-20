@@ -269,6 +269,7 @@ function harness(db: D1Database | null, over: Partial<PrecallStoryDeps> & { vide
       calls.optout++;
       return false;
     },
+    isMessagesOff: async () => false,
     db: async () => db,
     sendVideo: async (to, link, caption) => {
       sent.push({ kind: "video", to, body: link, caption });
@@ -327,6 +328,7 @@ test("switch off: no lookup of any kind, no send", async () => {
   const deps: PrecallStoryDeps = {
     readBookings: boom,
     isOptedOut: boom,
+    isMessagesOff: boom,
     db: boom,
     sendVideo: boom,
     sendText: boom,
@@ -704,4 +706,12 @@ test("the route reads the switch, and registers the story only through after() a
   assert.match(ROUTE, /await runPrecallStory\(inbounds, \{ mode: storyMode, trusted: gate\.trusted, v3Mode \}, \{/);
   // The 200 contract is unchanged.
   assert.match(ROUTE, /return NextResponse\.json\(\{ ok: true \}\);\n\}\s*$/);
+});
+
+test("on his do-not-message list: no story, no claim, and Cal.com is not read", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = harness(opened.db, { isMessagesOff: async (p) => p === HER });
+  assert.deepEqual((await runPrecallStory([inbound()], { mode: "on", trusted: true }, h.deps)).map((o) => o.result), ["messages_off"]);
+  assert.deepEqual([h.calls.cal, h.sent.length, claimCount(opened.sqlite)], [0, 0, 0]);
 });

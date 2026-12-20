@@ -31,6 +31,7 @@ function setup() {
     db: async () => d.db,
     sheet: { header: [], rows: [] },
     optedOut: stopListOf(),
+    messagesOff: new Set(),
     ...o,
   });
   const deps: HealthJobDeps = {

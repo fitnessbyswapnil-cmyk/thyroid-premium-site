@@ -150,8 +150,17 @@ export async function runFollowupsJobs(ctx: JobCtx, deps: Partial<FollowupJobDep
       skip("stop_list_unreadable");
       return res;
     }
+    const off = ctx.messagesOff;
+    if (!off) {
+      skip("messages_off_unreadable");
+      return res;
+    }
     const open: FollowupPerson[] = [];
     for (const p of people) {
+      if (off.has(p.phone10)) {
+        skip("messages_off");
+        continue;
+      }
       const stop = standingStop({ ...p, optedOut: stopList.has(p.phone10) });
       if (stop) skip(stop);
       else if (!modeCovers(modes.followups_auto, { name: p.name, email: p.email, phone: p.phone10 }, d.ownerEmails)) skip(`mode_${modes.followups_auto}`);

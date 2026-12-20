@@ -19,6 +19,7 @@
  */
 import { SETTINGS_TABLE_SQL } from "../bridge-settings.ts";
 import type { D1Database } from "../ledger.ts";
+import { forgetMessagesOff } from "../messages-off.ts";
 
 export const NO_MESSAGE_TABLE_SQL = "CREATE TABLE IF NOT EXISTS desk_no_message (phone TEXT PRIMARY KEY, added_at INTEGER NOT NULL)";
 export const SENDS_TABLE_SQL = "CREATE TABLE IF NOT EXISTS desk_sends (token TEXT PRIMARY KEY, what TEXT NOT NULL, at INTEGER NOT NULL)";
@@ -73,6 +74,7 @@ export async function setNoMessage(db: D1Database, key: string, on: boolean, now
     ? db.prepare("INSERT INTO desk_no_message (phone, added_at) VALUES (?1, ?2) ON CONFLICT(phone) DO NOTHING").bind(key, now)
     : db.prepare("DELETE FROM desk_no_message WHERE phone = ?1").bind(key)
   ).run();
+  forgetMessagesOff(db);
 }
 
 /** Add these numbers and mark the list as set, together. Never removes one. `keys` come from listKey. */
@@ -85,13 +87,15 @@ export async function syncNoMessage(db: D1Database, keys: readonly string[], now
     db.prepare("INSERT INTO settings (key, value, updated_at) VALUES (?1, '1', ?2) ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at")
       .bind(SET_KEY, now),
   ]);
+  forgetMessagesOff(db);
 }
 
-/** May a tool contact this number? Null when yes. */
+/** May a tool contact this number? Null when yes. The sender then reads the list as it is now too (lib/messages-off). */
 export async function refusalFor(db: D1Database | null, rawPhone: unknown): Promise<Refused | null> {
   const phone = tenDigits(rawPhone);
   if (!phone) return refuse(400, "bad_phone", "This is not a 10-digit Indian number, so nothing was sent.");
   if (!db) return refuse(503, "no_database", "The do-not-message list cannot be read here, so nothing was sent.");
+  forgetMessagesOff(db);
   try {
     await ready(db);
     const row = await db
@@ -145,11 +149,11 @@ export async function claimSend(db: D1Database | null, rawPhone: unknown, words:
 
 /**
  * The codes of a 502 answer given before anything went out: WhatsApp is not
- * set up, the booking or the once-only record could not be read
+ * set up, the sender held the message back, the booking or the once-only record could not be read
  * (waiting-nudge), or his Google script refused the email (onboarding/send).
  */
 const NOTHING_WENT: ReadonlySet<string> = new Set([
-  "whatsapp_not_configured", "invalid_phone", "cal_unavailable", "no_ledger",
+  "whatsapp_not_configured", "invalid_phone", "messages_off", "cal_unavailable", "no_ledger",
   "unauthorized", "script_not_configured", "unknown_action", "folder_not_found", "bad_json",
   "bad_recipient", "no_subject", "no_body", "too_long", "file_not_allowed",
 ]);

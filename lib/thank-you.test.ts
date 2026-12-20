@@ -41,6 +41,8 @@ type Fake = {
   flagsThrow?: boolean;
   /** She replied STOP (true), did not (false, default), or the list could not be read (null). */
   optedOut?: boolean | null;
+  /** On his do-not-message list (true), not (false, default), or the list could not be read (null). */
+  messagesOff?: boolean | null;
 };
 
 function fake(o: Fake = {}) {
@@ -91,6 +93,7 @@ function fake(o: Fake = {}) {
       return work();
     },
     optedOut: async () => (o.optedOut === undefined ? false : o.optedOut),
+    messagesOff: async () => (o.messagesOff === undefined ? false : o.messagesOff),
   };
   return { deps, calls };
 }
@@ -159,7 +162,7 @@ test("every drafted template obeys the copy rules and declares its parameters ho
   assert.deepEqual(files, [
     "assessment_result_v3.md", "call_morning_of_v1.md", "call_starting_10m_v1.md", "call_thank_you_v1.md",
     "confirm_reminder_v1.md", "followup_day1_v1.md", "followup_day3_v1.md", "followup_day7_v1.md",
-    "noshow_rebook_v1.md", "precall_map_ready_v1.md", "roadmap_ready_v1.md",
+    "late_reply_v1.md", "noshow_rebook_v1.md", "precall_map_ready_v1.md", "roadmap_ready_v1.md",
   ]);
   // assessment_result_v3 keeps the approved assessment_result_v2 body word for
   // word (emoji, "/100", "of 7"), so only the checks every spec shares apply.
@@ -196,6 +199,7 @@ test("every drafted template obeys the copy rules and declares its parameters ho
     followup_day1_v1: "MARKETING",
     followup_day3_v1: "MARKETING",
     followup_day7_v1: "MARKETING",
+    late_reply_v1: "UTILITY",
     noshow_rebook_v1: "UTILITY",
     precall_map_ready_v1: "UTILITY",
     roadmap_ready_v1: "UTILITY",
@@ -561,4 +565,15 @@ test("the thank-you route is the documented one: admin key, after() for the log,
   assert.doesNotMatch(src, /sendCAPIEvent|server-tracking|dataLayer/);
   const lib = read("lib/thank-you.ts");
   assert.doesNotMatch(lib, /sendCAPIEvent|server-tracking|markThreadRead\(/, "no Meta event, and her thread is never marked read");
+});
+
+test("on his do-not-message list: his tap sends nothing in either window, and the reply does not say she replied STOP", async () => {
+  for (const inboundAgo of [2 * HOUR, 30 * HOUR]) {
+    const f = fake({ flags: { thank_you_template_approved: true }, inboundAgo, messagesOff: true });
+    assert.deepEqual(await sendThankYou(MEERA, f.deps), { done: false, reason: "messages_off" });
+    sentNothing(f.calls);
+  }
+  const r = thankYouReply({ done: false, reason: "messages_off" });
+  assert.equal(r.status, 409);
+  assert.deepEqual(r.body, { error: "messages_off", hint: "She is on your do-not-message list, so nothing was sent." });
 });

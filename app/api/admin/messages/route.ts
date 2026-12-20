@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
   const text = String(body.text ?? "").trim().slice(0, 4000);
   if (!text) return NextResponse.json({ error: "empty_message" }, { status: 400 });
 
-  const result = await sendWhatsAppText(phone, text);
+  const result = await sendWhatsAppText(phone, text, { byHand: true });
   if (!result.sent) {
     // Surfaced to the UI rather than swallowed: a reply that silently never
     // arrived is worse than one that visibly failed and can be retried.

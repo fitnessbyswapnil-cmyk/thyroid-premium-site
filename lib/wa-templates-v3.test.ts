@@ -601,6 +601,7 @@ test("'Confirm my call' tap reaches the story send end to end", async (t) => {
   const out = await runPrecallStory([asInbound(tap(BOOKING_V3_CONFIRM_BUTTON))], { mode: "on", trusted: true }, {
     readBookings: async () => [booking({ startMs: NOW + 26 * HOUR })],
     isOptedOut: async () => false,
+    isMessagesOff: async () => false,
     db: async () => opened.db,
     sendVideo: async (to, link) => {
       sent.push(`${to}|${link}`);
@@ -746,6 +747,7 @@ function rescheduleHarness(db: D1Database | null, over: Partial<RescheduleDeps> 
       return [booking({ startMs: NOW + 26 * HOUR })];
     },
     isOptedOut: async () => false,
+    isMessagesOff: async () => false,
     db: async () => db,
     sendText: async (to, text) => {
       sent.push(`${to}|${text}`);
@@ -1083,4 +1085,15 @@ test("the story lives in one block, and the caption is the owner's 7-Dec words, 
     assert.doesNotMatch(s, /[—–]/, "no em or en dash");
     assert.doesNotMatch(s, /₹|rs\.?\s*\d|\brupees?\b|price|\bfee\b/i, "no price");
   }
+});
+
+test("runner: on his do-not-message list he still hears she asked, and she gets no reply", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  let told = 0;
+  const h = rescheduleHarness(opened.db, { isMessagesOff: async () => true, onAsked: async () => { told++; } });
+  const taps = [asInbound(tap(BOOKING_V3_RESCHEDULE_BUTTON))];
+  assert.deepEqual((await runRescheduleReplies(taps, { mode: "on", trusted: true }, h.deps)).map((o) => o.result), ["messages_off"]);
+  await runRescheduleReplies(taps, { mode: "on", trusted: true }, h.deps);
+  assert.deepEqual([told, h.sent.length], [1, 0]);
 });

@@ -43,6 +43,11 @@ test("SOURCE: the page gives a code only when he presses Allow, and goes only wh
   assert.match(page, /if \(j\.to\) \{ window\.location\.replace\(j\.to\); return; \}/);
 });
 
+test("SOURCE: the page names the connector as Claude does, and still warns him before he allows it", () => {
+  assert.match(page, /Press Allow only if you just pressed Connect on Swapnilumbarkarfitness MCP in Claude\. If anything else brought you here, press Not now\./);
+  assert.doesNotMatch(card + page, /Swapnil Desk/);
+});
+
 test("SOURCE: no other site can show the page in a frame", () => {
   assert.match(code("next.config.ts"), /source: "\/admin\/connect",\s*headers: \[\s*\{ key: "X-Frame-Options", value: "DENY" \},\s*\{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" \}/);
 });
@@ -50,7 +55,7 @@ test("SOURCE: no other site can show the page in a frame", () => {
 test("SOURCE: the card sits in Settings after the payment links and gives the connection's own address", () => {
   assert.match(code("app/admin/page.tsx"), /<PaymentLinksCard t=\{t\} apiKey=\{adminKey\} \/>\s*<ConnectClaude t=\{t\} apiKey=\{adminKey\} \/>/);
   assert.ok(card.includes(`"${RESOURCE}"`));
-  assert.match(card, /"Swapnil Desk"/);
+  assert.match(card, /const CONNECTOR_NAME = "Swapnilumbarkarfitness MCP";/);
 });
 
 test("SOURCE: every address Claude is told about is a file here", () => {

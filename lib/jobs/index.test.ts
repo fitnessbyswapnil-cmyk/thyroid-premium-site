@@ -10,6 +10,7 @@ const ctx = (): JobCtx => ({
   db: async () => null,
   sheet: { header: [], rows: [] },
   optedOut: stopListOf(),
+  messagesOff: new Set(),
 });
 
 test("every job runs once, in order, and one that throws does not stop the rest", async () => {

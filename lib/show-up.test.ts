@@ -640,6 +640,16 @@ test("a number that replied STOP gets none of the three; an unreadable list hold
   const before = await plan(w);
   assert.deepEqual([before.starting10m.length, before.morningOf.length, before.noShow.length], [1, 1, 1]);
 
+  // His do-not-message list unreadable: the same hold as for an unreadable STOP list.
+  const unreadOff = settleShowUpOptOut(await plan(w), new Set(), true);
+  for (const [sends, counts, template] of [
+    [unreadOff.starting10m, unreadOff.summary.starting10m, STARTING_10M_TEMPLATE],
+    [unreadOff.morningOf, unreadOff.summary.morningOf, MORNING_OF_TEMPLATE],
+    [unreadOff.noShow, unreadOff.summary.noShow, NOSHOW_REBOOK_TEMPLATE],
+  ] as const) {
+    assert.deepEqual([sends.length, counts.held], showUpSendKind(template) === "marketing" ? [0, 1] : [1, 0], template);
+  }
+
   const s = sender();
   const stopped = await poll(w, s, new Set([morning, soon, missed].map((p) => phoneKey(p.phone))));
   assert.equal(showUpSends(stopped).length, 0);
@@ -1134,6 +1144,8 @@ test("a template Meta has not approved: the claim is freed, the stage stops for 
 
 test("a send Meta refused frees the claim; a send whose outcome is unknown keeps it, so it never goes twice", async () => {
   assert.equal(sendDidNotGo({ sent: false, error: "131026: Message undeliverable" }), true);
+  assert.equal(sendDidNotGo({ sent: false, error: "131000: Something went wrong" }), true);
+  assert.equal(sendDidNotGo({ sent: false, error: "500: unknown" }), false, "a server error with no code of Meta's own");
   assert.equal(sendDidNotGo({ sent: false, skipped: "no token" }), true);
   assert.equal(sendDidNotGo({ sent: false, error: "The operation was aborted due to timeout" }), false);
   assert.equal(sendDidNotGo({ sent: false, error: "inbox mirror failed" }), false);
@@ -1356,7 +1368,7 @@ test("the poll: the show-up sends ask the run's budget, the cap is unchanged, an
   assert.ok(welcome < noShow, "the no-show message after the welcome");
   // One opt-out read covers the new sends, and they are settled with it.
   assert.match(CRON, /\.\.\.showUpSends\(showUp\),/);
-  assert.match(CRON, /settleShowUpOptOut\(showUp, optedOut\);/);
+  assert.match(CRON, /settleShowUpOptOut\(showUp, optedOut, messagesOff === null\);/);
   // The reminders go on from the lists the two rules returned.
   assert.match(CRON, /call24Plan\.candidates = showUp\.call24;/);
   assert.match(CRON, /call1Plan\.candidates = showUp\.call1;/);

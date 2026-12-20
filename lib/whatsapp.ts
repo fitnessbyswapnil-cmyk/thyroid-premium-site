@@ -29,6 +29,7 @@
 
 import { appendMessage } from './wa-messages.ts'
 import { optOutSkip } from './wa-optout.ts'
+import { isMessagesOff, MESSAGES_OFF } from './messages-off.ts'
 import { CAP_HOLD_ERROR, isCappedNow } from './wa-cap.ts'
 import { formatQuizDate, resultButtonOf, resultButtonReply, resultTemplateFor } from './welcome-plan.ts'
 import { modeCovers, type Modes, type SendMode } from './send-modes.ts'
@@ -170,6 +171,28 @@ export function isWhatsAppConfigured(): boolean {
 }
 
 /**
+ * His do-not-message list (lib/messages-off), asked by every function below
+ * that sends, before its first call to Meta. A number on the list gets nothing:
+ * { sent: false, skipped: 'messages_off' }. A list that cannot be read lets a
+ * single send go; the bulk jobs hold their marketing themselves. `recipient`
+ * is the number as toWhatsAppNumber gives it. His own alert number is not
+ * looked up.
+ */
+async function messagesOff(recipient: string): Promise<boolean> {
+  if (recipient === toWhatsAppNumber(process.env.OWNER_ALERT_PHONE ?? '')) return false
+  const off = await isMessagesOff(recipient)
+  if (off === null) console.warn('[whatsapp] do-not-message list unreadable: this message was sent anyway')
+  return off === true
+}
+
+/**
+ * For a message he typed or pressed himself for this one woman: it goes to a
+ * number on his do-not-message list too. Only the routes named in
+ * lib/messages-off.test.ts pass it.
+ */
+export type ByHand = { byHand?: boolean }
+
+/**
  * Send one pre-approved template.
  *
  * @param to          recipient, any Indian format — normalized here
@@ -226,6 +249,7 @@ export async function sendWhatsAppTemplate(
   if (recipient.length < 12) {
     return { sent: false, skipped: 'invalid_phone' }
   }
+  if (await messagesOff(recipient)) return { sent: false, skipped: MESSAGES_OFF }
 
   const language = languageOverride || process.env.WHATSAPP_TEMPLATE_LANG || 'en'
 
@@ -545,6 +569,8 @@ export type ResultReplyResult =
   /** The switch is "owner" and she is not one of his test identities. */
   | 'not_covered'
   | 'opted_out'
+  /** She is on his do-not-message list (lib/messages-off). */
+  | 'messages_off'
   /** The STOP list could not be read. */
   | 'optout_unknown'
   | 'already_handled'
@@ -556,6 +582,8 @@ export type ResultReplyDeps = {
   readModes: () => Promise<Modes>
   /** lib/wa-optout isOptedOut: null when the STOP list cannot be read. */
   isOptedOut: (phone: string) => Promise<boolean | null>
+  /** lib/messages-off isMessagesOff: null when the list cannot be read (the reply goes). */
+  isMessagesOff: (phone: string) => Promise<boolean | null>
   /** lib/precall-story claimKind on the ledger. */
   claim: (uid: string, kind: string, at: number) => Promise<'claimed' | 'duplicate' | 'unclaimed'>
   /** Where "Book my call" sends her. May throw: FREE_CALL_BOOKING_URL then. */
@@ -600,6 +628,10 @@ export async function runResultButtonReplies(
       const optedOut = await deps.isOptedOut(tap.phone).catch(() => null)
       if (optedOut !== false) {
         note(tap, optedOut === true ? 'opted_out' : 'optout_unknown')
+        continue
+      }
+      if ((await deps.isMessagesOff(tap.phone).catch(() => null)) === true) {
+        note(tap, 'messages_off')
         continue
       }
       const claim = await deps.claim(tap.messageId, RESULT_REPLY_KIND, now).catch(() => 'unclaimed' as const)
@@ -1103,7 +1135,7 @@ export async function sendBookingConfirmation(
  * the dashboard surfaces that error rather than silently swallowing it, because
  * "my reply never arrived" is worse than a visible failure.
  */
-export async function sendWhatsAppText(to: string, text: string): Promise<WhatsAppResult> {
+export async function sendWhatsAppText(to: string, text: string, opts: ByHand = {}): Promise<WhatsAppResult> {
   const token = readToken()
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID
   if (!token || !phoneNumberId) return { sent: false, skipped: 'whatsapp_not_configured' }
@@ -1112,6 +1144,7 @@ export async function sendWhatsAppText(to: string, text: string): Promise<WhatsA
   if (recipient.length < 12) return { sent: false, skipped: 'invalid_phone' }
   const body = (text || '').trim()
   if (!body) return { sent: false, skipped: 'empty_message' }
+  if (!opts.byHand && (await messagesOff(recipient))) return { sent: false, skipped: MESSAGES_OFF }
 
   try {
     const controller = new AbortController()
@@ -1180,6 +1213,7 @@ export async function sendWhatsAppVideo(
   const url = String(link ?? '').trim()
   if (!/^https:\/\/\S+$/.test(url)) return { sent: false, skipped: 'invalid_link' }
   const text = (caption || '').trim().slice(0, 1024)
+  if (await messagesOff(recipient)) return { sent: false, skipped: MESSAGES_OFF }
 
   try {
     const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`, {
@@ -1233,6 +1267,7 @@ export async function sendWhatsAppDocument(
   bytes: Uint8Array,
   filename: string,
   caption = '',
+  opts: ByHand = {},
 ): Promise<WhatsAppResult & { mediaId?: string; windowClosed?: boolean }> {
   const token = readToken()
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID
@@ -1241,6 +1276,7 @@ export async function sendWhatsAppDocument(
   const recipient = toWhatsAppNumber(to)
   if (recipient.length < 12) return { sent: false, skipped: 'invalid_phone' }
   if (!bytes || !bytes.length) return { sent: false, skipped: 'empty_file' }
+  if (!opts.byHand && (await messagesOff(recipient))) return { sent: false, skipped: MESSAGES_OFF }
 
   const name = (filename || 'document.pdf').replace(/[\\/\r\n]+/g, ' ').trim().slice(0, 240)
   const mime = /\.pdf$/i.test(name) ? 'application/pdf' : 'application/octet-stream'
@@ -1351,6 +1387,7 @@ export async function sendWhatsAppButtons(
     new Set(titles).size === titles.length
   if (!valid) return { sent: false, skipped: 'invalid_buttons' }
 
+  if (await messagesOff(recipient)) return { sent: false, skipped: MESSAGES_OFF }
   const skip = await optOutSkip(to, 'booking')
   if (skip) return { sent: false, skipped: skip }
 

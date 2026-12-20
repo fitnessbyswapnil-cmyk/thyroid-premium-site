@@ -50,7 +50,7 @@ export const INBOX_TOOLS: readonly DeskTool[] = [
     name: "send_template",
     title: "Send a WhatsApp template",
     description:
-      "Sends one approved WhatsApp template from the business number, for when her 24-hour window is shut. params fill {{1}}, {{2}}… in order. Pass bookingUid with confirm_reminder_v1, so it goes once per booking. Only when he asks for this himself.",
+      "Sends one approved WhatsApp template from the business number, for when her 24-hour window is shut. params fill {{1}}, {{2}}… in order. Pass bookingUid with confirm_reminder_v1 and noshow_rebook_v1, so each goes once per booking. Only when he asks for this himself.",
     input: {
       type: "object",
       additionalProperties: false,

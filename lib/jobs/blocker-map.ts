@@ -10,8 +10,9 @@
  *            hour away: once, worded "updated" when the quiz map went.
  * NEVER: a cancelled booking, a slot her phone has no live Cal.com booking at
  * (ctx.calBookings: the sheet can miss a move or a cancel; Cal.com unreadable:
- * nothing at all), a number that replied STOP (ctx.optedOut), under an hour
- * before the call, a woman the blocker_map switch does not cover
+ * nothing at all), a number that replied STOP (ctx.optedOut) or is on his
+ * do-not-message list (ctx.messagesOff), under an hour before the call, a
+ * woman the blocker_map switch does not cover
  * (lib/send-modes, "owner" = his test identities only), outside 09:00 to
  * 21:00 IST.
  *
@@ -156,11 +157,17 @@ export async function runBlockerMapJobs(ctx: JobCtx, deps: BlockerMapDeps = BLOC
       for (let i = 0; i < bookings.length; i++) skip("stop_list_unreadable");
       return result;
     }
+    const off = ctx.messagesOff;
+    if (!off) {
+      for (let i = 0; i < bookings.length; i++) skip("messages_off_unreadable");
+      return result;
+    }
     const open: { b: SheetBooking; phoneKey: string }[] = [];
     for (const b of bookings) {
       if (b.cancelled) skip("cancelled");
       else if (!liveOnCal(cal, b)) skip("not_live_on_cal");
       else if (stop.has(b.phone10)) skip("opted_out");
+      else if (off.has(b.phone10)) skip("messages_off");
       else if (b.slotAt - ctx.now < MIN_LEAD_MS) skip("too_close");
       else open.push({ b, phoneKey: await phoneKeyOf(b.phone10) });
     }

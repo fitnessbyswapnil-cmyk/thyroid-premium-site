@@ -60,6 +60,7 @@ const HINTS: Record<string, string> = {
   not_found: "This was not found. Reload the desk and try again.",
   window_closed: "Her 24-hour window has closed, so only an approved template can reach her now.",
   whatsapp_not_configured: "WhatsApp is not set up on the website, so nothing was sent.",
+  messages_off: "She is on your do-not-message list, so nothing was sent.",
   sheet_read_failed: "The Google Sheet could not be read just now. Try again in a minute.",
   sheet_write_failed: "The Google Sheet did not save this. Check the sheet, then try again.",
 };
