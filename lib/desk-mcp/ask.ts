@@ -13,9 +13,13 @@ export const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 /** What Claude puts in the address of /admin/connect. */
 export type SignInAsk = { clientId: string; challenge: string; state: string };
 
-export const sameResource = (v: string | null): boolean => v === null || v.replace(/\/$/, "") === RESOURCE;
+export const sameResource = (v: string): boolean => v.replace(/\/$/, "") === RESOURCE;
 
-/** The ask in the address, or null when it is not a sign-in from Claude to this connection. */
+/**
+ * The ask in the address, or null when it is not a sign-in from Claude to this
+ * connection. It must name this connection, once: a sign-in Claude began for
+ * another connector names that one.
+ */
 export function readAsk(search: string): SignInAsk | null {
   const q = new URLSearchParams(search);
   const clientId = q.get("client_id") ?? "";
@@ -28,6 +32,6 @@ export function readAsk(search: string): SignInAsk | null {
     /^[A-Za-z0-9_-]{43}$/.test(challenge) &&
     clientId.length > 0 && clientId.length <= 500 &&
     state.length <= 4000 &&
-    sameResource(q.get("resource"));
+    q.getAll("resource").length === 1 && sameResource(q.get("resource") ?? "");
   return ok ? { clientId, challenge, state } : null;
 }

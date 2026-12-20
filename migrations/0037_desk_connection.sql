@@ -16,7 +16,7 @@
 -- PRIVACY: desk_no_message holds numbers and nothing else: no name, no reason.
 -- desk_sends holds no number and no text.
 --
--- The connection's key is a row of settings (desk_mcp_key_hash, its SHA-256
+-- The connection's key is a row of settings (desk_mcp_token_hash, its SHA-256
 -- only; lib/desk-mcp/key.ts).
 --
 -- Every *_at column and `at` are Unix epoch MILLISECONDS.

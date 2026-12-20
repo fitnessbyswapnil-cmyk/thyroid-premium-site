@@ -100,7 +100,7 @@ export default function ConnectPage() {
       <section aria-busy={busy || step === "loading"} style={{ width: "100%", maxWidth: 460, boxSizing: "border-box", background: t.card, borderRadius: RADIUS.card, padding: "32px 28px", boxShadow: `0 1px 2px ${t.shadowSoft}, 0 24px 48px -24px ${t.shadow}` }}>
         <h1 style={{ margin: 0, fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, lineHeight: 1.2, letterSpacing: "-0.015em", color: t.ink1 }}>{title}</h1>
 
-        {step === "bad" && <p style={p}>In Claude, open Connectors, find Swapnil Desk and press Connect. It brings you back here.</p>}
+        {step === "bad" && <p style={p}>In Claude, open Connectors, find Swapnil Desk and press Connect or Reconnect. It brings you back here.</p>}
         {step === "no" && <p style={p}>Nothing was changed. You can close this page.</p>}
 
         {step === "password" && (
@@ -109,7 +109,7 @@ export default function ConnectPage() {
             {/* 16px: iOS zooms the page into any smaller field on focus. */}
             <input id="desk-password" type="password" autoComplete="current-password" autoFocus value={typed} data-clarity-mask="true" onChange={(e) => setTyped(e.target.value)}
               style={{ width: "100%", boxSizing: "border-box", minHeight: 48, marginTop: 12, padding: "10px 14px", borderRadius: RADIUS.cell, border: `1px solid ${t.ink3}`, background: t.card, color: t.ink1, fontSize: 16, fontFamily: "inherit" }} />
-            <button type="submit" disabled={busy || !typed} style={{ ...btn(true), width: "100%", marginTop: 16 }}>{busy ? "Checking…" : "Sign in"}</button>
+            <button type="submit" disabled={busy || !typed} style={{ ...btn(true), width: "100%", marginTop: 16, opacity: busy || !typed ? 0.6 : 1 }}>{busy ? "Checking…" : "Sign in"}</button>
           </form>
         )}
 
@@ -120,7 +120,7 @@ export default function ConnectPage() {
               {CAN.map((x) => <li key={x}>{x}</li>)}
             </ul>
             <p style={p}>
-              Press Allow only if you just pressed Connect in Claude. You can turn it off in your website&apos;s Settings.
+              Press Allow only if you just pressed Connect on Swapnil Desk in Claude. If anything else brought you here, press Not now. You can turn it off in your website&apos;s Settings.
               {already ? " This replaces the connection you have now." : ""}
             </p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 24 }}>

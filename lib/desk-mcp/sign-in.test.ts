@@ -44,6 +44,7 @@ test("he presses Allow, Claude trades the code, and the token opens the connecti
   const to = await allowed(d);
   assert.equal(to.origin + to.pathname, CALLBACK);
   assert.equal(to.searchParams.get("state"), "s&1=/");
+  assert.equal(to.searchParams.get("iss"), SITE, "Claude can tell who gave the code");
   const code = to.searchParams.get("code")!;
   assert.match(code, /^[A-Za-z0-9_-]{43}$/);
   assert.ok(!JSON.stringify(d.sql.prepare("SELECT * FROM settings").all()).includes(code), "the code itself is not stored");
@@ -111,6 +112,19 @@ test("requests of another shape are refused, and leave a connection as it is", a
   assert.equal(await verifyDeskKey(`Bearer ${token}`, d.db), true);
 });
 
+test("a key pasted into Claude before opens nothing, and its row goes when he connects or turns off", async () => {
+  for (const act of [async (d: SqliteD1) => void (await mintDeskKey(d.db)), (d: SqliteD1) => revokeDeskKey(d.db)]) {
+    const d = sqliteD1();
+    await allowed(d);
+    const old = `desk_${"k".repeat(43)}`;
+    d.sql.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('desk_mcp_key_hash', ?, 1)").run(createHash("sha256").update(old).digest("hex"));
+    assert.equal(await verifyDeskKey(`Bearer ${old}`, d.db), false);
+    assert.equal((await deskKeyStatus(d.db)).exists, false);
+    await act(d);
+    assert.equal((d.sql.prepare("SELECT count(*) AS n FROM settings WHERE key = 'desk_mcp_key_hash'").get() as { n: number }).n, 0);
+  }
+});
+
 test("turning the connection off also drops a sign-in half done", async () => {
   const d = sqliteD1();
   const code = (await allowed(d)).searchParams.get("code")!;
@@ -126,7 +140,7 @@ test("with no database nothing is given, and it says to try again", async () => 
 
 test("only Claude's own address, S256 and this connection make an ask", () => {
   assert.deepEqual(readAsk(address()), { clientId: CLIENT, challenge: CHALLENGE, state: "s&1=/" });
-  assert.ok(readAsk(address({ state: null, resource: null })));
+  assert.ok(readAsk(address({ state: null })));
   assert.ok(readAsk(address({ resource: `${RESOURCE}/` })));
   for (const over of [
     { redirect_uri: "https://claude.ai.example.com/api/mcp/auth_callback" }, { redirect_uri: `${CALLBACK}/` }, { redirect_uri: `${CALLBACK}?x=1` }, { redirect_uri: null },
@@ -134,6 +148,14 @@ test("only Claude's own address, S256 and this connection make an ask", () => {
     { response_type: "token" }, { client_id: "" }, { client_id: "c".repeat(501) }, { state: "s".repeat(4001) }, { resource: "https://example.com/mcp" },
   ] as Record<string, string | null>[]) assert.equal(readAsk(address(over)), null, JSON.stringify(over).slice(0, 80));
   assert.equal(readAsk(""), null);
+});
+
+test("a sign-in begun for another connector is refused, however its address is put together", () => {
+  const other = "https://example.com/mcp";
+  assert.equal(readAsk(address({ resource: other })), null);
+  assert.equal(readAsk(address({ resource: null })), null, "one that names no connection");
+  assert.equal(readAsk(`${address()}&resource=${encodeURIComponent(other)}`), null, "ours put in front of theirs");
+  assert.equal(readAsk(`?resource=${encodeURIComponent(other)}&${address().slice(1)}`), null);
 });
 
 test("registration gives every Claude client the one name, and refuses any other address", async () => {

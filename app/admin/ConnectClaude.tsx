@@ -97,7 +97,7 @@ export function ConnectClaude(p: { t: Tokens; apiKey?: string }) {
   const link: React.CSSProperties = { background: "transparent", border: 0, padding: "4px 2px", color: t.teal, fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 };
   const strong = (text: string): React.ReactNode => <span style={{ fontWeight: 600, color: t.ink1, overflowWrap: "anywhere" }}>{text}</span>;
   const copier = (text: string, what: string): React.ReactNode => (
-    <button type="button" onClick={() => void copy(text)} aria-label={`Copy the ${what}`} style={link}>{copied === text ? "Copied" : "Copy"}</button>
+    <button type="button" onClick={() => void copy(text)} aria-label={`Copy the ${what}`} style={{ ...link, minHeight: 44, minWidth: 44 }}>{copied === text ? "Copied" : "Copy"}</button>
   );
   const row: React.CSSProperties = { display: "flex", flexWrap: "wrap", gap: 10, marginTop: 16 };
 
@@ -141,11 +141,11 @@ export function ConnectClaude(p: { t: Tokens; apiKey?: string }) {
 
       {status && !status.exists && (
         <>
-          <div style={{ marginTop: 16, fontSize: FS.base, color: t.ink2 }}>{strong("Not connected yet.")} To connect it:</div>
+          <div style={{ marginTop: 16, fontSize: FS.base, color: t.ink2 }}>{strong("Not connected yet.")} If {CONNECTOR_NAME} is already in Claude, press {strong("Reconnect")} there. If you added it with a key, remove it first. To add it:</div>
           <ol style={{ margin: "12px 0 0", paddingLeft: 22, listStyle: "decimal", display: "grid", gap: 8, fontSize: FS.base, lineHeight: 1.5, color: t.ink2 }}>
             <li>In Claude&apos;s connectors, press {strong("Add")}, then {strong("Add custom connector")}.</li>
-            <li>URL: {strong(CONNECTOR_URL)} {copier(CONNECTOR_URL, "address")}</li>
-            <li>Name: {strong(CONNECTOR_NAME)} {copier(CONNECTOR_NAME, "name")}</li>
+            <li>URL: {strong(CONNECTOR_URL)} {copier(CONNECTOR_URL, "address")} Press {strong("Continue")} if you see it.</li>
+            <li>Name: exactly {strong(CONNECTOR_NAME)} {copier(CONNECTOR_NAME, "name")} Keep the sign-in Claude picked.</li>
             <li>Press {strong("Add")}, then {strong("Connect")}. This website opens: press {strong("Allow")}.</li>
           </ol>
           <div role="status" style={{ marginTop: copied === "manual" ? 12 : 0, fontSize: FS.sm, color: t.ink2 }}>

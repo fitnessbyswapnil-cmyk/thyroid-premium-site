@@ -19,7 +19,9 @@ import { adminKeyMatches } from "../admin-key.ts";
 import { SETTINGS_TABLE_SQL } from "../bridge-settings.ts";
 import { getLedgerDb, type D1Database } from "../ledger.ts";
 
-const HASH_KEY = "desk_mcp_key_hash";
+const HASH_KEY = "desk_mcp_token_hash";
+/** The row of the pasted key the connection used first. Nothing reads it; it is deleted with the others. */
+const PASTED_KEY = "desk_mcp_key_hash";
 const USED_KEY = "desk_mcp_key_used";
 /** The row of a sign-in he has allowed and Claude has not finished yet (lib/desk-mcp/sign-in.ts). */
 export const CODE_KEY = "desk_mcp_code";
@@ -74,7 +76,7 @@ export async function mintDeskKey(db?: D1Database | null): Promise<string> {
   const key = PREFIX + randomToken();
   await d.batch([
     d.prepare(UPSERT_SQL).bind(HASH_KEY, await sha256Hex(key), Date.now()),
-    d.prepare("DELETE FROM settings WHERE key = ?1").bind(USED_KEY),
+    d.prepare("DELETE FROM settings WHERE key IN (?1, ?2)").bind(USED_KEY, PASTED_KEY),
   ]);
   return key;
 }
@@ -82,7 +84,7 @@ export async function mintDeskKey(db?: D1Database | null): Promise<string> {
 /** Forget the token and any sign-in half done: the connection refuses everyone until he allows it again. Throws when it could not be removed. */
 export async function revokeDeskKey(db?: D1Database | null): Promise<void> {
   const d = await needDb(db);
-  await d.prepare("DELETE FROM settings WHERE key IN (?1, ?2, ?3)").bind(HASH_KEY, USED_KEY, CODE_KEY).run();
+  await d.prepare("DELETE FROM settings WHERE key IN (?1, ?2, ?3, ?4)").bind(HASH_KEY, USED_KEY, CODE_KEY, PASTED_KEY).run();
 }
 
 /** Whether the connection is on, since when, and when it was last used (to within five minutes). Throws when it cannot be read. */

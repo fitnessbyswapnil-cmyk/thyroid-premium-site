@@ -47,6 +47,7 @@ export const authorizationServer = (): Response =>
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     client_id_metadata_document_supported: true,
+    authorization_response_iss_parameter_supported: true,
   });
 
 /** Registration stores nothing: every client that takes codes at CALLBACK is told the same name. */
@@ -82,6 +83,8 @@ export async function allowSignIn(ask: SignInAsk, db?: D1Database | null): Promi
   const to = new URL(CALLBACK);
   to.searchParams.set("code", code);
   if (ask.state) to.searchParams.set("state", ask.state);
+  // Who gave the code (RFC 9207), so it is traded here and nowhere else.
+  to.searchParams.set("iss", SITE);
   return to.toString();
 }
 
@@ -104,7 +107,7 @@ export async function tradeCode(req: Request, db?: D1Database | null): Promise<R
   const code = form.get("code") ?? "";
   const verifier = form.get("code_verifier") ?? "";
   if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !code) return refuse("invalid_request", "code and code_verifier are needed.");
-  if (!sameResource(form.get("resource"))) return refuse("invalid_target", "Not this connection.");
+  if (!form.getAll("resource").every(sameResource)) return refuse("invalid_target", "Not this connection.");
   if (!/^[A-Za-z0-9_-]{43}$/.test(code)) return refuse("invalid_grant", BAD_CODE);
   try {
     const d = await needDb(db);
