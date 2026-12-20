@@ -6,7 +6,7 @@
  * ONE RUN
  *  1. Outside 9 am to 9 pm IST: nothing is read or sent.
  *  2. The Leads sheet (read once by the poll): every woman whose call began
- *     in the last 14 days. Paid, STOP, a cancelled booking or another call
+ *     in the last 14 days. Paid in full or in part, STOP, a cancelled booking or another call
  *     ahead stop her here, before anything else is read.
  *  3. The switch followups_auto (lib/send-modes): "owner" reaches only his
  *     own test identities.

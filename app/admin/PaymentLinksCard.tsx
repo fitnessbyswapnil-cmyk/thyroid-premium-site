@@ -6,8 +6,8 @@
  * A follow-up after a call carries the link for the price he quoted her, and
  * only that price (lib/payment-links payLinkFor). One row per price: paste,
  * Save. An empty box saved removes that price's link. The server checks every
- * link (https, a Cashfree address, not a payment form, not a test link) and
- * its reason is shown on the row, word for word.
+ * link (https, a Cashfree address, not a test link, a form that charges this
+ * price) and its reason is shown on the row, word for word.
  *
  * The rows come from the server's own list (GET .../payment-links `tiers`),
  * and only TYPES are imported from lib/payment-links, which reaches the D1
@@ -101,7 +101,7 @@ export function PaymentLinksCard(p: { t: Tokens; apiKey?: string }) {
         boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`, fontFamily: FONT.sans, lineHeight: 1.5 }}>
       <div style={{ fontFamily: FONT.serif, fontSize: FS.xl, fontWeight: 700, letterSpacing: "-0.015em", lineHeight: 1.2, color: t.ink1 }}>Payment links</div>
       <div style={{ fontSize: FS.md, lineHeight: 1.5, marginTop: 8, color: t.ink2 }}>
-        Paste your Cashfree Payment Link for each price. A follow-up carries the link for the price you quoted her.
+        Paste your Cashfree form or payment link for each price. A follow-up carries the link for the price you quoted her.
       </div>
 
       {loading && !tiers && <div style={{ marginTop: 16, fontSize: FS.base, color: t.ink2 }}>Reading your links…</div>}
@@ -141,7 +141,7 @@ export function PaymentLinksCard(p: { t: Tokens; apiKey?: string }) {
                     {/* 16px: iOS zooms the page into any smaller field on focus. */}
                     <input id={`paylink-${tier}`} type="url" inputMode="url" autoCapitalize="none" autoCorrect="off"
                       autoComplete="off" spellCheck={false} enterKeyHint="done"
-                      placeholder="https://payments.cashfree.com/links/…"
+                      placeholder="https://payments.cashfree.com/forms/…"
                       value={draft} disabled={!stored}
                       aria-invalid={Boolean(errors[tier])}
                       onChange={(e) => {

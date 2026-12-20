@@ -8,14 +8,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   HOLD_REASON_LABEL, REPORT_REASON_LABEL, ROADMAP_CONFIRM_URL, ROADMAP_SENT_URL,
-  aajHealthOf, aajLeadOf, mapMarksOf, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf,
+  aajHealthOf, aajLeadOf, mapMarksOf, planMayGo, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf,
 } from "./aaj-feed.ts";
 import { roadmapMessage } from "./roadmap-copy.ts";
 import { NEEDS_CHECK_REASONS } from "./report-read.ts";
 import { PRICE_TIERS } from "./payment-links.ts";
 import { callOutcomesFrom, noShowCasesForOwner } from "./show-up.ts";
 import { needsOf, type AajCard } from "../app/admin/aaj-model.ts";
-import type { RoadmapHold } from "./roadmap.ts";
+import { BY_HAND, type RoadmapHold } from "./roadmap.ts";
 import type { BookingRecord } from "./metrics.ts";
 import type { CardAction } from "./next-action.ts";
 
@@ -57,7 +57,7 @@ test("price: a held roadmap is one tap per tier, posting her booking uid to the 
     name: "Test Lead",
     why: "More than one price was said on the call. Suggested: ₹25,000.",
     said: null,
-    tiers: [15000, 20000, 25000, 30000],
+    tiers: [15000, 20000, 25000, 30000, 40000],
     post: { url: "/api/admin/roadmap/confirm", body: { bookingUid: "uid_test_1" } },
   });
   // Aaj posts { ...post.body, tier } to post.url; the route reads exactly these two.
@@ -90,6 +90,7 @@ test("send: a priced roadmap whose window is shut is one ask: the reason, wa.me 
   assert.equal(wa.origin + wa.pathname, "https://wa.me/919999900001");
   assert.equal(wa.searchParams.get("text"), roadmapMessage("Test", PAGE), "the words the job itself sends");
   assert.ok(wa.searchParams.get("text")!.includes(PAGE));
+  assert.equal(ask.page, PAGE);
   assert.deepEqual(ask.post, { url: "/api/admin/roadmap/sent", body: { bookingUid: "uid_test_1" } });
   assert.ok(existsSync(join(ROOT, "app", ROADMAP_SENT_URL, "route.ts")), "the route exists");
 });
@@ -97,6 +98,10 @@ test("send: a priced roadmap whose window is shut is one ask: the reason, wa.me 
 test("send: no payment link names the price; no number leaves wa.me empty; a price-tap hold is not a send ask", () => {
   assert.equal(sendAskOf(waiting({ reason: "no_link" }), "Test Lead", "9999900001")?.why, "No payment link saved for ₹25,000: add it in Settings, or send by hand.");
   assert.equal(sendAskOf(waiting(), "Test Lead", "")?.wa, "");
+  // One he sends himself: the same item, with her price.
+  const mine = sendAskOf(waiting({ reason: BY_HAND }), "Test Lead", "9999900001");
+  assert.equal(mine?.why, "Her price is ₹25,000: her plan is ready for you to send.");
+  assert.equal(new URL(mine!.wa).searchParams.get("text"), roadmapMessage("Test", PAGE));
   // A send whose outcome WhatsApp never confirmed: the same item, asking him to check her chat first.
   const unsure = sendAskOf(waiting({ kind: "check_send", reason: "send_unsure" }), "Test Lead", "9999900001");
   assert.equal(unsure?.why, "WhatsApp did not confirm her plan went: check her chat, and send it by hand if it is not there.");
@@ -124,7 +129,29 @@ test("Sent by hand posts the ask's body, her booking uid, through the desk's one
   assert.match(aaj, /n\.kind === "send" \? \(\s*<SendItem /);
   // The route names and numbers her from her booking, the join the price ask uses.
   const today = code("app/api/admin/today/route.ts");
-  assert.match(today, /const j = byUid\.get\(h\.bookingUid\);\s*return priceAskOf\(h, j\?\.name \?\? "", PRICE_TIERS\) \?\? sendAskOf\(h, j\?\.name \?\? "", j\?\.phone \?\? ""\) \?\? \[\];/);
+  assert.match(today, /const j = byUid\.get\(h\.bookingUid\);\s*const price = priceAskOf\(h, j\?\.name \?\? "", PRICE_TIERS\);\s*if \(price\) return price;\s*if \(j && !planMayGo\(j, planStops, planMuted\)\) return \[\];\s*return sendAskOf\(h, j\?\.name \?\? "", j\?\.phone \?\? ""\) \?\? \[\];/);
+  // One STOP read and one do-not-message read for all of them, on every number of theirs, and only when a plan waits.
+  assert.match(today, /const planPhones = roadmapHolds\.flatMap\(\(h\) => phonesOf\(byUid\.get\(h\.bookingUid\)\?\.keys \?\? \[\]\)\);/);
+  assert.match(today, /planPhones\.length \? await Promise\.all\(\[optedOutSet\(planPhones\), messagesOffSet\(\)\]\)/);
+});
+
+test("send: a plan is not offered once she has paid anything, said STOP or is on his do-not-message list, by any of her numbers", () => {
+  const her = (over: { won?: boolean; paid?: (number | null)[] } = {}) => ({
+    won: over.won ?? false, keys: ["e:test.lead@example.com", "p:9999900001", "p:9999900002"], person: { rows: (over.paid ?? [null]).map((paidAmount) => ({ paidAmount })) },
+  });
+  const none = new Set<string>();
+  assert.equal(planMayGo(her(), none, none), true);
+  assert.equal(planMayGo(her({ paid: [null, 299] }), none, none), true, "₹299 is not a part of the fee");
+  assert.equal(planMayGo(her({ won: true }), none, none), false);
+  assert.equal(planMayGo(her({ paid: [2000, null] }), none, none), false, "the token");
+  for (const phone of ["9999900001", "9999900002"]) {
+    assert.equal(planMayGo(her(), new Set([phone]), none), false, "STOP");
+    assert.equal(planMayGo(her(), none, new Set([phone])), false, "do not message");
+  }
+  assert.equal(planMayGo(her(), new Set(["9999900003"]), new Set(["9999900003"])), true, "another woman's number");
+  // A list that could not be read: nothing is offered, as the jobs hold their sends.
+  assert.equal(planMayGo(her(), null, none), false);
+  assert.equal(planMayGo(her(), none, null), false);
 });
 
 // ── Report asks ─────────────────────────────────────────────────────────────

@@ -95,7 +95,7 @@ export const CallExtractionSchema = z.object({
 export type CallExtraction = z.infer<typeof CallExtractionSchema>;
 
 const SYSTEM = `You analyse recorded sales calls for a 1-to-1 thyroid fat-loss coach in India.
-He sells a 3-month coaching programme to women 30+, priced between Rs 15,000 and Rs 30,000.
+He sells a 3-month coaching programme to women 30+, priced between Rs 15,000 and Rs 40,000.
 The call is a free 60-minute consultation. The transcript may mix English, Hindi and Hinglish.
 
 Report what is ON THE TAPE. Never infer, never flatter, never soften.

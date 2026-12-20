@@ -50,6 +50,7 @@ const PHONE = "9999900001";
 const facts = (o: Partial<FollowupFacts> = {}): FollowupFacts => ({
   name: "test lead",
   paid: false,
+  partPaid: false,
   optedOut: false,
   cancelled: false,
   bookedAgain: false,
@@ -133,18 +134,19 @@ test("no link for her price, no follow-up; no anchor, no follow-up", () => {
 test("every stop, both ways: paid, STOP, cancelled, another call booked", () => {
   const cases = [
     ["paid", { paid: true }],
+    ["part_paid", { partPaid: true }],
     ["opted_out", { optedOut: true }],
     ["cancelled", { cancelled: true }],
     ["booked_again", { bookedAgain: true }],
   ] as const;
   for (const [reason, patch] of cases) {
     assert.equal(reasonOf(facts(patch)), reason, `${reason}: stopped`);
-    assert.equal(standingStop({ paid: false, optedOut: false, cancelled: false, bookedAgain: false, ...patch }), reason);
+    assert.equal(standingStop({ paid: false, partPaid: false, optedOut: false, cancelled: false, bookedAgain: false, ...patch }), reason);
     // The template path is stopped the same way.
     assert.equal(reasonOf(facts({ ...patch, thread: shut, templateApproved: true })), reason);
   }
   assert.equal(reasonOf(facts()), "send", "none of them: it goes");
-  assert.equal(standingStop({ paid: false, optedOut: false, cancelled: false, bookedAgain: false }), null);
+  assert.equal(standingStop({ paid: false, partPaid: false, optedOut: false, cancelled: false, bookedAgain: false }), null);
 });
 
 test("a 'not interested' reply stops the round; one from an earlier round, or a plain reply, does not", () => {
@@ -262,13 +264,16 @@ const row = (o: { name?: string; phone?: string; status?: string; date?: string;
 
 test("the sheet: one person per number, her latest past call, and the facts that stop her", () => {
   const [p] = peopleFromSheet({ header: HEADER, rows: [row({})] }, NOW);
-  assert.deepEqual(p, { phone10: PHONE, name: "Test Lead", email: "lead@example.com", sessionAt: ANCHOR, paid: false, cancelled: false, bookedAgain: false });
+  assert.deepEqual(p, { phone10: PHONE, name: "Test Lead", email: "lead@example.com", sessionAt: ANCHOR, paid: false, partPaid: false, cancelled: false, bookedAgain: false });
 
   // A programme sale on ANY of her rows; a ₹299 consult is not one.
   const paid = peopleFromSheet({ header: HEADER, rows: [row({}), row({ date: "", paid: "20000" })] }, NOW);
   assert.equal(paid[0].paid, true);
   assert.equal(peopleFromSheet({ header: HEADER, rows: [row({ paid: "299" })] }, NOW)[0].paid, false);
   assert.equal(peopleFromSheet({ header: HEADER, rows: [row({ closed: "₹25,000" })] }, NOW)[0].paid, true);
+  for (const [cell, partPaid] of [["299", false], ["1999", false], ["2000", true], ["₹12,000", true]] as const) {
+    assert.equal(peopleFromSheet({ header: HEADER, rows: [row({ paid: cell })] }, NOW)[0].partPaid, partPaid, cell);
+  }
 
   assert.equal(peopleFromSheet({ header: HEADER, rows: [row({ status: "Cancelled" })] }, NOW)[0].cancelled, true);
   // Another booking ahead, not cancelled: she is booked again. A cancelled one ahead is not.

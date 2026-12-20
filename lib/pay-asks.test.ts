@@ -545,7 +545,7 @@ test("auto: a payment of exactly a programme price, her lead id on one quiz row,
 });
 
 test("auto: an amount that is not exactly a price stays a card", () => {
-  for (const amount of [15000.5, 17500, 19999, 20001, 40000]) {
+  for (const amount of [15000.5, 17500, 19999, 20001, 35000, 45000]) {
     assert.deepEqual(brief(plan([pay("order_x", ASHA.id, amount, HOURS_2)])), [["hold", "order_x", "not_a_tier"]], String(amount));
   }
   // Below the programme bar: neither a card nor a sale, as before.

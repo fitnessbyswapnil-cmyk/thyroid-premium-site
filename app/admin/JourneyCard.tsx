@@ -387,7 +387,7 @@ function MarkCallControl({ t, card, hooks }: { t: Tokens; card: ClientCard; hook
         <div style={{ marginTop: 14, padding: "16px", background: t.sunk, borderRadius: RADIUS.cell }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
             <span style={{ fontFamily: FONT.sans, fontSize: FS.sm, fontWeight: 500, color: t.ink1, marginRight: 4 }}>Price you named</span>
-            {[0, 15000, 20000, 25000, 30000].map((amt) => (
+            {[0, 15000, 20000, 25000, 30000, 40000].map((amt) => (
               <button key={amt} type="button" className="desk-lift" onClick={() => setPriced(amt)} style={pill(priced === amt, t.teal)}>
                 {amt === 0 ? "None" : inr(amt)}
               </button>
@@ -490,7 +490,7 @@ function PaidForm({ t, ask, hooks, nowMs, callFacts, note }: { t: Tokens; ask: R
   // Older than 7 days: on, and locked. Otherwise his choice.
   const recordOnly = when.stale || tick;
   const dmAnswer = dm || (ask.dmPresent ?? "").trim().toLowerCase();
-  const amounts = ask.pitched > 0 ? [ask.pitched] : [15000, 20000, 25000, 30000];
+  const amounts = ask.pitched > 0 ? [ask.pitched] : [15000, 20000, 25000, 30000, 40000];
 
   const markClosed = (amount: number, collected?: number) =>
     once("paid", async () => {

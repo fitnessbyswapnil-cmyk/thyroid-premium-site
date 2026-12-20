@@ -148,14 +148,24 @@ the run and logs one line.
 
 ## 2. Decisions already made — do not re-litigate without new information
 
-**The Cashfree hosted form is not the payment path.** It was proposed repeatedly
-and rejected each time. `lib/cashfree-payload.ts` normalises FORM webhooks to
-`payment: null`, so a payment made there never stamps Paid, never fires
-`booking_confirmation`, and never fires `Schedule`. Two real ₹1 test payments went
-through it (`CFPay_thyroid-session_…`, `CFPay_tempppp_…`) and are invisible to the
-system to this day; one recorded `Name: N/A, email: no-reply@cashfree.com`. The
-tracked path mints `thyroid_<leadId>_<timestamp>`. If a payment id does not start
-with `thyroid_`, it did not go through the funnel.
+**Cashfree hosted forms are the programme payment path** (owner decision,
+20-Dec-2026; this replaces the earlier decision against them). He makes one form
+per programme price, and one for the ₹2,000 token, and saves each link on the
+desk (`lib/payment-links.ts`, D1 `settings`, keys `paylink:<amount>`). The token
+is not a price: it is kept apart from the price tiers. Saving a form's link reads
+the form's page once and refuses a form that does not exist or that charges
+another amount.
+
+A payment made on a form is recorded through the gateway webhook: Cashfree sends
+`PAYMENT_SUCCESS_WEBHOOK` with an order id `CFPay_…` and the form's id in
+`order_tags.cf_form_id`, `lib/cashfree-payload.ts` reads it as source `ORDER`, and
+`/api/cashfree-webhook` writes it to her Leads row and the D1 payments ledger.
+Real form payments confirm it. Cashfree also sends a separate
+`PAYMENT_FORM_ORDER_WEBHOOK` copy, which is skipped; nothing is lost. A `CFPay_…`
+reference carries no lead id (only `thyroid_<leadId>_<timestamp>` does), so her
+row is found by her phone, then her email. Nothing goes to Meta or to her
+WhatsApp from that webhook: the sale reaches Meta only as the Purchase recorded
+from the desk.
 
 **Every stage handoff must pass through our own domain first.** WhatsApp buttons
 point at `/complete-payment?leadId={{1}}` and `/session-booked?leadId={{1}}`, never

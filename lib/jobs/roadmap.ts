@@ -19,9 +19,11 @@
  *   she replied STOP                       skipped (opted_out)
  *   on his do-not-message list             skipped (messages_off)
  *   a programme payment on her Leads row   skipped (paid)
+ *   a part of the fee paid (the token)     skipped (part_paid)
  *   too early                              skipped (not_yet)
  *   already sent                           skipped (already_sent)
  *   a claim from an earlier send is held   skipped (in_flight)
+ *   he sends it himself                    skipped (by_hand), nothing written
  *   no price yet: lib/roadmap decideRoadmap reads her recording consent, the
  *     facts from the transcript and any price typed on the desk. Hold → the
  *     row waits for his price tap (Needs you: Confirm price). Send → the price
@@ -49,7 +51,7 @@ import type { Modes } from "../send-modes.ts";
 import type { Flags } from "../automation-flags.ts";
 import type { WhatsAppResult } from "../whatsapp.ts";
 import { modeCovers } from "../send-modes.ts";
-import { payLinkFor, type PaymentLinks } from "../payment-links.ts";
+import { TOKEN_AMOUNT, payLinkFor, type PaymentLinks } from "../payment-links.ts";
 import { PROGRAMME_MIN_AMOUNT, isTestIdentity, looksLikeTestData } from "../metrics.ts";
 import { parseAmountCell } from "../payment-row.ts";
 import { replyWindow } from "../summary.ts";
@@ -58,6 +60,7 @@ import { isWithinSendingHoursIST } from "../reminder-plan.ts";
 import { sendDidNotGo } from "../show-up.ts";
 import { ROADMAP_TEMPLATE, roadmapMessage, roadmapTemplateParams } from "../roadmap-copy.ts";
 import {
+  BY_HAND,
   callRecordingConsents,
   claimRoadmapSend,
   decideRoadmap,
@@ -184,7 +187,8 @@ export function typedPriceOf(c: Pick<CallLike, "pricePitched" | "extractedBy">):
   return n != null && n > 0 ? n : null;
 }
 
-export type LeadFacts = { leadIds: string[]; name: string; email: string; paid: boolean };
+/** `partPaid`: a payment of TOKEN_AMOUNT or more, a part of the fee when she is not `paid`. */
+export type LeadFacts = { leadIds: string[]; name: string; email: string; paid: boolean; partPaid: boolean };
 
 /**
  * Her Leads rows by her last ten digits: every lead id (for the consent
@@ -210,13 +214,14 @@ export function leadsByPhone(sheet: { header: string[]; rows: string[][] }): Map
   for (const r of sheet.rows) {
     const phone10 = indianPhone10(cell(r, C.phone));
     if (!phone10) continue;
-    const f = out.get(phone10) ?? { leadIds: [], name: "", email: "", paid: false };
+    const f = out.get(phone10) ?? { leadIds: [], name: "", email: "", paid: false, partPaid: false };
     const id = cell(r, C.leadId);
     if (id && !f.leadIds.includes(id)) f.leadIds.push(id);
     f.name = cell(r, C.name) || f.name;
     f.email = cell(r, C.email) || f.email;
     f.paid =
       f.paid || amount(r, C.closed) > 0 || amount(r, C.programmeValue) > 0 || amount(r, C.paidAmount) >= PROGRAMME_MIN_AMOUNT;
+    f.partPaid = f.partPaid || amount(r, C.paidAmount) >= TOKEN_AMOUNT;
     out.set(phone10, f);
   }
   return out;
@@ -303,9 +308,11 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
       if (stop.has(c.phone10)) skip("opted_out");
       else if (off.has(c.phone10)) skip("messages_off");
       else if (c.lead?.paid) skip("paid");
+      else if (c.lead?.partPaid) skip("part_paid");
       else if (now < c.call.endMs + WAIT_AFTER_END_MS) skip("not_yet");
       else if (row?.status === "sent") skip("already_sent");
       else if (row?.claimed_at != null) skip("in_flight");
+      else if (row?.status === "ready" && row.hold_reason === BY_HAND) skip("by_hand");
       else todo.push({ ...c, row, phoneKey: await phoneKeyOf(c.phone10), consent: "unknown" });
     }
     // Her recording consent, read once for every call that still needs a price.

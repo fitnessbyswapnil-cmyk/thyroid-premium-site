@@ -5,14 +5,15 @@
  *
  *   - no key, a wrong key, or the Duet key: 401, and lib/roadmap is never called;
  *   - the owner key: lib/roadmap is called once, with the ledger, her booking
- *     uid, the tier (confirm) or { via: "phone", now } (sent);
+ *     uid, the tier and by hand or not (confirm) or { via: "phone", now } (sent);
  *   - a body it cannot use: 400, nothing called; no ledger: 503.
  *
  * Node's test runner resolves neither "@/..." nor the routes' fakes, so a
  * resolve hook (node:module registerHooks) maps "@/" to the repository root
  * and "../../_lib" to the real files, and, for these two route files only,
  * "@/lib/ledger" and "@/lib/roadmap" to modules that record their calls on
- * globalThis. Every key is made up.
+ * globalThis. Every key is made up. lib/roadmap-by-hand.test.ts runs the same
+ * routes over real SQLite.
  */
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -38,6 +39,10 @@ export async function confirmRoadmapPrice(...args) {
   globalThis.__roadmapFakes.calls.push(["confirmRoadmapPrice", ...args]);
   return globalThis.__roadmapFakes.confirmReply;
 }
+export const BY_HAND = "by_hand";
+export async function ensureRoadmap() { throw new Error("not used here"); }
+export async function moveRoadmapPhone() { throw new Error("not used here"); }
+export const roadmapUrl = (token) => "https://desk.example.test/r/" + token;
 export async function readRoadmap(db, uid) { return globalThis.__roadmapFakes.rows[uid] ?? null; }
 export async function phoneKeyOf(phone) { return "key:" + String(phone).replace(/\\D/g, "").slice(-10); }
 export async function markRoadmapSent(...args) {
@@ -82,14 +87,17 @@ const DUET_KEY = "d".repeat(32);
 const DB = { fake: "ledger" };
 const UID = "uid_test_roadmap_1";
 
-type Fakes = { db: object | null; calls: unknown[][]; confirmReply: unknown; sentReply: boolean; rows: Record<string, { phone_key: string }> };
+type Fakes = { db: object | null; calls: unknown[][]; confirmReply: unknown; sentReply: boolean; rows: Record<string, { phone_key: string; token: string; price: number }> };
 const fakes = (): Fakes => (globalThis as unknown as { __roadmapFakes: Fakes }).__roadmapFakes;
 
 beforeEach(() => {
   process.env.ADMIN_DASH_KEY = OWNER_KEY;
   process.env.DUET_DESK_KEY = DUET_KEY;
-  (globalThis as unknown as { __roadmapFakes: Fakes }).__roadmapFakes = { db: DB, calls: [], confirmReply: { ok: true }, sentReply: true, rows: { [UID]: { phone_key: "key:9000000001" } } };
+  (globalThis as unknown as { __roadmapFakes: Fakes }).__roadmapFakes = { db: DB, calls: [], confirmReply: { ok: true }, sentReply: true, rows: { [UID]: { phone_key: "key:9000000001", token: "made-up", price: 25000 } } };
 });
+
+const PLAN = { url: "https://desk.example.test/r/made-up", price: 25000 };
+const DONE = { ok: true, ...PLAN, hasLink: false };
 
 type Post = (req: Request) => Promise<Response>;
 const confirmRoute = async () => ((await import("../app/api/admin/roadmap/confirm/route.ts")) as unknown as { POST: Post }).POST;
@@ -121,9 +129,10 @@ test("confirm: the owner key sets the tier on her booking, with the ledger and t
   const POST = await confirmRoute();
   const before = Date.now();
   const r = await reply(await POST(post("/api/admin/roadmap/confirm", { bookingUid: ` ${UID} `, tier: 25000 }, OWNER_KEY)));
-  assert.deepEqual(r, { status: 200, body: { ok: true } });
+  assert.deepEqual(r, { status: 200, body: DONE });
   assert.equal(fakes().calls.length, 1);
-  const [fn, db, uid, tier, now] = fakes().calls[0];
+  const [fn, db, uid, tier, now, byHand] = fakes().calls[0];
+  assert.equal(byHand, false);
   assert.equal(fn, "confirmRoadmapPrice");
   assert.equal(db, DB);
   assert.equal(uid, UID, "trimmed");
@@ -139,7 +148,7 @@ test("confirm: a tier that is not a number reaches lib/roadmap as NaN, and its r
   assert.ok(Number.isNaN(fakes().calls[0][3] as number));
   for (const [reason, status] of [["not_found", 404], ["already_sent", 409], ["in_flight", 409]] as const) {
     fakes().confirmReply = { ok: false, reason };
-    assert.deepEqual(await reply(await POST(post("/api/admin/roadmap/confirm", { bookingUid: UID, tier: 25000 }, OWNER_KEY))), { status, body: { error: reason } });
+    assert.deepEqual(await reply(await POST(post("/api/admin/roadmap/confirm", { bookingUid: UID, tier: 25000 }, OWNER_KEY))), { status, body: { error: reason, ...(reason === "already_sent" ? PLAN : {}) } });
   }
 });
 
@@ -163,7 +172,7 @@ test("confirm: with a phone, the price is set only when the plan is for that num
     assert.equal(r.body.error, "phone_mismatch");
   }
   assert.deepEqual(fakes().calls, []);
-  for (const hers of ["9000000001", "+91 90000 00001"]) assert.deepEqual(await send(hers), { status: 200, body: { ok: true } });
+  for (const hers of ["9000000001", "+91 90000 00001"]) assert.deepEqual(await send(hers), { status: 200, body: DONE });
   assert.equal(fakes().calls.length, 2);
   fakes().confirmReply = { ok: false, reason: "not_found" };
   assert.deepEqual(await send("9000000001", "uid_test_none"), { status: 404, body: { error: "not_found" } });

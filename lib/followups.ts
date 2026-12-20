@@ -16,6 +16,8 @@
  *
  * STOPS (no follow-up at all this round)
  *  - she paid for the programme;
+ *  - she paid a part of the fee (the ₹2,000 token or more): the saved links
+ *    are for the full price;
  *  - she replied STOP;
  *  - she wrote that she is not interested (isNotInterested), on or after the
  *    day of the call;
@@ -54,6 +56,7 @@ import { firstName } from "./draft-message.ts";
 import { replyWindow } from "./summary.ts";
 import { normalise } from "./wa-optout.ts";
 import { isWonRow } from "./metrics.ts";
+import { TOKEN_AMOUNT } from "./payment-links.ts";
 import { phoneKey, sessionInstant } from "./reminder-plan.ts";
 import { recipientOf } from "./thank-you.ts";
 
@@ -185,6 +188,8 @@ export type FollowupPerson = {
   sessionAt: number;
   /** A programme sale on any of her rows (lib/metrics isWonRow). */
   paid: boolean;
+  /** A payment of TOKEN_AMOUNT or more on any of her rows: a part of the fee when she is not `paid`. */
+  partPaid: boolean;
   /** The row of that call says Booking Status "Cancelled". */
   cancelled: boolean;
   /** Another booking of hers, not cancelled, is still ahead. */
@@ -230,11 +235,12 @@ export function peopleFromSheet(sheet: { header: string[]; rows: string[][] }, n
     // A number read back as a float ("9876543210.0") is still hers.
     const phone10 = recipientOf(cell(row, C.phone).replace(/\.0$/, ""))?.phone10;
     if (!phone10) continue;
-    const p = byPhone.get(phone10) ?? { phone10, name: "", email: "", sessionAt: 0, paid: false, cancelled: false, bookedAgain: false };
+    const p = byPhone.get(phone10) ?? { phone10, name: "", email: "", sessionAt: 0, paid: false, partPaid: false, cancelled: false, bookedAgain: false };
     byPhone.set(phone10, p);
     if (isWonRow({ closedAmt: amount(cell(row, C.closed)), paidAmount: amount(cell(row, C.paidAmount)), programmeValue: amount(cell(row, C.programmeValue)) })) {
       p.paid = true;
     }
+    if ((amount(cell(row, C.paidAmount)) ?? 0) >= TOKEN_AMOUNT) p.partPaid = true;
     const at = sessionInstant(cell(row, C.session), cell(row, C.session + 1));
     if (at === null) continue;
     const cancelled = /^cancel/i.test(cell(row, C.status));
@@ -299,7 +305,7 @@ export function threadOf(messages: readonly MessageLike[], phone10: string, now:
 
 // ── The decision ─────────────────────────────────────────────────────────────
 
-export type StopReason = "paid" | "opted_out" | "cancelled" | "booked_again";
+export type StopReason = "paid" | "part_paid" | "opted_out" | "cancelled" | "booked_again";
 export type SkipReason =
   | StopReason
   | "no_anchor"
@@ -314,6 +320,7 @@ export type SkipReason =
 export type FollowupFacts = {
   name: string;
   paid: boolean;
+  partPaid: boolean;
   optedOut: boolean;
   cancelled: boolean;
   bookedAgain: boolean;
@@ -343,8 +350,9 @@ export type FollowupSend = {
 export type FollowupDecision = { send: true; plan: FollowupSend } | { send: false; reason: SkipReason };
 
 /** The stops the Leads sheet and the STOP list answer, before anything else is read. */
-export function standingStop(f: Pick<FollowupFacts, "paid" | "optedOut" | "cancelled" | "bookedAgain">): StopReason | null {
+export function standingStop(f: Pick<FollowupFacts, "paid" | "partPaid" | "optedOut" | "cancelled" | "bookedAgain">): StopReason | null {
   if (f.paid) return "paid";
+  if (f.partPaid) return "part_paid";
   if (f.optedOut) return "opted_out";
   if (f.cancelled) return "cancelled";
   if (f.bookedAgain) return "booked_again";

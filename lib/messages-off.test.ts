@@ -18,6 +18,8 @@ import { isMessagesOff, messagesOffSet, withoutMessagesOff, MESSAGES_OFF_KEEP_MS
 import { sqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+/** They say byHand about who sends her plan (lib/roadmap BY_HAND), and send nothing themselves. */
+const PLAN_BY_HAND = ["app/api/admin/roadmap/confirm/route.ts", "lib/desk-mcp/tools-calls.ts", "lib/roadmap.ts"];
 const BY_HAND_ROUTES = ["app/api/admin/messages/route.ts", "app/api/admin/precall/route.ts", "app/api/admin/summary/route.ts"];
 
 type ResolveResult = { url: string; shortCircuit?: boolean };
@@ -353,7 +355,8 @@ test("only lib/whatsapp.ts sends to Meta, and each of its message calls asks the
 
 test("only his typed reply and his two pressed PDFs may say byHand", () => {
   // The type and the rule live in these two; everywhere else the word is a caller.
-  const home = ["lib/messages-off.ts", "lib/whatsapp.ts"];
+  const home = ["lib/messages-off.ts", "lib/whatsapp.ts", ...PLAN_BY_HAND];
+  for (const file of PLAN_BY_HAND) assert.doesNotMatch(SOURCE.find((s) => s.file === file)!.text, /lib\/whatsapp|\/whatsapp\.ts|sendWhatsApp/, file);
   assert.deepEqual(filesWith(/\bbyHand\b/i).filter((f) => !home.includes(f)), BY_HAND_ROUTES);
   assert.equal(SOURCE.find((s) => s.file === "lib/whatsapp.ts")!.text.match(/byHand: true/g), null, "no sender says it for itself");
   for (const route of BY_HAND_ROUTES) {

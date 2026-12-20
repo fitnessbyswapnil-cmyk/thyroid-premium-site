@@ -9,8 +9,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMING_LATER, FLAG_KEYS } from "../automation-flags.ts";
+import { PRICE_TIERS, TOKEN_AMOUNT } from "../payment-links.ts";
 import { CREATIVES_MAX, SYSTEM_TOOLS } from "./tools-system.ts";
 import type { Args, RouteCall } from "./types.ts";
+import { problemWith } from "./validate.ts";
 
 const tool = (name: string) => SYSTEM_TOOLS.find((t) => t.name === name)!;
 const call = (name: string, args: Args = {}) => tool(name).to(args) as RouteCall;
@@ -51,6 +53,12 @@ test("the switches offered are the ones his Settings screen shows", () => {
 
 test("a payment link is sent as typed, and an empty one removes it", () => {
   assert.deepEqual(call("payment_links_set", { amount: 20000, url: "" }).body, { amount: 20000, url: "" });
+});
+
+test("a link can be saved for each price and for the token, and for nothing else", () => {
+  for (const amount of [...PRICE_TIERS, TOKEN_AMOUNT]) assert.equal(problemWith(tool("payment_links_set").input, { amount, url: "" }), null, String(amount));
+  for (const amount of [299, 2001, 22500]) assert.ok(problemWith(tool("payment_links_set").input, { amount, url: "" }), String(amount));
+  for (const name of ["payment_links_get", "payment_links_set"]) assert.match(tool(name).description, /₹2,000 token/);
 });
 
 test("numbers keeps every figure and cuts only the tail of the ads", () => {

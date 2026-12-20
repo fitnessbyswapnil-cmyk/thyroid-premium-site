@@ -8,7 +8,7 @@
  * details.
  */
 import { COMING_LATER, FLAG_KEYS } from "../automation-flags.ts";
-import { PRICE_TIERS } from "../payment-links.ts";
+import { PRICE_TIERS, TOKEN_AMOUNT } from "../payment-links.ts";
 import { MODE_KEYS, SEND_MODES } from "../send-modes.ts";
 import type { Args, DeskTool, Refusal } from "./types.ts";
 
@@ -61,7 +61,7 @@ export const SYSTEM_TOOLS: readonly DeskTool[] = [
   {
     name: "payment_links_get",
     title: "Read the payment links",
-    description: "His Cashfree link for each programme price: { links, tiers, stored }.",
+    description: "His Cashfree link for each programme price, and the one for the ₹2,000 token: { links, tiers, token: { amount, url }, stored }. The token is not a price, so it is never in links or tiers.",
     input: NO_INPUT,
     writes: false,
     to: () => ({ route: "payment-links", method: "GET" }),
@@ -69,11 +69,11 @@ export const SYSTEM_TOOLS: readonly DeskTool[] = [
   {
     name: "payment_links_set",
     title: "Save a payment link",
-    description: "Saves his Cashfree link for one programme price. An empty url removes that price's link. Charges nobody. Only when he asks for this himself.",
+    description: "Saves his Cashfree link for one programme price, or for the ₹2,000 token (amount 2000). A form that is not there, or that charges another amount, is refused. An empty url removes that link. Charges nobody. Only when he asks for this himself.",
     input: {
       type: "object",
       additionalProperties: false,
-      properties: { amount: { type: "integer", enum: PRICE_TIERS }, url: { type: "string", maxLength: 500 } },
+      properties: { amount: { type: "integer", enum: [...PRICE_TIERS, TOKEN_AMOUNT] }, url: { type: "string", maxLength: 500 } },
       required: ["amount", "url"],
     },
     writes: true,
