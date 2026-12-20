@@ -65,7 +65,7 @@ export async function handleRpc(message: unknown, deps: RpcDeps): Promise<RpcRep
       return result(id, {
         protocolVersion: PROTOCOL_VERSIONS.find((v) => v === params.protocolVersion) ?? PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "swapnil-desk", title: "Swapnil Desk", version: deps.version },
+        serverInfo: { name: "swapnil-desk", title: "Swapnilumbarkarfitness MCP", version: deps.version },
         instructions: INSTRUCTIONS,
       });
     case "ping":

@@ -43,12 +43,16 @@ already uses (`SESSION_BOOKED_BASE` in lib/waiting-nudge.ts).
 
 ## When it is sent
 
-By the five-minute poll (`lib/show-up.ts`, stage `noshow_rebook`), never by a
-tap, once per booking (D1 `booking_claims`, kind `noshow_rebook`), 2 to 24
-hours after the slot and only between 09:00 and 21:00 IST, when Cal.com still
-shows that booking live, she has no new call booked, her Leads row has a lead
-id, the switch `noshow_rebook` covers her (it starts at "Only me"), she has not
-replied STOP, the flag `show_up_templates_approved` is on, and one of:
+Once per booking, by the five-minute poll or by his tap on the desk
+(`app/api/admin/send-template`). Both take the same claim first (D1
+`booking_claims`, kind `noshow_rebook`), so only one of them can go.
+
+His tap sends it when he presses it. The poll (`lib/show-up.ts`, stage
+`noshow_rebook`) sends it 2 to 24 hours after the slot and only between 09:00
+and 21:00 IST, when Cal.com still shows that booking live, she has no new call
+booked, her Leads row has a lead id, the switch `noshow_rebook` covers her (it
+starts at "Only me"), she has not replied STOP, the flag
+`show_up_templates_approved` is on, and one of:
 
 1. **He marked the call as not joined** (Today, "No, no-show",
    `app/api/admin/call-outcome`). Marking it as joined before the message goes

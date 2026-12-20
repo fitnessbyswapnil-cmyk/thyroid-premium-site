@@ -81,10 +81,18 @@ test("the WhatsApp check leaves out its setup details and the sheet's own error 
     env: { token: true }, webhook: { callbackUrl: "x" }, signatureMode: "enforce", templateLanguage: "en",
     actions: ["Set A.", "Inbox unreadable — check Google Sheets env vars. (sheet-id-here)"],
   }, {}) as Args;
-  assert.deepEqual(Object.keys(out).sort(), ["actions", "automations", "delivery", "inbox", "optedOut", "receiving", "sending"]);
+  assert.deepEqual(Object.keys(out).sort(), ["actions", "automations", "delivery", "inbox", "optedOut", "receiving", "sending", "templates"]);
+  assert.equal(out.templates, null, "Meta not asked is null, never an empty list");
   assert.equal(out.delivery, null, "unreadable stays null, never zero");
   assert.deepEqual((out.actions as string[])[0], "Set A.");
   assert.doesNotMatch(JSON.stringify(out), /sheet-id-here/);
+});
+
+test("the WhatsApp check lists each template's status at Meta, and nothing else about it", () => {
+  const t = { name: "late_reply_v1", language: "en", status: "PENDING", category: "UTILITY" };
+  const out = tool("whatsapp_status").shape!({ templates: [{ ...t, id: "900", components: [] }] }, {}) as Args;
+  assert.deepEqual(out.templates, [t]);
+  assert.equal((tool("whatsapp_status").shape!({ templates: null }, {}) as Args).templates, null);
 });
 
 test("send_health keeps a part that could not be read as null", () => {

@@ -2,13 +2,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sqliteD1 } from "../sqlite-d1.testkit.ts";
+import { recordLastIn } from "../inbox-last-in.ts";
 import { thankYouReply } from "../thank-you.ts";
 import { INVITE_WORDS } from "../thyrowell-invite-words.ts";
 import { SAME_SEND_MS, SENDS_PER_HOUR, syncNoMessage } from "./guard.ts";
 import { MAX_ANSWER_CHARS, findTool, runTool, type RouteReply } from "./run.ts";
 import { ROUTE_TOOLS } from "./tools.ts";
 import { CALL_HINTS } from "./tools-calls.ts";
-import { CORE_TOOLS } from "./tools-core.ts";
+import { CORE_TOOLS, DESK_VERSION } from "./tools-core.ts";
 import type { Args, DeskTool, RouteCall } from "./types.ts";
 
 const HER = "9000000001";
@@ -129,10 +130,20 @@ test("an answer over the limit is replaced, and a write still says it was done",
   assert.deepEqual(await b.run(write), { ok: true, data: { cut: true } });
 });
 
+test("desk_status is light: three small reads, no write, and the time a message last came in", async () => {
+  const d = sqliteD1();
+  await syncNoMessage(d.db, [BLOCKED], NOW);
+  await recordLastIn(NOW, d.db);
+  const before = [d.reads(), d.writes()];
+  const a = JSON.parse(await runTool(findTool([], "desk_status")!, {}, { db: async () => d.db, callRoute: async () => { throw new Error("no route"); }, optedOut: async () => null }));
+  assert.deepEqual(a.data, { version: DESK_VERSION, listSet: true, blocked: 1, automatic: true, lastMessageAt: NOW });
+  assert.deepEqual([d.reads() - before[0], d.writes() - before[1]], [3, 0]);
+});
+
 test("the core tools: status, list, block one, save the list", async () => {
   const b = await bench(undefined, false);
   const core = (name: string) => findTool([], name)!;
-  assert.deepEqual((await b.run(core("desk_status"))).data, { version: "1.0.0", listSet: false, blocked: 0 });
+  assert.deepEqual((await b.run(core("desk_status"))).data, { version: DESK_VERSION, listSet: false, blocked: 0, automatic: true, lastMessageAt: 0 });
   assert.deepEqual((await b.run(core("set_no_message"), { phone: BLOCKED, on: true })).data, { listSet: false, phones: [BLOCKED] });
   assert.equal((await b.run(core("sync_no_message"), { phones: [] })).error, "bad_phone");
   assert.equal((await b.run(core("sync_no_message"), { phones: ["9000000003", "abcdefghijk"] })).error, "bad_phone");

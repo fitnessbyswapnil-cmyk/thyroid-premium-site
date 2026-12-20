@@ -235,7 +235,7 @@ export async function POST(req: NextRequest) {
   // decide, since it answers 131047 for a shut window anyway.
   if (windowKnown && !thread.open) return shut();
 
-  const sent = await sendWhatsAppDocument(phone, pdf, fileName, caption);
+  const sent = await sendWhatsAppDocument(phone, pdf, fileName, caption, { byHand: true });
   if (sent.windowClosed) return shut();
   if (!sent.sent) {
     const notConfigured = sent.skipped === "whatsapp_not_configured";

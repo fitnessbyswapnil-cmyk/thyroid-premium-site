@@ -187,7 +187,7 @@ test("decideWaitingNudge: every other reason it does not go", () => {
 
 // ── His tap ──────────────────────────────────────────────────────────────────
 
-function nudgeWorld(o: { mode?: SendMode; booking?: UpcomingBooking | "not_found" | null; now?: number; optedOut?: boolean | null; outcome?: () => SendOutcome; db: D1Database | null; ownerAlertPhone?: string }) {
+function nudgeWorld(o: { mode?: SendMode; booking?: UpcomingBooking | "not_found" | null; now?: number; optedOut?: boolean | null; messagesOff?: boolean | null; outcome?: () => SendOutcome; db: D1Database | null; ownerAlertPhone?: string }) {
   const calls = { cal: 0, sends: [] as { to: string; template: string; params: string[] }[], optOut: 0 };
   const deps = {
     readModes: async () => modesOf(o.mode ?? "on"),
@@ -199,6 +199,7 @@ function nudgeWorld(o: { mode?: SendMode; booking?: UpcomingBooking | "not_found
       calls.optOut++;
       return o.optedOut ?? false;
     },
+    isMessagesOff: async () => o.messagesOff ?? false,
     db: async () => o.db,
     send: async (to: string, template: string, params: string[]) => {
       calls.sends.push({ to, template, params });
@@ -278,6 +279,7 @@ test("his tap is refused before the slot, 31 minutes after it, for a cancelled b
     [{ db: d.db, booking: "not_found" }, "not_found"],
     [{ db: d.db, booking: null }, "cal_unavailable"],
     [{ db: d.db, optedOut: true }, "opted_out"],
+    [{ db: d.db, messagesOff: true }, "messages_off"],
     [{ db: d.db, booking: booking({ meet: false }) }, "no_meet_link"],
     [{ db: d.db, ownerAlertPhone: `91${PHONE}` }, "owner_number"],
     [{ db: null }, "no_ledger"],
@@ -402,12 +404,13 @@ test("waitingTapsOf: each tap once per message id, with the message it was tappe
   assert.deepEqual(waitingTapsOf({}), []);
 });
 
-function replyWorld(o: { mode?: SendMode; db: D1Database | null; optedOut?: boolean | null; leadId?: string | Error; outcome?: () => SendOutcome }) {
+function replyWorld(o: { mode?: SendMode; db: D1Database | null; optedOut?: boolean | null; messagesOff?: boolean | null; leadId?: string | Error; outcome?: () => SendOutcome }) {
   const seen = { alerts: [] as string[], texts: [] as { to: string; text: string }[], mirrored: [] as string[] };
   const deps = {
     readModes: async () => modesOf(o.mode ?? "on"),
     db: async () => o.db,
     isOptedOut: async () => o.optedOut ?? false,
+    isMessagesOff: async () => o.messagesOff ?? false,
     leadIdFor: async () => {
       if (o.leadId instanceof Error) throw o.leadId;
       return o.leadId ?? "lead-id-1";
@@ -541,6 +544,7 @@ test("leadIdByPhone: two narrow columns, the newest row with her number, never t
   assert.equal(await leadIdByPhone(open(ids, phones), "9000000002"), "lead-id-other");
   assert.equal(await leadIdByPhone(open(ids, phones), "9000000009"), "");
   assert.equal(await leadIdByPhone(open([PHONE], [PHONE]), PHONE), "", "the header row is never a match");
+  assert.equal(await leadIdByPhone(open([...ids, " "], [...phones, PHONE]), PHONE), "lead-id-new", "a row of hers with no id is passed over");
   const id = colLetter(MATCH_COLUMNS.leadId);
   const ph = colLetter(MATCH_COLUMNS.phone);
   assert.deepEqual(asked[0], { spreadsheetId: "made-up-sheet", ranges: [`${SHEET_NAME}!${id}:${id}`, `${SHEET_NAME}!${ph}:${ph}`], majorDimension: "COLUMNS" });
@@ -590,4 +594,11 @@ test("never sent by a timer: the poll and every job leave the waiting nudge alon
   }
   // His tap is the one way in.
   assert.match(src("app/api/admin/waiting-nudge/route.ts"), /const r = await runWaitingNudge\(uid, \{/);
+});
+
+test("her tap: a number on his do-not-message list gets no line back; he still hears she wants a new time", async () => {
+  const d = await openDb();
+  const w = replyWorld({ db: d.db, messagesOff: true });
+  assert.deepEqual(resultsOf(await runWaitingReplies(tapsOf("I need a new time"), { trusted: true }, w.deps)), ["messages_off"]);
+  assert.deepEqual([w.seen.texts, w.seen.alerts], [[], ["reschedule_asked"]]);
 });

@@ -103,6 +103,7 @@ import {
 } from "@/lib/reminder-plan";
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { optedOutSet, applyOptOut } from "@/lib/wa-optout";
+import { messagesOffSet, withoutMessagesOff, WELCOME_MESSAGES_OFF } from "@/lib/messages-off";
 import { runAllJobs, type JobResult } from "@/lib/jobs";
 import {
   CAP_HOLD_ERROR,
@@ -306,7 +307,14 @@ export async function GET(req: NextRequest) {
     });
     const all: string[][] = (res.data.values as string[][]) ?? [];
     const header = (all[0] ?? []).map((h) => String(h ?? ""));
-    const rows = all.slice(1);
+    // His do-not-message list (lib/messages-off), read once for the whole run.
+    // Every planner below gets rows where a listed woman has no phone, so she
+    // takes no place in a limit, a claim or the send budget. Unreadable: the
+    // marketing lists are held further down, the call reminders go. The
+    // automatic jobs get the rows as they are, and the list itself.
+    const messagesOff = await messagesOffSet({ fresh: true });
+    const sheetRows = all.slice(1);
+    const { rows, off: offRows } = withoutMessagesOff(sheetRows, MATCH_COLUMNS.phone, messagesOff);
     // For the heartbeat: the header came back with the columns the run needs.
     const sheetOk = pollSheetOk(header);
 
@@ -414,6 +422,10 @@ export async function GET(req: NextRequest) {
       cal: freeGate,
       limit: Math.min(limit, WELCOME_LIMIT),
     });
+    // A due welcome of a listed woman is settled with its own stamp, so it
+    // does not sit "due" and is not called a row without a phone.
+    const welcomeOff = welcomePlan.settle.filter((s) => offRows.has(s.rowNumber)).map((s) => s.rowNumber);
+    welcomePlan.settle = welcomePlan.settle.filter((s) => !offRows.has(s.rowNumber));
 
     // Call reminders. Windows are deliberately disjoint: the 24h stage stops
     // at 2h out, the 1h stage runs from 1h to 0. Neither can ever fire after
@@ -521,7 +533,7 @@ export async function GET(req: NextRequest) {
     ].map((c) => c.phone);
     const optedOut = everyone.length ? await optedOutSet(everyone) : new Set<string>();
     // The show-up lists lose the women who replied STOP (counted in showUp.summary).
-    settleShowUpOptOut(showUp, optedOut);
+    settleShowUpOptOut(showUp, optedOut, messagesOff === null);
     // The welcome is marketing. A woman who replied STOP is settled as
     // "optout" rather than left "due", so she is not re-checked every poll.
     const welcomeOpt = applyOptOut(welcomePlan.candidates, optedOut, "marketing");
@@ -542,6 +554,16 @@ export async function GET(req: NextRequest) {
       skipped: { welcome: welcomeOpt.optedOut, stage1: nudge1Opt.optedOut, stage2: nudge2Opt.optedOut, h24: call24Opt.optedOut, h1: call1Opt.optedOut },
       held: { welcome: welcomeOpt.held, stage1: nudge1Opt.held, stage2: nudge2Opt.held },
     };
+    // His do-not-message list unreadable: the same rule as for STOP.
+    const heldForMessagesOff = messagesOff === null
+      ? { welcome: welcomePlan.candidates.length, stage1: freeNudgePlan.candidates.length, stage2: freeNudge2Plan.candidates.length }
+      : { welcome: 0, stage1: 0, stage2: 0 };
+    if (messagesOff === null) {
+      welcomePlan.candidates = [];
+      freeNudgePlan.candidates = [];
+      freeNudge2Plan.candidates = [];
+      console.warn("[payment-reminder] do-not-message list unreadable: welcomes, free nudges and jobs held this run, call reminders sent");
+    }
     if (optedOut === null) {
       console.warn(`[payment-reminder] opt-out list unreadable: free nudges held this run (stage1=${nudge1Opt.held} stage2=${nudge2Opt.held}), call reminders sent`);
     }
@@ -641,7 +663,7 @@ export async function GET(req: NextRequest) {
       now: runAt,
       v3For: v3Covers,
       flows,
-      optedOut,
+      optedOut: messagesOff === null ? null : optedOut,
       civilHour: isWithinSendingHoursIST(runAt),
     });
     // At most one report request per run: a woman whose 24 h reminder this run
@@ -710,6 +732,10 @@ export async function GET(req: NextRequest) {
       // Women skipped because they replied STOP, per job, and nudges held
       // because the list could not be read. Counts only.
       optOut,
+      // His do-not-message list (lib/messages-off), counts only: sheet rows
+      // left out of every plan, and marketing held because the list could not
+      // be read.
+      messagesOff: { listReadable: messagesOff !== null, rows: offRows.size, welcomesSettled: welcomeOff.length, held: heldForMessagesOff },
       // Marketing templates held because Meta blocked one to that number in
       // the last 24 hours (#131049). Not sent, not stamped. Counts only.
       heldForCap,
@@ -737,7 +763,7 @@ export async function GET(req: NextRequest) {
       welcome: {
         due: welcomePlan.due,
         toSend: welcomePlan.candidates.length,
-        settled: welcomePlan.settle.length + welcomeOptedOut.length,
+        settled: welcomePlan.settle.length + welcomeOptedOut.length + welcomeOff.length,
         skipped: welcomePlan.skipped,
       },
       // The free nudges' Cal.com check (B7), in every response. `open: false`
@@ -807,7 +833,8 @@ export async function GET(req: NextRequest) {
     const runJobs = async (takeSend: () => boolean): Promise<JobResult[] | null> => {
       if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;
       const jobs = await runAllJobs({
-        now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows }, optedOut: (phones) => optedOutSet([...phones]),
+        now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows: sheetRows }, optedOut: (phones) => optedOutSet([...phones]),
+        messagesOff,
         calBookings: callGate?.activeStarts ?? null,
       });
       for (const j of jobs) {
@@ -835,6 +862,7 @@ export async function GET(req: NextRequest) {
         wouldSettleWelcome: [
           ...welcomePlan.settle,
           ...welcomeOptedOut.map((c) => ({ rowNumber: c.rowNumber, outcome: WELCOME_OPTED_OUT })),
+          ...welcomeOff.map((rowNumber) => ({ rowNumber, outcome: WELCOME_MESSAGES_OFF })),
         ],
         wouldNudgeFreeBooking: freeNudgePlan.candidates.map(describeFixed(FREE_NUDGE_TEMPLATE)),
         wouldNudgeFreeBookingDay3: freeNudge2Plan.candidates.map(describeFixed(FREE_NUDGE_TEMPLATE2)),
@@ -915,6 +943,7 @@ export async function GET(req: NextRequest) {
       !welcomePlan.candidates.length &&
       !welcomePlan.settle.length &&
       !welcomeOptedOut.length &&
+      !welcomeOff.length &&
       !call24Plan.candidates.length &&
       !call1Plan.candidates.length &&
       !freeNudgePlan.candidates.length &&
@@ -971,7 +1000,7 @@ export async function GET(req: NextRequest) {
       freeNudge2AtCol = claim(freeNudge2AtCol, FREE_NUDGE2_AT_TITLE);
       // The Welcome column itself is placed by quiz-lead when it queues the
       // first welcome, so a due row always has it; only "Welcome At" may be new.
-      if (welcomePlan.candidates.length || welcomePlan.settle.length || welcomeOptedOut.length) {
+      if (welcomePlan.candidates.length || welcomePlan.settle.length || welcomeOptedOut.length || welcomeOff.length) {
         welcomeSentCol = claim(welcomeSentCol, WELCOME_HEADER);
         welcomeAtCol = claim(welcomeAtCol, WELCOME_AT_HEADER);
       }
@@ -1159,6 +1188,7 @@ export async function GET(req: NextRequest) {
     };
     for (const s of welcomePlan.settle) stampWelcome(s.rowNumber, s.outcome);
     for (const c of welcomeOptedOut) stampWelcome(c.rowNumber, WELCOME_OPTED_OUT);
+    for (const rowNumber of welcomeOff) stampWelcome(rowNumber, WELCOME_MESSAGES_OFF);
     // The flag for assessment_result_v3, her result with two quick replies
     // (lib/automation-flags): read once per run, and only when a welcome may
     // go. Unreadable reads as off, so she gets v2.

@@ -495,7 +495,7 @@ type StageCounts = {
   alreadySent: number;
   /** She replied STOP. */
   optedOut: number;
-  /** The opt-out list could not be read, and the template is not on the Utility list yet. */
+  /** The STOP list or his do-not-message list could not be read, and the template is not on the Utility list yet. */
   held: number;
   /** A #131049 block in the last 24 hours (lib/wa-cap), marketing templates only. */
   capHeld: number;
@@ -858,14 +858,18 @@ function countToSend(run: ShowUpRun): void {
 /**
  * Drop the women who replied STOP, with the poll's ONE opt-out read (a set of
  * last-ten-digit numbers, or null when it could not be read). Each stage is
- * treated as its template's kind (showUpSendKind). Changes `run` in place.
+ * treated as its template's kind (showUpSendKind). With `messagesOffUnread`
+ * his do-not-message list could not be read: the marketing stages are held,
+ * as for an unreadable STOP list. Changes `run` in place.
  */
-export function settleShowUpOptOut(run: ShowUpRun, optedOut: ReadonlySet<string> | null): ShowUpRun {
+export function settleShowUpOptOut(run: ShowUpRun, optedOut: ReadonlySet<string> | null, messagesOffUnread = false): ShowUpRun {
   const settle = (list: ShowUpSend[], stage: ShowUpStage, counts: StageCounts): ShowUpSend[] => {
-    const r = applyOptOut(list, optedOut, showUpSendKind(SHOW_UP_STAGES[stage].template));
+    const kind = showUpSendKind(SHOW_UP_STAGES[stage].template);
+    const r = applyOptOut(list, optedOut, kind);
+    const hold = messagesOffUnread ? applyOptOut(r.keep, null, kind) : { keep: r.keep, held: 0 };
     counts.optedOut = r.optedOut;
-    counts.held = r.held;
-    return r.keep;
+    counts.held = r.held + hold.held;
+    return hold.keep;
   };
   run.starting10m = settle(run.starting10m, "starting_10m", run.summary.starting10m);
   run.morningOf = settle(run.morningOf, "morning_of", run.summary.morningOf);
@@ -1061,11 +1065,12 @@ export type ShowUpStageDeps = {
 /**
  * Meta answered and said no ("<code>: <message>", lib/whatsapp), or nothing
  * was attempted: the message did not go, so the claim can be freed. Anything
- * else (a timeout, a throw after Meta accepted) is unknown and keeps the
+ * else (a timeout, a throw after Meta accepted, a 5xx answer with no code of
+ * Meta's own) is unknown and keeps the
  * claim: it must never go twice.
  */
 export function sendDidNotGo(r: SendOutcome): boolean {
-  return !r.sent && (!!r.skipped || /^\s*\d+:/.test(r.error ?? ""));
+  return !r.sent && (!!r.skipped || /^\s*(?!5\d\d:)\d+:/.test(r.error ?? ""));
 }
 
 /**

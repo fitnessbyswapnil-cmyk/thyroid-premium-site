@@ -31,6 +31,13 @@ export type JobCtx = {
    */
   optedOut: (phones: readonly string[]) => Promise<ReadonlySet<string> | null>;
   /**
+   * His do-not-message list as this run already read it (lib/messages-off
+   * messagesOffSet), last 10 digits each: no job sends a WhatsApp message to a
+   * number on it. null when the list cannot be read, and then no job sends
+   * one. It is not about email: the onboarding letter and invite still go.
+   */
+  messagesOff: ReadonlySet<string> | null;
+  /**
    * Cal.com's live bookings as this run already read them (no extra read):
    * the start (epoch ms) of each, keyed by her lower-case email and by the
    * last ten digits of her phone (lib/reminder-plan CallReminderCalGate).

@@ -7,7 +7,7 @@
  * new time"), and only when every rule in lib/waiting-nudge says yes:
  * the switch waiting_nudge covers her (it starts at only-me), Cal.com shows
  * the booking live, the slot started at most 30 minutes ago, she has not
- * replied STOP, the booking has a Meet link, and this booking has not had the
+ * replied STOP and is not on his do-not-message list, the booking has a Meet link, and this booking has not had the
  * message already.
  *
  * With `phone`, the booking's number must be that one (last 10 digits), or
@@ -27,6 +27,7 @@ import { getLedgerDb } from "@/lib/ledger";
 import { ownerAlertPhone } from "@/lib/owner-alert";
 import { readModes } from "@/lib/send-modes";
 import { isOptedOut } from "@/lib/wa-optout";
+import { isMessagesOff } from "@/lib/messages-off";
 import { readCalBookingByUid, runWaitingNudge, WAITING_REFUSALS } from "@/lib/waiting-nudge";
 import { isTemplateConfigError, sendTryingLanguages, sendWhatsAppTemplate } from "@/lib/whatsapp";
 
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
     readModes: () => readModes(),
     readBooking: (bookingUid) => readCalBookingByUid({ apiKey: process.env.CAL_API_KEY, uid: bookingUid }),
     isOptedOut: (phone) => isOptedOut(phone),
+    isMessagesOff: (phone) => isMessagesOff(phone),
     db: getLedgerDb,
     send: (to, template, params) => sendTryingLanguages((language) => sendWhatsAppTemplate(to, template, params, language)),
     isConfigError: isTemplateConfigError,

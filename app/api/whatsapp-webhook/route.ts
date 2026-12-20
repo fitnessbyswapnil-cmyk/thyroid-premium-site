@@ -70,6 +70,10 @@
  * gets one line with a link to pick a new time. Trusted deliveries only, in
  * after(), once per tapped message.
  *
+ * LAST MESSAGE TIME (lib/inbox-last-in): once at least one message from her is
+ * in the Messages tab, the time goes into one settings row, in after(). One D1
+ * statement per delivery, and a failure is swallowed.
+ *
  * RESULT BUTTONS (lib/whatsapp runResultButtonReplies, switch result_reply,
  * "owner" until he turns it on, 12-Dec-2026): a tap of "Book my call" or "I
  * have a question" on assessment_result_v3 gets one line back. Trusted
@@ -82,9 +86,11 @@ import { appendMessage } from "@/lib/wa-messages";
 import { saveReportFromWhatsApp } from "@/lib/report-save";
 import { recordStatuses } from "@/lib/wa-status";
 import { isOptedOut, recordOptOut } from "@/lib/wa-optout";
+import { isMessagesOff } from "@/lib/messages-off";
 import { verifyMetaSignature, signatureGate, signatureModeOf } from "@/lib/wa-signature";
 import { processWebhook, type WaWebhook } from "@/lib/wa-webhook";
 import { getLedgerDb } from "@/lib/ledger";
+import { recordLastIn } from "@/lib/inbox-last-in";
 import { recordTemplateMove } from "@/lib/wa-template-moves";
 import {
   FREE_CALL_BOOKING_URL,
@@ -193,6 +199,7 @@ export async function POST(req: NextRequest) {
   const reportAckDeps = {
     readBookings: readUpcoming,
     isOptedOut: (phone: string) => isOptedOut(phone),
+    isMessagesOff: (phone: string) => isMessagesOff(phone),
     db: getLedgerDb,
     sendText: sendWhatsAppText,
     sendVideo: sendWhatsAppVideo,
@@ -218,6 +225,12 @@ export async function POST(req: NextRequest) {
     if (r.appendFailed.length) {
       console.error(`[wa-webhook] ${r.appendFailed.length} of ${r.inbound} inbound message(s) not stored: ${r.appendFailed.join(", ")}`);
     }
+    // The desk reads the Messages tab again when this time moves: once per
+    // delivery, and only after the tab has her message.
+    if (r.stored > 0) {
+      const savedAt = Date.now();
+      after(() => recordLastIn(savedAt));
+    }
   } catch (err) {
     // processWebhook catches per item; this is the last net. Logged loudly but
     // still acknowledged, so Meta does not retry-storm or disable the webhook.
@@ -240,6 +253,7 @@ export async function POST(req: NextRequest) {
             await runPrecallStory(inbounds, { mode: storyMode, trusted: gate.trusted, v3Mode }, {
               readBookings: readUpcoming,
               isOptedOut: (phone) => isOptedOut(phone),
+              isMessagesOff: (phone) => isMessagesOff(phone),
               db: getLedgerDb,
               sendVideo: sendWhatsAppVideo,
               sendText: sendWhatsAppText,
@@ -266,6 +280,7 @@ export async function POST(req: NextRequest) {
             await runRescheduleReplies(taps, { mode: v3Mode, trusted: gate.trusted }, {
               readBookings: readUpcoming,
               isOptedOut: (phone) => isOptedOut(phone),
+              isMessagesOff: (phone) => isMessagesOff(phone),
               db: getLedgerDb,
               sendText: sendWhatsAppText,
               appendMessage,
@@ -296,6 +311,7 @@ export async function POST(req: NextRequest) {
             await runConfirmReplies(confirms, { mode: v3Mode, storyMode, trusted: gate.trusted, modes: sendModes }, {
               readBookings: readUpcoming,
               isOptedOut: (phone) => isOptedOut(phone),
+              isMessagesOff: (phone) => isMessagesOff(phone),
               db: getLedgerDb,
               sendText: sendWhatsAppText,
               sendButtons: sendWhatsAppButtons,
@@ -320,6 +336,7 @@ export async function POST(req: NextRequest) {
             await runReportAnswers(answers, { mode: v3Mode, trusted: gate.trusted }, {
               readBookings: readUpcoming,
               isOptedOut: (phone) => isOptedOut(phone),
+              isMessagesOff: (phone) => isMessagesOff(phone),
               db: getLedgerDb,
               sendText: sendWhatsAppText,
               appendMessage,
@@ -343,6 +360,7 @@ export async function POST(req: NextRequest) {
             await runPartnerAnswers(partnerAnswers, { mode: v3Mode, trusted: gate.trusted, modes: sendModes }, {
               readBookings: readUpcoming,
               isOptedOut: (phone) => isOptedOut(phone),
+              isMessagesOff: (phone) => isMessagesOff(phone),
               db: getLedgerDb,
               sendText: sendWhatsAppText,
               appendMessage,
@@ -371,6 +389,7 @@ export async function POST(req: NextRequest) {
             readModes: sendModes,
             db: getLedgerDb,
             isOptedOut: (phone) => isOptedOut(phone),
+            isMessagesOff: (phone) => isMessagesOff(phone),
             leadIdFor: (phone) => leadIdByPhone(getSheetsClient, phone),
             fallbackLink: FREE_CALL_BOOKING_URL,
             sendText: sendWhatsAppText,
@@ -400,6 +419,7 @@ export async function POST(req: NextRequest) {
           await runResultButtonReplies(resultTaps, { trusted: gate.trusted }, {
             readModes: sendModes,
             isOptedOut: (phone) => isOptedOut(phone),
+            isMessagesOff: (phone) => isMessagesOff(phone),
             claim: async (uid, kind, at) => claimKind(await getLedgerDb(), uid, kind, at),
             bookLink: async (phone) => newTimeLink(await leadIdByPhone(getSheetsClient, phone), FREE_CALL_BOOKING_URL),
             sendText: sendWhatsAppText,

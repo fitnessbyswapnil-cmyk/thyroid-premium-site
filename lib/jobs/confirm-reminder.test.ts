@@ -55,6 +55,7 @@ function setup(o: {
   now?: number;
   dryRun?: boolean;
   optedOut?: string[];
+  messagesOff?: string[] | null;
 } = {}) {
   const store = sqliteD1();
   const db = o.db === undefined ? store.db : o.db;
@@ -82,6 +83,7 @@ function setup(o: {
     db: async () => db,
     sheet: { header: [], rows: [] },
     optedOut: stopListOf(o.optedOut ?? []),
+    messagesOff: o.messagesOff === null ? null : new Set(o.messagesOff ?? []),
   };
   const claims = () => {
     if (!db) return [];
@@ -161,6 +163,7 @@ test("a cancelled booking, another event, or no booking time: nothing", async ()
     messages: [],
     now: NOW,
     optedOut: new Set(),
+    messagesOff: new Set(),
     covers: () => true,
   });
   assert.equal(p.candidates.length, 0);
@@ -263,10 +266,27 @@ test("an unknown outcome keeps the claim: it must never go twice", async () => {
   assert.deepEqual(s.claims(), [`bk_test_1:${CONFIRM_REMINDER_KIND}`]);
 });
 
+test("a server error with no code of Meta's own keeps the claim too", async () => {
+  const s = setup({ send: async () => ({ sent: false, error: "500: unknown" }) });
+  await s.run();
+  assert.equal(s.claims().length, 1);
+});
+
 test("a dependency that throws is reported, never thrown", async () => {
   const s = setup();
   s.deps.readBookings = async () => { throw new Error("boom"); };
   const r = await s.run();
   assert.equal(r.error, "boom");
   assert.equal(r.sent, 0);
+});
+
+test("his do-not-message list: nothing to her, no claim, no send slot; unreadable, nobody gets one", async () => {
+  const s = setup({ messagesOff: [PHONE], budget: 1, bookings: [booking(), booking({ uid: "bk_other", phones: ["9999900002"] })] });
+  const r = await s.run();
+  assert.deepEqual([r.sent, r.skipped.messagesOff, r.skipped.optedOut], [1, 1, undefined]);
+  assert.deepEqual(s.sends.map((x) => x.phone), ["9999900002"]);
+  assert.deepEqual(s.claims(), [`bk_other:${CONFIRM_REMINDER_KIND}`]);
+  const unread = setup({ messagesOff: null });
+  assert.equal((await unread.run()).sent, 0);
+  assert.deepEqual(unread.claims(), []);
 });

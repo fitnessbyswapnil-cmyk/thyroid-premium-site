@@ -56,6 +56,7 @@ type World = {
   noDb?: boolean;
   rows?: string[][];
   optedOut?: string[];
+  messagesOff?: string[] | null;
   mode?: SendMode;
   flags?: Partial<Flags>;
   calls?: CallLike[];
@@ -94,6 +95,7 @@ function world(o: World = {}) {
     db: async () => (o.noDb ? null : d1.db),
     sheet: { header: HEADER, rows: o.rows ?? [row()] },
     optedOut: stopListOf(o.optedOut ?? []),
+    messagesOff: o.messagesOff === null ? null : new Set(o.messagesOff ?? []),
   };
   const deps: Partial<FollowupJobDeps> = {
     roadmapSentAt: o.roadmap
@@ -356,6 +358,8 @@ test("every stop holds at the job, both ways, before her thread or the Calls tab
   const cases: [string, World][] = [
     ["paid", { rows: [row(), row({ date: "", paid: "20000" })] }],
     ["opted_out", { optedOut: [LEAD] }],
+    ["messages_off", { messagesOff: [LEAD] }],
+    ["messages_off_unreadable", { messagesOff: null }],
     ["cancelled", { rows: [row({ status: "Cancelled" })] }],
     ["booked_again", { rows: [row(), row({ date: "2026-12-13", time: "18:00" })] }],
   ];

@@ -143,6 +143,7 @@ const ctx = (db: D1Database | null, o: Partial<JobCtx> = {}): JobCtx => ({
   db: async () => db,
   sheet: { header: HEADER, rows: ROWS },
   optedOut: stopListOf(),
+  messagesOff: new Set(),
   ...o,
 });
 const ON: Partial<Modes> = { sale_auto_record: "on", onboarding_auto: "on" };
@@ -494,4 +495,14 @@ test("the job is in the poll's list", () => {
 test("a payment of any amount is read, so a part below the programme bar still makes the other part ambiguous", () => {
   assert.match(src("lib/jobs/sale-auto.ts"), /readPayments: \(db, now\) => readDuePayments\(db, now, 1\)/);
   assert.equal(DAY, 86_400_000);
+});
+
+test("his do-not-message list is for WhatsApp only: her letter and her invite still go, also when it cannot be read", async () => {
+  for (const messagesOff of [new Set([OWNER.phone]), null]) {
+    const d1 = fakeD1();
+    d1.pay("order_owner", OWNER.id, 20000, NOON - 2 * HOUR);
+    const { deps, seen } = fakes({ modes: ON });
+    await runSaleAutoJobs(ctx(d1.db, { messagesOff }), deps);
+    assert.deepEqual([seen.record.length, seen.letters.length, seen.invites.length], [1, 1, 1]);
+  }
 });

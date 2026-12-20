@@ -54,6 +54,7 @@ import { isTestIdentity, looksLikeTestData } from "./metrics.ts";
 import { replyWindow } from "./summary.ts";
 import { firstName } from "./draft-message.ts";
 import { isOptedOut } from "./wa-optout.ts";
+import { isMessagesOff, MESSAGES_OFF_HINT } from "./messages-off.ts";
 
 export const THANK_YOU_TEMPLATE = "call_thank_you_v1";
 
@@ -164,6 +165,8 @@ export type ThankYouDeps = {
   defer: (work: () => Promise<void>) => void | Promise<void>;
   /** Did she reply STOP? null when the list could not be read (then she is not treated as opted out). */
   optedOut: (phone10: string) => Promise<boolean | null>;
+  /** Is she on his do-not-message list? null when it could not be read (then she is not treated as on it). */
+  messagesOff: (phone10: string) => Promise<boolean | null>;
 };
 
 function liveDeps(): ThankYouDeps {
@@ -191,6 +194,7 @@ function liveDeps(): ThankYouDeps {
       }),
     defer: (work) => work(),
     optedOut: (phone10) => isOptedOut(phone10),
+    messagesOff: (phone10) => isMessagesOff(phone10),
   };
 }
 
@@ -211,7 +215,8 @@ export type SkipReason =
   | "marks_unavailable"
   | "already_sent"
   | "summary_already_sent"
-  | "opted_out";
+  | "opted_out"
+  | "messages_off";
 
 export type ThankYouOutcome =
   | { done: true; via: "session" | "template"; messageId?: string }
@@ -298,6 +303,8 @@ export async function sendThankYou(input: ManualInput, deps: Partial<ThankYouDep
     const prior = marks.thank_you_sent;
     if (markForThisCall(prior, callStart)) return { done: false, reason: "already_sent", sentAt: prior?.at };
 
+    if ((await d.messagesOff(r.phone10).catch(() => null)) === true) return { done: false, reason: "messages_off" };
+
     const channel = channelFor(window, flags.thank_you_template_approved);
     if (channel === "phone") {
       return { done: false, reason: "window_closed", waText: text, ...(window.known ? {} : { unknownWindow: true as const }) };
@@ -359,6 +366,7 @@ function istWhen(at: number | undefined): string {
  *   409 { error: "already_sent", sentAt, hint }    never twice for one call
  *   409 { error: "in_progress", hint }             a double tap
  *   409 { error: "opted_out", hint }               she replied STOP; no template
+ *   409 { error: "messages_off", hint }            she is on his do-not-message list
  *   422 { error: "test_identity", hint }
  *   400 { error: "need_phone", hint }
  *   503 { error: "marks_unavailable", hint }       cannot check "never twice", so nothing sent
@@ -395,6 +403,8 @@ export function thankYouReply(o: ThankYouOutcome): { status: number; body: Recor
       return { status: 409, body: { error: "in_progress", hint: "Her thank-you is already being sent. Give it a moment." } };
     case "opted_out":
       return { status: 409, body: { error: "opted_out", hint: "She replied STOP on WhatsApp, so the business number sends her no template. A reply from the inbox still works while her 24-hour window is open." } };
+    case "messages_off":
+      return { status: 409, body: { error: "messages_off", hint: MESSAGES_OFF_HINT } };
     case "test_identity":
       return { status: 422, body: { error: "test_identity", hint: "This looks like test data, not a client, so nothing was sent. Only your own number gets through, for trying it." } };
     case "no_phone":

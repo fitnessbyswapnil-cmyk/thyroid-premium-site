@@ -158,7 +158,8 @@ test("poll: the route asks for the hold once, covers the show-up numbers, and se
   assert.match(route, /\.concat\(showUpMarketingPhones\(showUp\)\)/);
   assert.match(route, /settleShowUpCap\(showUp, capHold\);/);
   assert.ok(route.indexOf("settleShowUpCap(showUp, capHold)") < route.indexOf("await sendShowUp(showUp.starting10m)"));
-  assert.ok(route.indexOf("settleShowUpOptOut(showUp, optedOut)") < route.indexOf("settleShowUpCap(showUp, capHold)"));
+  assert.ok(route.includes("settleShowUpOptOut(showUp, optedOut, "));
+  assert.ok(route.indexOf("settleShowUpOptOut(showUp, optedOut, ") < route.indexOf("settleShowUpCap(showUp, capHold)"));
 });
 
 // ── The waiting nudge ────────────────────────────────────────────────────────
@@ -180,6 +181,7 @@ function world(phone: string, wa: { db: import("./ledger.ts").D1Database } | nul
     readModes: async () => ({ ...allModesOff(), waiting_nudge: "on" as const }),
     readBooking: async () => bookingFor(phone),
     isOptedOut: async () => false,
+    isMessagesOff: async () => false,
     isCapped: opts.isCapped ?? (wa ? (p: string) => isCappedNow(p, { db: async () => wa.db, now: () => NOW }) : undefined),
     db: async () => claims.db,
     send: async (to: string) => {

@@ -55,6 +55,7 @@ import { modeCovers, type Modes, type SendMode } from "./send-modes.ts";
 import { sendDidNotGo, showUpSendKind } from "./show-up.ts";
 import { CAP_HOLD_HINT, isCappedNow } from "./wa-cap.ts";
 import { isStopInbound, optOutBlocks } from "./wa-optout.ts";
+import { MESSAGES_OFF_HINT } from "./messages-off.ts";
 import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
 
 // ── Names and words ──────────────────────────────────────────────────────────
@@ -174,6 +175,8 @@ export type WaitingRefusal =
   /** His own alert number, not as one of his test identities. */
   | "owner_number"
   | "opted_out"
+  /** She is on his do-not-message list (lib/messages-off). */
+  | "messages_off"
   /** The opt-out list could not be read and the template is not on the Utility list yet. */
   | "optout_unknown"
   | "no_meet_link"
@@ -238,6 +241,7 @@ export const WAITING_REFUSALS: Readonly<Record<WaitingRefusal, { status: number;
   not_covered: { status: 409, hint: "The switch is on Only me, and this is not one of your test bookings." },
   owner_number: { status: 409, hint: "This booking carries your own alert number." },
   opted_out: { status: 409, hint: "She replied STOP, so no message goes to her." },
+  messages_off: { status: 409, hint: MESSAGES_OFF_HINT },
   optout_unknown: { status: 409, hint: "The STOP list could not be read, so nothing was sent. Try once more." },
   no_meet_link: { status: 409, hint: "This booking has no Google Meet link. Send her the link yourself." },
   capped: { status: 409, hint: CAP_HOLD_HINT },
@@ -256,6 +260,8 @@ export type WaitingNudgeDeps = {
   readModes: () => Promise<Modes>;
   readBooking: (uid: string) => Promise<UpcomingBooking | "not_found" | null>;
   isOptedOut: (phone: string) => Promise<boolean | null>;
+  /** His do-not-message list (lib/messages-off): true gets nothing. null: it could not be read. */
+  isMessagesOff: (phone: string) => Promise<boolean | null>;
   /** lib/wa-cap isCappedNow by default: unknown is "not held". Tests inject a fake. */
   isCapped?: (phone: string) => Promise<boolean>;
   db: () => Promise<D1Database | null>;
@@ -299,6 +305,7 @@ export async function runWaitingNudge(bookingUid: string, deps: WaitingNudgeDeps
       ownerEmails: deps.ownerEmails,
     });
     if (!decision.send) return refuse(decision.reason, phone4);
+    if ((await deps.isMessagesOff(decision.phone).catch(() => null)) === true) return refuse("messages_off", phone4);
 
     // The 24-hour hold after Meta's per-user limit (WA-10): only while the
     // template counts as marketing. Nothing is claimed, so a later tap works.
@@ -397,6 +404,8 @@ export type WaitingReplyDeps = {
   readModes: () => Promise<Modes>;
   db: () => Promise<D1Database | null>;
   isOptedOut: (phone: string) => Promise<boolean | null>;
+  /** His do-not-message list (lib/messages-off): true gets nothing. null: it could not be read. */
+  isMessagesOff: (phone: string) => Promise<boolean | null>;
   /** Her lead id from her Leads row, found by phone; "" when none. May throw. */
   leadIdFor: (phone: string) => Promise<string>;
   /** lib/whatsapp FREE_CALL_BOOKING_URL: the link when no lead id is known. */
@@ -422,6 +431,8 @@ export type WaitingReplyResult =
   | "window_closed"
   | "not_covered"
   | "opted_out"
+  /** She is on his do-not-message list: he is told of her tap, no reply goes. */
+  | "messages_off"
   | "no_ledger"
   | "already_handled"
   | "over_cap";
@@ -511,6 +522,10 @@ export async function runWaitingReplies(
         note("opted_out");
         continue;
       }
+      if ((await deps.isMessagesOff(tap.phone).catch(() => null)) === true) {
+        note("messages_off");
+        continue;
+      }
       const leadId = await deps.leadIdFor(tap.phone).catch(() => "");
       const text = newTimeReplyText(newTimeLink(leadId, deps.fallbackLink));
       const r = await deps.sendText(tap.phone, text).catch((e): SendOutcome => ({ sent: false, error: errText(e) }));
@@ -559,8 +574,9 @@ async function sentByUs(db: D1Database, contextId: string): Promise<boolean> {
 
 /**
  * Her lead id: the Lead ID cell of the newest Leads row that carries her
- * number. Two narrow columns are read, never the whole sheet. "" when no row
- * has her number or the row has no id. May throw (the caller falls back).
+ * number and has one, as the poll picks it (lib/show-up planNoShowRebooks).
+ * Two narrow columns are read, never the whole sheet. "" when there is no such
+ * row. May throw (the caller falls back).
  */
 export async function leadIdByPhone(
   open: () => Promise<{ sheets: SheetsClient; sheetId: string }>,
@@ -581,7 +597,8 @@ export async function leadIdByPhone(
   const phones = column(1);
   // Newest first, and never the header row.
   for (let i = phones.length - 1; i >= 1; i--) {
-    if (phoneKey(phones[i]) === want) return String(leadIds[i] ?? "").trim();
+    const leadId = String(leadIds[i] ?? "").trim();
+    if (leadId && phoneKey(phones[i]) === want) return leadId;
   }
   return "";
 }

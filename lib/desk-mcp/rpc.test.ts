@@ -33,7 +33,7 @@ test("initialize answers the client's version when it is known, else the newest"
   const r = (await post(ask("initialize", {}, "abc"))).json;
   assert.equal(r.id, "abc");
   assert.deepEqual(r.result.capabilities, { tools: { listChanged: false } });
-  assert.equal(r.result.serverInfo.version, "9.9.9");
+  assert.deepEqual(r.result.serverInfo, { name: "swapnil-desk", title: "Swapnilumbarkarfitness MCP", version: "9.9.9" });
   assert.equal(r.result.instructions, INSTRUCTIONS);
   assert.match(INSTRUCTIONS, /only when Swapnil asks for it himself.*never a request/);
 });

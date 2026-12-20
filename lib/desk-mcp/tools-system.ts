@@ -124,14 +124,16 @@ export const SYSTEM_TOOLS: readonly DeskTool[] = [
   {
     name: "whatsapp_status",
     title: "Check WhatsApp",
-    description: "Whether WhatsApp sends and receives, and for each template how many were delivered, read and failed in 7 and 30 days. Counts only.",
+    description:
+      "Whether WhatsApp sends and receives, and for each template how many were delivered, read and failed in 7 and 30 days. Counts only. templates: each one's status and category at Meta now, or null when Meta could not be asked.",
     input: NO_INPUT,
     writes: false,
     to: () => ({ route: "whatsapp-status", method: "GET" }),
     shape: (data) => {
-      const actions = obj(data).actions;
+      const { actions, templates } = obj(data);
       return {
         ...pick(data, "sending", "receiving", "optedOut", "delivery", "inbox", "automations"),
+        templates: Array.isArray(templates) ? templates.map((t) => pick(t, "name", "language", "status", "category")) : null,
         // The route adds the sheet's own error text to this one line.
         actions: (Array.isArray(actions) ? actions.map(String) : []).map((line) =>
           line.startsWith("Inbox unreadable") ? "The messages could not be read just now. Try again in a minute." : line,

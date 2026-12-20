@@ -17,6 +17,7 @@
  *   mode `roadmap` does not cover her      skipped, nothing written (mode)
  *   test data (his own number is allowed)  skipped (test_identity)
  *   she replied STOP                       skipped (opted_out)
+ *   on his do-not-message list             skipped (messages_off)
  *   a programme payment on her Leads row   skipped (paid)
  *   too early                              skipped (not_yet)
  *   already sent                           skipped (already_sent)
@@ -290,11 +291,17 @@ export async function runRoadmapJobs(ctx: JobCtx, deps: Partial<RoadmapJobDeps> 
       for (let i = 0; i < covered.length; i++) skip("stop_list_unreadable");
       return out;
     }
+    const off = ctx.messagesOff;
+    if (!off) {
+      for (let i = 0; i < covered.length; i++) skip("messages_off_unreadable");
+      return out;
+    }
     const rows = await readRoadmaps(db, covered.map((c) => c.call.bookingUid));
     const todo: ((typeof covered)[number] & { row: RoadmapRow | undefined; phoneKey: string; consent: ConsentState })[] = [];
     for (const c of covered) {
       const row = rows.get(c.call.bookingUid);
       if (stop.has(c.phone10)) skip("opted_out");
+      else if (off.has(c.phone10)) skip("messages_off");
       else if (c.lead?.paid) skip("paid");
       else if (now < c.call.endMs + WAIT_AFTER_END_MS) skip("not_yet");
       else if (row?.status === "sent") skip("already_sent");

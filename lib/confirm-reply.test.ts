@@ -191,6 +191,7 @@ function harness(
       calls.optout++;
       return false;
     },
+    isMessagesOff: async () => false,
     db: async () => db,
     sendText: async (to, text) => {
       sent.push({ kind: "text", to, body: text });
@@ -1537,4 +1538,30 @@ test("the reading notice is recorded only when the message carrying the reading 
   const h = harness(refused.db, { buttons: { sent: false, rejected: true, error: "131009: bad parameter" } });
   assert.deepEqual(results(await runConfirmReplies(tapsFrom(tapMsg()), ON, h.deps)), ["sent_first_as_text"]);
   assert.equal(notices(refused.sqlite), 0, "the plain reply carries no sentence: no notice");
+});
+
+// ── His do-not-message list ──────────────────────────────────────────────────
+
+test("a number on his do-not-message list gets no reply to a Confirm tap, an answer or a report; what she answered is still kept", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const off = { isMessagesOff: async () => true };
+
+  const confirm = harness(opened.db, { ...off, readBookings: async () => assert.fail("no Cal.com read") });
+  assert.deepEqual(results(await runConfirmReplies(tapsFrom(tapMsg()), ON, confirm.deps)), ["messages_off"]);
+  assert.deepEqual(opened.claims(), [], "no reply is claimed");
+
+  const report = harness(opened.db, off);
+  assert.deepEqual(results(await runReportAnswers(answersFrom(answerMsg("a1", "report_yes")), { mode: "on", trusted: true }, report.deps)), ["messages_off"]);
+  assert.equal((await readFlowState(opened.db, HER))?.reportAnswer, "yes");
+
+  const partner = answerHarness(opened.db, off);
+  assert.deepEqual((await runPartnerAnswers(partnerTaps(partnerMsg("p1", "partner_yes")), answerCtx(), partner.deps)).map((o) => [o.write, o.result]), [["written", "messages_off"]]);
+  assert.deepEqual(partner.writes, [{ phone: HER, answer: "yes" }]);
+
+  const ack = ackHarness(opened.db, off);
+  assert.equal((await runReportAck(saved(), ACK, ack.deps)).result, "messages_off");
+  assert.ok((await readFlowState(opened.db, HER))?.reportReceivedAt, "her report still counts as received");
+
+  for (const h of [confirm, report, partner, ack]) assert.deepEqual([h.sent, h.mirrored], [[], []]);
 });

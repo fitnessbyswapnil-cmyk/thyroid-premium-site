@@ -107,6 +107,7 @@ const ctxFor = (db: D1Database | null, over: Partial<JobCtx> = {}): JobCtx => ({
   db: async () => db,
   sheet: SHEET,
   optedOut: stopListOf(),
+  messagesOff: new Set(),
   ...over,
 });
 
