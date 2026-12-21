@@ -40,7 +40,7 @@ test("the tools are exactly the agreed ones, each name once", () => {
 
 test("the version desk_status reports is the one agreed with this list", () => {
   // 1.2.0 adds report_markers. Raise DESK_VERSION in tools-core.ts and here together when the list above changes.
-  assert.equal(DESK_VERSION, "1.2.0");
+  assert.equal(DESK_VERSION, "1.3.0");
 });
 
 test("exactly the tools that contact a woman say whom they reach", () => {

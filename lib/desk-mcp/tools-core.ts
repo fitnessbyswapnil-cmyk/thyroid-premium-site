@@ -9,7 +9,7 @@ import { listKey, readNoMessage, setNoMessage, syncNoMessage } from "./guard.ts"
 import type { Args, DeskTool, ToolAnswer } from "./types.ts";
 
 /** Raised by hand when a tool's name, arguments or answer change. */
-export const DESK_VERSION = "1.2.0";
+export const DESK_VERSION = "1.3.0";
 
 export type CoreTool = Pick<DeskTool, "name" | "title" | "description" | "input" | "writes"> & {
   /** May throw when the database fails: the caller turns that into an answer. */
