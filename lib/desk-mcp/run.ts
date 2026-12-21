@@ -4,7 +4,9 @@
  *
  * In order: the arguments are checked (validate.ts), the tool says which desk
  * route to call, the no-message list, the STOP list and the send claim have
- * their say (guard.ts, lib/wa-optout), the route is called once, and its answer is shaped. Nothing is
+ * their say (guard.ts, lib/wa-optout), the route is called once, and its answer is shaped. A reply
+ * he typed and pressed Send on (send_message with byHand) goes past the
+ * no-message list only; STOP, the send claim and the route's rules still stand. Nothing is
  * ever tried twice. The route call is injected (app/api/desk-mcp/handlers.ts),
  * so the tests run every rule with no route and no network.
  *
@@ -20,17 +22,20 @@ import { problemWith } from "./validate.ts";
 
 export const MAX_ANSWER_CHARS = 140_000;
 
-/** What the double-press check compares: the tool and its arguments, whatever their order. Her number is compared on its own. */
+/** What the double-press check compares: the tool and its arguments, whatever their order. Her number is compared on its own; byHand is not part of the words. */
 const pressOf = (tool: DeskTool, args: Args): string =>
   `${tool.name}\n${JSON.stringify(
     Object.entries(args)
-      .filter(([k]) => k !== "phone")
+      .filter(([k]) => k !== "phone" && k !== "byHand")
       .map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
   )}`;
 
 /** Sets a price or queues an invite, which he may correct and set back: the same one again goes to the route, whose own rules keep it to one. */
 const SAFE_TO_REPEAT: ReadonlySet<string> = new Set(["confirm_roadmap_price", "thyrowell_invite"]);
+
+/** The tools whose byHand: true lets a send he pressed himself, after seeing it, reach a number on the no-message list: his typed reply and her letter by email. */
+const BY_HAND_TOOLS: ReadonlySet<string> = new Set(["send_message", "letter_send"]);
 
 export type RouteReply = { status: number; text: string };
 export type RunDeps = {
@@ -110,14 +115,12 @@ async function runRouteTool(tool: DeskTool, args: Args, deps: RunDeps): Promise<
   const call = tool.to(args);
   if (!("route" in call)) return fail(400, call.error, call.hint);
 
-  // A no-show mark is what the new-time message goes by (lib/show-up), so the list is asked for it too.
+  // A no-show mark is what the new-time message goes by (lib/show-up), so the list must be readable and saved for it.
+  // A number on the list is marked: the mark sends nothing, and the new-time message's sender skips a listed number.
   if (tool.name === "mark_call" && args.attended === false) {
     const no = await refusalFor(await deps.db(), listKey(args.phone));
-    if (no?.error === "no_message") {
-      return fail(403, "no_message", "She is on your do-not-message list, and this mark can send her a new-time message. Mark it on your website if you still want it.");
-    }
     // With no number there is nobody to message, so the mark is made.
-    if (no && no.error !== "bad_phone") {
+    if (no && no.error !== "bad_phone" && no.error !== "no_message") {
       const next = no.error === "list_not_set" ? "Open your desk once so it saves the list, then mark it again." : "Try again in a minute.";
       return fail(no.status, no.error, `Your do-not-message list could not be checked, and this mark can send her a new-time message, so nothing was saved. ${next}`);
     }
@@ -128,7 +131,7 @@ async function runRouteTool(tool: DeskTool, args: Args, deps: RunDeps): Promise<
     const db = await deps.db();
     const phone = tool.reaches(args);
     const no = await refusalFor(db, phone);
-    if (no) return no;
+    if (no && !(no.error === "no_message" && BY_HAND_TOOLS.has(tool.name) && args.byHand === true)) return no;
     const stopped = await deps.optedOut(tenDigits(phone)).catch(() => null);
     if (stopped === null) return fail(503, "stop_list_unreadable", "The STOP list could not be read, so nothing was sent. Try again in a minute.");
     if (stopped) return fail(403, "opted_out", "She replied STOP, so nothing was sent.");

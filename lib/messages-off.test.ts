@@ -21,6 +21,8 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 /** They say byHand about who sends her plan (lib/roadmap BY_HAND), and send nothing themselves. */
 const PLAN_BY_HAND = ["app/api/admin/roadmap/confirm/route.ts", "lib/desk-mcp/tools-calls.ts", "lib/roadmap.ts"];
 const BY_HAND_ROUTES = ["app/api/admin/messages/route.ts", "app/api/admin/precall/route.ts", "app/api/admin/summary/route.ts"];
+/** His desk's reply (send_message with byHand): the connection lets it past the list, and the messages route sends it. They send nothing themselves. */
+const DESK_BY_HAND = ["lib/desk-mcp/run.ts", "lib/desk-mcp/tools-inbox.ts", "lib/desk-mcp/tools-docs.ts"];
 
 type ResolveResult = { url: string; shortCircuit?: boolean };
 type ResolveFn = (specifier: string, context: { parentURL?: string }) => ResolveResult;
@@ -320,6 +322,25 @@ test("her summary PDF, sent by him, reaches a number on the list", async () => {
   assert.deepEqual(calls.map((c) => c.to), [null, `91${HER}`]);
 });
 
+test("a no-show mark's new-time message to a number on the list is skipped by its sender; another number gets it", async () => {
+  const { runShowUpStage, NOSHOW_REBOOK_TEMPLATE } = await import("./show-up.ts");
+  const { sendWhatsAppTemplate, isTemplateConfigError } = await wa();
+  const db = listed([HER]);
+  const noShow = (uid: string, phone: string) => ({
+    stage: "noshow_rebook" as const, uid, phone, name: "Asha", rowNumber: 2, sessionAt: 0, template: NOSHOW_REBOOK_TEMPLATE, params: ["Asha"], buttonParam: "lead_test_1",
+  });
+  const { out } = await heard(() =>
+    runShowUpStage([noShow("uid-1", HER), noShow("uid-2", OTHER)], {
+      takeSend: () => true,
+      db: async () => db,
+      send: (s) => sendWhatsAppTemplate(s.phone, s.template, s.params, undefined, s.buttonParam),
+      isConfigError: isTemplateConfigError,
+    }),
+  );
+  assert.deepEqual(out.map((r) => [r.sent, r.detail]), [[false, "messages_off"], [true, undefined]]);
+  assert.deepEqual(calls.map((c) => c.to), [`91${OTHER}`], "nothing reached Meta for her");
+});
+
 // ── The source ──────────────────────────────────────────────────────────────
 
 const SOURCE = (() => {
@@ -355,8 +376,9 @@ test("only lib/whatsapp.ts sends to Meta, and each of its message calls asks the
 
 test("only his typed reply and his two pressed PDFs may say byHand", () => {
   // The type and the rule live in these two; everywhere else the word is a caller.
-  const home = ["lib/messages-off.ts", "lib/whatsapp.ts", ...PLAN_BY_HAND];
+  const home = ["lib/messages-off.ts", "lib/whatsapp.ts", ...PLAN_BY_HAND, ...DESK_BY_HAND];
   for (const file of PLAN_BY_HAND) assert.doesNotMatch(SOURCE.find((s) => s.file === file)!.text, /lib\/whatsapp|\/whatsapp\.ts|sendWhatsApp/, file);
+  for (const file of DESK_BY_HAND) assert.doesNotMatch(SOURCE.find((s) => s.file === file)!.text, /sendWhatsApp|graph\.facebook/, file);
   assert.deepEqual(filesWith(/\bbyHand\b/i).filter((f) => !home.includes(f)), BY_HAND_ROUTES);
   assert.equal(SOURCE.find((s) => s.file === "lib/whatsapp.ts")!.text.match(/byHand: true/g), null, "no sender says it for itself");
   for (const route of BY_HAND_ROUTES) {

@@ -265,14 +265,81 @@ test("a woman who replied STOP is not reached by any tool, nor when the STOP lis
   }
 });
 
-test("did not join is refused for a number on the list; joined, or another number, is not", async () => {
+test("a mark is not a message: a number on the list is marked, joined or not", async () => {
   const b = await bench();
   const mark = (phone: string, attended: boolean) => b.run(real("mark_call"), { bookingUid: "uid-1", attended, occurredAt: "2026-01-05T10:00:00Z", name: "Asha", phone });
-  const no = await mark(`+91 ${BLOCKED}`, false);
-  assert.equal(no.error, "no_message");
-  assert.match(no.hint!, /new-time message/);
+  for (const [phone, attended] of [[`+91 ${BLOCKED}`, false], [BLOCKED, true], [HER, false], ["", false]] as const) {
+    assert.deepEqual(await mark(phone, attended), { ok: true, data: { ok: true } }, `${phone} ${attended}`);
+  }
+  assert.equal(b.calls.length, 4);
+  assert.equal((b.calls[0].body as { attended: boolean }).attended, false);
+});
+
+test("his own typed reply with byHand reaches a number on the list; STOP, a second press and the hourly limit still stop it", async () => {
+  const b = await bench();
+  assert.equal((await b.run(real("send_message"), { phone: BLOCKED, text: "hello" })).error, "no_message", "without byHand nothing changes");
+  assert.equal((await b.run(real("send_message"), { phone: BLOCKED, text: "hello", byHand: false })).error, "no_message");
   assert.equal(b.calls.length, 0);
-  for (const [phone, attended] of [[BLOCKED, true], [HER, false], ["", false]] as const) assert.equal((await mark(phone, attended)).ok, true);
+  assert.equal((await b.run(real("send_message"), { phone: `+91 ${BLOCKED}`, text: "hello", byHand: true })).ok, true);
+  assert.deepEqual(b.calls.map((c) => c.body), [{ phone: `+91 ${BLOCKED}`, text: "hello" }], "the route gets his words, not the flag");
+  for (const again of [{ byHand: true }, {}]) {
+    const a = await b.run(real("send_message"), { phone: BLOCKED, text: "hello", ...again });
+    assert.equal(a.error, Object.keys(again).length ? "double_press" : "no_message");
+  }
+  assert.equal(b.calls.length, 1);
+  assert.equal((await b.run(real("send_message"), { phone: HER, text: "hi" })).ok, true);
+  assert.equal((await b.run(real("send_message"), { phone: HER, text: "hi", byHand: true })).error, "double_press", "the flag does not make the same words a new press");
+  assert.equal(b.calls.length, 2);
+
+  for (const [stopped, error] of [[true, "opted_out"], [null, "stop_list_unreadable"]] as const) {
+    const s = await bench(undefined, true, stopped);
+    assert.equal((await s.run(real("send_message"), { phone: BLOCKED, text: "hello", byHand: true })).error, error);
+    assert.equal(s.calls.length, 0);
+  }
+
+  const full = await bench();
+  for (let i = 0; i < SENDS_PER_HOUR; i++) assert.equal((await full.run(real("send_message"), { phone: HER, text: `hello ${i}` })).ok, true, String(i));
+  assert.equal((await full.run(real("send_message"), { phone: BLOCKED, text: "hello", byHand: true })).error, "too_many");
+});
+
+test("her letter by email with byHand reaches a number on the list; without it, or after STOP, it does not", async () => {
+  const mail = { ...MAIL, letterId: `ol_${BLOCKED}_20261222`, phone: BLOCKED };
+  const b = await bench();
+  assert.equal((await b.run(real("letter_send"), mail)).error, "no_message", "without byHand nothing changes");
+  assert.equal((await b.run(real("letter_send"), { ...mail, byHand: false })).error, "no_message");
+  assert.equal(b.calls.length, 0);
+  assert.equal((await b.run(real("letter_send"), { ...mail, byHand: true })).ok, true);
+  assert.equal(b.calls.length, 1);
+  assert.equal("byHand" in (b.calls[0].body as object), false, "the route gets the letter, not the flag");
+  const s = await bench(undefined, true, true);
+  assert.equal((await s.run(real("letter_send"), { ...mail, byHand: true })).error, "opted_out");
+  assert.equal(s.calls.length, 0);
+});
+
+test("byHand gives way only to the list: an unsaved or unreadable list still stops his reply", async () => {
+  for (const [listed, db, error] of [[false, undefined, "list_not_set"], [true, null, "no_database"], [true, sqliteD1({ failReads: true }).db, "list_unreadable"]] as const) {
+    const b = await bench(undefined, listed);
+    assert.equal((await b.run(real("send_message"), { phone: HER, text: "hello", byHand: true }, db)).error, error);
+    assert.equal(b.calls.length, 0, error);
+  }
+  assert.equal((await (await bench()).run(real("send_message"), { phone: "+1 5550000001", text: "hello", byHand: true })).error, "bad_phone");
+});
+
+test("byHand must be true or false, and no other tool that reaches her gets past the list with it", async () => {
+  const b = await bench();
+  for (const bad of ["true", 1, null, {}]) {
+    const a = await b.run(real("send_message"), { phone: BLOCKED, text: "hello", byHand: bad });
+    assert.equal(a.error, "bad_arguments");
+    assert.match(a.hint!, /"byHand" must be yes or no/);
+  }
+  // confirm_roadmap_price has its own byHand (he sends her plan himself); it does not open the list.
+  for (const [name, [args]] of Object.entries(PRESSES)) {
+    if (name === "send_message" || name === "letter_send") continue;
+    const want = name === "confirm_roadmap_price" ? "no_message" : "bad_arguments";
+    assert.equal((await b.run(real(name), { phone: BLOCKED, ...args, byHand: true })).error, want, name);
+  }
+  assert.equal((await b.run(real("mark_call"), { bookingUid: "uid-1", attended: false, occurredAt: "2026-01-05T10:00:00Z", name: "Asha", phone: BLOCKED, byHand: true })).error, "bad_arguments");
+  assert.equal(b.calls.length, 0);
 });
 
 test("did not join is refused when the list is not saved or cannot be read; joined, or no number, is not", async () => {

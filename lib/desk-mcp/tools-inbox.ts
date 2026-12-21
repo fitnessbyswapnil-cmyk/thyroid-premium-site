@@ -32,11 +32,15 @@ export const INBOX_TOOLS: readonly DeskTool[] = [
     name: "send_message",
     title: "Send a WhatsApp reply",
     description:
-      "Sends one WhatsApp text from the business number. It reaches her only within 24 hours of her last message; after that use send_template. Never repeat a send whose result is unknown. Only when he asks for this himself.",
+      "Sends one WhatsApp text from the business number. It reaches her only within 24 hours of her last message; after that use send_template. A number on the do-not-message list is refused unless byHand is true: he typed these exact words, saw them, and pressed Send himself. STOP and the hourly limit still apply. Never repeat a send whose result is unknown. Only when he asks for this himself.",
     input: {
       type: "object",
       additionalProperties: false,
-      properties: { phone, text: { type: "string", description: "The whole message", minLength: 1, maxLength: 4000 } },
+      properties: {
+        phone,
+        text: { type: "string", description: "The whole message", minLength: 1, maxLength: 4000 },
+        byHand: { type: "boolean", description: "true only when he typed this text and pressed Send on it himself; never for an automatic or suggested send" },
+      },
       required: ["phone", "text"],
     },
     writes: true,

@@ -238,7 +238,7 @@ const TOOLS: readonly DeskTool[] = [
     name: "mark_call",
     title: "Mark a call: did she join?",
     description:
-      "Records on the Calls sheet whether she joined, with the checks he answered and the price he named. Joined also tells Meta she showed up. No thank-you is sent by itself; the new-time message and her plan follow their own switches. occurredAt is the slot's start.",
+      "Records on the Calls sheet whether she joined, with the checks he answered and the price he named. Joined also tells Meta she showed up. No thank-you is sent by itself; the new-time message and her plan follow their own switches. A number on the do-not-message list is marked too; the new-time message is never sent to it. occurredAt is the slot's start.",
     input: input(
       {
         bookingUid,
