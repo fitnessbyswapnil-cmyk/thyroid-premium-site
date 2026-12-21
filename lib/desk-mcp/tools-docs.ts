@@ -1,7 +1,7 @@
 /**
  * lib/desk-mcp/tools-docs.ts — PURE. The desk connection's papers: her Drive
- * folder and notes Doc, the pre-call and summary PDFs, the onboarding letter
- * and the ThyroWell invite.
+ * folder and notes Doc, the pre-call and summary PDFs, her report's numbers,
+ * the onboarding letter and the ThyroWell invite.
  *
  * Each tool sends its route what the website's own button sends
  * (app/admin/RowTools, PrecallTools, Letters, ThyroWellInvite).
@@ -12,6 +12,11 @@
  *
  * Her starting-point answers stay on the website: letter_prefill says only
  * whether she gave any, and the letter prints what he types.
+ *
+ * report_markers only reads: her blood report's numbers, found by her phone,
+ * passed on as GET /api/admin/report-markers answers them:
+ *   { status: "verified" | "needs_check" | "queued" | "none", reason,
+ *     markers: [{ name, value, unit, low, high, reportDate }] }
  */
 import type { Args, DeskTool, Refusal, Schema } from "./types.ts";
 import { LETTER_MAX_BODY, LETTER_MAX_SENDER_NAME, LETTER_MAX_SUBJECT } from "../drive.ts";
@@ -159,6 +164,15 @@ export const DOC_TOOLS: readonly DeskTool[] = [
     input: input({ name: NAME, phone: PHONE, when: WHEN }, ["name", "phone"]),
     writes: true,
     to: makePdf("summary"),
+  },
+  {
+    name: "report_markers",
+    title: "Her report's numbers",
+    description:
+      "Read-only. Her blood report's numbers, found by her phone number. status is verified, needs_check (reason says why), queued or none; markers holds name, value, unit, low, high and reportDate, and is empty unless verified.",
+    input: input({ phone: PHONE }, ["phone"]),
+    writes: false,
+    to: (a) => ({ route: "report-markers", method: "GET", query: { phone: digits10(a.phone) } }),
   },
   {
     name: "letter_prefill",
