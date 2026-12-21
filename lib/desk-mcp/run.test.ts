@@ -376,3 +376,20 @@ test("a tool's own words for an error: sales, payments, invites; a one-word hint
   assert.equal((await said("thyrowell_find", { phone: HER }, 404, { error: "lead_not_found" })).hint, INVITE_WORDS.notFound);
   assert.equal((await said("thyrowell_status", {}, 404, { error: "not_found" })).hint, INVITE_WORDS.switchedOff);
 });
+
+test("report_markers: one GET with her ten digits, even for a number on the list, no log line, and the route's answer unchanged", async () => {
+  const her = {
+    status: "verified",
+    reason: null,
+    markers: [{ name: "TSH", value: 6.2, unit: "uIU/mL", low: 0.4, high: 4.2, reportDate: "2026-12-01" }],
+  };
+  const b = await bench(json(200, her));
+  assert.deepEqual(await b.run(real("report_markers"), { phone: `+91 ${BLOCKED}` }), { ok: true, data: her });
+  assert.deepEqual(b.calls, [{ route: "report-markers", method: "GET", query: { phone: BLOCKED } }]);
+  assert.deepEqual(b.lines, []);
+  for (const other of [{ status: "needs_check", reason: "x_reason", markers: [] }, { status: "none", reason: null, markers: [] }]) {
+    assert.deepEqual(await (await bench(json(200, other))).run(real("report_markers"), { phone: HER }), { ok: true, data: other });
+  }
+  const none = await (await bench(json(400, { error: "need_phone", hint: "Her report is found by her phone number, and this row has none." }))).run(real("report_markers"), { phone: HER });
+  assert.equal(none.error, "need_phone");
+});

@@ -29,9 +29,9 @@ const letter = (): LetterInput => ({
   payments: [{ ref: "order_test_1", date: "2026-12-20", amount: 100, source: "manual", checked: false }],
 });
 
-test("the thirteen papers tools, each on a known route", () => {
+test("the fourteen papers tools, each on a known route", () => {
   assert.deepEqual(DOC_TOOLS.map((t) => t.name), [
-    "call_notes", "client_folder", "make_precall_pdf", "make_summary_pdf",
+    "call_notes", "client_folder", "make_precall_pdf", "make_summary_pdf", "report_markers",
     "letter_prefill", "letter_payment", "letter_pdf", "letter_send", "letter_status",
     "thyrowell_status", "thyrowell_find", "thyrowell_invite", "thyrowell_cancel",
   ]);
@@ -40,6 +40,7 @@ test("the thirteen papers tools, each on a known route", () => {
     ["client_folder", { name: "Test", phone: PHONE }],
     ["make_precall_pdf", { name: "Test", phone: PHONE }],
     ["make_summary_pdf", { name: "Test", phone: PHONE }],
+    ["report_markers", { phone: PHONE }],
     ["letter_prefill", { phone: PHONE }],
     ["letter_payment", { ref: "order_test_1" }],
     ["letter_pdf", { input: letter() }],
@@ -63,7 +64,7 @@ test("only the email and the invite reach her, and both say whom", () => {
     assert.ok(tool(name).input.required?.includes("phone"));
   }
   assert.deepEqual(DOC_TOOLS.filter((t) => !t.writes).map((t) => t.name), [
-    "letter_prefill", "letter_payment", "letter_status", "thyrowell_status", "thyrowell_find",
+    "report_markers", "letter_prefill", "letter_payment", "letter_status", "thyrowell_status", "thyrowell_find",
   ]);
 });
 
@@ -97,6 +98,22 @@ test("the two PDFs are made and never sent", () => {
     const keys = Object.keys(tool(name).input.properties ?? {});
     assert.deepEqual(keys, ["name", "phone", "when"], "no send, and no report values");
   }
+});
+
+test("report_markers only reads, finds her by her phone as ten digits, and passes the answer on unchanged", () => {
+  const t = tool("report_markers");
+  assert.equal(t.writes, false);
+  assert.equal(t.reaches, undefined);
+  assert.equal(t.shape, undefined);
+  assert.match(t.description, /^Read-only\./);
+  assert.match(t.description, /phone/);
+  assert.deepEqual(Object.keys(t.input.properties ?? {}), ["phone"]);
+  assert.deepEqual(t.input.required, ["phone"]);
+  for (const p of [PHONE, "+919000000001", "+91 90000 00001"]) {
+    assert.deepEqual(to("report_markers", { phone: p }), { route: "report-markers", method: "GET", query: { phone: PHONE } });
+  }
+  assert.equal(problemWith(t.input, { phone: PHONE }), null);
+  for (const bad of [{}, { phone: "90000" }, { phone: PHONE, name: "Test" }]) assert.notEqual(problemWith(t.input, bad), null);
 });
 
 test("a call time that is not a time is refused, not filed under today", () => {

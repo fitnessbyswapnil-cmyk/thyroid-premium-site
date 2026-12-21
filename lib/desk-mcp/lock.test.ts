@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { listed } from "./rpc.ts";
-import { CORE_TOOLS } from "./tools-core.ts";
+import { CORE_TOOLS, DESK_VERSION } from "./tools-core.ts";
 import { ROUTE_TOOLS } from "./tools.ts";
 import { ROUTES } from "./types.ts";
 
@@ -24,7 +24,7 @@ const REACHES = ["send_message", "send_template", "send_thank_you", "send_waitin
 /** The tools that only read. */
 const READS = [
   "desk_status", "no_message_list", "get_tags", "media_pass", "automation_get", "payment_links_get", "numbers", "retention", "send_health",
-  "whatsapp_status", "drive_status", "open_cards", "her_story", "call_reviews", "letter_prefill", "letter_payment", "letter_status", "thyrowell_status", "thyrowell_find",
+  "whatsapp_status", "drive_status", "open_cards", "her_story", "call_reviews", "report_markers", "letter_prefill", "letter_payment", "letter_status", "thyrowell_status", "thyrowell_find",
 ];
 const WRITES = [
   "set_no_message", "sync_no_message", "mark_read", "set_tags", "save_report", "journey_mark", "automation_set", "payment_links_set", "mark_call", "record_sale",
@@ -36,6 +36,11 @@ test("the tools are exactly the agreed ones, each name once", () => {
   assert.equal(new Set(names).size, names.length);
   assert.deepEqual([...names].sort(), [...REACHES, ...READS, ...WRITES].sort());
   for (const n of names) assert.match(n, /^[a-z_]{3,64}$/);
+});
+
+test("the version desk_status reports is the one agreed with this list", () => {
+  // 1.2.0 adds report_markers. Raise DESK_VERSION in tools-core.ts and here together when the list above changes.
+  assert.equal(DESK_VERSION, "1.3.0");
 });
 
 test("exactly the tools that contact a woman say whom they reach", () => {

@@ -13,7 +13,7 @@
 export const ROUTES = [
   "messages", "send-template", "tags", "media-pass", "save-report", "thank-you", "waiting-nudge", "journey-mark",
   "call-outcome", "mark", "confirm-sale", "record-sale", "roadmap/confirm", "roadmap/sent", "today", "crm", "crm/timeline", "lead",
-  "call-notes", "client-folder", "precall", "summary",
+  "call-notes", "client-folder", "precall", "summary", "report-markers",
   "onboarding/prefill", "onboarding/cashfree", "onboarding/pdf", "onboarding/send", "thyrowell-invite",
   "automation", "payment-links", "numbers", "retention", "health", "whatsapp-status", "drive-setup",
 ] as const;
