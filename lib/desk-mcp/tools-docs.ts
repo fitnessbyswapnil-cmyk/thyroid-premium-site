@@ -194,7 +194,7 @@ export const DOC_TOOLS: readonly DeskTool[] = [
   {
     name: "letter_send",
     title: "Email her onboarding letter",
-    description: "Emails the letter PDF to her from his Gmail. Ask him first, showing the address and the subject. Only when he asks for this himself.",
+    description: "Emails the letter PDF to her from his Gmail. Ask him first, showing the address and the subject. A number on the do-not-message list is refused unless byHand is true: he saw her address and the letter and pressed Send himself. STOP still applies. Only when he asks for this himself.",
     input: input(
       {
         letterId: LETTER_ID,
@@ -206,6 +206,7 @@ export const DOC_TOOLS: readonly DeskTool[] = [
         htmlBody: text("The email as HTML", LETTER_MAX_BODY),
         name: { type: "string", description: "His sender name, not hers", enum: [SENDER_NAME], maxLength: LETTER_MAX_SENDER_NAME },
         resend: { type: "boolean", description: "true only when he chose to send a letter again" },
+        byHand: { type: "boolean", description: "true only when he saw her address and the letter and pressed Send himself" },
       },
       ["letterId", "phone", "fileId", "to", "subject", "textBody", "htmlBody", "name"],
     ),
