@@ -123,6 +123,9 @@ import LeanMethod from "./LeanMethod";
 // since the Aakash order) and ClientStories (videos). They read their data
 // from the shared components, which the homepage keeps.
 const CaseWall = dynamic(() => import("./proof/CaseWall"));
+// 22-Dec-2026 (owner): women coached under Miracle Veda, thyroid first, then
+// PCOD. A section of its own: the wall's heading credits the L.E.A.N. Method.
+const MoreResults = dynamic(() => import("./proof/MoreResults"));
 const ClientStories = dynamic(() => import("./proof/ClientStories"));
 
 export const metadata: Metadata = {
@@ -668,6 +671,7 @@ export default function DecodePage() {
       <div className="band-sand">
         {/* ── 2. Results: every woman's before/after and her messages ──── */}
         <CaseWall />
+        <MoreResults />
         <ButtonRow />
       </div>
 
