@@ -113,10 +113,12 @@
 @media (min-width: 720px) {
   .theme-clinic.decode-premium .more-r .more-r-zoom-scroll {
     flex-direction: row;
+    align-items: flex-start;
     justify-content: center;
   }
-  /* As wide as the window's height allows, so both photos show whole. */
+  /* As wide as the window's height allows, so both photos show whole. On a
+     phone held sideways that would be tiny, so 280px at least, and it scrolls. */
   .theme-clinic.decode-premium .more-r .more-r-zoom-fig {
-    width: min(calc(50% - 12px), calc((100vh - 140px) * 501 / 789));
+    width: clamp(280px, calc((100vh - 140px) * 501 / 789), calc(50% - 12px));
   }
 }
