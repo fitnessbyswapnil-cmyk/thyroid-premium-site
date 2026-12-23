@@ -118,3 +118,18 @@ test("CaseWall swaps it in by path, and the homepage keeps the shared file", () 
   assert.ok(WALL.includes(`after: "${SHARED_AFTER}"`));
   assert.ok(!WALL.includes("namrata-after-decode"), "the homepage never sees the /decode crop");
 });
+
+test("Surekha's wider crops are /decode's own files, and the homepage keeps the shared ones", () => {
+  const own: Array<[string, string, { w: number; h: number }]> = [
+    ["/transformations/cards/surekha-before.jpg", "/transformations/cards/surekha-before-decode.jpg", { w: 501, h: 789 }],
+    ["/transformations/cards/surekha-after.jpg", "/transformations/cards/surekha-after-decode.jpg", { w: 501, h: 789 }],
+    ["/transformations/Surekha 3.png", "/transformations/cards/surekha-full-decode.jpg", { w: 1080, h: 1920 }],
+  ];
+  for (const [shared, decode, size] of own) {
+    assert.ok(CASE_WALL.includes(`"${shared}": "${decode}",`), `${shared} is swapped by path`);
+    assert.ok(WALL.includes(`"${shared}"`), `${shared} is still in WALL`);
+    assert.ok(!WALL.includes(decode), "the homepage never sees the /decode file");
+    assert.deepEqual(jpegSize(join(root, "public", decode)), size);
+  }
+  assert.match(CASE_WALL, /<Zoom src=\{cropFor\(card\.entry\.src\)\}/);
+});
