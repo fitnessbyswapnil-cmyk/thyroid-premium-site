@@ -1,5 +1,6 @@
 /**
- * /decode's "More results" section: the women coached under Miracle Veda.
+ * /decode's "More results" section: the women with PCOD, and the four
+ * thyroid clients on the results wall above it (wall-more.ts).
  * The data and the pure functions are tested as they run; the component and
  * the page are read as source, like the rest of the /decode guards.
  */
@@ -7,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { MORE_RESULTS, photoOf, visibleGroups, type MoreResult } from "../app/decode/proof/more-results.ts";
+import { LIMIT, MORE_RESULTS, photoOf, visibleWomen } from "../app/decode/proof/more-results.ts";
+import { WALL_MORE } from "../app/decode/proof/wall-more.ts";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -34,14 +36,10 @@ function jpegSize(file: string): [number, number] {
   throw new Error(`${file} has no frame header`);
 }
 
-test("the eleven women, in the owner's order, every thyroid result before every PCOD result", () => {
+test("the seven women with PCOD, in the owner's order", () => {
   // Her facts, pinned: a wrong weight or condition here is a false claim about
   // a real woman.
   assert.deepEqual(MORE_RESULTS.map((r) => `${r.name}, ${r.state}, ${r.condition}, ${r.fromKg}-${r.toKg} kg, ${r.days} days`), [
-    "Divya, Andhra Pradesh, PCOD and thyroid, 71-56 kg, 90 days",
-    "Neha, Maharashtra, PCOD and thyroid, 64-53 kg, 90 days",
-    "Soundarya, Karnataka, PCOD and thyroid, 74-68 kg, 45 days",
-    "Anita, Maharashtra, thyroid, 61-56 kg, 30 days",
     "Mamali, Odisha, PCOD, 100-85 kg, 90 days",
     "Vijaya, Kerala, PCOD, 72-58 kg, 90 days",
     "Anjali, Tamil Nadu, PCOS, 74-61 kg, 90 days",
@@ -50,9 +48,6 @@ test("the eleven women, in the owner's order, every thyroid result before every 
     "Vardhini, Telangana, PCOD, 68-62 kg, 60 days",
     "Khuman, Gujarat, PCOD, 80-75 kg, 30 days",
   ]);
-  const groups = MORE_RESULTS.map((r) => r.group);
-  assert.ok(groups.lastIndexOf("thyroid") < groups.indexOf("pcod"));
-  assert.deepEqual(visibleGroups().map((g) => g.id), ["thyroid", "pcod"]);
 });
 
 test("each loss is her start weight minus her end weight", () => {
@@ -66,29 +61,22 @@ test("the headline uses her own days, never a fixed 90", () => {
 });
 
 test("no PCOD card mentions thyroid", () => {
-  for (const r of MORE_RESULTS.filter((x) => x.group === "pcod")) {
+  for (const r of MORE_RESULTS) {
     assert.doesNotMatch(JSON.stringify(r), /thyroid|TSH/i, r.name);
   }
   // The card itself adds no condition word of its own.
   assert.doesNotMatch(GROUP, /thyroid|TSH/i);
 });
 
-test("an unapproved woman never renders, and an empty group has no heading", () => {
-  const shown = visibleGroups().flatMap((g) => g.women);
-  assert.deepEqual(shown.map((w) => w.slug), MORE_RESULTS.filter((r) => r.approved).map((r) => r.slug));
-
-  const only = (group: MoreResult["group"]) =>
-    MORE_RESULTS.map((r) => ({ ...r, approved: r.group === group }));
-  assert.deepEqual(visibleGroups(only("thyroid")).map((g) => g.title), ["Thyroid"]);
-  assert.deepEqual(visibleGroups(only("pcod")).map((g) => g.title), ["PCOD"]);
-  assert.deepEqual(visibleGroups(MORE_RESULTS.map((r) => ({ ...r, approved: false }))), []);
-
-  assert.match(SECTION, /if \(groups\.length === 0\) return null;/);
-  // The list is read only through visibleGroups, and only on the server: the
+test("an unapproved woman never renders, and with none approved the section is gone", () => {
+  assert.deepEqual(visibleWomen().map((w) => w.slug), MORE_RESULTS.filter((r) => r.approved).map((r) => r.slug));
+  assert.deepEqual(visibleWomen(MORE_RESULTS.map((r) => ({ ...r, approved: false }))), []);
+  assert.match(SECTION, /if \(women\.length === 0\) return null;/);
+  // The list is read only through visibleWomen, and only on the server: the
   // browser code imports its type and nothing else.
   assert.ok(!SECTION.includes("MORE_RESULTS") && !SECTION.includes("use client"));
   assert.match(GROUP, /^\s*"use client";/);
-  assert.deepEqual(GROUP.match(/^import .*more-results".*$/gm), ['import type { VisibleGroup } from "./more-results";']);
+  assert.deepEqual(GROUP.match(/^import .*more-results".*$/gm), ['import type { VisibleWoman } from "./more-results";']);
 });
 
 test("every approved woman has both photos, 501 x 789 and under 90 KB, and no other photo ships", () => {
@@ -113,11 +101,11 @@ test("the section says whose clients they were and that a result is not typical"
 });
 
 test("PCOD opens with three, the button counts the rest from the data, and nothing scrolls sideways", () => {
-  const limits = Object.fromEntries(visibleGroups().map((g) => [g.id, g.limit]));
-  assert.deepEqual(limits, { thyroid: Infinity, pcod: 3 });
+  assert.equal(LIMIT, 3);
+  assert.match(SECTION, /limit=\{LIMIT\}/);
   assert.match(GROUP, /Show \{hidden\} more/);
-  assert.match(GROUP, /group\.women\.slice\(0, group\.limit\)/);
-  assert.match(GROUP, /const hidden = group\.women\.length - shown\.length;/);
+  assert.match(GROUP, /women\.slice\(0, limit\)/);
+  assert.match(GROUP, /const hidden = women\.length - shown\.length;/);
   assert.ok(!/scroll-snap|overflow-x:\s*(auto|scroll)/.test(read("app/decode/premium/more-results.css")));
 });
 
@@ -125,4 +113,40 @@ test("it sits right after the wall and before that band's button, and the wall k
   assert.match(PAGE, /<CaseWall \/>\s*<MoreResults \/>\s*<ButtonRow \/>/);
   const wall = read("app/components/TransformationWall.tsx");
   assert.equal((wall.match(/src: "\/transformations\//g) ?? []).length, 4);
+});
+
+test("the four thyroid clients on the wall: their facts, pinned", () => {
+  assert.deepEqual(WALL_MORE.map((w) => `${w.name}, ${w.condition}, ${w.from} to ${w.to}, ${w.kg}, ${w.days} days`), [
+    "Reena, Thyroid, 87 kg to 72 kg, 15 kg, 90 days",
+    "Divya, PCOD and thyroid, 71 kg to 56 kg, 15 kg, 90 days",
+    "Prabha, Thyroid, 69 kg to 60 kg, 9 kg, 90 days",
+    "Anita, Thyroid, 61 kg to 56 kg, 5 kg, 30 days",
+  ]);
+  for (const w of WALL_MORE) {
+    assert.equal(parseInt(w.from) - parseInt(w.to), parseInt(w.kg), w.name);
+    assert.equal(w.alt, `${w.name}, before and after, lost ${w.kg} in ${w.days} days`);
+  }
+});
+
+test("each of the four has her pair, 501 x 789, and her full card, with no camera data", () => {
+  const files = WALL_MORE.flatMap((w) => [w.before, w.after, w.src]);
+  for (const f of files) {
+    const p = `public${f}`;
+    assert.ok(existsSync(join(root, p)), `${p} is missing`);
+    assert.deepEqual(jpegSize(p), f.endsWith("-before.jpg") || f.endsWith("-after.jpg") ? [501, 789] : [1080, 1920], p);
+    assert.ok(statSync(join(root, p)).size < 350 * 1024, `${p} is too heavy`);
+    assert.ok(!readFileSync(join(root, p)).includes("Exif\0\0"), `${p} carries camera data`);
+  }
+  assert.deepEqual(readdirSync(join(root, "public/transformations/wall")).sort(), files.map((f) => f.split("/").pop()).sort());
+});
+
+test("they stand directly under the first four, in the wall's own card, with their own days", () => {
+  const wall = uncommented(read("app/decode/proof/CaseWall.tsx"));
+  const order = [...wall.slice(wall.indexOf("const ORDER = [")).matchAll(/"photo:(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, ["Surekha", "Vaidehi", "Namrata", "Heenal", ...WALL_MORE.map((w) => w.name)]);
+  assert.match(wall, /\.\.\.WALL_MORE\]/);
+  assert.match(wall, /\$\{entry\.days \?\? 90\} days/);
+  // Not every one of them was coached on the method the hero names.
+  const heading = wall.slice(wall.indexOf('id="wall-c-heading"'), wall.indexOf("</h2>", wall.indexOf('id="wall-c-heading"')));
+  assert.ok(!heading.includes("Method"));
 });

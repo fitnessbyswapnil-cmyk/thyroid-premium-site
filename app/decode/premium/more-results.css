@@ -1,29 +1,12 @@
 /* /decode "More results" (MoreResults.tsx, MoreResultsGroup.tsx), directly
    under the results wall. The card, the grid and the Close button are the
    wall's own (case-wall.css, .wall-c-*). This file holds only what is new:
-   the group headings, the uncropped photos, the "Show N more" button and the
+   the uncropped photos, the "Show N more" button and the
    larger view. */
 
 /* Two sentences, so wider than the one-line default. */
 .theme-clinic.decode-premium .more-r .dp-sub {
   max-width: 54ch;
-}
-
-/* ── Groups: Thyroid, then PCOD ───────────────────────────────────────── */
-.theme-clinic.decode-premium .more-r .more-r-group {
-  margin-top: 32px;
-}
-.theme-clinic.decode-premium .more-r .more-r-group + .more-r-group {
-  margin-top: 48px;
-}
-.theme-clinic.decode-premium .more-r .more-r-group-title {
-  margin: 0;
-  font-size: var(--fs-xl);
-  line-height: var(--lh-heading);
-  text-align: center;
-}
-.theme-clinic.decode-premium .more-r .wall-c-grid {
-  margin-top: 16px;
 }
 
 /* These files have no frame line to hide, so nothing is scaled away. */

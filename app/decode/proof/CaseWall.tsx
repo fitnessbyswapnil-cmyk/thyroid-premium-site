@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { WALL } from "@/app/components/TransformationWall";
 import { ALL_CARDS, type ProofCard } from "@/app/components/WhatsappProofSection";
+import { WALL_MORE } from "./wall-more";
 
 // /decode results wall: ONE wall, ONE card template, every published woman's
 // result (owner, 7-Dec-2026, after Aakash Varma's ad page: one card style for
@@ -13,9 +14,10 @@ import { ALL_CARDS, type ProofCard } from "@/app/components/WhatsappProofSection
 // 7-Dec-2026 (#253) and keeps its language: words lead, then the picture,
 // then a quiet footnote. Two kinds of evidence share the one frame:
 //
-//   photo  WALL (TransformationWall): the before/after pair at its full
+//   photo  WALL (TransformationWall), then WALL_MORE (wall-more.ts, four
+//          more women, 23-Dec-2026): the before/after pair at its full
 //          native shape (501 x 789, so nothing of her is cut), the kg loss
-//          and the 90 days as the headline, a slim Before/After scale with
+//          and her days as the headline, a slim Before/After scale with
 //          one mark per kilo lost, the condition as the footnote. Tapping the
 //          pair opens the untouched original composite.
 //   chat   ALL_CARDS (WhatsappProofSection): her own line, word for word, as
@@ -32,7 +34,22 @@ import { ALL_CARDS, type ProofCard } from "@/app/components/WhatsappProofSection
 // The data stays in the shared components (the homepage renders them too);
 // this file only reshapes it, so a correction there lands here as well.
 
-type Entry = (typeof WALL)[number];
+type Entry = {
+  src: string;
+  before: string;
+  after: string;
+  name: string;
+  occupation?: string;
+  state?: string;
+  condition: string;
+  from: string;
+  to: string;
+  kg: string;
+  /** Her own number of days. WALL's four women are all 90. */
+  days?: number;
+  alt: string;
+};
+const PHOTO_ENTRIES: readonly Entry[] = [...WALL.map((entry) => entry), ...WALL_MORE];
 
 /** Each WhatsApp screenshot's own size in pixels (read from the files,
  *  7-Dec-2026), so it is drawn whole, in its own shape, with no layout jump.
@@ -99,13 +116,21 @@ const sentenceCase = (s: string) =>
     .map((w, i) => (i === 0 || isAcronym(w) ? w : w.toLowerCase()))
     .join(" ");
 
-const PHOTO_CARDS: Card[] = WALL.map((entry): PhotoCard => ({
+/** Mid-sentence: "Despite hypothyroidism", "Despite PCOD and thyroid". */
+const midSentence = (s: string) =>
+  s
+    .split(" ")
+    .map((w) => (isAcronym(w) ? w : w.toLowerCase()))
+    .join(" ");
+
+const PHOTO_CARDS: Card[] = PHOTO_ENTRIES.map((entry): PhotoCard => ({
   kind: "photo",
   key: `photo:${entry.name}`,
   name: entry.name,
   // "Bank manager": confirmed by the owner for her card. No occupation, no
   // label: a missing label is a gap, an invented one a lie about her.
-  segment: entry.occupation ? sentenceCase(entry.occupation) : null,
+  // A woman from WALL_MORE shows her state there instead.
+  segment: entry.occupation ? sentenceCase(entry.occupation) : (entry.state ?? null),
   entry,
 }));
 
@@ -137,6 +162,11 @@ const ORDER = [
   "photo:Vaidehi",
   "photo:Namrata",
   "photo:Heenal",
+  // The owner's next four, under the first four (23-Dec-2026), largest first.
+  "photo:Reena",
+  "photo:Divya",
+  "photo:Prabha",
+  "photo:Anita",
   "chat:Priya Shree",
   "chat:Ritika Deshmukh",
   "chat:Pooja Sharma",
@@ -345,7 +375,7 @@ function PhotoBody({ card, open, openerRef }: BodyProps<PhotoCard>) {
         <span className="wall-c-hl">
           <span className="wall-c-loss">{nb(entry.kg)}</span> lighter
         </span>{" "}
-        <span className="wall-c-hl">in {nb("90 days")}</span>
+        <span className="wall-c-hl">in {nb(`${entry.days ?? 90} days`)}</span>
       </h3>
 
       <button
@@ -390,7 +420,7 @@ function PhotoBody({ card, open, openerRef }: BodyProps<PhotoCard>) {
         </p>
 
         <p className="wall-c-note">
-          Despite <span className="wall-c-cond">{entry.condition.toLowerCase()}</span>
+          Despite <span className="wall-c-cond">{midSentence(entry.condition)}</span>
         </p>
       </div>
     </>
@@ -469,9 +499,10 @@ export default function CaseWall() {
       <div className="container-default">
         <header className="section-header">
           <p className="section-label">Real results</p>
-          {/* Named after the method, as the hero names it. */}
+          {/* True of every card: all are his clients, and not every one was
+              coached on the method the hero names (23-Dec-2026). */}
           <h2 id="wall-c-heading" className="section-title wall-c-title">
-            {COUNT_WORD} women. Their results with the Thyroid <span className="decode-gold">L.E.A.N.</span>&nbsp;Method.
+            {COUNT_WORD} of my clients. <span className="decode-gold">Their own</span> results.
           </h2>
           {/* Meta Health and Wellness: the photo cards carry a kilogram figure
               and a timeframe, so this qualifier stays wherever they render. */}

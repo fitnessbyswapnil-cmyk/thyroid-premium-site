@@ -123,8 +123,8 @@ import LeanMethod from "./LeanMethod";
 // since the Aakash order) and ClientStories (videos). They read their data
 // from the shared components, which the homepage keeps.
 const CaseWall = dynamic(() => import("./proof/CaseWall"));
-// 22-Dec-2026 (owner): women coached under Miracle Veda, thyroid first, then
-// PCOD. A section of its own: the wall's heading credits the L.E.A.N. Method.
+// 22-Dec-2026 (owner): more women, PCOD results. The thyroid results moved up
+// into the wall on 23-Dec-2026 (proof/wall-more.ts).
 const MoreResults = dynamic(() => import("./proof/MoreResults"));
 const ClientStories = dynamic(() => import("./proof/ClientStories"));
 
