@@ -1,237 +1,313 @@
 /**
- * THE DIET LOOP (5-Dec-2026, owner asked for diagrams and chose to ship it).
- * One picture for the objection the comparison below answers in twelve
- * lines: "I have tried five things already". Eat less, the body saves
- * energy, the scale stops, she cuts even more, and it starts again. Then a
- * green arrow leaves the loop to the way out, so the picture ends on the fix
- * rather than on the problem.
+ * THE THYROID DIET LOOP. One picture for "I have tried five things already":
+ * eat less, T3 (the active thyroid hormone) drops, the burn slows and the
+ * scale stops, so she cuts even more, and it starts again. Then the light
+ * leaves the loop for the way out, so the picture ends on the fix.
  *
- * Written about what happens on a diet, never about the reader's condition
+ * Written about what can happen on a diet, never about the reader's condition
  * (Meta's personal-attributes rule, see app/decode/page.tsx).
  *
- * Premium look (6-Dec-2026, phase 2): the four steps are white pills in the
- * page's one card style (hairline border, soft low shadow) sitting on ONE
- * thin ring in muted ink, with a small arrowhead in each gap. "Scale stops"
- * is the pain step, in the ads' red; the way out is a green pill. Colours
- * read the --dp-* tokens (app/decode/premium/base.css) with their values as
- * fallbacks; type and motion live in app/decode/premium/loop.css.
+ * Plain SVG, no client JavaScript. The markup and the base CSS are the
+ * FINISHED picture, which is what a visitor with reduced motion or without
+ * JavaScript sees. RevealOnScroll adds `.reveal-wait` to the small cue at the
+ * top of the figure, which puts everything back to its start, and lifts it
+ * when the cue scrolls into view; then each part moves to its finished state
+ * once, on its own delay (inline here, movement in premium/loop.css):
+ *   0.0 s  the steps arrive one after another
+ *   0.7 s  a bright dot goes round, step by step, drawing the ring behind it;
+ *          each step lights up as the dot reaches it, and T3 dips
+ *   3.7 s  a second, quicker lap round the same ring
+ *   5.0 s  the dot leaves at the bottom and runs into the way out, which
+ *          lights up and stays lit while the ring dims
+ *   5.8 s  still
+ * A transition only runs one way, so a light that comes and goes is two
+ * nested parts: the outer one fades in, the inner one fades out later.
  *
- * Plain SVG, no client JavaScript. When RevealOnScroll lifts `.reveal-wait`
- * the pills settle in, then a small red dot runs the loop once, drawing the
- * ring behind it (the dot turns, the ring's stroke-dashoffset runs on the
- * same clock), and comes to rest under "Eat less", where the loop begins
- * again. Then the way out draws in. A visitor with reduced motion, or one who
- * lands with it already on screen, simply sees the finished loop.
+ * Everything that turns or scales is drawn around 0,0 inside a translated
+ * group, so its transform origin is 0 0 in every browser.
  */
 
 const CX = 180;
-const CY = 158;
-const R = 114;
+const CY = 162;
+const R = 118;
 
-const f = (n: number) => Math.round(n * 10) / 10;
+const f = (n: number) => Math.round(n * 100) / 100;
+/** A point on the ring, measured from its centre (0 = right, 90 = down). */
 const pt = (deg: number) => {
   const r = (deg * Math.PI) / 180;
-  return [f(CX + R * Math.cos(r)), f(CY + R * Math.sin(r))] as const;
+  return [f(R * Math.cos(r)), f(R * Math.sin(r))] as const;
 };
+/** Inline timing: when a part starts and how long it takes, in seconds. */
+const at = (delay: number, length: number) => ({
+  transitionDelay: `${f(delay)}s`,
+  transitionDuration: `${f(length)}s`,
+});
 
-/** The pills sit on the ring's four points (0 = right, 90 = down). */
-const NODES = [
-  { x: CX, y: CY - R, w: 128, lines: ["Eat less"] },
-  { x: CX + R, y: CY, w: 116, lines: ["Body saves", "energy"] },
-  { x: CX, y: CY + R, w: 128, lines: ["Scale stops"], pain: true },
-  { x: CX - R, y: CY, w: 116, lines: ["Cut even", "more"] },
-] as const;
-const H1 = 48; // a one-line pill
-const H2 = 62; // a two-line pill
+/** First lap: one leg per quarter turn, with a beat inside each step. The
+ *  beat at T3 is longer, for the dip. */
+const LEG = 0.5;
+const LEGS = [0.9, 1.7, 2.4, 3.05];
+/** The dot slips under the next step this long after its leg starts. */
+const REACH = 0.3;
+/** Second lap: a full turn and on to the bottom, one and a half turns. */
+const RUN_AT = 3.7;
+const RUN = 1.35;
+/** When the run passes each quarter turn, as fractions of its length on its
+ *  curve in loop.css, cubic-bezier(0.35, 0.15, 0.65, 0.85). */
+const RUN_PASS = [0.224, 0.37, 0.5, 0.63, 0.776].map((p) => RUN_AT + p * RUN);
+/** The dot leaves the ring, and the way out lights as it gets there. */
+const EXIT_AT = RUN_AT + RUN;
+const EXIT = 0.6;
+const LIT_AT = EXIT_AT + 0.36;
+
+/** The four steps, clockwise from the top. `lit` lists when the dot is
+ *  inside: [from, until]. */
+const STEPS = [
+  {
+    x: CX,
+    y: CY - R,
+    w: 116,
+    h: 48,
+    lines: ["Eat less"],
+    lit: [
+      [0.7, LEGS[0] + 0.1],
+      [LEGS[3] + REACH, RUN_AT + 0.1],
+      [RUN_PASS[3] - 0.06, RUN_PASS[3] + 0.08],
+    ],
+  },
+  {
+    x: CX + R,
+    y: CY,
+    w: 124,
+    h: 62,
+    lines: ["T3 drops", "active hormone"],
+    lit: [
+      [LEGS[0] + REACH, LEGS[1] + 0.1],
+      [RUN_PASS[0] - 0.06, RUN_PASS[0] + 0.08],
+      [RUN_PASS[4] - 0.06, RUN_PASS[4] + 0.08],
+    ],
+  },
+  {
+    x: CX,
+    y: CY + R,
+    w: 128,
+    h: 62,
+    lines: ["Burn slows,", "scale stops"],
+    lit: [
+      [LEGS[1] + REACH, LEGS[2] + 0.1],
+      [RUN_PASS[1] - 0.06, RUN_PASS[1] + 0.08],
+      [EXIT_AT - 0.18, EXIT_AT + 0.1],
+    ],
+  },
+  {
+    x: CX - R,
+    y: CY,
+    w: 108,
+    h: 62,
+    lines: ["Cut even", "more"],
+    lit: [
+      [LEGS[2] + REACH, LEGS[3] + 0.1],
+      [RUN_PASS[2] - 0.06, RUN_PASS[2] + 0.08],
+    ],
+  },
+];
+const T3 = 1; // its place in STEPS
 const LINE = 19; // between the two lines of a label
+const DIP_AT = LEGS[0] + REACH + 0.14;
 
 /** One arrowhead in the middle of each visible stretch of ring (the pills
- *  hide the rest), pointing clockwise. Worked out from the pill sizes above:
- *  each gap runs from about 16 to 59 degrees past a pill's centre. */
-const HEADS = [-37.5, 37.5, 142.5, 217.5];
+ *  hide the rest), pointing clockwise, in the order the dot meets them. */
+const HEADS = [-37, 37, 143, 217];
 const HEAD = "4,0 -4,-4.2 -4,4.2";
 
-/** The lap: the dot and the ring's draw share this delay, length and curve
- *  (loop.css), so the ring appears exactly behind the dot. */
-const LAP_AT = 0.3;
-const LAP = 2.4;
-/** When the dot passes each arrowhead, as fractions of the lap on that
- *  curve (a mild ease-in-out, cubic-bezier(0.4, 0.12, 0.6, 0.88), solved
- *  for each arrowhead's angle). */
-const HEAD_AT = [0.23, 0.4, 0.6, 0.77].map((p) => LAP_AT + p * LAP);
-/** The way out starts as the dot slips back under "Eat less" (84% in). */
-const OUT = LAP_AT + LAP * 0.84;
+/** The ring as four quarter turns from the top, clockwise. The joins are
+ *  under the pills. */
+const QUARTERS = [-90, 0, 90, 180].map((deg) => {
+  const [x1, y1] = pt(deg);
+  const [x2, y2] = pt(deg + 90);
+  return `M${x1} ${y1} A${R} ${R} 0 0 1 ${x2} ${y2}`;
+});
 
 const INK = "var(--dp-ink, #22090f)";
 const MUTED = "var(--dp-muted, #5b4e48)";
-const RED = "var(--dp-red, #b01030)";
-const GREEN = "var(--dp-green, #1b7f52)";
-const GREEN_INK = "var(--dp-green-ink, #156640)";
 
-/** The ring as one path from the top, clockwise, so the draw follows the dot. */
-const RING = `M${CX} ${CY - R} A${R} ${R} 0 1 1 ${CX} ${CY + R} A${R} ${R} 0 1 1 ${CX} ${CY - R}`;
-
-const OUT_Y = 336; // top of the way-out pill
-const OUT_W = 248;
-const OUT_H = 60;
+const EXIT_TOP = CY + R + 31 + 5; // just under the bottom step
+const OUT_Y = 356; // top of the way-out pill
+const OUT_W = 256;
+const OUT_H = 62;
 
 export default function StuckLoop() {
   return (
-    <figure className="stuck-loop mx-auto mt-10 w-full max-w-[420px]" data-reveal="self">
+    <figure className="stuck-loop relative mx-auto mt-10 w-full max-w-[420px]">
+      {/* The cue: the story starts when this point, part way down the
+          drawing, scrolls into view, so she is there for the first step. */}
+      <span className="loop-cue" data-reveal="self" aria-hidden="true" />
       <svg
-        viewBox="0 0 360 404"
+        viewBox="0 0 360 422"
         role="img"
         aria-labelledby="stuck-loop-title"
         className="block h-auto w-full overflow-visible"
       >
         <title id="stuck-loop-title">
-          The diet loop: eat less, the body saves energy, the scale stops, so she cuts even more, and it starts again.
-          The way out: start from the report.
+          The thyroid diet loop: eating too little can lower T3, the active thyroid hormone. The body then burns less and
+          the scale stops, so food is cut even more, and it starts again. The way out: start from your thyroid report.
         </title>
 
-        <defs>
-          {/* The card shadow (--dp-card-shadow), redrawn for SVG: a 1px
-              contact shadow and a soft, low one. */}
-          <filter
-            id="stuck-loop-lift"
-            x="-25%"
-            y="-40%"
-            width="150%"
-            height="200%"
-            colorInterpolationFilters="sRGB"
-          >
-            <feDropShadow dx="0" dy="1" stdDeviation="1" floodColor="#22090f" floodOpacity="0.05" />
-            <feDropShadow dx="0" dy="7" stdDeviation="7" floodColor="#22090f" floodOpacity="0.08" />
-          </filter>
-        </defs>
+        <g transform={`translate(${CX} ${CY})`}>
+          <circle className="loop-track" r={R} fill="none" stroke={MUTED} strokeWidth="1.5" />
 
-        {/* The ring, thin and continuous; the pills sit on top of it. */}
+          <g className="loop-lap" style={at(EXIT_AT, 0.6)}>
+            {QUARTERS.map((d, i) => (
+              <path
+                key={d}
+                className="loop-arc loop-ring"
+                d={d}
+                pathLength={100}
+                fill="none"
+                stroke={MUTED}
+                strokeWidth="1.5"
+                style={at(LEGS[i], LEG)}
+              />
+            ))}
+            {HEADS.map((deg, i) => {
+              const [x, y] = pt(deg);
+              return (
+                <polygon
+                  key={deg}
+                  className="loop-head loop-on"
+                  points={HEAD}
+                  fill={MUTED}
+                  stroke={MUTED}
+                  strokeWidth="1"
+                  strokeLinejoin="round"
+                  transform={`translate(${x} ${y}) rotate(${deg + 90})`}
+                  style={at(LEGS[i] + 0.23, 0.12)}
+                />
+              );
+            })}
+          </g>
+        </g>
+
+        {/* The way out: straight down from the bottom step. */}
         <path
-          className="loop-arc loop-ring"
-          d={RING}
+          className="loop-arc loop-exit"
+          d={`M${CX} ${EXIT_TOP} V${OUT_Y - 12}`}
           pathLength={100}
           fill="none"
           stroke={MUTED}
           strokeWidth="1.5"
-          style={{ transitionDelay: `${LAP_AT}s` }}
+          style={at(EXIT_AT + 0.23, 0.12)}
+        />
+        <polygon
+          className="loop-head loop-on"
+          points={HEAD}
+          fill={MUTED}
+          stroke={MUTED}
+          strokeWidth="1"
+          strokeLinejoin="round"
+          transform={`translate(${CX} ${OUT_Y - 9}) rotate(90)`}
+          style={at(EXIT_AT + 0.36, 0.2)}
         />
 
-        {HEADS.map((deg, i) => {
-          const [x, y] = pt(deg);
-          return (
-            <polygon
-              key={deg}
-              className="loop-head"
-              points={HEAD}
-              fill={MUTED}
-              stroke={MUTED}
-              strokeWidth="1"
-              strokeLinejoin="round"
-              transform={`translate(${x} ${y}) rotate(${deg + 90})`}
-              style={{ transitionDelay: `${f(HEAD_AT[i] * 100) / 100}s` }}
-            />
-          );
-        })}
-
-        {/* The dot: drawn at the top and turned about the ring's centre.
-            A full turn ends where it began, under "Eat less". */}
-        <g className="loop-dot" style={{ transformOrigin: `${CX}px ${CY}px`, transitionDelay: `${LAP_AT}s` }}>
-          <circle cx={CX} cy={CY - R} r="4.5" fill={RED} />
+        {/* The dot, drawn at the top of the ring. Inside out: four quarter
+            turns, the quick run, then the drop into the way out, where it
+            rests out of sight behind the pill. */}
+        <g transform={`translate(${CX} ${CY})`}>
+          <g className="loop-drop" style={at(EXIT_AT, EXIT)}>
+            <g className="loop-run" style={at(RUN_AT, RUN)}>
+              {LEGS.reduce(
+                (inner, start) => (
+                  <g className="loop-leg" style={at(start, LEG)}>
+                    {inner}
+                  </g>
+                ),
+                <g className="loop-on" style={at(0.7, 0.15)}>
+                  <circle className="loop-dot" cy={-R} r="6.5" strokeWidth="2" />
+                </g>,
+              )}
+            </g>
+          </g>
         </g>
 
-        {NODES.map((n, i) => {
-          const pain = "pain" in n;
-          const h = n.lines.length === 1 ? H1 : H2;
-          return (
-            <g key={n.lines[0]} className="loop-node" style={{ transitionDelay: `${0.06 * i}s` }}>
-              <rect
-                x={n.x - n.w / 2}
-                y={n.y - h / 2}
-                width={n.w}
-                height={h}
-                rx={h / 2}
-                fill="var(--dp-white, #ffffff)"
-                stroke={pain ? "rgba(176, 16, 48, 0.18)" : "rgba(34, 9, 15, 0.07)"}
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-                filter="url(#stuck-loop-lift)"
-              />
-              <text
-                x={n.x}
-                y={n.y + (n.lines.length === 1 ? 6 : 6 - LINE / 2)}
-                textAnchor="middle"
-                className={pain ? "loop-label loop-label--pain" : "loop-label"}
-                fill={pain ? RED : INK}
-              >
-                {n.lines.map((line, k) => (
-                  <tspan key={line} x={n.x} dy={k === 0 ? 0 : LINE}>
-                    {line}
+        {STEPS.map((s, i) => {
+          const pill = { x: -s.w / 2, y: -s.h / 2, width: s.w, height: s.h, rx: s.h / 2 };
+          const label = (
+            <>
+              <rect className="loop-pill" {...pill} />
+              {s.lit.map(([from, until]) => (
+                <g key={from} className="loop-on" style={at(from, 0.12)}>
+                  <rect className="loop-lit loop-off" {...pill} style={at(until, 0.4)} />
+                </g>
+              ))}
+              <text textAnchor="middle" y={s.lines.length === 1 ? 6 : 6 - LINE / 2} className="loop-label" fill={INK}>
+                <tspan x={i === T3 ? -8 : 0}>{s.lines[0]}</tspan>
+                {s.lines[1] && (
+                  <tspan x="0" dy={LINE} className={i === T3 ? "loop-label--small" : undefined}>
+                    {s.lines[1]}
                   </tspan>
-                ))}
+                )}
               </text>
+            </>
+          );
+          return (
+            <g key={s.lines[0]} transform={`translate(${s.x} ${s.y})`}>
+              <g className="loop-node" style={at(0.15 * i, 0.45)}>
+                {i === T3 ? (
+                  /* T3 goes down, waits a moment and comes back. */
+                  <g className="loop-dip" style={at(DIP_AT, 0.28)}>
+                    <g className="loop-rise" style={at(DIP_AT + 0.6, 0.5)}>
+                      {label}
+                      <g transform="translate(36 -9)">
+                        <path
+                          className="loop-down"
+                          d="M0 -6 V6 M-4.5 1.5 L0 6 L4.5 1.5"
+                          fill="none"
+                          stroke={INK}
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          style={at(DIP_AT, 0.35)}
+                        />
+                      </g>
+                    </g>
+                  </g>
+                ) : (
+                  label
+                )}
+              </g>
             </g>
           );
         })}
 
-        <text
-          x={CX}
-          y={CY - 5}
-          textAnchor="middle"
-          className="loop-centre loop-node"
-          fill={INK}
-          style={{ transitionDelay: "0.2s" }}
-        >
-          <tspan x={CX}>The diet</tspan>
-          <tspan x={CX} dy="24">
-            loop
+        <text y={CY - 16} textAnchor="middle" className="loop-centre" fill={INK}>
+          <tspan x={CX}>The</tspan>
+          <tspan x={CX} dy="22">
+            thyroid
+          </tspan>
+          <tspan x={CX} dy="22">
+            diet loop
           </tspan>
         </text>
 
-        {/* The way out: straight down from "Scale stops", in the ads' green. */}
-        <path
-          className="loop-arc loop-exit"
-          d={`M${CX} ${CY + R + H1 / 2 + 6} L${CX} ${OUT_Y - 12}`}
-          pathLength={100}
-          fill="none"
-          stroke={GREEN}
-          strokeWidth="1.5"
-          style={{ transitionDelay: `${f(OUT * 100) / 100}s` }}
-        />
-        <polygon
-          className="loop-head"
-          points={HEAD}
-          fill={GREEN}
-          stroke={GREEN}
-          strokeWidth="1"
-          strokeLinejoin="round"
-          transform={`translate(${CX} ${OUT_Y - 10}) rotate(90)`}
-          style={{ transitionDelay: `${f((OUT + 0.25) * 100) / 100}s` }}
-        />
-        <g className="loop-node loop-node--out" style={{ transitionDelay: `${f((OUT + 0.3) * 100) / 100}s` }}>
-          <rect
-            x={CX - OUT_W / 2}
-            y={OUT_Y}
-            width={OUT_W}
-            height={OUT_H}
-            rx={OUT_H / 2}
-            fill="#e8f3ec"
-            stroke="rgba(27, 127, 82, 0.3)"
-            strokeWidth="1"
-            vectorEffect="non-scaling-stroke"
-            filter="url(#stuck-loop-lift)"
-          />
-          <text x={CX} y={OUT_Y + 25} textAnchor="middle" className="loop-label">
-            <tspan x={CX} className="loop-label--out" fill={GREEN_INK}>
-              The way out
-            </tspan>
-            <tspan x={CX} dy={LINE + 1} className="loop-label--report" fill={INK}>
-              Start from the report
-            </tspan>
-          </text>
+        <g transform={`translate(${CX} ${OUT_Y + OUT_H / 2})`}>
+          <g className="loop-node" style={at(0.6, 0.45)}>
+            <rect className="loop-pill" x={-OUT_W / 2} y={-OUT_H / 2} width={OUT_W} height={OUT_H} rx={OUT_H / 2} />
+            <g className="loop-on" style={at(LIT_AT, 0.35)}>
+              <rect className="loop-out" x={-OUT_W / 2} y={-OUT_H / 2} width={OUT_W} height={OUT_H} rx={OUT_H / 2} />
+            </g>
+            <text textAnchor="middle" y="-6" className="loop-label loop-label--out" fill={INK} style={at(LIT_AT, 0.35)}>
+              <tspan x="0" className="loop-label--small">
+                The way out
+              </tspan>
+              <tspan x="0" dy={LINE + 1} className="loop-label--report">
+                Start from your thyroid report
+              </tspan>
+            </text>
+          </g>
         </g>
       </svg>
       <figcaption className="mx-auto mt-4 max-w-[340px] text-center text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">
-        Cutting more food keeps the loop going.
+        Eating too little can lower T3, the thyroid hormone that sets how much you burn.
       </figcaption>
     </figure>
   );

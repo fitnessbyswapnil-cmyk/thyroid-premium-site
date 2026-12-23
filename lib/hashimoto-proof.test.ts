@@ -112,16 +112,8 @@ test("the section carries the same qualifier the rest of the page carries", () =
   assert.match(PROOF, /replaces your doctor/i);
 });
 
-test("the page renders it once, after the proof blocks", () => {
-  const at = PAGE.indexOf("<HashimotoProof premium />");
-  assert.ok(at > -1, "the section is on the page");
-  assert.equal(PAGE.indexOf("<HashimotoProof premium />", at + 1), -1, "and only once");
-  // /decode's own proof blocks since 7-Dec-2026 (the Aakash order, proof
-  // first): CaseWall (before/after, with the WhatsApp messages folded in)
-  // and ClientStories (videos), in app/decode/proof/. Hashimoto's has its
-  // own band further down the page.
-  const wall = PAGE.indexOf("<CaseWall />");
-  const videos = PAGE.indexOf("<ClientStories />");
-  assert.ok(wall > -1 && videos > -1, "both proof blocks are on the page");
-  assert.ok(at > wall && at > videos, "it follows them");
+test("the section is off /decode", () => {
+  // 24-Dec-2026 (owner): removed from the page completely. The component and
+  // its words stay here in case he wants it back.
+  assert.ok(!PAGE.includes("HashimotoProof"));
 });

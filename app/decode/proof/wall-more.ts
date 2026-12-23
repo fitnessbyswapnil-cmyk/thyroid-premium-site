@@ -1,5 +1,7 @@
-// Four more of the owner's clients on /decode's results wall (CaseWall.tsx),
-// directly under the four in WALL and in the same card (owner, 23-Dec-2026).
+// Eight more of the owner's clients on /decode's results wall (CaseWall.tsx),
+// directly under the four in WALL and in the same card (owner, 23-Dec-2026):
+// four with thyroid, then four with PCOD, who had a section of their own
+// until 24-Dec-2026.
 //
 // They are not in WALL because the homepage, the call snapshot and the
 // summary PDF read that list. The fields have WALL's names, so one card draws
@@ -55,5 +57,57 @@ export const WALL_MORE = [
     kg: "5 kg",
     days: 30,
     alt: "Anita, before and after, lost 5 kg in 30 days",
+  },
+  {
+    src: "/transformations/wall/mamali.jpg",
+    before: "/transformations/wall/mamali-before.jpg",
+    after: "/transformations/wall/mamali-after.jpg",
+    name: "Mamali",
+    state: "Odisha",
+    condition: "PCOD",
+    from: "100 kg",
+    to: "85 kg",
+    kg: "15 kg",
+    days: 90,
+    alt: "Mamali, before and after, lost 15 kg in 90 days",
+  },
+  {
+    src: "/transformations/wall/diyasha.jpg",
+    before: "/transformations/wall/diyasha-before.jpg",
+    after: "/transformations/wall/diyasha-after.jpg",
+    name: "Diyasha",
+    state: "West Bengal",
+    condition: "PCOD",
+    from: "72 kg",
+    to: "62 kg",
+    kg: "10 kg",
+    days: 90,
+    alt: "Diyasha, before and after, lost 10 kg in 90 days",
+  },
+  {
+    src: "/transformations/wall/vardhini.jpg",
+    before: "/transformations/wall/vardhini-before.jpg",
+    after: "/transformations/wall/vardhini-after.jpg",
+    name: "Vardhini",
+    state: "Telangana",
+    condition: "PCOD",
+    from: "68 kg",
+    to: "62 kg",
+    kg: "6 kg",
+    days: 60,
+    alt: "Vardhini, before and after, lost 6 kg in 60 days",
+  },
+  {
+    src: "/transformations/wall/khuman.jpg",
+    before: "/transformations/wall/khuman-before.jpg",
+    after: "/transformations/wall/khuman-after.jpg",
+    name: "Khuman",
+    state: "Gujarat",
+    condition: "PCOD",
+    from: "80 kg",
+    to: "75 kg",
+    kg: "5 kg",
+    days: 30,
+    alt: "Khuman, before and after, lost 5 kg in 30 days",
   },
 ] as const;

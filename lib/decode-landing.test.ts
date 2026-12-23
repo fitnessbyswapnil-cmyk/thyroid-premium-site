@@ -82,8 +82,9 @@ test("every link goes to the quiz; the policies live once, in the site footer", 
   // refused outright.
   //
   // 6-Dec-2026: the owner removed the consent line that sat under every Book
-  // pill (it cluttered each button). The Terms / No-Refund notice sits once,
-  // in the site-wide legal footer at the end of the page.
+  // pill (it cluttered each button). The Terms / No-Refund notice sits
+  // in the site-wide legal footer; /decode and its quiz show only the four
+  // links there since 24-Dec-2026 (owner; lib/legal/footer.test.ts).
   const hrefs = (src: string) => [...src.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
   for (const [file, src] of [["page.tsx", PAGE], ["DecodeStickyCta.tsx", STICKY]]) {
     assert.doesNotMatch(src, /href=\{/, `${file}: write hrefs as plain strings so this test can see them`);
@@ -193,12 +194,10 @@ test("the page makes a risk-reversal promise, and never asks for money", () => {
   // below). The promise is pinned where it still lives: the hero trust line,
   // which ends "you leave knowing your blocker".
   const code = rendered("app/decode/page.tsx");
-  const hero = code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
-  assert.match(
-    hero,
-    /className="hero-trust[^"]*">\s*I review your case before the call, and you leave knowing your blocker\.\s*<\/p>/,
-    "the no-empty-handed promise must survive whatever the price is",
-  );
+  // 24-Dec-2026 (owner: minimal text on the first screen): the trust line left
+  // the hero. What she leaves with is said once, under the three steps.
+  assert.ok(!code.includes("hero-trust"));
+  assert.match(code, /<h3 className="dp-list-card__title">You leave with<\/h3>\s*<MarkList lines=\{GET\} good \/>/);
   // Comments stripped first: the file explains at length why the ₹299 left and
   // must not come back, and that prose must not itself trip the check.
   const copy = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
@@ -232,7 +231,6 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["the headline", 'className="hero-h1'],
     ["the guarantee", 'className="hero-guarantee'],
     // "The four things I fix" until 8-Dec-2026; the class kept its name.
-    ["how he works, in three sentences", 'className="hero-sub'],
     // The video sat below the button from 22-Sep (a Clarity finding, see the
     // FOLD ORDER note in page.tsx) until the owner chose this order.
     ["the owner's video", '<HeroVideo cut="decode" />'],
@@ -247,8 +245,6 @@ test("the page keeps its order, and the long argument stays off it", () => {
     // results wall comes straight after the hero and carries the WhatsApp
     // messages too.
     ["proof: every woman's results", "<CaseWall />"],
-    // 22-Dec-2026 (owner): more women, PCOD results, directly under the wall.
-    ["proof: more results, PCOD", "<MoreResults />"],
     ["proof: videos", "<ClientStories />"],
     ["who this is for", 'id="fit-heading"'],
     // Was SymptomChips, then (23-Sep) the comparison that answers "I have
@@ -259,10 +255,6 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["handed vs instead", "lines={COMPARE_OLD}"],
     ["the way out", "<LeanMethod />"],
     ["meet your coach", "<CoachIntro />"],
-    // Added 25-Sep: prospects ask for Hashimoto's proof by name. Its own
-    // guards live in lib/hashimoto-proof.test.ts. On /decode the proof
-    // components take `premium`; the homepage renders them without it.
-    ["proof: Hashimoto's", "<HashimotoProof premium />"],
     ["how booking works", 'id="steps-heading"'],
     ["what she leaves with", "lines={GET}"],
     ["FAQ", 'id="faq-heading"'],
@@ -326,12 +318,11 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
       "Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.",
     ),
   );
-  // Three sentences, word for word and in this order, in the sub block
-  // under the week-4 line.
-  assert.match(
-    hero,
-    /<p className="hero-sub[^"]*">\s*Thyroid only\. I coach you myself, every week\. I work alongside your doctor and never touch your medicine\.\s*<\/p>/,
-  );
+  // 24-Dec-2026 (owner): the first screen keeps the headline, this promise, the
+  // video and the button. The three lines that came off stay off.
+  for (const gone of ["hero-sub", "hero-calls", "hero-trust", "Thyroid only. I coach", "calls a week", "I review your case"]) {
+    assert.ok(!code.includes(gone), `${gone} came off the first screen`);
+  }
   assert.ok(!code.includes("works on 4 things"), "the old sub line is gone");
   // The video is 6:02 and plays only on a tap: never autoplay.
   assert.ok(hero.includes("Watch this before you book &middot; 6 min"));
@@ -497,7 +488,7 @@ test("the page, the quiz and the result say what a coach does, in these words", 
     "the meta description",
   );
   assert.match(code, /const GET = \[\s*"Your blood report, gone through with you in plain words",/, "the first tick under the steps");
-  assert.match(code, /const COMPARE_NEW = \[\s*"Your blood report, gone through with you first",/, "the first line of what we do instead");
+  assert.match(code, /const COMPARE_NEW = \[\s*"TSH, T3, T4: your report, gone through with you",/, "the first line of what we do instead");
   const faq = code.match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
   const answers = new Map([...faq.matchAll(/q: "([^"]+)",\s*a: "([^"]+)"/g)].map((m) => [m[1], m[2]]));
   assert.equal(
@@ -510,7 +501,7 @@ test("the page, the quiz and the result say what a coach does, in these words", 
   );
   assert.ok(
     code.includes(
-      'A <span className="dp-hl">&ldquo;normal&rdquo; report</span> does not always explain why the weight is stuck.',
+      'A <span className="dp-hl">&ldquo;normal&rdquo; TSH</span> does not always explain why the weight is stuck.',
     ),
     "the line under the method heading; the highlighted phrase is unchanged",
   );
@@ -575,27 +566,6 @@ test("the old keep-coaching-free promise is gone from /decode, and the week-4 li
   assert.equal((code.match(/no extra cost/g) ?? []).length, 1, "said once, in the hero");
 });
 
-test("the hero says he takes only 5 calls a week, once, quietly", () => {
-  // 7-Dec-2026 (owner's line). A marketing line only: Cal.com stays uncapped
-  // and every booking is taken (owner, 7-Dec). Under the hero button's cost line and
-  // before the trust line. Hero only, styled as a plain fact: no red, no
-  // motion.
-  const code = rendered("app/decode/page.tsx");
-  const hero = code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
-  const cta = hero.slice(hero.indexOf('className="hero-cta"'));
-  const button = cta.indexOf("<BookButton />");
-  const calls = cta.search(/<p className="hero-calls[^"]*">\s*I take only 5 calls a week\.\s*<\/p>/);
-  const trust = cta.indexOf('className="hero-trust');
-  assert.ok(button > -1 && calls > button && trust > calls, "the button, then the 5-calls line, then the trust line");
-  assert.equal((code.match(/calls a week/g) ?? []).length, 1, "in the hero only");
-  assert.ok(!STICKY.includes("calls a week"), "not on the sticky bar");
-  const tag = cta.slice(calls, cta.indexOf(">", calls));
-  assert.ok(!/decode-gold|dp-red|animate|pulse/.test(tag), "not red, not animated");
-  const rules = [...read("app/decode/premium/page.css").matchAll(/\.hero-calls\s*\{([^}]*)\}/g)].map((m) => m[1]);
-  assert.ok(rules.length >= 1, "styled in premium/page.css");
-  for (const r of rules) assert.ok(!/animation|transition|--dp-red|#b01030|\bred\b/i.test(r), "quiet: no red, no motion");
-});
-
 test("how it works says what the call is, and no longer gives the call away", () => {
   // 7-Dec-2026 (owner): "Even if we never work together, you leave with the
   // answers." told her the free call was all she needed, which gave away the
@@ -620,9 +590,8 @@ test("the push lists stay honest: no fake urgency, no price or decision filter",
   // Added 26-Nov with the "Why now" and "not for you" lists. Urgency on this
   // page comes from her life, never from a slots-left count or a deadline.
   // "Why now" was cut on 6-Dec-2026 (phase 2); the rule holds for what is
-  // left. The one stated limit, "I take only 5 calls a week." (owner,
-  // 7-Dec-2026), is a marketing line (Cal.com uncapped), in the hero only, and has its own
-  // test below.
+  // left. The one stated limit, "I take only 5 calls a week.", came off the
+  // page on 24-Dec-2026 (owner).
   for (const name of ["NOT_FOR_YOU", "FOR_YOU"]) {
     const list = PAGE.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\] as const;`))?.[1] ?? "";
     assert.ok(list.length > 0, `${name} must exist`);

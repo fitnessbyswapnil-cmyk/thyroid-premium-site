@@ -5,7 +5,6 @@ import HeroProofStrip from "@/app/components/HeroProofStrip";
 import HeroVideo from "@/app/components/HeroVideo";
 import DecodeStickyCta from "./DecodeStickyCta";
 import CoachIntro from "./CoachIntro";
-import HashimotoProof from "@/app/components/HashimotoProof";
 import { COACH_IMAGE } from "@/app/lib/authority";
 import { FIRST_QUESTION } from "./first-question";
 import OneTapForm from "./OneTapForm";
@@ -38,7 +37,7 @@ import LeanMethod from "./LeanMethod";
  * proof before any argument:
  *   1 hero (cream) ...... who-it's-for pill, headline with the method's name,
  *                         the week-4 promise, the four things I fix, the
- *                         owner's video, button, the 5-calls line, one-tap
+ *                         owner's video, button, one-tap
  *                         start, stat tiles
  *   2 results (sand) .... every woman's before/after and messages + button
  *   3 video stories ..... three client videos (cream)
@@ -46,10 +45,12 @@ import LeanMethod from "./LeanMethod";
  *   5 why my method works  the diet loop, handed-vs-instead, then the way
  *                         out: Thyroid L.E.A.N. (cream, one band)
  *   6 your coach ........ short (sand)
- *   7 Hashimoto's ....... named stories (cream)
- *   8 how it works ...... three steps, what she leaves with + button (sand)
- *   9 FAQ (cream)
- *  10 last button + disclaimer (sand)
+ *   7 how it works ...... three steps, what she leaves with + button (sand)
+ *   8 FAQ (cream)
+ *   9 last button + disclaimer (sand)
+ *
+ * 24-Dec-2026 (owner): the Hashimoto's band came off the page, the PCOD
+ * results joined the results wall, and three lines left the hero.
  *
  * The 6-Dec-2026 order it replaced (phase 2): hero, the problem, results,
  * who it's for, coach, the method, video stories + Hashimoto's, WhatsApp
@@ -123,9 +124,6 @@ import LeanMethod from "./LeanMethod";
 // since the Aakash order) and ClientStories (videos). They read their data
 // from the shared components, which the homepage keeps.
 const CaseWall = dynamic(() => import("./proof/CaseWall"));
-// 22-Dec-2026 (owner): more women, PCOD results. The thyroid results moved up
-// into the wall on 23-Dec-2026 (proof/wall-more.ts).
-const MoreResults = dynamic(() => import("./proof/MoreResults"));
 const ClientStories = dynamic(() => import("./proof/ClientStories"));
 
 export const metadata: Metadata = {
@@ -193,10 +191,8 @@ const NOT_FOR_YOU = [
 // next year look like?" over three moments (a family wedding, the dose going
 // up, a photo). Urgency on this page still comes only from her own life,
 // never from a slots-left count or a deadline; lib/decode-landing.test.ts
-// keeps that rule on the lists that remain. ONE stated limit is allowed
-// (owner, 7-Dec-2026): the hero's "I take only 5 calls a week.", a marketing
-// line by his decision. Cal.com stays uncapped and every booking is taken
-// (owner, 7-Dec). Never a countdown, and in the hero only.
+// keeps that rule on the lists that remain. The one stated limit, "I take
+// only 5 calls a week.", came off the hero on 24-Dec-2026 (owner).
 
 // 6-Dec-2026 (premium pass, NEEDS OWNER APPROVAL before it ships): "Who is
 // on the call?" became "What happens on the call?", keeping its "not an
@@ -281,13 +277,13 @@ const SHOW_PROGRAMME_PRICE = false;
 // time one stops"; "Food built around what your report shows", "Weekly
 // check-ins on energy, sleep and bloating", "A repeat blood test at the end".
 const COMPARE_OLD = [
-  "Your report never opened",
+  "Only your TSH looked at",
   "Cut out rice and roti",
   "Eat less, walk 10,000 steps",
 ] as const;
 
 const COMPARE_NEW = [
-  "Your blood report, gone through with you first",
+  "TSH, T3, T4: your report, gone through with you",
   "Roti, dal, sabzi, curd. Nothing banned",
   "Joint-friendly training, 30–⁠40 minutes",
 ] as const;
@@ -388,11 +384,6 @@ function BookButton() {
   );
 }
 
-// THE BUTTON QUOTE WENT on 7-Dec-2026. ButtonQuote set Kavitha N.'s first two
-// sentences (from HashimotoProof's data) under the steps' Book button. The
-// Hashimoto band now prints her words and Divya M.'s in full, a little
-// higher up the page, so the quote under the button only repeated them.
-
 /** A Book button straight under the section before it, in the same band. */
 function ButtonRow() {
   return (
@@ -433,8 +424,7 @@ export default function DecodePage() {
 
       {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
       {/* Left-aligned copy since 6-Dec-2026 (phase 2): pill, headline,
-          the week-4 promise, the four things I fix, button, the 5-calls
-          line and trust line read down one left edge. The one-tap start and the video stay panels.
+          the week-4 promise and the button read down one left edge. The one-tap start and the video stay panels.
 
           7-Dec-2026 (Aakash order, owner approved): who it is for in a red
           pill, a headline that names the method, the video straight under
@@ -509,17 +499,9 @@ export default function DecodePage() {
             Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.
           </p>
 
-          {/* 8-Dec-2026 (WP-A2, OFF-04): three true sentences about how he
-              works. They replaced "L.E.A.N. works on 4 things: Labs Decoded,
-              Eat for Hormones, Activate Metabolism and Nourish Recovery."
-              (7-Dec-2026); the four names are still on the page, in the
-              method block (LeanMethod). Set as one paragraph on purpose: on
-              a 390px phone it is three lines, the same height as the line
-              it replaced, so the video and the button do not move down for
-              it. One sentence to a line costs one more line (28px). */}
-          <p className="hero-sub mb-0 mt-3 text-[length:var(--fs-base)] leading-[var(--lh-body)] text-[var(--t2)]">
-            Thyroid only. I coach you myself, every week. I work alongside your doctor and never touch your medicine.
-          </p>
+          {/* 24-Dec-2026 (owner: minimal text on the first screen): the "Thyroid
+              only…" line here, and the 5-calls and case-review lines under the
+              button, came off. */}
 
           {/* THE META QUALIFIER WAS REMOVED HERE ON 08-NOV-2026, on the owner's
               explicit instruction, after he was shown this rule and the risk and
@@ -590,38 +572,6 @@ export default function DecodePage() {
 
           <div className="hero-cta">
             <BookButton />
-            {/* FIVE CALLS A WEEK (owner's line, 7-Dec-2026). A marketing line
-                only: Cal.com stays uncapped, every booking is taken. It
-                sits under the cost line because that line ends on the call,
-                and it reads straight into "I review your case" below, which is
-                why there are only 5. Quiet on purpose (premium/page.css,
-                .hero-calls): muted ink, no red, no motion. Hero only, not in
-                BookButton, so the other buttons do not repeat it. */}
-            <p className="hero-calls text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
-              I take only 5 calls a week.
-            </p>
-            {/* ONE trust line under the button and the 5-calls line
-                (6-Dec-2026, premium plan step 2). It merges two lines: "Every
-                case is personally reviewed before the call." and "No card,
-                nothing to pay. Come with your report and leave knowing your
-                blocker."
-
-                That second line replaced the refund line, this page's
-                strongest risk-reversal sentence. With nothing to refund it was
-                meaningless, so it was replaced rather than deleted: the promise
-                it made was "you will not leave empty-handed", and that still
-                stands (lib/decode-landing.test.ts holds the words). Do not
-                reinstate the ₹299 wording while the call is free.
-
-                6-Dec-2026 (copy cut): one sentence only. Since 7-Dec-2026 this
-                is the page's only no-empty-handed line, and the test pins it
-                here. The line that repeated it under "Three steps to your
-                call" ("Even if we never work together, you leave with the
-                answers.") went that day (owner): it told her the free call was
-                all she needed, which gave away the reason to buy. */}
-            <p className="hero-trust text-[length:var(--fs-xs)] leading-[var(--lh-tight)] text-[var(--t2)]">
-              I review your case before the call, and you leave knowing your blocker.
-            </p>
           </div>
 
           {/* ONE-TAP START (26-Nov). The quiz's own first question, so her
@@ -671,7 +621,6 @@ export default function DecodePage() {
       <div className="band-sand">
         {/* ── 2. Results: every woman's before/after and her messages ──── */}
         <CaseWall />
-        <MoreResults />
         <ButtonRow />
       </div>
 
@@ -711,7 +660,7 @@ export default function DecodePage() {
               label="Why my method works"
               sub={
                 <>
-                  A <span className="dp-hl">&ldquo;normal&rdquo; report</span> does not always explain why the weight is stuck.
+                  A <span className="dp-hl">&ldquo;normal&rdquo; TSH</span> does not always explain why the weight is stuck.
                 </>
               }
             >
@@ -739,14 +688,8 @@ export default function DecodePage() {
         <CoachIntro />
       </div>
 
-      <div className="band-clinic">
-        {/* ── 7. Hashimoto's: named stories, its own band since 7-Dec-2026
-            (it shared the video band until then). */}
-        <HashimotoProof premium />
-      </div>
-
       <div className="band-sand">
-        {/* ── 8. How it works, and what she leaves with ────────────────── */}
+        {/* ── 7. How it works, and what she leaves with ────────────────── */}
         {/* The sub line says what the call is: 60 minutes on Google Meet, at
             a time that suits her work day (owner, 7-Dec-2026; pinned in
             lib/decode-landing.test.ts). Until then it was the no-empty-handed
@@ -800,7 +743,7 @@ export default function DecodePage() {
       </div>
 
       <div className="band-clinic">
-        {/* ── 9. FAQ ───────────────────────────────────────────────────── */}
+        {/* ── 8. FAQ ───────────────────────────────────────────────────── */}
         <section className="px-4 md:px-6" aria-labelledby="faq-heading">
           <div className="mx-auto w-full max-w-[640px]">
             <SectionHead id="faq-heading" label="Questions">
@@ -823,7 +766,7 @@ export default function DecodePage() {
         </section>
       </div>
 
-      {/* ── 10. Last button, on sand since 7-Dec-2026 so the bands keep
+      {/* ── 9. Last button, on sand since 7-Dec-2026 so the bands keep
           taking turns after the new order (cream from 6-Dec, a wine band
           from 5-Dec, petrol from 27-Nov). The site's legal footer under it
           is cream, so the page's own end still reads as an edge. The same
