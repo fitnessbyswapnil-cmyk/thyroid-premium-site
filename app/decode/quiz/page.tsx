@@ -40,7 +40,7 @@ export default function DecodeQuizPage() {
     // Premium look (6-Dec-2026): the session's name is a sentence-case label in
     // muted ink, the page's label voice, rather than tiny tracked capitals.
     // decode-quiz-page lets app/decode/premium/quiz.css reach this page alone.
-    <main className="theme-decode theme-clinic decode-premium decode-quiz-page min-h-screen" style={{ background: "var(--clinic-cream)" }}>
+    <main className="theme-decode theme-clinic decode-premium look-night decode-quiz-page min-h-screen" style={{ background: "var(--clinic-cream)" }}>
       <header className="mx-auto flex w-full max-w-[600px] items-center justify-between gap-3 pl-5 pr-5 pt-3">
         <p className="m-0 text-[length:var(--fs-2xs)] font-bold text-[var(--dp-muted)]">
           Your free Thyroid Root Cause Session

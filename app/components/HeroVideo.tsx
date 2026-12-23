@@ -263,6 +263,7 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
                   alt=""
                   aria-hidden="true"
                   decoding="async"
+                  fetchPriority="high"
                   className="hero-video__poster"
                 />
               )}

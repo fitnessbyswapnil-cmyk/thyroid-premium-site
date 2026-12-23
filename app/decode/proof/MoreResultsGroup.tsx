@@ -149,7 +149,14 @@ export default function MoreResultsGroup({ women, limit }: { women: VisibleWoman
   // card, in the place the button was.
   useEffect(() => {
     if (!all) return;
-    gridRef.current?.children[limit]?.querySelector("button")?.focus({ preventScroll: true });
+    const row = gridRef.current;
+    const card = row?.children[limit];
+    card?.querySelector("button")?.focus({ preventScroll: true });
+    // On a phone the cards sit in a swipe row: bring the new one into view.
+    // Where they wrap into a grid the page stays exactly where it is.
+    if (!row || !card || row.scrollWidth <= row.clientWidth) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollTo({ left: row.scrollWidth, behavior: still ? "auto" : "smooth" });
   }, [all, limit]);
 
   return (

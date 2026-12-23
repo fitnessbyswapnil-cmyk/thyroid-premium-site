@@ -314,7 +314,7 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
   assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
   assert.ok(
     hero.includes(
-      'Thyroid weight stuck? I&rsquo;ll find <span className="decode-gold">what is blocking it</span> and build your <span className="whitespace-nowrap">90-day</span> plan with my Thyroid L.E.A.N.&nbsp;Method.',
+      '<span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">I&rsquo;ll find <span className="decode-gold">what is blocking it</span> and build your <span className="whitespace-nowrap">90-day</span> plan with my Thyroid L.E.A.N.&nbsp;Method.</span>',
     ),
     "the headline promises the work and names the method; what is blocking it is the one red phrase",
   );

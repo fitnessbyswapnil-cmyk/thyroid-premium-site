@@ -1,0 +1,238 @@
+/* ── /decode/quiz NIGHT LOOK ─────────────────────────────────────────────────
+   Questions, the name and number form, the score report and the booking card. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page {
+  --clinic-cream: var(--n-ground);
+  --clinic-green: var(--n-accent);
+  --clinic-red: #140b0d;
+  --clinic-ink: #140b0d;
+  --p500: var(--n-accent);
+  min-height: 100dvh;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz {
+  --line: rgba(250, 246, 241, 0.14);
+  --edge: rgba(250, 246, 241, 0.22);
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-ask] {
+  font-size: clamp(27px, 1.6vw + 21px, 38px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: 0;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt] {
+  border: 1px solid transparent;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-prev]:not([data-chosen]) {
+  border-color: var(--n-accent);
+  box-shadow: 0 0 0 1px var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-prev]:not([data-chosen]) svg circle {
+  fill: var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-prev]:not([data-chosen]) svg path {
+  stroke: #140b0d;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-chosen] {
+  color: #140b0d;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-chosen] svg circle {
+  fill: #140b0d;
+}
+@media (hover: hover) {
+  .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt]:hover:not([data-chosen]) {
+    border-color: rgba(250, 246, 241, 0.34);
+  }
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input::placeholder {
+  color: #978a84;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] a {
+  color: var(--n-accent) !important;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] [role="alert"] {
+  color: #ff9d8f;
+}
+.theme-clinic.decode-premium.look-night .cta-button {
+  box-shadow: none;
+}
+/* Score report */
+.theme-clinic.decode-premium.look-night .score-report {
+  overflow: hidden;
+}
+.theme-clinic.decode-premium.look-night .score-report__num {
+  font-family: var(--font-dp-wide), sans-serif;
+  font-weight: 800;
+}
+.theme-clinic.decode-premium.look-night .score-gauge__track {
+  stroke: rgba(250, 246, 241, 0.16);
+}
+.theme-clinic.decode-premium.look-night .score-bands__item:not(.is-on) .score-bands__bar {
+  background: rgba(250, 246, 241, 0.16);
+}
+.theme-clinic.decode-premium.look-night .next-steps__item:not(:last-child)::before {
+  background: rgba(250, 246, 241, 0.16);
+}
+.theme-clinic.decode-premium.look-night .next-steps__item.is-now .next-steps__num {
+  color: #140b0d;
+}
+.theme-clinic.decode-premium.look-night .score-report__tick circle {
+  fill: var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night .score-report__tick path {
+  stroke: #140b0d;
+}
+/* The reading list: dark tick on yellow, and a dash she can see. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li > span[aria-hidden="true"] svg path {
+  stroke: #140b0d;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li:not([data-hit]) > span[aria-hidden="true"] > span:last-child:not(:first-child) {
+  background: rgba(250, 246, 241, 0.34);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The rows still to be read, while the quiz reads her answers. */
+  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li > span[class*="signText"] {
+    animation-name: night-sign;
+  }
+}
+@keyframes night-sign {
+  from {
+    opacity: 0.72;
+  }
+}
+
+/* Desktop number keys: a hairline she can see, dark on the yellow answer. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt] > span[aria-hidden="true"] {
+  border-color: rgba(250, 246, 241, 0.16);
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-chosen] > span[aria-hidden="true"] {
+  border-color: transparent;
+  background: rgba(20, 11, 13, 0.12);
+  color: #140b0d;
+}
+@media (hover: hover) {
+  .theme-clinic.decode-premium.look-night.decode-quiz-page > header a:hover {
+    background-color: rgba(250, 246, 241, 0.1);
+  }
+}
+
+/* The quiz's buttons speak like the landing page's: capitals, bold. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz .cta-button {
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz .cta-button .cta-sub {
+  font-weight: 500;
+  text-transform: none;
+}
+
+/* The box she ticks: a dark box with a clear edge, yellow with a dark tick. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  border: 1.5px solid #978a84;
+  border-radius: 6px;
+  background: var(--n-card) center / 16px 16px no-repeat;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input[type="checkbox"]:checked {
+  border-color: var(--n-accent);
+  background-color: var(--n-accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.4l3.3 3.3L13 4.8' fill='none' stroke='%23140b0d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input[type="checkbox"]:focus-visible {
+  border-radius: 6px;
+}
+/* A name or number the phone fills in for her keeps the dark field. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input:-webkit-autofill {
+  -webkit-text-fill-color: var(--n-ink);
+  caret-color: var(--n-ink);
+  -webkit-box-shadow: 0 0 0 100px var(--n-card) inset;
+  box-shadow: 0 0 0 100px var(--n-card) inset;
+}
+
+/* ── The booking card: ivory paper, sand cards, white fields ──────────────
+   ScheduleClient.tsx sets these inline, so each needs !important. The three
+   :has() steps are its outer block, its column and its form card. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > div > .recording-ok) {
+  --focus-ring: #140b0d;
+  padding: 32px 16px 16px !important;
+  border-radius: 12px;
+  background: var(--n-paper) !important;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > .recording-ok) > h1 {
+  margin-bottom: 12px !important;
+  font-weight: 800 !important;
+  line-height: 1.05 !important;
+  text-transform: uppercase;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) {
+  padding: 20px 16px 22px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: var(--n-paper-card) !important;
+}
+/* Why it is free, under the form. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) + div {
+  margin-top: 12px !important;
+  padding: 18px 16px !important;
+  border: 0 !important;
+  background: var(--n-paper-card) !important;
+}
+/* Her name and number, already given: one quiet line on the paper. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) > div:has(> [data-clarity-mask]) {
+  border-color: transparent !important;
+  background: var(--n-paper);
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) input::placeholder {
+  color: #756a60;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) :is(input, select):focus-visible {
+  outline: 2px solid #140b0d !important;
+  outline-offset: 2px;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz .recording-ok + button {
+  min-height: 60px;
+  font-size: 15px !important;
+  text-transform: uppercase;
+}
+@media (min-width: 640px) {
+  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > div > .recording-ok) {
+    padding: 40px 24px 24px !important;
+  }
+  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) {
+    padding: 24px 24px 26px !important;
+  }
+  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) + div {
+    padding: 20px 24px !important;
+  }
+}
+
+/* The three small cards ("Not booking today?", "Thank you for being honest.",
+   "You are already booked."): globals.css takes their top and bottom padding
+   and their bold titles away. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz > div[class~="p-6"] {
+  padding: 26px 22px 24px;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz > div[class~="p-6"] > p.font-bold:first-child {
+  font-family: var(--font-dp-title), sans-serif;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.12;
+}
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz > div[class~="p-6"] a {
+  font-weight: 600 !important;
+}
+/* The title over the steps sits in a 560px column, so it stops growing sooner. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #next-step .section-title {
+  max-width: 16ch;
+  font-size: clamp(33px, 1.4vw + 28px, 46px);
+}
+/* The dash for a sign that was not found: 4:1 on the card. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li:not([data-hit]) > span[aria-hidden="true"] > span:last-child:not(:first-child) {
+  background: rgba(250, 246, 241, 0.5);
+}
+
+/* The booking card is ivory, so its focus ring is the dark one. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) button:focus-visible {
+  outline-color: #140b0d;
+}

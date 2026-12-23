@@ -53,7 +53,7 @@ export default function CoachIntro() {
             src={COACH_IMAGE}
             alt={`${COACH_NAME}, thyroid fat-loss coach`}
             fill
-            sizes="(max-width: 767px) 148px, (max-width: 1023px) 184px, 216px"
+            sizes="(max-width: 767px) 100vw, 480px"
             className="object-cover"
             loading="lazy"
           />

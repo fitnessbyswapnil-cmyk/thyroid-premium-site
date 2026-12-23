@@ -1,0 +1,288 @@
+/* ── /decode NIGHT LOOK: tablet and desktop ─────────────────────────────────
+   Every rule sits in a min-width query, so phones
+   never see any of it. Layout only: no words, no DOM order, no links. */
+
+/* ── Sticky button, 768 up: one slim row, cost line left, button right ── */
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar {
+    padding: 10px 32px !important;
+  }
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .book-block {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    max-width: 1104px;
+    margin-inline: auto;
+  }
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-button.cta-sticky {
+    min-height: 52px;
+    margin: 0;
+    padding: 12px 28px;
+    font-size: 15px;
+  }
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-cost {
+    margin: 0;
+  }
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-cost .cta-sub {
+    font-size: 15px;
+    color: var(--n-ink);
+  }
+}
+/* A narrow tablet: the button keeps its side room, the cost line gives way. */
+@media (min-width: 768px) and (max-width: 840px) {
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .book-block {
+    gap: 16px;
+  }
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-button.cta-sticky {
+    flex: none;
+    width: auto;
+    padding-inline: 20px;
+  }
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-cost .cta-sub {
+    font-size: 14px;
+  }
+}
+
+@media (min-width: 1024px) {
+  /* ── Hero: copy and button left, his video right ─────────────────────── */
+  .theme-clinic.decode-premium.look-night .decode-hero__inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr auto auto;
+    column-gap: 40px;
+    align-items: start;
+    max-width: 1168px;
+    padding: 56px 32px 104px;
+  }
+  .theme-clinic.decode-premium.look-night .decode-hero__inner > :is(.hero-for, .hero-h1, .hero-guarantee, .hero-sub, .hero-cta) {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-cta {
+    width: 100%;
+    margin-top: 28px;
+  }
+  .theme-clinic.decode-premium.look-night .h1-lead {
+    font-size: clamp(62px, 6.1vw, 86px);
+  }
+  .theme-clinic.decode-premium.look-night .h1-rest {
+    max-width: 24em;
+    font-size: clamp(22px, 2vw, 25px);
+  }
+  .theme-clinic.decode-premium.look-night :is(.hero-guarantee, .hero-sub) {
+    max-width: 34em;
+  }
+  .theme-clinic.decode-premium.look-night .hero-trust {
+    max-width: none;
+  }
+  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-video {
+    grid-column: 2;
+    grid-row: 1 / 6;
+    align-self: center;
+    margin: 0;
+  }
+  .theme-clinic.decode-premium.look-night .decode-hero__inner .hero-video__label {
+    margin-bottom: 0;
+  }
+  /* Until she taps play: a tall crop of the poster, soft on all four sides,
+     so he stands in the ground instead of in a box. The mask is on the
+     wrapper, not the poster: the player under it shows the same picture. */
+  .theme-clinic.decode-premium.look-night .hero-video__frame:has(.hero-video__poster) > div {
+    aspect-ratio: 1 / 1.08;
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 16%, #000 70%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 16%, #000 70%, transparent 100%);
+    mask-composite: intersect;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__poster {
+    object-position: 92% 50%;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__play {
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 34% 0 0 19%;
+    background: none;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__disc svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* One-tap start: one strip, the question left, the four answers in a row. */
+  .theme-clinic.decode-premium.look-night .decode-hero__inner > .one-tap-form {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: 264px minmax(0, 1fr);
+    column-gap: 20px;
+    margin-top: 48px;
+    padding: 24px 24px 24px 28px;
+    text-align: left;
+  }
+  .theme-clinic.decode-premium.look-night .one-tap-form > .one-tap-kicker {
+    grid-column: 1;
+    align-self: end;
+  }
+  .theme-clinic.decode-premium.look-night .one-tap-form > .one-tap-q {
+    grid-column: 1;
+    align-self: start;
+    font-size: 21px;
+  }
+  .theme-clinic.decode-premium.look-night .one-tap-form > div {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+  }
+  .theme-clinic.decode-premium.look-night .one-tap-form .one-tap {
+    min-height: 68px;
+  }
+
+  /* Faces, then the three numbers, on one line. */
+  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-proof {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 48px;
+    width: 100%;
+    max-width: none;
+    margin-top: 44px;
+    padding: 0 28px;
+  }
+  .theme-clinic.decode-premium.look-night .hero-proof__faces {
+    flex: none;
+    margin: 0;
+  }
+  .theme-clinic.decode-premium.look-night .hero-stats {
+    flex: 1;
+    max-width: none;
+  }
+  .theme-clinic.decode-premium.look-night .hero-stat,
+  .theme-clinic.decode-premium.look-night .hero-stat:first-child {
+    padding: 4px 16px 4px 28px;
+    border-left: 1px solid var(--n-line);
+  }
+  .theme-clinic.decode-premium.look-night .hero-stat__num {
+    font-size: 40px;
+  }
+
+  /* Two dark bands meet here: the glow starts under the seam, not on it. */
+  .theme-clinic.decode-premium.look-night .decode-hero + .band-sand {
+    background-image: radial-gradient(75% 380px at 50% 380px, #3a1019 0, rgba(58, 16, 25, 0) 100%);
+  }
+
+  /* ── Heads: long titles take two or three lines, not five. They may run
+     wider than the column under them, still centred on it. ─────────────── */
+  .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) :is(#wall-c-heading, #video-c-heading, #method-heading, #hashimoto-heading, #coach-heading) {
+    --head-w: min(1080px, 100vw - 80px);
+    width: var(--head-w);
+    max-width: none;
+    margin-inline: calc((100% - var(--head-w)) / 2);
+    font-size: min(64px, 5.7vw);
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__head {
+    max-width: none;
+    margin-bottom: 40px;
+  }
+  .theme-clinic.decode-premium.look-night .dp-subhead {
+    max-width: 24ch;
+  }
+  .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) .dp-sub {
+    max-width: 48ch;
+  }
+
+  /* ── Results wall: her words start on one line across a row ──────────── */
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-headline {
+    align-self: start;
+  }
+
+  /* ── Who it's for: two full rows, no half-empty card ─────────────────── */
+  .theme-clinic.decode-premium.look-night .fit-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .theme-clinic.decode-premium.look-night .fit-grid .dp-list-card {
+    padding: 32px 30px;
+  }
+  .theme-clinic.decode-premium.look-night .fit-grid .dp-marks {
+    display: grid;
+    gap: 14px 40px;
+    margin-top: 20px;
+  }
+  .theme-clinic.decode-premium.look-night .fit-grid .dp-list-card[data-good] .dp-marks {
+    grid-auto-flow: column;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(3, auto);
+  }
+  .theme-clinic.decode-premium.look-night .fit-grid .dp-list-card:not([data-good]) .dp-marks {
+    grid-template-columns: repeat(3, auto);
+    column-gap: 16px;
+    justify-content: space-between;
+  }
+
+  /* ── Handed against instead: both titles on one line, rows level ─────── */
+  .theme-clinic.decode-premium.look-night .compare-grid {
+    --cmp-w: min(1080px, 100vw - 80px);
+    width: var(--cmp-w);
+    margin-inline: calc((100% - var(--cmp-w)) / 2);
+  }
+  .theme-clinic.decode-premium.look-night .compare-grid .dp-list-card {
+    padding: 32px;
+  }
+  .theme-clinic.decode-premium.look-night .compare-grid .dp-list-card__title {
+    font-size: 20px;
+    white-space: nowrap;
+  }
+
+  /* ── Coach: a bigger photo, no box round it ──────────────────────────── */
+  .theme-clinic.decode-premium.look-night .coach-intro__grid {
+    --coach-photo: 520px;
+    column-gap: 48px;
+    max-width: 1040px;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__photo {
+    border-radius: 0;
+    background: none;
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18%, #000 82%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 14%, #000 70%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0, #000 18%, #000 82%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 14%, #000 70%, transparent 100%);
+    mask-composite: intersect;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__focus {
+    max-width: 22em;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__count {
+    margin-top: 24px;
+    font-size: 17px;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__num {
+    font-size: 88px;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__certs {
+    margin-top: 8px;
+    font-size: 15px;
+  }
+
+  /* ── How it works: steps left, what she leaves with right ────────────── */
+  .theme-clinic.decode-premium.look-night .steps-card {
+    display: grid;
+    grid-template-columns: 496px minmax(0, 1fr);
+    width: 960px;
+    margin-inline: calc((100% - 960px) / 2);
+    padding: 40px;
+  }
+  .theme-clinic.decode-premium.look-night .steps-get {
+    margin: 0;
+    padding: 6px 0 0 36px;
+    border-top: 0;
+    border-left: 1px solid var(--n-line);
+  }
+  .theme-clinic.decode-premium.look-night .steps-get .dp-marks {
+    margin-top: 20px;
+    gap: 16px;
+  }
+}
