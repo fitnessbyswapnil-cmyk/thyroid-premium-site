@@ -416,6 +416,23 @@
   }
 }
 
+/* Phone, the results wall: two women per swipe, one above the other. The
+   column template is reset because case-wall.css sets one, and it would
+   squeeze the first pair to nothing. */
+@media (max-width: 719px) {
+  .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 86%;
+    grid-template-columns: none;
+    grid-template-rows: repeat(2, auto);
+    gap: 12px;
+  }
+  .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) > .wall-c-card {
+    width: auto;
+  }
+}
+
 /* Phone, two details of the swipe rows. */
 @media (max-width: 719px) {
   /* A card further along the row is never blank while she swipes to it: a
@@ -463,6 +480,10 @@
     }
     .theme-clinic.decode-premium.look-night .wall-c .wall-c-card::scroll-marker:target-current {
       background: var(--n-accent);
+    }
+    /* One dot per swipe, and a swipe on the results wall is two women. */
+    .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) > .wall-c-card:nth-child(even)::scroll-marker {
+      content: none;
     }
   }
 }

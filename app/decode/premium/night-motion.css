@@ -129,6 +129,16 @@
       .theme-clinic.decode-premium.look-night .wall-c .wall-c-card:first-child .wall-c-dot-to {
         animation-range: entry calc(86% + 110px) entry calc(86% + 130px);
       }
+      /* The results wall is two cards tall, so its first card is the top half. */
+      .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child .wall-c-loss {
+        animation-range: entry-crossing calc(35.5% + 10px) entry-crossing calc(35.5% + 90px);
+      }
+      .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child .wall-c-line {
+        animation-range: entry-crossing calc(43% + 30px) entry-crossing calc(43% + 120px);
+      }
+      .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child .wall-c-dot-to {
+        animation-range: entry-crossing calc(43% + 110px) entry-crossing calc(43% + 130px);
+      }
     }
   }
 }
