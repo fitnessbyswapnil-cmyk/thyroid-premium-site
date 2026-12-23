@@ -97,9 +97,16 @@ const NOT_HER_WORDS = new Set(["Sima"]);
  *  scaled by the shared crops' own 789/784, at their vertical place, and set
  *  in the shared crops' 501 x 789 shape. The sides are her photo's own edges
  *  mirrored and blurred, as the composite already fills the sides of her
- *  "before". Nothing of her is cut: head to shoes stay where they were. */
+ *  "before". Nothing of her is cut: head to shoes stay where they were.
+ *
+ *  Surekha (23-Dec-2026, owner: too zoomed in to see the difference): the
+ *  same two photos, smaller in the frame, with only the background extended,
+ *  and her full card redrawn with them. */
 const CROP_OVERRIDE: Record<string, string> = {
   "/transformations/cards/namrata-after.jpg": "/transformations/cards/namrata-after-decode.jpg",
+  "/transformations/cards/surekha-before.jpg": "/transformations/cards/surekha-before-decode.jpg",
+  "/transformations/cards/surekha-after.jpg": "/transformations/cards/surekha-after-decode.jpg",
+  "/transformations/Surekha 3.png": "/transformations/cards/surekha-full-decode.jpg",
 };
 const cropFor = (src: string) => CROP_OVERRIDE[src] ?? src;
 
@@ -351,7 +358,7 @@ function CaseCard({ card }: { card: Card }) {
 
       {zoom &&
         (card.kind === "photo" ? (
-          <Zoom src={card.entry.src} alt={card.entry.alt} label={`${card.name}: full photo`} onClose={close} />
+          <Zoom src={cropFor(card.entry.src)} alt={card.entry.alt} label={`${card.name}: full photo`} onClose={close} />
         ) : (
           <Zoom
             src={card.card.image}
