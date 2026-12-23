@@ -47,7 +47,6 @@
  * string list.
  */
 
-import { BUDGET_NOT_NOW } from "./budget-answers.ts";
 
 /** Sheet header for the outcome. Appended by header name, never by index. */
 export const GATE_OUTCOME_HEADER = "Gate Outcome";
@@ -72,8 +71,11 @@ export const NURTURE_TIMING_ANSWERS: readonly string[] = [
 /**
  * The budget answer that means "I cannot pay for coaching now": the same
  * string the quiz's budget question shows (lib/budget-answers.ts).
+ * Written out here, not imported: with the import the build copies shared
+ * code into every route and the worker goes over the 3 MiB limit. The gate
+ * test holds the two equal.
  */
-export const NURTURE_MONEY_ANSWER = BUDGET_NOT_NOW;
+export const NURTURE_MONEY_ANSWER = "Not right now";
 
 /** The answers the gate reads. Anything else she answered is not an input. */
 export type GateAnswers = {

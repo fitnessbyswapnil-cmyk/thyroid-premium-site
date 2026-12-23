@@ -15,7 +15,7 @@ import {
   offersBooking,
   strictestGateOutcome,
 } from "./decode-gate.ts";
-import { BUDGET_ANSWERS } from "./budget-answers.ts";
+import { BUDGET_ANSWERS, BUDGET_NOT_NOW } from "./budget-answers.ts";
 
 /** The answers past leads hold, from before 24-Dec-2026. */
 const OLD_PAYING = ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"];
@@ -68,6 +68,7 @@ test("the answer is matched whatever the sheet did to its casing or spacing", ()
 
 test('"Not right now" to the budget question is stamped nurture_money', () => {
   assert.equal(NURTURE_MONEY_ANSWER, "Not right now");
+  assert.equal(NURTURE_MONEY_ANSWER, BUDGET_NOT_NOW, "the gate and the quiz use one wording");
   assert.equal(gateOutcome({ budget: "Not right now" }), "nurture_money");
   assert.equal(gateOutcome({ budget: "Not right now", timing: "This week" }), "nurture_money");
 });
