@@ -33,9 +33,9 @@
  * past its first hours: Cal.com unreadable (the gate fails closed), the STOP
  * list unreadable, the run's send budget, a poll that did not run. It used to
  * be stamped "expired" after six hours on the idea that the next-morning nudge
- * takes over. That nudge never reaches a "not now" woman (FREE_NUDGE_STAGE1
- * leaves her out; her first nudge is day 3) or a money-gated one (no nudge at
- * all), so she heard nothing for 72 hours or more. Now a held welcome stays
+ * takes over. That nudge never reaches a gated woman, money or timing: she
+ * gets no booking nudge at all (offersBooking, lib/decode-gate.ts), so this is
+ * the only message she would have had. Now a held welcome stays
  * due: inside WELCOME_ANY_HOUR_HOURS it goes at any hour, after that only in
  * sending hours (09:00 to 21:00 IST), and it expires WELCOME_NUDGE_GAP_HOURS
  * before the first booking nudge that can reach her, so the two never land
@@ -52,7 +52,7 @@ import {
   FREE_NUDGE_STAGE2_MIN_HOURS,
   type FreeNudgeCalGate,
 } from "./reminder-plan.ts";
-import { isMoneyGated, isNurtureGated } from "./decode-gate.ts";
+import { offersBooking } from "./decode-gate.ts";
 
 export const WELCOME_HEADER = "Welcome";
 export const WELCOME_AT_HEADER = "Welcome At";
@@ -91,21 +91,20 @@ export const WELCOME_NUDGE_GAP_HOURS = 6;
 /**
  * After this the welcome is not sent at all and the row is settled
  * "expired", for a woman the next-morning nudge reaches (FREE_NUDGE_STAGE1,
- * 20 h): 14 hours. A "not now" or money-gated woman keeps hers longer
+ * 20 h): 14 hours. A gated woman, money or timing, keeps hers longer
  * (WELCOME_NURTURE_MAX_AGE_HOURS).
  */
 export const WELCOME_MAX_AGE_HOURS = FREE_NUDGE_STAGE1_MIN_HOURS - WELCOME_NUDGE_GAP_HOURS;
 
 /**
- * The same for a woman stage 1 never reaches: "not now" (her first nudge is
- * the day-3 one, FREE_NUDGE_STAGE2) and money-gated (no nudge at all, her
- * result is her only message): 66 hours.
+ * The same for a gated woman, money or timing. No nudge reaches her and her
+ * result is her only message, so it may go up to 66 hours after her quiz.
  */
 export const WELCOME_NURTURE_MAX_AGE_HOURS = FREE_NUDGE_STAGE2_MIN_HOURS - WELCOME_NUDGE_GAP_HOURS;
 
 /** How old a due welcome may be before it is settled "expired", from her Gate Outcome cell. */
 export function welcomeMaxAgeHours(gateOutcome: string, eligibleMaxAgeHours: number = WELCOME_MAX_AGE_HOURS): number {
-  return isNurtureGated(gateOutcome) || isMoneyGated(gateOutcome) ? WELCOME_NURTURE_MAX_AGE_HOURS : eligibleMaxAgeHours;
+  return offersBooking(gateOutcome) ? eligibleMaxAgeHours : WELCOME_NURTURE_MAX_AGE_HOURS;
 }
 
 /** One welcome per woman per day, however many times she retakes the quiz. */
@@ -148,8 +147,9 @@ export type WelcomeCandidate = {
   /** When she took the quiz (epoch ms): the date her result message names. */
   createdAt: number;
   /**
-   * She answered "Not right now" to the budget question (nurture_money). She
-   * still gets her result, because assessment_result_v2 is her result and
+   * The page offered her no booking: "Not right now" to the budget question, or
+   * a timing "not now" (offersBooking, lib/decode-gate.ts). She still gets her
+   * result, because assessment_result_v2 is her result and
    * nothing else: no booking line, and its "View my result" button opens a
    * page that shows her no booking. What she must not get is either marketing
    * fallback, which asks for the call (sendQuizResult's resultOnly).
@@ -320,7 +320,7 @@ export function planDelayedWelcomes(opts: {
       markers: cell(row, cols.markers),
       ageMinutes: Math.round(ageMinutes),
       createdAt,
-      resultOnly: isMoneyGated(gateOutcome),
+      resultOnly: !offersBooking(gateOutcome),
     });
   }
 
@@ -374,7 +374,7 @@ export function formatQuizDate(ms: number): string {
 // my result" button, plus two quick replies. A tap opens her 24-hour window,
 // so the webhook answers it with free-form text (resultButtonReply). It goes
 // only while the flag result_buttons_template_approved is on, and never to a
-// money-gated woman: "Book my call" asks her to book, which result-only rules
+// gated woman, money or timing: "Book my call" asks her to book, which result-only rules
 // out.
 
 export const ASSESSMENT_RESULT_V2 = "assessment_result_v2";

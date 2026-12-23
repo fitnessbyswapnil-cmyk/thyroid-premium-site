@@ -36,6 +36,8 @@
  * the same action.
  */
 
+import { offersBooking } from "./decode-gate.ts";
+
 /**
  * The free guide. Every draft ends here, so it lives in one place: swapping
  * the asset must never mean editing four message variants.
@@ -54,6 +56,10 @@ export type DraftLead = {
    *  which changes the entire message: there is an offer to complete, not a
    *  guide to hand out. */
   leadId?: string;
+  /** Her "Gate Outcome" cell. A gated woman's page offers no booking
+   *  (lib/decode-gate), so her draft is the free guide, never "your slot is
+   *  still open". Blank or missing reads as may book. */
+  gate?: string | null;
   /** Thyroid Fat Loss Score out of 100, as SHE was shown it on screen. */
   score?: number | null;
   /** How many of the 7 blockers her answers flagged. */
@@ -191,7 +197,7 @@ export function draftMessage(lead: DraftLead): string {
   // and drops the one thing that converts — the link back to her own unpaid
   // checkout, which reopens with her details already filled in.
   const isQuizFunnel = /^(dq_|sched_)/.test(String(lead.leadId ?? ""));
-  if (isQuizFunnel && typeof lead.score === "number") {
+  if (isQuizFunnel && offersBooking(lead.gate) && typeof lead.score === "number") {
     const resume = `${RESUME_BASE}${encodeURIComponent(String(lead.leadId))}`;
     const blockers = typeof lead.markers === "number" && lead.markers > 0
       ? `${lead.markers} of the 7 blockers showed up in your answers.`

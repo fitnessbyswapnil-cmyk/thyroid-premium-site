@@ -14,7 +14,8 @@
  * two CTAs on the page. It used to read "Schedule my…  12 quick questions
  * first" — a different verb AND no price, which meant the last thing a
  * visitor saw before deciding disagreed with the creative that brought her.
- * The price stays on every CTA on purpose: it qualifies the click.
+ * The line under it says the first call is free and the coaching is paid, in
+ * the same words as every other button: it qualifies the click.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -160,7 +161,7 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
           </svg>
         </a>
         <p className="cta-cost">
-          <span className="cta-sub">Free &middot; 60-min call &middot; 100+ thyroid women coached</span>
+          <span className="cta-sub">First call free &middot; 3-month coaching is paid</span>
         </p>
       </div>
     </div>

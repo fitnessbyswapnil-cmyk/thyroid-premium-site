@@ -4,7 +4,7 @@
  *
  * Reordering that array is safe ONLY because nothing downstream is positional:
  * scoring matches on id, the sheet writes by key, the timing gate reads
- * a.timing, and the commitment follow-up tests q.id === "decision". The whole
+ * a.timing, and the commitment follow-up names its question by id. The whole
  * risk lives in the option LABELS — each one is both a stored sheet value and
  * a scoring input, so moving a question is free and rewording its answers is
  * not. AGENTS.md records the last time this went wrong: a hardcoded question
@@ -15,13 +15,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scoreBooking } from "./lead-score.ts";
+import { BUDGET_ANSWERS } from "./budget-answers.ts";
 
 const QUIZ = readFileSync(
   join(import.meta.dirname, "..", "app/decode/DecodeQuiz.tsx"),
   "utf8",
 );
 
-/** The question array as the file declares it, in file order. */
+/** The question array as the file declares it, in file order. The budget
+ *  answers are the one list the quiz imports (lib/budget-answers.ts). */
 function questions(): { id: string; options: string[] }[] {
   const block = QUIZ.slice(
     QUIZ.indexOf("const QUESTIONS: Q[] = ["),
@@ -29,7 +31,7 @@ function questions(): { id: string; options: string[] }[] {
   );
   return [...block.matchAll(/id: "([a-z]+)"[\s\S]*?options: \[([^\]]*)\]/g)].map((m) => ({
     id: m[1],
-    options: [...m[2].matchAll(/"([^"]*)"/g)].map((o) => o[1]),
+    options: m[2] === "...BUDGET_ANSWERS" ? [...BUDGET_ANSWERS] : [...m[2].matchAll(/"([^"]*)"/g)].map((o) => o[1]),
   }));
 }
 
@@ -75,16 +77,11 @@ test("no option label changed when the order did", () => {
     goal: ["Under 5 kg", "5 to 10 kg", "10 to 15 kg", "15 to 20 kg", "More than 20 kg"],
     report: ["Yes, from the last 6 months", "Yes, but it is older", "No, I have not done one"],
     tried: ["No, never", "Yes, under ₹10,000", "Yes, ₹10,000 to ₹25,000", "Yes, more than ₹25,000"],
-    // "Not right now" added 7-Dec-2026 (owner approved, the money step of the
-    // PUMA filter): the one budget answer that gates (lib/decode-gate.ts).
-    // Added at the END, so every existing label kept its text.
-    budget: [
-      "I can invest ₹50,000",
-      "I can invest ₹30,000",
-      "I can invest ₹15,000",
-      "I'll decide on the call",
-      "Not right now",
-    ],
+    // Reworded on purpose on 24-Dec-2026 (the owner's ₹20,000 brief): the
+    // question states the price and these answer it. The four older answers
+    // are still read for past leads. "Not right now", the one budget answer
+    // that gates (lib/decode-gate.ts), kept its text and its last place.
+    budget: ["Yes, in one payment", "Yes, in 2 parts", "Yes, after I discuss it at home", "Not right now"],
     decision: ["Yes, I decide on my own", "No, I need to discuss it with my spouse or family"],
     timing: ["This week", "This month", "In a month or two", "Just exploring for now"],
   };
@@ -93,6 +90,24 @@ test("no option label changed when the order did", () => {
     assert.deepEqual(found[id], options, `${id}'s answers must not change`);
   }
   assert.equal(questions().length, 12);
+});
+
+test("the budget question says what the coaching starts at, in the tenth place", () => {
+  assert.ok(QUIZ.includes('q: "The 3-month coaching starts at ₹20,000. If the call shows I can help you, can you invest this?",'));
+  assert.equal(questions().findIndex((q) => q.id === "budget"), 9);
+});
+
+test("the partner question follows the helper, for the budget and the decision alike", () => {
+  // Which question it comes after is decided in one place
+  // (lib/decode-commitment partnerAskedAfter), never by a second rule here.
+  assert.match(QUIZ, /setA\(\(prev\) => withAnswer\(prev, q\.id, value\)\);/);
+  assert.match(QUIZ, /if \(partnerAskedAfter\(\{ \.\.\.a, \[q\.id\]: value \}\) === q\.id\) \{\s*setPartnerOpen\(true\);\s*return;/);
+  assert.match(QUIZ, /const showPartner = !!q && partnerOpen && partnerAskedAfter\(a\) === q\.id;/);
+  assert.match(QUIZ, /const toPartner = partnerAskedAfter\(a\) === QUESTIONS\[prev\]\.id && !!a\.partner;/);
+  assert.match(QUIZ, /partnerOnCall: partnerOnCallValue\(a, a\.partner\),/);
+  assert.doesNotMatch(QUIZ, /q\.id === "decision"|needsPartnerQuestion/);
+  // The event keeps its name and its fields wherever the question is asked.
+  assert.equal((QUIZ.match(/pushDL\(\{ event: "decode_quiz_answer", quiz_step: String\(i \+ 1\), quiz_question: "partner_on_call" \}\);/g) ?? []).length, 1);
 });
 
 test("the same answers still score the same total", () => {

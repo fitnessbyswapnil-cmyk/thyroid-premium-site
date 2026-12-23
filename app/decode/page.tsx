@@ -44,13 +44,19 @@ import LeanMethod from "./LeanMethod";
  *   4 who it's for ...... for you / not for you + button (sand)
  *   5 why my method works  the diet loop, handed-vs-instead, then the way
  *                         out: Thyroid L.E.A.N. (cream, one band)
- *   6 your coach ........ short (sand)
+ *   6 your coach ........ short, then what the 3-month coaching is and what
+ *                         it costs (sand, one band)
  *   7 how it works ...... three steps, what she leaves with + button (sand)
  *   8 FAQ (cream)
  *   9 last button + disclaimer (sand)
  *
  * 24-Dec-2026 (owner): the Hashimoto's band came off the page, the PCOD
  * results joined the results wall, and three lines left the hero.
+ *
+ * 24-Dec-2026, later (owner's brief): the page says before she books that the
+ * first call is free, the coaching is paid, and it starts at ₹20,000. That is
+ * in the headline, the line under every button, the block after the coach,
+ * the fit lists and the first three FAQ answers.
  *
  * The 6-Dec-2026 order it replaced (phase 2): hero, the problem, results,
  * who it's for, coach, the method, video stories + Hashimoto's, WhatsApp
@@ -137,13 +143,15 @@ export const metadata: Metadata = {
 
 // Mirrors the video ad (17-Sep): she was promised a Root Cause Map, her
 // report read, and what the next 90 days should look like.
+// 24-Dec-2026 (owner): the last tick was "What your next 90 days should look
+// like". It is now the answer she leaves with about the coaching itself.
 // 6-Dec-2026 (phase 2): three short ticks under the booking steps, no longer
 // a section of their own. Cut from each: ": your biggest fat-loss blocker, in
 // plain words" and ": TSH, T3, T4, and antibodies if you have them".
 const GET = [
   "Your blood report, gone through with you in plain words",
   "Your Root Cause Map",
-  "What your next 90 days should look like",
+  "A clear answer on whether my coaching is right for you",
 ] as const;
 
 // The steps she actually goes through (5-Dec-2026, Impeccable critique F2).
@@ -158,10 +166,10 @@ const STEPS = [
 // Self-qualification. 5-Dec-2026: the second line said "You have been
 // diagnosed hypothyroid", which tells the reader she has a condition (Meta's
 // personal-attributes rule, see the header). It now describes the situation.
-// TWO LINES ARE DELIBERATELY ABSENT and must not be added:
-// a price filter ("if you cannot invest…") and a decision-maker filter — on the
-// recorded calls neither predicted the buyer, and the quiz asks the second one
-// far more softly.
+// 24-Dec-2026 (owner): the last line states the price. It was "You are ready to
+// start within the next 30 days", and until then this list kept money out.
+// Who decides at home is still not a filter here: the FAQ and the quiz ask her
+// to bring them to the call instead.
 // 6-Dec-2026 (copy cut to three lines): "Your report says normal and your
 // body says otherwise" left, because the strip, the highlight and the
 // heading above already say "normal report" three times.
@@ -175,15 +183,15 @@ const FOR_YOU = [
   "You eat less than everyone at home and still gain",
   "By evening you are too tired to train, and there is no time left anyway",
   "You have already paid someone else to fix this at least once",
-  "You are ready to start within the next 30 days",
+  "You can start within 30 days and invest ₹20,000 or more in 3 months of coaching",
 ] as const;
 
 // "Not for you" (26-Nov, owner). The push half of the fit section: it lets a
 // woman who wants a shortcut leave on her own before she takes a call slot.
-// Still no price filter and no decision-maker filter (see FOR_YOU above).
+// The second line was "You want a diet chart only" until 24-Dec-2026 (owner).
 const NOT_FOR_YOU = [
   "You want a quick fix",
-  "You want a diet chart only",
+  "You only want a free consultation or a diet chart",
   "You cannot give 30 minutes a day",
 ] as const;
 
@@ -206,7 +214,10 @@ const NOT_FOR_YOU = [
 // "nothing added at the end", which said less.
 // 7-Dec-2026 (Aakash order, owner approved): "Will you try to sell me
 // something?" answers the fear a free call raises, straight after "Is it
-// really free?". No price, on purpose.
+// really free?".
+// 24-Dec-2026 (owner): those two became "What is free and what is paid?", which
+// names the starting price, and "Do I have to join on the call?". The third
+// answers "I decide with my husband or family." The rest did not change.
 // 7-Dec-2026 (later): ", read line by line," left the "Tried diets" answer to
 // make room in the word budget for the week-4 promise and the 5-calls line.
 // The page still says "line by line" three times.
@@ -214,10 +225,17 @@ const NOT_FOR_YOU = [
 // her report with her, in plain words, and tells her which tests are worth
 // asking her doctor about. lib/decode-landing.test.ts holds the words.
 const FAQ = [
-  { q: "Is it really free?", a: "Yes. No card, nothing to pay on the call. The 3-month coaching after it is paid." },
   {
-    q: "Will you try to sell me something?",
-    a: "If you are a good fit, at the end of the call I show you how my 3-month coaching works. If you are not, I tell you that honestly.",
+    q: "What is free and what is paid?",
+    a: "The first 60-minute call is free. The 3-month coaching after it starts at ₹20,000, and you can pay in 2 parts. I tell you the exact fee before you decide.",
+  },
+  {
+    q: "Do I have to join on the call?",
+    a: "No. If I can help you, I show you the coaching and the fee. If I can't, I tell you that honestly. You decide.",
+  },
+  {
+    q: "I decide with my husband or family.",
+    a: "Bring them to the call. It is easier when you both hear it once.",
   },
   {
     q: "Tried diets and dietitians before. What is different?",
@@ -238,9 +256,17 @@ const FAQ = [
   { q: "I work long hours. Will this fit?", a: "Yes. 30 to 40 minutes of training, and your family's food." },
 ] as const;
 
-// Built and deliberately left OFF until 26-Sep-2026 (quiz gates first need two
-// clean weeks). Renders at the last button only.
-const SHOW_PROGRAMME_PRICE = false;
+// THE COACHING (24-Dec-2026, owner's brief): what the paid 3 months include,
+// right after the coach intro and in the same band. Each line is one whole
+// sentence; OfferLine sets its leading number large.
+const OFFER = [
+  "1 deep onboarding call on your reports, food, sleep and routine",
+  "3 diet plans from your own kitchen, a new one each month",
+  "3 joint-friendly training plans, for home or gym",
+  "12 weekly check-ins on weight, inches and energy",
+  "6 video reviews with me, one every two weeks",
+  "WhatsApp support, straight to me",
+] as const;
 
 /**
  * WHY MY METHOD WORKS (7-Dec-2026, Aakash order, owner approved). The old
@@ -345,6 +371,20 @@ function ListCard({ title, lines, good }: { title: string; lines: readonly strin
   );
 }
 
+/** One line of the coaching list. The leading number stands in its own column
+ *  with the rest of the sentence beside it, so the words still read in order.
+ *  A line with no number gets a small chat mark in that column. The look is in
+ *  premium/night-offer.css. */
+function OfferLine({ line }: { line: string }) {
+  const [, count, rest] = line.match(/^(\d+) (.+)$/) ?? [];
+  return (
+    <li>
+      {count ? <span className="offer-num">{count}</span> : <span aria-hidden="true" className="offer-chat" />}{" "}
+      <span>{rest ?? line}</span>
+    </li>
+  );
+}
+
 /** The pill's arrow. Stroke, width and size come from premium/page.css; the
  *  coordinates are kept short so the word-budget test does not read them as
  *  words. */
@@ -366,6 +406,9 @@ function Arrow() {
 // The cost line (6-Dec-2026, phase 2): "Free · 60-min call · 100+ thyroid
 // women coached". Was "Free · 60-min Thyroid Root Cause Session": the session
 // name meant nothing to her yet, and the count is the reason to trust it.
+// 24-Dec-2026 (owner): "First call free · 3-month coaching is paid", so she
+// knows both before she taps. The count stays in the stat tiles and the coach
+// section.
 //
 // NO CONSENT LINE under the pills (owner, 6-Dec-2026: it cluttered every
 // button). The Terms / No-Refund notice sits once, in the site-wide legal
@@ -378,7 +421,7 @@ function BookButton() {
         <Arrow />
       </a>
       <p className="cta-cost">
-        <span className="cta-sub">Free &middot; 60-min call &middot; 100+ thyroid women coached</span>
+        <span className="cta-sub">First call free &middot; 3-month coaching is paid</span>
       </p>
     </div>
   );
@@ -471,9 +514,14 @@ export default function DecodePage() {
                 from the figure to "what is blocking it". From 7-Dec until
                 then it read "I'll help you lose 10+ kg and get your energy
                 back in 90 days with my Thyroid L.E.A.N. Method". One headline
-                ships: the old one is not kept as a variant. "90-day" is
-                kept on one line: a wide screen broke it after the hyphen. */}
-            <span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">I&rsquo;ll find <span className="decode-gold">what is blocking it</span> and build your <span className="whitespace-nowrap">90-day</span> plan with my Thyroid L.E.A.N.&nbsp;Method.</span>
+                ships: the old one is not kept as a variant. "90-day" was
+                kept on one line: a wide screen broke it after the hyphen.
+
+                24-Dec-2026 (owner): the second half was "and build your 90-day
+                plan with my Thyroid L.E.A.N. Method". It now says he coaches
+                her, 1-to-1, for 90 days. "1-to-1" and "90 days" each stay on
+                one line. */}
+            <span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">I&rsquo;ll find <span className="decode-gold">what is blocking it</span>, then coach you <span className="whitespace-nowrap">1-to-1</span> for <span className="whitespace-nowrap">90 days</span> with my Thyroid L.E.A.N.&nbsp;Method.</span>
           </h1>
 
           {/* THE PROOF SENTENCE GOES HERE, directly under the headline, and
@@ -684,8 +732,29 @@ export default function DecodePage() {
       </div>
 
       <div className="band-sand">
-        {/* ── 6. Your coach ────────────────────────────────────────────── */}
+        {/* ── 6. Your coach, then what the paid coaching is ───────────── */}
         <CoachIntro />
+        <section className="coaching-offer px-4 md:px-6" aria-labelledby="offer-heading">
+          <div className="mx-auto w-full max-w-[960px]">
+            <SectionHead id="offer-heading" label="The coaching">
+              What you get in <span className="decode-gold">3 months</span>
+            </SectionHead>
+            <div className="decode-card offer-card" data-reveal>
+              <ul className="offer-list">
+                {OFFER.map((line) => (
+                  <OfferLine key={line} line={line} />
+                ))}
+              </ul>
+              <div className="offer-foot">
+                {/* Two spans, so a narrow phone breaks between the sentences. */}
+                <p className="offer-price">
+                  <span>From ₹20,000 for 3 months.</span> <span>You can pay in 2 parts.</span>
+                </p>
+                <p className="offer-note">I explain it on the call only if I can help you. You decide.</p>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
 
       <div className="band-sand">
@@ -750,6 +819,7 @@ export default function DecodePage() {
               Before you <span className="decode-gold">book</span>
             </SectionHead>
             <div className="flex flex-col gap-3" data-reveal>
+              {/* The joiner keeps "3-month" on one line; she reads the same words. */}
               {FAQ.map((f) => (
                 <details key={f.q} className="faq-item decode-card px-5">
                   <summary className="flex items-center justify-between gap-4 py-4 text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]">
@@ -758,7 +828,7 @@ export default function DecodePage() {
                       <polyline points="2,4 5,7 8,4" />
                     </svg>
                   </summary>
-                  <p className="m-0 pb-5 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">{f.a}</p>
+                  <p className="m-0 pb-5 text-[length:var(--fs-sm)] leading-[var(--lh-body)] text-[var(--t2)]">{f.a.replace("3-", "3-\u2060")}</p>
                 </details>
               ))}
             </div>
@@ -778,13 +848,6 @@ export default function DecodePage() {
               Find your <span className="decode-gold">blocker</span>.
             </SectionHead>
             <BookButton />
-            {SHOW_PROGRAMME_PRICE && (
-              <p className="mx-auto mt-4 max-w-[var(--measure-caption)] text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[var(--t3)]">
-                After the consultation, if the full 3-month programme is the
-                right next step, it is ₹15,000&ndash;₹30,000. Saying so now so
-                nobody&rsquo;s time is wasted.
-              </p>
-            )}
           </div>
         </section>
 

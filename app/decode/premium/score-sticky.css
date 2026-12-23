@@ -371,9 +371,9 @@
     0 4px 10px -3px rgba(176, 16, 48, 0.55),
     0 10px 24px -8px rgba(176, 16, 48, 0.5) !important;
 }
-/* The sub-line ("Free · 60-min call · 100+ thyroid women coached", the same
-   words as every button on the page): 13px, one line at 360px and up, so
-   the bar stays one pill plus one short line. The paragraph takes the
+/* The sub-line ("First call free · 3-month coaching is paid", the same
+   words as every button on the page): 13px, about 253px wide, one line at
+   360px and up, so the bar stays one pill plus one short line. The paragraph takes the
    line's own size and leading, or its 16px body strut adds 7px of air. */
 .theme-clinic.decode-premium .decode-sticky-bar .cta-cost {
   margin-top: 6px;

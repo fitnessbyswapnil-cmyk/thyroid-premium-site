@@ -22,7 +22,7 @@
  * After a day the saved taps are thrown away, so a shared phone does not hand
  * the next woman someone else's answers.
  */
-import { PARTNER_ON_CALL_OPTIONS, needsPartnerQuestion } from "./decode-commitment.ts";
+import { PARTNER_ON_CALL_OPTIONS, partnerAskedAfter } from "./decode-commitment.ts";
 
 export const PROGRESS_KEY = "decode_quiz_progress";
 export const PROGRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -33,10 +33,11 @@ type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export type Resume = { a: Answers; i: number; partnerOpen: boolean };
 
-/** Where she picks up: the first question with no valid answer. The decision
- *  question counts as unanswered while its follow-up is owed, so she lands
- *  back on that follow-up. If everything is answered, she lands on the gate
- *  (i === questions.length). Returns null when there is nothing to resume. */
+/** Where she picks up: the first question with no valid answer. The question
+ *  the follow-up comes after (partnerAskedAfter) counts as unanswered while
+ *  the follow-up is owed, so she lands back on that follow-up. If everything
+ *  is answered, she lands on the gate (i === questions.length). Returns null
+ *  when there is nothing to resume. */
 export function resumeFrom(questions: readonly Question[], saved: Answers): Resume | null {
   const a: Answers = {};
   for (const q of questions) {
@@ -44,13 +45,14 @@ export function resumeFrom(questions: readonly Question[], saved: Answers): Resu
     if (typeof v === "string" && q.options.includes(v)) a[q.id] = v;
   }
   const partnerLabels: readonly string[] = PARTNER_ON_CALL_OPTIONS.map((o) => o.label);
-  if (needsPartnerQuestion(a.decision) && partnerLabels.includes(saved.partner)) a.partner = saved.partner;
+  const askedAfter = partnerAskedAfter(a);
+  if (askedAfter && partnerLabels.includes(saved.partner)) a.partner = saved.partner;
   if (Object.keys(a).length === 0) return null;
 
   for (let k = 0; k < questions.length; k++) {
     const id = questions[k].id;
     if (!a[id]) return { a, i: k, partnerOpen: false };
-    if (id === "decision" && needsPartnerQuestion(a.decision) && !a.partner) {
+    if (id === askedAfter && !a.partner) {
       return { a, i: k, partnerOpen: true };
     }
   }

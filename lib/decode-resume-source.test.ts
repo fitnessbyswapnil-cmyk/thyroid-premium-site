@@ -112,12 +112,12 @@ test("a return visit draws no number until her row has answered, and none at all
 test("the words a returning woman reads", () => {
   // No stored score. With her name, and without it.
   assert.ok(QUIZ.includes("`${name ? `Welcome back, ${name}.` : \"Welcome back.\"} Your result is saved.${canBook ? \" Pick a time for your call.\" : \"\"}`"));
-  assert.match(QUIZ, /\{noScore \? welcomeBackLine\(resumeInit\?\.name \?\? "", booking \|\| notNow\) : SCORE_LINE\}/);
+  assert.match(QUIZ, /\{noScore \? welcomeBackLine\(resumeInit\?\.name \?\? "", booking\) : SCORE_LINE\}/);
   // Above the booking: one line that fits a woman with a report and one without.
   assert.ok(
     QUIZ.includes('"I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp."'),
   );
-  assert.equal((QUIZ.match(/\{resumeNote\}/g) ?? []).length, 2, "above the booking on both screens that offer one on a return visit");
+  assert.equal((QUIZ.match(/\{resumeNote\}/g) ?? []).length, 1, "above the booking on the one screen that offers one on a return visit");
   // And nothing tells her she has, or has not, a report.
-  assert.match(QUIZ, /\) : !booking \? undefined : resumed \? undefined : hasReport \? \(/);
+  assert.match(QUIZ, /const meaning = !booking \? undefined : resumed \? undefined : hasReport \? \(/);
 });

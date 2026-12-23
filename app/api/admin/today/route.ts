@@ -43,6 +43,7 @@ import { summarize, windowFor, checklistSummary, isTestIdentity, personKey, iden
 import { loadJourneys } from "@/lib/journey-source";
 import { readCalls } from "@/lib/crm-calls";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
+import { GATE_OUTCOME_HEADER } from "@/lib/decode-gate";
 import { decisionBadge, findColumn } from "@/lib/decision-maker";
 import { dmPresenceRate, type PresenceRecord } from "@/lib/dm-presence";
 import { cachedSpend, readAdsCache } from "@/lib/ads-cache";
@@ -168,6 +169,8 @@ export async function GET(req: NextRequest) {
     // reads as an empty cell, which reads as "no badge".
     decisionMaker: findColumn(header, "Decision Maker"),
     partnerOnCall: findColumn(header, "Partner On Call"),
+    // What the /decode gate decided. -1 reads as blank, which may book.
+    gateOutcome: col(header, GATE_OUTCOME_HEADER),
     // Marked by hand on this screen after the call. Absent until the first one
     // is marked, which is why every reader of it tolerates -1. Resolved with
     // the plain exact-match helper, not the tolerant one above: this column is
@@ -264,6 +267,7 @@ export async function GET(req: NextRequest) {
     if (!r || phone.length !== 10) return "";
     return draftMessage({
       name: cell(r, C.name), leadId: cell(r, C.leadId),
+      gate: cell(r, C.gateOutcome),
       score: (Number(cell(r, C.thyroidScore)) || null)
         ?? (Number(cell(r, C.struggles).match(/Pattern score:\s*(\d{1,3})/i)?.[1]) || null),
       markers: (Number(cell(r, C.blockers)) || null)

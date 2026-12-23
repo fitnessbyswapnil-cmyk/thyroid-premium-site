@@ -26,6 +26,7 @@ import {
 import {
   planFreeBookingNudges,
   FREE_NUDGE_STAGE1,
+  FREE_NUDGE_STAGE2,
   FREE_NUDGE_STAGE1_MIN_HOURS,
   FREE_NUDGE_STAGE2_MIN_HOURS,
   type FreeBookingNudgeColumns,
@@ -284,17 +285,17 @@ test("the poll and quiz-lead both send through the shared chain", () => {
   assert.doesNotMatch(QUIZ, /sendWelcomeLeadWithLink\(/, "nor does quiz-lead");
 });
 
-// ── "Not right now" to the budget (nurture_money): her result, nothing else ──
+// ── Gated, by budget or by timing: her result, nothing else ─────────────────
 //
 // assessment_result_v2 is her result and nothing else: no booking line, and its
-// "View my result" button opens her result page, which shows a money-gated
-// woman no booking. So she keeps it. Both marketing fallbacks ask her to book
+// "View my result" button opens her result page, which shows a gated woman no
+// booking (the timing "not now" too, since 24-Dec-2026). So she keeps it. Both marketing fallbacks ask her to book
 // the call, so for her they are never sent.
 
 const GATED_COLS: WelcomeColumns = { ...COLS, gateOutcome: 10 };
 const gatedRow = (gate: string, o: RowOpts = {}) => [...row(o), gate];
 
-test("a money-gated row is still welcomed, flagged result-only; every other row is not", () => {
+test("a gated row, money or timing, is still welcomed, flagged result-only; every other row is not", () => {
   const p = planDelayedWelcomes({
     rows: [
       gatedRow("nurture_money", { phone: "919800000001", leadId: "dq_money" }),
@@ -305,7 +306,7 @@ test("a money-gated row is still welcomed, flagged result-only; every other row 
     cols: GATED_COLS, now: NOW, cal: OPEN_CAL, limit: 10,
   });
   const byId = Object.fromEntries(p.candidates.map((c) => [c.leadId, c.resultOnly]));
-  assert.deepEqual(byId, { dq_money: true, dq_timing: false, dq_eligible: false, dq_legacy: false });
+  assert.deepEqual(byId, { dq_money: true, dq_timing: true, dq_eligible: false, dq_legacy: false });
 });
 
 test("without a Gate Outcome column nobody is result-only", () => {
@@ -331,7 +332,7 @@ test("result-only never falls back to a template that asks her to book", () => {
 test("the poll and quiz-lead both pass the result-only flag from the Gate Outcome", () => {
   assert.match(CRON, /c\.createdAt,\s*\{ resultOnly: c\.resultOnly, buttonsApproved: resultButtonsApproved \},/);
   assert.match(CRON, /planDelayedWelcomes\(\{[\s\S]*?gateOutcome: freeNudgeColsBase\.gateOutcome,[\s\S]*?\}\);/);
-  assert.match(QUIZ, /Date\.now\(\),\s*\{ resultOnly: isMoneyGated\(payload\.gateOutcome\) \},/);
+  assert.match(QUIZ, /Date\.now\(\),\s*\{ resultOnly: !offersBooking\(payload\.gateOutcome\) \},/);
 });
 
 /** Meta stubbed: every template send fails as "template does not exist", the
@@ -388,8 +389,8 @@ test("without result-only the chain still falls back exactly as before", async (
 // The 40-hour silence: a welcome held for six hours (Cal.com unreadable, the
 // STOP list unreadable, the send budget, a poll that did not run) used to be
 // stamped "expired", on the idea that the next-morning nudge takes over. That
-// nudge leaves out a "not now" woman (her first is day 3) and a money-gated
-// one (none at all), so nothing reached her for 72 hours or more.
+// nudge leaves out a gated woman, money or timing, and so does every other
+// one, so nothing reached her at all.
 
 const DAY = Date.parse("2026-12-01T06:00:00.000Z"); // 11:30 IST, a sending hour
 const NIGHT = Date.parse("2026-12-01T18:00:00.000Z"); // 23:30 IST, not one
@@ -400,7 +401,7 @@ const lateRow = (now: number, hours: number, gate: string, phone = "919999900001
 const planAt = (now: number, rows: string[][], cal: typeof OPEN_CAL | null = OPEN_CAL) =>
   planDelayedWelcomes({ rows, cols: GATED_COLS, now, cal, limit: 10 });
 
-test("reproduced: a 'not now' woman whose welcome was held 7 h is planned no nudge before day 3", () => {
+test("reproduced: a 'not now' woman whose welcome was held 7 h is planned no nudge at all", () => {
   // Held through her first six hours: Cal.com could not be read.
   const sixHoursIn = DAY - 3_600_000;
   const held = planAt(sixHoursIn, [lateRow(sixHoursIn, 6, "nurture_timing")], null);
@@ -414,6 +415,10 @@ test("reproduced: a 'not now' woman whose welcome was held 7 h is planned no nud
   const at40 = planFreeBookingNudges({ rows: [lateRow(DAY, 40, "nurture_timing")], cols: NUDGE_COLS, now: DAY, cal: OPEN_CAL, ...FREE_NUDGE_STAGE1 });
   assert.equal(at40.candidates.length, 0);
   assert.equal(at40.skipped.nurtureTiming, 1);
+  // Nor does the day-3 one, at 96 h (24-Dec-2026: the page showed her no booking).
+  const at96 = planFreeBookingNudges({ rows: [lateRow(DAY, 96, "nurture_timing")], cols: NUDGE_COLS, now: DAY, cal: OPEN_CAL, ...FREE_NUDGE_STAGE2 });
+  assert.equal(at96.candidates.length, 0);
+  assert.equal(at96.skipped.nurtureTiming, 1);
 
   // The fix: an hour later, and at 40 h, her welcome is still sent.
   assert.equal(planAt(DAY, [lateRow(DAY, 7, "nurture_timing")]).candidates.length, 1);
@@ -449,12 +454,12 @@ test("a woman the next-morning nudge reaches: the welcome expires 6 h before it"
   assert.equal(planAt(DAY, [lateRow(DAY, WELCOME_MAX_AGE_HOURS + 0.1, "")]).skipped.expired, 1);
 });
 
-test("'not now' and money-gated women keep theirs until 6 h before day 3", () => {
+test("'not now' and money-gated women keep theirs for 66 h, result-only", () => {
   assert.equal(WELCOME_NURTURE_MAX_AGE_HOURS, FREE_NUDGE_STAGE2_MIN_HOURS - 6);
   for (const gate of ["nurture_timing", "nurture_money"]) {
     const kept = planAt(DAY, [lateRow(DAY, WELCOME_NURTURE_MAX_AGE_HOURS - 0.1, gate)]);
     assert.equal(kept.candidates.length, 1, gate);
-    assert.equal(kept.candidates[0].resultOnly, gate === "nurture_money", "money-gated stays result-only");
+    assert.equal(kept.candidates[0].resultOnly, true, `${gate} stays result-only`);
     const gone = planAt(DAY, [lateRow(DAY, WELCOME_NURTURE_MAX_AGE_HOURS + 0.1, gate)]);
     assert.deepEqual(gone.settle, [{ rowNumber: 2, outcome: "expired" }], gate);
   }
@@ -480,7 +485,7 @@ import {
   RESULT_QUESTION_BUTTON,
 } from "./welcome-plan.ts";
 
-test("v3 goes only when its flag is on, and never to a money-gated woman", () => {
+test("v3 goes only when its flag is on, and never to a gated woman", () => {
   assert.equal(resultTemplateFor({ buttonsApproved: true, resultOnly: false }), ASSESSMENT_RESULT_V3);
   assert.equal(resultTemplateFor({ buttonsApproved: false, resultOnly: false }), ASSESSMENT_RESULT_V2);
   assert.equal(resultTemplateFor({ buttonsApproved: true, resultOnly: true }), ASSESSMENT_RESULT_V2);

@@ -17,6 +17,7 @@ import {
   PARTNER_JOINS,
   type IdealAnswers,
 } from "./ideal-client.ts";
+import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { DECIDES_ALONE, PARTNER_ON_CALL_OPTIONS } from "./decode-commitment.ts";
 import { SCORING } from "./lead-scoring.ts";
 import { NURTURE_MONEY_ANSWER } from "./decode-gate.ts";
@@ -33,13 +34,18 @@ const verdict = (over: Partial<IdealAnswers>) => idealClientVerdict({ ...IDEAL, 
 
 test("the ideal client: ₹30,000+, starting this week or month, metro, decides", () => {
   assert.deepEqual(idealClientVerdict(IDEAL), { ideal: true, reasons: [] });
-  assert.equal(verdict({ budget: "I can invest ₹50,000" }).ideal, true);
+  for (const budget of [BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, "I can invest ₹50,000"]) {
+    assert.equal(verdict({ budget }).ideal, true, budget);
+  }
   assert.equal(verdict({ timing: "This week" }).ideal, true);
 });
 
-test("budget: ₹15,000 counts only with 'This week'; 'decide on the call' never counts", () => {
-  assert.equal(verdict({ budget: BUDGET_MID, timing: "This week" }).ideal, true);
-  assert.deepEqual(verdict({ budget: BUDGET_MID, timing: "This month" }), { ideal: false, reasons: ["budget"] });
+test("budget: 'after I discuss it at home' and ₹15,000 count only with 'This week'; 'decide on the call' never counts", () => {
+  assert.deepEqual(BUDGET_MID, [BUDGET_DISCUSS, "I can invest ₹15,000"]);
+  for (const budget of BUDGET_MID) {
+    assert.equal(verdict({ budget, timing: "This week" }).ideal, true, budget);
+    assert.deepEqual(verdict({ budget, timing: "This month" }), { ideal: false, reasons: ["budget"] }, budget);
+  }
   assert.deepEqual(verdict({ budget: "I'll decide on the call", timing: "This week" }), { ideal: false, reasons: ["budget"] });
   assert.deepEqual(verdict({ budget: "" }), { ideal: false, reasons: ["budget"] });
 });
@@ -131,7 +137,7 @@ test('"Not right now" to the budget is never ideal, whatever else she answered',
     assert.deepEqual(v.reasons, ["budget"], timing);
   }
   assert.ok(!BUDGET_HIGH.includes(NURTURE_MONEY_ANSWER));
-  assert.notEqual(BUDGET_MID, NURTURE_MONEY_ANSWER);
+  assert.ok(!BUDGET_MID.includes(NURTURE_MONEY_ANSWER));
 });
 
 // ── The labels here are the quiz's own, and the headers are quiz-lead's ──────
@@ -140,11 +146,20 @@ const ROOT = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "ut
 const QUIZ = ROOT("app/decode/DecodeQuiz.tsx");
 const QUIZ_LEAD = ROOT("app/api/quiz-lead/route.ts");
 
-test("every answer label the rule compares is an option the quiz really offers", () => {
-  for (const label of [...BUDGET_HIGH, BUDGET_MID, TIMING_THIS_WEEK, TIMING_THIS_MONTH, DECIDES_ALONE]) {
+test("every answer label the rule compares is an option the quiz really offers, or one it offered before 24-Dec-2026", () => {
+  for (const label of [TIMING_THIS_WEEK, TIMING_THIS_MONTH, DECIDES_ALONE]) {
     assert.ok(QUIZ.includes(`"${label}"`), `${label} is not a quiz option any more`);
   }
-  for (const label of [...BUDGET_HIGH, BUDGET_MID]) assert.ok(label in SCORING.investment, label);
+  // The budget options are the shared list, which the quiz shows as it is.
+  const q = QUIZ.slice(QUIZ.indexOf('id: "budget"'), QUIZ.indexOf('id: "decision"'));
+  assert.match(q, /options: (?:\[\.\.\.BUDGET_ANSWERS\]|BUDGET_ANSWERS)/, "the quiz shows lib/budget-answers");
+  // Each option is read by the rule, except the one that means "not now".
+  const past = ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000"];
+  assert.deepEqual(
+    [...BUDGET_HIGH, ...BUDGET_MID].sort(),
+    [...BUDGET_ANSWERS.filter((o) => o !== BUDGET_NOT_NOW), ...past].sort(),
+  );
+  for (const label of [...BUDGET_HIGH, ...BUDGET_MID]) assert.ok(label in SCORING.investment, label);
   assert.ok(PARTNER_ON_CALL_OPTIONS.some((o) => o.value === PARTNER_JOINS));
 });
 

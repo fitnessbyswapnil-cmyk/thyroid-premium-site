@@ -14,13 +14,16 @@
  * WEIGHTS, and why they are in this order:
  *
  *   26  Can invest       Stated ability to pay. Note what the form actually
- *                        offers: Rs 50,000 / 30,000 / 15,000 — every option is
+ *                        offered: Rs 50,000 / 30,000 / 15,000 — every option is
  *                        a PAYING option, there is no "I cannot invest". So the
  *                        three are much closer together than they look. Almost
  *                        nobody ticks the top box on a form before a call, and
  *                        Rs 15,000 is usually "I don't want to over-commit",
  *                        not "this is my ceiling". She is a buyer with a gap to
- *                        close, and is scored as one.
+ *                        close, and is scored as one. The /decode quiz's answers
+ *                        since 24-Dec-2026 (lib/budget-answers) take the same
+ *                        points: one payment or 2 parts as Rs 30,000, "after I
+ *                        discuss it at home" as Rs 15,000.
  *   18  Decision maker   "I need to discuss with my spouse" is the commonest
  *                        way a good call dies. A delay, though, not a refusal.
  *    4  Partner on call  The follow-up the /decode quiz asks only when she has
@@ -62,6 +65,8 @@
  * Cal.com booking-field slugs and option wording get edited over time and an
  * exact-match table would silently start scoring every lead zero.
  */
+
+import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 
 export type ScoreBreakdown = {
   id: string;
@@ -114,7 +119,9 @@ const RULES: Rule[] = [
       has(v, "50,000", "50000", "50k") ? 26
       : has(v, "30,000", "30000", "30k") ? 24
       : has(v, "20,000 or more", "20000 or more") ? 24
+      : has(v, norm(BUDGET_ONE_PAYMENT), norm(BUDGET_TWO_PARTS)) ? 24
       : has(v, "15,000", "15000", "15k") ? 17
+      : has(v, norm(BUDGET_DISCUSS)) ? 17
       : 18,
   },
   {

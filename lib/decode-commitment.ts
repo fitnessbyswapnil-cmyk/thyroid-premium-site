@@ -1,9 +1,12 @@
 /**
  * lib/decode-commitment.ts
  *
- * The /decode quiz's commitment follow-up. Q9 asks whether the money decision
- * is hers. When it is not, ONE more question appears in place underneath it:
- * "Can you bring them onto the call for 15 minutes?"
+ * The /decode quiz's commitment follow-up. Two answers say that someone at home
+ * has a say in the money: "Yes, after I discuss it at home" to the budget
+ * question, and "No, I need to discuss it" to the decision question. After the
+ * first of the two she gives, ONE more question appears in that question's
+ * place: "Can you bring them onto the call for 15 minutes?" It is asked once
+ * (partnerAskedAfter).
  *
  * WHY IT EXISTS: the point is not the data, it is that reading the question
  * sets the expectation that the decision-maker joins the call. "I need to
@@ -13,19 +16,21 @@
  * the decision is shared.
  *
  * It GATES NOTHING. All three answers continue to the same free booking step,
- * and a woman who decides alone never sees the question at all.
+ * and a woman who gives neither answer never sees the question at all.
  *
  * Pure and side-effect free, so the quiz, the sheet writer and the lead score
  * all agree on one set of strings rather than three copies that can drift.
  */
 
-/** Q9's "the decision is mine" option, verbatim from the quiz. */
+import { BUDGET_DISCUSS } from "./budget-answers.ts";
+
+/** The decision question's "the decision is mine" option, verbatim from the quiz. */
 export const DECIDES_ALONE = "Yes, I decide on my own";
 
 /** Sheet header for the answer. Appended by header name, never by index. */
 export const PARTNER_ON_CALL_HEADER = "Partner On Call";
 
-/** The follow-up, asked inline under Q9 so the question count does not rise. */
+/** The follow-up, asked in the place of the question before it, so the count does not rise. */
 export const PARTNER_ON_CALL_QUESTION = "Can you bring them onto the call for 15 minutes?";
 
 /**
@@ -42,13 +47,39 @@ export const PARTNER_ON_CALL_OPTIONS = [
 export type PartnerOnCall = (typeof PARTNER_ON_CALL_OPTIONS)[number]["value"];
 
 /**
- * Show the follow-up only when she has answered Q9 with something other than
- * "I decide on my own". An unanswered Q9 shows nothing: she has not said the
- * decision is shared, so there is nobody to ask about yet.
+ * True when she has answered the decision question with something other than
+ * "I decide on my own". Unanswered is false: she has not said the decision is
+ * shared, so there is nobody to ask about yet.
  */
 export function needsPartnerQuestion(decision: string | null | undefined): boolean {
   const d = (decision ?? "").toString().trim();
   return d !== "" && d !== DECIDES_ALONE;
+}
+
+/** The two answers the follow-up depends on. */
+export type PartnerInputs = { budget?: string | null; decision?: string | null };
+
+/**
+ * The question (by id) the follow-up comes straight after, or null when it is
+ * not asked. The budget question comes first in the quiz, so when both answers
+ * call for the follow-up it is asked there and the decision question does not
+ * ask it again.
+ */
+export function partnerAskedAfter(a: PartnerInputs): "budget" | "decision" | null {
+  if ((a.budget ?? "").toString().trim() === BUDGET_DISCUSS) return "budget";
+  return needsPartnerQuestion(a.decision) ? "decision" : null;
+}
+
+/**
+ * Her answers after one more tap. Her follow-up answer (`partner`) belongs to
+ * the place it was asked in. When a changed answer moves the follow-up, or
+ * means it is not asked at all, that answer is dropped, and she is asked again
+ * where it now belongs.
+ */
+export function withAnswer(prev: Record<string, string>, id: string, value: string): Record<string, string> {
+  const next = { ...prev, [id]: value };
+  if (partnerAskedAfter(next) !== partnerAskedAfter(prev)) delete next.partner;
+  return next;
 }
 
 /**
@@ -66,14 +97,16 @@ export function normalizePartnerOnCall(v: string | null | undefined): PartnerOnC
 }
 
 /**
- * What belongs in the Partner On Call column for one lead. Empty when she
- * decides alone, because she was never shown the question and a "no" there
- * would read as a refusal she never made.
+ * What belongs in the Partner On Call column for one lead. Empty when neither
+ * answer calls for the follow-up, because she was never shown the question and
+ * a "no" there would read as a refusal she never made. A woman who will discuss
+ * it at home was asked, so her answer is kept even when she then says she
+ * decides on her own.
  */
 export function partnerOnCallValue(
-  decision: string | null | undefined,
+  asked: PartnerInputs,
   answer: string | null | undefined,
 ): PartnerOnCall | "" {
-  if (!needsPartnerQuestion(decision)) return "";
+  if (!partnerAskedAfter(asked)) return "";
   return normalizePartnerOnCall(answer);
 }

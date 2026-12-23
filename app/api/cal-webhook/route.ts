@@ -314,9 +314,9 @@ export async function POST(req: NextRequest) {
     // ── QualifiedSchedule (additive; never affects the Schedule send above) ──
     //
     // Fires only for the owner's IDEAL client (lib/ideal-client, 2-Dec-2026):
-    // she can invest ₹30,000+ (or ₹15,000 and starts this week), starts this
-    // week or this month, lives in a metro, and decides alone or brings her
-    // partner to the call. It used to fire at a lead score of 45, which 43 of
+    // she can pay for the coaching (or will after discussing it at home, and
+    // starts this week), starts this week or this month, lives in a metro, and
+    // decides alone or brings her partner to the call. It used to fire at a lead score of 45, which 43 of
     // the 49 real bookings since September cleared, so it told Meta nothing.
     //
     // Her answers come from her Leads row, found by the lead id Cal carries,

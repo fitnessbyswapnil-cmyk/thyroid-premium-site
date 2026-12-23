@@ -1,0 +1,147 @@
+/* ── /decode NIGHT LOOK: what the 3-month coaching includes ──────────────────
+   The block under the coach intro, in the same dark band: one card, six lines
+   with their numbers in one column, then the price. Ivory only: yellow stays
+   with buttons, results and progress. Nothing here moves by itself. */
+
+/* The second half of the coach band: the same air as the page's other
+   mid-band heading (.dp-subhead), a little more than page.css gives two
+   sections that share a band. */
+.theme-clinic.decode-premium.look-night .band-sand > section.coach-intro + section.coaching-offer {
+  padding-top: 72px;
+}
+
+.theme-clinic.decode-premium.look-night .offer-card {
+  max-width: 640px;
+  margin-inline: auto;
+  padding: 8px 20px 24px;
+  text-align: left;
+}
+
+/* ── The six lines ────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .offer-list {
+  --offer-num: 36px;
+  --offer-col: 54px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.theme-clinic.decode-premium.look-night .offer-list > li {
+  display: grid;
+  grid-template-columns: var(--offer-col) minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: center;
+  min-height: 76px;
+  margin: 0;
+  padding: 14px 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--n-ink);
+  /* Even lines, so none ends on one or two short words. */
+  text-wrap: balance;
+}
+.theme-clinic.decode-premium.look-night .offer-list > li + li {
+  border-top: 1px solid var(--n-line);
+}
+.theme-clinic.decode-premium.look-night .offer-num {
+  font-family: var(--n-wide), sans-serif;
+  font-size: var(--offer-num);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--n-ink);
+}
+/* The WhatsApp line has no number: an outlined speech bubble, quieter than
+   the numbers, holds its place in the column. */
+.theme-clinic.decode-premium.look-night .offer-chat {
+  width: 30px;
+  height: 30px;
+  background: var(--n-soft);
+  --offer-chat-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3.5a8.5 8.5 0 0 0-7.3 12.8L3.5 20.5l4.2-1.2A8.5 8.5 0 1 0 12 3.5z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+  -webkit-mask: var(--offer-chat-icon) center / contain no-repeat;
+  mask: var(--offer-chat-icon) center / contain no-repeat;
+}
+
+/* ── The price, then the small line ───────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .offer-foot {
+  padding-top: 24px;
+  border-top: 1px solid rgba(250, 246, 241, 0.28);
+}
+.theme-clinic.decode-premium.look-night .offer-price {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--n-ink);
+}
+/* Each sentence keeps to itself, so a line never ends inside the first. */
+.theme-clinic.decode-premium.look-night .offer-price > span {
+  display: inline-block;
+}
+.theme-clinic.decode-premium.look-night .offer-note {
+  margin: 10px 0 0;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--n-soft);
+  text-wrap: pretty;
+}
+@media (min-width: 380px) {
+  .theme-clinic.decode-premium.look-night .offer-price {
+    font-size: 22px;
+  }
+}
+
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night .band-sand > section.coach-intro + section.coaching-offer {
+    padding-top: 104px;
+  }
+  .theme-clinic.decode-premium.look-night .offer-card {
+    padding: 16px 32px 32px;
+  }
+  .theme-clinic.decode-premium.look-night .offer-list {
+    --offer-num: 44px;
+    --offer-col: 66px;
+  }
+  .theme-clinic.decode-premium.look-night .offer-list > li {
+    column-gap: 20px;
+    min-height: 88px;
+    font-size: 17px;
+  }
+  .theme-clinic.decode-premium.look-night .offer-price {
+    font-size: 24px;
+  }
+}
+
+/* Laptop: the same 960px card as the steps under it, the lines in two
+   columns read across, so the whole offer and its price fit one screen. */
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium.look-night .offer-card {
+    max-width: none;
+    padding: 24px 40px 40px;
+  }
+  .theme-clinic.decode-premium.look-night .offer-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+  }
+  .theme-clinic.decode-premium.look-night .offer-list > li:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+/* Windows high contrast drops background fills, so the bubble keeps one. */
+@media (forced-colors: active) {
+  .theme-clinic.decode-premium.look-night .offer-chat {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+/* The line under every button. Even-width figures (globals.css, .cta-sub)
+   also widen the hyphen after a digit, which set "3-month" apart. */
+.theme-clinic.decode-premium.look-night .cta-cost .cta-sub {
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+}

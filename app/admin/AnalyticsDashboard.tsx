@@ -39,6 +39,7 @@ import { canSaveToDrive } from "@/lib/admin-actions";
 import { SITE, rebookUrl, isProgrammePayer } from "@/lib/admin-drafts";
 import { ROW_CHANGED_ERROR, ROW_CHANGED_WORDS, markRequestBody } from "@/lib/mark-identity";
 import { judgeAd, namesAd } from "@/lib/ad-outcomes";
+import { budgetRank, budgetShort } from "@/lib/budget-rank";
 
 type WaMsg = { ts: string; phone: string; direction: "in" | "out"; text: string; name: string; read: boolean;
   // /api/admin/messages has always returned these; the type simply never
@@ -382,27 +383,6 @@ const DEFAULT_PROOF = {
   url: `${SITE}/#transformations-heading`,
   line: "A few real client transformations — this is what's possible:",
 };
-
-// She picks a bracket, not a number, so rank by intent: 3 = can fund the
-// Rs20,000 outright. Lead score measures symptom severity — this is the column
-// follow-up should actually be worked in order of.
-function budgetRank(b: string): number {
-  const t = (b || "").toLowerCase();
-  // Quiz-funnel wording.
-  if (t.includes("20,000 or more") || t.includes("20000 or more")) return 3;
-  if (t.includes("10,000") && t.includes("20,000")) return 2;
-  // Cal.com qualifying wording: "I can invest Rs 50,000 / 30,000 / 15,000".
-  // 30k and 50k both clear the programme price; 15k sits under it, which is a
-  // real objection to prepare for rather than a near-miss to round up.
-  if (t.includes("50,000") || t.includes("50000") || t.includes("30,000") || t.includes("30000")) return 3;
-  if (t.includes("15,000") || t.includes("15000")) return 2;
-  if (t.includes("under")) return 1;
-  return 0; // "I'd want to see the plan first" — undecided, not unable
-}
-function budgetShort(b: string): string {
-  const r = budgetRank(b);
-  return r === 3 ? "₹20k+" : r === 2 ? "₹10–20k" : r === 1 ? "<₹10k" : "Plan first";
-}
 
 function pickProof(l: Lead) {
   const c = l.challenge.toLowerCase();

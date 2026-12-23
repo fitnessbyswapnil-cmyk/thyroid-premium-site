@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./premium/base.css";
 import "./premium/page.css";
@@ -19,6 +20,7 @@ import "./premium/night.css";
 import "./premium/night-motion.css";
 import "./premium/night-desktop.css";
 import "./premium/night-quiz.css";
+import "./premium/night-offer.css";
 
 // /decode PREMIUM LOOK (6-Dec-2026, owner: "Yes, build it" on
 // docs/decode-premium-plan-2026-12-06.md).
@@ -94,6 +96,26 @@ const wide = localFont({
   variable: "--font-dp-wide",
   adjustFontFallback: false,
 });
+
+// The card WhatsApp shows when she shares /decode or /decode/quiz. Without it
+// both pages carry the homepage's card (app/layout.tsx), which describes a
+// different offer. Next replaces openGraph and twitter whole, so the image,
+// type and url are repeated here. Each page keeps its own title and robots.
+const SHARE_TITLE = "Book your 1-1 Thyroid Consultation | Swapnil Umbarkar";
+const SHARE_DESCRIPTION =
+  "First call free · 3-month coaching is paid. I go through your own blood report with you, in plain words, to find what is blocking your weight.";
+const SHARE_IMAGE = "https://swapnilumbarkarfitness.in/og-image.jpg";
+
+export const metadata: Metadata = {
+  openGraph: {
+    title: SHARE_TITLE,
+    description: SHARE_DESCRIPTION,
+    url: "/decode",
+    images: [{ url: SHARE_IMAGE, width: 1200, height: 630, alt: SHARE_TITLE }],
+    type: "website",
+  },
+  twitter: { card: "summary_large_image", title: SHARE_TITLE, description: SHARE_DESCRIPTION, images: [SHARE_IMAGE] },
+};
 
 export default function DecodeLayout({ children }: { children: React.ReactNode }) {
   // display: contents keeps the page's own layout exactly as it was; the

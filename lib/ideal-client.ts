@@ -19,15 +19,18 @@
  * dataset is flagged under Meta's health-data terms (decision #218).
  *
  * The answer strings are the quiz's own option labels as /api/quiz-lead
- * writes them to the Leads sheet (app/decode/DecodeQuiz.tsx). A test reads
- * that file and fails if any label here stops existing there.
+ * writes them to the Leads sheet (app/decode/DecodeQuiz.tsx). The budget
+ * labels changed on 24-Dec-2026 (lib/budget-answers), so the budget lists
+ * below hold the new ones and the ones earlier leads gave. A test fails if a
+ * label the quiz should still offer stops existing there.
  */
+import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { classifyDecisionRole, classifyPartnerOnCall } from "./decision-maker.ts";
 
 /** What she answered, read back from her Leads row by header name. */
 export type IdealAnswers = {
-  /** "Budget": "I can invest ₹50,000" … "I'll decide on the call". */
+  /** "Budget": "Yes, in one payment" … "Not right now" (lib/budget-answers), or an older label. */
   budget?: string;
   /** "Timing": "This week" … "Just exploring for now". */
   timing?: string;
@@ -48,10 +51,17 @@ export const IDEAL_ANSWER_HEADERS = {
   partnerOnCall: PARTNER_ON_CALL_HEADER,
 } as const satisfies Record<keyof IdealAnswers, string>;
 
-/** Can invest at least this, whatever her timing. */
-export const BUDGET_HIGH: readonly string[] = ["I can invest ₹50,000", "I can invest ₹30,000"];
-/** Counts only when she also wants to start this week. */
-export const BUDGET_MID = "I can invest ₹15,000";
+/** Can pay for the coaching, whatever her timing. The last two are what leads
+ *  before 24-Dec-2026 answered. */
+export const BUDGET_HIGH: readonly string[] = [
+  BUDGET_ONE_PAYMENT,
+  BUDGET_TWO_PARTS,
+  "I can invest ₹50,000",
+  "I can invest ₹30,000",
+];
+/** Counts only when she also wants to start this week. The last one is what
+ *  leads before 24-Dec-2026 answered. */
+export const BUDGET_MID: readonly string[] = [BUDGET_DISCUSS, "I can invest ₹15,000"];
 export const TIMING_THIS_WEEK = "This week";
 export const TIMING_THIS_MONTH = "This month";
 /** Partner On Call value meaning the decision-maker joins the call (classifyPartnerOnCall). */
@@ -97,8 +107,10 @@ const t = (v: string | undefined) => String(v ?? "").trim();
 
 /**
  * TRUE only when ALL hold:
- *  - budget: ₹50,000 or ₹30,000; or ₹15,000 together with "This week".
- *    "I'll decide on the call" never qualifies;
+ *  - budget: "Yes, in one payment" or "Yes, in 2 parts" (before 24-Dec-2026:
+ *    ₹50,000 or ₹30,000); or "Yes, after I discuss it at home" (before:
+ *    ₹15,000) together with "This week". "Not right now" and the old "I'll
+ *    decide on the call" never qualify;
  *  - timing: "This week" or "This month";
  *  - city: a metro area (isMetroCity);
  *  - decision: she decides on her own, or her partner will join the call.
@@ -118,7 +130,7 @@ export function idealClientVerdict(a: IdealAnswers | null | undefined): IdealVer
   if (!budget && !timing && !city && !decision && !partner) return { ideal: false, reasons: ["no_answers"] };
 
   const reasons: IdealReason[] = [];
-  const budgetOk = BUDGET_HIGH.includes(budget) || (budget === BUDGET_MID && timing === TIMING_THIS_WEEK);
+  const budgetOk = BUDGET_HIGH.includes(budget) || (BUDGET_MID.includes(budget) && timing === TIMING_THIS_WEEK);
   if (!budgetOk) reasons.push("budget");
   if (timing !== TIMING_THIS_WEEK && timing !== TIMING_THIS_MONTH) reasons.push("timing");
   if (!isMetroCity(city)) reasons.push("city");

@@ -35,7 +35,7 @@
  * live write or a late one.
  */
 import { readHeaderRow, columnPlacer, THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "./leads-header.ts";
-import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall } from "./decode-commitment.ts";
+import { PARTNER_ON_CALL_HEADER, normalizePartnerOnCall, partnerAskedAfter } from "./decode-commitment.ts";
 import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "./decode-gate.ts";
 import { QUIZ_TIER_HEADER } from "./lead-scoring.ts";
 import { WELCOME_HEADER, WELCOME_DUE } from "./welcome-plan.ts";
@@ -71,7 +71,7 @@ const str = (v?: string) => (v ?? "").toString().trim().slice(0, 500);
 export const LEAD_ROW_TEXT_FIELDS = [
   "source", "leadId", "name", "phone", "email", "city", "age", "diagnosis", "onMedication",
   "struggleDuration", "symptoms", "biggestChallenge", "triedBefore", "amountSpent", "goal",
-  "commitment", "timing", "budget", "decisionMaker", "partnerOnCall", "gateOutcome", "leadTier",
+  "commitment", "timing", "budget", "decisionMaker", "partnerOnCall", "gateOutcome", "leadTier", "profession",
 ] as const;
 export const LEAD_ROW_NUMBER_FIELDS = ["leadScore", "patternScore", "markersHit"] as const;
 export const LEAD_ROW_ATTRIBUTION_FIELDS = [
@@ -172,8 +172,8 @@ export async function writeQuizLeadRow(opts: {
   // header cell is ever written. Returns -1 when the header cannot be added.
   const placeColumn = columnPlacer({ sheets, spreadsheetId: sheetId, sheetName: SHEET_NAME, header: hdr });
 
-  // "Budget" and "Decision Maker" have no FALLBACK position, so idx() would
-  // return null if either column were missing and set() would silently drop
+  // "Budget", "Decision Maker" and "Profession" have no FALLBACK position, so
+  // idx() would return null if one were missing and set() would silently drop
   // the answer. Placing them adds the header instead. A header that cannot
   // be written loses that one answer, never the lead.
   let budgetIdx = -1;
@@ -185,6 +185,13 @@ export async function writeQuizLeadRow(opts: {
   if (str(payload.decisionMaker)) {
     decisionIdx = await placeColumn("Decision Maker");
     if (decisionIdx < 0) console.error("[quiz-lead] could not place the Decision Maker column; answer dropped, lead saved");
+  }
+  // Her "What do you do?" answer. The same text also stays inside the Weight
+  // Struggles sentence ("Work: ..."), which older readers use.
+  let professionIdx = -1;
+  if (str(payload.profession)) {
+    professionIdx = await placeColumn("Profession");
+    if (professionIdx < 0) console.error("[quiz-lead] could not place the Profession column; answer dropped, lead saved");
   }
 
   const cells = new Map<number, string>();
@@ -229,6 +236,7 @@ export async function writeQuizLeadRow(opts: {
   set("Timing", str(payload.timing));
   if (budgetIdx >= 0 && str(payload.budget)) cells.set(budgetIdx, str(payload.budget));
   if (decisionIdx >= 0 && str(payload.decisionMaker)) cells.set(decisionIdx, str(payload.decisionMaker));
+  if (professionIdx >= 0 && str(payload.profession)) cells.set(professionIdx, str(payload.profession));
   set("UTM Content", str(payload.attribution?.utm_content));
   set("UTM Term", str(payload.attribution?.utm_term));
   if (typeof payload.leadScore === "number") set("Lead Score", String(payload.leadScore));
@@ -268,6 +276,13 @@ export async function writeQuizLeadRow(opts: {
     if (partnerIdx >= 0) cells.set(partnerIdx, partnerOnCall);
     else console.error("[quiz-lead] could not place the Partner On Call column; answer dropped, lead saved");
   }
+  // She went back, changed her answers and submitted again, and the follow-up
+  // is no longer asked: the quiz sends the field blank, and the answer her row
+  // holds from before is emptied. Only on a live post that answers the decision
+  // question and carries the field; a late write never empties a cell.
+  const partnerGone =
+    !opts.replay && !partnerOnCall && typeof payload.partnerOnCall === "string" && str(payload.decisionMaker) !== "" &&
+    partnerAskedAfter({ budget: payload.budget, decision: payload.decisionMaker }) === null;
 
   // The gate's verdict. Written for EVERY outcome, so the sheet records
   // what the funnel actually decided rather than leaving it to be re-derived
@@ -375,7 +390,8 @@ export async function writeQuizLeadRow(opts: {
   // stored RAW, as the text sent. A new lead is one appended row. A second
   // post for the same lead writes only the cells it sets, one range per
   // cell, never her whole row: a later post carries fewer fields than the
-  // gate did and only its non-empty values land, and a welcome that was
+  // gate did and only its non-empty values land (a Partner On Call answer
+  // that no longer applies is the one cell emptied), and a welcome that was
   // already sent or settled is not queued again, and a click id her row
   // already holds is kept (keepIfFilled).
   const wrote = await writeQuizLead({
@@ -386,6 +402,7 @@ export async function writeQuizLeadRow(opts: {
     targetRow,
     // First write only: the click she arrived with is never replaced (TRK-06).
     keepIfFilled: [...(welcomeIdx >= 0 ? [welcomeIdx] : []), ...clickCells.map((c) => c.index)],
+    clear: partnerGone ? [hdr.lastIndexOf(PARTNER_ON_CALL_HEADER)] : [],
   });
   if (wrote.action === "update") console.log(`[quiz-lead] updated ${wrote.written} cell(s) on existing row ${wrote.row} for ${leadId}`);
   return { welcomeQueued: welcomeIdx >= 0, wrote };

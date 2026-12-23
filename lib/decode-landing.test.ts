@@ -44,10 +44,12 @@ const CTA_LABEL = "Book my 1-1 Thyroid Consultation";
 // "₹299 &middot; 60-min Thyroid Root Cause Session" until then, and
 // "Free &middot; 60-min Thyroid Root Cause Session" until 6-Dec-2026 (phase
 // 2: the session name meant nothing to her yet; the count is the reason to
-// trust it). The test below still exists for the same reason it always did:
-// every CTA must say the same thing about cost, so one stale button cannot
-// promise a different offer.
-const CTA_SUB = "Free &middot; 60-min call &middot; 100+ thyroid women coached";
+// trust it), and "Free &middot; 60-min call &middot; 100+ thyroid women
+// coached" until 24-Dec-2026 (owner's brief: she should know before she books
+// that the call is free and the coaching is paid). The test below still exists
+// for the same reason it always did: every CTA must say the same thing about
+// cost, so one stale button cannot promise a different offer.
+const CTA_SUB = "First call free &middot; 3-month coaching is paid";
 /** The middot written as an entity or as the character reads the same. */
 const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
 
@@ -167,10 +169,75 @@ test("no transformation card carries an occupation nobody confirmed", () => {
   }
 });
 
-test("the ₹15,000-₹30,000 line stays off until the quiz gates are measured", () => {
-  // Not a style rule: shipped in the same window as the gates, neither change
-  // can be attributed. Flipping this is a deliberate act, so it must be seen.
-  assert.match(PAGE, /const SHOW_PROGRAMME_PRICE = (true|false);/);
+/** Every amount of money in a piece of copy, digits only: "₹20,000" -> "20000". */
+const amountsIn = (copy: string) =>
+  [...copy.matchAll(/(?:₹|&#8377;|&#x20b9;|\\u20b9|\brs\.?|\binr)\s*(\d[\d,]*(?:\.\d+)?\s*(?:k|lakhs?)?\b)/gi)].map((m) =>
+    m[1].replace(/[,\s]/g, "").toLowerCase(),
+  );
+
+test("₹20,000 is the only price on the page, in the three places the owner chose", () => {
+  // Until 24-Dec-2026 a ₹15,000-₹30,000 line sat in page.tsx behind
+  // SHOW_PROGRAMME_PRICE, switched off, and this test only checked that the
+  // switch existed. The owner's brief puts the starting price on the page, so
+  // the parked line and its switch are gone and one figure is left.
+  const code = rendered("app/decode/page.tsx");
+  assert.ok(!PAGE.includes("SHOW_PROGRAMME_PRICE"), "the parked price block is gone, not switched on");
+  assert.deepEqual(amountsIn(code), ["20000", "20000", "20000"], "the fit list, the first FAQ answer and the price line");
+  assert.deepEqual(amountsIn(rendered("app/decode/CoachIntro.tsx") + rendered("app/decode/DecodeStickyCta.tsx")), []);
+  // A price written without its sign is a price too. The one other number in
+  // the thousands on this page is a step count.
+  const thousands = [...code.matchAll(/\d{1,3}(?:,\d{2,3})+(?: steps)?/g)].map((m) => m[0]);
+  assert.deepEqual(thousands.sort(), ["10,000 steps", "20,000", "20,000", "20,000"]);
+  // The guard itself, both ways.
+  assert.deepEqual(amountsIn("₹15,000&ndash;₹30,000, Rs. 299, &#8377;25,000, ₹20k"), ["15000", "30000", "299", "25000", "20k"]);
+  assert.deepEqual(amountsIn("10,000 steps, 3 months, 2 parts, hours 40"), []);
+});
+
+test("the coaching block says what she gets, what it costs and who decides, in the owner's words", () => {
+  // 24-Dec-2026 (owner's brief). In the coach band, straight after the coach
+  // intro: no band of its own, so the dark and light bands keep their turns.
+  const code = rendered("app/decode/page.tsx");
+  assert.match(code, /<div className="band-sand">\s*<CoachIntro \/>\s*<section className="coaching-offer [^"]*" aria-labelledby="offer-heading">/);
+  const at = code.indexOf('className="coaching-offer');
+  const block = code.slice(at, code.indexOf("</section>", at));
+  assert.match(block, /<SectionHead id="offer-heading" label="The coaching">/);
+  const said = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  assert.equal(said(block.match(/<SectionHead [^>]*>([\s\S]*?)<\/SectionHead>/)?.[1] ?? ""), "What you get in 3 months");
+  // The six lines, whole, in order.
+  const list = code.match(/const OFFER = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+  assert.deepEqual([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [
+    "1 deep onboarding call on your reports, food, sleep and routine",
+    "3 diet plans from your own kitchen, a new one each month",
+    "3 joint-friendly training plans, for home or gym",
+    "12 weekly check-ins on weight, inches and energy",
+    "6 video reviews with me, one every two weeks",
+    "WhatsApp support, straight to me",
+  ]);
+  assert.match(block, /<ul className="offer-list">\s*\{OFFER\.map\(\(line\) => \(\s*<OfferLine key=\{line\} line=\{line\} \/>/);
+  // The number is set apart by style only: number, space, the rest.
+  assert.ok(code.includes("line.match(/^(\\d+) (.+)$/)"), "split at the first space, nothing dropped");
+  assert.match(
+    code,
+    /\{count \? <span className="offer-num">\{count\}<\/span> : <span aria-hidden="true" className="offer-chat" \/>\}\{" "\}\s*<span>\{rest \?\? line\}<\/span>/,
+  );
+  // The price, then the small line, once each and in that order.
+  assert.match(
+    block,
+    /<p className="offer-price">([\s\S]*?)<\/p>\s*<p className="offer-note">I explain it on the call only if I can help you\. You decide\.<\/p>/,
+  );
+  assert.equal(
+    said(block.match(/<p className="offer-price">([\s\S]*?)<\/p>/)?.[1] ?? ""),
+    "From ₹20,000 for 3 months. You can pay in 2 parts.",
+  );
+  // The block's look: last in the layout's list, and only on this look.
+  const imports = [...read("app/decode/layout.tsx").matchAll(/^import "(\.\/premium\/[^"]+)";$/gm)].map((m) => m[1]);
+  assert.equal(imports.at(-1), "./premium/night-offer.css");
+  const css = uncommented(read("app/decode/premium/night-offer.css"));
+  for (const [, selector] of css.matchAll(/([^{};]+)\{/g)) {
+    if (selector.trim().startsWith("@")) continue;
+    assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night "), `${selector.trim()} reaches past /decode`);
+  }
+  assert.doesNotMatch(css, /animation|--n-accent|#ffd75e/i, "nothing moves, and yellow stays with buttons, results and progress");
 });
 
 test("the page makes a risk-reversal promise, and never asks for money", () => {
@@ -198,6 +265,14 @@ test("the page makes a risk-reversal promise, and never asks for money", () => {
   // the hero. What she leaves with is said once, under the three steps.
   assert.ok(!code.includes("hero-trust"));
   assert.match(code, /<h3 className="dp-list-card__title">You leave with<\/h3>\s*<MarkList lines=\{GET\} good \/>/);
+  // The three ticks, whole. 24-Dec-2026 (owner's brief): the last one was
+  // "What your next 90 days should look like".
+  const get = code.match(/const GET = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+  assert.deepEqual([...get.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [
+    "Your blood report, gone through with you in plain words",
+    "Your Root Cause Map",
+    "A clear answer on whether my coaching is right for you",
+  ]);
   // Comments stripped first: the file explains at length why the ₹299 left and
   // must not come back, and that prose must not itself trip the check.
   const copy = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
@@ -255,6 +330,9 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["handed vs instead", "lines={COMPARE_OLD}"],
     ["the way out", "<LeanMethod />"],
     ["meet your coach", "<CoachIntro />"],
+    // Since 24-Dec-2026 (owner's brief): what the paid coaching is, in the
+    // coach band.
+    ["what the coaching includes", 'id="offer-heading"'],
     ["how booking works", 'id="steps-heading"'],
     ["what she leaves with", "lines={GET}"],
     ["FAQ", 'id="faq-heading"'],
@@ -301,12 +379,16 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
   // moved from the figure to "what is blocking it". The sub line "L.E.A.N.
   // works on 4 things: ..." became three sentences about how he works; the
   // four names stay in the method block, which has its own test below.
+  //
+  // 24-Dec-2026 (owner's brief): "and build your 90-day plan with" became
+  // "then coach you 1-to-1 for 90 days with", so the headline itself says the
+  // work goes on after the first call.
   const code = rendered("app/decode/page.tsx");
   const hero = heroOf(code);
   assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
   assert.ok(
     hero.includes(
-      '<span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">I&rsquo;ll find <span className="decode-gold">what is blocking it</span> and build your <span className="whitespace-nowrap">90-day</span> plan with my Thyroid L.E.A.N.&nbsp;Method.</span>',
+      '<span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">I&rsquo;ll find <span className="decode-gold">what is blocking it</span>, then coach you <span className="whitespace-nowrap">1-to-1</span> for <span className="whitespace-nowrap">90 days</span> with my Thyroid L.E.A.N.&nbsp;Method.</span>',
     ),
     "the headline promises the work and names the method; what is blocking it is the one red phrase",
   );
@@ -586,51 +668,101 @@ test("the page's visible copy keeps the copy rules", () => {
   assert.doesNotMatch(code, /\b(unlock|elevate|transform|journey|dive into|weigh)\b/i, "banned words");
 });
 
-test("the push lists stay honest: no fake urgency, no price or decision filter", () => {
+// Pressure this page never uses, wherever the words sit. "Pick your slot" is a
+// step, not a count, so only a count or a limit is matched.
+const FAKE_URGENCY =
+  /limited|hurry|last chance|deadline|filling (?:up|fast)|act now|(?:slots?|spots?|seats?|places?|calls?) (?:left|remaining)|only (?:a few|\d+) (?:\w+ )?(?:slots?|spots?|seats?|places?|calls?|women)|calls a week|offer ends|price goes up/i;
+
+test("no fake urgency anywhere on the page, and the lists name one price and never who decides", () => {
   // Added 26-Nov with the "Why now" and "not for you" lists. Urgency on this
   // page comes from her life, never from a slots-left count or a deadline.
   // "Why now" was cut on 6-Dec-2026 (phase 2); the rule holds for what is
   // left. The one stated limit, "I take only 5 calls a week.", came off the
   // page on 24-Dec-2026 (owner).
+  //
+  // Later on 24-Dec-2026 (owner's brief) the rule that kept money out of both
+  // lists ended: the last "for you" line now states the price, and it is the
+  // only line in either list that may talk about money. Who decides at home is
+  // still not a filter: the FAQ invites them to the call. The urgency half is
+  // wider than it was: it reads the whole page now, not two lists.
+  const MONEY_LINE = "You can start within 30 days and invest ₹20,000 or more in 3 months of coaching";
   for (const name of ["NOT_FOR_YOU", "FOR_YOU"]) {
     const list = PAGE.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\] as const;`))?.[1] ?? "";
     assert.ok(list.length > 0, `${name} must exist`);
-    assert.ok(!/limited|slot|spots|deadline|hurry|last chance|only \\d/i.test(list), `${name} must not invent scarcity`);
-    assert.ok(!/invest|₹|cost|afford|decision|husband/i.test(list), `${name} must not filter on money or who decides`);
+    assert.ok(!/limited|slot|spots|deadline|hurry|last chance|only \d/i.test(list), `${name} must not invent scarcity`);
+    assert.ok(!/decision|husband|family decide/i.test(list), `${name} must not filter on who decides`);
+    const others = list.replace(`"${MONEY_LINE}",`, "");
+    assert.ok(!/invest|₹|cost|afford|price|\bpay\b/i.test(others), `${name}: money is in the one approved line only`);
+  }
+  for (const f of ["app/decode/page.tsx", "app/decode/CoachIntro.tsx", "app/decode/DecodeStickyCta.tsx"]) {
+    assert.doesNotMatch(rendered(f), FAKE_URGENCY, `${f}: no fake urgency and no slots-left count`);
+  }
+  // The guard itself, both ways.
+  for (const bad of ["Only 3 slots left", "2 spots remaining", "I take only 5 calls a week.", "Limited seats", "Only a few places", "Offer ends tonight"]) {
+    assert.match(bad, FAKE_URGENCY);
+  }
+  for (const fine of ["Pick your slot", "You only want a free consultation or a diet chart", "I explain it on the call only if I can help you."]) {
+    assert.doesNotMatch(fine, FAKE_URGENCY);
   }
 });
 
-test("the qualification list keeps the two excluded filters out", () => {
-  const list = PAGE.match(/const FOR_YOU = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
-  assert.ok(list.length > 0, "the qualification list must exist");
-  assert.ok(!/invest|₹15,000|cost|afford/i.test(list), "price must not be a stated filter");
-  assert.ok(!/decision|husband|family decide/i.test(list), "the decision-maker question is the quiz's job, softly");
+test("both fit lists hold exactly the owner's lines, the price in the last one", () => {
   // 7-Dec-2026 (Aakash order, owner approved): six lines. The three that
-  // stood alone since 6-Dec stay word for word; the other three describe a
-  // busy working woman's day, never a diagnosis.
-  const lines = [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(lines.length, 6, "six lines in the yes list");
-  for (const kept of [
+  // stood alone since 6-Dec stay; the other three describe a busy working
+  // woman's day, never a diagnosis.
+  //
+  // 24-Dec-2026 (owner's brief): until then this test kept the price out of
+  // the list. The last line was "You are ready to start within the next 30
+  // days" and now also says what she invests; the "not for you" list's second
+  // line was "You want a diet chart only". Every line is pinned now, so no
+  // other filter can slip in beside them.
+  const linesOf = (name: string) =>
+    [...(PAGE.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\] as const;`))?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const forYou = linesOf("FOR_YOU");
+  assert.deepEqual(forYou, [
+    "You are 35+, working long days, and the weight keeps creeping up",
     "Two years or more on the tablet, and the scale has not moved",
+    "You eat less than everyone at home and still gain",
+    "By evening you are too tired to train, and there is no time left anyway",
     "You have already paid someone else to fix this at least once",
-    "You are ready to start within the next 30 days",
-  ]) assert.ok(lines.includes(kept), `"${kept}" stays word for word`);
-  assert.ok(!/you have (a |an )?(thyroid|hypothyroid|hashimoto)/i.test(list), "describe her day, never diagnose her");
+    "You can start within 30 days and invest ₹20,000 or more in 3 months of coaching",
+  ]);
+  assert.deepEqual(linesOf("NOT_FOR_YOU"), [
+    "You want a quick fix",
+    "You only want a free consultation or a diet chart",
+    "You cannot give 30 minutes a day",
+  ]);
+  assert.ok(!/you have (a |an )?(thyroid|hypothyroid|hashimoto)/i.test(forYou.join("\n")), "describe her day, never diagnose her");
 });
 
-test("the FAQ answers the sales fear right after the free question, with no price", () => {
-  // 7-Dec-2026 (owner approved). A free call raises "is this a sales call?";
-  // the answer is honest about the 3-month coaching and names no figure.
+test("the FAQ opens with free and paid, then joining, then family, in the owner's words", () => {
+  // 7-Dec-2026 to 24-Dec-2026: "Is it really free?" then "Will you try to sell
+  // me something?", with no price in any answer. The owner's brief replaced
+  // both, put the starting price in the first answer and added the family
+  // question. The answers after them did not change.
   const faq = PAGE.match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
-  const qs = [...faq.matchAll(/q: "([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(qs[0], "Is it really free?");
-  assert.equal(qs[1], "Will you try to sell me something?");
-  assert.ok(
-    faq.includes(
-      "If you are a good fit, at the end of the call I show you how my 3-month coaching works. If you are not, I tell you that honestly.",
-    ),
-  );
-  assert.doesNotMatch(faq, /₹|\brs\.?\s*\d|\d{1,3},\d{3}|price/i, "no price in any answer");
+  const pairs = [...faq.matchAll(/q: "([^"]+)",\s*a: "([^"]+)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(pairs.slice(0, 3), [
+    [
+      "What is free and what is paid?",
+      "The first 60-minute call is free. The 3-month coaching after it starts at ₹20,000, and you can pay in 2 parts. I tell you the exact fee before you decide.",
+    ],
+    [
+      "Do I have to join on the call?",
+      "No. If I can help you, I show you the coaching and the fee. If I can't, I tell you that honestly. You decide.",
+    ],
+    ["I decide with my husband or family.", "Bring them to the call. It is easier when you both hear it once."],
+  ]);
+  assert.deepEqual(pairs.slice(3).map(([q]) => q), [
+    "Tried diets and dietitians before. What is different?",
+    "What happens on the call?",
+    "No blood report yet?",
+    "What about thyroid medicine?",
+    "I work long hours. Will this fit?",
+  ]);
+  assert.equal((faq.match(/\bq: /g) ?? []).length, pairs.length, "every entry was read");
+  for (const [q, a] of pairs.slice(1)) assert.doesNotMatch(a, /₹|\brs\.?\s*\d|\d{1,3},\d{3}|price/i, `"${q}": the figure is in the first answer only`);
+  for (const old of ["Is it really free?", "Will you try to sell me something?"]) assert.ok(!faq.includes(`q: "${old}"`), `"${old}" was replaced`);
 });
 
 test("the coach section says only what the owner said, and the hype stays off", () => {
@@ -666,18 +798,11 @@ test("the coach section says only what the owner said, and the hype stays off", 
   assert.ok(!/50,000|S\.H\.A\.P\.E/i.test(COACH + PAGE), "never the reference page's claims");
 });
 
-// The page's own word budget, and where the count stands while one decision is
-// open. WORD_BUDGET is the ceiling and has not moved. WORD_HOLD is not a
-// budget: it is the count measured on 9-Dec-2026, after WP-A4 put the report's
-// exact words in place of the doctor's phrases (619 -> 626: a tick, two FAQ
-// answers and the line under the method heading). The owner decides (OWN-32)
-// whether to cut 6 words or to raise the budget himself. Until then the test
-// marked todo below fails on every run, in plain sight, and WORD_HOLD keeps
-// anything further from slipping in behind it. When the count is back under
-// the budget: delete WORD_HOLD and the todo mark, and put the budget back in
-// "the page's own words stay under budget".
-const WORD_BUDGET = 620;
-const WORD_HOLD = 626;
+// The page's own word budget. It is the owner's number and moves only with his
+// yes. 620 until 24-Dec-2026, when his brief added the coaching block and three
+// FAQ answers and the count came to 697. He was shown what could be cut to stay
+// under 620 and chose to cut nothing, so the budget is the count he approved.
+const WORD_BUDGET = 697;
 /** The words the page itself writes: JSX text and string constants, not the
  *  proof components, the imports, the metadata or the class names. */
 const pageWords = () => {
@@ -692,15 +817,6 @@ const pageWords = () => {
   ].map((m) => m[1]).join(" ");
   return text.match(/[A-Za-z₹0-9']+/g) ?? [];
 };
-
-test(
-  "the page's own words are back under the 620-word budget",
-  { todo: "WP-A4 (LEG-03) took /decode to 626 words with the report's exact words; the owner decides: cut 6 or raise the budget (OWN-32)" },
-  () => {
-    const words = pageWords();
-    assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}`);
-  },
-);
 
 test("the page's own words stay under budget", () => {
   // Text the page itself writes: JSX text and string constants, not the proof
@@ -756,15 +872,11 @@ test("the page's own words stay under budget", () => {
   // on the call?" answer (+3); "which tests to get and why" became "which
   // tests are worth asking your doctor about" (+2); the line under the method
   // heading is one word shorter (-1); the comparison line is the same length.
-  // That is 6 over. The budget itself is the todo test above; this test holds
-  // the count where it is until the owner decides.
+  // 24-Dec-2026 (owner's brief): 697, and he raised the budget to that.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
-  assert.equal(WORD_BUDGET, 620, "the budget is the owner's number: it moves only with his yes");
-  assert.ok(
-    words.length <= WORD_HOLD,
-    `the page writes ${words.length} words of its own. It is already over its ${WORD_BUDGET}-word budget and held at ${WORD_HOLD}: cut, do not add`,
-  );
+  assert.equal(WORD_BUDGET, 697, "the budget is the owner's number: it moves only with his yes");
+  assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}: cut, do not add`);
   // The same number of lines a side, so neither column of the comparison
   // outweighs the other. Three since 6-Dec-2026 (six until then).
   assert.ok(/const COMPARE_OLD = \[(\s*"[^"]+",){3}\s*\] as const;/.test(PAGE), "three lines on the left");
@@ -932,9 +1044,13 @@ test("the coach names his certificates in one line, never a wall of scans", asyn
 });
 
 test("the proof claim is never inflated", () => {
-  for (const src of [PAGE, WALL]) {
-    // "thyroid women" since 6-Dec-2026: the cost line under every button says
-    // "100+ thyroid women coached".
+  // "thyroid women" since 6-Dec-2026, when the cost line under every button
+  // said "100+ thyroid women coached". That line changed on 24-Dec-2026, so
+  // the coach section, which still says it, is read here too (tags off: the
+  // number has a span of its own).
+  const coachCopy = rendered("app/decode/CoachIntro.tsx").replace(/<[^>]+>/g, "");
+  assert.match(coachCopy, /100\+ thyroid women coached/);
+  for (const src of [PAGE, WALL, coachCopy]) {
     const claims = [...src.matchAll(/(\d[\d,]*)\+?\s*(?:Indian\s+|thyroid\s+)?women/gi)].map((m) => m[1]);
     for (const n of claims) assert.equal(n, "100");
   }
@@ -961,4 +1077,16 @@ test("the quiz tab title has no step count", () => {
   const quizPage = rendered("app/decode/quiz/page.tsx");
   assert.ok(quizPage.includes('title: "Book your consultation | Swapnil Umbarkar",'), "the quiz tab title, with no step count");
   assert.doesNotMatch(quizPage, /Step \d of \d/);
+});
+
+test("a shared /decode or /decode/quiz link has its own card, with the offer the page makes", () => {
+  const layout = rendered("app/decode/layout.tsx");
+  const line = CTA_SUB.replace("&middot;", "·");
+  assert.ok(layout.includes(`"${line}. I go through your own blood report with you,`), "it opens with the line under every button");
+  assert.match(layout, /openGraph: \{\s*title: SHARE_TITLE,\s*description: SHARE_DESCRIPTION,\s*url: "\/decode",/);
+  assert.match(layout, /twitter: \{ card: "summary_large_image", title: SHARE_TITLE, description: SHARE_DESCRIPTION,/);
+  // No amount in the card, no promise of a plan and no false scarcity.
+  assert.doesNotMatch(layout, /₹|90-day|limited|slots/i);
+  // Neither page sets its own, which would drop this one whole.
+  for (const p of ["app/decode/page.tsx", "app/decode/quiz/page.tsx"]) assert.doesNotMatch(rendered(p), /openGraph|twitter:/, p);
 });

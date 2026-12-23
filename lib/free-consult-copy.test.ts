@@ -191,7 +191,8 @@ test("one step model from the score to the calendar", () => {
   // 11-Dec-2026, beside a list that numbered picking her time as step 1.
   const quiz = code(read("app/decode/DecodeQuiz.tsx"));
   const uses = (quiz.match(/<ScheduleClient\b/g) ?? []).length;
-  assert.ok(uses >= 3, "the three result screens each carry a booking card");
+  // Two since 24-Dec-2026: the "not now" screen offers no booking any more.
+  assert.equal(uses, 2, "the two eligible result screens each carry a booking card");
   // Every card takes its shared words from the one object, and none sets a
   // counter of its own, so the counter cannot differ between results.
   assert.equal((quiz.match(/<ScheduleClient\s+\{\.\.\.BOOKING_CARD\}/g) ?? []).length, uses);
@@ -253,8 +254,14 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   assert.doesNotMatch(live, /payment is already received|session is already paid for|Nothing more to pay/i);
   assert.doesNotMatch(live, /cal\.com\//, "no direct cal.com links on the site (C6)");
   assert.doesNotMatch(live, /d\.paid/, "the resume screen does not read Paid");
-  // The kept half of the rationale.
-  assert.match(live, /Bring your report and turn up on time, that is the whole price\./);
+  // Since 24-Dec-2026 (the owner's ₹20,000 brief) both booking cards say why
+  // the call is free and what the coaching starts at, from the one shared
+  // object. The old half ("that is the whole price") is gone with it.
+  const card = live.slice(live.indexOf("const BOOKING_CARD = {"), live.indexOf("} as const;", live.indexOf("const BOOKING_CARD = {")));
+  assert.match(card, /\n  rationaleTitle: "Why it is free",\n/);
+  assert.ok(card.includes('"The first call is free so we can both see if I can help you. If we are a fit, the 3-month coaching starts at ₹20,000."'));
+  assert.doesNotMatch(live, /rationale(?:Title|Body)=/, "no card says it differently");
+  assert.doesNotMatch(live, /that is the whole price|Only a few slots open/);
 });
 
 test("the shared CTA context carries no payment fallback", () => {

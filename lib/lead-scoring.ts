@@ -27,6 +27,7 @@
  * isMetroCity), so the maximum is still 100 and TIER_CUTOFFS keep their
  * meaning. Every profession lost the same 40%, so they rank as before.
  */
+import { BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { isMetroCity } from "./ideal-client.ts";
 
 export type Answers = Record<string, string | string[] | number | undefined>;
@@ -37,13 +38,17 @@ export type LeadTier = "Best" | "Average" | "Worst";
 export const SCORING = {
   // 1. Ability to invest / budget — 30 pts (strongest single buying signal)
   investment: {
+    [BUDGET_ONE_PAYMENT]: 30,
+    [BUDGET_TWO_PARTS]: 30,
+    [BUDGET_DISCUSS]: 15,
+    // What leads before 24-Dec-2026 answered.
     "I can invest ₹50,000": 30,
     "I can invest ₹30,000": 30,
     "I can invest ₹15,000": 15,
     "I'll decide on the call": 15,
     // She cannot invest now (lib/decode-gate.ts, nurture_money). Written out
     // so the zero reads as a decision, not a label nobody mapped.
-    "Not right now": 0,
+    [BUDGET_NOT_NOW]: 0,
   } as Record<string, number>,
 
   // 2. Urgency / timeline — 20 pts

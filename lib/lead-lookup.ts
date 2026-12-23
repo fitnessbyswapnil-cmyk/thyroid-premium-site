@@ -103,8 +103,7 @@ export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): L
     sessionDate: booked ? sessionDate : "",
     // The durable record of the gate. Her device may not remember it, but the
     // sheet does: the resume link (and the "View my result" button on her
-    // WhatsApp result) must show a timing "not now" woman the no-rush screen
-    // again, and a woman who said "Not right now" to the budget question her
+    // WhatsApp result) must show both gated outcomes, timing and money, her
     // score with no booking (lib/decode-gate.ts). "" for eligible and legacy.
     gate: gate === "eligible" ? "" : gate,
     // Her intent score. The booking page sends it to Cal.com as `qscore`, the
