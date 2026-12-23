@@ -247,8 +247,8 @@ test("the page keeps its order, and the long argument stays off it", () => {
     // results wall comes straight after the hero and carries the WhatsApp
     // messages too.
     ["proof: every woman's results", "<CaseWall />"],
-    // 22-Dec-2026 (owner): the Miracle Veda women, directly under the wall.
-    ["proof: more results, thyroid then PCOD", "<MoreResults />"],
+    // 22-Dec-2026 (owner): more women, PCOD results, directly under the wall.
+    ["proof: more results, PCOD", "<MoreResults />"],
     ["proof: videos", "<ClientStories />"],
     ["who this is for", 'id="fit-heading"'],
     // Was SymptomChips, then (23-Sep) the comparison that answers "I have

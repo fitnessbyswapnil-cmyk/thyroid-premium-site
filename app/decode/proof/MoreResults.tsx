@@ -1,23 +1,23 @@
 import MoreResultsGroup from "./MoreResultsGroup";
-import { visibleGroups } from "./more-results";
+import { LIMIT, visibleWomen } from "./more-results";
 
 // "More results", directly under the results wall (CaseWall): women coached
-// under Miracle Veda, thyroid first, then PCOD. The data, and the switch for
-// each card, are in more-results.ts.
+// under Miracle Veda, PCOD results. The data, and the switch for each card,
+// are in more-results.ts.
 //
 // A server component on purpose: the list is filtered here, so a woman whose
 // card is off is not in the page or in its JavaScript.
 
 export default function MoreResults() {
-  const groups = visibleGroups();
-  if (groups.length === 0) return null;
+  const women = visibleWomen();
+  if (women.length === 0) return null;
   return (
     <section className="wall-c more-r" aria-labelledby="more-r-heading">
       <div className="container-default">
         <header className="section-header">
           <p className="section-label">More results</p>
           <h2 id="more-r-heading" className="section-title wall-c-title">
-            More women. Thyroid and PCOD.
+            More women. PCOD results.
           </h2>
           {/* Says whose clients they were, because miracleveda.com shows the
               same women. The second sentence is the qualifier that goes
@@ -27,9 +27,7 @@ export default function MoreResults() {
             outcome, not a typical result.
           </p>
         </header>
-        {groups.map((group) => (
-          <MoreResultsGroup key={group.id} group={group} />
-        ))}
+        <MoreResultsGroup women={women} limit={LIMIT} />
       </div>
     </section>
   );

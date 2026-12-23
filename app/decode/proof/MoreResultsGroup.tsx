@@ -2,22 +2,19 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import type { VisibleGroup } from "./more-results";
+import type { VisibleWoman } from "./more-results";
 
-// One group of the "More results" section: its heading, its cards and the
-// "Show N more" button. MoreResults.tsx hands it the approved women only.
+// The "More results" cards and the "Show N more" button. MoreResults.tsx hands it the approved women only.
 //
 // The card is CaseWall's photo card: it uses the same wall-c-* classes
 // (premium/case-wall.css), so the two sections look the same.
 // premium/more-results.css adds only what is new here.
 
-type Woman = VisibleGroup["women"][number];
-
 const SIDES = ["before", "after"] as const;
 
 /** Keeps a figure and its unit on one line ("6 kg", "45 days"). */
 const nb = (s: string) => s.replace(/ /g, "\u00a0");
-const kgOf = (r: Woman, side: "before" | "after") => `${side === "before" ? r.fromKg : r.toKg} kg`;
+const kgOf = (r: VisibleWoman, side: "before" | "after") => `${side === "before" ? r.fromKg : r.toKg} kg`;
 
 // The same frame widths as CaseWall's photo card.
 const PHOTO_SIZES =
@@ -26,7 +23,7 @@ const ZOOM_SIZES = "(max-width: 533px) calc(100vw - 32px), 501px";
 
 /** Both photos, larger. A modal <dialog>, so Escape closes it and Tab stays
  *  inside it. */
-function Zoom({ woman, onClose }: { woman: Woman; onClose: () => void }) {
+function Zoom({ woman, onClose }: { woman: VisibleWoman; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -61,7 +58,7 @@ function Zoom({ woman, onClose }: { woman: Woman; onClose: () => void }) {
   );
 }
 
-function MoreCard({ woman }: { woman: Woman }) {
+function MoreCard({ woman }: { woman: VisibleWoman }) {
   const openerRef = useRef<HTMLButtonElement>(null);
   const [zoom, setZoom] = useState(false);
 
@@ -79,12 +76,12 @@ function MoreCard({ woman }: { woman: Woman }) {
         <span className="wall-c-seg">{woman.state}</span>
       </p>
 
-      <h4 className="wall-c-headline">
+      <h3 className="wall-c-headline">
         <span className="wall-c-hl">
           <span className="wall-c-loss">{nb(`${woman.lossKg} kg`)}</span> lighter
         </span>{" "}
         <span className="wall-c-hl">in {nb(`${woman.days} days`)}</span>
-      </h4>
+      </h3>
 
       <button
         ref={openerRef}
@@ -142,24 +139,21 @@ function MoreCard({ woman }: { woman: Woman }) {
   );
 }
 
-export default function MoreResultsGroup({ group }: { group: VisibleGroup }) {
+export default function MoreResultsGroup({ women, limit }: { women: VisibleWoman[]; limit: number }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
-  const shown = all ? group.women : group.women.slice(0, group.limit);
-  const hidden = group.women.length - shown.length;
+  const shown = all ? women : women.slice(0, limit);
+  const hidden = women.length - shown.length;
 
   // The button is gone once the rest open, so focus moves to the first new
   // card, in the place the button was.
   useEffect(() => {
     if (!all) return;
-    gridRef.current?.children[group.limit]?.querySelector("button")?.focus({ preventScroll: true });
-  }, [all, group.limit]);
+    gridRef.current?.children[limit]?.querySelector("button")?.focus({ preventScroll: true });
+  }, [all, limit]);
 
   return (
-    <div role="group" aria-labelledby={`more-r-${group.id}`} className="more-r-group">
-      <h3 id={`more-r-${group.id}`} className="more-r-group-title">
-        {group.title}
-      </h3>
+    <>
       <div ref={gridRef} className="wall-c-grid">
         {shown.map((woman) => (
           <MoreCard key={woman.slug} woman={woman} />
@@ -170,6 +164,6 @@ export default function MoreResultsGroup({ group }: { group: VisibleGroup }) {
           Show {hidden} more
         </button>
       ) : null}
-    </div>
+    </>
   );
 }
