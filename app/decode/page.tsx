@@ -428,7 +428,7 @@ export default function DecodePage() {
   return (
     // theme-decode: red buttons, gold accents (globals.css).
     // decode-premium: the 6-Dec-2026 look (app/decode/premium/*.css).
-    <main className="theme-decode theme-clinic decode-premium">
+    <main className="theme-decode theme-clinic decode-premium look-night">
       <RevealOnScroll />
 
       {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
@@ -483,7 +483,7 @@ export default function DecodePage() {
                 back in 90 days with my Thyroid L.E.A.N. Method". One headline
                 ships: the old one is not kept as a variant. "90-day" is
                 kept on one line: a wide screen broke it after the hyphen. */}
-            Thyroid weight stuck? I&rsquo;ll find <span className="decode-gold">what is blocking it</span> and build your <span className="whitespace-nowrap">90-day</span> plan with my Thyroid L.E.A.N.&nbsp;Method.
+            <span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">I&rsquo;ll find <span className="decode-gold">what is blocking it</span> and build your <span className="whitespace-nowrap">90-day</span> plan with my Thyroid L.E.A.N.&nbsp;Method.</span>
           </h1>
 
           {/* THE PROOF SENTENCE GOES HERE, directly under the headline, and

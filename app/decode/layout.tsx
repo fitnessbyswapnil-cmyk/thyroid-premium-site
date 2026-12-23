@@ -16,6 +16,10 @@ import "./premium/loop.css";
 import "./premium/quiz.css";
 import "./premium/score-sticky.css";
 import "./premium/motion.css";
+import "./premium/night.css";
+import "./premium/night-motion.css";
+import "./premium/night-desktop.css";
+import "./premium/night-quiz.css";
 
 // /decode PREMIUM LOOK (6-Dec-2026, owner: "Yes, build it" on
 // docs/decode-premium-plan-2026-12-06.md).
@@ -54,6 +58,7 @@ const poppins = localFont({
   src: [{ path: "../fonts/poppins-700.woff2", weight: "700", style: "normal" }],
   display: "swap",
   variable: "--font-dp-head",
+  preload: false,
   adjustFontFallback: "Arial",
 });
 
@@ -73,11 +78,29 @@ const montserrat = localFont({
   adjustFontFallback: "Arial",
 });
 
+// NIGHT LOOK: two static cuts of Archivo (OFL, app/fonts/OFL-Archivo.txt),
+// Latin letters, digits and punctuation, about 7 KB each; the rupee sign is not
+// in them. --font-dp-title sets section titles; --font-dp-wide sets the hero's
+// first line, client results and big numbers. night.css carries the sized
+// stand-in faces, so Next's own Arial fallback is off here.
+const title = localFont({
+  src: [{ path: "../fonts/archivo-800.woff2", weight: "800", style: "normal" }],
+  display: "swap",
+  variable: "--font-dp-title",
+  adjustFontFallback: false,
+});
+const wide = localFont({
+  src: [{ path: "../fonts/archivo-expanded-800.woff2", weight: "800", style: "normal" }],
+  display: "swap",
+  variable: "--font-dp-wide",
+  adjustFontFallback: false,
+});
+
 export default function DecodeLayout({ children }: { children: React.ReactNode }) {
   // display: contents keeps the page's own layout exactly as it was; the
   // wrapper exists only to hand the three font variables down.
   return (
-    <div className={`${poppins.variable} ${inter.variable} ${montserrat.variable}`} style={{ display: "contents" }}>
+    <div className={`${poppins.variable} ${inter.variable} ${montserrat.variable} ${title.variable} ${wide.variable}`} style={{ display: "contents" }}>
       {children}
     </div>
   );

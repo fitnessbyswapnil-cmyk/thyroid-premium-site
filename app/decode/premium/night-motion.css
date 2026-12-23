@@ -1,0 +1,193 @@
+/* ── /decode NIGHT LOOK: motion ──────────────────────────────────────────────
+   Every movement answers her scroll or her swipe and none of them loops. It
+   all sits behind reduced-motion and @supports: without scroll timelines the
+   page stands still and is fully visible. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    /* A title goes from grey to full ink as it comes up the screen. */
+    .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) .section-title {
+      animation: night-ink linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 27%;
+    }
+    @media (max-width: 719px) {
+      /* The card in the middle of a swipe row is the bright one. */
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card {
+        animation: night-focus linear both;
+        animation-timeline: view(inline);
+      }
+    }
+    .theme-clinic.decode-premium.look-night .coach-intro__photo img {
+      animation: night-settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 60%;
+    }
+  }
+}
+@keyframes night-ink {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes night-focus {
+  0%,
+  100% {
+    opacity: 0.68;
+  }
+  32%,
+  68% {
+    opacity: 1;
+  }
+}
+@keyframes night-settle {
+  from {
+    transform: scale(1.08);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    /* One motion per heading: the grey-to-ink scroll fade. The timed rise from
+       motion.css is taken off the same words. */
+    .theme-clinic.decode-premium.look-night .dp-head.reveal-stagger > * {
+      transition: none;
+    }
+    .theme-clinic.decode-premium.look-night .dp-head.reveal-stagger.reveal-wait > * {
+      opacity: 1;
+      transform: none;
+    }
+    .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) :is(.section-label, .dp-head .dp-sub, .dp-subhead) {
+      animation: night-ink linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 27%;
+    }
+
+    /* The coach photo's own box clips it, so a plain view() follows that box and
+       never moves. The box is named and the photo follows its place on the page. */
+    .theme-clinic.decode-premium.look-night .coach-intro__photo {
+      view-timeline: --n-coach block;
+    }
+    .theme-clinic.decode-premium.look-night .coach-intro__photo img {
+      animation-timeline: --n-coach;
+      animation-range: entry 0% cover 55%;
+    }
+
+    /* The video still leans in a little as she scrolls away from it. */
+    .theme-clinic.decode-premium.look-night .hero-video__frame {
+      view-timeline: --n-hero block;
+    }
+    .theme-clinic.decode-premium.look-night .hero-video__poster {
+      transform-origin: 78% 40%;
+      animation: night-lean linear both;
+      animation-timeline: --n-hero;
+      animation-range: cover 38% cover 100%;
+    }
+
+    @media (max-width: 719px) {
+      /* The kilos grow up from their line and the rule runs from Before to After while the
+         card comes into view: up the page for the first card, sideways for the
+         ones she swipes to. */
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid {
+        view-timeline: --n-row block;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card {
+        view-timeline: --n-card inline;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card .wall-c-loss {
+        transform-origin: 0 100%;
+        animation: night-rise linear both;
+        animation-timeline: --n-card;
+        animation-range: cover 10% cover 38%;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card .wall-c-line {
+        transition: none;
+        animation: night-draw linear both;
+        animation-timeline: --n-card;
+        animation-range: cover 14% cover 43%;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card .wall-c-dot-to {
+        transition: none;
+        animation: night-dot linear both;
+        animation-timeline: --n-card;
+        animation-range: cover 40% cover 45%;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child :is(.wall-c-loss, .wall-c-line, .wall-c-dot-to) {
+        animation-timeline: --n-row;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child .wall-c-loss {
+        animation-range: entry calc(71% + 10px) entry calc(71% + 90px);
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card:first-child .wall-c-line {
+        animation-range: entry calc(86% + 30px) entry calc(86% + 120px);
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card:first-child .wall-c-dot-to {
+        animation-range: entry calc(86% + 110px) entry calc(86% + 130px);
+      }
+    }
+  }
+}
+@keyframes night-lean {
+  from {
+    transform: none;
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+@keyframes night-rise {
+  from {
+    opacity: 0.35;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes night-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes night-dot {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* The ring of each step number lights with its fill, not before it. */
+  .theme-clinic.decode-premium.look-night .steps-num {
+    transition-property: background-color, color, border-color;
+  }
+  @supports (animation-timeline: view()) {
+    /* "What we do instead" steps forward as she reaches it. It uses
+       scale, so the card's own reveal (transform) is left alone. */
+    .theme-clinic.decode-premium.look-night .compare-grid .dp-list-card[data-good] {
+      animation: night-forward linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 40%;
+    }
+  }
+}
+@keyframes night-forward {
+  from {
+    scale: 0.9;
+  }
+  to {
+    scale: 1;
+  }
+}

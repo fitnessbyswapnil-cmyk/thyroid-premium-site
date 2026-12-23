@@ -1,0 +1,1313 @@
+/* ── /decode NIGHT LOOK ──────────────────────────────────────────────────────
+   One file, loaded last. It changes how the page looks and nothing else: no
+   words, no section order, no links, no form fields. Everything is scoped to
+   `.look-night` on <main>, so removing that one class brings the old look back.
+
+   The system: near-black wine and ivory bands take turns. One bright colour,
+   the ads' yellow, for the button and for results. Heavy capital titles. Flat
+   cards, small corners, no shadows. */
+
+.theme-clinic.decode-premium.look-night {
+  --n-ground: #100a0b;
+  --n-card: #1e1315;
+  --n-line: rgba(250, 246, 241, 0.1);
+  --n-ink: #faf6f1;
+  --n-soft: #b9aca6;
+  --n-accent: #ffd75e;
+  --n-paper: #faf7f2;
+  --n-paper-card: #efe9e0;
+  --dp-cream: var(--n-paper);
+  --dp-sand: var(--n-paper-card);
+  --dp-ink: #140b0d;
+  --dp-muted: #5e524d;
+  --dp-red: #140b0d;
+  --dp-card-border: 0 solid transparent;
+  --dp-card-shadow: none;
+  --dp-card-radius: 12px;
+  --dp-radius: 12px;
+  --dp-radius-sm: 10px;
+  --font-display: var(--font-dp-title);
+  --font-name: var(--font-dp-body);
+  --cta-bg: #140b0d;
+  --cta-fg: #faf6f1;
+  --cta-bg-hover: #2a1a1d;
+  --cta-bg-active: #000;
+  --focus-ring: #140b0d;
+  --dp-section-y: 88px;
+  --dp-head-gap: 36px;
+  background: var(--n-ground);
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night {
+    --dp-section-y: 128px;
+    --dp-head-gap: 56px;
+  }
+}
+
+/* ── Dark ground: the same tokens, turned over ────────────────────────── */
+.theme-clinic.decode-premium.look-night :is(.decode-hero, .band-sand, .decode-sticky-bar),
+.theme-clinic.decode-premium.look-night.decode-quiz-page {
+  --dp-cream: var(--n-ground);
+  --dp-sand: #2b1d1f;
+  --dp-white: var(--n-card);
+  --dp-ink: var(--n-ink);
+  --dp-muted: var(--n-soft);
+  --dp-red: var(--n-accent);
+  --dp-green: var(--n-accent);
+  --dp-green-ink: var(--n-accent);
+  --t1: var(--n-ink);
+  --t2: var(--n-soft);
+  --t3: var(--n-soft);
+  --cta-bg: var(--n-accent);
+  --cta-fg: #140b0d;
+  --cta-bg-hover: #ffe184;
+  --cta-bg-active: #f2c741;
+  --focus-ring: var(--n-accent);
+  color: var(--n-ink);
+}
+.theme-clinic.decode-premium.look-night :is(.decode-hero, .band-sand) {
+  background: var(--n-ground);
+}
+/* A low wine glow behind the title of each dark band. */
+.theme-clinic.decode-premium.look-night .band-sand {
+  background-image: radial-gradient(120% 620px at 50% 0, #3a1019 0, rgba(58, 16, 25, 0) 100%);
+  background-repeat: no-repeat;
+}
+.theme-clinic.decode-premium.look-night .band-clinic {
+  background: var(--n-paper);
+}
+.theme-clinic.decode-premium.look-night .video-c {
+  background: transparent;
+}
+
+/* ── Titles ───────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .section-title {
+  max-width: 15ch;
+  font-size: clamp(33px, 5.2vw + 13px, 64px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: 0.005em;
+  text-transform: uppercase;
+}
+.theme-clinic.decode-premium.look-night :is(.section-label, .dp-head .section-label) {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-dp-title), sans-serif;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium.look-night .dp-sub {
+  max-width: 34ch;
+  margin-top: 18px;
+  font-size: 17px;
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium.look-night :is(h1, h2, h3, .section-title) .decode-gold {
+  color: inherit;
+}
+.theme-clinic.decode-premium.look-night :is(.dp-list-card__title, .dp-subhead) {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+.theme-clinic.decode-premium.look-night .dp-subhead {
+  font-size: clamp(26px, 3vw + 14px, 44px);
+  line-height: 1.05;
+  max-width: 18ch;
+}
+
+/* ── The button ───────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .cta-pill {
+  min-height: 60px;
+  max-width: 26rem;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  box-shadow: none;
+}
+.theme-clinic.decode-premium.look-night .cta-pill:hover {
+  box-shadow: none;
+}
+.theme-clinic.decode-premium.look-night .cta-pill::after {
+  content: none;
+}
+.theme-clinic.decode-premium.look-night .cta-cost .cta-sub {
+  font-weight: 500;
+}
+@media (max-width: 374px) {
+  .theme-clinic.decode-premium.look-night .cta-pill {
+    font-size: 13.5px;
+    padding-inline: 14px;
+  }
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night .cta-pill {
+    font-size: 17px;
+    min-height: 64px;
+    padding-inline: 40px;
+  }
+}
+
+/* ── Hero ─────────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .hero-for {
+  padding: 0;
+  background: none;
+  color: var(--n-accent);
+  font-size: 15px;
+}
+.theme-clinic.decode-premium.look-night .hero-h1 {
+  max-width: none;
+  margin-top: 14px;
+  font-size: inherit;
+  text-wrap: initial;
+}
+.theme-clinic.decode-premium.look-night .h1-lead {
+  display: block;
+  font-family: var(--font-dp-wide), sans-serif;
+  font-size: clamp(41px, 9.4vw + 5px, 92px);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.012em;
+  text-transform: uppercase;
+}
+.theme-clinic.decode-premium.look-night .h1-rest {
+  display: block;
+  max-width: 26ch;
+  margin-top: 18px;
+  font-family: var(--font-dp-body), sans-serif;
+  font-size: clamp(21px, 1.6vw + 15px, 32px);
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+.theme-clinic.decode-premium.look-night .h1-rest .decode-gold {
+  color: var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night .hero-guarantee {
+  margin-top: 18px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--n-ink);
+}
+.theme-clinic.decode-premium.look-night .hero-sub {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* His video fills the width and melts into the ground on every side. */
+.theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-video {
+  position: relative;
+  width: auto;
+  max-width: none;
+  margin: 28px -16px 0;
+}
+.theme-clinic.decode-premium.look-night .hero-video__label {
+  position: relative;
+  z-index: 1;
+  color: var(--n-soft);
+}
+.theme-clinic.decode-premium.look-night .hero-video__frame {
+  border-radius: 0;
+  background: var(--n-ground);
+}
+.theme-clinic.decode-premium.look-night .hero-video__play {
+  background: linear-gradient(to bottom, var(--n-ground) 0, rgba(16, 10, 11, 0) 22%, rgba(16, 10, 11, 0) 62%, var(--n-ground) 100%);
+}
+.theme-clinic.decode-premium.look-night .hero-video__disc {
+  background: rgba(250, 246, 241, 0.16);
+  color: #fff;
+  box-shadow: 0 0 0 3px #fff;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium.look-night .hero-video__play:hover .hero-video__disc {
+    background: rgba(250, 246, 241, 0.28);
+  }
+}
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .hero-video__frame:has(.hero-video__poster) > div {
+    aspect-ratio: 1 / 1;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__poster {
+    object-position: 88% 50%;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__play {
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 30% 0 0 28px;
+  }
+}
+.theme-clinic.decode-premium.look-night .hero-cta {
+  margin-top: 20px;
+}
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .decode-hero__inner {
+    padding-top: 24px;
+  }
+  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-video {
+    margin-top: 22px;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__label {
+    margin-bottom: 0;
+  }
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night .decode-hero__inner {
+    max-width: 920px;
+  }
+  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-video {
+    margin-inline: 0;
+  }
+}
+
+/* One-tap question */
+.theme-clinic.decode-premium.look-night .one-tap-form {
+  padding: 28px 16px 16px;
+  background: var(--n-card);
+}
+.theme-clinic.decode-premium.look-night .one-tap-q {
+  font-family: var(--font-dp-title), sans-serif;
+  font-size: 25px;
+  font-weight: 800;
+  line-height: 1.08;
+  text-transform: uppercase;
+}
+.theme-clinic.decode-premium.look-night .one-tap {
+  min-height: 60px;
+  background: #35252899;
+  color: var(--n-ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium.look-night .one-tap:hover {
+    background: #463236;
+  }
+}
+.theme-clinic.decode-premium.look-night .one-tap:active {
+  background: var(--n-accent);
+  color: #140b0d;
+}
+
+/* Stat tiles: three big numbers on the ground, a hairline between them. */
+.theme-clinic.decode-premium.look-night .hero-stats {
+  gap: 0;
+}
+.theme-clinic.decode-premium.look-night .hero-stat {
+  padding: 4px 8px 4px 14px;
+  border-left: 1px solid var(--n-line);
+  border-radius: 0;
+  background: none;
+}
+.theme-clinic.decode-premium.look-night .hero-stat:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.theme-clinic.decode-premium.look-night .hero-stat__num {
+  font-family: var(--font-dp-wide), sans-serif;
+  font-size: 30px;
+}
+.theme-clinic.decode-premium.look-night .hero-stat__unit {
+  font-size: 13px;
+}
+.theme-clinic.decode-premium.look-night .hero-proof__avatar {
+  border-color: var(--n-ground);
+}
+
+/* ── Results wall ─────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-title {
+  max-width: 14ch;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-card {
+  overflow: hidden;
+  padding: 0 0 20px;
+  background: var(--n-card);
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-card > :is(.wall-c-photos, .wall-c-shot) {
+  order: -1;
+  margin: 0 0 18px;
+  border: 0;
+  border-radius: 0;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-photos {
+  gap: 2px;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-photo {
+  border-radius: 0;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-card > :not(.wall-c-photos, .wall-c-shot) {
+  margin-inline: 20px;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-name {
+  font-size: 16px;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-seg {
+  padding: 0;
+  background: none;
+  font-weight: 500;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-headline:not(.wall-c-headline-quote) {
+  font-size: 20px;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-headline:not(.wall-c-headline-quote) .wall-c-hl {
+  display: inline;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-headline:not(.wall-c-headline-quote) .wall-c-loss {
+  display: block;
+  font-family: var(--font-dp-wide), sans-serif;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  margin-bottom: 4px;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-headline-quote {
+  font-family: var(--font-dp-body), sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-expand {
+  background: rgba(16, 10, 11, 0.62);
+  color: #fff;
+}
+
+/* Phone: one woman at a time, the next one showing at the edge. */
+@media (max-width: 719px) {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid {
+    display: flex;
+    gap: 12px;
+    max-width: none;
+    margin-inline: -16px;
+    padding: 0 16px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 16px;
+    scrollbar-width: none;
+  }
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid::-webkit-scrollbar {
+    display: none;
+  }
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-card {
+    flex: 0 0 86%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-shot {
+    aspect-ratio: 4 / 5;
+  }
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-tail {
+    margin-top: auto;
+    padding-top: 18px;
+  }
+}
+
+/* Phone, two details of the swipe rows. */
+@media (max-width: 719px) {
+  /* A card further along the row is never blank while she swipes to it: a
+     browser without scroll-driven animation would only then fade it in. */
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-card[data-wall-c="waiting"]:not(:first-child) {
+    opacity: 1;
+    transform: none;
+  }
+  /* "Show N more" leaves its space behind, so the booking button does not
+     slide up under her finger. */
+  .theme-clinic.decode-premium.look-night .more-r:not(:has(.more-r-show)) {
+    margin-bottom: 50px;
+  }
+}
+
+/* WhatsApp shots end in a soft fade; the round button still opens the whole chat. */
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-shot::after {
+  content: "";
+  position: absolute;
+  inset: 72% 0 0;
+  background: linear-gradient(to bottom, rgba(30, 19, 21, 0), var(--n-card));
+  pointer-events: none;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-shot .wall-c-expand {
+  z-index: 1;
+}
+/* Dots under a swipe row, where the browser can draw them. */
+@media (max-width: 719px) {
+  @supports (scroll-marker-group: after) {
+    .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid {
+      scroll-marker-group: after;
+    }
+    .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid::scroll-marker-group {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      padding-top: 20px;
+    }
+    .theme-clinic.decode-premium.look-night .wall-c .wall-c-card::scroll-marker {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 99px;
+      background: rgba(250, 246, 241, 0.26);
+    }
+    .theme-clinic.decode-premium.look-night .wall-c .wall-c-card::scroll-marker:target-current {
+      background: var(--n-accent);
+    }
+  }
+}
+.theme-clinic.decode-premium.look-night .more-r .more-r-show {
+  border: 1px solid rgba(250, 246, 241, 0.28);
+  background: transparent;
+  color: var(--n-ink);
+}
+
+/* ── Sticky button ────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .decode-sticky-bar {
+  background: var(--n-ground) !important;
+  border-radius: 0;
+}
+.theme-clinic.decode-premium.look-night .decode-sticky-bar::before {
+  box-shadow: inset 0 1px 0 var(--n-line);
+}
+.theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-button.cta-sticky {
+  box-shadow: none !important;
+}
+
+/* ── Light bands: flat cards ──────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .band-clinic :is(.decode-card, .hp-p-quote, .video-c-card) {
+  background: var(--n-paper-card);
+}
+.theme-clinic.decode-premium.look-night .video-c .video-c-card {
+  overflow: hidden;
+  padding: 0;
+}
+.theme-clinic.decode-premium.look-night .video-c .video-c-frame {
+  border-radius: 0;
+}
+.theme-clinic.decode-premium.look-night .video-c .video-c-play {
+  --size: 64px;
+  background: rgba(16, 10, 11, 0.32);
+  color: #fff;
+  box-shadow: 0 0 0 3px #fff;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+/* What we do instead: the one dark card on the light ground. */
+.theme-clinic.decode-premium.look-night .compare-grid .dp-list-card[data-good] {
+  --dp-ink: var(--n-ink);
+  --dp-green: var(--n-accent);
+  background: var(--n-ground);
+}
+.theme-clinic.decode-premium.look-night .compare-grid .dp-list-card[data-good] .dp-list-card__title {
+  color: var(--n-ink);
+}
+.theme-clinic.decode-premium.look-night .compare-vs {
+  background: #140b0d;
+  color: var(--n-ink);
+}
+.theme-clinic.decode-premium.look-night .dp-mark--cross {
+  color: var(--dp-muted);
+  background: color-mix(in srgb, var(--dp-muted) 16%, transparent);
+}
+.theme-clinic.decode-premium.look-night .dp-mark--tick {
+  background: color-mix(in srgb, var(--dp-green) 18%, transparent);
+}
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-centre {
+  font-weight: 800;
+  letter-spacing: 0;
+}
+.theme-clinic.decode-premium.look-night .faq-item > summary {
+  min-height: 68px;
+  font-size: 17px;
+}
+
+/* ── Coach: a full photo that melts into the ground ───────────────────── */
+.theme-clinic.decode-premium.look-night .band-sand:has(.coach-intro) {
+  background-image: none;
+}
+.theme-clinic.decode-premium.look-night .coach-intro__photo img {
+  filter: saturate(0.86);
+}
+.theme-clinic.decode-premium.look-night .coach-intro__num {
+  font-family: var(--font-dp-wide), sans-serif;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .coach-intro {
+    --dp-section-y: 88px;
+    padding-inline: 16px;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__head {
+    margin-bottom: 8px;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "photo" "body" "certs";
+    row-gap: 0;
+    max-width: none;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__photo {
+    width: auto;
+    margin-inline: -16px;
+    border-radius: 0;
+    background: none;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 58%, transparent 98%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 58%, transparent 98%);
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__body {
+    position: relative;
+    margin-top: -76px;
+    text-align: center;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__focus {
+    max-width: 26ch;
+    margin-inline: auto;
+    font-size: 18px;
+    line-height: 1.4;
+    color: var(--n-ink);
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__count {
+    flex-direction: column;
+    align-items: center;
+    margin-top: 20px;
+    font-weight: 500;
+    color: var(--n-soft);
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__certs {
+    margin-top: 18px;
+    text-align: center;
+  }
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night .coach-intro__grid {
+    --coach-photo: 420px;
+    column-gap: 56px;
+    max-width: 920px;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__focus {
+    font-size: 21px;
+    line-height: 1.4;
+    color: var(--n-ink);
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__num {
+    font-size: 72px;
+  }
+}
+
+/* ── Steps: each number lights up in the accent ───────────────────────── */
+.theme-clinic.decode-premium.look-night .steps-num {
+  background: var(--n-accent);
+  border-color: var(--n-accent);
+  color: #140b0d;
+  font-weight: 800;
+}
+.theme-clinic.decode-premium.look-night .reveal-wait .steps-num {
+  background: #35252a;
+  border-color: #35252a;
+  color: var(--n-ink);
+}
+.theme-clinic.decode-premium.look-night .steps-rail {
+  background: #35252a;
+}
+.theme-clinic.decode-premium.look-night .steps-rail__fill {
+  background: var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night .steps-get {
+  border-color: var(--n-line);
+}
+
+/* ── Stand-in faces ───────────────────────────────────────────────────── */
+/* Stand-in faces while Archivo is still downloading, sized so a title takes
+      the same number of lines before and after. next/font only offers Arial,
+      which Android phones do not have, so Roboto gets its own size. The wide
+      pair is held below its true width (131% / 142%): at full size its tall
+      capitals would overlap from line to line. */
+@font-face {
+  font-family: "Night Title Arial";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 800;
+  size-adjust: 109.8%;
+  ascent-override: 80%;
+  descent-override: 19.1%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Night Title Roboto";
+  src: local("Roboto Bold"), local("Roboto-Bold"), local("Roboto"), local("Roboto-Regular"), local("Roboto Regular");
+  font-weight: 800;
+  size-adjust: 119.5%;
+  ascent-override: 73.5%;
+  descent-override: 17.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Night Wide Arial";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 800;
+  size-adjust: 109%;
+  ascent-override: 80.6%;
+  descent-override: 19.3%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Night Wide Roboto";
+  src: local("Roboto Bold"), local("Roboto-Bold"), local("Roboto"), local("Roboto-Regular"), local("Roboto Regular");
+  font-weight: 800;
+  size-adjust: 118%;
+  ascent-override: 74.4%;
+  descent-override: 17.8%;
+  line-gap-override: 0%;
+}
+/* Inter is the largest file (99 KB) and the likeliest to be late on a phone. */
+@font-face {
+  font-family: "Night Body Roboto";
+  src: local("Roboto"), local("Roboto-Regular"), local("Roboto Regular");
+  font-weight: 400 500;
+  size-adjust: 108%;
+  ascent-override: 89.7%;
+  descent-override: 22.3%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Night Body Roboto";
+  src: local("Roboto Bold"), local("Roboto-Bold"), local("Roboto"), local("Roboto-Regular"), local("Roboto Regular");
+  font-weight: 600 700;
+  size-adjust: 108%;
+  ascent-override: 89.7%;
+  descent-override: 22.3%;
+  line-gap-override: 0%;
+}
+.theme-clinic.decode-premium.look-night {
+  --n-title: var(--font-dp-title), "Night Title Arial", "Night Title Roboto";
+  --n-wide: var(--font-dp-wide), "Night Wide Arial", "Night Wide Roboto";
+  --n-body: var(--font-dp-body), "Night Body Roboto";
+  --font-display: var(--n-title);
+  --font-body: var(--n-body);
+  --font-name: var(--n-body);
+  font-family: var(--n-body), system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.theme-clinic.decode-premium.look-night :is(.h1-rest, .wall-c .wall-c-headline-quote) {
+  font-family: var(--n-body), sans-serif;
+}
+.theme-clinic.decode-premium.look-night :is(.section-label, .dp-head .section-label, .one-tap-q) {
+  font-family: var(--n-title), sans-serif;
+}
+.theme-clinic.decode-premium.look-night :is(.h1-lead, .hero-stat__num, .coach-intro__num, .score-report__num) {
+  font-family: var(--n-wide), sans-serif;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-headline:not(.wall-c-headline-quote) .wall-c-loss {
+  font-family: var(--n-wide), sans-serif;
+}
+.theme-clinic.decode-premium.look-night .hero-video__disc {
+  background: rgba(60, 48, 48, 0.55);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ── One accent: yellow is the button, a result, or progress ──────────── */
+.theme-clinic.decode-premium.look-night .hero-for {
+  font-family: var(--n-title, var(--font-dp-title)), sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--n-soft);
+}
+.theme-clinic.decode-premium.look-night .h1-rest {
+  font-weight: 500;
+  color: #ddd3cd;
+}
+.theme-clinic.decode-premium.look-night .h1-rest .decode-gold {
+  font-weight: 700;
+  color: var(--n-ink);
+}
+.theme-clinic.decode-premium.look-night .dp-mark--tick {
+  color: var(--dp-ink);
+  background: color-mix(in srgb, var(--dp-ink) 18%, transparent);
+}
+.theme-clinic.decode-premium.look-night .dp-hl {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--dp-ink);
+}
+/* Light bands carry one ink: no green, no wine-tinted titles. */
+.theme-clinic.decode-premium.look-night .band-clinic {
+  --t1: #140b0d;
+  --dp-green: #140b0d;
+  --dp-green-ink: #140b0d;
+}
+/* ── Section heads: a quiet label, a loud title, one gap ──────────────── */
+.theme-clinic.decode-premium.look-night :is(.section-label, .dp-head .section-label) {
+  margin-bottom: 12px;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium.look-night :is(.video-c .video-c-title, .coach-intro__head .section-title) {
+  margin-top: 0;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat),
+.theme-clinic.decode-premium.look-night .hp-p-quotes {
+  margin-top: var(--dp-head-gap);
+}
+.theme-clinic.decode-premium.look-night .band-sand > .wall-c.more-r {
+  padding-top: 72px;
+}
+.theme-clinic.decode-premium.look-night .dp-subhead {
+  margin-top: 72px;
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night :is(.section-label, .dp-head .section-label) {
+    margin-bottom: 16px;
+    font-size: 17px;
+  }
+  .theme-clinic.decode-premium.look-night .band-sand > .wall-c.more-r,
+  .theme-clinic.decode-premium.look-night .dp-subhead {
+    padding-top: 0;
+    margin-top: 104px;
+  }
+}
+
+/* ── Hero: one left edge all the way down ─────────────────────────────── */
+.theme-clinic.decode-premium.look-night .hero-video__label {
+  text-align: left;
+}
+.theme-clinic.decode-premium.look-night .one-tap-form {
+  padding: 24px 20px 20px;
+  text-align: left;
+}
+.theme-clinic.decode-premium.look-night .one-tap {
+  padding-inline: 6px;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+}
+.theme-clinic.decode-premium.look-night :is(.hero-calls, .hero-trust) {
+  margin-top: 8px;
+}
+/* No line ends on a lone "I" and none is left with two words. */
+.theme-clinic.decode-premium.look-night :is(.hero-guarantee, .hero-sub, .hero-trust, .decode-footer p) {
+  text-wrap: balance;
+}
+.theme-clinic.decode-premium.look-night .hero-video__disc svg {
+  width: 34px;
+  height: 34px;
+}
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .hero-video__label {
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 1023px) {
+  /* Two dark bands meet here: the glow starts under the seam, not on it. */
+  .theme-clinic.decode-premium.look-night .decode-hero + .band-sand {
+    background-image: radial-gradient(110% 360px at 50% 360px, #3a1019 0, rgba(58, 16, 25, 0) 100%);
+  }
+}
+
+/* ── Results cards: the lines that vanished on dark come back ─────────── */
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-note {
+  padding-top: 14px;
+  border-top-color: rgba(250, 246, 241, 0.14);
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-tick {
+  background: rgba(250, 246, 241, 0.34);
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-dot-from {
+  border-color: var(--n-soft);
+}
+/* A shorter fade that ends on the card, so her messages stay clean. */
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-shot::after {
+  inset: 82% 0 -1px;
+}
+
+/* ── Client videos: one padding, one play button ──────────────────────── */
+.theme-clinic.decode-premium.look-night .video-c .video-c-play {
+  background: rgba(16, 10, 11, 0.72);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.theme-clinic.decode-premium.look-night .video-c .video-c-play svg {
+  width: 32px;
+  height: 32px;
+}
+@media (max-width: 1023px) {
+  .theme-clinic.decode-premium.look-night .video-c .video-c-side-body {
+    padding: 20px;
+  }
+}
+
+/* ── List cards ───────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .dp-list-card__title {
+  line-height: 1.15;
+}
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .dp-list-card {
+    padding: 24px 20px;
+  }
+}
+/* The VS disc is cut out of the paper, so it does not melt into the dark card. */
+.theme-clinic.decode-premium.look-night .compare-vs {
+  box-sizing: content-box;
+  margin-block: -30px;
+  border: 4px solid var(--n-paper);
+}
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night .compare-vs {
+    margin-block: 0;
+  }
+}
+
+/* ── Diet loop: flat sand pills, ink ring, the way out as the dark pill ── */
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-node rect {
+  fill: var(--n-paper-card);
+  stroke: none;
+  filter: none;
+}
+.theme-clinic.decode-premium.look-night .stuck-loop :is(.loop-ring, .loop-exit) {
+  stroke: #140b0d;
+  stroke-width: 2;
+}
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-head {
+  fill: #140b0d;
+  stroke: #140b0d;
+}
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-centre {
+  font-size: 17px;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-node--out rect {
+  fill: var(--n-ground);
+}
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-label--out {
+  fill: var(--n-soft);
+}
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-label--report {
+  fill: var(--n-ink);
+}
+
+/* ── L.E.A.N.: ink letters on an ink path, no pink glow ───────────────── */
+.theme-clinic.decode-premium.look-night .lean-method {
+  --lean-letter: #140b0d;
+  --lean-name: #140b0d;
+  --lean-red: #140b0d;
+}
+.theme-clinic.decode-premium.look-night .lean-method > div:first-child > span:last-child > span {
+  box-shadow: none;
+}
+.theme-clinic.decode-premium.look-night .lean-method li > span:nth-child(2) > span {
+  background: none;
+}
+.theme-clinic.decode-premium.look-night .lean-method li > span:last-child {
+  font-weight: 800;
+}
+
+/* ── Coach: the photo is gone before his line starts ──────────────────── */
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .coach-intro__photo {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  /* The last row of the picture is cut, so no hairline shows under the fade. */
+  .theme-clinic.decode-premium.look-night .coach-intro__photo img {
+    clip-path: inset(0 0 3px);
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__photo::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to bottom, #100a0b 0, rgba(16, 10, 11, 0) 14%, rgba(16, 10, 11, 0) 52%, #100a0b 84%);
+    pointer-events: none;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__body {
+    margin-top: -64px;
+  }
+}
+
+/* ── Closing band: the last title is as loud as the first ─────────────── */
+.theme-clinic.decode-premium.look-night .dp-close .section-title {
+  max-width: none;
+  font-family: var(--n-wide, var(--font-dp-wide)), sans-serif;
+  font-size: clamp(41px, 9.4vw + 5px, 92px);
+  line-height: 0.98;
+  letter-spacing: -0.012em;
+}
+
+/* ── Footer ───────────────────────────────────────────────────────────── */
+body:has(.look-night) .legal-footer {
+  padding-block: 32px;
+}
+body:has(.look-night) .legal-footer .legal-footer__notice {
+  margin-block: 16px;
+  text-wrap: balance;
+}
+/* Inline, so the full stop stays with its link. */
+body:has(.look-night) .legal-footer .legal-footer__notice a {
+  display: inline;
+}
+body:has(.look-night) .legal-footer .legal-footer__copy {
+  text-wrap: wrap;
+}
+body:has(.look-night) .legal-footer a:is(:hover, :focus-visible) {
+  color: #faf6f1;
+  outline-color: #ffd75e;
+}
+
+/* The site footer under the last dark band stays dark on this page. */
+body:has(.look-night) {
+  background: #100a0b;
+}
+body:has(.look-night) .legal-footer {
+  border-top: 1px solid rgba(250, 246, 241, 0.1);
+  background: #100a0b;
+  color: #b9aca6;
+}
+body:has(.look-night) .legal-footer :is(p, a, span) {
+  color: #b9aca6;
+}
+
+/* ── Overlays and interactive pieces ── */
+
+/* The larger view lives inside a result card. The card's side margins must not
+   reach it, and an open one takes the card's scroll-driven fade away: that fade
+   makes the card its own layer, which let the next cards and the sticky button
+   sit on top of the picture. */
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-card > :is(.wall-c-zoom, .more-r-zoom) {
+  margin: 0;
+  background: var(--n-ground);
+  color: var(--n-ink);
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-card:has(> .wall-c-zoom) {
+  animation: none;
+  opacity: 1;
+}
+/* The page behind stays put under her thumb; two fingers still zoom in. */
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-zoom {
+  touch-action: pinch-zoom;
+}
+/* On a phone the picture starts under the Close button, never behind it. */
+@media (max-width: 719px) {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-zoom {
+    padding: max(68px, calc(env(safe-area-inset-top) + 60px)) 16px max(20px, env(safe-area-inset-bottom));
+  }
+}
+.theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-zoom, .more-r-zoom) .wall-c-close {
+  top: max(12px, env(safe-area-inset-top));
+  padding-inline: 20px;
+  background: var(--n-ink);
+  color: #140b0d;
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-zoom, .more-r-zoom) .wall-c-close:hover {
+    background: #fff;
+  }
+}
+.theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-zoom, .more-r-zoom) .wall-c-close:focus-visible {
+  outline-color: var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night .more-r .more-r-zoom-cap {
+  margin-top: 12px;
+  font-size: 16px;
+  color: var(--n-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-zoom, .more-r-zoom[open]) {
+    animation: night-open 180ms ease-out;
+  }
+}
+@keyframes night-open {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── Keyboard rings: the cards clip their corners, so rings go inside or on
+   the card itself ─────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-photos, .wall-c-shot):focus-visible {
+  outline: none;
+}
+/* Drawn over the photos, which would cover an inner outline. */
+.theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-photos, .wall-c-shot):focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 3px solid var(--n-accent);
+  border-radius: 12px 12px 0 0;
+  pointer-events: none;
+}
+.theme-clinic.decode-premium.look-night .more-r .more-r-show:focus-visible {
+  outline-color: var(--n-accent);
+}
+@supports selector(:has(*)) {
+  .theme-clinic.decode-premium.look-night .video-c .video-c-frame:focus-visible,
+  .theme-clinic.decode-premium.look-night .faq-item > summary:focus-visible {
+    outline: none;
+  }
+  .theme-clinic.decode-premium.look-night .video-c .video-c-card:has(> .video-c-frame:focus-visible),
+  .theme-clinic.decode-premium.look-night .faq-item:has(> summary:focus-visible) {
+    outline: 3px solid #140b0d;
+    outline-offset: 2px;
+  }
+}
+
+/* ── His video, once she has tapped play ──────────────────────────────── */
+/* The frame keeps the poster's square on a phone, so nothing below it jumps.
+   The whole 16:9 picture shows at the top, with the controls on its lower
+   edge, clear of the sticky booking bar. */
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .hero-video__frame > div {
+    aspect-ratio: 1 / 1;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__frame video {
+    object-fit: contain;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__frame video:not(:fullscreen) {
+    object-position: 50% 0;
+  }
+  .theme-clinic.decode-premium.look-night .hero-video__bar {
+    bottom: auto;
+    top: calc(56.25% - 44px);
+  }
+}
+/* Paused part-way: a flat scrim and the button in the middle. The melting
+   edges and the left-hand button belong to the poster only. */
+.theme-clinic.decode-premium.look-night .hero-video__frame:not(:has(.hero-video__poster)) .hero-video__play {
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: rgba(16, 10, 11, 0.36);
+}
+/* On a phone the picture is the top 9/16 of the square, so its middle is too. */
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .hero-video__frame:not(:has(.hero-video__poster)) .hero-video__play {
+    padding-bottom: 43.75%;
+  }
+}
+/* These took the page's cream, which is the dark ground here. */
+.theme-clinic.decode-premium.look-night .hero-video__play:focus-visible .hero-video__disc {
+  outline: 3px solid var(--n-accent);
+  outline-offset: 6px;
+}
+.theme-clinic.decode-premium.look-night .hero-video__bar button:focus-visible,
+.theme-clinic.decode-premium.look-night .hero-video .vsl-seek:focus-visible {
+  outline: 2px solid var(--n-accent);
+  outline-offset: 3px;
+}
+.theme-clinic.decode-premium.look-night .hero-video .vsl-seek {
+  accent-color: var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night .hero-video .vsl-seek::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  background: var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night .hero-video .vsl-seek::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  background: var(--n-accent);
+}
+
+/* ── Certificate names: small words, a full-size target for her thumb ─── */
+.theme-clinic.decode-premium.look-night .coach-intro__cert {
+  display: inline-block;
+  padding-block: 14px;
+  margin-block: -14px;
+}
+
+/* ── "Show 1 more": the new card stops clear of the sticky button ─────── */
+.theme-clinic.decode-premium.look-night .more-r .wall-c-card {
+  scroll-margin-block: 20px 124px;
+}
+
+/* ── Keyboard, contrast, high-contrast mode ───────────────────────────── */
+
+/* Photos, chats and stories: the cards now clip their edges, which cut the
+   ring off on three sides. A two-tone ring inside the picture instead. */
+.theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-photos, .wall-c-shot):focus-visible,
+.theme-clinic.decode-premium.look-night .video-c .video-c-frame:focus-visible {
+  outline: none;
+}
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-photos {
+  position: relative;
+}
+.theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-photos, .wall-c-shot):focus-visible::before,
+.theme-clinic.decode-premium.look-night .video-c .video-c-frame:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border: 3px solid var(--n-accent);
+  outline: 2px solid var(--n-ground);
+  outline-offset: -5px;
+  pointer-events: none;
+}
+.theme-clinic.decode-premium.look-night .video-c .video-c-frame:focus-visible::before {
+  border-color: #140b0d;
+  outline-color: var(--n-ink);
+}
+
+/* Dots under a swipe row can take keyboard focus: show where it is. */
+@supports (scroll-marker-group: after) {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-card::scroll-marker:focus-visible {
+    outline: 2px solid var(--n-accent);
+    outline-offset: 3px;
+  }
+}
+
+/* Tab stops land above the sticky button, not under it. */
+@media (max-width: 767px) {
+  html:has(.look-night .decode-sticky-bar) {
+    scroll-padding-bottom: 116px;
+  }
+}
+@media (min-width: 768px) {
+  html:has(.look-night .decode-sticky-bar) {
+    scroll-padding-bottom: 88px;
+  }
+}
+
+/* Footer links: the site's red ring was 2.8:1 on this ground. */
+body:has(.look-night) .legal-footer a:focus-visible {
+  outline: 2px solid #ffd75e;
+  outline-offset: 2px;
+}
+
+/* Windows high contrast: fills vanish there, so give the shapes an edge. */
+@media (forced-colors: active) {
+  .theme-clinic.decode-premium.look-night :is(.cta-button, .cta-pill, .one-tap, .one-tap-form, .wall-c-card, .decode-card, .dp-list-card, .video-c-card):not(.hero-stat) {
+    border: 1px solid CanvasText;
+  }
+  .theme-clinic.decode-premium.look-night .dp-mark::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .theme-clinic.decode-premium.look-night .stuck-loop .loop-centre,
+  .theme-clinic.decode-premium.look-night .stuck-loop .loop-centre tspan {
+    fill: CanvasText;
+  }
+}
+
+/* ── Small phones ─────────────────────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* The fades run 1px past the edge, so no light line shows under them. */
+  .theme-clinic.decode-premium.look-night .hero-video__play {
+    inset: 0 0 -1px;
+  }
+  /* 44px tall taps; the line looks the same. */
+  .theme-clinic.decode-premium.look-night .coach-intro__cert {
+    padding-inline: 5px;
+    margin-inline: -5px;
+  }
+}
+
+/* Footer links: two even rows with 44px taps. The middle dot becomes the line
+   break, so no row starts with a dot. */
+@media (max-width: 430px) {
+  body:has(.look-night) .legal-footer .legal-footer__links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  body:has(.look-night) .legal-footer .legal-footer__links span {
+    margin: 0 9px;
+    align-self: center;
+  }
+  body:has(.look-night) .legal-footer .legal-footer__links span:nth-of-type(2) {
+    flex-basis: 100%;
+    height: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+  body:has(.look-night) .legal-footer .legal-footer__links a {
+    padding-block: 12.5px;
+    margin-block: 0;
+  }
+}
+
+/* Button label: one line on every width, with 17 to 33px of side room. */
+@media (max-width: 389px) {
+  .theme-clinic.decode-premium.look-night .cta-pill {
+    font-size: 14.25px;
+  }
+  .theme-clinic.decode-premium.look-night .one-tap-q {
+    font-size: 23px;
+  }
+}
+@media (max-width: 374px) {
+  .theme-clinic.decode-premium.look-night .cta-pill {
+    font-size: 13.5px;
+    padding-inline: 14px;
+  }
+  .theme-clinic.decode-premium.look-night .cta-cost .cta-sub {
+    font-size: 13px;
+  }
+  /* The play disc clears the sticky bar on a 360 x 740 first screen. */
+  .theme-clinic.decode-premium.look-night .hero-video__play {
+    padding-top: 13%;
+  }
+}
+@media (max-width: 359px) {
+  .theme-clinic.decode-premium.look-night .cta-pill {
+    gap: 6px;
+    font-size: clamp(12px, 3.75vw, 13.5px);
+    padding-inline: 10px;
+  }
+  .theme-clinic.decode-premium.look-night .cta-cost .cta-sub,
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-cost .cta-sub {
+    font-size: 12px;
+  }
+  .theme-clinic.decode-premium.look-night .section-title {
+    font-size: 30px;
+  }
+  .theme-clinic.decode-premium.look-night .one-tap-q {
+    font-size: 20.5px;
+  }
+  .theme-clinic.decode-premium.look-night .dp-list-card > .dp-list-card__title {
+    font-size: 18.5px;
+  }
+  .theme-clinic.decode-premium.look-night .hero-stat__label {
+    font-size: 12px;
+  }
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-headline:not(.wall-c-headline-quote) {
+    font-size: 18px;
+  }
+}
+
+/* Short in-app browser window: a slimmer bar leaves more of the page. */
+@media (max-width: 767px) and (max-height: 640px) {
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar {
+    padding-top: 8px !important;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom)) !important;
+  }
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-button.cta-sticky {
+    min-height: 50px;
+    padding-block: 10px;
+  }
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-cost {
+    margin-top: 4px;
+  }
+}
+
+/* Phone swipe rows: `overflow-x: auto` alone makes the row scroll up and down
+   too (cards still waiting to rise in sit 12px low), so a thumb that starts on
+   a results card moves the row 12px instead of the page. */
+@media (max-width: 719px) {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid {
+    overflow-y: hidden;
+  }
+}
