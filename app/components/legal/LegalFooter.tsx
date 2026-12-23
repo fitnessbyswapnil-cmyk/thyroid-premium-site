@@ -18,6 +18,10 @@
  * not; nothing appears or vanishes after load. lib/legal/footer.test.ts
  * renders this file for real and checks both.
  *
+ * /decode and everything below it (the quiz) get one short line of the same
+ * four links instead, with no notice and no copyright line. The path decides
+ * that during prerendering too, so the full footer never flashes there.
+ *
  * The spaces around each "·" are the spec's own (its HTML has them). A no-break
  * space before the dot would not keep it off the start of a wrapped line: the
  * links are inline-block for their 24px tap height, and browsers always allow
@@ -30,9 +34,12 @@ import { INTERNAL_PATHS } from "@/lib/tracking-host";
 /** Whole path segments: /admin and /admin/x hide it, /administrator would not. */
 const NO_FOOTER = [...INTERNAL_PATHS, "/quiz-lab"];
 
+const isUnder = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+
 export default function LegalFooter() {
   const pathname = usePathname() ?? "";
-  if (NO_FOOTER.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
+  if (NO_FOOTER.some((p) => isUnder(pathname, p))) return null;
+  if (isUnder(pathname, "/decode")) return <ShortFooter />;
 
   return (
     <footer className="legal-footer">
@@ -64,6 +71,28 @@ export default function LegalFooter() {
       </p>
       <p className="legal-footer__copy">
         © {LEGAL_DETAILS.copyrightYear} Heal Thyroid with Swapnil · Swapnil Umbarkar · Mumbai, Maharashtra, India
+      </p>
+    </footer>
+  );
+}
+
+/** One line of links. Each aria-label starts with the word shown, then names the page in full. */
+function ShortFooter() {
+  return (
+    <footer className="legal-footer">
+      <p className="legal-footer__links">
+        <a href="/terms-of-service" target="_blank" rel="noopener" aria-label="Terms of Service">
+          Terms
+        </a>{" "}
+        <span aria-hidden="true">·</span>{" "}
+        <a href="/refund-policy" target="_blank" rel="noopener" aria-label="Refunds: No-Refund Policy">
+          Refunds
+        </a>{" "}
+        <span aria-hidden="true">·</span>{" "}
+        <a href="/privacy" target="_blank" rel="noopener" aria-label="Privacy Policy">
+          Privacy
+        </a>{" "}
+        <span aria-hidden="true">·</span> <a href={`mailto:${LEGAL_DETAILS.email}`}>Contact</a>
       </p>
     </footer>
   );

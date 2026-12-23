@@ -200,10 +200,6 @@
   line-height: 1.5;
   color: var(--n-ink);
 }
-.theme-clinic.decode-premium.look-night .hero-sub {
-  font-size: 16px;
-  line-height: 1.5;
-}
 
 /* His video fills the width and melts into the ground on every side. */
 .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-video {
@@ -420,7 +416,7 @@
    column template is reset because case-wall.css sets one, and it would
    squeeze the first pair to nothing. */
 @media (max-width: 719px) {
-  .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 86%;
@@ -428,23 +424,17 @@
     grid-template-rows: repeat(2, auto);
     gap: 12px;
   }
-  .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) > .wall-c-card {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) > .wall-c-card {
     width: auto;
   }
 }
 
-/* Phone, two details of the swipe rows. */
+/* Phone: a card further along the row is never blank while she swipes to it.
+   A browser without scroll-driven animation would only then fade it in. */
 @media (max-width: 719px) {
-  /* A card further along the row is never blank while she swipes to it: a
-     browser without scroll-driven animation would only then fade it in. */
   .theme-clinic.decode-premium.look-night .wall-c .wall-c-card[data-wall-c="waiting"]:not(:first-child) {
     opacity: 1;
     transform: none;
-  }
-  /* "Show N more" leaves its space behind, so the booking button does not
-     slide up under her finger. */
-  .theme-clinic.decode-premium.look-night .more-r:not(:has(.more-r-show)) {
-    margin-bottom: 50px;
   }
 }
 
@@ -482,15 +472,10 @@
       background: var(--n-accent);
     }
     /* One dot per swipe, and a swipe on the results wall is two women. */
-    .theme-clinic.decode-premium.look-night .wall-c:not(.more-r) .wall-c-grid:not(.wall-c-grid-chat) > .wall-c-card:nth-child(even)::scroll-marker {
+    .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) > .wall-c-card:nth-child(even)::scroll-marker {
       content: none;
     }
   }
-}
-.theme-clinic.decode-premium.look-night .more-r .more-r-show {
-  border: 1px solid rgba(250, 246, 241, 0.28);
-  background: transparent;
-  color: var(--n-ink);
 }
 
 /* ── Sticky button ────────────────────────────────────────────────────── */
@@ -785,9 +770,6 @@
 .theme-clinic.decode-premium.look-night .hp-p-quotes {
   margin-top: var(--dp-head-gap);
 }
-.theme-clinic.decode-premium.look-night .band-sand > .wall-c.more-r {
-  padding-top: 72px;
-}
 .theme-clinic.decode-premium.look-night .dp-subhead {
   margin-top: 72px;
 }
@@ -796,7 +778,6 @@
     margin-bottom: 16px;
     font-size: 17px;
   }
-  .theme-clinic.decode-premium.look-night .band-sand > .wall-c.more-r,
   .theme-clinic.decode-premium.look-night .dp-subhead {
     padding-top: 0;
     margin-top: 104px;
@@ -816,11 +797,8 @@
   font-size: 14.5px;
   letter-spacing: -0.01em;
 }
-.theme-clinic.decode-premium.look-night :is(.hero-calls, .hero-trust) {
-  margin-top: 8px;
-}
 /* No line ends on a lone "I" and none is left with two words. */
-.theme-clinic.decode-premium.look-night :is(.hero-guarantee, .hero-sub, .hero-trust, .decode-footer p) {
+.theme-clinic.decode-premium.look-night :is(.hero-guarantee, .decode-footer p) {
   text-wrap: balance;
 }
 .theme-clinic.decode-premium.look-night .hero-video__disc svg {
@@ -837,6 +815,11 @@
   .theme-clinic.decode-premium.look-night .decode-hero + .band-sand {
     background-image: radial-gradient(110% 360px at 50% 360px, #3a1019 0, rgba(58, 16, 25, 0) 100%);
   }
+}
+
+/* The coach and the steps are two dark bands in a row: the same soft start. */
+.theme-clinic.decode-premium.look-night .band-sand + .band-sand {
+  background-image: radial-gradient(110% 380px at 50% 380px, #3a1019 0, rgba(58, 16, 25, 0) 100%);
 }
 
 /* ── Results cards: the lines that vanished on dark come back ─────────── */
@@ -892,11 +875,10 @@
   }
 }
 
-/* ── Diet loop: flat sand pills, ink ring, the way out as the dark pill ── */
-.theme-clinic.decode-premium.look-night .stuck-loop .loop-node rect {
+/* ── Diet loop: flat sand pills, ink ring, a yellow dot and way out ────── */
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-pill {
   fill: var(--n-paper-card);
   stroke: none;
-  filter: none;
 }
 .theme-clinic.decode-premium.look-night .stuck-loop :is(.loop-ring, .loop-exit) {
   stroke: #140b0d;
@@ -906,19 +888,20 @@
   fill: #140b0d;
   stroke: #140b0d;
 }
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-dot {
+  fill: var(--n-accent);
+  stroke: #140b0d;
+}
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-lit {
+  fill: #ffe9a8;
+}
+.theme-clinic.decode-premium.look-night .stuck-loop .loop-out {
+  fill: var(--n-accent);
+}
 .theme-clinic.decode-premium.look-night .stuck-loop .loop-centre {
-  font-size: 17px;
+  font-size: 15px;
   letter-spacing: 0.01em;
   text-transform: uppercase;
-}
-.theme-clinic.decode-premium.look-night .stuck-loop .loop-node--out rect {
-  fill: var(--n-ground);
-}
-.theme-clinic.decode-premium.look-night .stuck-loop .loop-label--out {
-  fill: var(--n-soft);
-}
-.theme-clinic.decode-premium.look-night .stuck-loop .loop-label--report {
-  fill: var(--n-ink);
 }
 
 /* ── L.E.A.N.: ink letters on an ink path, no pink glow ───────────────── */
@@ -969,19 +952,13 @@
 }
 
 /* ── Footer ───────────────────────────────────────────────────────────── */
+/* One slim line of links. Their 44px tap height makes most of the strip. */
 body:has(.look-night) .legal-footer {
-  padding-block: 32px;
+  padding-block: 4px;
 }
-body:has(.look-night) .legal-footer .legal-footer__notice {
-  margin-block: 16px;
-  text-wrap: balance;
-}
-/* Inline, so the full stop stays with its link. */
-body:has(.look-night) .legal-footer .legal-footer__notice a {
-  display: inline;
-}
-body:has(.look-night) .legal-footer .legal-footer__copy {
-  text-wrap: wrap;
+body:has(.look-night) .legal-footer .legal-footer__links a {
+  padding-block: 12.5px;
+  margin-block: 0;
 }
 body:has(.look-night) .legal-footer a:is(:hover, :focus-visible) {
   color: #faf6f1;
@@ -1007,7 +984,7 @@ body:has(.look-night) .legal-footer :is(p, a, span) {
    reach it, and an open one takes the card's scroll-driven fade away: that fade
    makes the card its own layer, which let the next cards and the sticky button
    sit on top of the picture. */
-.theme-clinic.decode-premium.look-night .wall-c .wall-c-card > :is(.wall-c-zoom, .more-r-zoom) {
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-card > .wall-c-zoom {
   margin: 0;
   background: var(--n-ground);
   color: var(--n-ink);
@@ -1026,27 +1003,22 @@ body:has(.look-night) .legal-footer :is(p, a, span) {
     padding: max(68px, calc(env(safe-area-inset-top) + 60px)) 16px max(20px, env(safe-area-inset-bottom));
   }
 }
-.theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-zoom, .more-r-zoom) .wall-c-close {
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-zoom .wall-c-close {
   top: max(12px, env(safe-area-inset-top));
   padding-inline: 20px;
   background: var(--n-ink);
   color: #140b0d;
 }
 @media (hover: hover) and (pointer: fine) {
-  .theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-zoom, .more-r-zoom) .wall-c-close:hover {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-zoom .wall-c-close:hover {
     background: #fff;
   }
 }
-.theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-zoom, .more-r-zoom) .wall-c-close:focus-visible {
+.theme-clinic.decode-premium.look-night .wall-c .wall-c-zoom .wall-c-close:focus-visible {
   outline-color: var(--n-accent);
 }
-.theme-clinic.decode-premium.look-night .more-r .more-r-zoom-cap {
-  margin-top: 12px;
-  font-size: 16px;
-  color: var(--n-ink);
-}
 @media (prefers-reduced-motion: no-preference) {
-  .theme-clinic.decode-premium.look-night .wall-c :is(.wall-c-zoom, .more-r-zoom[open]) {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-zoom {
     animation: night-open 180ms ease-out;
   }
 }
@@ -1070,9 +1042,6 @@ body:has(.look-night) .legal-footer :is(p, a, span) {
   border: 3px solid var(--n-accent);
   border-radius: 12px 12px 0 0;
   pointer-events: none;
-}
-.theme-clinic.decode-premium.look-night .more-r .more-r-show:focus-visible {
-  outline-color: var(--n-accent);
 }
 @supports selector(:has(*)) {
   .theme-clinic.decode-premium.look-night .video-c .video-c-frame:focus-visible,
@@ -1148,11 +1117,6 @@ body:has(.look-night) .legal-footer :is(p, a, span) {
   display: inline-block;
   padding-block: 14px;
   margin-block: -14px;
-}
-
-/* ── "Show 1 more": the new card stops clear of the sticky button ─────── */
-.theme-clinic.decode-premium.look-night .more-r .wall-c-card {
-  scroll-margin-block: 20px 124px;
 }
 
 /* ── Keyboard, contrast, high-contrast mode ───────────────────────────── */
@@ -1233,30 +1197,6 @@ body:has(.look-night) .legal-footer a:focus-visible {
   .theme-clinic.decode-premium.look-night .coach-intro__cert {
     padding-inline: 5px;
     margin-inline: -5px;
-  }
-}
-
-/* Footer links: two even rows with 44px taps. The middle dot becomes the line
-   break, so no row starts with a dot. */
-@media (max-width: 430px) {
-  body:has(.look-night) .legal-footer .legal-footer__links {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  body:has(.look-night) .legal-footer .legal-footer__links span {
-    margin: 0 9px;
-    align-self: center;
-  }
-  body:has(.look-night) .legal-footer .legal-footer__links span:nth-of-type(2) {
-    flex-basis: 100%;
-    height: 0;
-    margin: 0;
-    overflow: hidden;
-  }
-  body:has(.look-night) .legal-footer .legal-footer__links a {
-    padding-block: 12.5px;
-    margin-block: 0;
   }
 }
 

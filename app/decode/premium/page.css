@@ -144,13 +144,6 @@
   color: var(--dp-ink);
   font-weight: 700;
 }
-/* How he works, three short sentences (8-Dec-2026; the four things I fix
-   until then): a muted line under the week-4 promise (.hero-guarantee, the
-   old class name kept), the hero's one sub line. */
-.theme-clinic.decode-premium .hero-sub {
-  max-width: 44ch;
-  font-weight: 500;
-}
 .theme-clinic.decode-premium .hero-cta {
   display: flex;
   flex-direction: column;
@@ -166,20 +159,6 @@
 }
 .theme-clinic.decode-premium .hero-cta .cta-cost {
   text-align: left;
-}
-/* "I take only 5 calls a week." (7-Dec-2026, owner approved), straight under
-   the hero button's cost line. Quiet on purpose: the trust line's size and
-   muted ink, no red, no animation, so it reads as a plain fact about him and
-   never as a countdown. Hero only. */
-.theme-clinic.decode-premium .hero-calls {
-  max-width: 46ch;
-  margin: 6px 0 0;
-  font-weight: 500;
-}
-.theme-clinic.decode-premium .hero-trust {
-  max-width: 46ch;
-  margin: 10px 0 0;
-  font-weight: 500;
 }
 /* One column, one left edge: from 768 the one-tap panel and the video fill
    the hero's column (720px) instead of sitting in a narrower centred 560px,

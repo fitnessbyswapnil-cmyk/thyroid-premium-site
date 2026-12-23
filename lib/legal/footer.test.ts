@@ -11,6 +11,8 @@
  * What it holds: the §2 notice word for word, every link's href, new-tab
  * links carrying rel="noopener" (mailto excepted), Email and year read from
  * LEGAL_DETAILS rather than typed, and no footer on the operator tools.
+ * /decode and its quiz carry one short line of the same links instead of the
+ * full footer; the full one is checked on "/" and "/privacy".
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -76,65 +78,115 @@ const links = (html: string) =>
     href: decode(attrs.match(/href="([^"]*)"/)?.[1] ?? ""),
     target: attrs.match(/target="([^"]*)"/)?.[1],
     rel: attrs.match(/rel="([^"]*)"/)?.[1],
+    label: attrs.match(/aria-label="([^"]*)"/)?.[1],
   }));
 
 const PUBLIC = ["/", "/decode", "/decode/quiz", "/privacy", "/terms-of-service", "/refund-policy",
   "/session-booked", "/booking-confirmed", "/payment-success", "/administrator", "/crm-guide"];
 const INTERNAL = ["/admin", "/admin/today", "/crm", "/crm/x", "/inbox", "/inbox/thread",
   "/quiz-lab", "/quiz-lab/casefile", "/quiz-lab/consultation", "/quiz-lab/signature"];
+/** Pages the full footer's wording is checked on, and pages with the short line. */
+const FULL = ["/", "/privacy"];
+const SHORT = ["/decode", "/decode/quiz"];
 
 test("the notice reads exactly as §2 of the developer instructions", () => {
-  assert.equal(paragraph(render("/decode"), "legal-footer__notice"), NOTICE);
+  for (const p of FULL) assert.equal(paragraph(render(p), "legal-footer__notice"), NOTICE, p);
 });
 
 test("the links row is Terms · No-Refund · Privacy · Contact, with the right hrefs", () => {
-  const html = render("/decode");
-  assert.equal(
-    paragraph(html, "legal-footer__links"),
-    "Terms of Service · No-Refund Policy · Privacy Policy · Contact",
-  );
-  const row = html.match(/<p class="legal-footer__links">([\s\S]*?)<\/p>/)![1];
-  assert.deepEqual(
-    links(row).map(({ text, href }) => [text, href]),
-    [
-      ["Terms of Service", "/terms-of-service"],
-      ["No-Refund Policy", "/refund-policy"],
-      ["Privacy Policy", "/privacy"],
-      ["Contact", `mailto:${LEGAL_DETAILS.email}`],
-    ],
-  );
+  for (const p of FULL) {
+    const html = render(p);
+    assert.equal(
+      paragraph(html, "legal-footer__links"),
+      "Terms of Service · No-Refund Policy · Privacy Policy · Contact",
+      p,
+    );
+    const row = html.match(/<p class="legal-footer__links">([\s\S]*?)<\/p>/)![1];
+    assert.deepEqual(
+      links(row).map(({ text, href }) => [text, href]),
+      [
+        ["Terms of Service", "/terms-of-service"],
+        ["No-Refund Policy", "/refund-policy"],
+        ["Privacy Policy", "/privacy"],
+        ["Contact", `mailto:${LEGAL_DETAILS.email}`],
+      ],
+      p,
+    );
+  }
 });
 
 test("the notice links to the two policies", () => {
-  const notice = render("/decode").match(/<p class="legal-footer__notice">([\s\S]*?)<\/p>/)![1];
-  assert.deepEqual(
-    links(notice).map(({ text, href }) => [text, href]),
-    [
-      ["Terms of Service", "/terms-of-service"],
-      ["No-Refund Policy", "/refund-policy"],
-    ],
-  );
+  for (const p of FULL) {
+    const notice = render(p).match(/<p class="legal-footer__notice">([\s\S]*?)<\/p>/)![1];
+    assert.deepEqual(
+      links(notice).map(({ text, href }) => [text, href]),
+      [
+        ["Terms of Service", "/terms-of-service"],
+        ["No-Refund Policy", "/refund-policy"],
+      ],
+      p,
+    );
+  }
 });
 
 test("every page link opens a new tab with rel=noopener; the mailto does not", () => {
-  const all = links(render("/"));
-  assert.equal(all.length, 6);
-  for (const l of all) {
-    if (l.href.startsWith("mailto:")) {
-      assert.equal(l.target, undefined, "Contact (mailto) must not open a new tab");
-      assert.equal(l.rel, undefined);
-    } else {
-      assert.equal(l.target, "_blank", l.text);
-      assert.equal(l.rel, "noopener", l.text);
+  for (const [p, count] of [["/", 6], ["/privacy", 6], ["/decode", 4], ["/decode/quiz", 4]] as const) {
+    const all = links(render(p));
+    assert.equal(all.length, count, p);
+    for (const l of all) {
+      if (l.href.startsWith("mailto:")) {
+        assert.equal(l.target, undefined, "Contact (mailto) must not open a new tab");
+        assert.equal(l.rel, undefined);
+      } else {
+        assert.equal(l.target, "_blank", l.text);
+        assert.equal(l.rel, "noopener", l.text);
+      }
     }
   }
 });
 
 test("the copyright line takes its year from LEGAL_DETAILS", () => {
-  assert.equal(
-    paragraph(render("/privacy"), "legal-footer__copy"),
-    `© ${LEGAL_DETAILS.copyrightYear} Heal Thyroid with Swapnil · Swapnil Umbarkar · Mumbai, Maharashtra, India`,
-  );
+  for (const p of FULL) {
+    assert.equal(
+      paragraph(render(p), "legal-footer__copy"),
+      `© ${LEGAL_DETAILS.copyrightYear} Heal Thyroid with Swapnil · Swapnil Umbarkar · Mumbai, Maharashtra, India`,
+      p,
+    );
+  }
+});
+
+test("/decode and its quiz get one short line: Terms · Refunds · Privacy · Contact", () => {
+  for (const p of SHORT) {
+    const html = render(p);
+    assert.equal(paragraph(html, "legal-footer__links"), "Terms · Refunds · Privacy · Contact", p);
+    assert.deepEqual(
+      links(html).map(({ text, href, label }) => [text, href, label]),
+      [
+        ["Terms", "/terms-of-service", "Terms of Service"],
+        ["Refunds", "/refund-policy", "Refunds: No-Refund Policy"],
+        ["Privacy", "/privacy", "Privacy Policy"],
+        ["Contact", `mailto:${LEGAL_DETAILS.email}`, undefined],
+      ],
+      p,
+    );
+    for (const { text, label } of links(html)) {
+      if (label) assert.ok(label.includes(text), `${p}: the name "${label}" must contain the word shown, "${text}"`);
+    }
+  }
+});
+
+test("the short line is all there is: no notice, no copyright line", () => {
+  for (const p of SHORT) {
+    const html = render(p);
+    assert.equal(html.match(/<p[ >]/g)?.length, 1, p);
+    assert.doesNotMatch(html, /legal-footer__notice|legal-footer__copy|By using this website|©/, p);
+  }
+});
+
+test("only whole path segments get the short line; look-alike paths keep the full footer", () => {
+  const full = render("/");
+  for (const p of ["/decode-x", "/decode-x/quiz", "/decoder", "/x/decode"]) assert.equal(render(p), full, p);
+  assert.equal(render("/decode/quiz/x"), render("/decode"));
 });
 
 test("email and year are never typed into the component", () => {

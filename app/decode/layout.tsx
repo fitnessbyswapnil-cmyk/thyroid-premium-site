@@ -9,7 +9,6 @@ import "./premium/proof.css";
 import "./premium/coach.css";
 import "./premium/whatsapp.css";
 import "./premium/case-wall.css";
-import "./premium/more-results.css";
 import "./premium/client-stories.css";
 import "./premium/lean.css";
 import "./premium/loop.css";
