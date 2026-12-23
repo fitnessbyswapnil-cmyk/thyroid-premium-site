@@ -8,56 +8,57 @@
  *
  * "nurture_timing" ("not now", D7, 28-Nov-2026). The timing question asks
  * when she would want to start. "In a month or two" and "Just exploring for
- * now" see exactly the same score and exactly the same free booking. What
- * changes is the framing and the follow-up:
- *
- *   - the page says there is no rush, and offers an Instagram follow for the
- *     woman who is not booking today (NURTURE_INSTAGRAM_URL below);
- *   - WhatsApp sends her only the day-3 free nudge, never the next-morning one
- *     (lib/reminder-plan.ts, FREE_NUDGE_STAGE1 / FREE_NUDGE_STAGE2). Asking a
- *     woman who just said "a month or two" to book again the next morning
- *     reads as not having listened.
+ * now" see exactly the same score, and since 24-Dec-2026 (owner) no booking:
+ * the calls are kept for women who can start within 30 days. She gets "Come
+ * back when you are ready.", an Instagram follow (NURTURE_INSTAGRAM_URL below)
+ * and the way back to /decode. Until then she saw the same free booking as
+ * everyone else, framed as no rush.
  *
  * "nurture_money" (7-Dec-2026, owner approved: the M of Aakash Varma's PUMA
- * filter). The budget question says the coaching is paid and asks how much she
- * can invest. "Not right now" (NURTURE_MONEY_ANSWER) means she cannot pay for
+ * filter). The budget question states the starting price, ₹20,000, and asks
+ * whether she can invest it. "Not right now" (NURTURE_MONEY_ANSWER) means she cannot pay for
  * it at the moment. She still finishes the quiz, still gives her name and
  * number, is still saved as a lead and still sees her score. She is NOT offered
  * the booking: a sales call with a woman who has just said she cannot pay takes
  * an hour of both their time and ends in a no. She gets a kind thank-you, free
  * help (a client story and Instagram) and a way back to /decode for when she
- * is ready. No WhatsApp booking nudge of any stage reaches her
- * (lib/reminder-plan.ts), and her result message is sent only as the utility
- * template with no booking line (sendQuizResult's resultOnly).
+ * is ready.
+ *
+ * WhatsApp says what the page says (offersBooking below). Neither gated woman
+ * gets a booking nudge of any stage (lib/reminder-plan.ts), and her result
+ * message is sent only as the utility template with no booking line
+ * (sendQuizResult's resultOnly).
  *
  * Money outranks timing: a woman who says "Not right now" AND "Just exploring"
- * is money-gated. Every other budget answer, including "I can invest ₹15,000"
- * and "I'll decide on the call", leaves the decision to timing exactly as
- * before: Rs 15,000 is usually "I do not want to over-commit before we have
- * spoken", and the decision-maker question is never an input (a woman who
- * needs to ask her husband is describing a delay, not a refusal).
+ * is money-gated. Every other budget answer, today's (lib/budget-answers.ts)
+ * and the older ones past leads hold, leaves the decision to timing. "Yes,
+ * after I discuss it at home" is one of them, and the decision-maker question
+ * is never an input: a woman who needs to ask her husband is describing a
+ * delay, not a refusal.
  *
  * The outcome is written to the sheet as "Gate Outcome", by header name, so the
  * cron (lib/reminder-plan.ts, lib/welcome-plan.ts) and the resume link
- * (lib/lead-lookup.ts) can tell the three apart. The CRM does not read this
- * column; it shows her Budget answer ("Not right now") as she gave it.
+ * (lib/lead-lookup.ts) can tell the three apart. The desk reads it for one
+ * thing: the WhatsApp draft for a gated woman carries no booking link
+ * (lib/draft-message.ts). It shows her Budget answer as she gave it.
  *
  * Pure and side-effect free: the quiz, the sheet writer, the lead lookup and
  * the reminder cron all read the same functions rather than copies of a
  * string list.
  */
 
+import { BUDGET_NOT_NOW } from "./budget-answers.ts";
+
 /** Sheet header for the outcome. Appended by header name, never by index. */
 export const GATE_OUTCOME_HEADER = "Gate Outcome";
 
 /**
- * Where a "not now" woman can follow along while she is not booking. Shown
- * under the booking for "nurture_timing", and as free help for
- * "nurture_money".
+ * Where a gated woman can follow along while she is not booking. Shown under
+ * her score for both "nurture_timing" and "nurture_money".
  */
 export const NURTURE_INSTAGRAM_URL = "https://www.instagram.com/heal_thyroid_with_swapnil/";
 
-/** Where a money-gated woman comes back to when she is ready to book. */
+/** Where a gated woman, money or timing, comes back to when she is ready to book. */
 export const NURTURE_MONEY_RETURN_PATH = "/decode";
 
 export type GateOutcome = "eligible" | "nurture_timing" | "nurture_money";
@@ -69,11 +70,10 @@ export const NURTURE_TIMING_ANSWERS: readonly string[] = [
 ];
 
 /**
- * The budget answer that means "I cannot pay for coaching now". Verbatim from
- * the quiz's budget question (app/decode/DecodeQuiz.tsx); a test holds the two
- * identical.
+ * The budget answer that means "I cannot pay for coaching now": the same
+ * string the quiz's budget question shows (lib/budget-answers.ts).
  */
-export const NURTURE_MONEY_ANSWER = "Not right now";
+export const NURTURE_MONEY_ANSWER = BUDGET_NOT_NOW;
 
 /** The answers the gate reads. Anything else she answered is not an input. */
 export type GateAnswers = {
@@ -86,7 +86,7 @@ const norm = (v: string | null | undefined): string => (v ?? "").toString().trim
 /**
  * Only the answers above gate. Anything else, INCLUDING an unanswered or
  * unrecognised answer, is eligible: a gate that fires on missing data would
- * take the booking or the next-morning nudge away from a legacy lead, a
+ * take the booking and the nudges away from a legacy lead, a
  * renamed option or a dropped field, and nobody would see it happen.
  */
 export function gateOutcome(answers: GateAnswers | null | undefined): GateOutcome {
@@ -124,8 +124,8 @@ export function strictestGateOutcome(...outcomes: (string | null | undefined)[])
  * behaving exactly as it did, which is what stops the cron from treating the
  * whole back catalogue as "not now" the first time it runs after a deploy.
  *
- * Deliberately FALSE for nurture_money: the day-3 nudge that a timing "not
- * now" may receive must never reach a money-gated woman. Use isMoneyGated.
+ * False for nurture_money: that is isMoneyGated. Use offersBooking to ask
+ * whether she may be sent to the booking at all.
  */
 export function isNurtureGated(cell: string | null | undefined): boolean {
   return normalizeGateOutcome(cell) === "nurture_timing";
@@ -133,9 +133,18 @@ export function isNurtureGated(cell: string | null | undefined): boolean {
 
 /**
  * True only for a row positively stamped nurture_money ("Not right now" to the
- * budget question). No free booking nudge of any stage may reach her, and no
- * booking is shown to her. A blank or unknown cell is never money-gated.
+ * budget question). A blank or unknown cell is never money-gated.
  */
 export function isMoneyGated(cell: string | null | undefined): boolean {
   return normalizeGateOutcome(cell) === "nurture_money";
+}
+
+/**
+ * May WhatsApp ask her to book? The one question every sender asks of her Gate
+ * Outcome cell: false for both gated outcomes, because the page showed her no
+ * booking. True for eligible and for a blank or unknown cell, so a lead from
+ * before the column existed is treated exactly as before.
+ */
+export function offersBooking(cell: string | null | undefined): boolean {
+  return !isMoneyGated(cell) && !isNurtureGated(cell);
 }

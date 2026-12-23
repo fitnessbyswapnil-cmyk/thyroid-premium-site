@@ -20,10 +20,11 @@ const SCHEDULE = read("app/schedule/ScheduleClient.tsx");
 const SESSION_BOOKED = read("app/session-booked/page.tsx");
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
 
-test("the /decode quiz books through the scheduler on every result screen, with nothing to pay", () => {
-  // Three screens since D7: with a report, without one, and "not now".
+test("the /decode quiz books through the scheduler on both eligible result screens, with nothing to pay", () => {
+  // Two screens: with a report, and without one. "Not now" was a third from
+  // D7 until 24-Dec-2026; it offers no booking since (lib/decode-not-now.test.ts).
   const uses = QUIZ.match(/<ScheduleClient\b/g) ?? [];
-  assert.ok(uses.length >= 3, `expected the three result screens to book (found ${uses.length})`);
+  assert.equal(uses.length, 2, `expected the two eligible result screens to book (found ${uses.length})`);
   assert.ok(!/Pay ₹?299|Pay Rs ?299/i.test(QUIZ), "no pay-first CTA survives on the quiz");
   // Until 30-Nov each use passed a `free` flag that skipped a paid leg. The
   // paid leg is gone, so the flag is too: a stray one would no longer

@@ -12,8 +12,13 @@ import {
   isMoneyGated,
   isNurtureGated,
   normalizeGateOutcome,
+  offersBooking,
   strictestGateOutcome,
 } from "./decode-gate.ts";
+import { BUDGET_ANSWERS } from "./budget-answers.ts";
+
+/** The answers past leads hold, from before 24-Dec-2026. */
+const OLD_PAYING = ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"];
 
 const timing = (t: string | null | undefined) => gateOutcome({ timing: t });
 
@@ -73,8 +78,10 @@ test("money beats timing when both apply", () => {
   }
 });
 
-test("every paying budget answer leaves the decision to timing, exactly as before", () => {
-  for (const budget of ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"]) {
+test("every other budget answer, today's and the old ones, leaves the decision to timing", () => {
+  const paying = BUDGET_ANSWERS.filter((b) => b !== NURTURE_MONEY_ANSWER);
+  assert.deepEqual(paying, ["Yes, in one payment", "Yes, in 2 parts", "Yes, after I discuss it at home"]);
+  for (const budget of [...paying, ...OLD_PAYING]) {
     assert.equal(gateOutcome({ budget, timing: "This week" }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "This month" }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "In a month or two" }), "nurture_timing", budget);
@@ -105,8 +112,11 @@ test("the decision maker is still not part of this decision at all", () => {
 test("the money answer is verbatim the quiz's budget option", () => {
   const quiz = readFileSync(new URL("../app/decode/DecodeQuiz.tsx", import.meta.url), "utf8");
   const at = quiz.indexOf('id: "budget"');
-  const options = quiz.slice(quiz.indexOf("options: [", at), quiz.indexOf("]", quiz.indexOf("options: [", at)));
-  assert.ok(options.includes(`"${NURTURE_MONEY_ANSWER}"`), "the quiz must offer the exact answer the gate reads");
+  // Since 24-Dec-2026 the quiz, the gate and the scores read one list.
+  const options = quiz.slice(quiz.indexOf("options: [", at), quiz.indexOf("]", quiz.indexOf("options: [", at)) + 1);
+  assert.equal(options, "options: [...BUDGET_ANSWERS]");
+  assert.match(quiz, /import \{ BUDGET_ANSWERS \} from "@\/lib\/budget-answers";/);
+  assert.ok(BUDGET_ANSWERS.includes(NURTURE_MONEY_ANSWER), "the quiz must offer the exact answer the gate reads");
 });
 
 test("a money-gated woman is sent back to /decode, never to a booking or a price", () => {
@@ -142,14 +152,23 @@ test("only a row positively stamped nurture_timing is treated as not now by the 
   assert.equal(GATE_OUTCOME_HEADER, "Gate Outcome");
 });
 
-test("money and timing are separate checks, so the day-3 opening for not-now never reaches money", () => {
-  // isNurtureGated is what includeNurture opens up for the day-3 nudge. If it
-  // read nurture_money as well, stage 2 would message a woman who said she
-  // cannot pay.
+test("money and timing are separate checks, so the cron counts the two apart", () => {
   assert.equal(isNurtureGated("nurture_money"), false);
   assert.equal(isMoneyGated("nurture_money"), true);
   assert.equal(isMoneyGated("nurture_timing"), false);
   assert.equal(isMoneyGated("eligible"), false);
+});
+
+test("nobody the page gated is asked to book: both gated outcomes, and only those", () => {
+  // Since 24-Dec-2026 a timing "not now" sees no booking either, so WhatsApp
+  // treats her as it treats "Not right now".
+  assert.equal(offersBooking("nurture_money"), false);
+  assert.equal(offersBooking("nurture_timing"), false);
+  assert.equal(offersBooking(" Nurture_Timing "), false);
+  // A blank or unknown cell is a lead from before the column: as before.
+  for (const cell of ["eligible", "", "   ", undefined, null, "something else"]) {
+    assert.equal(offersBooking(cell), true, String(cell));
+  }
 });
 
 test("the strictest outcome wins: money, then timing, then eligible", () => {

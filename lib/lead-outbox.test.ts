@@ -18,7 +18,8 @@ import { join } from "node:path";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 import { colLetter, type SheetsClient } from "./lead-sheet.ts";
 import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "./leads-header.ts";
-import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
+import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
+import { DECIDES_ALONE, PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { GATE_OUTCOME_HEADER } from "./decode-gate.ts";
 import { QUIZ_TIER_HEADER } from "./lead-scoring.ts";
 import { WELCOME_HEADER, WELCOME_DUE } from "./welcome-plan.ts";
@@ -141,7 +142,7 @@ const HEADER = [
   "Main Goal", "Goal", "UTM Source", "UTM Medium", "UTM Campaign", "UTM Content", "UTM Term", "FBclid", "Visitor ID",
   "Lead Tier", "Biggest Challenge", "Diagnosis", "On Medication", "Struggle Duration", "Tried Before", "Amount Spent",
   "Commitment (1-10)", "Timing", "Lead Score", "Budget", "Decision Maker", THYROID_SCORE_HEADER, BLOCKERS_HEADER,
-  BOT_CHECK_HEADER, PARTNER_ON_CALL_HEADER, QUIZ_TIER_HEADER, GATE_OUTCOME_HEADER, WELCOME_HEADER,
+  BOT_CHECK_HEADER, PARTNER_ON_CALL_HEADER, QUIZ_TIER_HEADER, GATE_OUTCOME_HEADER, WELCOME_HEADER, "Profession",
 ];
 /** The same sheet once the owner has added the two click-id headers at the right-hand end. */
 const HEADER_WITH_CLICK_IDS = [...HEADER, FBC_HEADER, FBP_HEADER];
@@ -245,6 +246,7 @@ const POSTED = {
   budget: "answer-g",
   timing: "answer-h",
   decisionMaker: "answer-i",
+  profession: "answer-k",
   partnerOnCall: "",
   gateOutcome: "eligible",
   symptoms: "answer-j",
@@ -369,7 +371,7 @@ test("the sheet works: one lead write as before, the usual answer, and nothing l
     "Biggest Challenge": "answer-c", Diagnosis: "answer-a", "On Medication": "answer-a", "Struggle Duration": "answer-b",
     "Tried Before": "answer-d", "Amount Spent": "answer-e", Timing: "answer-h", "Lead Score": "72", Budget: "answer-g",
     "Decision Maker": "answer-i", [THYROID_SCORE_HEADER]: "57", [BLOCKERS_HEADER]: "4", [QUIZ_TIER_HEADER]: "A",
-    [GATE_OUTCOME_HEADER]: "eligible", [WELCOME_HEADER]: WELCOME_DUE,
+    [GATE_OUTCOME_HEADER]: "eligible", [WELCOME_HEADER]: WELCOME_DUE, Profession: "answer-k",
   });
   // Her first message is the poll's, exactly as before.
   assert.equal(saved.result.welcomeQueued, true);
@@ -648,6 +650,116 @@ test("a newer submission already holds her row: the late write fills only its em
   assert.equal(row.Timestamp, new Date(later).toISOString(), "nor the older time the newer one");
   assert.equal(row.Budget, "answer-g", "what the newer post left empty is filled");
   assert.equal(row["UTM Source"], "test_source");
+});
+
+// ── Her work, in the Profession column ──────────────────────────────────────
+
+test("her work goes to the column headed Profession, wherever that column is", async () => {
+  // First after the pinned Timestamp and Lead ID, then as the last column.
+  const moved = [...HEADER.slice(0, 2), "Profession", ...HEADER.slice(2).filter((h) => h !== "Profession")];
+  for (const header of [HEADER, moved]) {
+    const sheet = fakeLeadsSheet(header);
+    assert.equal((await submit(null, sheet)).kind, "written");
+    assert.equal(sheet.grid[1][col("Profession", header)], "answer-k");
+    const row = sheet.rowOf(2);
+    assert.equal(Object.values(row).filter((v) => v === "answer-k").length, 1, "in one column only");
+    assert.equal(row["Weight Struggles"], "answer-j", "the sentence older readers use is still written");
+    assert.deepEqual(sheet.grid[0], header, "row 1 is untouched");
+  }
+});
+
+test("a resubmit updates her work, and a post without it leaves the cell alone", async () => {
+  const sheet = fakeLeadsSheet();
+  assert.equal((await submit(null, sheet)).kind, "written");
+  assert.equal((await submit(null, sheet, { at: NOW + MINUTE, posted: { ...POSTED, profession: "answer-k2" } })).kind, "written");
+  assert.equal(sheet.rowsFor(LEAD), 1);
+  assert.equal(sheet.rowOf(2).Profession, "answer-k2");
+
+  const without: Partial<Posted> = { ...POSTED };
+  delete without.profession;
+  for (const posted of [{ ...POSTED, profession: "" }, { ...POSTED, profession: "   " }, without as Posted]) {
+    const before = sheet.writes().length;
+    assert.equal((await submit(null, sheet, { at: NOW + 2 * MINUTE, posted })).kind, "written");
+    const ranges = sheet.writes().slice(before).flatMap((c) => c.ranges);
+    assert.ok(ranges.length > 0 && !ranges.includes(`Leads!${colLetter(col("Profession"))}2`), "the cell is not written at all");
+    assert.equal(sheet.rowOf(2).Profession, "answer-k2");
+  }
+});
+
+test("she changes her answers and the partner question no longer applies: a resubmit empties the old answer", async (t) => {
+  const cellOf = (s: FakeSheet) => s.rowOf(2)[PARTNER_ON_CALL_HEADER];
+  const asked = { ...POSTED, budget: BUDGET_DISCUSS, decisionMaker: DECIDES_ALONE, partnerOnCall: "yes" };
+  const changed = { ...asked, budget: BUDGET_ONE_PAYMENT, partnerOnCall: "" };
+
+  const sheet = fakeLeadsSheet();
+  assert.equal((await submit(null, sheet, { posted: asked })).kind, "written");
+  assert.equal(cellOf(sheet), "yes");
+  assert.equal((await submit(null, sheet, { at: NOW + MINUTE, posted: changed })).kind, "written");
+  assert.equal(sheet.rowsFor(LEAD), 1);
+  assert.equal(cellOf(sheet), undefined);
+  assert.equal(sheet.rowOf(2).Budget, BUDGET_ONE_PAYMENT);
+
+  // Left alone: the question still applies, the post does not carry the
+  // field, or it does not say who decides.
+  const noField: Partial<Posted> = { ...changed };
+  delete noField.partnerOnCall;
+  for (const posted of [{ ...asked, partnerOnCall: "" }, noField as Posted, { ...changed, decisionMaker: "" }]) {
+    const other = fakeLeadsSheet();
+    await submit(null, other, { posted: asked });
+    await submit(null, other, { at: NOW + MINUTE, posted });
+    assert.equal(cellOf(other), "yes");
+  }
+
+  // A sheet without the column: nothing to empty, and no header added.
+  const header = HEADER.filter((h) => h !== PARTNER_ON_CALL_HEADER);
+  const without = fakeLeadsSheet(header);
+  await submit(null, without, { posted: changed });
+  assert.equal((await submit(null, without, { at: NOW + MINUTE, posted: changed })).kind, "written");
+  assert.deepEqual(without.grid[0], header);
+
+  // A late write empties nothing.
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const late = fakeLeadsSheet();
+  await submit(null, late, { posted: asked });
+  late.state.failing = true;
+  assert.equal((await submit(o.db, late, { at: NOW + MINUTE, posted: changed })).kind, "kept");
+  late.state.failing = false;
+  assert.equal((await drain(o.db, late, { nowMs: NOW + 17 * MINUTE })).written, 1);
+  assert.equal(cellOf(late), "yes");
+});
+
+test("a new lead with no answer about her work: no cell, and no header added for it", async () => {
+  const header = HEADER.filter((h) => h !== "Profession");
+  const sheet = fakeLeadsSheet(header);
+  assert.equal((await submit(null, sheet, { posted: { ...POSTED, profession: "" } })).kind, "written");
+  assert.deepEqual(sheet.grid[0], header);
+  assert.ok(!Object.values(sheet.rowOf(2)).includes("answer-k"));
+  assert.equal("profession" in leadRowPayload({ ...POSTED, profession: "" }), false);
+});
+
+test("a lead kept in D1 keeps her work, and the late write puts it in her row", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const sheet = fakeLeadsSheet();
+  sheet.state.failing = true;
+  assert.equal((await submit(o.db, sheet)).kind, "kept");
+  assert.equal(parseStoredLead(o.rows()[0].payload_json)?.payload.profession, "answer-k");
+  sheet.state.failing = false;
+  const run = await drain(o.db, sheet, { nowMs: NOW + 16 * MINUTE });
+  assert.equal(run.written, 1);
+  assert.equal(sheet.grid[1][col("Profession")], "answer-k");
+});
+
+test("the quiz posts her work at the gate and with a booking, and the booking card passes it on", () => {
+  const quiz = src("app/decode/DecodeQuiz.tsx");
+  assert.equal(quiz.match(/(?<=[\s,])profession: a\.profession \?\? ""/g)?.length, 3, "the score, the gate's post, the booking");
+  const gate = quiz.slice(quiz.indexOf('"/api/quiz-lead", {'), quiz.indexOf("consentVersion: CONSENT_WORDING.quiz_gate.version"));
+  assert.match(gate, /profession: a\.profession \?\? ""/);
+  const booking = quiz.slice(quiz.indexOf("const bookingAnswers = {"), quiz.indexOf("leadTier: lead?.tier"));
+  assert.match(booking, /profession: a\.profession \?\? ""/);
+  for (const post of [gate, booking]) assert.match(post, /\| Work: \$\{a\.profession/, "the sentence older readers use stays");
+  assert.match(src("app/schedule/ScheduleClient.tsx"), /\.\.\.\(extraAnswers \?\? \{\}\),/);
 });
 
 // ════════════════════════════════════════════════════════════════════════════

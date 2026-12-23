@@ -195,12 +195,9 @@ const FREE_NUDGE2_AT_TITLE = "Free Booking Nudge 2 At";
  * quiz-lead already withholds her welcome message and her Meta events; a bot
  * must not cost a nudge either.
  *
- * The gate is NOT handled here any more. A timing "not now" lead
- * (nurture_timing) gets the day-3 nudge and only that one (D7), so which stage
- * may reach her is decided per stage by the planner, from the Gate Outcome
- * column passed in freeNudgeColsBase. See FREE_NUDGE_STAGE1 / _STAGE2. A lead
- * who answered "Not right now" to the budget question (nurture_money) gets no
- * nudge from either stage; the planner skips her before any stage rule.
+ * The gate is NOT handled here. A gated lead, by timing (nurture_timing) or by
+ * budget (nurture_money), gets no nudge from either stage: the planner skips
+ * her, from the Gate Outcome column passed in freeNudgeColsBase.
  */
 function nudgeableRowsOnly(
   rows: string[][],
@@ -357,9 +354,8 @@ export async function GET(req: NextRequest) {
       bookingStatus: byNameOr("Booking Status", BOOKING_STATUS_FALLBACK),
       sessionDate: byNameOr("Session Date", SESSION_DATE_FALLBACK),
       email: findCol(header, "Email"),
-      // "Not now" leads (nurture_timing) are left out of stage 1 and kept in
-      // stage 2; "Not right now" to the budget (nurture_money) is left out of
-      // both. -1 until the quiz has written the column once.
+      // Gated leads, by timing or by budget, are left out of both stages.
+      // -1 until the quiz has written the column once.
       gateOutcome: findCol(header, GATE_OUTCOME_HEADER),
     };
     const nudgeableRows = nudgeableRowsOnly(rows, 3, findCol(header, "Bot Check"));
@@ -371,7 +367,7 @@ export async function GET(req: NextRequest) {
       rows: nudgeableRows,
       cols: freeNudgeCols,
       now: Date.now(),
-      // 20 h to 3 days, eligible leads only.
+      // 20 h to 3 days.
       ...FREE_NUDGE_STAGE1,
       // ?limit=1 is the documented way to watch a single send land before
       // trusting a job. It has to reach these stages too, or the valve is a
@@ -388,7 +384,7 @@ export async function GET(req: NextRequest) {
       rows: nudgeableRows,
       cols: freeNudge2Cols,
       now: Date.now(),
-      // 3 to 10 days, eligible AND "not now": the only nudge she gets (D7).
+      // 3 to 10 days.
       ...FREE_NUDGE_STAGE2,
       limit,
       bookedEmails,
@@ -413,7 +409,7 @@ export async function GET(req: NextRequest) {
         welcome: welcomeCol,
         score: findCol(header, THYROID_SCORE_HEADER),
         markers: findCol(header, BLOCKERS_HEADER),
-        // "Not right now" to the budget: her result only, never a fallback
+        // Gated, by budget or timing: her result only, never a fallback
         // that asks her to book (WelcomeCandidate.resultOnly).
         gateOutcome: freeNudgeColsBase.gateOutcome,
       },
@@ -1202,7 +1198,7 @@ export async function GET(req: NextRequest) {
       // marketing welcomes only as config-error fallbacks (sendQuizResult in
       // lib/whatsapp.ts, the same chain quiz-lead uses). A transient failure
       // is not fallen through: the row stays due and the next poll retries.
-      // A "Not right now" lead (resultOnly) gets the utility result or
+      // A gated lead (resultOnly) gets the utility result or
       // nothing: both fallbacks ask her to book.
       const { result: r, template } = await sendQuizResult(
         c.phone, c.name, c.leadId, { score: c.score, markers: c.markers }, c.createdAt,

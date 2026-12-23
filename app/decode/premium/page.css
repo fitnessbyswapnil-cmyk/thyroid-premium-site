@@ -309,11 +309,11 @@
 }
 
 /* The cost line under the pill, in the ground's muted ink. (globals.css
-   paints .cta-sub for a place INSIDE a red button.) "Free · 60-min call ·
-   100+ thyroid women coached" is one line at 14px from a 375px phone up
-   (327px of 343); below that it may wrap, balanced. A fixed 14px, not a
-   token: inside the bands globals.css maps the 14px and 15px tokens to 16px,
-   which would wrap it on every phone. */
+   paints .cta-sub for a place INSIDE a red button.) "First call free ·
+   3-month coaching is paid" is about 270px wide at 14px, so it is one line on
+   a 360px phone too; below 375px it may wrap, balanced, if it ever has to. A
+   fixed 14px, not a token: inside the bands globals.css maps the 14px and
+   15px tokens to 16px. */
 .theme-clinic.decode-premium .cta-cost {
   margin: 10px 0 0;
   text-align: center;

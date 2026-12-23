@@ -27,13 +27,14 @@
  * pay, and defeats the only reason the fee exists. That reasoning is not wrong,
  * it was outweighed: the Rs 299 was filtering out women who would have come,
  * and the competitor this page is benchmarked against sells the same call with
- * no fee at all. So the fee is off the cold path. The quiz's timing gate does
- * not filter either: since D7 (28-Nov-2026) a "not now" answer changes how the
- * booking is framed and which WhatsApp nudge follows, never whether she may
- * book. The one answer that does filter is "Not right now" to the budget
- * question (7-Dec-2026, the money step of the PUMA filter): she still becomes a
- * lead and sees her score, then gets a thank-you and free help instead of the
- * booking. See lib/decode-gate.ts.
+ * no fee at all. So the fee is off the cold path. Three answers do filter. She
+ * still becomes a lead and sees her score, but is shown no booking:
+ *  - "Not right now" to the budget question (7-Dec-2026, the money step of the
+ *    PUMA filter): a thank-you and free help.
+ *  - "In a month or two" or "Just exploring for now" to the timing question
+ *    (24-Dec-2026; until then she was offered the booking with no rush): "Come
+ *    back when you are ready.", Instagram and the way back to /decode.
+ * See lib/decode-gate.ts.
  *
  * What that means in code: ScheduleClient still captures the lead, still fires
  * Lead, still writes the sheet row and NATIVE_BOOKING_KEY, and then goes
@@ -84,9 +85,11 @@ import { scoreLead } from "@/lib/lead-scoring";
 import {
   PARTNER_ON_CALL_OPTIONS,
   PARTNER_ON_CALL_QUESTION,
-  needsPartnerQuestion,
+  partnerAskedAfter,
   partnerOnCallValue,
+  withAnswer,
 } from "@/lib/decode-commitment";
+import { BUDGET_ANSWERS } from "@/lib/budget-answers";
 import {
   NURTURE_INSTAGRAM_URL,
   NURTURE_MONEY_RETURN_PATH,
@@ -120,10 +123,11 @@ type Q = { id: string; q: string; options: string[] };
 // half, after she has invested nine taps and has something to finish.
 //
 // NOTHING HERE IS POSITIONAL. Scoring matches on id (lib/lead-score.ts), the
-// sheet writes by key (lib/lead-sheet.ts), the timing gate reads a.timing, and
-// the partner follow-up tests q.id === "decision". So this array can be
-// reordered freely, and the wording and options must NOT be edited to suit an
-// order — every option label is a stored value and a scoring weight.
+// sheet writes by key (lib/lead-sheet.ts), the gate reads a.timing and
+// a.budget, and the partner follow-up names its question by id
+// (lib/decode-commitment). So this array can be reordered freely, and the
+// wording and options must NOT be edited to suit an order — every option label
+// is a stored value and a scoring weight.
 const QUESTIONS: Q[] = [
   // Also offered on /decode as a one-tap start (./first-question.ts). A test
   // holds the two copies identical; change both or neither.
@@ -187,11 +191,12 @@ const QUESTIONS: Q[] = [
   },
   {
     id: "budget",
-    q: "This is a paid programme. How much can you invest to fix this properly?",
-    // "Not right now" is the one answer that gates (lib/decode-gate.ts,
-    // NURTURE_MONEY_ANSWER): her score, then no booking. A test holds the two
-    // strings identical.
-    options: ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call", "Not right now"],
+    q: "The 3-month coaching starts at ₹20,000. If the call shows I can help you, can you invest this?",
+    // The words are in lib/budget-answers, shared with the gate and the
+    // scores. "Not right now" is the one budget answer that gates
+    // (lib/decode-gate.ts, NURTURE_MONEY_ANSWER): her score, then no booking.
+    // "Yes, after I discuss it at home" opens the partner follow-up.
+    options: [...BUDGET_ANSWERS],
   },
   {
     id: "decision",
@@ -263,8 +268,8 @@ const KSHAMA_STORY = STORIES.find((st) => st.id === "kshama");
 /**
  * Remembering the gate outcome is what keeps browser Back, a reload and the
  * WhatsApp resume link showing a gated woman the same screen she was given
- * (the no-rush booking, or the thank-you with no booking), rather than the
- * version written for a woman starting this week.
+ * (her score with no booking), rather than the one written for a woman
+ * starting this week.
  * The live answers decide on the way through; this only has to survive the
  * page going away and coming back.
  *
@@ -322,8 +327,8 @@ const welcomeBackLine = (name: string, canBook: boolean) =>
 const RESUME_NOTE =
   "I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp.";
 /**
- * What every booking card on the result screen shares (with a report, without
- * one, "not now"). One object, spread into each card, so the counter and the
+ * What both booking cards on the result screen share (with a report, and
+ * without one). One object, spread into each card, so the counter and the
  * button cannot differ from one result to the next.
  *
  * No step counter above the heading (11-Dec-2026): the "Your next step" list
@@ -338,6 +343,9 @@ const BOOKING_CARD = {
   subheading: "Check your name and number. Your calendar opens next, with them already filled in. Free, no card.",
   ctaLabel: "Book my free session",
   ctaBg: "var(--clinic-red)",
+  rationaleTitle: "Why it is free",
+  rationaleBody:
+    "The first call is free so we can both see if I can help you. If we are a fit, the 3-month coaching starts at ₹20,000.",
 } as const;
 
 /**
@@ -498,8 +506,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         .catch(() => {})
         .finally(() => setStatusLoaded(true));
       // Her answers are gone on a fresh load, so a.timing cannot be consulted.
-      // Without this the resume link would show the "book now" framing to
-      // exactly the woman who said she is not starting yet.
+      // Without this the resume link would offer the booking to exactly the
+      // woman who said she is not starting yet.
       setRemembered(recallGateOutcome(id));
       setI(QUESTIONS.length + 1);
     } catch {
@@ -521,8 +529,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   useEffect(() => { void loadTurnstile(); }, []);
   const [a, setA] = useState<A>({});
   // Presentation only (the look, further down): which way the screens slide,
-  // the answer held red for a beat, the follow-up open under the decision
-  // question, and the reading beat before the score.
+  // the answer held red for a beat, the follow-up open in its question's
+  // place, and the reading beat before the score.
   const reduced = useSyncExternalStore(subscribeReduced, readReduced, readReducedOnServer);
   const [dir, setDir] = useState<Dir>("first");
   const [chosen, setChosen] = useState<string | null>(null);
@@ -541,26 +549,21 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   const pick = useCallback(
     (q: Q, value: string) => {
-      setA((prev) => {
-        const next = { ...prev, [q.id]: value };
-        // She tapped Back and changed the decision question to "I decide on my
-        // own": the follow-up
-        // disappears, so its answer has to go with it. Leaving it behind would
-        // record a partner for a woman the question was never put to.
-        if (q.id === "decision" && !needsPartnerQuestion(value)) delete next.partner;
-        return next;
-      });
+      // If she tapped Back and this changes where the follow-up is asked, or
+      // whether it is, withAnswer drops her old follow-up answer. Leaving it
+      // behind would record a partner for a question that was not put to her.
+      setA((prev) => withAnswer(prev, q.id, value));
       pushDL({ event: "decode_quiz_answer", quiz_step: String(i + 1), quiz_question: q.id });
-      // The commitment follow-up arrives as his next line while the decision
-      // question holds position, so the progress bar does not jump and the
-      // quiz does not get longer for the woman who triggers it.
-      if (q.id === "decision" && needsPartnerQuestion(value)) {
+      // The commitment follow-up arrives as his next line while the question
+      // that calls for it (budget or decision) holds position, so the progress
+      // bar does not jump and the quiz does not get longer for her.
+      if (partnerAskedAfter({ ...a, [q.id]: value }) === q.id) {
         setPartnerOpen(true);
         return;
       }
       setI((n) => n + 1);
     },
-    [i],
+    [i, a],
   );
 
   // A reload puts her back where she was (5-Dec-2026). The Instagram and
@@ -637,8 +640,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // device or the sheet remembers, the strictest winning.
   //  - "Not right now" to the budget question: her score, then a thank-you
   //    and free help, and NO booking anywhere on the screen (moneyGated).
-  //  - The two "not now" answers to the timing question: the SAME free
-  //    booking as everyone else, framed as no rush (D7, gatedOut).
+  //  - The two "not now" answers to the timing question: her score, then
+  //    "Come back when you are ready." and NO booking either (gatedOut).
   // Every other answer, including an unanswered question, is eligible. The
   // other budget answers and the decision-maker are deliberately NOT inputs.
   const shownGate: GateOutcome = done
@@ -679,11 +682,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
-  // "Not now": the same booking, offered without the push (D7).
-  const notNow = done && !already && gatedOut;
-  const meaning = notNow ? (
-    <>You said you are starting a little further out, and that is fine. The session is free whenever you book it. If you would like to know what is behind these signs before you start, the booking is right below.</>
-  ) : !booking ? undefined : resumed ? undefined : hasReport ? (
+  const meaning = !booking ? undefined : resumed ? undefined : hasReport ? (
     score100 >= 57
       ? <>Most women who score this high have a report they were told is &ldquo;normal&rdquo; and a weight that still will not move. In 60 minutes I go through yours with you, in plain words, and tell you <strong>what to change first</strong>.</>
       : <>Your report will show which of these are real and which are not. That is the whole job of the session. And if the answer is that you do not need me, you will hear that too.</>
@@ -755,8 +754,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         city: a.city ?? "", age: a.age ?? "", diagnosis: a.diagnosis ?? "", onMedication: a.diagnosis ?? "",
         struggleDuration: a.stuck ?? "", biggestChallenge: a.pattern ?? "", triedBefore: a.tried ?? "",
         amountSpent: a.tried && a.tried !== "No, never" ? a.tried.replace("Yes, ", "") : "",
-        goal: a.goal ?? "", budget: a.budget ?? "", timing: a.timing ?? "", decisionMaker: a.decision ?? "",
-        partnerOnCall: partnerOnCallValue(a.decision, a.partner),
+        goal: a.goal ?? "", budget: a.budget ?? "", timing: a.timing ?? "", decisionMaker: a.decision ?? "", profession: a.profession ?? "",
+        partnerOnCall: partnerOnCallValue(a, a.partner),
         gateOutcome: outcome,
         symptoms: `Report: ${a.report ?? "—"} | Work: ${a.profession ?? "—"} | Pattern score: ${scoreNow}/100 (${hitsNow}/${MARKER_COUNT})`,
         leadScore: leadNow.score, leadTier: leadNow.tier,
@@ -776,8 +775,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     if (bot.enabled && counted && !resubmit) trackLead(leadUser, leadEventId);
     // Her money-decision answer, kept on this device for /booking-confirmed,
     // which shows "bring your family" only when someone decides with her
-    // (lib/booked-page-family). Display only; never sent anywhere.
-    rememberMoneyDecision(a.decision);
+    // (lib/booked-page-family). If she said she will discuss it at home, that
+    // budget answer is the one kept, whatever she said about deciding.
+    // Display only; never sent anywhere.
+    rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision);
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
     // Clarity session tags (app/lib/clarity): the stage and the quality tier
     // only, never her answers, so recordings can be filtered to ideal clients.
@@ -798,9 +799,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const q: Q | null = i >= 0 && i < N ? QUESTIONS[i] : null;
   // WHY THIS QUESTION EXISTS: the point is not the data, it is that reading the
   // question sets the expectation that the decision-maker joins the call. It is
-  // asked only of a woman who has just said the money decision is shared, and
-  // every one of its three answers continues to the booking step.
-  const showPartner = !!q && q.id === "decision" && partnerOpen && needsPartnerQuestion(a.decision);
+  // asked only of a woman who has just said someone at home has a say, and
+  // every one of its three answers continues to the next question.
+  const showPartner = !!q && partnerOpen && partnerAskedAfter(a) === q.id;
   const phase: Phase = i < 0 ? "intro" : q ? "ask" : atGate ? "gate" : reading ? "reading" : "score";
   const turn: Turn | null = !q
     ? null
@@ -816,9 +817,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const turnKey = `${phase}:${turn?.key ?? ""}`;
 
   // "3 of 12" (owner, 6-Dec-2026), counted off the list itself, so adding a
-  // question can never leave a stale total. The follow-up shares the decision
-  // question's place, so the count never jumps for the woman who gets it. The
-  // line has one more step than the count: the gate fills it, with no count.
+  // question can never leave a stale total. The follow-up shares the place of
+  // the question before it, so the count never jumps for the woman who gets
+  // it. The line has one more step than the count: the gate fills it, with no count.
   const progress = phase === "ask" ? (i + 1) / (N + 1) : 1;
   const count = phase === "ask" ? `${i + 1} of ${N}` : "";
 
@@ -830,7 +831,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         : phase === "reading" || resumeLoading
           ? READING_LINE
           : noScore
-            ? welcomeBackLine(resumeInit?.name ?? "", booking || notNow)
+            ? welcomeBackLine(resumeInit?.name ?? "", booking)
             : SCORE_LINE;
 
   /** The screen she is leaving, copied and slid out over the new one so the
@@ -898,7 +899,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       focusNext.current = viaKeyboard ? "back" : null;
       return;
     }
-    const toPartner = QUESTIONS[prev].id === "decision" && needsPartnerQuestion(a.decision) && !!a.partner;
+    const toPartner = partnerAskedAfter(a) === QUESTIONS[prev].id && !!a.partner;
     setPartnerOpen(toPartner);
     setI(prev);
     // Back keeps focus for the next press, unless it is about to disappear.
@@ -1114,7 +1115,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         {RESUME_NOTE}
       </p>
     ) : null;
-    // Every booking on this screen, eligible or "not now", carries the same
+    // Both booking cards (with a report, and without one) carry the same
     // answers into the same sheet columns.
     const bookingAnswers = {
       age: a.age ?? "",
@@ -1129,7 +1130,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       timing: a.timing ?? "",
       decisionMaker: a.decision ?? "",
       city: a.city ?? "",
-      // No Profession column in the sheet; it rides with the report answer.
+      // Her work has its own Profession column; the copy in this sentence stays for older readers.
+      profession: a.profession ?? "",
       symptoms: `Report: ${a.report ?? "—"} | Work: ${a.profession ?? "—"} | Pattern score: ${score100}/100 (${hits}/${MARKER_COUNT})`,
       leadScore: lead?.score,
       leadTier: lead?.tier,
@@ -1138,7 +1140,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       <Shell announce={announce}>
         <div ref={stageRef} className={`${s.stage} ${s.plain} ${s.scoreLine}`}>
           <h2 className={s.ask} data-ask>
-            {noScore ? welcomeBackLine(resumeInit?.name ?? "", booking || notNow) : SCORE_LINE}
+            {noScore ? welcomeBackLine(resumeInit?.name ?? "", booking) : SCORE_LINE}
           </h2>
         </div>
         {/* No stored score on a return visit: no gauge and no count at all. */}
@@ -1150,11 +1152,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             total={MARKER_COUNT}
             markers={resumed ? null : ms}
             meaning={meaning}
-            next={
-              booking ? { href: "#next-step", label: "Book my free session", sub: "Your next step \u00b7 about a minute" }
-                : notNow ? { href: "#next-step", label: "Book my free session", sub: "No rush \u00b7 whenever it suits you" }
-                : undefined
-            }
+            next={booking ? { href: "#next-step", label: "Book my free session", sub: "Your next step \u00b7 about a minute" } : undefined}
             under={sentLine}
           />
         )}
@@ -1250,56 +1248,49 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             </p>
           </div>
         ) : gatedOut ? (
-          // "Not now" (D7): she said she is starting a month or two out, or is
-          // just exploring. She gets the same free booking as every other
-          // woman, framed as no rush, and a way to follow along if she is not
-          // booking today. The webinar this used to send her to is retired,
-          // and nothing on this screen links to it.
-          <>
-            <NextSteps hasReport={!!hasReport} noRush />
-            {resumeNote}
-            <div className="mt-6 text-left">
-              <ScheduleClient
-                {...BOOKING_CARD}
-                rationaleTitle="Not starting yet?"
-                rationaleBody="That is fine. You do not have to be starting this week to book. One free hour tells you what your answers point to and what to do first, so when you do start, you start on the right thing."
-                presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
-                existingLeadId={leadId || undefined}
-                initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
-                extraAnswers={bookingAnswers}
-              />
-            </div>
-            <div
-              className="mx-auto mt-8 max-w-[560px] p-6 text-center"
-              style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}
-            >
-              <p className="text-[length:var(--fs-xs)] font-bold text-[var(--t1)]">Not booking today?</p>
-              <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-                Follow along on Instagram in the meantime. Your score is on its way to you on
-                WhatsApp as well, so you keep it.
-              </p>
-              {/* Colour and underline in style: globals.css resets every link
-                  with an unlayered rule that beats any Tailwind utility. A new
-                  tab, so the score and the booking stay where she left them. */}
+          // "Not now": she said she is starting a month or two out, or is just
+          // exploring. The calls are kept for women who can start within 30
+          // days, so there is no booking here: no scheduler, no "Book my free
+          // session", and ScoreReport gets no `next` button. She gets
+          // the way back to /decode ("book from this page"), where she takes
+          // the quiz again when she is ready, and Instagram, styled as on the
+          // money card above.
+          <div
+            className="mx-auto mt-8 max-w-[560px] p-6 text-left"
+            style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}
+          >
+            <p className="text-[length:var(--fs-lg)] font-bold text-[var(--t1)]">
+              Come back when you are ready.
+            </p>
+            <p className="mt-2 text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+              I keep my calls for women who can start within 30 days. Your score is yours to keep.
+              When you are ready,{" "}
+              <a
+                href={NURTURE_MONEY_RETURN_PATH}
+                style={{ padding: "12px 0", color: "var(--p500)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+              >
+                book from this page
+              </a>
+              .
+            </p>
+            <p className="mt-3">
               <a
                 href={NURTURE_INSTAGRAM_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-3 inline-flex items-center justify-center px-3 text-[length:var(--fs-2xs)] font-bold"
+                className="inline-flex items-center text-[length:var(--fs-2xs)] font-bold"
                 style={{ minHeight: 44, color: "var(--p500)", textDecoration: "underline", textUnderlineOffset: "2px" }}
               >
                 Follow @heal_thyroid_with_swapnil on Instagram
               </a>
-            </div>
-          </>
+            </p>
+          </div>
         ) : hasReport ? (
           <>
             <NextSteps hasReport />
             <div className="mt-6 text-left">
               <ScheduleClient
                 {...BOOKING_CARD}
-                rationaleTitle="Why it is free"
-                rationaleBody="I would rather the money was never the reason you did not come. Bring your report and turn up on time, that is the whole price. Only a few slots open each week, and I read every report before the call."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
@@ -1314,8 +1305,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             <div className="mt-6 text-left">
               <ScheduleClient
                 {...BOOKING_CARD}
-                rationaleTitle="Why it is free"
-                rationaleBody="I would rather the money was never the reason you did not come. Turn up on time and come ready to talk, that is the whole price. Only a few slots open each week, and I prepare from your answers before we speak."
                 presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}

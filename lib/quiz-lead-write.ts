@@ -17,7 +17,8 @@
  *
  * The keep rules of a resubmit are the ones the route always had: a blank
  * incoming value never replaces what the row holds, and a cell named in
- * `keepIfFilled` (the welcome stamp) is left alone once the row has it.
+ * `keepIfFilled` (the welcome stamp) is left alone once the row has it. The one
+ * exception is a cell the caller names in `clear`: it is emptied.
  */
 import { colLetter, type SheetsClient } from "./lead-sheet.ts";
 
@@ -86,6 +87,8 @@ export async function writeQuizLead(opts: {
   targetRow: number;
   /** Columns a resubmit leaves alone when her row already holds a value there. */
   keepIfFilled?: readonly number[];
+  /** Columns a resubmit empties, because the answer there no longer applies. */
+  clear?: readonly number[];
 }): Promise<QuizLeadWriteResult> {
   const { sheets, spreadsheetId, sheetName, cells, targetRow } = opts;
 
@@ -115,6 +118,9 @@ export async function writeQuizLead(opts: {
   }
 
   const data = resubmitCellWrites(sheetName, targetRow, cells, skip);
+  for (const i of opts.clear ?? []) {
+    if (i >= 0 && !cells.get(i)) data.push({ range: `${sheetName}!${colLetter(i)}${targetRow}`, values: [[""]] });
+  }
   if (data.length > 0) {
     await sheets.spreadsheets.values.batchUpdate({ spreadsheetId, requestBody: { valueInputOption: "RAW", data } });
   }

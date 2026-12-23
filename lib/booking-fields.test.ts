@@ -145,10 +145,14 @@ test("a number that was never asked is never stored or carried", () => {
 });
 
 test("the quiz hands the card what the gate collected, and her link hands it a first name only", () => {
+  // Two cards since 24-Dec-2026: with a report, and without one. The "not now"
+  // screen, the third until then, offers no booking.
   const uses = (QUIZ.match(/<ScheduleClient\b/g) ?? []).length;
-  assert.ok(uses >= 3);
+  assert.equal(uses, 2);
   assert.equal((QUIZ.match(/initial=\{resumeInit \?\? \{ name: gate\.name, phone: gate\.phone \}\}/g) ?? []).length, uses);
   assert.equal((QUIZ.match(/existingLeadId=\{leadId \|\| undefined\}/g) ?? []).length, uses);
+  // Every card sends her answers with the booking, from the one object.
+  assert.equal((QUIZ.match(/extraAnswers=\{bookingAnswers\}/g) ?? []).length, uses);
   // The link's lookup is not widened to make this work: first name only.
   assert.match(QUIZ, /const \[resumeInit, setResumeInit\] = useState<\{ name\?: string \} \| undefined>\(undefined\);/);
   assert.match(QUIZ, /if \(d\?\.firstName\) setResumeInit\(\{ name: d\.firstName \}\);/);

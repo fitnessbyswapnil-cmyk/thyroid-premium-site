@@ -13,7 +13,8 @@ import { COACH_CERTS } from "./certificates";
  *   words in the /decode VSL (26-Nov): "for the last 5 years I have dedicated
  *   my practice to helping only one type of client, which is Indian women with
  *   hypothyroidism".
- * - "100+ thyroid women coached", the same count every Book button carries.
+ * - "100+ thyroid women coached", the count the stat tiles also show. The Book
+ *   buttons stopped carrying it on 24-Dec-2026.
  * - The certificates: exactly the four he names in the /decode VSL ("ACE
  *   certified, INFS certified and AIHM certified ... AHA BLS certified"), as
  *   one muted line built from app/decode/certificates.ts, so it can never

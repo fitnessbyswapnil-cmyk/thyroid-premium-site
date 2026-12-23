@@ -137,10 +137,17 @@ export function classifyPartnerOnCall(raw: string): PartnerOnCall {
 /**
  * The badge for one upcoming booking, or null for a row that knows nothing.
  *
- *   sole decider                     → SOLE DECIDER    (green, nothing to do)
+ *   sole decider, never asked        → SOLE DECIDER    (green, nothing to do)
  *   shared, partner joining          → PARTNER JOINING (green, already fixed)
  *   shared, unsure / no / unanswered → ASK AT MINUTE 1 (amber, + the opener)
+ *   sole decider, partner asked about → as shared: joining is green, unsure
+ *                                      or no is amber
  *   no decision answer at all        → null            (legacy row, no badge)
+ *
+ * The /decode quiz also asks about the partner after "Yes, after I discuss it
+ * at home" to the budget question. She may then say she decides on her own,
+ * but she has already named someone she talks to first, so an answer in
+ * "Partner On Call" outranks "sole".
  *
  * An unanswered "Partner On Call" on a SHARED decider is amber, not nothing.
  * That row is exactly the call this whole change exists for: someone else is
@@ -152,7 +159,8 @@ export function classifyPartnerOnCall(raw: string): PartnerOnCall {
 export function decisionBadge(decisionRaw: string, partnerRaw: string): DecisionBadge | null {
   const role = classifyDecisionRole(decisionRaw)
   if (role === 'unknown') return null
-  if (role === 'sole') return { label: 'SOLE DECIDER', tone: 'good' }
-  if (classifyPartnerOnCall(partnerRaw) === 'yes') return { label: 'PARTNER JOINING', tone: 'good' }
+  const partner = classifyPartnerOnCall(partnerRaw)
+  if (role === 'sole' && partner === 'unknown') return { label: 'SOLE DECIDER', tone: 'good' }
+  if (partner === 'yes') return { label: 'PARTNER JOINING', tone: 'good' }
   return { label: 'ASK AT MINUTE 1', tone: 'warn', prompt: ASK_AT_MINUTE_ONE }
 }

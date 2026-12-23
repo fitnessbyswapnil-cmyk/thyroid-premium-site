@@ -26,6 +26,7 @@ import { readMessages } from "@/lib/wa-messages";
 import { isTestIdentity, isWonRow } from "@/lib/metrics";
 import { QUIZ_TIER_HEADER, codeWrittenTier } from "@/lib/lead-scoring";
 import { draftMessage, draftWaLink } from "@/lib/draft-message";
+import { GATE_OUTCOME_HEADER } from "@/lib/decode-gate";
 import { LEAD_ID_COLUMN } from "@/lib/lead-row-merge";
 import { phoneLast4Of } from "@/lib/mark-identity";
 
@@ -111,6 +112,7 @@ export async function GET(req: NextRequest) {
       amountSpent: col("Amount Spent", 45),
       commitment: col("Commitment (1-10)", 46),
       budget: col("Budget", -1),
+      gateOutcome: col(GATE_OUTCOME_HEADER, -1),
       paid: col("Paid", -1),
       paidAmount: col("Paid Amount", -1),
       programmeValue: col("Programme Value", -1),
@@ -146,6 +148,7 @@ export async function GET(req: NextRequest) {
       const message = draftMessage({
         name: cell(r, cols.name),
         leadId: cell(r, LEAD_ID_COLUMN),
+        gate: cols.gateOutcome >= 0 ? cell(r, cols.gateOutcome) : "",
         score: (() => {
           const direct = cols.patternScore >= 0 ? Number(cell(r, cols.patternScore)) : NaN;
           if (Number.isFinite(direct) && direct > 0) return direct;

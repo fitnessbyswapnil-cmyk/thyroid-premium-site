@@ -6,6 +6,8 @@
  * decides about the money?" decides it:
  *   "Yes, I decide on my own"                            → hidden
  *   "No, I need to discuss it with my spouse or family"  → shown
+ *   "Yes, after I discuss it at home" to the budget question → shown, even if
+ *   she then says she decides on her own (the quiz saves that answer instead)
  *   no answer (other funnels, direct visit, cleared storage, private mode,
  *   or an answer older than MONEY_DECISION_MAX_AGE_MS)    → shown
  *
@@ -20,6 +22,7 @@
  * the booked page reads it back (recallMoneyDecision). Display only: nothing
  * here is sent anywhere or touches tracking.
  */
+import { BUDGET_DISCUSS } from "./budget-answers.ts";
 import { classifyDecisionRole } from "./decision-maker.ts";
 
 export const MONEY_DECISION_KEY = "decode_money_decision";
@@ -29,7 +32,8 @@ export const MONEY_DECISION_KEY = "decode_money_decision";
 export const MONEY_DECISION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function showFamilyBlock(decisionAnswer: string | null | undefined): boolean {
-  return classifyDecisionRole(decisionAnswer ?? "") !== "sole";
+  const answer = decisionAnswer ?? "";
+  return answer === BUDGET_DISCUSS || classifyDecisionRole(answer) !== "sole";
 }
 
 type Store = Pick<Storage, "getItem" | "setItem">;

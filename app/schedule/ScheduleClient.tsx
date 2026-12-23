@@ -4,7 +4,7 @@
  * The free booking card: her email, then the calendar.
  *
  * Its only caller is the /decode quiz result screen (app/decode/DecodeQuiz.tsx),
- * once for each result: with a report, without one, and "not now". The call is
+ * once for each result that may book: with a report, and without one. The call is
  * free (D1 in audit/intended-flow.md), so there is no checkout here at all.
  *
  * It asks only for what is still missing (9-Dec-2026, WP-A14, QZ-06). She has
@@ -101,7 +101,7 @@ export type ScheduleClientProps = {
   extraAnswers?: Partial<Record<
     | "age" | "diagnosis" | "onMedication" | "struggleDuration" | "symptoms"
     | "biggestChallenge" | "triedBefore" | "amountSpent" | "goal"
-    | "commitment" | "timing" | "budget" | "decisionMaker" | "city",
+    | "commitment" | "timing" | "budget" | "decisionMaker" | "city" | "profession",
     string
   >> & { leadScore?: number; leadTier?: string };
 };

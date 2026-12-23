@@ -31,7 +31,7 @@
  *   CAP       A bounded number per run. If a rule is ever wrong, the blast
  *             radius is one batch, not the whole list.
  */
-import { isMoneyGated, isNurtureGated } from "./decode-gate.ts";
+import { isMoneyGated, offersBooking } from "./decode-gate.ts";
 import type { FlowClaim, FlowState } from "./wa-flow-state.ts";
 import { istDayKey } from "./ist-day.ts";
 
@@ -735,9 +735,9 @@ export type FreeBookingNudgeColumns = {
   /** Per-stage stamp, so stage 1 and stage 2 can never suppress each other. */
   nudgeSent: number;
   /** "Gate Outcome", written by the /decode quiz. -1 or absent means no row
-   *  is treated as "not now", which is also how a row from before the column
-   *  existed reads. See includeNurture on planFreeBookingNudges, and the
-   *  money gate there, which no stage can turn off. */
+   *  is treated as gated, which is also how a row from before the column
+   *  existed reads. See the gate in planFreeBookingNudges, which no stage can
+   *  turn off. */
   gateOutcome?: number;
 };
 
@@ -746,7 +746,8 @@ export type FreeBookingNudgeSkips = {
   alreadyBooked: number;
   alreadyNudged: number;
   paid: number;
-  /** Stamped nurture_timing ("not now") and this stage is not for her. */
+  /** Stamped nurture_timing ("not now"), on this row or on her latest quiz.
+   *  Never nudged, by any stage. */
   nurtureTiming: number;
   /** Stamped nurture_money ("Not right now" to the budget question), on this
    *  row or on her latest quiz. Never nudged, by any stage. */
@@ -782,39 +783,31 @@ export const FREE_NUDGE_STAGE2_MIN_HOURS = FREE_NUDGE_STAGE1_MAX_DAYS * 24;
 export const FREE_NUDGE_MAX_AGE_DAYS = 10;
 export const FREE_NUDGE_LIMIT = 25;
 
-// Who each stage is for (D7, audit/intended-flow.md). A woman who answered
-// "In a month or two" or "Just exploring for now" sees the same free booking,
-// framed as no rush, and gets ONLY the day-3 nudge. The next-morning nudge
-// would ask her to book the day after she told us she is not starting yet,
-// which reads as not having listened. By day 3 a single, unhurried reminder
-// is fair.
-//
-// A woman who answered "Not right now" to the budget question (nurture_money,
-// lib/decode-gate.ts) gets neither stage. That is not a stage rule: the
-// planner skips her before the stage rules are read, so no stage, present or
-// future, can reach her by setting a flag.
+// Who the stages are for: women the page offered the booking to
+// (offersBooking, lib/decode-gate.ts). A woman who answered "Not right now" to
+// the budget question, or "In a month or two" or "Just exploring for now" to
+// the timing one, saw no booking, so she gets neither stage. (Until
+// 24-Dec-2026 the timing "not now" saw the booking and got the day-3 nudge.)
+// That is not a stage rule: the planner skips her whatever the window, so no
+// stage, present or future, can reach her by setting a flag.
 //
 // The cron spreads these into planFreeBookingNudges, and the tests run the
-// same objects, so the windows and the audience cannot drift apart.
+// same objects, so the windows cannot drift apart.
 export type FreeNudgeStageRules = {
   minAgeHours: number;
   maxAgeDays: number;
-  /** May a lead stamped nurture_timing receive this stage? */
-  includeNurture: boolean;
 };
 
-/** free_booking_nudge_v1, the next morning. Eligible leads only. */
+/** free_booking_nudge_v1, the next morning. */
 export const FREE_NUDGE_STAGE1: FreeNudgeStageRules = {
   minAgeHours: FREE_NUDGE_STAGE1_MIN_HOURS,
   maxAgeDays: FREE_NUDGE_STAGE1_MAX_DAYS,
-  includeNurture: false,
 };
 
-/** free_booking_nudge_day3_v1, day 3 to day 10. Eligible AND "not now". */
+/** free_booking_nudge_day3_v1, day 3 to day 10. */
 export const FREE_NUDGE_STAGE2: FreeNudgeStageRules = {
   minAgeHours: FREE_NUDGE_STAGE2_MIN_HOURS,
   maxAgeDays: FREE_NUDGE_MAX_AGE_DAYS,
-  includeNurture: true,
 };
 
 /**
@@ -974,11 +967,6 @@ export function planFreeBookingNudges(opts: {
   /** Required so the Cal.com phone check cannot be skipped by accident. Null
    *  holds every nudge this run. See FreeNudgeCalGate. */
   cal: FreeNudgeCalGate | null;
-  /** Whether a row stamped nurture_timing in cols.gateOutcome may receive
-   *  this stage. OFF unless a stage says otherwise, so a stage added later
-   *  cannot start messaging "not now" women by accident. FREE_NUDGE_STAGE2
-   *  is the only stage that turns it on. */
-  includeNurture?: boolean;
 }): FreeBookingNudgePlan {
   const {
     rows,
@@ -989,7 +977,6 @@ export function planFreeBookingNudges(opts: {
     limit = FREE_NUDGE_LIMIT,
     bookedEmails,
     cal,
-    includeNurture = false,
   } = opts;
 
   const skipped: FreeBookingNudgeSkips = {
@@ -1034,27 +1021,23 @@ export function planFreeBookingNudges(opts: {
     }
   }
 
-  // The money gate (lib/decode-gate.ts, "Not right now" to the budget
-  // question) follows her LATEST quiz, not just the row being scanned. She can
-  // retake the quiz: a woman who answered ₹30,000 on Monday and "Not right
-  // now" on Tuesday has told us the second thing last, and her Monday row
-  // must not earn "your free slot is still open". The reverse also holds: a
-  // later paying answer releases the earlier "Not right now" row's phone, and
+  // The gate (offersBooking, lib/decode-gate.ts) follows her LATEST quiz, not
+  // just the row being scanned. She can retake the quiz: a woman who was
+  // offered the booking on Monday and answered "Not right now" or "Just
+  // exploring for now" on Tuesday has told us the second thing last, and her
+  // Monday row must not earn "your free slot is still open". The reverse also
+  // holds: a later eligible quiz releases the earlier gated row's phone, and
   // her new row is nudged as any eligible row is. Rows with no parseable time
   // cannot be ordered and say nothing here; their own stamp still counts below.
-  const moneyPhones = new Set<string>();
-  {
-    const latest = new Map<string, { at: number; money: boolean }>();
-    for (const r of rows) {
-      const row = r ?? [];
-      const p = phoneKey(cell(row, cols.phone));
-      if (!p) continue;
-      const at = parseSheetTime(cell(row, cols.createdAt));
-      if (at === null) continue;
-      const prev = latest.get(p);
-      if (!prev || at >= prev.at) latest.set(p, { at, money: isMoneyGated(cell(row, cols.gateOutcome ?? -1)) });
-    }
-    for (const [p, v] of latest) if (v.money) moneyPhones.add(p);
+  const latest = new Map<string, { at: number; gate: string }>();
+  for (const r of rows) {
+    const row = r ?? [];
+    const p = phoneKey(cell(row, cols.phone));
+    if (!p) continue;
+    const at = parseSheetTime(cell(row, cols.createdAt));
+    if (at === null) continue;
+    const prev = latest.get(p);
+    if (!prev || at >= prev.at) latest.set(p, { at, gate: cell(row, cols.gateOutcome ?? -1) });
   }
 
   const claimedPhones = new Set<string>();
@@ -1078,21 +1061,15 @@ export function planFreeBookingNudges(opts: {
       skipped.paid++;
       continue;
     }
-    // "Not right now" to the budget question: no booking nudge, ever. Not a
-    // stage rule on purpose: includeNurture opens the day-3 nudge to the
-    // timing "not now", and nothing may open any nudge to her.
-    if (
-      isMoneyGated(cell(row, cols.gateOutcome ?? -1)) ||
-      moneyPhones.has(phoneKey(cell(row, cols.phone)))
-    ) {
-      skipped.nurtureMoney++;
-      continue;
-    }
-    // Skipped here rather than by blanking her phone before planning: a
-    // blanked phone also dropped out of settledPhones above, so a "not now"
-    // row that had BOOKED stopped protecting her other rows from a nudge.
-    if (!includeNurture && isNurtureGated(cell(row, cols.gateOutcome ?? -1))) {
-      skipped.nurtureTiming++;
+    // Gated on this row or on her latest quiz: no booking nudge, ever. Not a
+    // stage rule on purpose, so nothing may open any nudge to her. Skipped
+    // here rather than by blanking her phone before planning: a blanked phone
+    // also dropped out of settledPhones above, so a gated row that had BOOKED
+    // stopped protecting her other rows from a nudge.
+    const gates = [cell(row, cols.gateOutcome ?? -1), latest.get(phoneKey(cell(row, cols.phone)))?.gate ?? ""];
+    if (!gates.every(offersBooking)) {
+      if (gates.some(isMoneyGated)) skipped.nurtureMoney++;
+      else skipped.nurtureTiming++;
       continue;
     }
 

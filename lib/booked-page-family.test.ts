@@ -14,6 +14,8 @@ import {
   MONEY_DECISION_KEY, MONEY_DECISION_MAX_AGE_MS,
   recallMoneyDecision, rememberMoneyDecision, showFamilyBlock,
 } from "./booked-page-family.ts";
+import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { partnerAskedAfter } from "./decode-commitment.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const PAGE = readFileSync(join(ROOT, "app/booking-confirmed/page.tsx"), "utf8");
@@ -134,6 +136,20 @@ test("saved answer round-trips; stale, future, garbage or missing reads as unkno
   assert.equal(showFamilyBlock(recallMoneyDecision(now, st)), true);
 });
 
+test("she will discuss it at home, then says she decides alone: the block is still shown", () => {
+  const a = { budget: BUDGET_DISCUSS, decision: YES };
+  const st = memStore(); const now = 1_800_000_000_000;
+  // The line the quiz runs at the gate (held to these words in the test below).
+  rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision, now, st);
+  assert.equal(showFamilyBlock(recallMoneyDecision(now, st)), true);
+  // Any other budget answer leaves it to the decision answer, as before.
+  for (const budget of [BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, ""]) {
+    const b = { budget, decision: YES };
+    rememberMoneyDecision(partnerAskedAfter(b) === "budget" ? b.budget : b.decision, now, st);
+    assert.equal(showFamilyBlock(recallMoneyDecision(now, st)), false, budget);
+  }
+});
+
 test("a throwing store (private mode) costs nothing", () => {
   const bad = { getItem: () => { throw new Error("x"); }, setItem: () => { throw new Error("x"); } };
   assert.doesNotThrow(() => rememberMoneyDecision(YES, 1, bad));
@@ -141,7 +157,7 @@ test("a throwing store (private mode) costs nothing", () => {
 });
 
 test("the quiz saves the answer at the gate and the page gates the block on it", () => {
-  assert.match(code(QUIZ), /rememberMoneyDecision\(a\.decision\)/);
+  assert.match(code(QUIZ), /rememberMoneyDecision\(partnerAskedAfter\(a\) === "budget" \? a\.budget : a\.decision\);/);
   const page = code(PAGE);
   assert.match(page, /setFamilyBlock\(showFamilyBlock\(recallMoneyDecision\(\)\)\)/);
   assert.match(page, /\{familyBlock && \(/);

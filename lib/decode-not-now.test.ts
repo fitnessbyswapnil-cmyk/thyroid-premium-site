@@ -1,10 +1,12 @@
 /**
- * "Not now" on /decode (D7, audit/intended-flow.md §5 and §7).
+ * "Not now" on /decode.
  *
  * A woman who answers "In a month or two" or "Just exploring for now" sees her
- * score and the SAME free booking as everyone else, framed as no rush, plus an
- * Instagram follow link. Until 28-Nov-2026 she was sent to /webinar instead,
- * and the webinar is retired. On WhatsApp she gets the day-3 nudge only.
+ * score, then "Come back when you are ready.", the way back to /decode and an
+ * Instagram follow link. No booking, and no WhatsApp nudge (24-Dec-2026, the
+ * owner's ₹20,000 brief). From 28-Nov-2026 (D7) until then she saw the same
+ * free booking as everyone else, framed as no rush, and got the day-3 nudge.
+ * Before that she was sent to /webinar, which is retired.
  *
  * The nudge rules themselves are tested in lib/free-booking-nudge.test.ts.
  * This file holds the two places those rules could be undone without a
@@ -34,7 +36,7 @@ const between = (src: string, from: string, to: string): string => {
 };
 
 const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : hasReport ? (");
-const NOT_NOW_MEANING = between(QUIZ, "const meaning = notNow ? (", ") : !booking ?");
+const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut ? (");
 
 test("nothing in the quiz links to, or talks about, the retired webinar", () => {
   const live = code(QUIZ);
@@ -42,40 +44,64 @@ test("nothing in the quiz links to, or talks about, the retired webinar", () => 
   assert.doesNotMatch(live, /NURTURE_DESTINATION|decode_nurture/);
 });
 
-test("the not-now screen books through the same free scheduler as everyone else", () => {
+test("the not-now screen offers no booking at all", () => {
   assert.ok(NOT_NOW_SCREEN.length > 0, "the not-now branch was not found; rewrite this test, do not delete it");
-  assert.match(NOT_NOW_SCREEN, /<ScheduleClient\b/);
-  // Nothing on this path can charge: ScheduleClient has no paid leg since
-  // 30-Nov (lib/free-call-tracking.test.ts holds that), so no `free` flag.
-  // The same button label as every other result. Since 9-Dec-2026 (WP-A14)
-  // the words every booking card shares live in one object, BOOKING_CARD, and
-  // each card spreads it; the label was typed on each card until then.
-  assert.match(NOT_NOW_SCREEN, /<ScheduleClient\s+\{\.\.\.BOOKING_CARD\}/, "the shared words, not a second copy");
-  assert.doesNotMatch(NOT_NOW_SCREEN, /ctaLabel=/, "no label of its own");
-  const shared = between(QUIZ, "const BOOKING_CARD = {", "} as const;");
-  assert.match(shared, /\n  ctaLabel: "Book my free session",\n/, "the same button label");
-  assert.match(NOT_NOW_SCREEN, /existingLeadId=\{leadId \|\| undefined\}/, "her lead is reused, not minted twice");
-  // One answers object for every screen, so the not-now booking writes the
-  // same sheet columns as the eligible one.
-  const uses = (QUIZ.match(/<ScheduleClient\b/g) ?? []).length;
-  assert.equal((QUIZ.match(/extraAnswers=\{bookingAnswers\}/g) ?? []).length, uses);
+  // Which outcome opens which screen: this alone decides who sees no calendar.
+  assert.match(QUIZ, /const gatedOut = shownGate === "nurture_timing";/);
+  assert.match(QUIZ, /const moneyGated = shownGate === "nurture_money";/);
+  // Its comment may say what is missing; only its code and copy are checked.
+  const live = code(NOT_NOW_SCREEN);
+  assert.doesNotMatch(live, /<ScheduleClient\b/);
+  assert.doesNotMatch(live, /<NextSteps\b/);
+  assert.doesNotMatch(live, /Book my free session|#next-step|cal\.com/i);
+  // Nothing around it sells the call either: the old no-rush framing is gone
+  // from the quiz and from the steps list.
+  assert.doesNotMatch(code(QUIZ), /notNow|noRush|No rush|Not starting yet\?|Not booking today\?/);
+  assert.doesNotMatch(code(read("app/decode/ScoreReport.tsx")), /noRush|No rush/);
+  // The meaning line and the welcome-back line speak of booking only when one follows.
+  assert.match(QUIZ, /const meaning = !booking \? undefined :/);
+  assert.match(QUIZ, /welcomeBackLine\(resumeInit\?\.name \?\? "", booking\)/);
 });
 
-test("the not-now screen says there is no rush, and offers Instagram in a new tab", () => {
-  assert.match(NOT_NOW_SCREEN, /<NextSteps hasReport=\{!!hasReport\} noRush \/>/);
+test("the not-now screen says the owner's words, with the way back in them, then Instagram, and nothing else", () => {
+  // Everything she reads on it: tags off, {" "} read as the space it is.
+  const from = NOT_NOW_SCREEN.indexOf("<div");
+  const words = code(NOT_NOW_SCREEN.slice(from)).replace(/\{" "\}/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ \./g, ".").trim();
+  assert.equal(
+    words,
+    "Come back when you are ready. " +
+      "I keep my calls for women who can start within 30 days. Your score is yours to keep. When you are ready, book from this page. " +
+      "Follow @heal_thyroid_with_swapnil on Instagram",
+    "word for word",
+  );
   assert.match(NOT_NOW_SCREEN, /href=\{NURTURE_INSTAGRAM_URL\}/);
-  assert.match(NOT_NOW_SCREEN, /target="_blank"/, "the score and the booking stay where she left them");
-  assert.match(NOT_NOW_SCREEN, /rel="noopener noreferrer"/);
-  assert.match(QUIZ, /notNow \? \{ href: "#next-step", label: "Book my free session", sub: "No rush/);
-  assert.ok(NOT_NOW_MEANING.length > 0, "the not-now meaning line was not found");
+  assert.match(NOT_NOW_SCREEN, /Follow @heal_thyroid_with_swapnil on Instagram/);
+  assert.equal((NOT_NOW_SCREEN.match(/target="_blank"/g) ?? []).length, 1, "her score stays where she left it");
+  assert.equal((NOT_NOW_SCREEN.match(/rel="noopener noreferrer"/g) ?? []).length, 1);
+  assert.match(NOT_NOW_SCREEN, /href=\{NURTURE_MONEY_RETURN_PATH\}[\s\S]{0,160}>\s*book from this page\s*<\/a>/, "the brief's own words are the link");
+  assert.doesNotMatch(NOT_NOW_SCREEN, /KSHAMA_STORY/, "the story is on the money screen only");
+  const order = ["Come back when you are ready.", "I keep my calls", "NURTURE_MONEY_RETURN_PATH", "NURTURE_INSTAGRAM_URL"].map((x) => code(NOT_NOW_SCREEN).indexOf(x));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  // The Instagram link looks as it does on the money screen, and the link inside
+  // the sentence has the same colour and underline.
+  const linkStyles = (screen: string) => [...screen.matchAll(/className="(inline-flex[^"]*)"\s+style=\{\{([^}]*)\}\}/g)].map((m) => `${m[1]}|${m[2]}`);
+  assert.deepEqual(linkStyles(NOT_NOW_SCREEN), linkStyles(MONEY_SCREEN).slice(-2, -1));
+  assert.equal((NOT_NOW_SCREEN.match(/color: "var\(--p500\)", textDecoration: "underline", textUnderlineOffset: "2px"/g) ?? []).length, 2);
+});
+
+test("a retake is a new lead: what this device remembers belongs to one lead id only", () => {
+  // She comes back, answers "This month" and must be offered the calendar.
+  assert.match(QUIZ, /const \[leadId, setLeadId\] = useState\(""\);/);
+  assert.match(QUIZ, /const id = leadId \|\| `dq_\$\{Date\.now\(\)\}_/);
+  assert.match(QUIZ, /if \(!v \|\| v\.leadId !== leadId\) return "";/);
+  assert.deepEqual([...QUIZ.matchAll(/recallGateOutcome\((\w+)\)/g)].map((m) => m[1]), ["id", "id"], "read only for the lead id in her link");
 });
 
 test("the not-now copy keeps the copy rules: no fee, no em dash, no banned words", () => {
-  for (const [where, text] of [["screen", NOT_NOW_SCREEN], ["meaning", NOT_NOW_MEANING]] as const) {
-    assert.doesNotMatch(text, /₹|299|\bfee\b|\bcosts?\b|\bpay\b/i, `${where}: the call is free, so no money words`);
-    assert.doesNotMatch(text, /—/, `${where}: no em dashes`);
-    assert.doesNotMatch(text, /\b(unlock|elevate|transform|journey|dive into)\b/i, `${where}: banned words`);
-  }
+  const text = code(NOT_NOW_SCREEN);
+  assert.doesNotMatch(text, /₹|299|\bfee\b|\bcosts?\b|\bpay\b/i, "no money words");
+  assert.doesNotMatch(text, /—/, "no em dashes");
+  assert.doesNotMatch(text, /\b(unlock|elevate|transform|journey|dive into)\b/i, "banned words");
 });
 
 test("the cron reads Gate Outcome for the free nudges, and no longer blanks not-now phones", () => {
@@ -95,8 +121,8 @@ test("the next-morning nudge is stage 1 rules, the day-3 nudge is stage 2 rules"
   assert.match(p2, /\.\.\.FREE_NUDGE_STAGE2,/);
   for (const [name, call] of [["stage 1", p1], ["stage 2", p2]] as const) {
     assert.match(call, /rows: nudgeableRows,/, name);
-    // An override after the spread would quietly change the window or the
-    // audience the planner tests prove.
+    // An override after the spread would quietly change the window the
+    // planner tests prove. Who is left out is not a stage rule at all.
     assert.doesNotMatch(code(call), /minAgeHours|maxAgeDays|includeNurture/, `${name}: no override`);
   }
   // And each plan goes out under the template it was written for.
@@ -113,8 +139,6 @@ test("the next-morning nudge is stage 1 rules, the day-3 nudge is stage 2 rules"
 // thank-you with free help instead of the booking. No booking of any kind may
 // appear on her screen, and nothing on it may name a price.
 
-const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut ? (");
-
 test("the money screen sits between the booked screen and the not-now screen", () => {
   assert.ok(MONEY_SCREEN.length > 0, "the money branch was not found; rewrite this test, do not delete it");
   const booked = QUIZ.indexOf("{already ? (");
@@ -129,13 +153,11 @@ test("the money screen offers no booking at all", () => {
   assert.doesNotMatch(live, /<ScheduleClient\b/);
   assert.doesNotMatch(live, /<NextSteps\b/);
   assert.doesNotMatch(live, /Book my free session|#next-step|cal\.com/i);
-  // The score card's own CTA: only the booking and not-now screens pass one.
+  // The score card's own CTA: only the booking screens pass one.
   assert.match(QUIZ, /const booking = done && !already && !gatedOut && !moneyGated;/);
-  assert.match(QUIZ, /const notNow = done && !already && gatedOut;/);
   const next = between(QUIZ, "next={", "/>");
-  assert.match(next, /booking \? \{ href: "#next-step"/);
-  assert.match(next, /: notNow \? \{ href: "#next-step"/);
-  assert.match(next, /: undefined/);
+  assert.match(next, /^next=\{booking \? \{ href: "#next-step", label: "Book my free session"[^}]*\} : undefined\}/);
+  assert.equal((code(QUIZ).match(/#next-step/g) ?? []).length, 1);
 });
 
 test("the money screen thanks her, gives free help, and the way back to /decode", () => {
@@ -166,6 +188,7 @@ test("the money gate is decided from her answers by id, remembered, and announce
   assert.match(QUIZ, /const outcome = gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\);\s*rememberGateOutcome\(id, outcome\);/);
   assert.match(QUIZ, /gateOutcome: outcome,/, "the outcome rides to /api/quiz-lead for the Gate Outcome column");
   assert.match(QUIZ, /strictestGateOutcome\(remembered, gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\)\)/);
+  assert.match(QUIZ, /if \(gatedOut && !already\) pushDL\(\{ event: "decode_gate_nurture_timing" \}\);/);
   assert.match(QUIZ, /if \(moneyGated && !already\) pushDL\(\{ event: "decode_gate_nurture_money" \}\);/);
   // The resume link (and her WhatsApp "View my result" button) must show the
   // same screen: the sheet's verdict is read, and can only make it stricter.
@@ -181,8 +204,8 @@ test("the money gate sends no Meta event of its own", () => {
   assert.doesNotMatch(block, /trackLead|fbq|sendServerEvent|QualifiedSchedule|Schedule\b/);
 });
 
-test("the cron's free nudges read the same Gate Outcome column for the money gate", () => {
-  // The planner skips nurture_money before any stage rule (lib/reminder-plan.ts),
+test("the cron's free nudges and the result message read the same Gate Outcome column", () => {
+  // The planner skips both gated outcomes in every stage (lib/reminder-plan.ts),
   // and the welcome planner is handed the same column for its result-only send.
   assert.match(ROUTE, /gateOutcome: freeNudgeColsBase\.gateOutcome,/);
   assert.match(ROUTE, /\{ resultOnly: c\.resultOnly, buttonsApproved: resultButtonsApproved \},/);

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { draftMessage, draftWaLink, segmentOf, firstName, GUIDE_URL } from "./draft-message.ts";
 
 test("a woman on medication who is still stuck is not told her labs are normal", () => {
@@ -135,4 +136,26 @@ test("an unusable phone yields no link rather than a broken one", () => {
 test("firstName capitalises the lowercase names the form collects", () => {
   assert.equal(firstName("sayali"), "Sayali");
   assert.equal(firstName("Kavya ravi"), "Kavya");
+});
+
+test("a woman the quiz offered no booking gets the free guide, never \"your slot is still open\"", () => {
+  const lead = { name: "Test Lead", leadId: "dq_1_test", score: 71, markers: 5, challenge: "Hair fall" };
+  for (const gate of ["nurture_timing", "nurture_money", " Nurture_Timing "]) {
+    const msg = draftMessage({ ...lead, gate });
+    assert.doesNotMatch(msg, /slot|decode\/quiz|book|consultation|It is free/i, gate);
+    assert.ok(msg.includes(GUIDE_URL), gate);
+  }
+  // Eligible, blank and missing: the booking draft, unchanged.
+  for (const gate of ["eligible", "", undefined]) assert.equal(draftMessage({ ...lead, gate }), draftMessage(lead));
+  assert.match(draftMessage(lead), /Your slot is still open here:\nhttps:\/\/www\.swapnilumbarkarfitness\.in\/decode\/quiz\?leadId=dq_1_test/);
+});
+
+test("both desk screens hand the draft her Gate Outcome cell, found by header name", () => {
+  const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  const today = read("app/api/admin/today/route.ts");
+  assert.match(today, /gateOutcome: col\(header, GATE_OUTCOME_HEADER\),/);
+  assert.match(today, /return draftMessage\(\{[\s\S]{0,120}gate: cell\(r, C\.gateOutcome\),/);
+  const dashboard = read("app/api/admin/dashboard/route.ts");
+  assert.match(dashboard, /gateOutcome: col\(GATE_OUTCOME_HEADER, -1\),/);
+  assert.match(dashboard, /draftMessage\(\{[\s\S]{0,120}gate: cols\.gateOutcome >= 0 \? cell\(r, cols\.gateOutcome\) : "",/);
 });

@@ -112,6 +112,16 @@ test("a sole decider gets the green badge and no opener to read", () => {
   assert.deepEqual(b, { label: "SOLE DECIDER", tone: "good" });
 });
 
+test("a sole decider who was asked about someone at home: that answer decides the badge", () => {
+  // "Yes, after I discuss it at home" to the budget, then "Yes, I decide on my own".
+  const sole = "Yes, I decide on my own";
+  assert.deepEqual(decisionBadge(sole, "yes"), { label: "PARTNER JOINING", tone: "good" });
+  for (const partner of ["unsure", "no"]) {
+    assert.deepEqual(decisionBadge(sole, partner), { label: "ASK AT MINUTE 1", tone: "warn", prompt: ASK_AT_MINUTE_ONE }, partner);
+  }
+  for (const partner of ["", "something else"]) assert.equal(decisionBadge(sole, partner)?.label, "SOLE DECIDER", partner);
+});
+
 test("a shared decider whose partner is joining is green — the problem is solved", () => {
   const b = decisionBadge("No, I need to discuss it with my spouse/family", "yes");
   assert.deepEqual(b, { label: "PARTNER JOINING", tone: "good" });

@@ -21,7 +21,7 @@ import { quizLeadAnswer } from "@/lib/quiz-lead-answer";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
 import { sendQuizResult } from "@/lib/whatsapp";
 import { checkTurnstile, turnstileConfig, isInternalLeadCall, INTERNAL_LEAD_HEADER, UNVERIFIED } from "@/lib/turnstile";
-import { isMoneyGated } from "@/lib/decode-gate";
+import { offersBooking } from "@/lib/decode-gate";
 import { WELCOME_DELAY_MINUTES } from "@/lib/welcome-plan";
 import { saveBookingHint } from "@/lib/booking-hints";
 import { pickClickIds } from "@/lib/click-ids";
@@ -60,6 +60,7 @@ type QuizLeadPayload = {
   timing?: string;
   budget?: string; // what she said she can invest — sales signal, never scored
   decisionMaker?: string; // whether she signs off alone — sales signal, never scored
+  profession?: string; // her "What do you do?" answer, for the Profession column
   /**
    * The commitment follow-up the /decode quiz shows only when decisionMaker is
    * not "I decide on my own": yes / unsure / no, or absent when she decides
@@ -70,15 +71,13 @@ type QuizLeadPayload = {
    * Which side of the /decode gate she landed on (lib/decode-gate.ts):
    * "eligible" (starting this week or month), "nurture_timing" ("not now": a
    * month or two out, or just exploring) or "nurture_money" ("Not right now"
-   * to the budget question). Eligible and "not now" see the same free booking,
-   * "not now" framed as no rush (D7); "Not right now" sees her score and no
-   * booking. Absent for every other entry point.
+   * to the budget question). Eligible sees the free booking; the other two see
+   * their score and no booking. Absent for every other entry point.
    *
    * A gated lead is still a lead. She gets her row, her QuizComplete and her
-   * WhatsApp score message exactly as before (for "Not right now", only the
-   * utility result, never a marketing fallback that asks her to book). The
-   * stamp exists so the free-nudge cron sends a "not now" lead only the day-3
-   * nudge and a "Not right now" lead none (lib/reminder-plan.ts).
+   * WhatsApp score message (only the utility result, never a marketing
+   * fallback that asks her to book). The stamp exists so the free-nudge cron
+   * sends neither gated lead a nudge (lib/reminder-plan.ts).
    */
   gateOutcome?: string;
   leadScore?: number;
@@ -477,11 +476,11 @@ export async function POST(req: NextRequest) {
         // (sendQuizResult in lib/whatsapp.ts). A transient failure does NOT
         // fall through: that would send a second template for a problem that
         // may be gone by the next attempt.
-        // "Not right now" to the budget: her result, or nothing. Both
+        // Gated, by budget or timing: her result, or nothing. Both
         // marketing fallbacks ask her to book (lib/decode-gate.ts).
         const { result: r, template: usedTemplate } = await sendQuizResult(
           phone, name, leadId, { score, markers }, Date.now(),
-          { resultOnly: isMoneyGated(payload.gateOutcome) },
+          { resultOnly: !offersBooking(payload.gateOutcome) },
         );
 
         console.log(
