@@ -36,6 +36,20 @@ export function showFamilyBlock(decisionAnswer: string | null | undefined): bool
   return answer === BUDGET_DISCUSS || classifyDecisionRole(answer) !== "sole";
 }
 
+/**
+ * True only when she SAID someone at home decides with her: the budget answer
+ * "Yes, after I discuss it at home", or any shared answer to the decision
+ * question. Unknown is false here, unlike showFamilyBlock: the lines this
+ * switches on speak to her as a couple ("You decide together").
+ *
+ * The quiz never asks who that person is ("my spouse or family", "at home"),
+ * so everything written from this says "they" and "them", never "he".
+ */
+export function decidesTogether(decisionAnswer: string | null | undefined): boolean {
+  const answer = decisionAnswer ?? "";
+  return answer === BUDGET_DISCUSS || classifyDecisionRole(answer) === "shared";
+}
+
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 function defaultStore(): Store | null {

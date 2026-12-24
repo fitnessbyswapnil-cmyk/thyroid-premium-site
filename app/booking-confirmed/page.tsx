@@ -8,10 +8,10 @@ import "../decode/premium/video.css";
 import "./booked.css";
 import { claimScheduleOnce, trackSchedule } from "../lib/analytics";
 import { clarityTag } from "../lib/clarity";
-import { reportsWhatsAppHref, confirmCallWhatsAppHref } from "@/lib/business-whatsapp";
+import { reportsWhatsAppHref, confirmCallWhatsAppHref, partnerInviteHref } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import { STORIES } from "../components/VideoTestimonial";
-import { recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
+import { decidesTogether, recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { handoffStore, readHandoff, scheduleDecision, type BookingHandoff } from "@/lib/booking-handoff";
 
@@ -199,8 +199,11 @@ function BookingConfirmedInner() {
   // /decode quiz answer, kept on this device (lib/booked-page-family). Unknown
   // shows it. Display only; read after mount, before the 80 ms reveal.
   const [familyBlock, setFamilyBlock] = useState(true);
+  // She said she decides with someone: that row also carries the invite.
+  const [together, setTogether] = useState(false);
   useEffect(() => {
     setFamilyBlock(showFamilyBlock(recallMoneyDecision()));
+    setTogether(decidesTogether(recallMoneyDecision()));
   }, []);
 
   useEffect(() => {
@@ -331,12 +334,21 @@ function BookingConfirmedInner() {
               </li>
               {/* Whoever decides with her (hidden when she decides alone). */}
               {familyBlock && (
-                <li className="bk-item">
-                  <span className="bk-item__icon"><Icon d={ICON.family} /></span>
-                  <span>
-                    Bring your husband or family
-                    <small>If they decide with you.</small>
-                  </span>
+                <li>
+                  <div className="bk-item">
+                    <span className="bk-item__icon"><Icon d={ICON.family} /></span>
+                    <span>
+                      {together ? "You decide together, so bring them" : "Bring your husband or family"}
+                      <small>{together ? "15 minutes at the end is enough." : "If they decide with you."}</small>
+                    </span>
+                  </div>
+                  {/* Only with a slot: the message is the date and the time. */}
+                  {together && dispDate && dispTime && (
+                    <a className="bk-invite" href={partnerInviteHref(dispDate, dispTime)} target="_blank" rel="noopener noreferrer">
+                      <Icon d={ICON.chat} size={18} />
+                      Send them the invite
+                    </a>
+                  )}
                 </li>
               )}
             </ul>

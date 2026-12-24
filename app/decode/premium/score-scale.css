@@ -253,6 +253,12 @@
   line-height: 1.45;
   color: var(--n-soft);
 }
+/* She decides with someone at home: the line above the times, a step brighter. */
+.theme-clinic.decode-premium.look-night .scale-screen .scale-call .scale-together {
+  margin-top: 8px;
+  font-weight: 600;
+  color: var(--n-ink);
+}
 /* One, two or three times share the row equally. */
 .theme-clinic.decode-premium.look-night .scale-times {
   display: grid;

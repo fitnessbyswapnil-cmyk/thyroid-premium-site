@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   MONEY_DECISION_KEY, MONEY_DECISION_MAX_AGE_MS,
-  recallMoneyDecision, rememberMoneyDecision, showFamilyBlock,
+  decidesTogether, recallMoneyDecision, rememberMoneyDecision, showFamilyBlock,
 } from "./booked-page-family.ts";
 import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { partnerAskedAfter } from "./decode-commitment.ts";
@@ -162,4 +162,32 @@ test("the quiz saves the answer at the gate and the page gates the block on it",
   assert.match(page, /setFamilyBlock\(showFamilyBlock\(recallMoneyDecision\(\)\)\)/);
   assert.match(page, /\{familyBlock && \(/);
   assert.match(page, /useState\(true\)/, "unknown must default to shown");
+});
+
+// ── She decides with someone: the line above the times, and the invite ───────
+
+test("decidesTogether: only when she said so, never on an unknown answer", () => {
+  assert.equal(decidesTogether(SPOUSE), true);
+  assert.equal(decidesTogether(BUDGET_DISCUSS), true);
+  for (const v of [YES, "", null, undefined, "something else"]) assert.equal(decidesTogether(v), false, String(v));
+});
+
+test("the score screen says it above the times, in the booking mode only, whatever she said about bringing them", () => {
+  const score = code(readFileSync(join(ROOT, "app/decode/ScoreReport.tsx"), "utf8"));
+  const line = "You decide together. Pick a time when they can join for 15 minutes.";
+  assert.match(score, new RegExp(`mode === "book" && together && \\(\\s*<p className="scale-together">${line}</p>`));
+  assert.ok(score.indexOf(line) < score.indexOf('className="scale-times"'), "above the call times");
+  const quiz = code(QUIZ);
+  assert.match(quiz, /const together = partnerAskedAfter\(a\) !== null \|\| \(resumed && decidesTogether\(recallMoneyDecision\(\)\)\);/);
+  // It changes no gate: the booking depends on nothing it reads.
+  assert.match(quiz, /const booking = done && !already && !gatedOut && !moneyGated;/);
+  assert.match(quiz, /together=\{together\}/);
+});
+
+test("the invite button is hers only, needs a slot, and nothing says he", () => {
+  const page = code(PAGE);
+  assert.match(page, /setTogether\(decidesTogether\(recallMoneyDecision\(\)\)\)/);
+  assert.match(page, /const \[together, setTogether\] = useState\(false\)/, "unknown shows no invite");
+  assert.match(page, /\{together && dispDate && dispTime && \(\s*<a className="bk-invite" href=\{partnerInviteHref\(dispDate, dispTime\)\}/);
+  assert.doesNotMatch(page, /\b(he|him) can\b|invite to him/i);
 });
