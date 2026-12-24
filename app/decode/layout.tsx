@@ -21,6 +21,7 @@ import "./premium/night-motion.css";
 import "./premium/night-desktop.css";
 import "./premium/night-quiz.css";
 import "./premium/night-offer.css";
+import "./premium/score-scale.css";
 
 // /decode PREMIUM LOOK (6-Dec-2026, owner: "Yes, build it" on
 // docs/decode-premium-plan-2026-12-06.md).

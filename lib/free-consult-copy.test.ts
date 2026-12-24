@@ -174,21 +174,22 @@ test("the calendar page shows no payment wording and formats the slot in India t
 });
 
 test("one step model from the score to the calendar", () => {
-  // The model: NextSteps on the score screen.
-  const score = read("app/decode/ScoreReport.tsx");
-  const next = score.slice(score.indexOf("export function NextSteps"), score.indexOf("return (", score.indexOf("export function NextSteps")));
-  const titles = [...next.matchAll(/title: "([^"]+)"/g)].map((m) => m[1]);
-  // Five literals for three steps: step 2 and 3 have a report / no report pair.
-  assert.deepEqual([titles[0], titles[1], titles.at(-1)], ["Pick your time", "Send your report", "Get your answer"]);
-  // Without a report, step 2 is a question for her doctor, not an order for
-  // tests: "Get the right tests" until 9-Dec-2026 (WP-A4, LEG-03).
-  assert.deepEqual(titles, ["Pick your time", "Send your report", "Ask for the right tests", "Get your answer", "Get your answer"]);
-  const steps = (next.match(/\{ title: /g) ?? []).length - 2;
-  assert.equal(steps, 3);
+  // The heading above the booking card. Its three numbered rows went with the
+  // new score screen (24-Dec-2026, the owner's brief): the free times under her
+  // score do that job, so nothing here counts steps any more.
+  const score = code(read("app/decode/ScoreReport.tsx"));
+  const at = score.indexOf("export function NextSteps()");
+  assert.ok(at > -1, "NextSteps was not found; rewrite this test, do not delete it");
+  // Read to the end of the function: its closing brace is the first one in column 0.
+  const next = score.slice(at, score.indexOf("\n}", at));
+  assert.match(next, /id="next-step"/, "the button under her score lands here");
+  assert.match(next, />\s*Your next step\s*</);
+  assert.match(next, />\s*Book your free Thyroid Root Cause Session\s*</);
+  assert.doesNotMatch(next, /<ol|<ul|<li|\.map\(|You are here|Send your report|Get your answer/);
 
   // The booking card on every result screen: the same words on each, and no
   // counter. It said "Step 1 of 3" until 9-Dec-2026, then "Step 2 of 3" until
-  // 11-Dec-2026, beside a list that numbered picking her time as step 1.
+  // 11-Dec-2026.
   const quiz = code(read("app/decode/DecodeQuiz.tsx"));
   const uses = (quiz.match(/<ScheduleClient\b/g) ?? []).length;
   // Two since 24-Dec-2026: the "not now" screen offers no booking any more.
@@ -200,8 +201,7 @@ test("one step model from the score to the calendar", () => {
   const cardAt = quiz.indexOf("const BOOKING_CARD = {");
   assert.ok(cardAt > -1, "BOOKING_CARD was not found; rewrite this test, do not delete it");
   const card = quiz.slice(cardAt, quiz.indexOf("} as const;", cardAt));
-  // Since 11-Dec-2026 the card carries no counter: the "Your next step" list
-  // above it numbers the steps, and a second count read as a contradiction.
+  // Since 11-Dec-2026 the card carries no counter.
   assert.match(card, /\n  eyebrow: "",\n/);
   assert.match(card, /\n  heading: "Pick your time",\n/);
   assert.match(card, /\n  ctaLabel: "Book my free session",\n/);
@@ -234,8 +234,8 @@ test("one step model from the score to the calendar", () => {
   // An empty eyebrow draws nothing, so no blank line sits above the heading.
   assert.match(schedule, /\{eyebrow \? \(/);
 
-  // /session-booked: the result screen's list of three, on its first, as
-  // before. This bar mirrors NextSteps above and is unchanged by WP-A14.
+  // /session-booked: the three steps from the calendar on, with her on the
+  // first, as before.
   const sb = read("app/session-booked/page.tsx");
   const block = sb.slice(sb.indexOf("const STEPS = ["), sb.indexOf("];", sb.indexOf("const STEPS = [")));
   const labels = [...block.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);

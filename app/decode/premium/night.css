@@ -711,7 +711,7 @@
 .theme-clinic.decode-premium.look-night :is(.section-label, .dp-head .section-label, .one-tap-q) {
   font-family: var(--n-title), sans-serif;
 }
-.theme-clinic.decode-premium.look-night :is(.h1-lead, .hero-stat__num, .coach-intro__num, .score-report__num) {
+.theme-clinic.decode-premium.look-night :is(.h1-lead, .hero-stat__num, .coach-intro__num) {
   font-family: var(--n-wide), sans-serif;
 }
 .theme-clinic.decode-premium.look-night .wall-c .wall-c-headline:not(.wall-c-headline-quote) .wall-c-loss {

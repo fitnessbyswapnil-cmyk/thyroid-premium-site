@@ -1,5 +1,5 @@
 /* ── /decode/quiz NIGHT LOOK ─────────────────────────────────────────────────
-   Questions, the name and number form, the score report and the booking card. */
+   Questions, the name and number form and the booking card. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page {
   --clinic-cream: var(--n-ground);
   --clinic-green: var(--n-accent);
@@ -53,32 +53,6 @@
 }
 .theme-clinic.decode-premium.look-night .cta-button {
   box-shadow: none;
-}
-/* Score report */
-.theme-clinic.decode-premium.look-night .score-report {
-  overflow: hidden;
-}
-.theme-clinic.decode-premium.look-night .score-report__num {
-  font-family: var(--font-dp-wide), sans-serif;
-  font-weight: 800;
-}
-.theme-clinic.decode-premium.look-night .score-gauge__track {
-  stroke: rgba(250, 246, 241, 0.16);
-}
-.theme-clinic.decode-premium.look-night .score-bands__item:not(.is-on) .score-bands__bar {
-  background: rgba(250, 246, 241, 0.16);
-}
-.theme-clinic.decode-premium.look-night .next-steps__item:not(:last-child)::before {
-  background: rgba(250, 246, 241, 0.16);
-}
-.theme-clinic.decode-premium.look-night .next-steps__item.is-now .next-steps__num {
-  color: #140b0d;
-}
-.theme-clinic.decode-premium.look-night .score-report__tick circle {
-  fill: var(--n-accent);
-}
-.theme-clinic.decode-premium.look-night .score-report__tick path {
-  stroke: #140b0d;
 }
 /* The reading list: dark tick on yellow, and a dash she can see. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li > span[aria-hidden="true"] svg path {
@@ -222,7 +196,7 @@
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz > div[class~="p-6"] a {
   font-weight: 600 !important;
 }
-/* The title over the steps sits in a 560px column, so it stops growing sooner. */
+/* The title over the booking card sits in a 560px column, so it stops growing sooner. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #next-step .section-title {
   max-width: 16ch;
   font-size: clamp(33px, 1.4vw + 28px, 46px);

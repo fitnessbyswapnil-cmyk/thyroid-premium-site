@@ -354,7 +354,7 @@ test("the card posts her answer both ways, before the calendar opens, and does n
   assert.doesNotMatch(CARD.slice(CARD.lastIndexOf("\n", at), at), /await|if \(/, "not awaited, not conditional");
   assert.ok(at < CARD.indexOf("window.location.href = `/session-booked"), "sent before the navigation");
   // The submit callback sees the current tick, not the first render's.
-  assert.match(CARD, /\}, \[f, busy, recordingOk\]\);/);
+  assert.match(CARD, /\}, \[f, busy, recordingOk, slot\]\);/);
 });
 
 // ── The route ───────────────────────────────────────────────────────────────

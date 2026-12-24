@@ -1,23 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { NURTURE_INSTAGRAM_URL, NURTURE_MONEY_RETURN_PATH } from "../../lib/decode-gate";
+import { timeLabel, timeParts } from "../../lib/free-times";
+import { startScale, type ScaleHandle } from "./score-scale";
 
 /**
- * The score screen, 28-Nov-2026.
+ * The score screen: a dial from green to red around a flame.
  *
- * The owner's brief: the old card (a number, "3 of 7 markers present", a list
- * of dots) looked plain and asked her to decode it herself. This one reads like
- * a short report made for her: a gauge with a word on it (Low / Moderate /
- * High), one sentence that says what the number means, the signs found in HER
- * answers each with one plain line on why it matters, and an honest footnote
- * that a score from answers is not a diagnosis.
+ * The flame is her fat burning. It opens full, then each sign found in her
+ * answers shows its name, pushes the pointer to the right and shrinks the
+ * flame. The pointer stops at her score. Holding the flame shows the goal.
+ * Under the picture come the signs as chips with one line each, then, when she
+ * can book, three free call times and the button to the booking form.
  *
- * Below it, NextSteps shows the three things that happen from here, so the
- * booking form reads as step 2 of a path she can see the end of, not a form
- * that appeared under a score.
+ * The canvas is drawn by score-scale.ts. This file holds the words and what
+ * she can tap. The look is in premium/score-scale.css.
  *
- * Nothing here is inferred. Every "found" row is a tap she made; the band is a
- * fixed cut of the same seven-marker count the quiz has always produced.
+ * Nothing here is inferred: every sign is a tap she made in the quiz.
  */
 
 export type Marker = { label: string; hit: boolean };
@@ -35,224 +35,309 @@ const WHY: Record<string, string> = {
   "In the age band where thyroid and hormones shift together": "After 40, thyroid and hormone changes often overlap.",
 };
 
-/** The standing line near every result (9-Dec-2026, WP-A4, LEG-03): under the
- *  note on every score screen, and once on the return visit that has no score
- *  to show (DecodeQuiz). Written once, here. */
+const DIAGNOSIS = "A thyroid diagnosis";
+
+/** The short name each sign carries on this screen, and its line where the
+ *  picture needs its own words. Without a line, the sign shows its WHY. */
+const SIGN: Record<string, { short: string; line?: string }> = {
+  [DIAGNOSIS]: { short: "Thyroid diagnosis", line: "Your thyroid helps set how fast you burn energy." },
+  "Weight stuck even on the tablet": { short: "Stuck despite the tablet" },
+  "Stuck for more than a year": { short: "Stuck over a year" },
+  "Eating less did not move it": { short: "Eating less did not work", line: "Eating too little can slow your burning further." },
+  "Already paid for help that did not hold": { short: "Paid help did not last" },
+  "Ten kilos or more to lose": { short: "10 kg or more to lose" },
+  "In the age band where thyroid and hormones shift together": { short: "Over 40", line: "Muscle drops with age, and fat burning slows with it." },
+};
+
+/** The standing line on the desk's snapshot, and on the return visit that has
+ *  no score to show (DecodeQuiz). Written once, here. */
 export const COACHING_LINE = "This is coaching. It does not replace your doctor or your medicine.";
 
-export type Band = { key: "low" | "moderate" | "high"; word: string };
+/** Where the picture is. `sign` and `sel` count in the order the signs are
+ *  revealed, -1 for none. */
+type Picture = {
+  sign: number;
+  landed: number;
+  ended: boolean;
+  sel: number;
+  view: "score" | "goal" | "after" | "booked";
+};
+const START: Picture = { sign: -1, landed: 0, ended: false, sel: -1, view: "score" };
 
-export function bandFor(score100: number): Band {
-  if (score100 >= 57) return { key: "high", word: "High" };
-  if (score100 >= 40) return { key: "moderate", word: "Moderate" };
-  return { key: "low", word: "Low" };
-}
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const BANDS: Band[] = [
-  { key: "low", word: "Low" },
-  { key: "moderate", word: "Moderate" },
-  { key: "high", word: "High" },
-];
-
-function Gauge({ score }: { score: number }) {
-  // Starts empty and fills once mounted. Reduced motion: the transition is
-  // dropped (globals.css and premium/score-sticky.css), so it simply renders full.
-  //
-  // 6-Dec-2026: one solid champagne arc on the night head. The yellow
-  // gradient it replaced is gone with the rest of the yellow (premium plan:
-  // no gradients). The stroke colours below are the fallback; the CSS sets them.
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setShown(score));
-    return () => cancelAnimationFrame(id);
-  }, [score]);
+function Face({ className, fill, mouth, ref }: { className: string; fill: string; mouth: string; ref: Ref<SVGSVGElement> }) {
   return (
-    <svg viewBox="0 0 240 132" className="score-gauge" aria-hidden="true">
-      <path d="M20 120 A100 100 0 0 1 220 120" pathLength={100} fill="none" className="score-gauge__track"
-        stroke="rgba(34,9,15,0.12)" strokeWidth="14" strokeLinecap="round" />
-      <path d="M20 120 A100 100 0 0 1 220 120" pathLength={100} fill="none"
-        stroke="#b01030" strokeWidth="14" strokeLinecap="round"
-        strokeDasharray="100" strokeDashoffset={100 - Math.max(shown, 1)} className="score-arc" />
+    <svg ref={ref} viewBox="0 0 100 100" aria-hidden="true" className={className}>
+      <circle cx="50" cy="50" r="48" fill={fill} />
+      <ellipse cx="34" cy="41" rx="6.5" ry="9" fill="#140b0d" />
+      <ellipse cx="66" cy="41" rx="6.5" ry="9" fill="#140b0d" />
+      <path d={mouth} stroke="#140b0d" strokeWidth="7" strokeLinecap="round" fill="none" />
     </svg>
   );
 }
 
-function Check() {
-  return (
-    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" className="score-report__tick flex-none">
-      <circle cx="10" cy="10" r="10" fill="var(--clinic-marker)" />
-      <path d="M5.6 10.4l2.9 2.8 5.9-6.2" fill="none" stroke="var(--clinic-ink)" strokeWidth="2"
-        strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export default function ScoreReport({
-  name,
-  score100,
-  hits,
-  total,
-  markers,
-  meaning,
-  next,
-  under,
-}: {
-  name: string;
+type Props = {
   score100: number;
   hits: number;
   /** How many signs there are in all: the length of the quiz's marker list. */
   total: number;
   /** null when she came back from the WhatsApp link: the score survives, her taps do not. */
   markers: Marker[] | null;
-  /** The one line under the signs that says what this means for her. */
-  meaning?: React.ReactNode;
-  /** Shown under the card when the next step is booking. */
-  next?: { href: string; label: string; sub: string };
-  /** One line directly under the score, inside the head. The quiz passes it; nothing else does. */
-  under?: React.ReactNode;
-}) {
-  const band = bandFor(score100);
-  const found = markers?.filter((m) => m.hit) ?? [];
-  const absent = markers?.filter((m) => !m.hit) ?? [];
-  const first = name.trim().split(/\s+/)[0];
+  /** "book": times and the booking button. "later": the way back for when she
+   *  can start. "plain": the picture only. */
+  mode: "book" | "later" | "plain";
+  /** The next open call times, UTC ISO. */
+  times: string[];
+  /** The time she picked, or "". */
+  picked: string;
+  onPick(iso: string): void;
+  /** One small line under the button. */
+  under?: ReactNode;
+};
+
+/** A new score is a new picture, from the start. */
+export default function ScoreReport(props: Props) {
+  return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
+}
+
+function Scale({ score100, hits, markers, mode, times, picked, onPick, under }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const goodRef = useRef<SVGSVGElement>(null);
+  const badRef = useRef<SVGSVGElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<ScaleHandle | null>(null);
+  const [pic, setPic] = useState(START);
+
+  // The signs found, in the order the picture reveals them: last in the list first.
+  const found = markers ? markers.filter((m) => m.hit).reverse() : null;
+  const signs = found ? found.length : hits;
+  const named = found !== null;
+  const names = found?.map((m) => SIGN[m.label]?.short ?? m.label);
+  const lines = found?.map((m) => SIGN[m.label]?.line ?? WHY[m.label] ?? "");
+  const diagnosed = found?.some((m) => m.label === DIAGNOSIS) ?? false;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const handle = startScale(canvas, {
+      score: score100,
+      signs,
+      reduced: reducedMotion(),
+      onSign: (sign) => setPic((x) => ({ ...x, sign })),
+      onStud: (sign) => setPic((x) => ({ ...x, landed: sign + 1, sel: named ? sign : -1 })),
+      onEnd: () => setPic((x) => ({ ...x, ended: true, sel: named && signs > 0 ? 0 : -1 })),
+      // The face at the pointer's end grows, the other one fades.
+      onFace: (p) => {
+        if (goodRef.current) {
+          goodRef.current.style.transform = `scale(${1.14 - 0.3 * p})`;
+          goodRef.current.style.opacity = String(1 - 0.5 * p);
+        }
+        if (badRef.current) {
+          badRef.current.style.transform = `scale(${0.84 + 0.3 * p})`;
+          badRef.current.style.opacity = String(0.5 + 0.5 * p);
+        }
+      },
+      onTapStud: (sign) => {
+        if (named) setPic((x) => ({ ...x, sel: sign }));
+      },
+    });
+    handleRef.current = handle;
+    return () => {
+      handle.stop();
+      handleRef.current = null;
+      setPic(START);
+    };
+  }, [score100, signs, named]);
+
+  // The chosen sign: ring its stud and bring its chip to the middle of the row.
+  useEffect(() => {
+    handleRef.current?.light(pic.sel);
+    const rail = railRef.current;
+    const chip = rail?.children[pic.sel];
+    if (!rail || !chip) return;
+    const r = rail.getBoundingClientRect();
+    const c = chip.getBoundingClientRect();
+    rail.scrollTo({
+      left: rail.scrollLeft + c.left + c.width / 2 - (r.left + r.width / 2),
+      behavior: reducedMotion() ? "auto" : "smooth",
+    });
+  }, [pic.sel]);
+
+  const hold = (on: boolean) => {
+    if (!pic.ended || !signs || on === (pic.view === "goal")) return;
+    handleRef.current?.peek(on);
+    setPic((x) => ({ ...x, view: on ? "goal" : "after" }));
+  };
+
+  const pickTime = (iso: string) => {
+    onPick(iso);
+    handleRef.current?.booked();
+    setPic((x) => ({ ...x, view: "booked" }));
+  };
+
+  const count = pic.sign + 1;
+  const head =
+    pic.view === "goal" ? "This is the goal."
+    : pic.view === "booked" ? "Good. Now book it."
+    : pic.ended ? (signs === 0 ? "No signs found." : signs === 1 ? "1 sign slows fat loss." : `${signs} signs slow fat loss.`)
+    : pic.sign < 0 ? "Full fat burning."
+    : names ? names[pic.sign]
+    : `${count} ${count === 1 ? "sign" : "signs"} found.`;
+  const sub =
+    !pic.ended || !signs || pic.view === "booked" ? ""
+    : pic.view === "goal" ? "Healthy thyroid. More fat burning."
+    : pic.view === "after" && mode !== "plain" ? "The call is where we plan the way there."
+    : "Hold the flame to see the goal.";
 
   return (
-    <div className="mx-auto mt-2 w-full max-w-[560px] text-left">
-      {/* 6-Dec-2026 premium look: a night head with champagne gold, then a
-          white sheet, one 18px card with no outline or shadow. Every colour,
-          size and space is in app/decode/premium/score-sticky.css; the words,
-          the cut-offs and the data are as they were. */}
-      <div className="score-report">
-        {/* The dark head: the number and what it means, at a glance. */}
-        <div className="score-report__head">
-          <p className="score-report__label">Your metabolism score</p>
-          {first && <p className="score-report__for">Prepared for {first}</p>}
+    <div className={`scale-screen${pic.ended ? " is-in" : ""}`} data-mode={mode}>
+      <h2 className="scale-top">Your thyroid quiz result</h2>
 
-          <div className="relative mx-auto mt-5 w-full max-w-[280px]">
-            <Gauge score={score100} />
-            <div className="absolute inset-x-0 bottom-0 text-center">
-              <span className="score-report__num" data-tabular>
-                {score100}
-              </span>
-              <span className="score-report__of"> / 100</span>
-            </div>
-          </div>
+      <div className="scale-stage scale-rise">
+        <canvas ref={canvasRef} className="scale-canvas" aria-hidden="true" />
+        {signs > 0 && (
+          <button
+            type="button"
+            className="scale-hold"
+            aria-label="Hold to see the goal"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              hold(true);
+            }}
+            onPointerUp={() => hold(false)}
+            onPointerCancel={() => hold(false)}
+            onLostPointerCapture={() => hold(false)}
+            onKeyDown={(e) => {
+              if (e.key !== " " && e.key !== "Enter") return;
+              e.preventDefault();
+              if (!e.repeat) hold(true);
+            }}
+            onKeyUp={() => hold(false)}
+            onBlur={() => hold(false)}
+            onContextMenu={(e) => e.preventDefault()}
+          />
+        )}
+      </div>
 
-          {/* The scale, so the number never has to be interpreted alone. */}
-          <div className="score-bands mx-auto mt-4 max-w-[320px]" role="img" aria-label={`Score band: ${band.word}`}>
-            {BANDS.map((b) => {
-              const on = b.key === band.key;
-              return (
-                <div key={b.key} className={`score-bands__item${on ? " is-on" : ""}`}>
-                  <div className="score-bands__bar" />
-                  <div className="score-bands__word">{b.word}</div>
-                </div>
-              );
-            })}
-          </div>
-
-          <p className="score-report__summary">
-            Your answers show <strong>{hits} of the {total} signs</strong> that keep thyroid weight stuck.
-          </p>
-          {under}
+      <div className="scale-ends scale-rise">
+        <div>
+          <Face ref={goodRef} className="scale-face scale-face--good" fill="#22c476" mouth="M28 60Q50 84 72 60" />
+          <p><b className="scale-good">Healthy thyroid</b>More fat burning</p>
         </div>
-
-        {/* The light body: which signs, and why each one matters. */}
-        <div className="score-report__body">
-          {markers && (
-            <>
-              <div className="score-report__subhead">
-                <p className="score-report__kicker">Found in your answers</p>
-                <span className="score-report__count" data-tabular>{found.length} of {total}</span>
-              </div>
-              {found.length > 0 ? (
-                <ul className="score-report__found">
-                  {found.map((m) => (
-                    <li key={m.label} className="score-report__row">
-                      <Check />
-                      <div>
-                        <p className="score-report__sign">{m.label}</p>
-                        {WHY[m.label] && <p className="score-report__why">{WHY[m.label]}</p>}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="score-report__none">None of the seven signs showed up in your answers.</p>
-              )}
-
-              {absent.length > 0 && (
-                <>
-                  <p className="score-report__kicker score-report__kicker--quiet">Not in your answers</p>
-                  <ul className="score-report__chips">
-                    {absent.map((m) => (
-                      <li key={m.label} className="score-report__chip">{m.label}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </>
-          )}
-
-          {meaning && <p className={`score-report__meaning${markers ? " has-markers" : ""}`}>{meaning}</p>}
-          <p className="score-report__note">This score comes from your answers. It is not a diagnosis.</p>
-          <p className="score-report__note">{COACHING_LINE}</p>
+        <div>
+          <p><b className="scale-bad">{diagnosed ? "Unhealthy thyroid" : "Stuck weight"}</b>Less fat burning</p>
+          <Face ref={badRef} className="scale-face scale-face--bad" fill="#ff5a4a" mouth="M30 74Q50 54 70 74" />
         </div>
       </div>
 
-      {next && (
-        <a
-          href={next.href}
-          onClick={(e) => {
-            const el = document.getElementById(next.href.replace("#", ""));
-            if (!el) return;
-            e.preventDefault();
-            el.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-          }}
-          className="cta-button score-report__next mx-auto mt-6"
-          style={{ maxWidth: "24rem", textDecoration: "none" }}
-        >
-          {next.label}
-          <span className="cta-sub">{next.sub}</span>
-        </a>
+      {/* The quiz's own live region speaks the score once, so this moving copy is silent. */}
+      <div className="scale-say scale-rise" aria-hidden="true" data-clarity-mask="true">
+        {/* A new key replays the entrance for each new headline. */}
+        <p key={`${head}${pic.view === "booked" ? picked : ""}`} className="scale-head">{head}</p>
+        <p className="scale-sub">{sub}</p>
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {pic.view === "goal" ? "This is the goal. Healthy thyroid. More fat burning." : ""}
+      </p>
+
+      {/* Signs and times are radios, drawn as chips. */}
+      {names && lines && signs > 0 && (
+        <>
+          <div ref={railRef} className="scale-signs scale-rise" role="radiogroup" aria-label="Signs found in your answers" data-clarity-mask="true">
+            {names.map((name, n) => (
+              <label key={name} className={`scale-chip${n < pic.landed ? " is-in" : ""}`}>
+                <input
+                  type="radio"
+                  name="scale-sign"
+                  value={n}
+                  checked={pic.sel === n}
+                  onChange={() => setPic((x) => ({ ...x, sel: n }))}
+                  aria-describedby={`scale-line-${n}`}
+                />
+                <span>{name}</span>
+                <span id={`scale-line-${n}`} hidden>{lines[n]}</span>
+              </label>
+            ))}
+          </div>
+          <p className="scale-why scale-rise" data-clarity-mask="true">{lines[pic.sel] ?? ""}</p>
+        </>
       )}
+
+      {mode !== "plain" && (
+        <>
+          <div className="scale-call">
+            <h3>{signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
+            <p>
+              {mode === "book"
+                ? "Your answers fit. I tell you on the free call."
+                : "I answer that on the call, when you can start within 30 days."}
+            </p>
+            {mode === "book" && times.length > 0 && (
+              <div className="scale-times" role="radiogroup" aria-label="Free call times" data-clarity-mask="true">
+                {times.map((iso, n) => {
+                  const { day, time } = timeParts(iso);
+                  return (
+                    <label key={iso} className="scale-time">
+                      <input type="radio" name="scale-time" value={n} checked={picked === iso} onChange={() => pickTime(iso)} />
+                      <span>{day} <b>{time}</b></span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <div className="scale-go">
+            {mode === "book" ? (
+              <a
+                href="#next-step"
+                className="scale-cta"
+                onClick={(e) => {
+                  const el = document.getElementById("next-step");
+                  if (!el) return;
+                  e.preventDefault();
+                  el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+                }}
+              >
+                {/* The picked time is drawn by CSS from data-when, so it is not in the link's text. */}
+                {picked ? <span data-when={timeLabel(picked)} data-clarity-mask="true">Book</span> : <span>Book my free call</span>}
+              </a>
+            ) : (
+              <a href={NURTURE_MONEY_RETURN_PATH} className="scale-cta scale-cta--quiet">
+                <span>Book when I am ready</span>
+              </a>
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="scale-foot">
+        {mode === "later" && (
+          <a
+            href={NURTURE_INSTAGRAM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="scale-follow"
+            style={{ color: "var(--p500)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+          >
+            Follow @heal_thyroid_with_swapnil on Instagram
+          </a>
+        )}
+        {under}
+        <p>From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.</p>
+      </div>
     </div>
   );
 }
 
-/**
- * What happens after the score, as three steps she can see the end of. Step 1
- * is the form directly below; the other two are what that booking buys her.
- * Shown only above a booking: a gated woman (lib/decode-gate.ts) sees none.
- */
-export function NextSteps({ hasReport }: { hasReport: boolean }) {
-  const steps = [
-    { title: "Pick your time", body: "Right below. It takes about a minute.", now: true },
-    hasReport
-      ? { title: "Send your report", body: "On WhatsApp, before the call. TSH, T3 and T4 are enough.", now: false }
-      : { title: "Ask for the right tests", body: "I tell you which tests are worth asking your doctor about.", now: false },
-    hasReport
-      ? { title: "Get your answer", body: "60 minutes, one to one. I go through your report with you, in plain words, and show you your blocker.", now: false }
-      : { title: "Get your answer", body: "60 minutes, one to one. We work from your answers, and you leave with a plan to start.", now: false },
-  ];
+/** The heading over the booking form, and where the score screen's button lands.
+ *  Shown only above a booking: a gated woman (lib/decode-gate.ts) sees none. */
+export function NextSteps() {
   return (
     <div id="next-step" className="mx-auto mt-12 w-full max-w-[560px] text-left" style={{ scrollMarginTop: 16 }}>
       <p className="next-steps__label">Your next step</p>
       <h2 className="section-title mx-auto mt-2 text-balance text-center">Book your free Thyroid Root Cause Session</h2>
-      <ol className="next-steps mt-7 list-none p-0">
-        {steps.map((s, n) => (
-          <li key={s.title} className={`next-steps__item${s.now ? " is-now" : ""}`}>
-            <span className="next-steps__num" aria-hidden="true">{n + 1}</span>
-            <div>
-              <p className="next-steps__title">
-                {s.title}
-                {s.now && <span className="next-steps__now">You are here</span>}
-              </p>
-              <p className="next-steps__body">{s.body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }

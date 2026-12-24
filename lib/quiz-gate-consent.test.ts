@@ -243,12 +243,12 @@ test("the words she reads at the gate and under her score are the approved ones"
   assert.equal(words, "Sent to WhatsApp 98xxxxxx12. Wrong number? Change it.");
 });
 
-test("the line sits directly under the score, in the report's head, and only the quiz puts it there", () => {
+test("the line sits under the button, above the standing line, and only the quiz puts it there", () => {
   assert.match(QUIZ, /const sentLine = sentTo \? \(\s*<p className=\{s\.sentTo\}>/);
   assert.match(QUIZ, /<ScoreReport[\s\S]*?under=\{sentLine\}\s*\/>/);
   const report = code(read("app/decode/ScoreReport.tsx"));
-  const head = report.slice(at(report, '<div className="score-report__head">'), at(report, '<div className="score-report__body">'));
-  assert.ok(at(head, 'className="score-report__summary"') < at(head, "{under}"), "after the line that says how many signs");
+  // lib/score-screen.test.ts reads the order off the drawn page.
+  assert.equal([...report.matchAll(/\{under\}/g)].length, 1, "drawn once");
   // The report itself knows nothing about a number: it draws what it is handed.
   assert.doesNotMatch(report, /phone|sentTo|maskIndianMobile/i);
 });

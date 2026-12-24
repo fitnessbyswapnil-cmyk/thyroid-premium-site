@@ -13,16 +13,15 @@ import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig, calUtmEntries } from "@/lib/cal-metadata";
 import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
 import { recordingOkLabel } from "@/lib/consent-wording";
+import { isSlot, timeLabel } from "@/lib/free-times";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
 
-// The same three steps the score screen on /decode/quiz lists (NextSteps in
-// app/decode/ScoreReport.tsx): this calendar is the first of them, picking her
+// The three steps from here: this calendar is the first of them, picking her
 // time. Until 30-Nov this page showed a four-step bar (profile, details, time,
 // confirmed) left over from the paid flow, with her on step 3.
-// The booking card above the calendar carries no step counter of its own
-// (removed 11-Dec-2026); the "Your next step" list numbers the steps.
-// This bar and the list it mirrors are unchanged.
+// The booking card before the calendar carries no step counter of its own
+// (removed 11-Dec-2026).
 const STEPS = [
   { id: 1, label: "Pick your time" },
   { id: 2, label: "Send your report" },
@@ -99,6 +98,7 @@ function CalcomStep({
   recordingOk = "",
   leadId = "",
   orderId = "",
+  slot = "",
 }: {
   onBooked: (date: string, time: string, uid: string) => void;
   /** Her answer to the recording question on the booking card: "yes", "no", or "" when unknown. */
@@ -108,6 +108,8 @@ function CalcomStep({
   prefillPhone?: string;
   leadId?: string;
   orderId?: string;
+  /** The open time she picked under her score, as UTC ISO, or "" for none. */
+  slot?: string;
 }) {
   // Idempotency: redirect fires AT MOST once per mount, even if Cal.com emits
   // bookingSuccessful more than once.
@@ -231,10 +233,10 @@ function CalcomStep({
           className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
           style={{ fontFamily: "var(--font-display), Georgia, serif" }}
         >
-          Choose a time that works for you
+          {slot ? "Confirm your time" : "Choose a time that works for you"}
         </h2>
         <p className="mx-auto mt-2.5 max-w-[var(--measure-caption)] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[#6b6157]">
-          Swapnil personally reviews your intake before the call. Pick any open slot below.
+          Swapnil personally reviews your intake before the call. {slot ? "Confirm it below." : "Pick any open slot below."}
         </p>
       </div>
 
@@ -289,6 +291,10 @@ function CalcomStep({
           style={{ width: "100%", height: "100%", minHeight: "640px", overflow: "scroll" }}
           config={{
             layout: "month_view",
+            // Cal.com opens on the details form for this time. It reads `slot`
+            // from the iframe's query string, where the embed writes every
+            // config key. The embed reads this config once, on first render.
+            ...(slot ? { slot } : {}),
             ...(prefillName ? { name: prefillName } : {}),
             ...(prefillEmail ? { email: prefillEmail } : {}),
             // Cal.com smsReminderNumber / attendeePhoneNumber prefill (WhatsApp).
@@ -346,6 +352,9 @@ export default function SessionBooked() {
   // BOOKING_CREATED webhook can tie a booking back to the right lead/payment.
   const [leadId, setLeadId] = useState("");
   const [orderId, setOrderId] = useState("");
+  // The time she picked under her score, once the calendar says it is still
+  // open. "" when there is none to pass, null while that is being asked.
+  const [slot, setSlot] = useState<string | null>(null);
   const submittedRef = useRef(false);     // guards the booking redirect (once)
   const purchaseFiredRef = useRef(false); // guards the page-load Purchase (once)
 
@@ -447,6 +456,33 @@ export default function SessionBooked() {
       }
     })();
     return () => { cancelled = true; };
+  }, []);
+
+  // ── The time she picked ──────────────────────────────────────────────────────
+  // Cal.com does not say on opening that a time is taken, so a stored one is
+  // checked first. Taken, past, malformed or no answer in 5 seconds: no time is
+  // passed and she sees the normal calendar. With none stored nothing is asked.
+  useEffect(() => {
+    let cancelled = false;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    (async () => {
+      let open = "";
+      try {
+        const picked: unknown = JSON.parse(localStorage.getItem(NATIVE_BOOKING_KEY) || "{}").slot;
+        if (isSlot(picked) && Date.parse(picked) > Date.now()) {
+          const res = await fetch(`/api/free-times?at=${encodeURIComponent(picked)}`, { cache: "no-store", signal: ctl.signal });
+          const json = (await res.json()) as { open?: boolean };
+          if (json.open === true) open = picked;
+        }
+      } catch { /* no answer: the normal calendar */ }
+      if (!cancelled) setSlot(open);
+    })();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      ctl.abort();
+    };
   }, []);
 
   // ── A browser Purchase on page load, fired ONLY when an order id is present ──
@@ -578,7 +614,7 @@ export default function SessionBooked() {
       >
         <ProgressStepper activeStep={1} />
 
-        {access === "checking" && (
+        {(access === "checking" || (access === "granted" && slot === null)) && (
           <div className="py-20 text-center">
             <div
               className="mx-auto mb-4 h-10 w-10 rounded-full border-2"
@@ -636,7 +672,7 @@ export default function SessionBooked() {
         )}
 
         <AnimatePresence mode="wait">
-          {access === "granted" && (
+          {access === "granted" && slot !== null && (
           <motion.div
             key="booking"
             initial={{ opacity: 0, y: 16 }}
@@ -665,8 +701,8 @@ export default function SessionBooked() {
                   Your place is held{step1Data?.name ? `, ${step1Data.name.split(" ")[0]}` : ""}.
                 </p>
               </div>
-              <p className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
-                Pick your call time below.
+              <p data-clarity-mask={slot ? "true" : undefined} className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
+                {slot ? `Confirm your time below: ${timeLabel(slot)}.` : "Pick your call time below."}
               </p>
               <p className="mt-1.5 text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>
                 After booking, send your latest thyroid reports (TSH, T3, T4) on WhatsApp — Swapnil reviews them personally before your call.
@@ -681,6 +717,7 @@ export default function SessionBooked() {
               recordingOk={recordingOk}
               leadId={leadId}
               orderId={orderId}
+              slot={slot}
             />
           </motion.div>
           )}

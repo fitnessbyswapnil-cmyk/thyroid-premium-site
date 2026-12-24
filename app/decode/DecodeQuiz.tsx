@@ -98,6 +98,7 @@ import {
   strictestGateOutcome,
   type GateOutcome,
 } from "@/lib/decode-gate";
+import { FREE_TIMES_SHOWN, isSlot } from "@/lib/free-times";
 import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
@@ -317,7 +318,12 @@ const GATE_AGREE = quizGateLabelParts();
 /** How long "Change it" stays under her score (lib/phone-check.ts). */
 const NUMBER_CHANGE_WINDOW_MS = NUMBER_CHANGE_WINDOW_MINUTES * 60_000;
 const READING_LINE = "Reading your answers";
-const SCORE_LINE = "Here is what your answers show.";
+/** The one sentence a screen reader hears on the score screen. The dial, its
+ *  moving words and the counting number are silent. */
+const scoreSentence = (score100: number, signs: number) =>
+  `Your score is ${score100} of 100. ${signs === 0 ? "No signs found." : signs === 1 ? "1 sign slows fat loss." : `${signs} signs slow fat loss.`}`;
+/** How long the page waits for the free call times before it shows none. */
+const FREE_TIMES_TIMEOUT_MS = 6000;
 /** A returning woman whose row holds no score: no gauge, no count, these
  *  words instead. The last sentence is said only when a booking follows. */
 const welcomeBackLine = (name: string, canBook: boolean) =>
@@ -331,10 +337,8 @@ const RESUME_NOTE =
  * without one). One object, spread into each card, so the counter and the
  * button cannot differ from one result to the next.
  *
- * No step counter above the heading (11-Dec-2026): the "Your next step" list
- * just above the card already numbers the steps, with picking her time as 1,
- * so a second count here read as a contradiction. The empty eyebrow hides the
- * line (ScheduleClient renders no eyebrow when it is "").
+ * No step counter above the heading (11-Dec-2026). The empty eyebrow hides
+ * the line (ScheduleClient renders no eyebrow when it is "").
  */
 const BOOKING_CARD = {
   wrapper: "div",
@@ -465,6 +469,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // already seen gated, or the sheet says she was. The fresh run derives the
   // same thing from her answers (a.budget, a.timing).
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
+  // The next free call times (UTC ISO) from /api/free-times, and the one she
+  // tapped under her score. `picked` goes to the booking card and nowhere else.
+  const [times, setTimes] = useState<string[]>([]);
+  const [picked, setPicked] = useState("");
+  const timesAsked = useRef(false);
 
   // Resume link from WhatsApp: /decode/quiz?leadId=<id> reopens her result
   // and the booking, nothing asked twice. The link carries her lead id only;
@@ -640,8 +649,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // device or the sheet remembers, the strictest winning.
   //  - "Not right now" to the budget question: her score, then a thank-you
   //    and free help, and NO booking anywhere on the screen (moneyGated).
-  //  - The two "not now" answers to the timing question: her score, then
-  //    "Come back when you are ready." and NO booking either (gatedOut).
+  //  - The two "not now" answers to the timing question: her score with the
+  //    way back to /decode, and NO booking either (gatedOut).
   // Every other answer, including an unanswered question, is eligible. The
   // other budget answers and the decision-maker are deliberately NOT inputs.
   const shownGate: GateOutcome = done
@@ -682,6 +691,29 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
+  // What sits under the score picture: the question, the times and the button;
+  // the "when you can start within 30 days" line; or nothing.
+  const mode = booking ? "book" : gatedOut && !already ? "later" : "plain";
+  // Free call times, asked for once: at the gate, so they are ready when her
+  // score is, or on a return visit when her score is known. Only for a woman
+  // who is offered the booking. Any failure leaves the list empty, which hides
+  // the row.
+  const wantTimes = atGate
+    ? gateOutcome({ timing: a.timing, budget: a.budget }) === "eligible"
+    : booking && !resumeLoading && !noScore;
+  useEffect(() => {
+    if (!wantTimes || timesAsked.current) return;
+    timesAsked.current = true;
+    const stop = new AbortController();
+    const limit = window.setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
+    fetch("/api/free-times", { signal: stop.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { times?: unknown } | null) => {
+        if (Array.isArray(d?.times)) setTimes(d.times.filter(isSlot).slice(0, FREE_TIMES_SHOWN));
+      })
+      .catch(() => {})
+      .finally(() => window.clearTimeout(limit));
+  }, [wantTimes]);
   const meaning = !booking ? undefined : resumed ? undefined : hasReport ? (
     score100 >= 57
       ? <>Most women who score this high have a report they were told is &ldquo;normal&rdquo; and a weight that still will not move. In 60 minutes I go through yours with you, in plain words, and tell you <strong>what to change first</strong>.</>
@@ -832,7 +864,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           ? READING_LINE
           : noScore
             ? welcomeBackLine(resumeInit?.name ?? "", booking)
-            : SCORE_LINE;
+            : scoreSentence(score100, shownHits);
 
   /** The screen she is leaving, copied and slid out over the new one so the
    *  two pass each other. A still copy: inert, hidden from screen readers,
@@ -964,6 +996,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     }, READING_TOTAL_MS);
     return () => window.clearTimeout(t);
   }, [phase]);
+
+  // A resume link with a stored score: open at the top of the score picture, so
+  // the times and the button fit on a short phone. Not if she has scrolled.
+  const showsSavedScore = resumed && statusLoaded && !noScore;
+  useLayoutEffect(() => {
+    if (showsSavedScore && window.scrollY === 0) stageRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [showsSavedScore]);
 
   // After each new screen: bring its top into view if she had scrolled down
   // to tap, and put keyboard focus somewhere useful.
@@ -1115,6 +1154,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         {RESUME_NOTE}
       </p>
     ) : null;
+    // What her score means for the call, above the booking card. Set only when
+    // she can book and her answers are on this device.
+    const meaningNote = meaning ? (
+      <p className="mx-auto mt-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+        {meaning}
+      </p>
+    ) : null;
     // Both booking cards (with a report, and without one) carry the same
     // answers into the same sheet columns.
     const bookingAnswers = {
@@ -1138,21 +1184,26 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     };
     return (
       <Shell announce={announce}>
-        <div ref={stageRef} className={`${s.stage} ${s.plain} ${s.scoreLine}`}>
-          <h2 className={s.ask} data-ask>
-            {noScore ? welcomeBackLine(resumeInit?.name ?? "", booking) : SCORE_LINE}
-          </h2>
+        {/* With a score this is only the point the page scrolls to: the top of
+            the score picture. Without one it holds the welcome-back line. */}
+        <div ref={stageRef} className={noScore ? `${s.stage} ${s.plain} ${s.scoreLine}` : undefined}>
+          {noScore && (
+            <h2 className={s.ask} data-ask>
+              {welcomeBackLine(resumeInit?.name ?? "", booking)}
+            </h2>
+          )}
         </div>
-        {/* No stored score on a return visit: no gauge and no count at all. */}
+        {/* No stored score on a return visit: no picture and no count at all. */}
         {!noScore && (
           <ScoreReport
-            name={resumeInit?.name || gate.name}
             score100={score100}
             hits={shownHits}
             total={MARKER_COUNT}
             markers={resumed ? null : ms}
-            meaning={meaning}
-            next={booking ? { href: "#next-step", label: "Book my free session", sub: "Your next step \u00b7 about a minute" } : undefined}
+            mode={mode}
+            times={times}
+            picked={picked}
+            onPick={setPicked}
             under={sentLine}
           />
         )}
@@ -1196,8 +1247,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // "Not right now" to the budget question (lib/decode-gate.ts). The
           // coaching is paid and she has said she cannot invest now, so there
           // is no booking here at all: no scheduler, no "Book my free session",
-          // and ScoreReport gets no `next` button. She gets a thank-you, free
-          // help, and the way back to /decode for when she is ready. No price.
+          // and ScoreReport's "plain" mode shows no times and no button. She
+          // gets a thank-you, free help, and the way back to /decode for when
+          // she is ready. No price.
           // Links carry colour and underline in style (globals.css link reset);
           // the free help opens in a new tab so her score stays where it is.
           <div
@@ -1247,14 +1299,19 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               </a>
             </p>
           </div>
+        ) : gatedOut && !noScore ? (
+          // "Not now" with a score: ScoreReport's "later" mode already holds
+          // the 30-day line, the way back to /decode and Instagram.
+          null
         ) : gatedOut ? (
-          // "Not now": she said she is starting a month or two out, or is just
-          // exploring. The calls are kept for women who can start within 30
-          // days, so there is no booking here: no scheduler, no "Book my free
-          // session", and ScoreReport gets no `next` button. She gets
-          // the way back to /decode ("book from this page"), where she takes
-          // the quiz again when she is ready, and Instagram, styled as on the
-          // money card above.
+          // "Not now" on a return visit with no stored score: there is no
+          // picture to say it, so this card does. She said she is starting a
+          // month or two out, or is just exploring. The calls are kept for
+          // women who can start within 30 days, so there is no booking here:
+          // no scheduler and no "Book my free session". She gets the way back
+          // to /decode ("book from this page"), where she takes the quiz again
+          // when she is ready, and Instagram, styled as on the money card
+          // above.
           <div
             className="mx-auto mt-8 max-w-[560px] p-6 text-left"
             style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}
@@ -1287,7 +1344,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           </div>
         ) : hasReport ? (
           <>
-            <NextSteps hasReport />
+            <NextSteps />
+            {meaningNote}
             <div className="mt-6 text-left">
               <ScheduleClient
                 {...BOOKING_CARD}
@@ -1295,12 +1353,14 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
                 extraAnswers={bookingAnswers}
+                slot={picked || undefined}
               />
             </div>
           </>
         ) : (
           <>
-            <NextSteps hasReport={false} />
+            <NextSteps />
+            {meaningNote}
             {resumeNote}
             <div className="mt-6 text-left">
               <ScheduleClient
@@ -1309,6 +1369,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
                 extraAnswers={bookingAnswers}
+                slot={picked || undefined}
               />
             </div>
 

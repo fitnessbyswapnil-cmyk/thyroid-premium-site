@@ -2,8 +2,10 @@
  * "Not now" on /decode.
  *
  * A woman who answers "In a month or two" or "Just exploring for now" sees her
- * score, then "Come back when you are ready.", the way back to /decode and an
- * Instagram follow link. No booking, and no WhatsApp nudge (24-Dec-2026, the
+ * score with the way back to /decode and an Instagram follow link in it
+ * (ScoreReport's "later" mode; lib/score-screen.test.ts draws it). On a return
+ * visit with no stored score there is no picture, so a card says it: "Come back
+ * when you are ready." No booking, and no WhatsApp nudge (24-Dec-2026, the
  * owner's ₹20,000 brief). From 28-Nov-2026 (D7) until then she saw the same
  * free booking as everyone else, framed as no rush, and got the day-3 nudge.
  * Before that she was sent to /webinar, which is retired.
@@ -36,7 +38,8 @@ const between = (src: string, from: string, to: string): string => {
 };
 
 const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : hasReport ? (");
-const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut ? (");
+const NOT_NOW_WITH_SCORE = between(QUIZ, ") : gatedOut && !noScore ? (", ") : gatedOut ? (");
+const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut && !noScore ? (");
 
 test("nothing in the quiz links to, or talks about, the retired webinar", () => {
   const live = code(QUIZ);
@@ -58,6 +61,9 @@ test("the not-now screen offers no booking at all", () => {
   // from the quiz and from the steps list.
   assert.doesNotMatch(code(QUIZ), /notNow|noRush|No rush|Not starting yet\?|Not booking today\?/);
   assert.doesNotMatch(code(read("app/decode/ScoreReport.tsx")), /noRush|No rush/);
+  // With a score, nothing is drawn under the picture: its "later" mode holds
+  // the way back and Instagram.
+  assert.equal(code(NOT_NOW_WITH_SCORE).replace(") : gatedOut && !noScore ? (", "").trim(), "null");
   // The meaning line and the welcome-back line speak of booking only when one follows.
   assert.match(QUIZ, /const meaning = !booking \? undefined :/);
   assert.match(QUIZ, /welcomeBackLine\(resumeInit\?\.name \?\? "", booking\)/);
@@ -143,8 +149,11 @@ test("the money screen sits between the booked screen and the not-now screen", (
   assert.ok(MONEY_SCREEN.length > 0, "the money branch was not found; rewrite this test, do not delete it");
   const booked = QUIZ.indexOf("{already ? (");
   const money = QUIZ.indexOf(") : moneyGated ? (");
-  const notNow = QUIZ.indexOf(") : gatedOut ? (");
-  assert.ok(booked > 0 && booked < money && money < notNow, "already booked wins, then money, then not now");
+  const notNow = QUIZ.indexOf(") : gatedOut && !noScore ? (");
+  const notNowNoScore = QUIZ.indexOf(") : gatedOut ? (");
+  assert.ok(booked > 0 && booked < money && money < notNow && notNow < notNowNoScore, "already booked wins, then money, then not now");
+  // The booking cards come after all of them.
+  assert.ok(notNowNoScore < QUIZ.indexOf("<ScheduleClient"));
 });
 
 test("the money screen offers no booking at all", () => {
@@ -153,11 +162,12 @@ test("the money screen offers no booking at all", () => {
   assert.doesNotMatch(live, /<ScheduleClient\b/);
   assert.doesNotMatch(live, /<NextSteps\b/);
   assert.doesNotMatch(live, /Book my free session|#next-step|cal\.com/i);
-  // The score card's own CTA: only the booking screens pass one.
+  // The score picture's own times and button: only "book" mode draws them
+  // (lib/score-screen.test.ts), and only a woman who can book is in it.
   assert.match(QUIZ, /const booking = done && !already && !gatedOut && !moneyGated;/);
-  const next = between(QUIZ, "next={", "/>");
-  assert.match(next, /^next=\{booking \? \{ href: "#next-step", label: "Book my free session"[^}]*\} : undefined\}/);
-  assert.equal((code(QUIZ).match(/#next-step/g) ?? []).length, 1);
+  assert.match(QUIZ, /const mode = booking \? "book" : gatedOut && !already \? "later" : "plain";/);
+  assert.match(QUIZ, /<ScoreReport[^>]*?\n\s+mode=\{mode\}\n/);
+  assert.equal((code(QUIZ).match(/#next-step/g) ?? []).length, 0, "the quiz itself links to no booking");
 });
 
 test("the money screen thanks her, gives free help, and the way back to /decode", () => {
