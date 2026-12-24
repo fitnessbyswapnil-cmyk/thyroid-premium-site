@@ -229,9 +229,10 @@ test("the coaching block says what she gets, what it costs and who decides, in t
     said(block.match(/<p className="offer-price">([\s\S]*?)<\/p>/)?.[1] ?? ""),
     "From ₹20,000 for 3 months. You can pay in 2 parts.",
   );
-  // The block's look: last in the layout's list, and only on this look.
+  // The block's look: last of the page's sheets, and only on this look. The one
+  // after it is the quiz's score screen, whose rules reach no other element.
   const imports = [...read("app/decode/layout.tsx").matchAll(/^import "(\.\/premium\/[^"]+)";$/gm)].map((m) => m[1]);
-  assert.equal(imports.at(-1), "./premium/night-offer.css");
+  assert.deepEqual(imports.slice(-2), ["./premium/night-offer.css", "./premium/score-scale.css"]);
   const css = uncommented(read("app/decode/premium/night-offer.css"));
   for (const [, selector] of css.matchAll(/([^{};]+)\{/g)) {
     if (selector.trim().startsWith("@")) continue;
@@ -494,9 +495,10 @@ test.todo("the proof sentence is on /decode under the headline, with the owner's
 const CURE_WORDS = /\b(heal|heals|cure|cures|reverse|reverses|reversal)\b/i;
 /** The first such word in what a file writes, or "" when it is clean.
  *  Comments are stripped (they quote old lines); the Instagram handle is his
- *  account's name, not copy. */
+ *  account's name, not copy; and `.reverse()` with nothing in its brackets is
+ *  JavaScript turning a list around, not a word she reads. */
 const cureWordIn = (source: string) =>
-  uncommented(source).replace(/(?:https?:\/\/)?(?:www\.)?instagram\.com\/[\w.]+/gi, " ").match(CURE_WORDS)?.[0] ?? "";
+  uncommented(source).replace(/(?:https?:\/\/)?(?:www\.)?instagram\.com\/[\w.]+/gi, " ").replace(/\)\.reverse\(\)/g, ")").match(CURE_WORDS)?.[0] ?? "";
 
 test("no cure word in what /decode or the after-call PDF writes", () => {
   // 8-Dec-2026 (WP-A2, ADS-07).
@@ -513,6 +515,8 @@ test("no cure word in what /decode or the after-call PDF writes", () => {
   assert.equal(cureWordIn("<p>I heal your metabolism</p>"), "heal");
   assert.equal(cureWordIn('const A = "A thyroid reversal programme";'), "reversal");
   assert.equal(cureWordIn("will not Reverse on their own"), "Reverse");
+  assert.equal(cureWordIn("const last = list.filter((m) => m.hit).reverse();"), "");
+  assert.equal(cureWordIn("<p>Your thyroid can reverse.</p>"), "reverse");
   assert.equal(cureWordIn("<p>Healthy meals, cured of nothing, in reversed order</p>"), "");
   assert.equal(cureWordIn("{/* the risk-reversal sentence */}\n// heal\n<p>Plain</p>"), "");
   assert.equal(cureWordIn('href="https://www.instagram.com/heal.example"'), "");
@@ -600,23 +604,25 @@ test("the page, the quiz and the result say what a coach does, in these words", 
       "You do not have a blood report yet, and that is fine. In the session I tell you <strong>which tests are worth asking your doctor about</strong>, and we work from your answers until the results are in.",
     ),
   );
-  // The three steps under the score.
-  const score = rendered("app/decode/ScoreReport.tsx");
-  assert.ok(score.includes('{ title: "Ask for the right tests", body: "I tell you which tests are worth asking your doctor about.", now: false }'));
-  assert.ok(score.includes('body: "60 minutes, one to one. I go through your report with you, in plain words, and show you your blocker.", now: false }'));
+  // Said once, above the booking card, on each of the two screens that offer
+  // one. It sat inside the score card until 24-Dec-2026.
+  assert.match(quiz, /const meaningNote = meaning \? \(\s*<p className="[^"]*">\s*\{meaning\}\s*<\/p>\s*\) : null;/);
+  assert.equal((quiz.match(/<NextSteps \/>\s*\{meaningNote\}/g) ?? []).length, 2, "directly under the next-step heading");
+  assert.equal((quiz.match(/\{meaningNote\}/g) ?? []).length, 2);
 
-  // The standing line: typed once, shown under the note on every score card,
-  // and once on the return visit that has no score card.
+  // The standing line. The score screen says it in the owner's shorter words
+  // (24-Dec-2026, his brief), typed once and drawn for every woman with a
+  // score (lib/score-screen.test.ts renders it). The return visit with no
+  // score says COACHING_LINE.
+  const score = rendered("app/decode/ScoreReport.tsx");
   assert.ok(score.includes(`export const COACHING_LINE = "${COACHING_LINE}";`));
-  assert.match(
-    score,
-    /<p className="score-report__note">This score comes from your answers\. It is not a diagnosis\.<\/p>\s*<p className="score-report__note">\{COACHING_LINE\}<\/p>/,
-    "directly under the not-a-diagnosis note, in the same style",
+  assert.equal(
+    score.split("From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.").length - 1,
+    1,
+    "word for word, typed once",
   );
-  const card = score.slice(score.indexOf("export default function ScoreReport"), score.indexOf("export function NextSteps"));
-  assert.equal((card.match(/\{COACHING_LINE\}/g) ?? []).length, 1, "once on the score card");
   assert.match(quiz, /\{noScore && \(\s*<p className="[^"]*">\s*\{COACHING_LINE\}\s*<\/p>\s*\)\}/, "the no-score return visit says it too");
-  assert.equal((quiz.match(/\{COACHING_LINE\}/g) ?? []).length, 1, "once in the quiz: the score card says it everywhere else");
+  assert.equal((quiz.match(/\{COACHING_LINE\}/g) ?? []).length, 1, "once in the quiz: the score screen says its own line everywhere else");
   const typed = (src: string) => (src.match(/It does not replace your doctor/g) ?? []).length;
   assert.deepEqual([typed(score), typed(quiz), typed(code)], [1, 0, 0], "typed once, in ScoreReport.tsx");
 });

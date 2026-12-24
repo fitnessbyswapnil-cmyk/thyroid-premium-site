@@ -16,7 +16,6 @@ import { join } from "node:path";
 const root = (p: string) => join(import.meta.dirname, "..", p);
 const read = (p: string) => readFileSync(root(p), "utf8");
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
-const REPORT = read("app/decode/ScoreReport.tsx");
 
 const between = (src: string, from: string, to: string): string => {
   const start = src.indexOf(from);
@@ -76,11 +75,8 @@ test("the marker count is counted off the list, with no literal 7 in the maths o
   assert.match(QUIZ, /const scoreNow = Math\.round\(\(hitsNow \/ MARKER_COUNT\) \* 100\);/);
   assert.equal((QUIZ.match(/\/\$\{MARKER_COUNT\}\)`/g) ?? []).length, 2, "both sheet sentences write the count from the list");
   assert.match(QUIZ, /total=\{MARKER_COUNT\}/);
-  assert.ok(!REPORT.includes("of the 7 signs"));
-  // The count beside the list. (The file's history comment may still say "3 of 7".)
-  assert.doesNotMatch(REPORT, /\} of 7\b/);
-  assert.match(REPORT, /\{hits\} of the \{total\} signs/);
-  assert.match(REPORT, /\{found\.length\} of \{total\}/);
+  // The score picture takes its studs, words and pointer from what it is
+  // handed; lib/score-screen.test.ts holds it to that.
 });
 
 test("there are seven markers, the number her WhatsApp result quotes", () => {
@@ -102,7 +98,7 @@ test("a return visit draws no number until her row has answered, and none at all
   const report = QUIZ.indexOf("<ScoreReport");
   assert.ok(loading > 0 && loading < report, "the waiting screen returns before the report can be drawn");
   assert.doesNotMatch(between(QUIZ, "if (resumeLoading) {", "const resumeNote"), /ScoreReport|score100|shownHits/);
-  assert.match(QUIZ, /\{!noScore && \(\s*<ScoreReport/, "no stored score: no gauge and no count");
+  assert.match(QUIZ, /\{!noScore && \(\s*<ScoreReport/, "no stored score: no picture and no count");
   // Her taps are gone on a return visit, so the list of signs is not drawn.
   assert.match(QUIZ, /markers=\{resumed \? null : ms\}/);
   // The count comes from her row when it holds one.
@@ -112,7 +108,7 @@ test("a return visit draws no number until her row has answered, and none at all
 test("the words a returning woman reads", () => {
   // No stored score. With her name, and without it.
   assert.ok(QUIZ.includes("`${name ? `Welcome back, ${name}.` : \"Welcome back.\"} Your result is saved.${canBook ? \" Pick a time for your call.\" : \"\"}`"));
-  assert.match(QUIZ, /\{noScore \? welcomeBackLine\(resumeInit\?\.name \?\? "", booking\) : SCORE_LINE\}/);
+  assert.match(QUIZ, /\{noScore && \(\s*<h2 className=\{s\.ask\} data-ask>\s*\{welcomeBackLine\(resumeInit\?\.name \?\? "", booking\)\}\s*<\/h2>\s*\)\}/);
   // Above the booking: one line that fits a woman with a report and one without.
   assert.ok(
     QUIZ.includes('"I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp."'),

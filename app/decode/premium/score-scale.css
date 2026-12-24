@@ -1,0 +1,447 @@
+/* ── /decode/quiz: the score screen ──────────────────────────────────────────
+   The dial and flame (a canvas, app/decode/score-scale.ts), the two faces, the
+   headline, the signs, the free times and the button. Words and taps are in
+   app/decode/ScoreReport.tsx. The booking heading below it is in
+   score-sticky.css.
+
+   A phone column of at most 430px, edge to edge on a phone: the quiz's column
+   has side padding, so this one is centred on the screen instead. */
+.theme-clinic.decode-premium.look-night .scale-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100vw, 430px);
+  margin-left: calc(50% - min(100vw, 430px) / 2);
+  background: var(--n-ground);
+  color: var(--n-ink);
+  font-size: 16px;
+  line-height: 1.45;
+  text-align: center;
+}
+.theme-clinic.decode-premium.look-night .scale-screen :is(p, h2, h3) {
+  margin: 0;
+  max-width: none;
+  letter-spacing: 0;
+}
+.theme-clinic.decode-premium.look-night .scale-screen .scale-top {
+  padding: 8px 20px 0;
+  font-family: var(--n-body), sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--n-soft);
+}
+
+/* The picture sits lower while the signs arrive, then moves up to make room. */
+.theme-clinic.decode-premium.look-night .scale-rise {
+  transform: translateY(72px);
+  transition: transform 0.7s cubic-bezier(0.3, 1.15, 0.35, 1);
+}
+.theme-clinic.decode-premium.look-night .is-in .scale-rise {
+  transform: none;
+}
+
+/* ── The dial ─────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .scale-stage {
+  position: relative;
+}
+.theme-clinic.decode-premium.look-night .scale-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 390 / 222;
+}
+/* Over the flame. pan-y: a scroll that starts here still scrolls the page. */
+.theme-clinic.decode-premium.look-night .scale-hold {
+  position: absolute;
+  left: 50%;
+  top: 26%;
+  width: 120px;
+  height: 46%;
+  padding: 0;
+  border: 0;
+  border-radius: 60px;
+  background: none;
+  transform: translateX(-50%);
+  cursor: pointer;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.theme-clinic.decode-premium.look-night .scale-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 16px 0;
+}
+.theme-clinic.decode-premium.look-night .scale-ends > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+}
+.theme-clinic.decode-premium.look-night .scale-ends > div:last-child {
+  text-align: right;
+}
+.theme-clinic.decode-premium.look-night .scale-ends p {
+  font-size: 13.5px;
+  line-height: 1.25;
+  color: var(--n-soft);
+}
+.theme-clinic.decode-premium.look-night .scale-ends b {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+}
+.theme-clinic.decode-premium.look-night .scale-good {
+  color: #3ddb8c;
+}
+.theme-clinic.decode-premium.look-night .scale-bad {
+  color: #ff7466;
+}
+/* ScoreReport sets both faces' size and strength as the pointer moves. */
+.theme-clinic.decode-premium.look-night .scale-face {
+  flex: none;
+  width: 34px;
+  transition: transform 0.2s, opacity 0.2s;
+}
+.theme-clinic.decode-premium.look-night .scale-face--good {
+  transform: scale(1.14);
+}
+.theme-clinic.decode-premium.look-night .scale-face--bad {
+  transform: scale(0.84);
+  opacity: 0.5;
+}
+
+/* ── The headline ─────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .scale-say {
+  padding: 9px 16px 0;
+}
+.theme-clinic.decode-premium.look-night .scale-screen .scale-head {
+  font-family: var(--n-title), sans-serif;
+  font-size: clamp(25px, 7.3vw, 31px);
+  font-weight: 800;
+  line-height: 1.06;
+  text-wrap: balance;
+  animation: scale-slam 0.34s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+@keyframes scale-slam {
+  0% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+.theme-clinic.decode-premium.look-night .scale-screen .scale-sub {
+  min-height: 21px;
+  margin-top: 3px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #e9d9c0;
+}
+
+/* ── The signs: one row she can swipe ─────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .scale-signs {
+  display: flex;
+  gap: 7px;
+  /* 3px of the bottom padding is taken back: it is room for the focus ring. */
+  margin-bottom: -3px;
+  padding: 9px 16px 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 16px calc(100% - 30px), transparent);
+  mask: linear-gradient(90deg, transparent, #000 16px calc(100% - 30px), transparent);
+}
+.theme-clinic.decode-premium.look-night .scale-signs::-webkit-scrollbar {
+  display: none;
+}
+.theme-clinic.decode-premium.look-night .scale-chip {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: 10px;
+  background: #2b1d1f;
+  font-size: 14.5px;
+  font-weight: 600;
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.8);
+}
+.theme-clinic.decode-premium.look-night .scale-chip.is-in {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition: transform 0.26s cubic-bezier(0.2, 1.5, 0.4, 1), opacity 0.12s;
+}
+.theme-clinic.decode-premium.look-night .scale-chip:first-child {
+  margin-left: auto;
+}
+.theme-clinic.decode-premium.look-night .scale-chip:last-child {
+  margin-right: auto;
+}
+.theme-clinic.decode-premium.look-night .scale-screen .scale-why {
+  min-height: 46px;
+  padding: 7px 22px 0;
+  font-size: 14.5px;
+  line-height: 1.42;
+  color: var(--n-soft);
+  text-wrap: balance;
+}
+
+/* A radio that fills its chip, so the whole chip is the tap target. */
+.theme-clinic.decode-premium.look-night :is(.scale-chip, .scale-time) input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  /* A focused time stops above the sticky button. */
+  scroll-margin-bottom: 90px;
+}
+.theme-clinic.decode-premium.look-night :is(.scale-chip, .scale-time):has(input:checked) {
+  background: var(--n-ink);
+  color: #140b0d;
+}
+.theme-clinic.decode-premium.look-night :is(.scale-chip, .scale-time):has(input:focus-visible),
+.theme-clinic.decode-premium.look-night :is(.scale-hold, .scale-cta):focus-visible {
+  outline: 2px solid var(--n-accent);
+  outline-offset: 2px;
+}
+.theme-clinic.decode-premium.look-night .scale-cta:not(.scale-cta--quiet):focus-visible {
+  outline-color: var(--n-ink);
+}
+
+/* ── The question, the free times and the button ──────────────────────── */
+.theme-clinic.decode-premium.look-night .scale-call {
+  margin-top: 10px;
+  padding: 15px 16px 6px;
+  border-radius: 22px 22px 0 0;
+  background: var(--n-card);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(26px);
+}
+.theme-clinic.decode-premium.look-night .is-in .scale-call {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition: transform 0.45s cubic-bezier(0.2, 1, 0.3, 1), opacity 0.2s;
+}
+.theme-clinic.decode-premium.look-night .scale-call h3 {
+  font-family: var(--n-title), sans-serif;
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.06;
+  color: var(--n-ink);
+}
+.theme-clinic.decode-premium.look-night .scale-screen .scale-call p {
+  margin-top: 3px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--n-soft);
+}
+/* One, two or three times share the row equally. */
+.theme-clinic.decode-premium.look-night .scale-times {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 11px;
+}
+.theme-clinic.decode-premium.look-night .scale-time {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 54px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  background: #38272a;
+  font-size: 14px;
+  line-height: 1.25;
+  opacity: 0;
+  transform: translateY(12px);
+}
+.theme-clinic.decode-premium.look-night .scale-time b {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+}
+.theme-clinic.decode-premium.look-night .is-in .scale-time {
+  opacity: 1;
+  transform: none;
+  transition: transform 0.4s cubic-bezier(0.2, 1.2, 0.3, 1) 0.18s, opacity 0.25s 0.18s;
+}
+.theme-clinic.decode-premium.look-night .is-in .scale-time:nth-child(2) {
+  transition-delay: 0.27s;
+}
+.theme-clinic.decode-premium.look-night .is-in .scale-time:nth-child(3) {
+  transition-delay: 0.36s;
+}
+.theme-clinic.decode-premium.look-night .scale-go {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: -1px;
+  padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--n-card);
+  box-shadow: 0 0 0 1px var(--n-card);
+}
+.theme-clinic.decode-premium.look-night .scale-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 6px 12px;
+  border-radius: 27px;
+  background: var(--n-accent);
+  color: #140b0d;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.theme-clinic.decode-premium.look-night .scale-cta:active {
+  transform: scale(0.98);
+}
+.theme-clinic.decode-premium.look-night .scale-cta [data-when]::after {
+  content: " " attr(data-when);
+}
+.theme-clinic.decode-premium.look-night .scale-cta--quiet {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--n-soft);
+  color: var(--n-ink);
+}
+
+/* ── The small print ──────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .scale-foot {
+  position: relative;
+  margin-top: -1px;
+  padding: 4px 10px 22px;
+  border-radius: 0 0 22px 22px;
+  background: var(--n-card);
+}
+.theme-clinic.decode-premium.look-night [data-mode="plain"] .scale-foot {
+  padding-top: 10px;
+  background: none;
+}
+.theme-clinic.decode-premium.look-night .scale-screen .scale-foot p {
+  max-width: none;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--n-soft);
+}
+/* The disclaimer keeps the design's narrower measure. The line above it runs
+   wider, so her number and "Change it" stay on one line at 390px. */
+.theme-clinic.decode-premium.look-night .scale-screen .scale-foot p:last-child {
+  padding-inline: 16px;
+}
+.theme-clinic.decode-premium.look-night .scale-screen .scale-foot p + p {
+  margin-top: 6px;
+}
+/* "Change it": 44px tall to tap, without moving the line. */
+.theme-clinic.decode-premium.look-night .scale-foot p button {
+  margin-block: -13px;
+  padding-block: 13px;
+}
+.theme-clinic.decode-premium.look-night .scale-follow {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ── Sizes ────────────────────────────────────────────────────────────── */
+/* A short screen: the times and the button stay on it together. */
+@media (max-height: 700px) and (max-width: 759px) {
+  .theme-clinic.decode-premium.look-night .scale-screen .scale-top {
+    padding-top: 4px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-call {
+    margin-top: 4px;
+    padding-top: 12px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-times {
+    margin-top: 9px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-go {
+    padding-top: 6px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 379px) {
+  .theme-clinic.decode-premium.look-night .scale-chip {
+    padding: 0 11px;
+    font-size: 13.5px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-ends {
+    padding-inline: 10px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-face {
+    width: 26px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-ends b {
+    font-size: 14px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-ends p {
+    font-size: 13px;
+  }
+}
+@media (max-width: 345px) {
+  .theme-clinic.decode-premium.look-night .scale-screen .scale-call p {
+    font-size: 14px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-time {
+    font-size: 13px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-cta {
+    font-size: 16px;
+  }
+}
+/* Desktop: a card, and the button stays in its place. */
+@media (min-width: 760px) {
+  .theme-clinic.decode-premium.look-night .scale-screen {
+    margin-block: 14px 40px;
+    border-radius: 34px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(250, 246, 241, 0.16);
+  }
+  .theme-clinic.decode-premium.look-night .scale-screen .scale-top {
+    padding-top: 20px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-go {
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium.look-night .scale-screen *,
+  .theme-clinic.decode-premium.look-night .scale-screen .scale-head {
+    animation: none;
+    transition: none !important;
+  }
+}
+
+/* Windows high contrast drops the fills: give the shapes and the choice an edge. */
+@media (forced-colors: active) {
+  .theme-clinic.decode-premium.look-night :is(.scale-chip, .scale-time, .scale-cta) {
+    border: 1px solid CanvasText;
+  }
+  .theme-clinic.decode-premium.look-night :is(.scale-chip, .scale-time):has(input:checked) {
+    border: 3px solid Highlight;
+  }
+}

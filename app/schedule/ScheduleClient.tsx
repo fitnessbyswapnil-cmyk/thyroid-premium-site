@@ -39,6 +39,7 @@ import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import { CONSENT_WORDING } from "@/lib/consent-wording";
 import { bookingFieldsToAsk } from "@/lib/booking-fields";
+import { isSlot, timeLabel } from "@/lib/free-times";
 import { indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
 
 const BG = "#ffffff";
@@ -93,6 +94,12 @@ export type ScheduleClientProps = {
    */
   initial?: { name?: string; phone?: string; email?: string };
   /**
+   * The free time she picked under her score, as UTC ISO, or "" for none. The
+   * card then asks her to confirm that time, and stores it on this device for
+   * /session-booked, which hands it to the calendar if it is still open.
+   */
+  slot?: string;
+  /**
    * Answers already collected upstream (the /decode quiz). Merged into the
    * /api/quiz-lead post so they land in the SAME sheet columns the quiz funnel
    * has always written, rather than needing a second lead record or a schema
@@ -119,8 +126,10 @@ export default function ScheduleClient({
   presetThyroid,
   existingLeadId,
   initial,
+  slot,
 }: ScheduleClientProps = {}) {
   const Wrapper = wrapper;
+  const pickedTime = isSlot(slot) ? timeLabel(slot) : "";
   // What the caller already holds for her. "Known" is read from `initial`,
   // never from what she is typing, so a field cannot fold away mid-word. A
   // number counts only when it passes the gate's own rule (lib/phone-check.ts).
@@ -220,6 +229,8 @@ export default function ScheduleClient({
       // and books today would report a sale that never happened. Every
       // booking is free now, so the order id is always dropped.
       delete (prev as { orderId?: string }).orderId; delete (prev as { amount?: number }).amount;
+      // An older picked time goes too: only the one she has now is stored.
+      delete (prev as { slot?: string }).slot;
       localStorage.setItem(NATIVE_BOOKING_KEY, JSON.stringify({
         ...prev,
         step1: { name: f.name.trim(), phone: phoneDigits, email },
@@ -228,6 +239,7 @@ export default function ScheduleClient({
         // fire QualifiedSchedule. Cal's own form has no questions any more, so
         // this is the only route the score has to the webhook.
         qscore: extraAnswers?.leadScore,
+        ...(isSlot(slot) && { slot }),
         // Her answer to the recording question, so /session-booked can put it
         // on the Cal.com booking where it is seen before the call.
         recordingOk,
@@ -294,7 +306,7 @@ export default function ScheduleClient({
     // booking itself.
     pushDL({ event: "schedule_free_booking_started" });
     window.location.href = `/session-booked?leadId=${encodeURIComponent(leadId)}`;
-  }, [f, busy, recordingOk]);
+  }, [f, busy, recordingOk, slot]);
 
   // The read-only line: whatever she has given that no input is showing. Her
   // number shows as it does under her score, first two and last two digits.
@@ -327,13 +339,16 @@ export default function ScheduleClient({
           fontFamily: "var(--font-display), Georgia, serif", fontSize: "clamp(27px,6.6vw,38px)",
           lineHeight: 1.16, color: INK1, textAlign: "center", margin: "0 0 14px", fontWeight: 600,
         }}>
-          {heading}
+          {pickedTime ? "Confirm your time" : heading}
         </h1>
 
-        <p style={{
+        {/* Her picked time is masked in session recordings, like her name. */}
+        <p data-clarity-mask={pickedTime ? "true" : undefined} style={{
           fontSize: 16, lineHeight: 1.55, color: INK2, textAlign: "center", margin: "0 0 26px",
         }}>
-          {subheading}
+          {pickedTime
+            ? `${pickedTime}. Check your name and number, then confirm on the next screen. Free, no card.`
+            : subheading}
         </p>
 
         <div style={{
@@ -467,7 +482,7 @@ export default function ScheduleClient({
           )}
 
           <p style={{ fontSize: 13, color: INK2, marginTop: 16, textAlign: "center", lineHeight: 1.5 }}>
-            You pick your slot on the next screen.
+            {pickedTime ? "You confirm this time on the next screen." : "You pick your slot on the next screen."}
           </p>
         </div>
 
