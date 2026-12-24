@@ -5,6 +5,7 @@ import HeroProofStrip from "@/app/components/HeroProofStrip";
 import HeroVideo from "@/app/components/HeroVideo";
 import DecodeStickyCta from "./DecodeStickyCta";
 import CoachIntro from "./CoachIntro";
+import ReportRead from "./ReportRead";
 import { COACH_IMAGE } from "@/app/lib/authority";
 import { FIRST_QUESTION } from "./first-question";
 import OneTapForm from "./OneTapForm";
@@ -33,19 +34,19 @@ import LeanMethod from "./LeanMethod";
  *
  * Order (7-Dec-2026, owner approved: Aakash Varma's coaching-funnel order,
  * docs/aakash-varma-framework-plan-2026-12-07.md). Who it is for, a headline
- * that names the method, the video right under it, the button, then a lot of
+ * that says what I do, the video right under it, the button, then a lot of
  * proof before any argument:
- *   1 hero (cream) ...... who-it's-for pill, headline with the method's name,
- *                         the week-4 promise, the four things I fix, the
- *                         owner's video, button, one-tap
+ *   1 hero (cream) ...... who-it's-for pill, headline, one line on what the
+ *                         90 days are, the owner's video, button, one-tap
  *                         start, stat tiles
  *   2 results (sand) .... every woman's before/after and messages + button
  *   3 video stories ..... three client videos (cream)
  *   4 who it's for ...... for you / not for you + button (sand)
  *   5 why my method works  the diet loop, handed-vs-instead, then the way
  *                         out: Thyroid L.E.A.N. (cream, one band)
- *   6 your coach ........ short, then what the 3-month coaching is and what
- *                         it costs (sand, one band)
+ *   6 your coach ........ how I read her report, who I am, then what the
+ *                         3-month coaching is, the week-4 promise and what it
+ *                         costs (sand, one band)
  *   7 how it works ...... three steps, what she leaves with + button (sand)
  *   8 FAQ (cream)
  *   9 last button + disclaimer (sand)
@@ -57,6 +58,10 @@ import LeanMethod from "./LeanMethod";
  * first call is free, the coaching is paid, and it starts at ₹20,000. That is
  * in the headline, the line under every button, the block after the coach,
  * the fit lists and the first three FAQ answers.
+ *
+ * 24-Dec-2026, last (owner's brief): a new headline and line under it, the
+ * week-4 promise moved from the hero to just above the price, the example
+ * report before the coach, and the results wall shows thyroid results only.
  *
  * The 6-Dec-2026 order it replaced (phase 2): hero, the problem, results,
  * who it's for, coach, the method, video stories + Hashimoto's, WhatsApp
@@ -519,9 +524,11 @@ export default function DecodePage() {
 
                 24-Dec-2026 (owner): the second half was "and build your 90-day
                 plan with my Thyroid L.E.A.N. Method". It now says he coaches
-                her, 1-to-1, for 90 days. "1-to-1" and "90 days" each stay on
-                one line. */}
-            <span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">I&rsquo;ll find <span className="decode-gold">what is blocking it</span>, then coach you <span className="whitespace-nowrap">1-to-1</span> for <span className="whitespace-nowrap">90 days</span> with my Thyroid L.E.A.N.&nbsp;Method.</span>
+                her, 1-to-1, for 90 days. Later the same day (owner's brief):
+                two sentences, what he finds, then the 90-day system he coaches
+                her through. The method's name is in the method block. "90-day"
+                stays on one line. */}
+            <span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">First I find <span className="decode-gold">what is blocking it</span>. Then I coach you through a complete <span className="whitespace-nowrap">90-day</span> system.</span>
           </h1>
 
           {/* THE PROOF SENTENCE GOES HERE, directly under the headline, and
@@ -530,21 +537,16 @@ export default function DecodePage() {
               from woman to woman. The two figures are the owner's, from his
               client records; nobody else fills them in and no placeholder
               ships. The exact sentence and its place (between this headline
-              and the week-4 line) are pinned in lib/decode-landing.test.ts,
+              and the line under it) are pinned in lib/decode-landing.test.ts,
               beside a todo that says what to change when it goes in. Client
               results stay proof, never the promise. Do not give it the class
               hero-proof: that one is the stat tiles' (premium/hero-media.css). */}
 
-          {/* THE WEEK-4 PROMISE (owner approved, 7-Dec-2026). Until then this
-              line read "Or I'll keep coaching you free until you get there."
-              That promised an outcome (that she gets there), which clashes
-              with Terms 15.2 (lib/legal/terms-v1-0.ts: no guarantee of any
-              specific outcome). This one promises only what he controls, a
-              rebuilt plan at no extra cost, on a condition she controls. Same
-              element and style as the old line; the class keeps its old name
-              so the order test and premium/page.css still find it. */}
-          <p className="hero-guarantee mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
-            Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.
+          {/* 24-Dec-2026 (owner's brief): what the 90 days are, in one line. The
+              week-4 promise stood here and is now in the offer card, just above
+              the price. */}
+          <p className="hero-line mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
+            Food, training and weekly <span className="whitespace-nowrap">check-ins</span>, built around your thyroid and your routine. <span className="whitespace-nowrap">1-to-1</span> with me.
           </p>
 
           {/* 24-Dec-2026 (owner: minimal text on the first screen): the "Thyroid
@@ -732,7 +734,8 @@ export default function DecodePage() {
       </div>
 
       <div className="band-sand">
-        {/* ── 6. Your coach, then what the paid coaching is ───────────── */}
+        {/* ── 6. How I read her report, who I am, what the coaching is ── */}
+        <ReportRead />
         <CoachIntro />
         <section className="coaching-offer px-4 md:px-6" aria-labelledby="offer-heading">
           <div className="mx-auto w-full max-w-[960px]">
@@ -746,6 +749,15 @@ export default function DecodePage() {
                 ))}
               </ul>
               <div className="offer-foot">
+                {/* THE WEEK-4 PROMISE (owner approved, 7-Dec-2026; in the hero
+                    until 24-Dec-2026). It promises what he controls, a rebuilt
+                    plan at no extra cost, on a condition she controls: Terms
+                    15.2 (lib/legal/terms-v1-0.ts) guarantees no specific
+                    outcome. It replaced "Or I'll keep coaching you free until
+                    you get there." */}
+                <p className="offer-promise">
+                  If you follow the system and your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.
+                </p>
                 {/* Two spans, so a narrow phone breaks between the sentences. */}
                 <p className="offer-price">
                   <span>From ₹20,000 for 3 months.</span> <span>You can pay in 2 parts.</span>

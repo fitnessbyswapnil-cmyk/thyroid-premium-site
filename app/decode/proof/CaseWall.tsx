@@ -14,8 +14,8 @@ import { WALL_MORE } from "./wall-more";
 // 7-Dec-2026 (#253) and keeps its language: words lead, then the picture,
 // then a quiet footnote. Two kinds of evidence share the one frame:
 //
-//   photo  WALL (TransformationWall), then WALL_MORE (wall-more.ts,
-//          eight more women, 24-Dec-2026): the before/after pair at its full
+//   photo  WALL (TransformationWall), then WALL_MORE (wall-more.ts), less the
+//          women with PCOD only: the before/after pair at its full
 //          native shape (501 x 789, so nothing of her is cut), the kg loss
 //          and her days as the headline, a slim Before/After scale with
 //          one mark per kilo lost, the condition as the footnote. Tapping the
@@ -49,7 +49,10 @@ type Entry = {
   days?: number;
   alt: string;
 };
-const PHOTO_ENTRIES: readonly Entry[] = [...WALL.map((entry) => entry), ...WALL_MORE];
+// Thyroid results only (owner's brief, 24-Dec-2026): a woman whose condition
+// is PCOD alone is not shown. "PCOD and thyroid" is.
+const PHOTO_ENTRIES: readonly Entry[] = [...WALL.map((entry) => entry), ...WALL_MORE]
+  .filter((entry: Entry) => entry.condition !== "PCOD");
 
 /** Each WhatsApp screenshot's own size in pixels (read from the files,
  *  7-Dec-2026), so it is drawn whole, in its own shape, with no layout jump.
@@ -169,16 +172,11 @@ const ORDER = [
   "photo:Vaidehi",
   "photo:Namrata",
   "photo:Heenal",
-  // The owner's next eight, under the first four: thyroid (23-Dec-2026), then
-  // PCOD (24-Dec-2026), each largest first.
+  // The owner's next four with thyroid, under the first four, largest first.
   "photo:Reena",
   "photo:Divya",
   "photo:Prabha",
   "photo:Anita",
-  "photo:Mamali",
-  "photo:Diyasha",
-  "photo:Vardhini",
-  "photo:Khuman",
   "chat:Priya Shree",
   "chat:Ritika Deshmukh",
   "chat:Pooja Sharma",

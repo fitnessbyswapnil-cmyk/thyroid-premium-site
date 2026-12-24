@@ -193,7 +193,7 @@
 .theme-clinic.decode-premium.look-night .h1-rest .decode-gold {
   color: var(--n-accent);
 }
-.theme-clinic.decode-premium.look-night .hero-guarantee {
+.theme-clinic.decode-premium.look-night .hero-line {
   margin-top: 18px;
   font-size: 16px;
   font-weight: 500;
@@ -798,7 +798,7 @@
   letter-spacing: -0.01em;
 }
 /* No line ends on a lone "I" and none is left with two words. */
-.theme-clinic.decode-premium.look-night :is(.hero-guarantee, .decode-footer p) {
+.theme-clinic.decode-premium.look-night :is(.hero-line, .decode-footer p) {
   text-wrap: balance;
 }
 .theme-clinic.decode-premium.look-night .hero-video__disc svg {

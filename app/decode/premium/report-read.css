@@ -1,0 +1,196 @@
+/* ── /decode NIGHT LOOK: how he reads a report (ReportRead.tsx) ──────────────
+   A paper lab sheet on the dark coach band, three taps under it, and the line
+   for the chosen tap. The highlight is a wine tint, as a pen would leave it:
+   yellow stays with buttons, results and progress. */
+
+/* The coach intro follows this section in the same band: the same air as the
+   offer block has after it (night-offer.css). */
+.theme-clinic.decode-premium.look-night .band-sand > section.report-read + section.coach-intro {
+  padding-top: 72px;
+}
+
+/* ── The sheet ────────────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .report-sheet {
+  --paper-ink: #140b0d;
+  --paper-soft: #5e524d;
+  --paper-mark: #f0cfc9;
+  overflow: hidden;
+  padding: 18px 12px 16px;
+  border-radius: 6px;
+  background: var(--n-paper);
+  color: var(--paper-ink);
+}
+.theme-clinic.decode-premium.look-night .report-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.theme-clinic.decode-premium.look-night .report-sheet caption {
+  padding: 0 10px 12px;
+  border-bottom: 2px solid var(--paper-ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+  color: var(--paper-ink);
+}
+.theme-clinic.decode-premium.look-night .report-sheet :is(th, td) {
+  height: 48px;
+  padding: 0 10px;
+  border-bottom: 1px solid rgba(20, 11, 13, 0.16);
+  font-size: 17px;
+  line-height: 1.3;
+  text-align: left;
+  color: var(--paper-ink);
+}
+.theme-clinic.decode-premium.look-night .report-sheet th {
+  width: 36%;
+  font-weight: 700;
+}
+.theme-clinic.decode-premium.look-night .report-sheet .report-value {
+  width: 26%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.theme-clinic.decode-premium.look-night .report-sheet .report-unit {
+  font-size: 15px;
+  color: var(--paper-soft);
+}
+/* His pen note at the foot of the sheet. */
+.theme-clinic.decode-premium.look-night .report-note {
+  width: fit-content;
+  max-width: 100%;
+  margin: 18px 0 2px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-family: "Bradley Hand", "Segoe Print", "Dancing Script", cursive;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #6d1526;
+  transform: rotate(-1deg);
+}
+/* The four things stay together: on a phone they take the second line. */
+.theme-clinic.decode-premium.look-night .report-note span {
+  display: inline-block;
+}
+.theme-clinic.decode-premium.look-night .report-sheet [data-part] {
+  transition: background-color 200ms ease-out;
+}
+
+/* ── The three taps ───────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .report-taps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+.theme-clinic.decode-premium.look-night .report-tap {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+.theme-clinic.decode-premium.look-night .report-tap input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.theme-clinic.decode-premium.look-night .report-tap span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 6px;
+  border: 1px solid rgba(250, 246, 241, 0.42);
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--n-ink);
+  transition: background-color 200ms ease-out, color 200ms ease-out;
+}
+.theme-clinic.decode-premium.look-night .report-tap input:checked + span {
+  border-color: var(--n-ink);
+  background: var(--n-ink);
+  color: #140b0d;
+}
+.theme-clinic.decode-premium.look-night .report-tap input:focus-visible + span {
+  outline: 3px solid var(--n-accent);
+  outline-offset: 3px;
+}
+
+/* ── The line for the chosen tap ──────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .report-lines {
+  display: grid;
+  margin-top: 18px;
+}
+.theme-clinic.decode-premium.look-night .report-lines > p {
+  grid-area: 1 / 1;
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--n-ink);
+  text-wrap: pretty;
+}
+.theme-clinic.decode-premium.look-night .report-lines > p:not([data-line="tsh"]) {
+  visibility: hidden;
+}
+.theme-clinic.decode-premium.look-night .report-body:has([value="tsh"]:checked) [data-part="tsh"],
+.theme-clinic.decode-premium.look-night .report-body:has([value="t3t4"]:checked) [data-part="t3t4"],
+.theme-clinic.decode-premium.look-night .report-body:has([value="week"]:checked) [data-part="week"] {
+  background-color: var(--paper-mark);
+}
+.theme-clinic.decode-premium.look-night .report-body:has(input:checked) .report-lines > p {
+  visibility: hidden;
+}
+.theme-clinic.decode-premium.look-night .report-body:has([value="tsh"]:checked) .report-lines > [data-line="tsh"],
+.theme-clinic.decode-premium.look-night .report-body:has([value="t3t4"]:checked) .report-lines > [data-line="t3t4"],
+.theme-clinic.decode-premium.look-night .report-body:has([value="week"]:checked) .report-lines > [data-line="week"] {
+  visibility: visible;
+}
+
+.theme-clinic.decode-premium.look-night .report-doctor {
+  margin: 18px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--n-line);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--n-soft);
+  text-wrap: pretty;
+}
+
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium.look-night .band-sand > section.report-read + section.coach-intro {
+    padding-top: 104px;
+  }
+  .theme-clinic.decode-premium.look-night .report-sheet {
+    padding: 24px 20px 22px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium.look-night :is(.report-sheet [data-part], .report-tap span) {
+    transition: none;
+  }
+}
+/* Windows high contrast drops background fills: the chosen tap keeps one, and
+   the chosen part of the sheet gets a line. */
+@media (forced-colors: active) {
+  .theme-clinic.decode-premium.look-night .report-tap input:checked + span {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .theme-clinic.decode-premium.look-night .report-body:has([value="tsh"]:checked) [data-part="tsh"],
+  .theme-clinic.decode-premium.look-night .report-body:has([value="t3t4"]:checked) [data-part="t3t4"],
+  .theme-clinic.decode-premium.look-night .report-body:has([value="week"]:checked) [data-part="week"] {
+    outline: 2px solid Highlight;
+  }
+}
