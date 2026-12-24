@@ -290,3 +290,17 @@ test("his do-not-message list: nothing to her, no claim, no send slot; unreadabl
   assert.equal((await unread.run()).sent, 0);
   assert.deepEqual(unread.claims(), []);
 });
+
+test("no place left before her call (lib/message-limit): not sent, not claimed, no budget; a place left: sent", async () => {
+  const full = setup({ budget: 1 });
+  full.ctx.hasRoom = async (who) => {
+    assert.deepEqual([who.phone, who.startMs], [PHONE, NOW + 30 * HOUR]);
+    return false;
+  };
+  const r = await full.run();
+  assert.deepEqual([r.sent, r.skipped.messageLimit, full.sends.length, full.claims().length], [0, 1, 0, 0]);
+  assert.equal(full.ctx.takeSend(), true, "the send is still in the budget");
+  const free = setup();
+  free.ctx.hasRoom = async () => true;
+  assert.equal((await free.run()).sent, 1);
+});

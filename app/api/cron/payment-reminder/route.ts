@@ -131,15 +131,18 @@ import {
 import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
 import { sameIstDay } from "@/lib/next-action";
 import { joinChecksDue, ownerAlertPhone, runJoinAlerts } from "@/lib/owner-alert";
-import { readModes } from "@/lib/send-modes";
+import { modeCovers, readModes } from "@/lib/send-modes";
+import { hasRoom, readSent } from "@/lib/message-limit";
 import { readFlags } from "@/lib/automation-flags";
 import { CALLS_SHEET, parseCallRows } from "@/lib/crm-calls";
 import {
+  bookingForSlot,
   callOutcomesFrom,
   prepareShowUp,
   runShowUpStage,
   settleShowUpCap,
   settleShowUpOptOut,
+  showUpBookings,
   showUpDryRun,
   showUpMarketingPhones,
   showUpSends,
@@ -500,6 +503,41 @@ export async function GET(req: NextRequest) {
     call24Plan.candidates = showUp.call24;
     call1Plan.candidates = showUp.call1;
 
+    // At most five automatic messages before a call (lib/message-limit). The
+    // 1-hour and 10-minute messages are never asked. Her booking comes from the
+    // Cal.com read above; each question is one D1 read, only for a message that
+    // would otherwise go.
+    let limitBookings: ReturnType<typeof showUpBookings> | undefined;
+    const limitHeld = { morning: 0, h24: 0, extra: 0 };
+    const roomFor = async (
+      what: "morning" | "h24" | "extra",
+      c: { phone: string; name: string; email: string; startMs: number },
+      h24Sent = false,
+    ): Promise<boolean> => {
+      const morningOn = showUp.summary.approved === true && !!showUp.summary.modes && modeCovers(showUp.summary.modes.morning_of, c);
+      // With no morning message for her, the extras alone never take the 24-hour reminder's place.
+      if (what === "h24" && !morningOn) return true;
+      if (limitBookings === undefined) limitBookings = showUpBookings(cal?.state.pollBookings ?? null);
+      const b = bookingForSlot(limitBookings, c.phone, c.startMs);
+      const call = { uid: b?.uid, phone: c.phone, startMs: c.startMs, createdMs: b?.createdMs };
+      const ok = hasRoom(what, call, await readSent(await getLedgerDb().catch(() => null), call), { morningOn, h24Sent });
+      if (!ok) limitHeld[what]++;
+      return ok;
+    };
+    const rowCell = (rowNumber: number, col: number) => (col >= 0 ? String(rows[rowNumber - 2]?.[col] ?? "").trim() : "");
+    const limitWho = (c: { phone: string; name: string; rowNumber: number; sessionAt: number }) => ({
+      phone: c.phone, name: c.name, email: rowCell(c.rowNumber, callColsBase.email), startMs: c.sessionAt,
+    });
+    const h24SentTo = (rowNumber: number) => rowCell(rowNumber, call24Cols.reminderSent) !== "";
+    const withRoom = async <T,>(list: T[], ask: (c: T) => Promise<boolean>): Promise<T[]> => {
+      const keep: T[] = [];
+      for (const c of list) if (await ask(c)) keep.push(c);
+      return keep;
+    };
+    call24Plan.candidates = await withRoom(call24Plan.candidates, (c) => roomFor("h24", limitWho(c)));
+    showUp.morningOf = await withRoom(showUp.morningOf, (c) => roomFor("morning", limitWho(c), h24SentTo(c.rowNumber)));
+    showUp.summary.morningOf.toSend = showUp.morningOf.length;
+
     // WA_TEMPLATES_V3 (lib/whatsapp): who the new templates and the report
     // reminder may reach. Unset: nobody, and nothing below reads D1 for them.
     const v3Mode = waTemplatesV3Mode(process.env.WA_TEMPLATES_V3);
@@ -671,6 +709,8 @@ export async function GET(req: NextRequest) {
     reportNudgePlan.candidates = reportNudgePlan.candidates.filter(
       (c) => !v2ThisRun.has(String(c.phone).replace(/\D/g, "").slice(-10)),
     );
+    reportNudgePlan.candidates = await withRoom(reportNudgePlan.candidates, (c) =>
+      roomFor("extra", limitWho(c), h24SentTo(c.rowNumber)));
 
     const templatesV3 = {
       mode: v3Mode,
@@ -740,6 +780,8 @@ export async function GET(req: NextRequest) {
       // the rest were left out (freshBooking, noUid, noMeetLink, modeOff ...).
       showUp: showUp.summary,
       call24SameDaySkipped: sameDay24,
+      // Left out because five automatic messages before the call is the most (lib/message-limit). Counts only.
+      messageLimitHeld: limitHeld,
       // WA_TEMPLATES_V3: "off" means today's templates. Counts only.
       templatesV3,
       // The report reminder (free-form text), counts only. `base` is
@@ -832,6 +874,7 @@ export async function GET(req: NextRequest) {
         now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows: sheetRows }, optedOut: (phones) => optedOutSet([...phones]),
         messagesOff,
         calBookings: callGate?.activeStarts ?? null,
+        hasRoom: (who) => roomFor("extra", who),
       });
       for (const j of jobs) {
         if (j.error || j.sent || j.failed) {

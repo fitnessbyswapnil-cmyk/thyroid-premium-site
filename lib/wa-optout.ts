@@ -186,6 +186,9 @@ export const UTILITY_TEMPLATES: ReadonlySet<string> = new Set([
   "booking_cancelled_v1", // approved as Utility in WhatsApp Manager, 7-Dec-2026
   "payment_receipt_v2",
   "payment_confirmed_v2",
+  "call_morning_of_v1", // approved as Utility in WhatsApp Manager, seen 24-Dec-2026
+  "call_starting_10m_v1", // approved as Utility in WhatsApp Manager, seen 24-Dec-2026
+  "noshow_rebook_v1", // approved as Utility in WhatsApp Manager, seen 24-Dec-2026
 ]);
 
 export function isMarketingTemplate(name: string): boolean {

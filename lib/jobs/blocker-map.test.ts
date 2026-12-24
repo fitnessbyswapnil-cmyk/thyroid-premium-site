@@ -517,3 +517,13 @@ test("his do-not-message list: no map to her; unreadable, the map waits and then
   assert.deepEqual([unread.sent, unread.skipped.messages_off_unreadable], [0, 1]);
   assert.equal((await run(w, T0 + 3 * HOUR)).sent, 1);
 });
+
+test("no place left before her call (lib/message-limit): no map and no claim; a place left on a later poll: it goes", async () => {
+  const w = world({ inbox: openWindow(T0 + 4 * HOUR) });
+  await seenAtT0(w);
+  const at = T0 + 4 * HOUR;
+  const held = await runBlockerMapJobs({ ...ctx(w, at), hasRoom: async (who) => who.startMs !== SLOT }, deps(w));
+  assert.deepEqual([held.sent, held.skipped.message_limit, w.sent.length], [0, 1, 0]);
+  const sent = await runBlockerMapJobs({ ...ctx(w, at), hasRoom: async () => true }, deps(w));
+  assert.deepEqual([sent.sent, w.sent.length], [1, 1]);
+});

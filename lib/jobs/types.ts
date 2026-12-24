@@ -44,6 +44,12 @@ export type JobCtx = {
    * null or absent: Cal.com could not be read this run.
    */
   calBookings?: ReadonlyMap<string, readonly number[]> | null;
+  /**
+   * Is there a place left for one more message before her call at `startMs`
+   * (lib/message-limit)? Asked right before each send to a booked woman.
+   * Absent: no limit.
+   */
+  hasRoom?: (who: { phone: string; name: string; email: string; startMs: number }) => Promise<boolean>;
 };
 
 /** For tests: a STOP list that always answers with these numbers. */

@@ -68,6 +68,17 @@ async function asUtility<T>(template: string, work: () => Promise<T>): Promise<T
   }
 }
 
+/** Run with the three show-up templates off the Utility list (as if Meta moved them to Marketing), then put the list back. */
+async function asMarketing(work: () => Promise<void>): Promise<void> {
+  const names = Object.values(SHOW_UP_STAGES).map((s) => s.template);
+  names.forEach((t) => (UTILITY_TEMPLATES as Set<string>).delete(t));
+  try {
+    await work();
+  } finally {
+    names.forEach((t) => (UTILITY_TEMPLATES as Set<string>).add(t));
+  }
+}
+
 // ── The poll: morning-of, 10 minutes before, no-show rebook ──────────────────
 
 const zero = () => ({ toSend: 0, modeOff: 0, ownerNumber: 0, alreadySent: 0, optedOut: 0, held: 0, capHeld: 0 });
@@ -93,11 +104,14 @@ function runOf(): ShowUpRun {
 const phones = (list: ShowUpSend[]) => list.map((s) => s.phone);
 const STAGES: ShowUpStage[] = ["starting_10m", "morning_of", "noshow_rebook"];
 
-test("the three show-up templates are marketing until they are on the Utility list", () => {
-  for (const stage of STAGES) assert.equal(showUpSendKind(SHOW_UP_STAGES[stage].template), UTILITY_TEMPLATES.has(SHOW_UP_STAGES[stage].template) ? "booking" : "marketing");
+test("the three show-up templates are booking messages on the Utility list, and marketing off it", async () => {
+  for (const stage of STAGES) assert.equal(showUpSendKind(SHOW_UP_STAGES[stage].template), "booking");
+  await asMarketing(async () => {
+    for (const stage of STAGES) assert.equal(showUpSendKind(SHOW_UP_STAGES[stage].template), "marketing");
+  });
 });
 
-test("poll: a capped number is held for each of the three, an uncapped one is sent", async () => {
+test("poll: off the Utility list, a capped number is held for each of the three, an uncapped one is sent", () => asMarketing(async () => {
   const o = await blocked();
   const run = runOf();
   const hold = await readCapHold(showUpMarketingPhones(run), { db: async () => o.db, now: () => NOW });
@@ -111,7 +125,7 @@ test("poll: a capped number is held for each of the three, an uncapped one is se
   assert.equal(showUpSends(run).length, 3);
   // Dedup ids and claim kinds are untouched: a held send leaves the same uid free for a later run.
   assert.deepEqual([STARTING_10M_KIND, MORNING_OF_KIND, NOSHOW_REBOOK_KIND], ["starting_10m", "morning_of", "noshow_rebook"]);
-});
+}));
 
 test("poll: nobody capped, or the hold unreadable, holds nobody", async () => {
   const none = sqliteD1({ schema: [src("migrations/0009_wa_status.sql")] });
@@ -127,7 +141,7 @@ test("poll: nobody capped, or the hold unreadable, holds nobody", async () => {
   assert.equal(showUpSends(noDb).length, 6);
 });
 
-test("poll: a stage whose template is on the Utility list is never held", async () => {
+test("poll: a stage whose template is on the Utility list is never held", () => asMarketing(async () => {
   const o = await blocked();
   for (const stage of STAGES) {
     await asUtility(SHOW_UP_STAGES[stage].template, async () => {
@@ -150,7 +164,7 @@ test("poll: a stage whose template is on the Utility list is never held", async 
   } finally {
     all.forEach((t) => (UTILITY_TEMPLATES as Set<string>).delete(t));
   }
-});
+}));
 
 test("poll: the route asks for the hold once, covers the show-up numbers, and settles before the first send", () => {
   const route = src("app/api/cron/payment-reminder/route.ts");

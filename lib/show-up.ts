@@ -648,8 +648,9 @@ export async function prepareShowUp(input: ShowUpInput, deps: ShowUpDeps): Promi
     const soon = callStartsWithin(input.gate, now, STARTING_WITHIN_MINUTES);
     const late = input.call1.some((c) => c.sessionAt - now < LATE_1H_MINUTES * MIN);
     const civilHour = isWithinSendingHoursIST(now);
-    // Nothing can be due: no D1 read, no pass over the sheet.
-    if (!morning && !soon && !late && !civilHour && !input.dryRun) return run;
+    // Nothing can be due: no D1 read, no pass over the sheet. A planned 24-hour
+    // reminder needs the switches too, for the message limit (lib/message-limit).
+    if (!morning && !soon && !late && !civilHour && !run.call24.length && !input.dryRun) return run;
 
     let db: D1Database | null | undefined;
     const ledger = async () => (db === undefined ? (db = await deps.db().catch(() => null)) : db);
