@@ -1,7 +1,8 @@
 /* ── /decode NIGHT LOOK: what the 3-month coaching includes ──────────────────
    The block under the coach intro, in the same dark band: one card, six lines
-   with their numbers in one column, then the price. Ivory only: yellow stays
-   with buttons, results and progress. Nothing here moves by itself. */
+   with their numbers in one column, the week-4 promise, then the price. Ivory
+   only: yellow stays with buttons, results and progress. Nothing here moves by
+   itself. */
 
 /* The second half of the coach band: the same air as the page's other
    mid-band heading (.dp-subhead), a little more than page.css gives two
@@ -62,10 +63,19 @@
   mask: var(--offer-chat-icon) center / contain no-repeat;
 }
 
-/* ── The price, then the small line ───────────────────────────────────── */
+/* ── The week-4 promise, the price, then the small line ─────────────────── */
 .theme-clinic.decode-premium.look-night .offer-foot {
   padding-top: 24px;
   border-top: 1px solid rgba(250, 246, 241, 0.28);
+}
+.theme-clinic.decode-premium.look-night .offer-promise {
+  max-width: 36em;
+  margin: 0 0 20px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--n-ink);
+  text-wrap: pretty;
 }
 .theme-clinic.decode-premium.look-night .offer-price {
   margin: 0;

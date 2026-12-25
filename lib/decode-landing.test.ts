@@ -53,6 +53,9 @@ const CTA_SUB = "First call free &middot; 3-month coaching is paid";
 /** The middot written as an entity or as the character reads the same. */
 const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
 
+/** What she reads in a piece of JSX: no tags, single spaces. */
+const plain = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+
 /** The hero section of a comment-stripped page source. */
 const heroOf = (code: string) =>
   code.slice(code.indexOf('className="decode-hero'), code.indexOf("</section>", code.indexOf('className="decode-hero')));
@@ -196,8 +199,9 @@ test("₹20,000 is the only price on the page, in the three places the owner cho
 test("the coaching block says what she gets, what it costs and who decides, in the owner's words", () => {
   // 24-Dec-2026 (owner's brief). In the coach band, straight after the coach
   // intro: no band of its own, so the dark and light bands keep their turns.
+  // The example report comes before the intro, in the same band.
   const code = rendered("app/decode/page.tsx");
-  assert.match(code, /<div className="band-sand">\s*<CoachIntro \/>\s*<section className="coaching-offer [^"]*" aria-labelledby="offer-heading">/);
+  assert.match(code, /<div className="band-sand">\s*<ReportRead \/>\s*<CoachIntro \/>\s*<section className="coaching-offer [^"]*" aria-labelledby="offer-heading">/);
   const at = code.indexOf('className="coaching-offer');
   const block = code.slice(at, code.indexOf("</section>", at));
   assert.match(block, /<SectionHead id="offer-heading" label="The coaching">/);
@@ -305,7 +309,7 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["hero", 'className="decode-hero'],
     ["who it's for, as a pill", 'className="hero-for"'],
     ["the headline", 'className="hero-h1'],
-    ["the guarantee", 'className="hero-guarantee'],
+    ["the line under it", 'className="hero-line'],
     // "The four things I fix" until 8-Dec-2026; the class kept its name.
     // The video sat below the button from 22-Sep (a Clarity finding, see the
     // FOLD ORDER note in page.tsx) until the owner chose this order.
@@ -330,10 +334,14 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["the diet loop", "<StuckLoop />"],
     ["handed vs instead", "lines={COMPARE_OLD}"],
     ["the way out", "<LeanMethod />"],
+    // Since 24-Dec-2026 (owner's brief): how he reads her report, then who he is.
+    ["how I read your report", "<ReportRead />"],
     ["meet your coach", "<CoachIntro />"],
     // Since 24-Dec-2026 (owner's brief): what the paid coaching is, in the
     // coach band.
     ["what the coaching includes", 'id="offer-heading"'],
+    ["the week-4 promise", 'className="offer-promise"'],
+    ["the price", 'className="offer-price"'],
     ["how booking works", 'id="steps-heading"'],
     ["what she leaves with", "lines={GET}"],
     ["FAQ", 'id="faq-heading"'],
@@ -370,7 +378,7 @@ test("the page keeps its order, and the long argument stays off it", () => {
   assert.match(method, /<h3 className="dp-subhead"[^>]*>\s*The way out: the Thyroid L\.E\.A\.N\. method\s*<\/h3>\s*<LeanMethod \/>/);
 });
 
-test("the hero reads like the ad: who it is for, the promise, the method's name, the video, the button", () => {
+test("the hero reads like the ad: who it is for, the promise, one line on the work, the video, the button", () => {
   // 7-Dec-2026 (owner approved). Read with comments stripped: the old words
   // are quoted in comments, and a pin a comment can satisfy pins nothing.
   //
@@ -383,24 +391,23 @@ test("the hero reads like the ad: who it is for, the promise, the method's name,
   //
   // 24-Dec-2026 (owner's brief): "and build your 90-day plan with" became
   // "then coach you 1-to-1 for 90 days with", so the headline itself says the
-  // work goes on after the first call.
+  // work goes on after the first call. Later the same day (his next brief): two
+  // sentences, and the method's name left the headline.
   const code = rendered("app/decode/page.tsx");
   const hero = heroOf(code);
   assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
   assert.ok(
     hero.includes(
-      '<span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">I&rsquo;ll find <span className="decode-gold">what is blocking it</span>, then coach you <span className="whitespace-nowrap">1-to-1</span> for <span className="whitespace-nowrap">90 days</span> with my Thyroid L.E.A.N.&nbsp;Method.</span>',
+      '<span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">First I find <span className="decode-gold">what is blocking it</span>. Then I coach you through a complete <span className="whitespace-nowrap">90-day</span> system.</span>',
     ),
-    "the headline promises the work and names the method; what is blocking it is the one red phrase",
+    "the headline promises the work; what is blocking it is the one red phrase",
   );
   assert.equal((hero.match(/className="decode-gold"/g) ?? []).length, 1, "one red key phrase in the hero");
-  // The week-4 promise under the headline, word for word (7-Dec-2026; its
-  // own test below says why the old guarantee went).
-  assert.ok(
-    hero.includes(
-      "Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.",
-    ),
-  );
+  // The line under the headline, word for word (24-Dec-2026, owner's brief).
+  // The week-4 promise stood here until then; its own test below says where it
+  // is now.
+  assert.equal(plain(hero.match(/<p className="hero-line[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? ""), "Food, training and weekly check-ins, built around your thyroid and your routine. 1-to-1 with me.");
+  assert.ok(!/week 4|L\.E\.A\.N/.test(hero), "the promise is by the price, the method's name in the method block");
   // 24-Dec-2026 (owner): the first screen keeps the headline, this promise, the
   // video and the button. The three lines that came off stay off.
   for (const gone of ["hero-sub", "hero-calls", "hero-trust", "Thyroid only. I coach", "calls a week", "I review your case"]) {
@@ -444,7 +451,7 @@ test("the headline promises his work; a kilogram promise can only return with it
   assert.equal((code.match(/<h1\b/g) ?? []).length, 1, "one headline, not two behind a switch");
   // The rule itself, both ways, on made-up heroes.
   const made = (h1Text: string, under: string) =>
-    `<h1 className="hero-h1">${h1Text}</h1>\n${under}<p className="hero-guarantee">x</p>`;
+    `<h1 className="hero-h1">${h1Text}</h1>\n${under}<p className="hero-line">x</p>`;
   assert.ok(kgPromiseIsQualified(made("I find what is blocking it", "")), "no figure, nothing needed");
   assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg in 90 days", "")), "a figure alone fails");
   assert.ok(!kgPromiseIsQualified(made("Lose 10&nbsp;kg in 90 days", "")), "written either way");
@@ -457,7 +464,7 @@ test("the headline promises his work; a kilogram promise can only return with it
     "caption size is not enough",
   );
   assert.ok(
-    !kgPromiseIsQualified(`<h1>Lose 10+ kg in 90 days</h1><p className="hero-guarantee">x</p><p className="q">${KG_QUALIFIER}</p>`),
+    !kgPromiseIsQualified(`<h1>Lose 10+ kg in 90 days</h1><p className="hero-line">x</p><p className="q">${KG_QUALIFIER}</p>`),
     "further down is not directly under",
   );
 });
@@ -477,7 +484,7 @@ test("no placeholder ships on /decode, and a proof sentence is whole or absent",
   assert.ok(said <= 1, "said once at most");
   if (said === 1) {
     const hero = heroOf(code);
-    const underH1 = hero.slice(hero.indexOf("</h1>"), hero.indexOf('className="hero-guarantee'));
+    const underH1 = hero.slice(hero.indexOf("</h1>"), hero.indexOf('className="hero-line'));
     assert.match(underH1, PROOF_SENTENCE, "the whole sentence, with two figures, directly under the headline");
   }
   // The pattern, both ways.
@@ -627,16 +634,17 @@ test("the page, the quiz and the result say what a coach does, in these words", 
   assert.deepEqual([typed(score), typed(quiz), typed(code)], [1, 0, 0], "typed once, in ScoreReport.tsx");
 });
 
-test("the old keep-coaching-free promise is gone from /decode, and the week-4 line sits where it was", () => {
+test("the old keep-coaching-free promise is gone from /decode, and the week-4 line is said once, just above the price", () => {
   // 7-Dec-2026 (owner approved). "Or I'll keep coaching you free until you
   // get there." promised an outcome, and Terms 15.2 says the Company
   // guarantees none. The week-4 line promises a rebuilt plan at no extra
-  // cost, which is his to give. Comments stripped: they quote the old line
+  // cost, which is his to give. 24-Dec-2026 (owner's brief): it moved from the
+  // hero to the offer card, in his new words. Comments stripped: they quote the old line
   // to explain why it went.
   assert.match(
     read("lib/legal/terms-v1-0.ts"),
     /15\.2 The Company does not guarantee any specific outcome/,
-    "the clause this line answers to; if it changes, revisit the hero",
+    "the clause this line answers to; if it changes, revisit the offer card",
   );
   const files = ["app/decode", "app/decode/proof", "app/decode/quiz"].flatMap((dir) =>
     readdirSync(join(root, dir)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`),
@@ -648,10 +656,56 @@ test("the old keep-coaching-free promise is gone from /decode, and the week-4 li
   const code = rendered("app/decode/page.tsx");
   assert.match(
     code,
-    /<p className="hero-guarantee[^"]*">\s*Follow the plan, and if your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost\.\s*<\/p>/,
-    "same element and class as the old line",
+    /<p className="offer-promise">\s*If you follow the system and your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost\.\s*<\/p>\s*<p className="offer-price">/,
+    "whole, and directly above the price",
   );
-  assert.equal((code.match(/no extra cost/g) ?? []).length, 1, "said once, in the hero");
+  assert.equal((code.match(/no extra cost/g) ?? []).length, 1, "said once");
+  assert.equal((code.match(/week 4/g) ?? []).length, 1, "said once");
+});
+
+test("how I read your report: the owner's words, an example that is nobody's, and no verdict", () => {
+  // 24-Dec-2026 (owner's brief): no real client's report, no diagnosis, no
+  // "normal" or "abnormal" on a number, no advice on medicine.
+  const code = rendered("app/decode/ReportRead.tsx");
+  const reads = code.match(/const READS = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+  assert.deepEqual([...reads.matchAll(/tap: "([^"]+)", line: "([^"]+)"/g)].map((m) => [m[1], m[2]]), [
+    ["TSH", "What most people look at first."],
+    ["T3 and T4", "I look at these with it, not TSH alone."],
+    ["Your week", "Then food, sleep, stress and training. That is where the blocker usually shows."],
+  ]);
+  const jsx = code.slice(code.indexOf("return ("));
+  const ORDER = [
+    "How I read your report",
+    "Example report",
+    "Your week: food, sleep, stress, training",
+    "Your doctor treats the thyroid. I coach the food, training and habits around it.",
+  ];
+  const said = plain(jsx);
+  let previous = -1;
+  for (const line of ORDER) {
+    const at = said.indexOf(line);
+    assert.ok(at > previous, `"${line}" is missing or out of order`);
+    previous = at;
+  }
+  // The sheet: a test, a value and a unit a row, and nothing that judges it.
+  const rows = code.match(/const ROWS = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+  assert.deepEqual([...rows.matchAll(/test: "([^"]+)", value: "([\d.]+)", unit: "([^"]+)", read: "(\w+)"/g)].map((m) => [m[1], m[4]]), [["TSH", "tsh"], ["T3", "t3t4"], ["T4", "t3t4"]]);
+  assert.doesNotMatch(code, /normal|abnormal|\bhigh\b|\blow\b|range|reference|borderline|diagnos|medicine|tablet|dose|<Image|<img/i);
+  // Native radios and CSS: nothing of it runs in the browser. Without :has()
+  // the first line shows, and the first tap is the one chosen.
+  assert.doesNotMatch(code, /"use client"|useState|useEffect|onClick|onChange|<button/);
+  assert.match(code, /<input type="radio" name="report-read" value=\{read\.id\} defaultChecked=\{i === 0\}/);
+  const css = uncommented(read("app/decode/premium/report-read.css"));
+  for (const id of ["tsh", "t3t4", "week"]) {
+    assert.ok(css.includes(`:has([value="${id}"]:checked) [data-part="${id}"]`), `${id} is highlighted`);
+    assert.ok(css.includes(`:has([value="${id}"]:checked) .report-lines > [data-line="${id}"]`), `${id}'s line shows`);
+  }
+  assert.ok(css.includes('.report-lines > p:not([data-line="tsh"]) {'));
+  assert.match(css, /\.report-tap span \{[^}]*min-height: 48px;/, "a tap is at least 44px high");
+  for (const [, selector] of css.matchAll(/([^{};]+)\{/g)) {
+    if (selector.trim().startsWith("@")) continue;
+    for (const one of selector.split(/,\s*\n/)) assert.ok(one.trim().startsWith(".theme-clinic.decode-premium.look-night "), `${one.trim()} reaches past /decode`);
+  }
 });
 
 test("how it works says what the call is, and no longer gives the call away", () => {
@@ -808,7 +862,9 @@ test("the coach section says only what the owner said, and the hype stays off", 
 // yes. 620 until 24-Dec-2026, when his brief added the coaching block and three
 // FAQ answers and the count came to 697. He was shown what could be cut to stay
 // under 620 and chose to cut nothing, so the budget is the count he approved.
-const WORD_BUDGET = 697;
+// 707 since his next brief, the same day: it supplied the exact headline, the
+// line under it and the week-4 sentence.
+const WORD_BUDGET = 707;
 /** The words the page itself writes: JSX text and string constants, not the
  *  proof components, the imports, the metadata or the class names. */
 const pageWords = () => {
@@ -879,9 +935,10 @@ test("the page's own words stay under budget", () => {
   // tests are worth asking your doctor about" (+2); the line under the method
   // heading is one word shorter (-1); the comparison line is the same length.
   // 24-Dec-2026 (owner's brief): 697, and he raised the budget to that.
+  // 24-Dec-2026, his next brief: 707, all of it his exact copy.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
-  assert.equal(WORD_BUDGET, 697, "the budget is the owner's number: it moves only with his yes");
+  assert.equal(WORD_BUDGET, 707, "the budget is the owner's number: it moves only with his yes");
   assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}: cut, do not add`);
   // The same number of lines a side, so neither column of the comparison
   // outweighs the other. Three since 6-Dec-2026 (six until then).

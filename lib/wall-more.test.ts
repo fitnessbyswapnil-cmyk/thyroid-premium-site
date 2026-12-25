@@ -1,7 +1,7 @@
 /**
- * The eight women added to /decode's results wall (wall-more.ts): four with
- * thyroid, then four with PCOD, who had a section of their own until
- * 24-Dec-2026. The data is tested as it runs; the wall and the styles are
+ * The eight women in wall-more.ts: four with thyroid, whom /decode's results
+ * wall shows, and four with PCOD only, whom it does not (owner's brief,
+ * 24-Dec-2026). The data is tested as it runs; the wall and the styles are
  * read as source, like the rest of the /decode guards.
  */
 import { test } from "node:test";
@@ -21,6 +21,9 @@ const uncommented = (s: string) =>
 const WALL = uncommented(read("app/decode/proof/CaseWall.tsx"));
 const ORDER = [...WALL.slice(WALL.indexOf("const ORDER = ["), WALL.indexOf("];", WALL.indexOf("const ORDER = ["))).matchAll(/"(photo|chat):([^"]+)"/g)];
 const PHOTOS = ORDER.filter((m) => m[1] === "photo").map((m) => m[2]);
+
+/** The women of WALL_MORE the wall shows. */
+const SHOWN = WALL_MORE.filter((w) => w.condition !== "PCOD");
 
 /** Width and height from a JPEG's frame header. */
 function jpegSize(file: string): [number, number] {
@@ -78,8 +81,23 @@ test("each woman has her own pair, 501 x 789, and her full card, with no camera 
   assert.deepEqual(readdirSync(join(root, "public/transformations/wall")).sort(), files.map((f) => f.split("/").pop()).sort());
 });
 
+test("the wall shows thyroid results only: PCOD alone is left out, PCOD and thyroid stays", () => {
+  // The rule reads the condition, never a name.
+  const rule = WALL.match(/\.\.\.WALL_MORE\]\s*\.filter\(\(entry: Entry\) => entry\.condition !== "([^"]+)"\);/)?.[1];
+  assert.equal(rule, "PCOD");
+  assert.deepEqual(SHOWN.map((w) => w.name), ["Reena", "Divya", "Prabha", "Anita"]);
+  for (const w of WALL_MORE.filter((x) => x.condition === "PCOD")) assert.ok(!WALL.includes(w.name), `${w.name} is still named in the wall`);
+  // Nothing else on the page speaks of PCOD: Divya's card is the one place.
+  for (const dir of ["app/decode", "app/decode/proof", "app/decode/quiz"]) {
+    for (const f of readdirSync(join(root, dir)).filter((x) => /\.tsx?$/.test(x) && x !== "wall-more.ts" && x !== "CaseWall.tsx")) {
+      assert.doesNotMatch(uncommented(read(`${dir}/${f}`)), /PCOD|PCOS/i, `${dir}/${f}`);
+    }
+  }
+  assert.equal((WALL.match(/PCOD/g) ?? []).length, 1, "only in the rule");
+});
+
 test("they stand directly under the first four, in the wall's own card, with their own days", () => {
-  assert.deepEqual(PHOTOS, ["Surekha", "Vaidehi", "Namrata", "Heenal", ...WALL_MORE.map((w) => w.name)]);
+  assert.deepEqual(PHOTOS, ["Surekha", "Vaidehi", "Namrata", "Heenal", ...SHOWN.map((w) => w.name)]);
   assert.match(WALL, /\.\.\.WALL_MORE\]/);
   assert.match(WALL, /\$\{entry\.days \?\? 90\} days/);
   // The homepage reads the first four from this list, so it stays at four.
@@ -87,7 +105,8 @@ test("they stand directly under the first four, in the wall's own card, with the
 });
 
 test("the heading counts the women itself, and keeps the not-typical line", () => {
-  assert.equal(new Set(ORDER.map((m) => m[2])).size, 17);
+  assert.equal(new Set(ORDER.map((m) => m[2])).size, 13);
+  assert.match(WALL, /const WOMEN = new Set\(CARDS\.map\(\(c\) => c\.name\)\)\.size;/, "counted from the cards shown, never typed");
   const at = WALL.indexOf('id="wall-c-heading"');
   const heading = WALL.slice(at, WALL.indexOf("</h2>", at));
   assert.match(heading, /\{COUNT_WORD\} of my clients\./);
@@ -98,7 +117,11 @@ test("the heading counts the women itself, and keeps the not-typical line", () =
 
 test("a phone shows two women per swipe with one dot each, and no row is left short", () => {
   assert.equal(PHOTOS.length % 2, 0);
-  assert.equal(PHOTOS.length % 3, 0);
+  // Eight in rows of three on a laptop: the last row of two sits in the middle.
+  assert.match(
+    uncommented(read("app/decode/premium/case-wall.css")),
+    /\.wall-c-card:nth-child\(3n \+ 1\):nth-last-child\(2\) \{\s*grid-column: 2 \/ span 2;/,
+  );
   const night = uncommented(read("app/decode/premium/night.css"));
   const look = ".theme-clinic.decode-premium.look-night .wall-c";
   const photos = `${look} .wall-c-grid:not(.wall-c-grid-chat)`;

@@ -20,6 +20,7 @@ import "./premium/night.css";
 import "./premium/night-motion.css";
 import "./premium/night-desktop.css";
 import "./premium/night-quiz.css";
+import "./premium/report-read.css";
 import "./premium/night-offer.css";
 import "./premium/score-scale.css";
 
