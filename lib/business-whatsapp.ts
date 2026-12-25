@@ -90,3 +90,17 @@ export function confirmCallWhatsAppHref(
   const text = `${CONFIRM_TEXT_OPENING}${when}. ${CONFIRM_TEXT_MARKER}${n ? ` - ${n}` : ""}`;
   return `https://wa.me/${businessWhatsAppNumber(configured)}?text=${encodeURIComponent(text)}`;
 }
+
+/**
+ * "Send them the invite" on /booking-confirmed: a message SHE sends to whoever
+ * decides with her. No number in the link, so WhatsApp opens her own contact
+ * list; nobody's number is asked for or stored. The words carry the date and
+ * the time only: no price, and nothing about her health or what the call is
+ * about, because someone else reads them. Plain ASCII, like the links above.
+ */
+export function partnerInviteHref(date: string, time: string): string {
+  const text =
+    `I have a video call on ${asciiPrefill(date)} at ${asciiPrefill(time)} IST, on Google Meet. ` +
+    "Can you join me? 15 minutes at the end is enough. I will send you the link.";
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}

@@ -103,7 +103,7 @@ import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
 import { clearFirstAnswer, firstAnswerStore, readFirstAnswer } from "@/lib/first-answer";
-import { rememberMoneyDecision } from "@/lib/booked-page-family";
+import { decidesTogether, recallMoneyDecision, rememberMoneyDecision } from "@/lib/booked-page-family";
 import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
 import { NUMBER_CHANGE_WINDOW_MINUTES, indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
@@ -714,6 +714,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       .catch(() => {})
       .finally(() => window.clearTimeout(limit));
   }, [wantTimes]);
+  // Someone at home decides with her: the score screen asks her to pick a time
+  // they can join. A return visit has no taps, so it reads the answer this
+  // device kept at the gate. It changes no gate: she can always book.
+  const together = partnerAskedAfter(a) !== null || (resumed && decidesTogether(recallMoneyDecision()));
   const meaning = !booking ? undefined : resumed ? undefined : hasReport ? (
     score100 >= 57
       ? <>Most women who score this high have a report they were told is &ldquo;normal&rdquo; and a weight that still will not move. In 60 minutes I go through yours with you, in plain words, and tell you <strong>what to change first</strong>.</>
@@ -1204,6 +1208,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             times={times}
             picked={picked}
             onPick={setPicked}
+            together={together}
             under={sentLine}
           />
         )}

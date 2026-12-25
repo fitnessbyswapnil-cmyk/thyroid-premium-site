@@ -15,6 +15,7 @@ import {
   confirmCallWhatsAppHref,
   isConfirmSentence,
   reportsWhatsAppHref,
+  partnerInviteHref,
 } from "./business-whatsapp.ts";
 
 test("with the build variable unset the link still names the business number", () => {
@@ -133,4 +134,16 @@ test("the booked page says where the Meet link comes, and the calendar entry say
     flat.includes('"Your Google Meet link is in your confirmation email, and it reaches you on WhatsApp 1 hour before the call. Keep your reports handy."'),
     "the calendar details",
   );
+});
+
+test("the invite she forwards: the slot and 15 minutes, no number, no price, no health word", () => {
+  const href = partnerInviteHref("Saturday, 27 December 2026", "6:00\u202fpm");
+  assert.ok(href.startsWith("https://wa.me/?text="), "she picks the contact: no number in the link");
+  const text = decodeURIComponent(href.split("?text=")[1]);
+  assert.equal(
+    text,
+    "I have a video call on Saturday, 27 December 2026 at 6:00 pm IST, on Google Meet. Can you join me? 15 minutes at the end is enough. I will send you the link.",
+  );
+  assert.match(text, /^[\x20-\x7e]*$/);
+  assert.doesNotMatch(text, /₹|\brs\b|price|fee|pay|cost|free|thyroid|weight|\bfat\b|health|report|blood|medicine|doctor|coach|consult|swapnil|\b(he|him|husband)\b/i);
 });

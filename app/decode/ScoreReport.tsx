@@ -92,6 +92,8 @@ type Props = {
   /** The time she picked, or "". */
   picked: string;
   onPick(iso: string): void;
+  /** She said someone at home decides with her: one line above the times. */
+  together?: boolean;
   /** One small line under the button. */
   under?: ReactNode;
 };
@@ -101,7 +103,7 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, times, picked, onPick, under }: Props) {
+function Scale({ score100, hits, markers, mode, times, picked, onPick, together, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
@@ -274,6 +276,9 @@ function Scale({ score100, hits, markers, mode, times, picked, onPick, under }: 
                 ? "Your answers fit. I tell you on the free call."
                 : "I answer that on the call, when you can start within 30 days."}
             </p>
+            {mode === "book" && together && (
+              <p className="scale-together">You decide together. Pick a time when they can join for 15 minutes.</p>
+            )}
             {mode === "book" && times.length > 0 && (
               <div className="scale-times" role="radiogroup" aria-label="Free call times" data-clarity-mask="true">
                 {times.map((iso, n) => {
