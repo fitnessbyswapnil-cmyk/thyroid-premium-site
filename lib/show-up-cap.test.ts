@@ -168,7 +168,10 @@ test("poll: a stage whose template is on the Utility list is never held", () => 
 
 test("poll: the route asks for the hold once, covers the show-up numbers, and settles before the first send", () => {
   const route = src("app/api/cron/payment-reminder/route.ts");
-  assert.equal(route.match(/readCapHold\(/g)?.length, 1, "ONE read");
+  assert.equal(route.match(/await readCapHold\(/g)?.length, 1, "ONE read");
+  // The day 7 and day 30 messages (lib/timing-followup) are handed a reader, used only when one is due.
+  assert.equal(route.match(/readCapHold\(/g)?.length, 2);
+  assert.match(route, /capHold: \(phones\) => readCapHold\(phones, /);
   assert.match(route, /\.concat\(showUpMarketingPhones\(showUp\)\)/);
   assert.match(route, /settleShowUpCap\(showUp, capHold\);/);
   assert.ok(route.indexOf("settleShowUpCap(showUp, capHold)") < route.indexOf("await sendShowUp(showUp.starting10m)"));

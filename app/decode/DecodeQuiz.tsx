@@ -80,6 +80,7 @@ import { clarityTag, leadTierTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
 import ScoreReport, { COACHING_LINE, NextSteps } from "./ScoreReport";
+import AgainQuestions from "./AgainQuestions";
 import { useTurnstile, TurnstileBox, postWithBotCheck, leadCounted, loadTurnstile } from "@/app/components/TurnstileWidget";
 import { scoreLead } from "@/lib/lead-scoring";
 import {
@@ -280,10 +281,20 @@ const KSHAMA_STORY = STORIES.find((st) => st.id === "kshama");
  */
 const GATE_MEMORY_KEY = "decode_gate_outcome";
 
-function rememberGateOutcome(leadId: string, outcome: GateOutcome) {
+/** `reopened`: the server opened her on the two questions of the day 30 link. */
+function rememberGateOutcome(leadId: string, outcome: GateOutcome, reopened = false) {
   try {
-    window.localStorage.setItem(GATE_MEMORY_KEY, JSON.stringify({ leadId, outcome }));
+    window.localStorage.setItem(GATE_MEMORY_KEY, JSON.stringify({ leadId, outcome, ...(reopened && { reopened }) }));
   } catch { /* private mode, quota, no window */ }
+}
+
+/** Reopened on this device: /api/lead-status can still answer her old
+ *  nurture_timing for up to a minute, and that must not close her again. */
+function wasReopened(leadId: string): boolean {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(GATE_MEMORY_KEY) ?? "null") as { leadId?: string; reopened?: boolean } | null;
+    return v?.leadId === leadId && v.reopened === true;
+  } catch { return false; }
 }
 
 /** localStorage for her saved taps (lib/decode-quiz-progress), or null where
@@ -469,6 +480,14 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // already seen gated, or the sheet says she was. The fresh run derives the
   // same thing from her answers (a.budget, a.timing).
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
+  // The link in her day 30 message (?again=1&leadId=…): a woman the timing
+  // question closed is asked the money and timing questions again
+  // (AgainQuestions). Only the server's answer to those two replaces what is
+  // remembered here; every other visit keeps the strictest-wins rule.
+  const [again, setAgain] = useState(false);
+  // /api/lead-status found her row. On the day 30 link an unread row asks the
+  // two questions, never offers the times.
+  const [found, setFound] = useState(false);
   // The next free call times (UTC ISO) from /api/free-times, and the one she
   // tapped under her score. `picked` goes to the booking card and nowhere else.
   const [times, setTimes] = useState<string[]>([]);
@@ -486,6 +505,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       const urlScore = parseResumeScore(q.get("s"));
       setLeadId(id);
       setResumed(true);
+      setAgain(q.get("again") === "1");
       if (urlScore !== null) setResumeScore(urlScore);
       fetch(`/api/leads/${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
@@ -496,7 +516,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       // normal booking rather than telling her something wrong.
       fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { booked?: boolean; sessionDate?: string; gate?: string; patternScore?: number | null; markersHit?: number | null } | null) => {
+        .then((d: { found?: boolean; booked?: boolean; sessionDate?: string; gate?: string; patternScore?: number | null; markersHit?: number | null } | null) => {
           if (d?.booked) setAlready({ sessionDate: d.sessionDate ?? "" });
           // Her own number, from her row. No score there and none in the
           // address leaves it null, and null is never drawn as a number.
@@ -507,7 +527,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // turn a gated woman back into eligible, only the other way, and
           // "Not right now" outranks "not now" (strictestGateOutcome).
           const fromSheet = normalizeGateOutcome(d?.gate);
-          if (fromSheet === "nurture_timing" || fromSheet === "nurture_money") {
+          if (d?.found) setFound(true);
+          if ((fromSheet === "nurture_timing" && !wasReopened(id)) || fromSheet === "nurture_money") {
             setRemembered((prev) => strictestGateOutcome(prev, fromSheet));
             rememberGateOutcome(id, strictestGateOutcome(recallGateOutcome(id), fromSheet));
           }
@@ -691,6 +712,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
+  // Closed by timing, on the day 30 link: the two questions, not the score.
+  const asking = again && resumed && statusLoaded && !already && !moneyGated && (gatedOut || !found);
   // What sits under the score picture: the question, the times and the button;
   // the "when you can start within 30 days" line; or nothing.
   const mode = booking ? "book" : gatedOut && !already ? "later" : "plain";
@@ -1003,7 +1026,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   // A resume link with a stored score: open at the top of the score picture, so
   // the times and the button fit on a short phone. Not if she has scrolled.
-  const showsSavedScore = resumed && statusLoaded && !noScore;
+  const showsSavedScore = resumed && statusLoaded && !noScore && !asking;
   useLayoutEffect(() => {
     if (showsSavedScore && window.scrollY === 0) stageRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }, [showsSavedScore]);
@@ -1129,6 +1152,25 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               {READING_LINE}
             </h2>
           </div>
+        </Shell>
+      );
+    }
+    if (asking) {
+      const ask = (id: string) => QUESTIONS.find((x) => x.id === id)!;
+      return (
+        <Shell>
+          <AgainQuestions
+            budget={ask("budget")}
+            timing={ask("timing")}
+            leadId={leadId}
+            name={resumeInit?.name ?? ""}
+            onDone={(outcome, budget) => {
+              rememberGateOutcome(leadId, outcome, outcome === "eligible");
+              if (partnerAskedAfter({ budget })) rememberMoneyDecision(budget);
+              setRemembered(outcome);
+              setAgain(false);
+            }}
+          />
         </Shell>
       );
     }

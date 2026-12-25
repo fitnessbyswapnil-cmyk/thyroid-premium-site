@@ -320,7 +320,8 @@ test("B7: the window edge is inclusive, and it covers every booking made after a
 test("B7: the cron reads the window and gives the gate to both free-nudge stages", () => {
   const route = readFileSync(join(import.meta.dirname, "..", "app/api/cron/payment-reminder/route.ts"), "utf8");
   assert.match(route, /fetchCalBookingState\(\{ recentPast: true \}\)/);
-  assert.equal(route.match(/cal: freeGate,/g)?.length, 3, "stage 1, stage 2 and the delayed welcome (lib/welcome-plan.ts)");
+  assert.equal(route.match(/^      cal: freeGate,/gm)?.length, 3, "stage 1, stage 2 and the delayed welcome (lib/welcome-plan.ts)");
+  assert.match(route, /bookedEmails, cal: freeGate, messagesOffReadable/, "the day 7 and day 30 messages (lib/timing-followup) hold on the same gate");
   const lib = readFileSync(join(import.meta.dirname, "..", "app/api/admin/_lib.ts"), "utf8");
   // The tested window reader (lib/cal-recent-window.ts) is the only source.
   assert.match(lib, /readRecentCalWindow\(\{ apiKey, afterStart: recentFrom \}\)/);

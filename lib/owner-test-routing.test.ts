@@ -342,7 +342,8 @@ test("/api/quiz-lead answers through quizLeadAnswer, with the routing it already
   assert.deepEqual(queuedReply(quizLeadAnswer({ botCheck: undefined, ownerTest: true }), true), { ok: true, ownerTest: true, queued: true });
   assert.ok(!("ownerTest" in queuedReply(visitor, true)), "kept: a visitor's answer still has no ownerTest key");
   assert.ok(QUIZ.indexOf("const metaRouting = metaRoutingFor({") < QUIZ.indexOf("quizLeadAnswer({"), "decided before it answers");
-  assert.equal([...QUIZ.matchAll(/metaRoutingFor\(/g)].length, 1, "one decision per submission, shared by the sends and the answer");
+  // PUT, the day 30 answers, has its own tests (lib/timing-followup.test.ts).
+  assert.equal([...QUIZ.split("export async function PUT(")[0].matchAll(/metaRoutingFor\(/g)].length, 1, "one decision per submission, shared by the sends and the answer");
 });
 
 // ── The desk line: counts only ───────────────────────────────────────────────

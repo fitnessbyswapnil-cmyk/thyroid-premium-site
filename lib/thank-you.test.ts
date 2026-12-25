@@ -163,6 +163,7 @@ test("every drafted template obeys the copy rules and declares its parameters ho
     "assessment_result_v3.md", "call_morning_of_v1.md", "call_starting_10m_v1.md", "call_thank_you_v1.md",
     "confirm_reminder_v1.md", "followup_day1_v1.md", "followup_day3_v1.md", "followup_day7_v1.md",
     "late_reply_v1.md", "noshow_rebook_v1.md", "precall_map_ready_v1.md", "roadmap_ready_v1.md",
+    "timing_ready_day30_v1.md", "timing_story_day7_v1.md",
   ]);
   // assessment_result_v3 keeps the approved assessment_result_v2 body word for
   // word (emoji, "/100", "of 7"), so only the checks every spec shares apply.
@@ -203,6 +204,8 @@ test("every drafted template obeys the copy rules and declares its parameters ho
     noshow_rebook_v1: "UTILITY",
     precall_map_ready_v1: "UTILITY",
     roadmap_ready_v1: "UTILITY",
+    timing_ready_day30_v1: "MARKETING",
+    timing_story_day7_v1: "MARKETING",
   });
   // The three follow-ups read differently.
   const bodies = ["followup_day1_v1", "followup_day3_v1", "followup_day7_v1"].map((n) => bodyOf(read(`docs/templates/${n}.md`)));

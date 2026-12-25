@@ -226,7 +226,9 @@ test("the reminder cron filters every job once per run, before anything is sent"
   assert.ok(read > 0, "one read for the whole run");
   // One read for the jobs below; the automatic jobs (lib/jobs) are handed a
   // reader inside runJobs, after its switch, and each asks for its own numbers.
-  assert.equal(cron.split("optedOutSet(").length - 1, 2, "one D1 read per run, plus the jobs' reader");
+  // The day 7 and day 30 messages (lib/timing-followup) are handed one too, used only when one is due.
+  assert.equal(cron.split("optedOutSet(").length - 1, 3, "one D1 read per run, plus the two readers");
+  assert.ok(cron.includes("optedOut: (phones) => optedOutSet(phones)"));
   const jobsRead = cron.indexOf("optedOut: (phones) => optedOutSet([...phones])");
   assert.ok(jobsRead > cron.indexOf("const runJobs = async"), "the reader belongs to runJobs");
   assert.ok(jobsRead > cron.indexOf('if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;'), "and only after its switch");

@@ -136,6 +136,12 @@ const MODE_ROWS: Record<ModeKey, ModeRow> = {
     choices: ["off", "owner", "on"],
     to: "lead",
   },
+  timing_followup: {
+    label: "Not ready yet: day 7 and day 30",
+    help: "A woman who said she would start in a month or two, or is just exploring, gets one client story on day 7 and Are you ready to start now? on day 30. Stops if she books, pays or replies STOP. Needs the templates timing_story_day7_v1 and timing_ready_day30_v1 approved. Only me: just for your own test quizzes.",
+    choices: ["off", "owner", "on"],
+    to: "lead",
+  },
 };
 
 const MODE_ORDER = Object.keys(MODE_ROWS) as ModeKey[];

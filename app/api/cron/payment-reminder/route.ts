@@ -113,6 +113,8 @@ import {
   splitMarketingByWindow,
   windowMessagesFrom,
 } from "@/lib/wa-cap";
+import { prepareTimingFollowups, runTimingFollowups, TIMING_STAGES } from "@/lib/timing-followup";
+import { readRecentCalWindow } from "@/lib/cal-recent-window";
 import { getLedgerDb, type D1Database } from "@/lib/ledger";
 import { readFlowStates, claimReportNudge } from "@/lib/wa-flow-state";
 import { appendMessage } from "@/lib/wa-messages";
@@ -645,6 +647,25 @@ export async function GET(req: NextRequest) {
     // Counts only. `welcome` also counts a marketing fallback held at send time.
     const heldForCap = { welcome: welcomeCap.held.length, stage1: nudge1Split.held.length, stage2: nudge2Split.held.length };
 
+    // The two messages for a woman the timing question closed: a client story on
+    // day 7 and "Are you ready to start now?" on day 30 (lib/timing-followup).
+    // Behind the switch timing_followup. It reads D1 and Cal.com only when a
+    // woman the switch covers is in one of the two windows. Never throws.
+    const timing = await prepareTimingFollowups(
+      {
+        rows,
+        cols: { leadId: MATCH_COLUMNS.leadId, botCheck: findCol(header, "Bot Check"), ...freeNudgeColsBase },
+        now: runAt, bookedEmails, cal: freeGate, messagesOffReadable: messagesOff !== null, dryRun,
+      },
+      {
+        readModes: () => readModes(),
+        db: getLedgerDb,
+        optedOut: (phones) => optedOutSet(phones),
+        capHold: (phones) => readCapHold(phones, { now: () => runAt }),
+        calSince: (afterStart) => readRecentCalWindow({ apiKey: process.env.CAL_API_KEY ?? "", afterStart }),
+      },
+    );
+
     // WA_TEMPLATES_V3 (lib/whatsapp): which template each 1h reminder tries.
     // Unset: today's call_reminder_1h for everyone and NO extra read. Set and
     // covering at least one candidate: ONE more Cal.com read (the upcoming
@@ -792,6 +813,8 @@ export async function GET(req: NextRequest) {
         toSend: reportNudgePlan.candidates.length,
         skipped: reportNudgePlan.skipped,
       },
+      // The day 7 and day 30 messages after a "not now" on timing, counts only.
+      timingFollowup: timing.summary,
       // The owner's "Did she join?" alert, a count only: calls that started
       // 15 to 45 minutes ago. Whether one is sent depends on its switch.
       joinCheck: { due: joinChecksDue(startedCalls, Date.now()).length },
@@ -905,6 +928,9 @@ export async function GET(req: NextRequest) {
         ],
         wouldNudgeFreeBooking: freeNudgePlan.candidates.map(describeFixed(FREE_NUDGE_TEMPLATE)),
         wouldNudgeFreeBookingDay3: freeNudge2Plan.candidates.map(describeFixed(FREE_NUDGE_TEMPLATE2)),
+        wouldSendTimingFollowup: timing.sends.map((c) => ({
+          row: c.rowNumber, phone: `***${c.phone.slice(-4)}`, stage: c.stage, wouldUseTemplate: TIMING_STAGES[c.stage].template,
+        })),
         freeNudgeSkipped: { stage1: freeNudgePlan.skipped, stage2: freeNudge2Plan.skipped },
         freeNudgeWithinSendingHoursIST: isWithinSendingHoursIST(),
         // -1 anywhere here means the stamp cannot be read back, so the job
@@ -988,6 +1014,7 @@ export async function GET(req: NextRequest) {
       !freeNudgePlan.candidates.length &&
       !freeNudge2Plan.candidates.length &&
       !reportNudgePlan.candidates.length &&
+      !timing.sends.length &&
       !showUpSends(showUp).length;
     if (nothingToDo) {
       console.log(
@@ -1376,6 +1403,17 @@ export async function GET(req: NextRequest) {
       }
       await writeStamps(stageStamps);
     }
+
+    // Day 7 and day 30 after a "not now" on timing, the least urgent of all.
+    results.push(
+      ...(await runTimingFollowups(timing.sends, {
+        takeSend,
+        db: getLedgerDb,
+        send: (to, template, params, leadId) =>
+          sendTryingLanguages((language) => sendWhatsAppTemplate(to, template, params, language, leadId)),
+        isConfigError: (e) => isTemplateMissing(e) || isTemplateConfigError(e),
+      })),
+    );
 
     // The owner's "Did she join?" alert, after every message to a lead: they
     // have had the budget first, and this asks the same budget (takeSend) for

@@ -208,7 +208,8 @@ test("her existing row is found in the Lead ID column, first match, header skipp
 test("/api/quiz-lead writes through lib/quiz-lead-write and holds no write mode of its own", () => {
   // Since SEC-06 the route reaches the writer through lib/quiz-lead-row.ts
   // (writeQuizLeadRow), the block it always ran, shared with the timed run.
-  const route = read("app/api/quiz-lead/route.ts");
+  // PUT, the day 30 answers, has its own tests (lib/timing-followup.test.ts).
+  const route = read("app/api/quiz-lead/route.ts").split("export async function PUT(")[0];
   const row = read("lib/quiz-lead-row.ts");
   assert.match(route, /return writeQuizLeadRow\(\{/);
   assert.match(row, /const wrote = await writeQuizLead\(\{/);

@@ -1,7 +1,7 @@
 /**
  * lib/meta-custom-data.ts — PURE. The custom_data the server Meta events send.
  *
- * Four builders: QuizComplete and QualifiedSchedule (value and currency only),
+ * Five builders: QuizComplete, QualifiedSchedule and QualifiedLead (value and currency only),
  * Schedule and the programme Purchase (value, currency and a neutral content
  * label). Every sender takes its custom_data from here, so the labels live in
  * one place and lib/no-health-words.test.ts can check all of them.
@@ -37,6 +37,11 @@ export function quizCompleteCustomData(): ValueOnlyCustomData {
 /** QualifiedSchedule (qsched_<uid>, /api/cal-webhook). Same as its Schedule: 0. */
 export function qualifiedScheduleCustomData(): ValueOnlyCustomData {
   return { value: FREE_CALL_VALUE, currency: CURRENCY };
+}
+
+/** QualifiedLead (qlead_<leadId>, PUT /api/quiz-lead). Same worth as the Lead: 0. */
+export function qualifiedLeadCustomData(): ValueOnlyCustomData {
+  return { value: LEAD_VALUE, currency: CURRENCY };
 }
 
 // ── Content labels ───────────────────────────────────────────────────────────

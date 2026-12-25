@@ -1137,7 +1137,8 @@ test("the store and the timed run cannot send: no Meta or WhatsApp sender, and n
 });
 
 test("for a kept lead the route sends the same Lead and QuizComplete, with the same ids, from her own request", () => {
-  const route = src("app/api/quiz-lead/route.ts");
+  // PUT, the day 30 answers, has its own tests (lib/timing-followup.test.ts).
+  const route = src("app/api/quiz-lead/route.ts").split("export async function PUT(")[0];
   // Only `lost` leaves before the Meta work; `kept` runs on to it.
   const save = route.indexOf("const saved = await saveQuizLead({");
   const lost = route.indexOf('if (saved.kind === "lost") return');

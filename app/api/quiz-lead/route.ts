@@ -14,8 +14,8 @@
  * rather than guessed, so nothing ever gets written to the wrong column.
  */
 import { NextRequest, NextResponse, after } from "next/server";
-import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent, getCookieFromReq } from "@/lib/server-tracking";
-import { quizCompleteCustomData } from "@/lib/meta-custom-data";
+import { PLACEHOLDER_EMAIL, sendCAPIEvent, buildUserData, getClientIp, getUserAgent, getCookieFromReq } from "@/lib/server-tracking";
+import { qualifiedLeadCustomData, quizCompleteCustomData } from "@/lib/meta-custom-data";
 import { isOwnerRouting, metaRoutingFor } from "@/lib/owner-filter";
 import { quizLeadAnswer } from "@/lib/quiz-lead-answer";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
@@ -32,6 +32,8 @@ import { isIndianMobile, indianMobileDigits, phoneProblem } from "@/lib/phone-ch
 import { CURRENCY, LEAD_VALUE } from '@/app/lib/pricing'
 import { leadRowPayload, writeQuizLeadRow } from "@/lib/quiz-lead-row";
 import { markLeadWritten, queuedReply, saveQuizLead } from "@/lib/lead-outbox";
+import { isLeadIdShape } from "@/lib/lead-lookup";
+import { againAnswers, planReopen, type Reopen } from "@/lib/timing-reopen";
 
 export const dynamic = "force-dynamic";
 // after() work runs inside the route's budget, so give the WhatsApp + Meta
@@ -502,4 +504,84 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(
     queuedReply(quizLeadAnswer({ botCheck: unverified ? UNVERIFIED : undefined, ownerTest: isOwnerRouting(metaRouting) }), kept),
   );
+}
+
+/**
+ * PUT { leadId, budget, timing }: the two questions her day 30 message opens
+ * again. Answers { outcome }: what the page may show her now.
+ *
+ * lib/timing-reopen decides. Only a lead stored as nurture_timing is changed:
+ * her Budget, Timing and Gate Outcome cells, on every row that is hers. No row
+ * is added, no welcome is queued, and no Lead or QuizComplete is sent: she is
+ * the lead she already was. Nothing opens unless the write succeeded.
+ *
+ * If she now passes lib/ideal-client, QualifiedLead goes to Meta once, as
+ * qlead_<leadId> through the ledger. It has no browser leg.
+ */
+export async function PUT(req: NextRequest) {
+  const body = (await req.json().catch(() => null)) as { leadId?: unknown } | null;
+  const leadId = typeof body?.leadId === "string" ? body.leadId.trim() : "";
+  const answers = againAnswers(body);
+  if (!isLeadIdShape(leadId) || !answers) return NextResponse.json({ error: "invalid_answers" }, { status: 400 });
+
+  let plan: Reopen;
+  try {
+    const { sheets, sheetId } = await getSheetsClient();
+    const read = async () => {
+      const res = await sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: `${SHEET_NAME}!A1:DZ` });
+      return planReopen((res.data.values as string[][]) ?? [], leadId, answers, SHEET_NAME);
+    };
+    const first = await read();
+    plan = first;
+    if (plan.kind === "unknown") return NextResponse.json({ error: "not_found" }, { status: 404 });
+    if (plan.kind === "asis") return NextResponse.json({ outcome: plan.outcome });
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: sheetId,
+      requestBody: { valueInputOption: "RAW", data: plan.cells },
+    }).catch(async (err) => {
+      // The write can land though its answer is lost: her row then holds this
+      // outcome already. Anything else is a real failure.
+      const now = await read();
+      if (now.kind !== "asis" || now.outcome !== (first as { outcome?: string }).outcome) throw err;
+    });
+  } catch (err) {
+    console.error("[quiz-lead] answers not saved:", err instanceof Error ? err.message : String(err));
+    return NextResponse.json({ error: "not_saved" }, { status: 500 });
+  }
+
+  const { qualified, who, signals, outcome } = plan;
+  if (qualified) {
+    // Read now: the request is gone by the time after() runs.
+    const clientIp = getClientIp(req);
+    const userAgent = getUserAgent(req);
+    let { fbc, fbp } = signals;
+    try {
+      fbc = getCookieFromReq(req, "_fbc") || fbc;
+      fbp = getCookieFromReq(req, "_fbp") || fbp;
+    } catch {
+      /* unreadable cookies: the values on her row stay */
+    }
+    after(async () => {
+      try {
+        // His own test goes under his test code, or not at all.
+        const routing = metaRoutingFor(who);
+        if (!routing.send) return console.log(`[quiz-lead] QualifiedLead owner test, not sent leadId=${leadId}`);
+        const r = await sendCAPIEvent("QualifiedLead", {
+          eventId: `qlead_${leadId}`,
+          sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
+          userData: buildUserData({
+            phone: who.phone, firstName: who.name.split(" ")[0] || "",
+            email: who.email === PLACEHOLDER_EMAIL ? "" : who.email,
+            externalId: signals.externalId, fbc, fbp, clientIp, userAgent, country: "in",
+          }),
+          customData: qualifiedLeadCustomData(),
+          ...(routing.testCode ? { testCode: routing.testCode } : {}),
+        });
+        console.log(`[quiz-lead] QualifiedLead leadId=${leadId} result=${JSON.stringify(r).slice(0, 160)}`);
+      } catch (e) {
+        console.error("[quiz-lead] QualifiedLead failed (swallowed):", e instanceof Error ? e.message : String(e));
+      }
+    });
+  }
+  return NextResponse.json({ outcome });
 }

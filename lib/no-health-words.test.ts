@@ -482,7 +482,9 @@ test("B4 every dedup id is exactly what it was", () => {
 test("B4 no sender changed which events it sends: the same event names, from the same files", () => {
   const sends = (src: string) => [...src.matchAll(/sendCAPIEvent\(\s*['"](\w+)['"]/g)].map((m) => m[1]);
   assert.deepEqual(sends(CAL_ROUTE), ["Schedule", "QualifiedSchedule"]);
-  assert.deepEqual(sends(QUIZ_ROUTE), ["QuizComplete", "Lead"]);
+  const [post, put] = QUIZ_ROUTE.split("export async function PUT(");
+  assert.deepEqual(sends(post), ["QuizComplete", "Lead"]);
+  assert.deepEqual(sends(put), ["QualifiedLead"], "the day 30 answers (lib/timing-reopen)");
   assert.deepEqual(sends(read("lib/meta-conversion.ts")), [], "the Purchase send names its event through PROGRAM_EVENT_NAME");
   assert.match(read("lib/meta-conversion.ts"), /sendCAPIEvent\(PROGRAM_EVENT_NAME, \{/);
 });

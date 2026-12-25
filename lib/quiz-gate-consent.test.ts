@@ -25,7 +25,8 @@ const code = (src: string) =>
   src.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 const QUIZ = code(read("app/decode/DecodeQuiz.tsx"));
-const ROUTE = code(read("app/api/quiz-lead/route.ts"));
+// PUT, the day 30 answers, has its own tests (lib/timing-followup.test.ts).
+const ROUTE = code(read("app/api/quiz-lead/route.ts")).split("export async function PUT(")[0];
 /** The row writer (the route hands it the payload as posted). */
 const ROW = code(read("lib/quiz-lead-row.ts"));
 
