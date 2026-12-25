@@ -35,9 +35,9 @@ export function pushDL(payload: DLPayload) {
 // ── The owner's own devices ─────────────────────────────────────────────────
 // When the owner tests his own funnel, the server legs already go to Test
 // Events or are not sent (lib/owner-filter metaRoutingFor). The browser legs
-// are GTM tags that fire on the `lead`, `schedule` and `purchase` pushes below,
-// and they cannot tell it is him. So on one of his own devices those three
-// pushes, and persistUserIdentity's metaUserDataReady, are withheld: the push
+// are GTM tags that fire on the `lead` and `schedule` pushes below, and they
+// cannot tell it is him. So on one of his own devices those two pushes,
+// `purchase` and persistUserIdentity's metaUserDataReady are withheld: the push
 // becomes { event: "owner_test", of: "lead" | "schedule" | "purchase" }, which
 // no GTM trigger listens for and which he can still see in GTM preview.
 //
@@ -84,9 +84,9 @@ function pushOwnerTest(of: OwnerTestOf) {
 }
 
 /**
- * persistUserIdentity's one push (metaUserDataReady, the identity carrier the
- * browser Lead tag matches on). Withheld on an owner device; a visitor's goes
- * out unchanged. Returns whether it was pushed.
+ * persistUserIdentity's one push (metaUserDataReady). No live GTM tag listens
+ * for it; the browser Lead tag reads the `lead` push itself. Withheld on an
+ * owner device; a visitor's goes out unchanged. Returns whether it was pushed.
  */
 export function pushIdentityReady(payload: DLPayload): boolean {
   if (ownerDevice()) return false;
@@ -99,14 +99,10 @@ export function pushIdentityReady(payload: DLPayload): boolean {
 // Every other event's browser leg is a web GTM Meta tag reading the dataLayer
 // push. Do NOT add a direct fbq to Schedule or Purchase — see those functions.
 //
-// The original note here claimed the web GTM container never asks the browser
-// pixel to send these events, and that extra legs sharing one event_id are
-// collapsed anyway ("deduplication is by event_id, not by count"). A live test
-// booking disproved both. Test Events showed FOUR Schedule rows for one
-// booking, all carrying schedule_<uid>, and every one marked "Processed" —
-// none "Deduplicated". PageView, which has exactly two legs, does show
-// "Deduplicated". Meta pairs one browser leg with one server leg; it does not
-// fold four into one.
+// An event sent from both sides has ONE browser leg and ONE server leg, sharing
+// one event_id. For Schedule those are the GTM tag on the `schedule` push and
+// /api/cal-webhook. A direct fbq call in this file (until August 2026) and a
+// server GTM container (until November 2026) were extra legs; both are gone.
 type FbqParams = Record<string, string | number | undefined>;
 
 function fbqTrack(eventName: string, eventId: string, params?: FbqParams) {
@@ -261,7 +257,7 @@ export function readyIdentityHashes(identity: UserData | undefined): HashedIdent
   return identityHasher.ready(identity);
 }
 
-// Builds the `metaUserData` object the GA4 "meta_userdata" tag reads.
+// Builds the `metaUserData` object the browser Lead and Schedule tags read.
 // CRITICAL: only includes keys that have REAL values — a missing field is
 // omitted entirely, never written as the string "undefined" (which Meta would
 // hash into a junk match and tank EMQ). event_id should equal the dedup id of
@@ -291,18 +287,17 @@ export function buildMetaUserData(
 
 // ── Core signal attachment ─────────────────────────────────────────────────────
 //
-// WHY flat fields: GA4 Event Tags in Web GTM forward event params to sGTM as
-// flat key-value pairs (ep.email, ep.phone, …). A nested user_data object is
-// NOT automatically unwrapped by GTM — so sGTM receives email = undefined.
-// Solution: push the nested user_data (for browser pixel / direct CAPI tags),
-// flat top-level fields (for GTM DLVs → GA4 event params → sGTM), AND a
-// `metaUserData` object with the exact keys the GA4 "meta_userdata" tag reads.
+// WHAT IS READ: `metaUserData` is the object the live Meta tags match on. GTM
+// tag 96 (Lead) reads em, ph, external_id and fn from the `lead` push, tag 77
+// (Schedule) reads em, ph and external_id from the `schedule` push. The nested
+// user_data and the flat top-level fields (email, phone, …) go out beside it;
+// no live GTM tag reads those.
 //
-// WHO GETS HER EMAIL AND PHONE (since 30-Nov-2026): only the four conversion
-// pushes — lead, initiate_checkout, purchase and schedule — and only because
-// the caller says so with `conversion: true`. Every other push (page_view,
-// view_content, cta_click, symptom_pattern_reached, video_*) is anonymous:
-// external_id, fbc and fbp, never email, phone or name.
+// WHO GETS HER EMAIL AND PHONE (since 30-Nov-2026): only the three conversion
+// pushes — lead, purchase and schedule — and only because the caller says so
+// with `conversion: true`. Every other push (page_view, cta_click,
+// symptom_pattern_reached, video_*) is anonymous: external_id, fbc and fbp,
+// never email, phone or name.
 //
 // Before this, every push fell back to the identity stored on the device, so
 // once she had typed her number, every page she opened afterwards put her
@@ -312,7 +307,7 @@ export function buildMetaUserData(
 // metaUserDataReady, then trackLead), so nothing that needs her identity
 // loses it.
 type SignalOptions = {
-  /** Only lead, initiate_checkout, purchase and schedule pass this. */
+  /** Only lead, purchase and schedule pass this. */
   conversion: true;
   /** What the caller knows about her right now. */
   userData?: UserData;
@@ -342,7 +337,7 @@ function withUserSignals(payload: DLPayload, opts?: SignalOptions): DLPayload {
 
   if (identity && Object.keys(identity).length > 0) {
     payload.user_data = { ...identity };
-    // Flat fields — mapped in GTM as DLVs → GA4 event params → sGTM event data
+    // Flat fields, beside user_data (see "WHAT IS READ" above)
     if (identity.email) payload.email = normalizeEmail(identity.email);
     if (identity.phone) payload.phone = normalizePhone(identity.phone);
     if (identity.first_name) payload.first_name = identity.first_name;
@@ -355,8 +350,8 @@ function withUserSignals(payload: DLPayload, opts?: SignalOptions): DLPayload {
   if (fbc) payload.fbc = fbc;
   if (fbp) payload.fbp = fbp;
 
-  // Attach the metaUserData object with the current event's dedup id so the
-  // GA4 tag gets real values instead of "undefined". On an anonymous push it
+  // Attach the metaUserData object with the current event's dedup id, so the
+  // Meta tags get real values instead of "undefined". On an anonymous push it
   // carries external_id, event_id, fbp, fbc and country only.
   payload.metaUserData = buildMetaUserData(
     identity,
@@ -375,9 +370,8 @@ function withUserSignals(payload: DLPayload, opts?: SignalOptions): DLPayload {
 //
 // NEXT_PUBLIC_DIRECT_PIXEL (default off; off = exactly the behaviour above):
 // the <head> script has already sent this document's PageView to the pixel.
-// The first call here reuses that id, so the dataLayer page_view (and any
-// server PageView GTM builds from it) carries the SAME event_id and Meta can
-// pair the two. Later calls are client-side route changes: the head script
+// The first call here reuses that id, so the dataLayer page_view carries the
+// SAME event_id. Later calls are client-side route changes: the head script
 // cannot see them, so the pixel PageView is sent from here, with the id the
 // dataLayer push carries.
 export function trackPageView(pagePath?: string) {
@@ -395,19 +389,6 @@ export function trackPageView(pagePath?: string) {
   );
   if (DIRECT_PIXEL && !headId) fbqTrack("PageView", event_id);
   return event_id;
-}
-
-export function trackViewContent(pageType = "landing") {
-  const event_id = generateEventId("view_content");
-  pushDL(
-    withUserSignals({
-      event: "view_content",
-      event_id,
-      page_type: pageType,
-      content_type: "service",
-      ...PRODUCT,
-    }),
-  );
 }
 
 export function trackCtaClick(location: string, buttonLabel?: string) {
@@ -447,37 +428,16 @@ export function trackLead(userData?: UserData, eventId?: string) {
   return event_id;
 }
 
-export function trackInitiateCheckout() {
-  const event_id = generateEventId("initiate_checkout");
-  // Reads identity from localStorage — called just before Cashfree redirect,
-  // so persistUserIdentity() has already merged URL params + existing storage.
-  const payload = withUserSignals(
-    {
-      event: "initiate_checkout",
-      event_id,
-      ...PRODUCT,
-    },
-    { conversion: true },
-  );
-  pushDL(payload);
-  return event_id;
-}
-
-// DEDUP CONTRACT: a Purchase event_id is ALWAYS `Purchase_<orderId>` — the id
-// the Cashfree webhook's CAPI Purchase carries. The old fallback minted a
-// random id, which can never pair with the webhook, so a Purchase without the
-// contract id is now refused rather than sent. (The /api/events Purchase POST
-// from /session-booked is rejected with 400 — Purchase is not in that route's
-// allow-list — so the webhook is the only server leg the code sends.)
+// ID CONTRACT: a Purchase event_id is ALWAYS `Purchase_<orderId>`. A call
+// without that id is refused rather than sent.
 //
-// ONE browser leg per order. This pushes the dataLayer `purchase` event and
-// nothing else; the web GTM tag "Meta Pixel – Purchase" (trigger `purchase`,
-// Event ID {{DL - event_id}}) is the browser leg. There used to be a direct
-// fbq("track", "Purchase") here as well, added on the belief that Purchase had
-// no GTM browser tag. It does, so every order sent TWO browser Purchases with
-// the same id, and Meta counts those rather than folding them — exactly the
-// failure found and removed for Schedule (see trackSchedule). A real ₹299
-// payment showed as 2 Purchases / ₹598 on 10 Sep 2026.
+// This pushes the dataLayer `purchase` event and nothing else, and no live GTM
+// tag listens for that push. The Cashfree webhook records the payment and sends
+// nothing to Meta. Meta's Purchase is the programme sale, sent from the server
+// by lib/meta-conversion.ts.
+//
+// Do not add a direct fbq("track", "Purchase") here: beside a GTM tag it would
+// be a second browser leg for the same order (see trackSchedule).
 //
 // Once per order per browser, durable across tabs: /session-booked's own guard
 // is sessionStorage, which a new tab (or the WhatsApp booking link reopening
@@ -533,12 +493,11 @@ function claimPurchaseOnce(eventId: string): boolean {
  * Claims the single Schedule allowed for a booking. Returns true exactly once
  * per booking uid, per browser — every later call returns false.
  *
- * Two pages can fire Schedule: /confirm-session (the live funnel) and
- * /booking-confirmed (the dormant pay-first flow). Both used to guard with
- * sessionStorage, which only holds inside ONE tab. Reopening the confirmation
- * link in a new tab started a fresh session, found no key, and fired a second
- * Schedule for a booking Meta had already counted — and Meta does not collapse
- * two browser events that share an event_id.
+ * /booking-confirmed is the one page that fires Schedule. It used to guard with
+ * sessionStorage alone, which only holds inside ONE tab. Reopening the
+ * confirmation link in a new tab started a fresh session, found no key, and
+ * fired a second Schedule for a booking Meta had already counted — and Meta
+ * does not collapse two browser events that share an event_id.
  *
  * localStorage survives new tabs and restarts. sessionStorage is kept as a
  * fallback for browsers where localStorage throws (private mode, blocked site
@@ -564,7 +523,7 @@ export function claimScheduleOnce(uid: string): boolean {
 // Schedule = a confirmed Cal.com booking (the Meta optimization event).
 // eventId: pass the deterministic `schedule_<cal_booking_uid>` so the browser
 // Pixel and the Cal.com webhook CAPI share ONE id and Meta deduplicates to a
-// single Schedule. Falls back to a generated id only when the uid is unknown.
+// single Schedule.
 // Pushes dataLayer event "schedule" (the GTM web trigger must listen for this).
 // DEDUP CONTRACT: a Schedule event_id is ALWAYS `schedule_<cal_booking_uid>` —
 // shared with the /api/cal-webhook server leg so Meta collapses the pair.
@@ -662,8 +621,8 @@ export function trackScrollDepth(depth: number, pageType = "landing") {
 }
 
 // ── VSL engagement ─────────────────────────────────────────────────────────────
-// Same contract as every other event: generated event_id so the server-side
-// leg (GTM/CAPI) dedupes, full user signals for EMQ. The component guarantees
+// A generated event_id and the anonymous signals (external_id, fbc, fbp).
+// Browser only: there is no server leg to pair with. The component guarantees
 // each milestone fires at most once (no re-fire on scrub); video_play is
 // additionally once-per-session there.
 export type VideoEventName =

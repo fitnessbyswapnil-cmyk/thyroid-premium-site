@@ -28,10 +28,9 @@ declare global {
   }
 }
 
-// Builds a complete metaUserDataReady payload. Event name matches the GTM
-// Custom Event trigger ("metaUserDataReady") that fires the GA4 "meta_userdata"
-// tag. Carries nested user_data, flat top-level fields, AND the metaUserData
-// object the tag reads — all with real, normalized values, never "undefined".
+// Builds a complete metaUserDataReady payload: nested user_data, flat top-level
+// fields and the metaUserData object, all with real, normalized values, never
+// "undefined". No live GTM tag listens for this event.
 //
 // Since 9-Dec-2026 (TRK-03, PR 1 of 2) it also carries em_sha256, ph_sha256 and
 // fn_sha256 where their hashes are ready (lib/identity-hash.ts). Added beside
@@ -67,9 +66,10 @@ function buildIdentityPayload(identity: UserIdentity): Record<string, unknown> {
 // metaUserDataReady now fires only from persistUserIdentity below, at the
 // moments she actually gives her details (the /decode gate, the /schedule
 // form, /session-booked, /booking-confirmed), and always BEFORE the Lead push
-// that follows it. That is the one push the browser Lead tag's advanced
-// matching depends on (GTM tag 182 copies it into localStorage, tag 96 reads
-// it), so the Lead keeps its match keys.
+// that follows it. The browser Lead tag (GTM tag 96) does not read this push:
+// it takes its match keys from metaUserData on the `lead` push itself.
+// persistUserIdentity is still what the Schedule push depends on, because
+// trackSchedule merges in the identity it stores on the device.
 //
 // On one of the owner's own devices the push is withheld (pushIdentityReady in
 // app/lib/analytics.ts), like the Lead that would follow it. The identity is

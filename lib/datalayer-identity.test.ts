@@ -9,11 +9,11 @@
  *     page_view, view_content, cta_click, symptom_pattern_reached and video_*
  *     all carried user_data, email, phone and metaUserData.em/ph/fn/ln.
  *
- * The rule now: only the four conversion pushes (lead, initiate_checkout,
- * purchase, schedule) carry her identity. Everything else is anonymous:
- * external_id, fbc, fbp. The lead moment keeps everything the browser Lead
- * tag needs: persistUserIdentity's metaUserDataReady, then trackLead with the
- * same event_id the server leg gets.
+ * The rule now: only the three conversion pushes (lead, purchase, schedule)
+ * carry her identity. Everything else is anonymous: external_id, fbc, fbp. The
+ * lead moment keeps everything the browser Lead tag needs:
+ * persistUserIdentity's metaUserDataReady, then trackLead with the same
+ * event_id the server leg gets.
  *
  * The first half runs app/lib/analytics.ts against a fake browser and reads
  * the pushes. The second half reads source, because the risk there is a
@@ -94,9 +94,7 @@ test("page_view carries no email, phone or name even when her identity is stored
   assertAnonymous(p, "page_view");
 });
 
-test("view_content, cta_click, symptom_pattern_reached and video_* are anonymous too", () => {
-  A.trackViewContent();
-  assertAnonymous(last(), "view_content");
+test("cta_click, symptom_pattern_reached and video_* are anonymous too", () => {
   A.trackCtaClick("hero", "Start");
   assertAnonymous(last(), "cta_click");
   A.trackSymptomPattern(3);
@@ -124,16 +122,13 @@ test("Lead with no userData still falls back to the stored identity", () => {
   assert.equal(md(p).ph, "919000000001");
 });
 
-test("initiate_checkout and purchase keep the stored-identity fallback", () => {
-  A.trackInitiateCheckout();
-  assert.equal(md(last()).em, "asha.example@example.org");
-  assert.equal(md(last()).ph, "919000000001");
-
+test("purchase keeps the stored-identity fallback", () => {
   const id = A.trackPurchase(undefined, "Purchase_order_test_1", "order_test_1", 1);
   assert.equal(id, "Purchase_order_test_1");
   const p = last();
   assert.equal(p.event, "purchase");
   assert.equal(p.event_id, "Purchase_order_test_1");
+  assert.equal(md(p).em, "asha.example@example.org");
   assert.equal(md(p).ph, "919000000001");
 });
 
@@ -287,10 +282,9 @@ test("NOT READY: the event is still pushed, with its event id, without the hashe
 
 test("never hashed at all (no persistUserIdentity on this tab): the conversion pushes are exactly what they were", () => {
   A.trackLead();
-  A.trackInitiateCheckout();
   A.trackSchedule("schedule_uid_hash_1", { first_name: "Asha" });
   A.trackPurchase(undefined, "Purchase_order_hash_1", "order_hash_1", 1);
-  assert.deepEqual(win.dataLayer.map((p) => p.event), ["lead", "initiate_checkout", "schedule", "purchase"]);
+  assert.deepEqual(win.dataLayer.map((p) => p.event), ["lead", "schedule", "purchase"]);
   assert.equal(anyHashedKeyAnywhere(), false);
 });
 
@@ -316,7 +310,7 @@ test("ADDITIVE: with the hashes ready, every key the push had before is still th
   assert.deepEqual(Object.keys(md(after)).sort(), ["country", "em", "event_id", "external_id", "fbp", "fn", "ph"]);
 });
 
-test("SENT: Schedule, initiate_checkout and purchase read the stored identity's hashes, ids unchanged", async () => {
+test("SENT: Schedule and purchase read the stored identity's hashes, ids unchanged", async () => {
   local.set("meta_user_identity", JSON.stringify(HASHED));
   await A.prepareIdentityHashes(HASHED);
   const want = {
@@ -328,10 +322,6 @@ test("SENT: Schedule, initiate_checkout and purchase read the stored identity's 
   // /booking-confirmed: only her first name is passed; email and phone are the stored ones.
   assert.equal(A.trackSchedule("schedule_uid_hash_3", { first_name: "Meera" }), "schedule_uid_hash_3");
   assert.equal(last().event, "schedule");
-  assert.deepEqual(hashedOf(last()), want);
-
-  A.trackInitiateCheckout();
-  assert.equal(last().event, "initiate_checkout");
   assert.deepEqual(hashedOf(last()), want);
 
   assert.equal(A.trackPurchase(undefined, "Purchase_order_hash_2", "order_hash_2", 1), "Purchase_order_hash_2");
@@ -380,19 +370,18 @@ test("a push never carries the hash of a value it does not carry itself", async 
   assert.equal(last().ph_sha256, hashPhone("9000000003"));
 });
 
-test("BLOCKED: page_view, view_content, cta_click, symptom and video pushes never get a hashed key, ready or not", async () => {
+test("BLOCKED: page_view, cta_click, symptom and video pushes never get a hashed key, ready or not", async () => {
   local.set("meta_user_identity", JSON.stringify(HASHED));
   await A.prepareIdentityHashes(HASHED);
   A.trackPageView("/decode");
-  A.trackViewContent();
   A.trackCtaClick("hero", "Start");
   A.trackSymptomPattern(3);
   A.trackVideoEvent("video_play", 0, 60);
   A.trackCalcomView();
   A.trackScrollDepth(50);
-  assert.equal(win.dataLayer.length, 7);
+  assert.equal(win.dataLayer.length, 6);
   assert.equal(anyHashedKeyAnywhere(), false, "an anonymous push stays anonymous");
-  for (const p of win.dataLayer.slice(0, 5)) assertAnonymous(p, String(p.event));
+  for (const p of win.dataLayer.slice(0, 4)) assertAnonymous(p, String(p.event));
 });
 
 test("BLOCKED: on the owner's own device no hashed key reaches the dataLayer, and no lead or schedule is pushed", async () => {

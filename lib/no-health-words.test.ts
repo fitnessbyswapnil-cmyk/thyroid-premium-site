@@ -136,19 +136,15 @@ test("A3 no dataLayer push holds a health word", () => {
   // Every push that carries the content labels, plus page_view.
   A.trackPageView("/decode");
   clean(last(), "page_view");
-  A.trackViewContent();
-  clean(last(), "view_content");
   A.trackCtaClick("hero", "Start");
   clean(last(), "cta_click");
   A.trackLead({ first_name: "Asha", phone: "9000000001", email: "" }, "lead_1700000000_abcd");
   clean(last(), "lead");
-  A.trackInitiateCheckout();
-  clean(last(), "initiate_checkout");
   A.trackSchedule("schedule_uid_test_1", { first_name: "Asha" });
   clean(last(), "schedule");
   A.trackPurchase(undefined, "Purchase_order_test_1", "order_test_1", 1);
   clean(last(), "purchase");
-  assert.equal(win.dataLayer.length, 7, "all seven pushes were made and checked");
+  assert.equal(win.dataLayer.length, 5, "all five pushes were made and checked");
 });
 
 // ── A4: the sender files, read as text ───────────────────────────────────────
@@ -388,13 +384,11 @@ test("B3 SENT: the browser pushes keep their event names, ids and values; both l
   assert.equal(p.value, 1, "a purchase push still reports the charged amount");
   assert.equal(p.content_type, "service");
 
-  // Renamed, never removed: GTM variables read these keys on all six pushes.
-  A.trackViewContent();
+  // Renamed, never removed: GTM variables read these keys on all four pushes.
   A.trackCtaClick("hero", "Start");
-  A.trackInitiateCheckout();
   assert.deepEqual(
     win.dataLayer.map((x) => x.event),
-    ["lead", "schedule", "purchase", "view_content", "cta_click", "initiate_checkout"],
+    ["lead", "schedule", "purchase", "cta_click"],
   );
   for (const push of win.dataLayer) {
     assert.equal(push.content_name, "strategy_call", `${push.event} keeps content_name`);

@@ -9,7 +9,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { MappedMessage } from "./wa-flow-state.ts";
 import { join } from "node:path";
 import {
@@ -847,8 +847,9 @@ test("/api/cal-webhook writes CREATED booking state before the Meta path, and on
   assert.ok(route.slice(0, at).trimEnd().endsWith("if (sig === 'valid') {"), "behind the signature check");
 });
 
-test("/api/booking appends no row and sends no WhatsApp any more", () => {
-  const route = src("app/api/booking/route.ts").replace(/\/\*[\s\S]*?\*\//g, "");
+test("/api/booking is retired, and the copy that is kept appends no row and sends no WhatsApp", () => {
+  assert.equal(existsSync(join(root, "app/api/booking/route.ts")), false, "/api/booking no longer answers");
+  const route = src("retired/2026-12/app/api/booking/route.ts").replace(/\/\*[\s\S]*?\*\//g, "");
   for (const gone of ["googleapis", "values.append", "sendBookingConfirmedSlot", "after(", "getSheetsClient"]) {
     assert.equal(route.includes(gone), false, `${gone} is back in /api/booking`);
   }

@@ -12,6 +12,9 @@
  *  - KEPT: every sender that runs for real is where it was, with its send.
  * Dedup ids are pinned in lib/no-health-words.test.ts ("B4 every dedup id is
  * exactly what it was"), which this commit did not loosen for a live sender.
+ *
+ * Added 25-Dec-2026: /api/booking, the checkout package with its types, and
+ * two track functions with no caller. Checked both ways as well.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -122,7 +125,7 @@ test("GONE: the report reader is out of the app, button and routes together, and
   assert.ok(existsSync(join(root, "migrations/0007_ai_jobs.sql")));
 });
 
-test("GONE: the two 410 stubs are out; the three addresses beside them that are still called are not", () => {
+test("GONE: the two 410 stubs are out; the two addresses beside them that are still called are not", () => {
   for (const f of ["app/api/lead/route.ts", "app/api/leads/route.ts"]) {
     assert.equal(existsSync(join(root, f)), false, `${f} is retired`);
     assert.ok(existsSync(join(root, `retired/2026-12/${f}`)));
@@ -139,9 +142,37 @@ test("GONE: the two 410 stubs are out; the three addresses beside them that are 
     assert.ok(existsSync(join(root, route)), `${route} still answers`);
     assert.match(read(caller), call, `${caller} still calls it`);
   }
-  // /api/booking is a no-op that the booked page still posts to. It stays for
-  // as long as that post does, so an open tab never meets a missing address.
-  assert.ok(existsSync(join(root, "app/api/booking/route.ts")), "/api/booking still answers");
+});
+
+test("GONE: /api/booking is out, nothing calls it, and the booking routes beside it still answer", () => {
+  assert.equal(existsSync(join(root, "app/api/booking")), false, "app/api/booking is retired");
+  assert.ok(existsSync(join(root, "retired/2026-12/app/api/booking/route.ts")), "the route is there to bring back");
+  const address = /\/api\/booking(?![\w-])/;
+  for (const f of LIVE_SOURCES) assert.doesNotMatch(code(f), address, `${f} still calls /api/booking`);
+  // The pattern does catch a call, and does not catch a live neighbour.
+  assert.match('fetch("/api/booking", { method: "POST" })', address);
+  assert.doesNotMatch('fetch("/api/booking-access")', address);
+  for (const name of ["booking-access", "booking-activity", "admin/booking-link"]) {
+    assert.ok(existsSync(join(root, `app/api/${name}/route.ts`)), `/api/${name} still answers`);
+  }
+});
+
+test("GONE: the checkout package and its types are out of the build; the types are kept in retired/2026-12/", () => {
+  for (const f of ["package.json", "package-lock.json"]) {
+    assert.doesNotMatch(read(f), /@cashfreepayments\//, `${f} still lists the checkout package`);
+  }
+  assert.equal(existsSync(join(root, "cashfree.d.ts")), false, "cashfree.d.ts is retired");
+  assert.match(read("retired/2026-12/cashfree.d.ts"), /declare module "@cashfreepayments\/cashfree-js"/);
+  for (const f of LIVE_SOURCES) assert.doesNotMatch(code(f), /@cashfreepayments\//, `${f} still loads the checkout package`);
+});
+
+test("GONE: trackInitiateCheckout and trackViewContent; KEPT: the ones a live page calls", () => {
+  for (const f of LIVE_SOURCES) {
+    assert.doesNotMatch(code(f), /\btrack(?:InitiateCheckout|ViewContent)\b|["'`](?:initiate_checkout|view_content)["'`]/, `${f} still has a retired track function or its push`);
+  }
+  for (const name of ["trackPageView", "trackCtaClick", "trackVideoEvent", "trackLead", "trackSchedule"]) {
+    assert.ok(code("app/lib/analytics.ts").includes(`export function ${name}(`), `${name} is still exported`);
+  }
 });
 
 test("GONE: the tsconfig and the test run still leave retired/ out", () => {
