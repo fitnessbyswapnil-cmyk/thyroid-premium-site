@@ -15,12 +15,9 @@
  */
 import { GATE_OUTCOME_HEADER, NURTURE_TIMING_ANSWERS, gateOutcome, normalizeGateOutcome, type GateOutcome } from "./decode-gate.ts";
 import { BUDGET_ANSWERS } from "./budget-answers.ts";
-import { idealClientVerdict } from "./ideal-client.ts";
 import { answerColumns } from "./booking-lead-score.ts";
 import { mergeLeadRows } from "./lead-row-merge.ts";
-import { signalColumns, signalsFromCells, type LeadSignals } from "./click-ids.ts";
-import { MATCH_COLUMNS, PIN, colLetter } from "./lead-sheet.ts";
-import { BOT_CHECK_HEADER } from "./turnstile.ts";
+import { MATCH_COLUMNS, colLetter } from "./lead-sheet.ts";
 
 /** The quiz's timing answers, word for word (a test holds the two together). */
 export const TIMING_ANSWERS: readonly string[] = ["This week", "This month", ...NURTURE_TIMING_ANSWERS];
@@ -44,10 +41,6 @@ export type Reopen =
       outcome: GateOutcome;
       /** The answer and gate cells to write, on every row that is hers. */
       cells: { range: string; values: string[][] }[];
-      /** She now passes lib/ideal-client, and her quiz passed the bot check. */
-      qualified: boolean;
-      who: { name: string; email: string; phone: string };
-      signals: LeadSignals;
     };
 
 /** `all` is the Leads tab read from A1, header first. Throws when a column the answers belong in is missing. */
@@ -72,15 +65,5 @@ export function planReopen(all: (string[] | undefined)[], leadId: string, a: Aga
     cells: merged.rows.flatMap((row) =>
       write.map(([col, value]) => ({ range: `${sheetName}!${colLetter(col)}${row}`, values: [[value]] })),
     ),
-    qualified:
-      !cell(header.lastIndexOf(BOT_CHECK_HEADER)) &&
-      idealClientVerdict({
-        ...a,
-        city: cell(cols.city),
-        decisionMaker: cell(cols.decisionMaker),
-        partnerOnCall: cell(cols.partnerOnCall),
-      }).ideal,
-    who: { name: cell(PIN.name), email: cell(MATCH_COLUMNS.email), phone: cell(MATCH_COLUMNS.phone) },
-    signals: signalsFromCells(merged.cells, signalColumns(header)),
   };
 }

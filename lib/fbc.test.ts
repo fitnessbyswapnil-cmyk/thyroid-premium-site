@@ -347,8 +347,7 @@ test("/api/quiz-lead builds no fbc of its own, and keeps the raw click id whole"
   // The event ids are what they were.
   assert.match(QUIZ, /eventId: `quiz_\$\{leadId\}`,/);
   assert.match(QUIZ, /eventId: leadEventId,/);
-  // PUT, the day 30 answers, has its own tests (lib/timing-followup.test.ts).
-  assert.equal(QUIZ.split("export async function PUT(")[0].split("sendCAPIEvent(").length - 1, 2, "QuizComplete and Lead, no third event");
+  assert.equal(QUIZ.split("sendCAPIEvent(").length - 1, 2, "QuizComplete and Lead, no third event");
 });
 
 // ── Middleware: one click id, one cookie, stamped once ───────────────────────

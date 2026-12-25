@@ -51,8 +51,8 @@ export default function AgainQuestions({ budget, timing, leadId, name, onDone }:
     setFailed(true);
   };
 
-  const choose = (o: string) => {
-    if (chosen || performance.now() < readyAt.current) return;
+  const choose = (o: string, at: number) => {
+    if (chosen || at < readyAt.current) return;
     setChosen(o);
     window.setTimeout(() => {
       if (onTiming) return void save(o);
@@ -87,7 +87,7 @@ export default function AgainQuestions({ budget, timing, leadId, name, onDone }:
                 disabled={saving}
                 data-chosen={chosen === o ? "" : undefined}
                 data-prev={!chosen && !onTiming && money === o ? "" : undefined}
-                onClick={() => choose(o)}
+                onClick={(e) => choose(o, e.timeStamp)}
               >
                 <span className={s.optText}>{o}</span>
                 <svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" className={s.check}>

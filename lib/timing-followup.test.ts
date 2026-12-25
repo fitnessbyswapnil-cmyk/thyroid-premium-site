@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 import { BOOKING_CLAIMS_DDL } from "./booking-state.ts";
-import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
+import { BUDGET_ANSWERS, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
 import { gateOutcome } from "./decode-gate.ts";
 import { defaultModes, type SendMode } from "./send-modes.ts";
 import { isMarketingTemplate } from "./wa-optout.ts";
@@ -19,7 +19,6 @@ import {
   type TimingCandidate, type TimingPrepareDeps,
 } from "./timing-followup.ts";
 import type { CalBookingForRecentScan, SendOutcome } from "./reminder-plan.ts";
-import { qualifiedLeadCustomData } from "./meta-custom-data.ts";
 
 const read = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 const code = (p: string) => read(p).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -311,7 +310,7 @@ test("a money-closed lead never opens, whatever is sent", () => {
   }
 });
 
-test("a lead timing never closed is not written and not qualified; an unknown id is not found", () => {
+test("a lead timing never closed is not written; an unknown id is not found", () => {
   for (const g of ["eligible", ""]) assert.deepEqual(reopen(sheet({ "Gate Outcome": g }), BUDGET_ONE_PAYMENT, "This week"), { kind: "asis", outcome: "eligible" });
   assert.deepEqual(reopen(sheet(), BUDGET_ONE_PAYMENT, "This week", "dq_1764512345678_nobody"), { kind: "unknown" });
   assert.throws(() => planReopen([HEADER.map((h) => (h === "Budget" ? "" : h)), ...sheet().slice(1)], ID, { budget: BUDGET_ONE_PAYMENT, timing: "This week" }, "Leads"));
@@ -322,38 +321,21 @@ test("two rows for one lead: both are written, so no later read finds the old an
   assert.ok(p.kind === "save" && p.cells.map((c) => c.range).join() === "Leads!K3,Leads!J3,Leads!N3,Leads!K4,Leads!J4,Leads!N4");
 });
 
-test("qualified follows lib/ideal-client, both ways", () => {
-  const q = (more: Record<string, string>, budget = BUDGET_ONE_PAYMENT, timing = "This week") => {
-    const p = reopen(sheet(more), budget, timing);
-    return p.kind === "save" && p.qualified;
-  };
-  assert.equal(q({}), true);
-  assert.equal(q({}, BUDGET_ONE_PAYMENT, "This month"), true);
-  assert.equal(q({}, BUDGET_DISCUSS, "This month"), false, "discuss at home counts only for this week");
-  assert.equal(q({}, BUDGET_ONE_PAYMENT, "In a month or two"), false);
-  assert.equal(q({}, BUDGET_NOT_NOW, "This week"), false);
-  assert.equal(q({ City: "" }), false);
-  assert.equal(q({ "Decision Maker": "No, I need to discuss it with my spouse or family", "Partner On Call": "no" }), false);
-  assert.equal(q({ "Bot Check": "unverified" }), false, "never for a submission the bot check could not verify");
+test("the route: nothing goes to Meta, no new row, no message, and the write comes before the answer", () => {
+  const src = code("app/api/quiz-lead/route.ts");
+  const put = src.slice(src.indexOf("export async function PUT"));
+  assert.doesNotMatch(put, /sendCAPIEvent|after\(|values\.append|writeQuizLeadRow|sendWhatsApp|sendQuizResult/);
+  assert.ok(put.indexOf("batchUpdate(") < put.indexOf("{ outcome: plan.outcome }"), "stored first");
+  // The reply is the outcome or an error, nothing about her.
+  const replies = [...put.matchAll(/NextResponse\.json\(([^;]*)\);/g)].map((m) => m[1]);
+  assert.equal(replies.length, 4);
+  for (const r of replies) assert.match(r, /^\{ (outcome: plan\.outcome|error: "\w+") \}/, r);
 });
 
-test("the route: QualifiedLead only, once, by qlead_<leadId>; no Lead, no QuizComplete, no new row, no message", () => {
-  const src = code("app/api/quiz-lead/route.ts");
-  const post = src.slice(src.indexOf("export async function PUT"));
-  assert.doesNotMatch(src.slice(0, src.indexOf("export async function PUT")), /QualifiedLead"|qlead_|planReopen\(/, "a finished quiz never sends it");
-  // The reply is the outcome or an error, nothing about her.
-  const replies = [...post.matchAll(/NextResponse\.json\(([^;]*)\);/g)].map((m) => m[1]);
-  assert.ok(replies.length >= 5);
-  for (const r of replies) assert.match(r, /^\{ (outcome(: plan\.outcome)?|error: "\w+") \}/, r);
-  assert.deepEqual([...post.matchAll(/sendCAPIEvent\(\s*"(\w+)"/g)].map((m) => m[1]), ["QualifiedLead"]);
-  assert.match(post, /eventId: `qlead_\$\{leadId\}`/);
-  assert.match(post, /customData: qualifiedLeadCustomData\(\)/);
-  assert.match(post, /metaRoutingFor\(who\)/);
-  assert.doesNotMatch(post, /ledger: false|values\.append|writeQuizLeadRow|sendWhatsApp|QuizComplete/);
-  assert.ok(post.indexOf("batchUpdate(") < post.indexOf("sendCAPIEvent("), "stored first");
-  assert.deepEqual(qualifiedLeadCustomData(), { value: 0, currency: "INR" });
-  const senders = ["app/api/lead-status/route.ts", "app/api/cal-webhook/route.ts", "app/api/events/route.ts", "app/decode/DecodeQuiz.tsx", "app/decode/AgainQuestions.tsx"];
-  for (const f of senders) assert.doesNotMatch(code(f), /QualifiedLead|qlead_/, f);
+test("the day 7 and day 30 path names no QualifiedLead event", () => {
+  for (const f of ["app/decode/AgainQuestions.tsx", "lib/timing-reopen.ts", "lib/timing-followup.ts"]) {
+    assert.doesNotMatch(read(f), /QualifiedLead|qlead_|qualified_lead/, f);
+  }
 });
 
 test("the page: the two questions send no event, and only the server's answer replaces what is remembered", () => {

@@ -17,8 +17,9 @@ Delete this file before the merge.
 - **Day 30 link:** `/decode/quiz?again=1&leadId=…` asks only the money and timing
   questions. If she can pay and start within 30 days, she sees the call times. A
   lead closed by money never opens. `lib/decode-gate.ts` is not changed.
-- **QualifiedLead:** if she now passes `lib/ideal-client`, sent once from the
-  server as `qlead_<leadId>`. This path sends no Lead and no QuizComplete.
+- **Meta:** this work sends no event of its own. The owner decided on 25-Dec-2026
+  not to send QualifiedLead, so it was removed. If she books, the usual booking
+  events go as they always did.
 - **Switch:** `timing_followup`, on the desk as "Not ready yet: day 7 and day
   30". It starts at `owner`.
 - **Templates:** `timing_story_day7_v1` and `timing_ready_day30_v1`. The owner
@@ -32,11 +33,9 @@ Delete this file before the merge.
   `docs/templates/timing_story_day7_v1.md`, `docs/templates/timing_ready_day30_v1.md`.
 - Changed: `app/api/quiz-lead/route.ts` (new `PUT`; `POST` as before),
   `app/decode/DecodeQuiz.tsx`, `app/api/cron/payment-reminder/route.ts`,
-  `lib/send-modes.ts`, `app/admin/AutomationToggles.tsx`,
-  `lib/meta-custom-data.ts` (`qualifiedLeadCustomData`).
-- Tests updated: `fbc`, `free-booking-nudge`, `lead-outbox`, `no-health-words`,
-  `owner-test-routing`, `quiz-gate-consent`, `quiz-lead-write`, `send-modes`,
-  `show-up-cap`, `thank-you`, `wa-optout` (all `lib/*.test.ts`).
+  `lib/send-modes.ts`, `app/admin/AutomationToggles.tsx`.
+- Tests updated: `free-booking-nudge`, `lead-outbox`, `quiz-lead-write`,
+  `send-modes`, `show-up-cap`, `thank-you`, `wa-optout` (all `lib/*.test.ts`).
 
 ## The 8 fixes from the review
 
@@ -47,8 +46,8 @@ Delete this file before the merge.
 3. "Already sent" is checked for every lead id, in groups of 80.
 4. The limit of 3 per run is applied after the booked and already messaged women
    are taken out.
-5. If the sheet saves her answers but the reply is lost, the row is read again,
-   so QualifiedLead is still sent.
+5. If the sheet saves her answers but the reply is lost, her next tap still
+   opens the times. (The rest of this fix served QualifiedLead and went with it.)
 6. A phone where she reopened stays open, though `/api/lead-status` can answer up
    to a minute late.
 7. If her row cannot be read, the day 30 link asks the two questions and shows no
@@ -57,20 +56,14 @@ Delete this file before the merge.
 
 ## State when put on hold
 
-3,918 tests: 3,915 pass, 0 fail, 3 to-dos. Type check clean. Phone checks passed
-at 390 px, and the main paths at 360 px. Worker: 3,070.52 KiB gzip.
+3,918 tests: 3,915 pass, 0 fail, 3 to-dos. Type check and lint clean on the new
+files. All 12 phone paths checked at 390 px.
 
 ## Steps left, once the owner says the tracking work is live
 
-1. Rebase on `main`. Use the tracking branch's QualifiedLead functions and remove
-   the copy here (`qualifiedLeadCustomData` in `lib/meta-custom-data.ts`).
-   Clashes to expect: `app/api/quiz-lead/route.ts`, `app/decode/DecodeQuiz.tsx`,
-   `lib/meta-custom-data.ts`.
-2. Update two tests in `lib/timing-followup.test.ts`: the one that says a finished
-   quiz never sends QualifiedLead, and the blank-city case, if the tracking work
-   changes that rule in `lib/ideal-client.ts`.
-3. Run all tests, the type check and the phone checks again. The worker must be
-   **3,065 KiB or less**.
-4. Open the PR. The switch stays at `owner`. Merge only on "live kar do".
-5. After it is live: give the owner the steps to submit both templates. He
+1. Rebase on `main`. Clashes to expect: `app/api/quiz-lead/route.ts` and
+   `app/decode/DecodeQuiz.tsx`. Add no QualifiedLead here.
+2. Run all tests, the type check and the phone checks again.
+3. Open the PR. The switch stays at `owner`. Merge only on "live kar do".
+4. After it is live: give the owner the steps to submit both templates. He
    submits them. Not before, because the day 30 link needs this code live.
