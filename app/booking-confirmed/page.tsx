@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, Suspense } from "react";
+import { useEffect, useState, useRef, Suspense, type ReactNode } from "react";
 import localFont from "next/font/local";
 import Image from "next/image";
 import "../decode/premium/base.css";
@@ -11,6 +11,7 @@ import { clarityTag } from "../lib/clarity";
 import { reportsWhatsAppHref, confirmCallWhatsAppHref, partnerInviteHref } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import { STORIES } from "../components/VideoTestimonial";
+import { OFFER_VIDEO, STUCK_VIDEO, withVideo, type CallVideo } from "@/lib/call-videos";
 import { decidesTogether, recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { handoffStore, readHandoff, scheduleDecision, type BookingHandoff } from "@/lib/booking-handoff";
@@ -22,10 +23,10 @@ import { handoffStore, readHandoff, scheduleDecision, type BookingHandoff } from
 //
 // This page's job is converting the booking into a COMMITMENT: she confirms,
 // shows up, and arrives ready. Since 19-Dec-2026 (owner: the /decode look, very
-// little text) it is one screen and a short tail: her slot with the calendar
-// link, the one red button (confirming on WhatsApp, which also opens WhatsApp's
-// reply window so the prep can reach her), three things to do before the call,
-// Kshama's story, and where to move the slot. PRICE-NEUTRAL: zero pricing
+// little text) it is one screen and a short tail: the one red button first (since
+// 25-Dec-2026; confirming on WhatsApp also opens WhatsApp's reply window so the
+// prep can reach her), her slot with the calendar link, three things to do
+// before the call, the videos to watch, and where to move the slot. PRICE-NEUTRAL: zero pricing
 // language.
 //
 // THE LOOK: the classes `theme-clinic decode-premium` and the three faces are
@@ -175,10 +176,62 @@ const ICON = {
   go: "M9 5l7 7-7 7",
 } as const;
 
-// "Watch this before the call": Kshama's story, the same file, poster and
-// words as on /decode (app/components/VideoTestimonial). A plain <video> with
-// preload="none": nothing streams until she taps play, and it never autoplays.
+// Kshama's story: the same file, poster and words as on /decode
+// (app/components/VideoTestimonial).
 const KSHAMA = STORIES.find((s) => s.id === "kshama");
+
+// "Watch before our call": up to three cards. One whose video does not exist
+// yet is left out (lib/call-videos).
+const WATCH = withVideo([
+  { title: "How the 90 days work", video: OFFER_VIDEO },
+  { title: "On the tablet, and still stuck?", video: STUCK_VIDEO },
+  {
+    title: "Kshama\u2019s story",
+    video: KSHAMA,
+    quote: KSHAMA?.headlineSentence,
+    foot: KSHAMA && <><span className="vt-p-name">{KSHAMA.name}</span>{" · "}{KSHAMA.detail}</>,
+  },
+]);
+
+/** One video card. A plain <video> with preload="none": nothing streams until
+ *  she taps play, and it never autoplays. */
+function WatchCard({ title, video, quote, foot }: { title: string; video: CallVideo; quote?: string; foot?: ReactNode }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  return (
+    <div className="vt-p-card bk-watch">
+      <div className="vt-p-head">
+        <h3 className="bk-watch__title">{title}</h3>
+        {quote && <p className="vt-p-headline">&ldquo;{quote}&rdquo;</p>}
+      </div>
+      <div className="vt-p-media bk-media" data-playing={playing}>
+        <video
+          ref={ref}
+          src={video.src}
+          poster={video.poster}
+          preload="none"
+          controls={playing}
+          playsInline
+          onPlay={() => setPlaying(true)}
+          aria-label={title}
+        />
+        {!playing && (
+          <button
+            type="button"
+            className="bk-play"
+            aria-label="Play this video"
+            onClick={() => { void ref.current?.play().catch(() => setPlaying(true)); }}
+          >
+            <span className="vt-p-play" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+            </span>
+          </button>
+        )}
+      </div>
+      {foot && <div className="vt-p-foot"><p className="vt-p-caption">{foot}</p></div>}
+    </div>
+  );
+}
 
 function BookingConfirmedInner() {
   const [show, setShow] = useState(false);
@@ -192,8 +245,6 @@ function BookingConfirmedInner() {
   const dispTime = show ? time : "";
   const leaf = leafOf(dispDate);
   const scheduleFiredRef = useRef(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
 
   // "Bring your family" only when someone decides the money with her: her
   // /decode quiz answer, kept on this device (lib/booked-page-family). Unknown
@@ -242,8 +293,18 @@ function BookingConfirmedInner() {
   return (
     <main className={`theme-clinic decode-premium booked ${poppins.variable} ${inter.variable}`}>
       <div className="bk-wrap" data-show={show}>
-        {/* ── 1. Her slot, and the one action ── */}
+        {/* ── 1. The one action, above everything else, then her slot ── */}
         <section className="bk-hero">
+          <p className="bk-step">One last step</p>
+          <a
+            href={confirmHref(dispName, dispDate, dispTime)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="cta-button bk-confirm"
+          >
+            <Icon d={ICON.chat} />
+            Confirm on WhatsApp
+          </a>
           <div className="bk-face">
             <span className="bk-face__window">
               <Image src={COACH_IMAGE} alt={COACH_NAME} width={118} height={118} priority />
@@ -297,16 +358,6 @@ function BookingConfirmedInner() {
             )}
           </div>
 
-          <p className="bk-step">One last step</p>
-          <a
-            href={confirmHref(dispName, dispDate, dispTime)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="cta-button bk-confirm"
-          >
-            <Icon d={ICON.chat} />
-            Confirm on WhatsApp
-          </a>
           {/* Where the join link comes (BK-01). */}
           <p className="bk-note">
             Your Meet link reaches you on WhatsApp 1 hour before. It is also in your email.
@@ -354,46 +405,11 @@ function BookingConfirmedInner() {
             </ul>
           </section>
 
-          {/* ── 3. Kshama's story ── */}
-          {KSHAMA && (
+          {/* ── 3. The videos that exist ── */}
+          {WATCH.length > 0 && (
             <section className="bk-story" aria-labelledby="bk-story">
-              <h2 id="bk-story" className="bk-h2">{KSHAMA.name.split(" ")[0]}&rsquo;s story</h2>
-              <div className="vt-p-card">
-                <div className="vt-p-head">
-                  <p className="vt-p-headline">&ldquo;{KSHAMA.headlineSentence}&rdquo;</p>
-                </div>
-                <div className="vt-p-media bk-media" data-playing={playing}>
-                  <video
-                    ref={videoRef}
-                    src={KSHAMA.src}
-                    poster={KSHAMA.poster}
-                    preload="none"
-                    controls={playing}
-                    playsInline
-                    onPlay={() => setPlaying(true)}
-                    aria-label={`${KSHAMA.name} tells her story`}
-                  />
-                  {!playing && (
-                    <button
-                      type="button"
-                      className="bk-play"
-                      aria-label={`Play ${KSHAMA.name}'s story`}
-                      onClick={() => { void videoRef.current?.play().catch(() => setPlaying(true)); }}
-                    >
-                      <span className="vt-p-play" aria-hidden="true">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
-                      </span>
-                    </button>
-                  )}
-                </div>
-                <div className="vt-p-foot">
-                  <p className="vt-p-caption">
-                    <span className="vt-p-name">{KSHAMA.name}</span>
-                    {" · "}
-                    {KSHAMA.detail}
-                  </p>
-                </div>
-              </div>
+              <h2 id="bk-story" className="bk-h2">Watch before our call</h2>
+              {WATCH.map((card) => <WatchCard key={card.title} {...card} />)}
             </section>
           )}
         </div>

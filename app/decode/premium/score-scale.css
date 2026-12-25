@@ -253,6 +253,38 @@
   line-height: 1.45;
   color: var(--n-soft);
 }
+/* His offer video: a closed row until she opens it. */
+.theme-clinic.decode-premium.look-night .scale-video {
+  margin: 10px 16px 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #38272a;
+}
+.theme-clinic.decode-premium.look-night .scale-video summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--n-ink);
+  cursor: pointer;
+  list-style: none;
+}
+.theme-clinic.decode-premium.look-night .scale-video summary::-webkit-details-marker {
+  display: none;
+}
+.theme-clinic.decode-premium.look-night .scale-video summary::before {
+  content: "";
+  border-block: 6px solid transparent;
+  border-left: 10px solid var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night .scale-video video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+}
 /* She decides with someone at home: the line above the times, a step brighter. */
 .theme-clinic.decode-premium.look-night .scale-screen .scale-call .scale-together {
   margin-top: 8px;

@@ -229,6 +229,10 @@ export async function runConfirmReminderJobs(ctx: JobCtx, deps: ConfirmReminderD
         result.items.push({ who, action: `would send ${CONFIRM_REMINDER_TEMPLATE}`, detail: when });
         continue;
       }
+      if (ctx.hasRoom && !(await ctx.hasRoom(c))) {
+        count("messageLimit");
+        continue;
+      }
       if (!ctx.takeSend()) {
         note("send budget used up: the rest wait for the next poll");
         break;

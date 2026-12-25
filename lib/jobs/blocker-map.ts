@@ -226,6 +226,10 @@ export async function runBlockerMapJobs(ctx: JobCtx, deps: BlockerMapDeps = BLOC
         continue;
       }
       if (!db) break;
+      if (ctx.hasRoom && !(await ctx.hasRoom({ phone: b.phone10, name: b.name, email: b.email, startMs: b.slotAt }))) {
+        skip("message_limit");
+        continue;
+      }
       if (!ctx.takeSend()) {
         for (let j = i; j < due.length; j++) skip("budget");
         break;

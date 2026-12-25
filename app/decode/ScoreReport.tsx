@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { NURTURE_INSTAGRAM_URL, NURTURE_MONEY_RETURN_PATH } from "../../lib/decode-gate";
+import { OFFER_VIDEO } from "../../lib/call-videos";
 import { timeLabel, timeParts } from "../../lib/free-times";
 import { startScale, type ScaleHandle } from "./score-scale";
 
@@ -265,6 +266,15 @@ function Scale({ score100, hits, markers, mode, times, picked, onPick, together,
           </div>
           <p className="scale-why scale-rise" data-clarity-mask="true">{lines[pic.sel] ?? ""}</p>
         </>
+      )}
+
+      {/* His offer video, when the file exists: one closed row between the
+          score and the times. Nothing loads or plays until she opens it. */}
+      {mode === "book" && OFFER_VIDEO && (
+        <details className="scale-video">
+          <summary>How the 90 days work</summary>
+          <video src={OFFER_VIDEO.src} poster={OFFER_VIDEO.poster} preload="none" controls playsInline />
+        </details>
       )}
 
       {mode !== "plain" && (
