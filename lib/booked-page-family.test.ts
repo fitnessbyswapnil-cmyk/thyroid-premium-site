@@ -188,6 +188,6 @@ test("the invite button is hers only, needs a slot, and nothing says he", () => 
   const page = code(PAGE);
   assert.match(page, /setTogether\(decidesTogether\(recallMoneyDecision\(\)\)\)/);
   assert.match(page, /const \[together, setTogether\] = useState\(false\)/, "unknown shows no invite");
-  assert.match(page, /\{together && dispDate && dispTime && \(\s*<a className="bk-invite" href=\{partnerInviteHref\(dispDate, dispTime\)\}/);
+  assert.match(page, /\{together && dispDate && dispTime && \(\s*<a className="bk-invite" href=\{WHATSAPP_HREF\} onClick=\{\(e\) => openOnTap\(e, partnerInviteHref\(dispDate, dispTime\)\)\}/);
   assert.doesNotMatch(page, /\b(he|him) can\b|invite to him/i);
 });

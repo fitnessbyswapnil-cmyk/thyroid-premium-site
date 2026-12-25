@@ -673,7 +673,7 @@ test("the canvas is drawn at two to three pixels a pixel, with no shadow and no 
 test("every event is the one it was: same names, same data, same places", () => {
   const sent = (src: string) =>
     [...src.matchAll(/\b(?:pushDL|trackLead|trackPurchase|clarityTag|fbq|gtag|sendServerEvent|generateEventId)\((?!\))[^;]*;|dispatchEvent\([^;]*;/g)].map((m) => m[0].replace(/\s+/g, " "));
-  // Taken from the quiz as it was before this screen.
+  // Taken from the quiz as it was before this screen, less the lead_tier tag (25-Dec-2026).
   assert.deepEqual(sent(QUIZ), [
     'pushDL({ event: "decode_quiz_start" });',
     'clarityTag("funnel_stage", "quiz_started");',
@@ -687,7 +687,6 @@ test("every event is the one it was: same names, same data, same places", () => 
     'pushDL({ event: "decode_gate_submitted" });',
     "trackLead(leadUser, leadEventId);",
     'clarityTag("funnel_stage", "quiz_completed");',
-    'clarityTag("lead_tier", tierTag);',
     'pushDL({ event: "decode_quiz_start" });',
     'clarityTag("funnel_stage", "quiz_started");',
   ]);
@@ -720,7 +719,7 @@ test("the booking card keeps the picked time on this device: not in an address, 
   const posts = [...CARD.matchAll(/fetch\([\s\S]*?\}\)\.catch/g)].map((m) => m[0]);
   assert.equal(posts.length, 2, "the consent post and the lead post");
   for (const p of posts) assert.doesNotMatch(p, /\bslot\b|pickedTime/);
-  assert.match(CARD, /window\.location\.href = `\/session-booked\?leadId=\$\{encodeURIComponent\(leadId\)\}`;/);
+  assert.match(CARD, /window\.location\.href = `\/session-booked\$\{kept \? "" : `\?leadId=\$\{encodeURIComponent\(leadId\)\}`\}`;/);
   // The one place it is written, and an older one always goes first.
   const write = between(CARD, "const raw = localStorage.getItem(NATIVE_BOOKING_KEY);", "} catch");
   assert.ok(write.indexOf("delete (prev as { slot?: string }).slot;") > -1);

@@ -8,7 +8,9 @@ import "../decode/premium/video.css";
 import "./booked.css";
 import { claimScheduleOnce, trackSchedule } from "../lib/analytics";
 import { clarityTag } from "../lib/clarity";
-import { reportsWhatsAppHref, confirmCallWhatsAppHref, partnerInviteHref } from "@/lib/business-whatsapp";
+import {
+  WHATSAPP_HREF, businessChatHref, confirmCallWhatsAppHref, openOnTap, partnerInviteHref, reportsWhatsAppHref,
+} from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import { STORIES } from "../components/VideoTestimonial";
 import { OFFER_VIDEO, STUCK_VIDEO, withVideo, type CallVideo } from "@/lib/call-videos";
@@ -93,6 +95,10 @@ function reportsHref(name: string, date: string): string {
   return reportsWhatsAppHref(name, date, process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 }
 
+// The WhatsApp links below keep this in their href: the chat, with no words.
+// Her name and slot are added when she taps (openOnTap).
+const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
+
 // "Confirm on WhatsApp", the page's main action. Same number rule as above.
 function confirmHref(name: string, date: string, time: string): string {
   return confirmCallWhatsAppHref(name, date, time, process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
@@ -122,6 +128,9 @@ function gcalDates(dateStr: string, timeStr: string): string {
   const fmt = (x: Date) => x.toISOString().replace(/[-:]/g, "").slice(0, 15);
   return `${fmt(start)}/${fmt(end)}`;
 }
+
+// What "Add to Google Calendar" keeps in its href. The entry is added on the tap.
+const CALENDAR_HREF = "https://calendar.google.com/";
 
 function gcalHref(dateStr: string, timeStr: string): string {
   const params = new URLSearchParams({
@@ -297,7 +306,8 @@ function BookingConfirmedInner() {
         <section className="bk-hero">
           <p className="bk-step">One last step</p>
           <a
-            href={confirmHref(dispName, dispDate, dispTime)}
+            href={CHAT_HREF}
+            onClick={(e) => openOnTap(e, confirmHref(dispName, dispDate, dispTime))}
             target="_blank"
             rel="noopener noreferrer"
             className="cta-button bk-confirm"
@@ -351,7 +361,7 @@ function BookingConfirmedInner() {
             )}
             {/* Only with a slot: without one the entry would carry no date. */}
             {dispDate && dispTime && (
-              <a className="bk-cal" href={gcalHref(dispDate, dispTime)} target="_blank" rel="noopener noreferrer">
+              <a className="bk-cal" href={CALENDAR_HREF} onClick={(e) => openOnTap(e, gcalHref(dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
                 <Icon d={ICON.calendar} size={18} />
                 Add to Google Calendar
               </a>
@@ -370,7 +380,7 @@ function BookingConfirmedInner() {
             <h2 id="bk-before" className="bk-h2">Before our call</h2>
             <ul className="decode-card bk-list">
               <li>
-                <a className="bk-item" href={reportsHref(dispName, dispDate)} target="_blank" rel="noopener noreferrer">
+                <a className="bk-item" href={CHAT_HREF} onClick={(e) => openOnTap(e, reportsHref(dispName, dispDate))} target="_blank" rel="noopener noreferrer">
                   <span className="bk-item__icon"><Icon d={ICON.report} /></span>
                   <span>
                     Send your thyroid reports
@@ -395,7 +405,7 @@ function BookingConfirmedInner() {
                   </div>
                   {/* Only with a slot: the message is the date and the time. */}
                   {together && dispDate && dispTime && (
-                    <a className="bk-invite" href={partnerInviteHref(dispDate, dispTime)} target="_blank" rel="noopener noreferrer">
+                    <a className="bk-invite" href={WHATSAPP_HREF} onClick={(e) => openOnTap(e, partnerInviteHref(dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
                       <Icon d={ICON.chat} size={18} />
                       Send them the invite
                     </a>
