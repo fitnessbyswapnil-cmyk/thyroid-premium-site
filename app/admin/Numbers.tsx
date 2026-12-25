@@ -5,6 +5,8 @@
  * first time the tab is opened.
  *
  *   Funnel        Leads → Booked → Confirmed → Showed → Paid, 7 or 30 days.
+ *   Ideal clients how many of the women who finished the quiz can pay, start now
+ *                 and decide: the last 7 days and the 7 before.
  *   Money         ad spend, cost per booked call, cost per client, and the
  *                 creatives ranked by the clients they brought (not leads).
  *   Who pays      city, age band, profession, decides alone or with family,
@@ -25,7 +27,7 @@ import { DARK, FONT, FS, LIGHT, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { markOwnerDevice } from "./adminKey";
-import { CLIENTS_EXPORT_URL, NUMBERS_URL, clientsFileName, cutoffsLine, numbersReplyFrom, paidOfCame, tooFewToJudge, type NumbersReply, type Share, type WindowNumbers } from "./numbers-types";
+import { CLIENTS_EXPORT_URL, NUMBERS_URL, clientsFileName, cutoffsLine, idealClientsLine, numbersReplyFrom, paidOfCame, tooFewToJudge, type NumbersReply, type Share, type WindowNumbers } from "./numbers-types";
 import type { NumbersResponse } from "@/lib/numbers";
 import { rupees } from "./aaj-model";
 
@@ -110,6 +112,14 @@ export default function Numbers({ adminKey, dark = false }: { adminKey: string; 
                     { key: "paid", label: "Paid", count: w.funnel.paid },
                   ]}
                 />
+              </Card>
+            </Block>
+          ) : null}
+
+          {d.weeklyFit ? (
+            <Block t={t} title="Ideal clients" note="Women who said they can pay, want to start this month, and decide alone or bring their partner to the call.">
+              <Card t={t}>
+                <p style={{ margin: 0, fontSize: FS.base, lineHeight: 1.5, fontVariantNumeric: "tabular-nums" }}>{idealClientsLine(d.weeklyFit)}</p>
               </Card>
             </Block>
           ) : null}

@@ -351,6 +351,8 @@ test("ledger SQL: the cron picks due real failures only, claims each once, and r
   await recordMetaSend(db, { event: event({ event_id: "due" }), result: fail, previous: null, nowMs: NOW - HOUR });
   await recordMetaSend(db, { event: event({ event_id: "later" }), result: fail, previous: null, nowMs: NOW });
   await recordMetaSend(db, { event: event({ event_id: "test" }), testCode: "T", result: fail, previous: null, nowMs: NOW - HOUR });
+  // Its send was retired on 25-Dec-2026, so a row left behind stays unsent.
+  await recordMetaSend(db, { event: event({ event_id: "qsched_1", event_name: "QualifiedSchedule" }), result: fail, previous: null, nowMs: NOW - HOUR });
 
   const due = await listDueRetries(db, NOW);
   assert.deepEqual(due.map((r) => r.event_id), ["due"]);

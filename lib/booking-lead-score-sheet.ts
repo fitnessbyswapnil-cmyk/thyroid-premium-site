@@ -1,14 +1,15 @@
 /**
  * SERVER ONLY. The Leads-sheet read behind lib/booking-lead-score.
  *
- * Used by app/api/cal-webhook to decide QualifiedSchedule (lib/ideal-client).
+ * Used by app/api/cal-webhook to decide whether a booking is an ideal client
+ * (lib/ideal-client), for the desk badge and the owner's alert.
  *
  * Reads only the columns it needs: lead id, phone and email to find her, and
  * her budget, timing, city, decision and partner answers, located by header
  * name in the WHOLE header row (Leads!1:1, never a fixed A1:BZ). Whole-sheet
  * reads take 3-9 s on the worker and this runs on every booking.
  *
- * Throws on a Sheets failure; the caller sends no QualifiedSchedule then.
+ * Throws on a Sheets failure; the caller writes no badge and sends no alert then.
  */
 import { getSheetsClient } from "@/app/api/admin/_lib";
 import { PLACEHOLDER_EMAIL } from "@/lib/server-tracking";

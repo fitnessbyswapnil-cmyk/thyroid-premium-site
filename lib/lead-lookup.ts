@@ -106,8 +106,7 @@ export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): L
     // WhatsApp result) must show both gated outcomes, timing and money, her
     // score with no booking (lib/decode-gate.ts). "" for eligible and legacy.
     gate: gate === "eligible" ? "" : gate,
-    // Her intent score. The booking page sends it to Cal.com as `qscore`, the
-    // only thing that can turn a Schedule into a QualifiedSchedule.
+    // Her intent score, or null when her rows hold none.
     score: Number.parseInt(cell(col("Lead Score")), 10) || null,
     // What SHE saw: read back by the resume link, which carries no score.
     patternScore: storedPatternScore(cell(col(THYROID_SCORE_HEADER)), cell(col(STRUGGLES_HEADER))),

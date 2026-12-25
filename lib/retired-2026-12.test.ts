@@ -156,7 +156,7 @@ test("KEPT: every sender that runs for real is where it was, with its send", () 
   };
   // Meta.
   has("app/api/cal-webhook/route.ts", /sendCAPIEvent\(\s*['"]Schedule['"]/, "the booking's Schedule");
-  has("app/api/cal-webhook/route.ts", /sendCAPIEvent\(\s*['"]QualifiedSchedule['"]/, "QualifiedSchedule");
+  has("app/api/cal-webhook/route.ts", /await sendOwnerAlert\(/, "the owner's ideal-client alert");
   has("app/api/quiz-lead/route.ts", /sendCAPIEvent\(\s*['"]Lead['"]/, "the quiz Lead");
   has("app/api/events/route.ts", /sendCAPIEvent\(/, "the browser's server leg");
   has("app/api/admin/call-outcome/route.ts", /\bsendCallHeld\(/, "CallHeld from the desk tap");

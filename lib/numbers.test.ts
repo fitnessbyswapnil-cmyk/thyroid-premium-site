@@ -14,6 +14,7 @@ import {
   professionByRowOf,
   professionOf,
   spendFor,
+  weeklyFitOf,
   type WindowNumbers,
 } from "./numbers.ts";
 import { journeysOf } from "./journey.ts";
@@ -309,6 +310,95 @@ test("by band: both windows carry it, and its women are the booked calls (one bo
   }
 });
 
+// ── Ideal clients, by week ──────────────────────────────────────────────────
+
+const FITS: LeadAnswers = { budget: "Yes, in one payment", timing: "This month", decision: "Yes, I decide on my own" };
+const fitOf = (rows: (Partial<LeadRecord> & { phone: string; name: string })[]) =>
+  weeklyFitOf(journeysOf({ leads: rows.map(lead), bookings: [], calls: [], messages: [] }, { now: NOW }), NOW);
+const quiz = (n: number, createdAt: number, answers?: LeadAnswers, over: Partial<LeadRecord> = {}) => ({
+  name: `Fit Lead ${n}`, phone: `99999007${String(n).padStart(2, "0")}`, createdAt: iso(createdAt), answers, ...over,
+});
+
+test("ideal clients: the last 7 days and the 7 before, each woman in her own week", () => {
+  assert.deepEqual(
+    fitOf([
+      quiz(1, NOW - DAY, FITS),
+      quiz(2, NOW - 2 * DAY, { ...FITS, city: "Somewhere else" }),
+      quiz(3, NOW - 3 * DAY, { ...FITS, budget: "Not right now" }),
+      quiz(4, NOW - 9 * DAY, FITS),
+      quiz(5, NOW - 10 * DAY, { ...FITS, timing: "Just exploring for now" }),
+      quiz(6, NOW - 20 * DAY, FITS),
+    ]),
+    { last7: { finished: 3, ideal: 2 }, before7: { finished: 2, ideal: 1 } },
+  );
+  assert.deepEqual(fitOf([]), { last7: { finished: 0, ideal: 0 }, before7: { finished: 0, ideal: 0 } });
+});
+
+test("ideal clients: her partner's answer is read", () => {
+  const shared: LeadAnswers = { ...FITS, budget: "Yes, after I discuss it at home", decision: "No, I need to discuss it with my spouse or family" };
+  assert.deepEqual(fitOf([quiz(1, NOW - DAY, { ...shared, partner: "yes" }), quiz(2, NOW - DAY, { ...shared, partner: "no" })]).last7, { finished: 2, ideal: 1 });
+});
+
+test("ideal clients: test identities are in neither figure", () => {
+  assert.deepEqual(
+    fitOf([
+      quiz(1, NOW - DAY, FITS),
+      quiz(2, NOW - DAY, FITS, { name: "Test Owner" }),
+      quiz(3, NOW - DAY, FITS, { email: "someone@example.com" }),
+      quiz(4, NOW - DAY, FITS, { phone: "9999999999" }),
+      quiz(5, NOW - 9 * DAY, FITS, { email: "anything@swapnilumbarkarfitness.in" }),
+    ]),
+    { last7: { finished: 1, ideal: 1 }, before7: { finished: 0, ideal: 0 } },
+  );
+});
+
+test("ideal clients: one woman on two rows counts once, in the week of her first finished quiz, by her newest answers", () => {
+  // The same phone twice this week.
+  assert.deepEqual(fitOf([quiz(1, NOW - 3 * DAY, FITS), quiz(1, NOW - DAY, FITS)]).last7, { finished: 1, ideal: 1 });
+  // Two phones, one email: still one woman.
+  const email = "one.woman@mail.invalid";
+  assert.deepEqual(fitOf([quiz(1, NOW - 3 * DAY, FITS, { email }), quiz(2, NOW - DAY, FITS, { email })]).last7, { finished: 1, ideal: 1 });
+  // The quiz last week and again this week: last week's figure only.
+  assert.deepEqual(fitOf([quiz(1, NOW - 9 * DAY, { ...FITS, budget: "Not right now" }), quiz(1, NOW - DAY, FITS)]), {
+    last7: { finished: 0, ideal: 0 },
+    before7: { finished: 1, ideal: 1 },
+  });
+  // A row without a quiz is not her first quiz.
+  assert.deepEqual(fitOf([quiz(1, NOW - 9 * DAY), quiz(1, NOW - DAY, FITS)]).last7, { finished: 1, ideal: 1 });
+});
+
+test("ideal clients: the edges of the two weeks, with no gap and no overlap", () => {
+  const at = (t: number) => {
+    const f = fitOf([quiz(1, t, FITS)]);
+    return [f.last7.finished, f.before7.finished];
+  };
+  assert.deepEqual(at(NOW), [1, 0], "this moment");
+  assert.deepEqual(at(NOW + HOUR), [0, 0], "not yet");
+  assert.deepEqual(at(NOW - 7 * DAY), [1, 0], "exactly 7 days ago");
+  assert.deepEqual(at(NOW - 7 * DAY - 1), [0, 1], "a moment earlier");
+  assert.deepEqual(at(NOW - 14 * DAY), [0, 1], "exactly 14 days ago");
+  assert.deepEqual(at(NOW - 14 * DAY - 1), [0, 0], "a moment earlier");
+});
+
+test("ideal clients: no answers is not a finished quiz; answers the rule does not know are never ideal", () => {
+  assert.deepEqual(
+    fitOf([
+      quiz(1, NOW - DAY),
+      quiz(2, NOW - DAY, {}),
+      quiz(3, NOW - DAY, { city: "Pune", diagnosis: "Hypothyroid" }),
+      quiz(4, NOW - DAY, FITS, { createdAt: "not a date" }),
+    ]).last7,
+    { finished: 0, ideal: 0 },
+  );
+  assert.deepEqual(
+    fitOf([
+      quiz(5, NOW - DAY, { budget: "#REF!", timing: "This week", decision: "Yes, I decide on my own" }),
+      quiz(6, NOW - DAY, { age: "36 to 40", city: "Pune", goal: "Lose weight" }),
+    ]).last7,
+    { finished: 2, ideal: 0 },
+  );
+});
+
 test("the owner's test identity is in no figure", () => {
   const all = JSON.stringify(build());
   assert.doesNotMatch(all, /Test Owner|9999900009|owner@example\.com/);
@@ -360,6 +450,8 @@ test("GET /api/admin/numbers: owner key, the one metrics source, nothing sent or
   assert.match(src, /loadJourneys\(/);
   assert.match(src, /numbersOf\(/);
   assert.match(src, /readLeadsColumns\(/, "profession read by header name, not a fixed range");
+  assert.match(src, /weeklyFit: weeklyFitOf\(journeys, now\)/, "counted from the journeys already loaded");
+  assert.equal(src.split("readLeadsColumns({").length - 1, 1, "no sheet read of its own");
   assert.doesNotMatch(src, /15000|15_000|paidAmount|closedAmt/, "no second revenue rule");
   assert.doesNotMatch(src, /server-tracking|sendCAPIEvent|sendWhatsApp|writeHealthHeartbeats|values\.update|values\.append/);
   const admin = read("lib/admin-key.ts");

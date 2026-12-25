@@ -1,6 +1,7 @@
 /**
- * The ideal-client rule behind QualifiedSchedule (lib/ideal-client.ts), and
- * the metro matcher the lead score shares. Run: `npm test`.
+ * The ideal-client rule (lib/ideal-client.ts) behind the desk badge, the
+ * owner's alert and the weekly count, and the metro matcher the lead score
+ * reads. Run: `npm test`.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +12,7 @@ import {
   isMetroCity,
   IDEAL_ANSWER_HEADERS,
   BUDGET_HIGH,
-  BUDGET_MID,
+  BUDGET_WITH_PARTNER,
   TIMING_THIS_WEEK,
   TIMING_THIS_MONTH,
   PARTNER_JOINS,
@@ -32,7 +33,7 @@ const verdict = (over: Partial<IdealAnswers>) => idealClientVerdict({ ...IDEAL, 
 
 // ── The rule ────────────────────────────────────────────────────────────────
 
-test("the ideal client: ₹30,000+, starting this week or month, metro, decides", () => {
+test("the ideal client: can pay, starting this week or month, decides", () => {
   assert.deepEqual(idealClientVerdict(IDEAL), { ideal: true, reasons: [] });
   for (const budget of [BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, "I can invest ₹50,000"]) {
     assert.equal(verdict({ budget }).ideal, true, budget);
@@ -40,14 +41,22 @@ test("the ideal client: ₹30,000+, starting this week or month, metro, decides"
   assert.equal(verdict({ timing: "This week" }).ideal, true);
 });
 
-test("budget: 'after I discuss it at home' and ₹15,000 count only with 'This week'; 'decide on the call' never counts", () => {
-  assert.deepEqual(BUDGET_MID, [BUDGET_DISCUSS, "I can invest ₹15,000"]);
-  for (const budget of BUDGET_MID) {
-    assert.equal(verdict({ budget, timing: "This week" }).ideal, true, budget);
-    assert.deepEqual(verdict({ budget, timing: "This month" }), { ideal: false, reasons: ["budget"] }, budget);
+test("budget: 'after I discuss it at home' counts only when that person joins the call", () => {
+  assert.deepEqual(BUDGET_WITH_PARTNER, [BUDGET_DISCUSS]);
+  for (const timing of [TIMING_THIS_WEEK, TIMING_THIS_MONTH]) {
+    assert.equal(verdict({ budget: BUDGET_DISCUSS, timing, partnerOnCall: "yes" }).ideal, true, timing);
+    for (const partnerOnCall of ["unsure", "no", ""]) {
+      assert.deepEqual(verdict({ budget: BUDGET_DISCUSS, timing, partnerOnCall }), { ideal: false, reasons: ["budget"] }, `${timing} ${partnerOnCall}`);
+    }
   }
-  assert.deepEqual(verdict({ budget: "I'll decide on the call", timing: "This week" }), { ideal: false, reasons: ["budget"] });
-  assert.deepEqual(verdict({ budget: "" }), { ideal: false, reasons: ["budget"] });
+});
+
+test("budget: the old ₹15,000 and 'decide on the call' never count", () => {
+  for (const budget of ["I can invest ₹15,000", "I'll decide on the call", ""]) {
+    for (const timing of [TIMING_THIS_WEEK, TIMING_THIS_MONTH]) {
+      assert.deepEqual(verdict({ budget, timing, partnerOnCall: "yes" }), { ideal: false, reasons: ["budget"] }, `${budget} ${timing}`);
+    }
+  }
 });
 
 test("timing: only this week or this month", () => {
@@ -56,9 +65,14 @@ test("timing: only this week or this month", () => {
   }
 });
 
-test("city: a metro, not elsewhere", () => {
-  for (const c of ["Kerala", "Somewhere else", ""]) assert.deepEqual(verdict({ city: c }).reasons, ["city"], c);
-  for (const c of ["Delhi NCR", "Bengaluru", "Hyderabad", "Pune", "Chennai"]) assert.equal(verdict({ city: c }).ideal, true, c);
+test("city is not part of the rule: the ad set chooses the cities", () => {
+  for (const c of ["Mumbai", "Kerala", "Somewhere else", ""]) assert.deepEqual(verdict({ city: c }), { ideal: true, reasons: [] }, c);
+});
+
+test("no health answer is read: the rule takes four answers and nothing about her body", () => {
+  const src = ROOT("lib/ideal-client.ts");
+  const body = src.slice(src.indexOf("export function idealClientVerdict"));
+  assert.deepEqual([...new Set([...body.matchAll(/a\?\.(\w+)/g)].map((m) => m[1]))].sort(), ["budget", "decisionMaker", "partnerOnCall", "timing"]);
 });
 
 test("decision: decides alone, or the partner joins the call; 'unsure' and 'no' do not count", () => {
@@ -93,7 +107,7 @@ test("decision: every funnel's wording is read by meaning (lib/decision-maker)",
 test("every failing check is reported, as codes only", () => {
   assert.deepEqual(
     idealClientVerdict({ budget: "I'll decide on the call", timing: "Just exploring for now", city: "Kerala" }),
-    { ideal: false, reasons: ["budget", "timing", "city", "decision"] },
+    { ideal: false, reasons: ["budget", "timing", "decision"] },
   );
 });
 
@@ -129,7 +143,7 @@ test("not metro: other cities, states and the catch-alls", () => {
 test('"Not right now" to the budget is never ideal, whatever else she answered', () => {
   // The money gate's answer (lib/decode-gate.ts). She is shown no booking, but
   // if she ever books by another path this rule must still read her as not
-  // ideal, so no QualifiedSchedule can come from her.
+  // ideal.
   assert.equal(NURTURE_MONEY_ANSWER, "Not right now");
   for (const timing of [TIMING_THIS_WEEK, TIMING_THIS_MONTH]) {
     const v = verdict({ budget: NURTURE_MONEY_ANSWER, timing });
@@ -137,7 +151,7 @@ test('"Not right now" to the budget is never ideal, whatever else she answered',
     assert.deepEqual(v.reasons, ["budget"], timing);
   }
   assert.ok(!BUDGET_HIGH.includes(NURTURE_MONEY_ANSWER));
-  assert.ok(!BUDGET_MID.includes(NURTURE_MONEY_ANSWER));
+  assert.ok(!BUDGET_WITH_PARTNER.includes(NURTURE_MONEY_ANSWER));
 });
 
 // ── The labels here are the quiz's own, and the headers are quiz-lead's ──────
@@ -154,12 +168,12 @@ test("every answer label the rule compares is an option the quiz really offers, 
   const q = QUIZ.slice(QUIZ.indexOf('id: "budget"'), QUIZ.indexOf('id: "decision"'));
   assert.match(q, /options: (?:\[\.\.\.BUDGET_ANSWERS\]|BUDGET_ANSWERS)/, "the quiz shows lib/budget-answers");
   // Each option is read by the rule, except the one that means "not now".
-  const past = ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000"];
+  const past = ["I can invest ₹50,000", "I can invest ₹30,000"];
   assert.deepEqual(
-    [...BUDGET_HIGH, ...BUDGET_MID].sort(),
+    [...BUDGET_HIGH, ...BUDGET_WITH_PARTNER].sort(),
     [...BUDGET_ANSWERS.filter((o) => o !== BUDGET_NOT_NOW), ...past].sort(),
   );
-  for (const label of [...BUDGET_HIGH, ...BUDGET_MID]) assert.ok(label in SCORING.investment, label);
+  for (const label of [...BUDGET_HIGH, ...BUDGET_WITH_PARTNER]) assert.ok(label in SCORING.investment, label);
   assert.ok(PARTNER_ON_CALL_OPTIONS.some((o) => o.value === PARTNER_JOINS));
 });
 

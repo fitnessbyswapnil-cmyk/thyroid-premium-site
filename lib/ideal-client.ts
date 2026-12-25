@@ -2,21 +2,20 @@
  * lib/ideal-client.ts: PURE. Who counts as the owner's ideal client, and
  * which cities count as metro.
  *
- * WHY (2-Dec-2026). QualifiedSchedule is the Meta event that is meant to tell
- * the ads which bookings came from buyers. It used to fire whenever the quiz
- * lead score reached 45, and 43 of the 49 real bookings since September
- * cleared that bar, so it told Meta almost nothing that Schedule did not. The
- * owner wants leads who can pay, are ready now, decide for themselves and
- * live in a metro. This rule fires only for her.
+ * The rule is used in three places, all for the owner: the "Ideal client"
+ * badge on the desk (lib/ideal-client-stamp), his own WhatsApp alert when an
+ * ideal client books (lib/owner-alert, from app/api/cal-webhook), and the
+ * weekly count on the desk's Numbers tab (lib/numbers). No Meta or browser
+ * event carries it.
  *
- * It is a HYPOTHESIS. None of the 11 paying clients so far took this quiz, so
- * no answer has yet been shown to predict a sale. Recheck it once about ten
- * paying clients have quiz answers. In the meantime the metro part has the only
- * evidence there is: 5 of 11 paying clients are metro, against 38% of bookings.
+ * It asks whether she can pay, is ready now and can decide. City is not part
+ * of it (since 25-Dec-2026): the ad set chooses the cities. isMetroCity stays
+ * here because the lead score reads it (lib/lead-scoring).
  *
- * Meta receives ONLY whether this rule passed, as the presence of a
- * QualifiedSchedule event. Never the answers, the score or the city. The
- * dataset is flagged under Meta's health-data terms (decision #218).
+ * Recheck it once about ten paying clients have quiz answers.
+ *
+ * No health answer is read here: not the diagnosis, weight, age, report or
+ * medicine.
  *
  * The answer strings are the quiz's own option labels as /api/quiz-lead
  * writes them to the Leads sheet (app/decode/DecodeQuiz.tsx). The budget
@@ -34,7 +33,7 @@ export type IdealAnswers = {
   budget?: string;
   /** "Timing": "This week" … "Just exploring for now". */
   timing?: string;
-  /** "City": "Delhi NCR", "Mumbai", … "Somewhere else", or free text from older funnels. */
+  /** "City": read back with the rest and shown on the desk. Not part of the rule. */
   city?: string;
   /** "Decision Maker": free text, several wordings across funnels (lib/decision-maker). */
   decisionMaker?: string;
@@ -59,9 +58,8 @@ export const BUDGET_HIGH: readonly string[] = [
   "I can invest ₹50,000",
   "I can invest ₹30,000",
 ];
-/** Counts only when she also wants to start this week. The last one is what
- *  leads before 24-Dec-2026 answered. */
-export const BUDGET_MID: readonly string[] = [BUDGET_DISCUSS, "I can invest ₹15,000"];
+/** Counts only when the person she will ask joins the call. */
+export const BUDGET_WITH_PARTNER: readonly string[] = [BUDGET_DISCUSS];
 export const TIMING_THIS_WEEK = "This week";
 export const TIMING_THIS_MONTH = "This month";
 /** Partner On Call value meaning the decision-maker joins the call (classifyPartnerOnCall). */
@@ -98,8 +96,8 @@ export function isMetroCity(city: string | null | undefined): boolean {
   return s !== "" && METRO_RE.test(s);
 }
 
-/** Why a booking is not ideal. Logged as codes, never as her answers. */
-export type IdealReason = "no_answers" | "budget" | "timing" | "city" | "decision";
+/** Why she is not ideal. Logged as codes, never as her answers. */
+export type IdealReason = "no_answers" | "budget" | "timing" | "decision";
 
 export type IdealVerdict = { ideal: boolean; reasons: IdealReason[] };
 
@@ -108,11 +106,10 @@ const t = (v: string | undefined) => String(v ?? "").trim();
 /**
  * TRUE only when ALL hold:
  *  - budget: "Yes, in one payment" or "Yes, in 2 parts" (before 24-Dec-2026:
- *    ₹50,000 or ₹30,000); or "Yes, after I discuss it at home" (before:
- *    ₹15,000) together with "This week". "Not right now" and the old "I'll
- *    decide on the call" never qualify;
+ *    ₹50,000 or ₹30,000); or "Yes, after I discuss it at home" when that
+ *    person joins the call. "Not right now", the old "I'll decide on the call"
+ *    and the old ₹15,000 (under the ₹20,000 price) never qualify;
  *  - timing: "This week" or "This month";
- *  - city: a metro area (isMetroCity);
  *  - decision: she decides on her own, or her partner will join the call.
  *    Read through lib/decision-maker, which knows every funnel's wording
  *    ("Yes, I decide on my own", /assessment's "Yes, I am the sole financial
@@ -123,18 +120,17 @@ const t = (v: string | undefined) => String(v ?? "").trim();
 export function idealClientVerdict(a: IdealAnswers | null | undefined): IdealVerdict {
   const budget = t(a?.budget);
   const timing = t(a?.timing);
-  const city = t(a?.city);
   const decision = t(a?.decisionMaker);
   const partner = t(a?.partnerOnCall);
 
-  if (!budget && !timing && !city && !decision && !partner) return { ideal: false, reasons: ["no_answers"] };
+  if (!budget && !timing && !decision && !partner) return { ideal: false, reasons: ["no_answers"] };
 
   const reasons: IdealReason[] = [];
-  const budgetOk = BUDGET_HIGH.includes(budget) || (BUDGET_MID.includes(budget) && timing === TIMING_THIS_WEEK);
+  const partnerJoins = classifyPartnerOnCall(partner) === PARTNER_JOINS;
+  const budgetOk = BUDGET_HIGH.includes(budget) || (BUDGET_WITH_PARTNER.includes(budget) && partnerJoins);
   if (!budgetOk) reasons.push("budget");
   if (timing !== TIMING_THIS_WEEK && timing !== TIMING_THIS_MONTH) reasons.push("timing");
-  if (!isMetroCity(city)) reasons.push("city");
-  const decides = classifyDecisionRole(decision) === "sole" || classifyPartnerOnCall(partner) === PARTNER_JOINS;
+  const decides = classifyDecisionRole(decision) === "sole" || partnerJoins;
   if (!decides) reasons.push("decision");
   return { ideal: reasons.length === 0, reasons };
 }

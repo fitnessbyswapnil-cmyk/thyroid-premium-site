@@ -665,13 +665,13 @@ export async function purgeMetaSendClaims(db: D1Database | null, nowMs: number =
 const ROW_COLUMNS =
   'event_id, event_name, status, attempts, last_error, payload_json, test_code, created_at, sent_at, next_retry_at'
 
-/** Real failed rows whose retry time has come, oldest-due first. */
+/** Real failed rows whose retry time has come, oldest-due first. QualifiedSchedule is no longer sent, so a row of it is never retried. */
 export async function listDueRetries(db: D1Database, nowMs: number, limit = RETRY_BATCH_SIZE): Promise<MetaEventRow[]> {
   const res = await safely('list due retries', () =>
     db
       .prepare(
         `SELECT ${ROW_COLUMNS} FROM meta_events
-         WHERE status = 'failed' AND test_code IS NULL
+         WHERE status = 'failed' AND test_code IS NULL AND event_name <> 'QualifiedSchedule'
            AND next_retry_at IS NOT NULL AND next_retry_at <= ?1
          ORDER BY next_retry_at
          LIMIT ?2`,

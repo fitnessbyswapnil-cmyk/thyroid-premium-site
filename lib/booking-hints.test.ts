@@ -374,7 +374,7 @@ test("quiz-lead reads her cookies at the top of POST, guarded; nothing in after(
   assert.match(QUIZ, /const userAgent = getUserAgent\(req\);/);
 });
 
-test("cal-webhook puts the hint's IP and user agent on the Schedule, and the QualifiedSchedule shares that user data", () => {
+test("cal-webhook puts the hint's IP and user agent on the Schedule", () => {
   const read = CAL.indexOf("readBookingHint(await getLedgerDb(), metaValue(metadata, 'leadId'), Date.now())");
   const build = CAL.indexOf("const userData = buildUserData({", read);
   assert.ok(read > 0 && build > read, "the hint is read before the user data is built");
@@ -383,8 +383,6 @@ test("cal-webhook puts the hint's IP and user agent on the Schedule, and the Qua
   assert.match(ud, /userAgent: hint\?\.ua \|\| undefined,/);
   const sched = CAL.slice(CAL.indexOf("sendCAPIEvent('Schedule', {"));
   assert.match(sched.slice(0, 200), /\n\s*userData,/, "Schedule sends that user data");
-  const qual = CAL.slice(CAL.indexOf("sendCAPIEvent('QualifiedSchedule', {"));
-  assert.match(qual.slice(0, 200), /\n\s*userData,/, "QualifiedSchedule sends the same user data");
 });
 
 test("cal-webhook still never reads Cal.com's own IP or user agent, and logs only which signals arrived", () => {

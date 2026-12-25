@@ -5,9 +5,11 @@
  * and the single owner of booking state on her Leads row (intended-flow §6).
  * Sole booking webhook (the legacy predecessor route was removed).
  *
- *  BOOKING_CREATED      Schedule + QualifiedSchedule (below), and in after():
+ *  BOOKING_CREATED      Schedule (below), and in after():
  *                       Booking Status = Booked, Session Date/time on HER row,
- *                       and the WhatsApp confirmation once per booking uid.
+ *                       and the WhatsApp confirmation once per booking uid;
+ *                       for an ideal client (lib/ideal-client), the badge on
+ *                       her row and the owner's own alert.
  *  BOOKING_RESCHEDULED  after(): the new slot on her row, call-reminder stamps
  *                       reset, and (WA_TEMPLATES_V3) booking_rescheduled_v1
  *                       once per new booking uid. No Schedule: a reschedule
@@ -49,7 +51,7 @@ import {
   buildUserData,
   getCookieFromReq,
 } from '@/lib/server-tracking'
-import { qualifiedScheduleCustomData, scheduleCustomData } from '@/lib/meta-custom-data'
+import { scheduleCustomData } from '@/lib/meta-custom-data'
 import { metaRoutingFor } from '@/lib/owner-filter'
 import { lookupSheetAnswers } from '@/lib/booking-lead-score-sheet'
 import { idealClientVerdict } from '@/lib/ideal-client'
@@ -270,8 +272,8 @@ export async function POST(req: NextRequest) {
     // only ever swallow the coach's own bookings, never a client's.
     //
     // Since 30-Nov the owner's booking is also held back when there is NO code:
-    // before, it simply counted as a real Schedule (and QualifiedSchedule),
-    // which is what happened at 11:20 on 28-Nov. Who counts as him is
+    // before, it simply counted as a real Schedule, which is what happened at
+    // 11:20 on 28-Nov. Who counts as him is
     // lib/owner-filter's metaRoutingFor: his email or domain (never the shared
     // placeholder), his test phone, or a name whose first word is his. It used
     // to be /swapnil/ anywhere in the name or email, which would also have
@@ -279,7 +281,7 @@ export async function POST(req: NextRequest) {
     const routing = metaRoutingFor({ name, email, phone })
     const testCode = routing.send ? routing.testCode : undefined
     if (!routing.send) {
-      console.log(`[cal-webhook] 200 — owner test, not sent: Schedule + QualifiedSchedule uid=${uid} event_id=${eventId}`)
+      console.log(`[cal-webhook] 200 — owner test, not sent: Schedule uid=${uid} event_id=${eventId}`)
       return NextResponse.json({ received: true, capi: { success: true, events_received: 0, skipped: 'owner_test' } })
     }
     // (A real booking never carries a test code, whether or not the env var is
@@ -311,65 +313,42 @@ export async function POST(req: NextRequest) {
       testCode,
     })
 
-    // ── QualifiedSchedule (additive; never affects the Schedule send above) ──
+    // ── Is she the owner's ideal client? (never affects the Schedule above) ──
     //
-    // Fires only for the owner's IDEAL client (lib/ideal-client, 2-Dec-2026):
-    // she can pay for the coaching (or will after discussing it at home, and
-    // starts this week), starts this week or this month, lives in a metro, and
-    // decides alone or brings her partner to the call. It used to fire at a lead score of 45, which 43 of
-    // the 49 real bookings since September cleared, so it told Meta nothing.
+    // lib/ideal-client decides from her own answers: she can pay for the
+    // coaching (or will after discussing it at home, and that person joins the
+    // call), starts this week or this month, and decides alone or brings her
+    // partner to the call. A yes puts the "Ideal client" badge on her desk
+    // card and sends the owner his WhatsApp alert. Nothing about it is sent to
+    // Meta: Schedule above is the only event of a booking.
     //
     // Her answers come from her Leads row, found by the lead id Cal carries,
     // else the phone or email she booked with (lib/booking-lead-score). The
     // browser is not a link in the chain. No row, no answers, or a sheet that
-    // cannot be read: no QualifiedSchedule. That is the conservative side, and
-    // Schedule has already gone either way. The old fallbacks (Cal metadata
-    // `qscore`, and a scan of Cal's booking-form answers, empty since 08-Sep)
-    // carried a score, not answers, so they are gone.
+    // cannot be read: no badge and no alert.
     //
     // It runs in after(): the sheet lookup is a network round trip, and Cal.com
     // must get its 200 without waiting on it. A bare promise would die when the
-    // invocation freezes; after() keeps it alive. Event id qsched_<uid> goes
-    // through the ledger, so a Cal retry cannot double-send it.
+    // invocation freezes; after() keeps it alive.
     const qualifyBooking = async () => {
       try {
         let found: Awaited<ReturnType<typeof lookupSheetAnswers>> = null
         try {
           found = await lookupSheetAnswers({ leadId: metaValue(metadata, 'leadId'), phone, email })
         } catch (lookupErr) {
-          console.error('[cal-webhook] QualifiedSchedule not sent: answers could not be read:', lookupErr instanceof Error ? lookupErr.message : String(lookupErr))
+          console.error('[cal-webhook] Ideal client not checked: answers could not be read:', lookupErr instanceof Error ? lookupErr.message : String(lookupErr))
           return
         }
         const source = found ? `sheet:${found.matchedBy}` : 'none'
         const verdict = idealClientVerdict(found?.answers)
 
         if (verdict.ideal) {
-          const q = await sendCAPIEvent('QualifiedSchedule', {
-            eventId: `qsched_${uid}`,
-            sourceUrl: SOURCE_URL,
-            userData,
-            // value/currency match the Schedule sent moments earlier. They are
-            // FREE_CALL_VALUE (0), not SESSION_PRICE: a qualified booking is
-            // still the same free call, and reporting Rs 299 here would teach
-            // Meta that every booking earned money that never moved — the exact
-            // mistake the comment on the Schedule send above records. They are
-            // present at all because Meta's data-quality check flags an event
-            // that omits them, and QualifiedSchedule was the last one still
-            // sending custom_data without a currency.
-            //
-            // Her answers, score and city are NOT sent. They are her own
-            // answers, this dataset is flagged under Meta's health-data terms,
-            // and Meta never needs them: they only decide whether this event
-            // fires (idealClientVerdict above). See lib/meta-custom-data.ts.
-            customData: qualifiedScheduleCustomData(),
-            ...(testCode ? { testCode } : {}),
-          })
-          console.log(`[cal-webhook] QualifiedSchedule uid=${uid} ideal: yes source=${source} result=${JSON.stringify(q).slice(0, 160)}`)
-          // Speed to lead: the same verdict on HER Leads row ("Ideal Client" =
-          // Y, "Ideal Client At"), so Today puts her at the top with an
+          console.log(`[cal-webhook] Ideal client uid=${uid} ideal: yes source=${source}`)
+          // Speed to lead: the verdict on HER Leads row ("Ideal Client" = Y,
+          // "Ideal Client At"), so Today puts her at the top with an
           // "Ideal client" badge and the coach reaches her within minutes
-          // (lib/ideal-client-stamp). After the Meta send on purpose: a sheet
-          // problem costs only the badge. Never throws.
+          // (lib/ideal-client-stamp). A sheet problem costs only the badge.
+          // Never throws.
           // Not for the owner's own test bookings (routed with a Test Events
           // code): they would show on Today as an ideal client for 48 h.
           if (testCode) {
@@ -390,10 +369,10 @@ export async function POST(req: NextRequest) {
             }
           }
         } else {
-          console.log(`[cal-webhook] Schedule not qualified uid=${uid} ideal: no (${verdict.reasons.join(',')}) source=${source}`)
+          console.log(`[cal-webhook] Ideal client uid=${uid} ideal: no (${verdict.reasons.join(',')}) source=${source}`)
         }
       } catch (qErr) {
-        console.error('[cal-webhook] QualifiedSchedule failed (swallowed):', qErr instanceof Error ? qErr.message : String(qErr))
+        console.error('[cal-webhook] Ideal client check failed (swallowed):', qErr instanceof Error ? qErr.message : String(qErr))
       }
     }
     after(qualifyBooking)

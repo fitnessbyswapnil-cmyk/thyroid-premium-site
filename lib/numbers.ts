@@ -29,6 +29,10 @@
  *  BY BAND. Women whose first booking was made in the window, by Lead-score
  *  band (lib/lead-score-100), and how many came and paid. See byBandFor.
  *
+ *  IDEAL CLIENTS. Of the women who finished the quiz in the last 7 days, and in
+ *  the 7 days before, how many are ideal clients (lib/ideal-client). See
+ *  weeklyFitOf.
+ *
  * Nothing here is sent anywhere. Meta never receives any of it.
  */
 import { outcomesByAd, paymentsOf, summarize, windowFor, type Dataset, type Window } from "./metrics.ts";
@@ -36,6 +40,7 @@ import { funnelOf, type FunnelStage, type Journey } from "./journey.ts";
 import { dropStepOf, factsOf, inboxStats, inDropBar, type InboxStats } from "./next-action.ts";
 import { NO_AD_LABEL } from "./ad-outcomes.ts";
 import { bandCutoffsFrom, bandOf, leadScore100, type LeadBand } from "./lead-score-100.ts";
+import { idealClientVerdict } from "./ideal-client.ts";
 import { isoDate, sumSpend } from "./ads-cache.ts";
 import type { HealthReport } from "./health-alerts.ts";
 
@@ -103,11 +108,18 @@ export type WindowNumbers = {
   byBand: ByBand;
 };
 
+/** Women who finished the quiz, and how many of them are ideal clients. */
+export type QuizFit = { finished: number; ideal: number };
+
+/** The last 7 days, and the 7 days before them. */
+export type WeeklyFit = { last7: QuizFit; before7: QuizFit };
+
 /** GET /api/admin/numbers. */
 export type NumbersResponse = {
   generatedAt: string;
   /** One per NUMBERS_WINDOWS entry, in that order. */
   windows: WindowNumbers[];
+  weeklyFit: WeeklyFit;
   /** When the ad spend shown was fetched (lib/ads-cache). */
   spendAsOf: string | null;
   health: HealthReport;
@@ -260,6 +272,39 @@ export function byBandFor(journeys: Journey[], w: Window): ByBand {
     if (j.reached.won) row.paid++;
   }
   return { rows: order.map((b) => rows.get(b)!), cutoffs };
+}
+
+/** Fewest answers on one row that make it a finished quiz: the same three the Lead score asks for. */
+const QUIZ_MIN_ANSWERS = 3;
+
+/**
+ * Women who finished the quiz in the last 7 days and in the 7 days before, and
+ * how many of them pass the ideal-client rule (lib/ideal-client).
+ *
+ * One woman counts once, whatever rows and numbers she has, and test identities
+ * are left out: both come with the journeys (lib/metrics clusterPeople). She is
+ * dated by her FIRST finished quiz, as Leads are dated by her first row, so she
+ * is never in both weeks. The verdict reads the answers the desk shows for her
+ * (lib/journey `answers`, her newest full quiz). An answer the rule does not
+ * know fails its check, so she counts as finished and not as ideal.
+ */
+export function weeklyFitOf(journeys: Journey[], now: number): WeeklyFit {
+  const start = now - 7 * DAY_MS;
+  const before: Window = { from: start - 7 * DAY_MS, to: start };
+  const last = windowFor(7, now);
+  const out: WeeklyFit = { last7: { finished: 0, ideal: 0 }, before7: { finished: 0, ideal: 0 } };
+  for (const j of journeys) {
+    const finishedAt = j.person.rows
+      .filter((r) => Object.keys(r.answers ?? {}).length >= QUIZ_MIN_ANSWERS && Number.isFinite(ms(r.createdAt)))
+      .map((r) => r.createdAt)
+      .sort((a, b) => ms(a) - ms(b))[0];
+    const fit = inWindow(finishedAt, last) ? out.last7 : inWindow(finishedAt, before) ? out.before7 : null;
+    if (!fit) continue;
+    fit.finished++;
+    const a = j.answers;
+    if (idealClientVerdict({ budget: a?.budget, timing: a?.timing, decisionMaker: a?.decision, partnerOnCall: a?.partner }).ideal) fit.ideal++;
+  }
+  return out;
 }
 
 function whoPaysFor(

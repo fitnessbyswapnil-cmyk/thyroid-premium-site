@@ -24,7 +24,6 @@ import {
   PROGRAM_CONTENT_CATEGORY,
   PROGRAM_CONTENT_NAME,
   programCustomData,
-  qualifiedScheduleCustomData,
   quizCompleteCustomData,
   scheduleCustomData,
   withoutHealthWords,
@@ -118,7 +117,6 @@ test("A1 the word list matches a label that names a condition, and passes the ne
     "INR",
     "Schedule",
     "Purchase",
-    "QualifiedSchedule",
     "CallHeld",
     "QuizComplete",
     "Lead",
@@ -132,7 +130,6 @@ test("A2 no server custom_data builder holds a health word", () => {
   clean(scheduleCustomData(), "scheduleCustomData()");
   clean(programCustomData({ value: 20000, currency: "INR", predictedLtv: 20000 }), "programCustomData()");
   clean(quizCompleteCustomData(), "quizCompleteCustomData()");
-  clean(qualifiedScheduleCustomData(), "qualifiedScheduleCustomData()");
 });
 
 test("A3 no dataLayer push holds a health word", () => {
@@ -447,9 +444,6 @@ test("B4 every dedup id is exactly what it was", () => {
   assert.match(read("lib/booking-handoff.ts"), /eventId: `schedule_\$\{uid\}`/);
   assert.match(BOOKED_PAGE, /trackSchedule\(\s*decision\.eventId,/);
 
-  // qsched_<uid>
-  assert.match(sendBlock(CAL_ROUTE, "QualifiedSchedule"), /eventId: `qsched_\$\{uid\}`,/);
-
   // call_<uid>
   assert.equal(callHeldEventId("uid_test_1"), "call_uid_test_1");
   // Since TRK-06 the Fathom route sends through lib/call-held, which makes
@@ -481,7 +475,7 @@ test("B4 every dedup id is exactly what it was", () => {
 
 test("B4 no sender changed which events it sends: the same event names, from the same files", () => {
   const sends = (src: string) => [...src.matchAll(/sendCAPIEvent\(\s*['"](\w+)['"]/g)].map((m) => m[1]);
-  assert.deepEqual(sends(CAL_ROUTE), ["Schedule", "QualifiedSchedule"]);
+  assert.deepEqual(sends(CAL_ROUTE), ["Schedule"]);
   assert.deepEqual(sends(QUIZ_ROUTE), ["QuizComplete", "Lead"]);
   assert.deepEqual(sends(read("lib/meta-conversion.ts")), [], "the Purchase send names its event through PROGRAM_EVENT_NAME");
   assert.match(read("lib/meta-conversion.ts"), /sendCAPIEvent\(PROGRAM_EVENT_NAME, \{/);
