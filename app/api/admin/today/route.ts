@@ -63,8 +63,8 @@ import { IDEAL_CLIENT_AT_HEADER, IDEAL_CLIENT_HEADER, idealRowsOf, isFreshIdeal,
 import { getLedgerDb } from "@/lib/ledger";
 import { pollStatus, readPollHeartbeat } from "@/lib/poll-health";
 import { headerIndex } from "@/lib/leads-columns";
-import { IDENTITY_TITLES, saleStatusColumn } from "@/lib/leads-mark";
-import { payAsks, saleLeads, type PayAsk, type PayAsksDebug, type PayColumns } from "@/lib/pay-asks";
+import { IDENTITY_TITLES, META_SENT_HEADER, saleStatusColumn } from "@/lib/leads-mark";
+import { payAsks, saleLeads, salesNotInMeta, soldLeads, type PayAsk, type PayAsksDebug, type PayColumns } from "@/lib/pay-asks";
 import { readTemplateMoves } from "@/lib/wa-template-moves";
 import { templateMoveLines } from "@/lib/wa-template-category";
 import { UTILITY_TEMPLATES, optedOutSet } from "@/lib/wa-optout";
@@ -397,6 +397,8 @@ export async function GET(req: NextRequest) {
     // "Status", found the way /api/admin/mark finds it: with the Lead ID it
     // says whether her row has a quiz behind it (lib/sale-place).
     status: saleStatusColumn(header),
+    metaSent: headerIndex(header, META_SENT_HEADER),
+    closedAt: headerIndex(header, "Programme Closed At"),
   };
   try {
     // The Calls tab carries a bookingUid and no contact details, so the join
@@ -511,7 +513,7 @@ export async function GET(req: NextRequest) {
       [...new Set([...phones, ...booked.map((j) => digits10(j.phone))])].filter((p) => p.length === 10).map(async (p) => [p, await phoneKeyOf(p)] as const),
     ),
   );
-  const [marks, reports, unsavedReports, flags, links, confirmSales, mapChips, roadmapHolds, reportChecks] = await Promise.all([
+  const [marks, reports, unsavedReports, flags, links, confirmSales, notInMeta, mapChips, roadmapHolds, reportChecks] = await Promise.all([
     readMarks(phones),
     savedReportsForPhones(phones).catch((e) => {
       console.error("[today] saved reports lookup failed (swallowed):", e instanceof Error ? e.message : String(e));
@@ -531,6 +533,10 @@ export async function GET(req: NextRequest) {
     getLedgerDb()
       .then((db) => saleCardsForOwner(db, () => saleLeads(rows, payColumns), now))
       .catch(() => null),
+    // Recorded sales 2 to 7 days old that Meta does not have (lib/pay-asks): one red line each.
+    getLedgerDb()
+      .then((db) => salesNotInMeta(db, soldLeads(rows, payColumns), now))
+      .catch(() => []),
     // Her Blocker Map, sent and opened (lib/blocker-map), for every phone on
     // this screen at once. Unreadable: no map chips.
     getLedgerDb()
@@ -706,6 +712,7 @@ export async function GET(req: NextRequest) {
     decideDebug: dbg,
     // One "Confirm this sale" card per waiting payment, newest first.
     confirmSales: confirmSales ?? [],
+    salesNotInMeta: notInMeta,
     health: { sent24, failed24, byTemplate: health, templates30d },
     capacity: { closed: monthCloses, ceiling: CEILING },
     // The journey view (lib/next-action): one card per woman, sorted by

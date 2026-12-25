@@ -54,6 +54,25 @@ const num = (v: unknown, fallback = 0): number => {
   return Number.isFinite(n) ? n : fallback
 }
 
+/** Cashfree's times carry an offset ("2026-12-14T12:20:29+05:30"). One without is Indian time. */
+const timeMs = (v: unknown): number | null => {
+  const raw = str(v).trim().replace(' ', 'T')
+  if (!raw) return null
+  const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : `${raw}+05:30`)
+  return Number.isFinite(ms) ? ms : null
+}
+
+/**
+ * When she paid, from the message itself, never later than `nowMs`: the
+ * payment's own time, else the time Cashfree made the event (a Payment Link
+ * event has no payment time). null when the message holds neither.
+ */
+export function paymentTimeMs(body: Json, nowMs: number): number | null {
+  const pay = obj(obj(body.data).payment)
+  const ms = timeMs(pay.payment_completion_time) ?? timeMs(pay.payment_time) ?? timeMs(body.event_time)
+  return ms === null ? null : Math.min(ms, nowMs)
+}
+
 /** Returns payment:null when the event is not a completed payment to act on. */
 export function normalize(body: Json): { source: PaymentSource | 'UNKNOWN'; status: string; payment: NormalizedPayment | null } {
   const data = obj(body.data)

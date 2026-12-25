@@ -237,7 +237,8 @@ test("the sale route refuses before it opens the sheet, and a record-only sale r
     "if (!plan.sendToMeta) {",
     "return { status: 200, body: { ok: true, meta: { status: RECORD_ONLY_STATUS } } };",
     // The same call as before, with who the desk says the row is as its last argument.
-    "meta = await sendWinToMeta(sheets, sheetId, sheetName, cols, row, amount, plan.closedAtMs, nowMs, sent);",
+    "const received = sale.collected > 0 && sale.collected < amount ? sale.collected : amount;",
+    "meta = await sendWinToMeta(sheets, sheetId, sheetName, cols, row, received, plan.closedAtMs, nowMs, sent);",
   );
   // The sale and its programme cells go in one write: there is no second write between the plan and the send.
   const salePath = sale.slice(sale.indexOf("const plan = planSaleWrite({"));

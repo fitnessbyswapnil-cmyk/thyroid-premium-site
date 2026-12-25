@@ -13,16 +13,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { D1Database } from "./ledger.ts";
-import { MARK_WINDOW_DAYS, PROGRAMME_MIN_AMOUNT } from "./metrics.ts";
+import { MARK_WINDOW_DAYS } from "./metrics.ts";
+import { SALE_PAYMENT_MIN } from "./payment-owner.ts";
 import { rowIdentity } from "./mark-identity.ts";
 import { CALL_MINUTES } from "./next-action.ts";
 import { claimKind } from "./precall-story.ts";
 import { NOT_A_SALE_KIND, PAYMENT_HANDLED_KIND } from "./confirm-sale.ts";
 import {
-  AUTO_SALE_SETTLE_MS, CONFIRM_SALE_DAYS, PAID_STATUS, PAY_ASK_DAYS, payAsks, payColumnsOf, paymentsToConfirm, planAutoSales, readDuePayments,
-  saleLeads, saleLeadsOfRecords, salesToConfirm,
+  AUTO_SALE_SETTLE_MS, CONFIRM_SALE_DAYS, PAID_STATUS, PAY_ASK_DAYS, PURCHASE_ID_PREFIX, payAsks, payColumnsOf, paymentsToConfirm, planAutoSales, readDuePayments,
+  saleLeads, saleLeadsOfRecords, salesNotInMeta, salesToConfirm, salesWithoutStamp, soldLeads,
   type AutoSaleDecision, type PayBooking, type PayCall, type PayColumns, type PaymentRow,
 } from "./pay-asks.ts";
+import { programEventId } from "./meta-conversion.ts";
 import { PRICE_TIERS } from "./payment-links.ts";
 import type { SendMode } from "./send-modes.ts";
 
@@ -38,16 +40,17 @@ const code = (p: string) =>
 
 // ── A small Leads tab ───────────────────────────────────────────────────────
 
-const HEADER = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Closed ₹", "Programme Value", "DM Present", "Status"];
+const HEADER = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Closed ₹", "Programme Value", "DM Present", "Status", "Meta Sent", "Programme Closed At"];
 const at = (title: string) => HEADER.indexOf(title);
 const COLUMNS: PayColumns = {
   name: at("Name"), phone: at("Phone"), email: at("Email"),
   closed: at("Closed ₹"), programmeValue: at("Programme Value"), dmPresent: at("DM Present"),
   identity: { leadId: at("Lead ID"), phone: at("Phone") },
   status: at("Status"),
+  metaSent: at("Meta Sent"), closedAt: at("Programme Closed At"),
 };
-type Lead = { id: string; name: string; phone: string; email?: string; closed?: string; programme?: string; dm?: string; status?: string };
-const leadRow = (l: Lead) => ["2026-11-20T06:00:00.000Z", l.id, l.name, l.phone, l.email ?? "", l.closed ?? "", l.programme ?? "", l.dm ?? "", l.status ?? ""];
+type Lead = { id: string; name: string; phone: string; email?: string; closed?: string; programme?: string; dm?: string; status?: string; metaSent?: string; closedAt?: string };
+const leadRow = (l: Lead) => ["2026-11-20T06:00:00.000Z", l.id, l.name, l.phone, l.email ?? "", l.closed ?? "", l.programme ?? "", l.dm ?? "", l.status ?? "", l.metaSent ?? "", l.closedAt ?? ""];
 
 // Sheet row 2 is the first of these.
 const ASHA: Lead = { id: "dq_fixture_asha", name: "Asha Example", phone: "9000000001", email: "asha@mail.invalid" };
@@ -274,19 +277,19 @@ const pay = (ref: string, leadId: string | null, amount: number, paidAgoMs: numb
 });
 const confirm = (payments: PaymentRow[], leads = LEADS) => salesToConfirm({ payments, leads, now: NOW });
 
-test("14,999 is not listed; 15,000 is, with her row and her identity", () => {
-  assert.equal(PROGRAMME_MIN_AMOUNT, 15000, "the bar is lib/metrics' own");
-  assert.deepEqual(confirm([pay("order_a", ASHA.id, PROGRAMME_MIN_AMOUNT - 1, DAY)]), []);
-  assert.deepEqual(confirm([pay("order_a", ASHA.id, PROGRAMME_MIN_AMOUNT, DAY)]), [
+test("9,999 is not listed; 10,000 is, with her row and her identity", () => {
+  assert.equal(SALE_PAYMENT_MIN, 10000, "the bar lib/payment-purchase sends at");
+  assert.deepEqual(confirm([pay("order_a", ASHA.id, SALE_PAYMENT_MIN - 1, DAY)]), []);
+  assert.deepEqual(confirm([pay("order_a", ASHA.id, SALE_PAYMENT_MIN, DAY)]), [
     {
-      kind: "match", orderRef: "order_a", amount: 15000, paidAt: new Date(NOW - DAY).toISOString(),
+      kind: "match", orderRef: "order_a", amount: 10000, paidAt: new Date(NOW - DAY).toISOString(),
       row: rowOf(ASHA), leadId: ASHA.id, phoneLast4: "0001", first: "Asha",
     },
   ]);
 });
 
 test("a consult fee or a test charge never gets a card", () => {
-  for (const amount of [1, 299, 5000, 14999.99]) assert.deepEqual(confirm([pay("order_small", ASHA.id, amount, DAY)]), [], String(amount));
+  for (const amount of [1, 299, 5000, 9999.99]) assert.deepEqual(confirm([pay("order_small", ASHA.id, amount, DAY)]), [], String(amount));
 });
 
 test("a settled lead is not listed", () => {
@@ -413,14 +416,18 @@ function fakeD1(o: { claims?: boolean; trouble?: "throw" | "hang" } = {}) {
     sql
       .prepare("INSERT INTO payments (order_ref, lead_id, amount, currency, status, source, sheet_result, paid_at, recorded_at) VALUES (?, ?, ?, 'INR', ?, 'LINK', 'updated', ?, ?)")
       .run(ref, leadId, amount, status, NOW - paidAgoMs, NOW - paidAgoMs);
-  return { db: db as unknown as D1Database, log, addPayment };
+  const addEvent = (id: string, status: "sent" | "failed", testCode: string | null = null) =>
+    sql
+      .prepare("INSERT OR REPLACE INTO meta_events (event_id, event_name, status, payload_json, test_code, created_at, sent_at) VALUES (?, 'Purchase', ?, '{}', ?, ?, ?)")
+      .run(id, status, testCode, NOW, status === "sent" ? NOW : null);
+  return { db: db as unknown as D1Database, log, addPayment, addEvent };
 }
 
 test("paymentsToConfirm reads D1 with one statement and applies every rule", async () => {
   const d1 = fakeD1();
   d1.addPayment("order_asha", ASHA.id, 20000, 2 * DAY);
-  d1.addPayment("order_low", BINA.id, 14999, DAY);
-  d1.addPayment("order_bar", BINA.id, 15000, 3 * DAY);
+  d1.addPayment("order_low", BINA.id, 9999, DAY);
+  d1.addPayment("order_bar", BINA.id, 10000, 3 * DAY);
   d1.addPayment("order_settled", CHITRA.id, 30000, DAY);
   d1.addPayment("order_nolead", null, 25000, 4 * DAY);
   d1.addPayment("order_old", ASHA.id, 20000, 20 * DAY);
@@ -428,7 +435,7 @@ test("paymentsToConfirm reads D1 with one statement and applies every rule", asy
   const out = await paymentsToConfirm(d1.db, LEADS, NOW);
   assert.deepEqual(out?.map((s) => [s.kind, s.orderRef, s.amount]), [
     ["match", "order_asha", 20000],
-    ["match", "order_bar", 15000],
+    ["match", "order_bar", 10000],
     ["unmatched", "order_nolead", 25000],
   ]);
   assert.equal(d1.log.length, 1, "one statement");
@@ -477,12 +484,55 @@ test("a database with no claims table yet still lists the payments", async () =>
   assert.deepEqual((await paymentsToConfirm(d1.db, LEADS, NOW))?.map((s) => s.orderRef), ["order_asha"]);
 });
 
+test("a card says when Meta already has the sale: from the ledger, or from the stamp on her row", async () => {
+  const d1 = fakeD1();
+  d1.addPayment("order_asha", ASHA.id, 20000, 2 * DAY);
+  d1.addPayment("order_bina", BINA.id, 20000, 3 * DAY);
+  const inMeta = async (leads = LEADS) => (await paymentsToConfirm(d1.db, leads, NOW))?.map((s) => s.kind === "match" && s.inMeta === true);
+  assert.deepEqual(await inMeta(), [false, false]);
+  // A send that failed, and a Test Events send, are not in Meta.
+  d1.addEvent(programEventId(ASHA.id), "failed");
+  d1.addEvent(programEventId(BINA.id), "sent", "TEST11111");
+  assert.deepEqual(await inMeta(), [false, false]);
+  d1.addEvent(programEventId(ASHA.id), "sent");
+  assert.deepEqual(await inMeta(), [true, false]);
+  const stamped = saleLeads([leadRow(ASHA), leadRow({ ...BINA, metaSent: "2026-12-05T06:00:00.000Z|Purchase|20000|program_dq_fixture_bina" })], COLUMNS);
+  assert.deepEqual(await inMeta(stamped), [true, true]);
+});
+
+// ── A recorded sale Meta does not have ──────────────────────────────────────
+
+test("a recorded sale 2 to 7 days old with no Meta Sent stamp is listed; every other sale is not", async () => {
+  assert.equal(PURCHASE_ID_PREFIX + ASHA.id, programEventId(ASHA.id), "the id the sender uses");
+  const ago = (ms: number) => new Date(NOW - ms).toISOString();
+  const sold = (l: Lead, paidAgoMs: number, more: Partial<Lead> = {}) => leadRow({ ...l, closed: "20000", closedAt: ago(paidAgoMs), ...more });
+  const listed = (rows: string[][]) => salesWithoutStamp(soldLeads(rows, COLUMNS), NOW);
+  assert.deepEqual(listed([leadRow(BINA), sold(ASHA, 3 * DAY)]), [{ row: 3, leadId: ASHA.id, first: "Asha", amount: 20000, paidAt: ago(3 * DAY) }]);
+  assert.deepEqual(listed([sold(ASHA, 2 * DAY - 1)]), [], "not two days old yet");
+  assert.deepEqual(listed([sold(ASHA, 7 * DAY + 1)]), [], "Meta takes it no more");
+  assert.deepEqual(listed([sold(ASHA, 3 * DAY, { metaSent: `${ago(DAY)}|Purchase|20000|x` })]), [], "sent");
+  assert.deepEqual(listed([sold(ASHA, 3 * DAY, { metaSent: `${ago(DAY)}|record_only|20000|x` })]), [], "his choice not to send");
+  assert.deepEqual(listed([sold(TESTER, 3 * DAY)]), [], "his own test");
+  assert.deepEqual(listed([sold({ ...ASHA, id: "cal_uid_1" }, 3 * DAY)]), [], "marked in the CRM, not here");
+  assert.deepEqual(listed([leadRow({ ...ASHA, closed: "20000" })]), [], "no date to judge");
+
+  // The ledger clears a sale a retry delivered. D1 is not read when nothing is open.
+  const d1 = fakeD1();
+  const open = soldLeads([sold(ASHA, 3 * DAY)], COLUMNS);
+  assert.deepEqual(await salesNotInMeta(d1.db, soldLeads([leadRow(ASHA)], COLUMNS), NOW), []);
+  assert.equal(d1.log.length, 0);
+  assert.equal((await salesNotInMeta(d1.db, open, NOW)).length, 1);
+  d1.addEvent(programEventId(ASHA.id), "sent");
+  assert.deepEqual(await salesNotInMeta(d1.db, open, NOW), []);
+  assert.equal((await salesNotInMeta(null, open, NOW)).length, 1, "no database: the sheet's own answer");
+});
+
 // ── The feed and the logs, read as source ───────────────────────────────────
 
 test("nothing in lib/pay-asks is logged with a name, a phone or an amount", () => {
   const body = src("lib/pay-asks.ts");
   const logs = body.split("\n").filter((l) => /console\.(log|warn|error)/.test(l));
-  assert.equal(logs.length, 1);
+  assert.equal(logs.length, 2);
   for (const line of logs) assert.doesNotMatch(line, /amount|name|phone|email|lead|order_ref|orderRef/i, line.trim());
 });
 
@@ -548,8 +598,8 @@ test("auto: an amount that is not exactly a price stays a card", () => {
   for (const amount of [15000.5, 17500, 19999, 20001, 35000, 45000]) {
     assert.deepEqual(brief(plan([pay("order_x", ASHA.id, amount, HOURS_2)])), [["hold", "order_x", "not_a_tier"]], String(amount));
   }
-  // Below the programme bar: neither a card nor a sale, as before.
-  assert.deepEqual(plan([pay("order_small", ASHA.id, 10000, HOURS_2)]), []);
+  // Below the sale bar: neither a card nor a sale, as before.
+  assert.deepEqual(plan([pay("order_small", ASHA.id, 9999, HOURS_2)]), []);
 });
 
 test("auto: no lead id, an unknown one, two rows with it, or a row with no quiz behind it stays a card", () => {

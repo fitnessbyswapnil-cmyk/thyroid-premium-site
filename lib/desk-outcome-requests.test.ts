@@ -109,5 +109,5 @@ test("Aaj records a sale only through JourneyCard's PaidControl", () => {
   assert.ok(!/["'`]\/api\/admin\/mark\b/.test(aaj), "a second copy of the sale request would drift from the first");
   assert.ok(!/markRequestBody/.test(aaj));
   // The sale cards are the existing ones too.
-  assert.match(aaj, /import \{ ConfirmSales \} from "\.\/ConfirmSaleCard";/);
+  assert.match(aaj, /import \{ ConfirmSales, SalesNotInMeta \} from "\.\/ConfirmSaleCard";/);
 });

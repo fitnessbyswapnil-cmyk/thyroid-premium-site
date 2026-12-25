@@ -22,7 +22,7 @@
 import { dayWord, sameIstDay, type ClientCard, type JourneyStep } from "../../lib/next-action.ts";
 import { pollBannerText, type PollStatus } from "../../lib/poll-health.ts";
 import { MIN_BAND_SAMPLE } from "../../lib/lead-score-100.ts";
-import type { ConfirmSale } from "../../lib/confirm-sale.ts";
+import type { ConfirmSale, SaleNotInMeta } from "../../lib/confirm-sale.ts";
 
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -75,6 +75,8 @@ export type AajFeed = {
   cards?: AajCard[];
   callsToday?: { card?: AajCard | null }[];
   confirmSales?: ConfirmSale[];
+  /** Recorded sales 2 to 7 days old that Meta does not have (lib/pay-asks salesNotInMeta). */
+  salesNotInMeta?: SaleNotInMeta[];
   capacity?: { closed: number; ceiling: number };
   cardCounts?: { callsToday: number };
   poll?: PollStatus | null;
