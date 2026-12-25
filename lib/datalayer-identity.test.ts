@@ -201,8 +201,8 @@ test("metaUserDataReady is pushed only by persistUserIdentity", () => {
 });
 
 test("at the lead moment the identity push still comes before the Lead push", () => {
-  // GTM tag 182 copies metaUserDataReady into localStorage and tag 96 (Lead)
-  // reads it, so the order is the dependency.
+  // The order is kept as it was. Tag 96 (Lead) reads her identity from the
+  // `lead` push itself.
   assert.ok(QUIZ.indexOf("persistUserIdentity({") < QUIZ.indexOf("trackLead(leadUser, leadEventId)"));
   // Since #220 the booking form fires no Lead of its own (the quiz gate's Lead
   // is the only one), so its only job here is to push her identity before it

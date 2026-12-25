@@ -163,9 +163,10 @@ A payment made on a form is recorded through the gateway webhook: Cashfree sends
 Real form payments confirm it. Cashfree also sends a separate
 `PAYMENT_FORM_ORDER_WEBHOOK` copy, which is skipped; nothing is lost. A `CFPay_…`
 reference carries no lead id (only `thyroid_<leadId>_<timestamp>` does), so her
-row is found by her phone, then her email. Nothing goes to Meta or to her
-WhatsApp from that webhook: the sale reaches Meta only as the Purchase recorded
-from the desk.
+row is found by her phone, then her email. Nothing goes to her WhatsApp from that
+webhook. Since 25-Dec-2026 it sends Meta one Purchase for a payment of ₹10,000 or
+more when exactly one woman matches; otherwise a card waits on the desk
+(`docs/tracking-cutover-plan.md` §1.3).
 
 **Every stage handoff must pass through our own domain first.** WhatsApp buttons
 point at `/complete-payment?leadId={{1}}` and `/session-booked?leadId={{1}}`, never
@@ -293,13 +294,11 @@ Make.com.
 locale strings; 28 rows match none. Those rows can never receive a call reminder.
 Needs one real sample value to extend the parser.
 
-**Purchase and InitiateCheckout duplicate in Events Manager.** Ruled out in
-application code: `InitiateCheckout` has exactly one `dataLayer.push` and no
-server leg anywhere, yet Meta records two. Purchase's three legs (browser Pixel,
-`/api/events`, Cashfree webhook) all share `Purchase_<orderId>`. The duplication is
-therefore in the tag layer — most likely the Stape server container's Facebook
-Conversion API tag not passing through the same `event_id` the browser tag uses.
-Fix is a GTM field, not code.
+**Purchase and InitiateCheckout duplicate in Events Manager.** Closed. Both
+belonged to the ₹299 checkout, which was retired in Nov 2026, and the server
+container was cancelled the same month. `InitiateCheckout` is no longer sent, and
+`Purchase` is now the programme sale, with one server sender and no browser tag
+(`docs/tracking-cutover-plan.md`).
 
 **Account spending limit** on the Meta ad account throttles delivery. Long-standing.
 
@@ -311,9 +310,9 @@ Fix is a GTM field, not code.
   `Authorization: Bearer <CRON_SECRET>`. Free account. Its "Test Run" hits the LIVE
   endpoint and really sends; use `?dryRun=1` to inspect without sending.
 - **Cal.com webhook** — `https://www.swapnilumbarkarfitness.in/api/cal-webhook`,
-  trigger "Booking created" only, HMAC secret must equal `CAL_WEBHOOK_SECRET` in
-  Vercel. A separate disabled webhook points at `lime.swapnilumbarkarfitness.in`
-  (the Stape domain) — leave it alone, it is not ours to repurpose.
+  trigger "Booking created" only, HMAC secret must equal `CAL_WEBHOOK_SECRET` on
+  the worker. In Aug 2026 a second, disabled webhook pointed at a host that no longer
+  exists (cancelled in Nov 2026). It does nothing.
 - **Meta templates** — created in WhatsApp Manager. Category is Meta's call, not
   ours; `booking_nudge_day3` was submitted as Utility and reclassified to Marketing.
 - **Vercel env vars** are write-only once marked Sensitive. `WHATSAPP_TOKEN` and
@@ -397,8 +396,8 @@ Fix is a GTM field, not code.
     never send anything to Meta to make up for the past.
   - The Cal.com embed on `/session-booked` no longer carries a quiz score.
     Its metadata is the lead id, the order id, fbc, fbp and visitor_id, and a
-    test in `lib/cal-metadata.test.ts` holds that list. `QualifiedSchedule`
-    never needed it: it reads her Leads row (`/api/cal-webhook`).
+    test in `lib/cal-metadata.test.ts` holds that list. The ideal-client badge
+    never needed it: `/api/cal-webhook` reads her Leads row.
   - The first Confirm reply (`firstTapText` in `lib/confirm-reply.ts`) ends
     with "I may use a private AI tool to read the numbers."
 

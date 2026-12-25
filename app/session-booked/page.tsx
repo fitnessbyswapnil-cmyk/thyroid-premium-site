@@ -274,7 +274,7 @@ function CalcomStep({
           // who does gets her confirmation on a phone the funnel has never
           // messaged. The embed has no read-only option, so the next best thing
           // is to make an override deliberate rather than accidental — and
-          // /api/booking now confirms to both numbers when they differ.
+          // lib/booking-state confirms to both numbers when they differ.
           <p
             className="mb-3 text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)]"
             style={{ color: "var(--t3)" }}
@@ -493,7 +493,7 @@ export default function SessionBooked() {
   // (30-Nov-2026). The only known source left is /payment-success, and only IF
   // a kept Cashfree programme form or payment link returns there, which has
   // NOT been checked (owner check, audit INVENTORY #810). If one does, this
-  // fires a second Purchase beside the programme sale the owner marks in Today.
+  // pushes `purchase`, which no live GTM tag listens for (v529).
   // What happens to this block waits on that check.
   //
   // NOT TOUCHED BY THE BOOKING HAND-OFF CHANGE (9-Dec-2026, BK-04 step 7): this
@@ -562,9 +562,9 @@ export default function SessionBooked() {
     // There is deliberately NO /api/events leg here. It used to POST
     // event_name "Purchase", which is not in that endpoint's ALLOWED_EVENTS, so
     // every call 400'd — it had never sent anything. Nothing is lost by its
-    // removal: the browser Pixel Purchase fires above, and the paid event that
-    // reaches Meta server-side is MicroPurchase from /api/cashfree-webhook,
-    // carrying the real charged amount under the same Purchase_<orderId> id.
+    // removal: the `purchase` push above has no live GTM tag, and the paid event that
+    // reaches Meta is the programme sale, sent from the server under
+    // program_<leadId> (lib/meta-conversion).
   }, [step1Data]);
 
   // On a confirmed Cal.com booking: store the booking for the booked page

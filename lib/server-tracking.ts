@@ -1,10 +1,13 @@
 /**
  * lib/server-tracking.ts  — SERVER-SIDE Meta CAPI utilities
  *
- * Use from:
- *  - app/api/events/route.ts     (generic event endpoint)
- *  - app/api/cal-webhook/route.ts
- *  - app/api/cashfree-webhook/route.ts
+ * Used by:
+ *  - app/api/events/route.ts           (PageView)
+ *  - app/api/quiz-lead/route.ts        (Lead, QuizComplete)
+ *  - app/api/cal-webhook/route.ts      (Schedule)
+ *  - lib/call-held.ts                  (CallHeld)
+ *  - lib/meta-conversion.ts            (Purchase, the programme sale)
+ *  - app/api/cron/meta-retry/route.ts  (resends a failed event from the ledger)
  *
  * NEVER import this in client components — it has no 'use client'
  * directive and reads server-only environment variables.
@@ -34,8 +37,8 @@ import { withoutHealthWords } from './meta-custom-data.ts'
 
 // Placeholder email Cashfree requires when the customer gave none. It must
 // NEVER be sent to Meta CAPI — a uniform fake email hash across all buyers
-// poisons match quality. Both create-cashfree-order and cashfree-webhook
-// reference this constant to keep them in sync.
+// poisons match quality. The payment, booking and conversion code all compare
+// with this constant.
 export const PLACEHOLDER_EMAIL = 'noreply@swapnilumbarkarfitness.in'
 
 // ── Config ──────────────────────────────────────────────────────
@@ -291,8 +294,8 @@ export async function sendCAPIEvent(
     // Unix SECONDS. Offline conversions must report when the sale actually
     // happened, not when this code ran.
     eventTime?: number
-    // Only with actionSource 'business_messaging' (ReportReceived), where Meta
-    // requires it. Ignored for every other source.
+    // Only with actionSource 'business_messaging', where Meta requires it.
+    // Ignored for every other source. No event uses it today.
     messagingChannel?: MessagingChannel
     // false: straight to Meta, without the D1 ledger (no meta_events row, no
     // send claim, no retry). For PageView only (/api/events): at real traffic

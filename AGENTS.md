@@ -41,8 +41,9 @@ Two things from it that bite hardest:
   (`npx opennextjs-cloudflare build`, then `npx opennextjs-cloudflare deploy`).
   Build-time `NEXT_PUBLIC_*` values live in the Workers Builds settings, not in
   the repo; runtime secrets live on the worker.
-- Free-plan limits shape the code: a bundle size limit (read the limit and the
-  size in the last Workers Builds log), 10 ms CPU per request, and a read-only
+- Free-plan limits shape the code: a bundle of at most 64 MiB uncompressed (this
+  worker is about 13.5 MiB; since 4-Sep-2026 there is no compressed size limit),
+  1 second to start up, 10 ms CPU per request, and a read-only
   static page cache, so no ISR `revalidate` anywhere.
 - Every googleapis client must pass `clientOptions: googleClientOptions`
   (`lib/google-fetch.ts`). Without it Google's responses arrive still gzipped on

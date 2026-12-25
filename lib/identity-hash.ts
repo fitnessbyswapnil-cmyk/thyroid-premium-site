@@ -1,7 +1,7 @@
 /**
  * Hashed identity for the browser's dataLayer pushes (TRK-03, PR 1 of 2).
  *
- * The four conversion pushes (lead, initiate_checkout, purchase, schedule) and
+ * The three conversion pushes (lead, purchase, schedule) and
  * metaUserDataReady carry three keys beside what they carried before:
  *
  *   em_sha256   SHA-256 of her email, trimmed and lower-cased

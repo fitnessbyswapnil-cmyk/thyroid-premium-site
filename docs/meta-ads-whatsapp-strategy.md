@@ -165,10 +165,10 @@ send-template routes refuse marketing templates to her.
 
 ### The dataLayer / GTM signal
 
-Quiz completion also pushes `{event: "quiz_completed"}` to the dataLayer at the
-same moment the welcome message fires — the browser-side signal GTM/Stape uses in
-parallel with the CAPI Lead event. Both legs share one `event_id` for
-deduplication.
+The quiz gate pushes `lead` to the dataLayer, and the GTM tag "Meta Pixel – Lead
+(Browser)" sends it. `/api/quiz-lead` sends the server copy with the same
+`event_id`, so Meta counts one Lead. The full event map is
+`docs/tracking-cutover-plan.md`.
 
 ---
 

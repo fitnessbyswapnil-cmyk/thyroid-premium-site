@@ -2,12 +2,14 @@
 
 Six events are pushed to `dataLayer` by `app/components/HeroVideo.tsx` via
 `trackVideoEvent()` in `app/lib/analytics.ts`. Nothing below changes site code —
-this is all container work in the GTM **web** container (`GTM-P3S5BXQB`, served
-through the first-party sGTM host `lime.swapnilumbarkarfitness.in`).
+this is all container work in the GTM **web** container (`GTM-P3S5BXQB`, loaded
+from `www.googletagmanager.com`).
 
-**Mapping decision:** only `video_play` and `video_progress_75` go to Meta.
-The other four are GA4-only — they are useful for funnel diagnostics but would
-just add noise (and cost) in the Meta dataset.
+**What is live (Dec 2026).** Two Meta tags, both browser only: `VSLWatch50` on
+`video_progress_50` and `VSLWatch75` on `video_progress_75`. One GA4 tag,
+`video_progress`, takes all six. §2 to §6 are the first setup recipe
+(`VideoPlay`, `VideoProgress75`) and the names in them differ from the live
+tags. The current map of Meta events is `docs/tracking-cutover-plan.md`.
 
 ---
 
@@ -53,7 +55,7 @@ additionally guards on `sessionStorage`, so it survives a remount.
 | `DLV - video_duration` | `video_duration` |
 | `DLV - video_percent` | `video_percent` |
 
-> `DLV - event_id` almost certainly already exists — the Lead / Purchase /
+> `DLV - event_id` almost certainly already exists — the Lead and
 > Schedule tags use it. Reuse it, do not create a second one.
 
 ---
@@ -121,14 +123,11 @@ Two tags, using the container's existing Meta Pixel template and
 
 ### Why Event ID matters here
 
-These are **browser-only** pushes — the site does not POST them to
-`/api/events`, so there is no server CAPI twin *by default*. Setting Event ID
-matters for one reason: your GTM web container is served through the
-first-party sGTM host, so if you (now or later) add a **server-container tag**
-that forwards these to the Meta Conversions API, the shared `event_id` makes
-Meta collapse the browser and server copies into one event. Same contract as
-Lead / Purchase / Schedule. If you never add the server tag, the Event ID is
-harmless.
+These are **browser-only** pushes: `/api/events` takes PageView only and there
+is no server container, so no server copy exists. An Event ID would matter only
+if a server copy were added one day: the shared `event_id` is what lets Meta
+count the two as one, as it does for Lead and Schedule. Without a server copy it
+changes nothing, and the live tags do not set one.
 
 ### Using these for optimization
 

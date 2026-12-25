@@ -1,171 +1,162 @@
-# Meta tracking cutover: one Purchase per order, and a pixel that fires early
+# Meta tracking: the current map
 
-Written 2026-09-12. Covers the Meta dataset `1004294955172584`, the web GTM
-container `GTM-P3S5BXQB` (served through Stape at `lime.swapnilumbarkarfitness.in`),
-the Stape server container `GTM-TWZ9N346` ("MetaCAPI-Server"), and the app's own
-Conversions API sends from `lib/server-tracking.ts`.
+Updated 25-Dec-2026. This is the one map of what the site sends to the Meta
+dataset `1004294955172584`. Read it before changing any Meta tracking. It was
+checked against the code and against the live version (v529) of the web GTM
+container `GTM-P3S5BXQB`, which loads from `www.googletagmanager.com`. There is
+no server container. The site's own server sends go through
+`lib/server-tracking.ts`.
 
-Nothing in this file contains a secret. Every console change below is done
-by the owner. Code cannot reach GTM, Stape or Meta.
+Parts marked "History" say how it got here. They do not describe today.
+
+Nothing in this file contains a secret. Console changes are done by the owner:
+code cannot reach GTM or Meta.
 
 ---
 
-## 0. Summary
+## 0. Every event Meta gets
 
-| Change | Where | Default | Needs a console change? |
-|---|---|---|---|
-| Purchase sends ONE browser leg per order | `app/lib/analytics.ts` `trackPurchase` | **on** (ships with the code, no flag) | Not to ship it. §4-A is still needed to rule out a second **server** leg. |
-| Direct pixel in `<head>`, PageView with an event id | `app/components/tracking/MetaPixel.tsx`, `pixel-core.ts`, `trackPageView` | **off** (`NEXT_PUBLIC_DIRECT_PIXEL` unset) | **Yes. Never switch it on without §4-B.** On its own it sends every PageView twice. |
+| Event | Sender | Channel | Event id | Value | What stops a second send |
+|---|---|---|---|---|---|
+| **PageView**, page load | GTM tag 75; `PageViewServerLeg.tsx` → `/api/events` | Browser + server | `pv_<ms>_<rand>`, the same on both | none | One per page load on each side; the shared id pairs them |
+| **PageView**, move inside the site | `RouteTracker.tsx` → `/api/events` | Server only | a new `pv_…` each time | none | One per move; there is no browser copy to pair with |
+| **QuizStart** | GTM tag 210, on `decode_quiz_start` from `DecodeQuiz.tsx` | Browser only | none | none | Once per page load; not pushed when a result link is opened |
+| **VSLWatch50**, **VSLWatch75** | GTM tags 201 and 202, on `video_progress_50` / `_75` from `HeroVideo.tsx` | Browser only | none | none | Once per page load |
+| **Lead** | GTM tag 96, on `lead` from `DecodeQuiz.tsx`; `/api/quiz-lead` | Browser + server | `lead_<unix>_<rand4>`, made in the browser and posted to the server | ₹0 | A resubmit reuses the id and pushes nothing; tag 96 fires once per tab; claim + ledger |
+| **QuizComplete** | `/api/quiz-lead` | Server only | `quiz_<leadId>` | ₹0 | Claim + ledger |
+| **Schedule** | GTM tag 77, on `schedule` from `/booking-confirmed`; `/api/cal-webhook` | Browser + server | `schedule_<Cal.com uid>` | ₹0 | `claimScheduleOnce`, one per booking per browser; claim + ledger |
+| **CallHeld** | `lib/call-held.ts` | Server only | `call_<Cal.com uid>` | none | Claim + ledger |
+| **Purchase** | `lib/meta-conversion.ts` | Server only | `program_<Lead ID>` | the amount she paid, INR | "Meta Sent" on any of her rows; claim + ledger |
 
-With the flag unset, the site behaves exactly as before, except that
-`trackPurchase` no longer makes its own `fbq` call (see §2).
+**Claim + ledger**: before a send, the server claims the event id in D1 for 60
+seconds, so two requests cannot send it at the same moment. After it, the ledger
+keeps the id, and an id that reached Meta is not sent again. A failed send is
+retried by `/api/cron/meta-retry` with its first id and first time, up to 5
+sends in all. PageView is not in the ledger and is not retried.
+
+**Rules for every event**
+- Only `www.swapnilumbarkarfitness.in` sends (`lib/tracking-host.ts`).
+  `/admin`, `/crm`, `/inbox`, `/map` and `/r` load no tracking.
+- An event older than 7 days is never sent, and never given a newer date.
+- The owner's own tests: server events go to Test Events when
+  `META_TEST_EVENT_CODE` is set and are not sent when it is not
+  (`lib/owner-filter.ts`). On his own devices the browser pushes `owner_test`
+  in place of `lead` and `schedule`.
+- `custom_data` never holds a quiz answer, a score or a city.
+- Her lead id is removed from the page address before tracking loads.
+
+**Not sent to Meta**: QualifiedLead, QualifiedSchedule, InitiateCheckout,
+ViewContent, MicroPurchase, ReportReceived and the webinar events. The
+ideal-client rule (`lib/ideal-client.ts`: budget, timing and who decides; no
+city) is for the desk only: her badge, the owner's alert and a weekly count on
+the Numbers tab.
 
 ---
 
 ## 1. Event matrix
 
-### 1.1 The live funnel, and which code is actually reachable
+### 1.1 The live funnel
 
 ```
-Meta ad → /decode → /decode/quiz (DecodeQuiz)
-  gate: name + WhatsApp            → Lead (browser, via GTM)  + QuizComplete (server)
-  checkout (ScheduleClient, embedded in DecodeQuiz)
-                                    → InitiateCheckout (browser, via GTM)
-  Cashfree → /payment-success → /session-booked
-                                    → Purchase (browser, via GTM) + Cashfree webhook (server)
-  Cal.com slot → /booking-confirmed → Schedule (browser, via GTM) + /api/cal-webhook (server)
+Meta ad → /decode                PageView, VSLWatch50, VSLWatch75
+  → /decode/quiz                 QuizStart
+      gate: name + WhatsApp      Lead (browser + server), QuizComplete (server)
+  → /session-booked              she picks a time (Cal.com)
+  → /booking-confirmed           Schedule (browser)
+      /api/cal-webhook           Schedule (server)
+  → the free call                CallHeld (server)
+  → programme payment            Purchase (server)
 ```
 
-`next.config.ts` redirects `/assessment`, `/schedule`, `/book`, `/book-session`,
-`/complete-payment`, `/payment` and `/how-it-works`. The tracking calls in those
-pages (`QuizFunnel`, `BookingFlow`, `QualifyingFlow`, `BookPageClient`,
-`BookSessionClient`, `CompletePaymentClient`, `PayButton`) still exist but cannot
-be reached by URL. `ScheduleClient` is still live because `DecodeQuiz` renders it.
-`/booking-confirmed` is live again: `/session-booked`'s `handleBooked` sends every
-paid booking there, even though a comment in `ConfirmSessionClient` calls it
-"dormant".
+The 60-minute call is free. `next.config.ts` redirects the older pages
+(`/assessment`, `/schedule`, `/book`, `/book-session`, `/confirm-session`,
+`/complete-payment`, `/payment`, `/how-it-works`, `/webinar`). `/payment-success`
+stays for older Cashfree links: it checks the order and opens `/session-booked`,
+where an order id makes the page push `purchase` (`trackPurchase`,
+`Purchase_<orderId>`). No live GTM tag listens for that push.
 
-### 1.2 How to read "can Meta deduplicate"
+### 1.2 How Meta counts a pair
 
-Meta pairs events that share `event_name` and `event_id` within 48 h. In this
-account's own Test Events, **one browser leg plus one server leg** with the same
-id pairs up and shows "Deduplicated" (PageView). Four legs sharing
-`schedule_<uid>`, two browser and two server, were all "Processed" and all
-counted (commit `3a0b119`). The working rule here is therefore:
+Meta pairs events that share `event_name` and `event_id` within 48 hours. The
+working rule here:
 
 > exactly one browser leg + exactly one server leg, same id → counted once.
-> Any extra leg with the same id → counted again. Different ids → never pair.
+> Any extra leg with the same id → may count again. Different ids → never pair.
 
-"GTM" in the tables means a tag inside a container this codebase cannot see.
-Every GTM row is an item to check in the console (§4).
+It comes from this account's own Test Events: PageView with two legs showed
+"Deduplicated", and four Schedule legs with one id were all counted (commit
+`3a0b119`). So never add a second browser sender or a second server sender for
+an event that has one.
+
+Events Manager adds up every copy it receives: browser, server, and Meta's own
+copy of the pixel event. Do not compare its total with the ledger. Ads Manager
+counts a pair once.
 
 ### 1.3 Per event
 
-**PageView**
+**PageView.** The inline `<head>` script sets `window._pageViewId` before GTM
+loads and posts it to `/api/events` (`lib/pageview-beacon.ts`). Tag 75 reads the
+same value through GTM variable 167, so the two pair. Tag 75 also loads
+`fbevents.js` and starts the pixel, with no advanced matching, so tags 201, 202
+and 210 need it. A move inside the site has no browser PageView, so only the
+server sends, with an id that is never written to `_pageViewId`. `/api/events`
+takes PageView only, from the site itself (`lib/pageview-relay.ts`): Schedule
+gets 409 and any other name 400. The dataLayer `page_view` push is separate, and
+no live tag listens to it.
 
-| Leg | Emitted by | Channel | event_id | Notes |
-|---|---|---|---|---|
-| dataLayer `page_view` | `RouteTracker` → `trackPageView` | feeds GTM | `page_view_<unix>_<rand4>` | Every route. Under the flag, the first push of a document reuses the head script's id. |
-| GTM "Meta Ads PageView" | web GTM, trigger Initialization – All Pages | Browser | **GTM: check** | This tag loads fbevents.js and inits the pixel today, with no advanced matching. It is the ~1.5 s chain. |
-| Head script (flag on) | `MetaPixel.tsx` → `directPixelBootstrap` | Browser | `page_view_<unix>_<rand4>`, minted in the browser | Also pushes `meta_pageview_event_id` to the dataLayer before gtm.js loads. |
-| `trackPageView` fbq (flag on) | client-side route changes only | Browser | same id as that route's dataLayer push | `fbq.disablePushState = true` stops fbevents' own id-less PageViews. |
-| Stape CAPI PageView | sGTM, fed by a web GA4 tag | Server | **GTM: check** which variable | Retired: Stape was cancelled 28-Nov-2026. |
-| Site server leg, full page load (since 3-Dec-2026) | `PageViewServerLeg.tsx` inline `<head>` script → `/api/events` | Server | `window._pageViewId` (`pv_<ms>_<rand9>`), set before GTM so tag 75's variable 167 reuses it | Pairs with tag 75. Flag on: renders nothing. `lib/pageview-beacon.ts`. |
-| Site server leg, client-side route change | `RouteTracker` → `/api/events` | Server | fresh `pv_<ms>_<rand9>`, never written to `_pageViewId` | No browser leg exists (tag 75 fires once per document, disablePushState on). Flag on: not sent. |
-| `/api/admin/capi-test` (RETIRED 9-Dec-2026, OPS-03: no longer answers; file in `retired/2026-12/`) | admin only | Server | `capitest_<ms>` | PageView only (the `event=report` check went with ReportReceived, 9-Dec-2026). Always carries a test code, so it never counts. A fresh id per call, so the ledger never answers a repeat check as a duplicate. |
+**Lead.** `DecodeQuiz` makes the id, posts it to `/api/quiz-lead` as
+`leadEventId`, and passes it to `trackLead`. No id posted, no server Lead. When
+the bot check is on, the browser pushes after the server has answered, and a
+submission that was not verified sends neither leg. Tag 96 matches on em, ph, fn
+and external_id from `metaUserData`.
 
-Dedup today: yes (browser GTM + sGTM share an id, source unseen). Flag on: only
-if the sGTM PageView tag carries the head id (§4-B step B2/B3).
+**QuizComplete.** The same `/api/quiz-lead` request, in `after()`, only for the
+`/decode` quiz.
 
-**ViewContent**
+**Schedule** (the event the ads optimise for). `/booking-confirmed` takes the
+booking from the hand-off `/session-booked` leaves in the tab's sessionStorage
+(`lib/booking-handoff.ts`), never from the page address, and pushes only when
+that hand-off is there and under 30 minutes old. Where sessionStorage is refused
+there is no browser leg, and the server leg still sends the same id. The server
+leg is `/api/cal-webhook` on BOOKING_CREATED only: a reschedule or a cancel
+sends nothing. There is no direct `fbq` call beside tag 77.
 
-| Leg | Emitted by | Channel | event_id | Notes |
-|---|---|---|---|---|
-| dataLayer `view_content` | `trackViewContent` in `BookSessionClient`, `BookPageClient` | feeds GTM | `view_content_<unix>_<rand4>` | Both routes redirect to `/decode`, so **nothing on the live funnel pushes ViewContent**. |
-| GTM / sGTM tags | unknown | | **GTM: check** | If a ViewContent reaches Meta today, it comes from a GTM trigger, not this code. |
-| `/api/events` | allow-listed, no caller | | | |
+**CallHeld** (custom). One sender, `sendCallHeld`, with action_source phone_call
+and event_time = the start of the call. Three callers, all passing the booking
+uid, so one call is one event:
+- the desk's "Joined" tap (`/api/admin/call-outcome`);
+- `/api/fathom-webhook`, for a recording in which she spoke;
+- `/api/admin/fathom-catchup`, the owner's history pull: a dry run unless the
+  body says `live: true`.
 
-**Lead**
+Not sent for a no-show, with no booking uid, with no email and no phone, for the
+owner's own test without a test code, or for a call more than 7 days old. No
+custom_data. From the desk it also carries her stored fbc, fbp and visitor id.
 
-| Leg | Emitted by | Channel | event_id | Notes |
-|---|---|---|---|---|
-| dataLayer `lead` | `trackLead`: `DecodeQuiz` gate (live); `ScheduleClient` only when no lead exists yet (on /decode the gate has already made one); retired routes | feeds GTM | `lead_<unix>_<rand4>` | |
-| GTM "Meta Pixel – Lead (Browser)" | web GTM | Browser | **GTM: check.** Memory from 07-Sep notes the event-id variables are inconsistent (`{{DL - event_id}}` / `{{js – Persistent Lead ID}}` / `{{DLV - event_id}}`). | Carries advanced matching (em/ph/external_id/fn). |
-| `/api/events` Lead | `ScheduleClient` (no-existing-lead path), `QuizFunnel`, `QualifyingFlow`, `BookingFlow` | Server | same `lead_…` as the push | **Not sent from the live `/decode` gate**: `DecodeQuiz` calls `trackLead` only. |
-| Stape CAPI Lead | sGTM | Server | **GTM: check** | |
+**Purchase.** The programme sale, with action_source phone_call and event_time =
+when she paid.
+- *From Cashfree.* When Cashfree confirms a payment of ₹10,000 or more and
+  exactly one woman in the Leads sheet matches (lead id, then phone, then
+  email), `/api/cashfree-webhook` sends one Purchase in `after()`, for the
+  amount she paid. No match, or more than one: nothing is sent and a card waits
+  on the desk.
+- *From the desk.* The sale buttons (`/api/admin/mark`) use the same sender.
+  "Part payment" sends the amount received. The automatic sale job
+  (`lib/jobs/sale-auto.ts`) uses it too, and runs only while `AUTOMATION_JOBS`
+  is `on`.
+- *Once per woman.* If any of her rows is already stamped "Meta Sent", nothing
+  is sent. The stamp is written only after Meta accepted the event.
+- *Old sales.* A sale older than 7 days is never sent, by either path. It can be
+  recorded only.
 
-Dedup on the live gate is decided entirely by the GTM Lead tag and the sGTM
-Lead tag. They pair only if both read the dataLayer `event_id`. Where
-`/api/events` also fires, it is a possible third leg.
+The browser has no Purchase leg, and none may be added.
 
-**QuizComplete** (custom): server only, `/api/quiz-lead` (source `decode_quiz`),
-`quiz_<leadId>`, action_source website. One leg, nothing to pair. A repeat POST for
-the same lead reuses the id.
-
-**InitiateCheckout**
-
-| Leg | Emitted by | Channel | event_id | Notes |
-|---|---|---|---|---|
-| dataLayer `initiate_checkout` | `trackInitiateCheckout` in `ScheduleClient` (live); retired routes; `PayButton` (value 45000, retired) | feeds GTM | `initiate_checkout_<unix>_<rand4>` | Exactly one push per checkout. |
-| GTM browser tag | unknown | Browser | **GTM: check** | |
-| Stape CAPI InitiateCheckout | sGTM | Server | **GTM: check** | |
-
-Events Manager already shows InitiateCheckout doubled
-(`whatsapp-automation-session-2026-08.md` §4). The code pushes once and has no
-server leg, so the extra event comes from the tag layer.
-
-**Purchase**: the event this upgrade is about
-
-| Leg | Emitted by | Channel | event_id | Status |
-|---|---|---|---|---|
-| B1 GTM "Meta Pixel – Purchase" | web GTM, trigger `purchase` (id 165), Event ID `{{DL - event_id}}` | Browser | `Purchase_<orderId>` | Live. **The one browser leg, after this change.** |
-| B2 direct `fbq("track","Purchase")` | `trackPurchase` in `app/lib/analytics.ts` | Browser | `Purchase_<orderId>` | **Removed by this change.** It was a second browser leg with the same id. |
-| S1 Cashfree webhook | `/api/cashfree-webhook` → `sendCAPIEvent` | Server | `Purchase_<refId>` (= the `thyroid_<leadId>_<ts>` order id on the gateway path) | Live. Fires on payment even if she never reaches /session-booked. Guarded by the sheet's Paid + Payment Ref columns. |
-| S2 `/api/events` Purchase | `/session-booked` POST | Server | `Purchase_<orderId>` | **Dead.** `Purchase` is not in `/api/events`' allow-list, so the route returns 400. That is harmless, and in fact good, because it would otherwise be a second server leg. The route is guarded, so it is left alone. |
-| S3 Stape CAPI Purchase | sGTM tag 71, trigger 68 `purchase`, Event ID `{{ED - event_id}}` | Server | whatever the web GA4 tag forwards | **GTM: check.** If the web tag "GA4 – Purchase" is active it forwards `{{JS - event_id}}`, a random id, which gives a second, never-deduplicated Purchase. Memory says version 515 (19 Aug) paused it. The 10-Sep double says something still sends a second leg. |
-
-Before this change one order produced B1 + B2 in the browser plus S1 (and
-possibly S3) on the server. On 10 Sep one real ₹299 payment showed as 2 Purchases
-worth ₹598. Removing B2 is certain to take one extra leg out. Whether S3 is also
-live can only be seen in the console, so §4-A covers it.
-
-`lib/meta-conversion.ts` sends the programme sale as **`Purchase`** (since 12-Sep-2026; the ₹299 fee is `MicroPurchase`)
-(`program_<seed>`, action_source phone_call) via `/api/admin/mark`. It is a
-different event name and cannot collide with Purchase.
-
-**Schedule** (the event the ads optimise for)
-
-| Leg | Emitted by | Channel | event_id | Notes |
-|---|---|---|---|---|
-| dataLayer `schedule` | `trackSchedule` from `/booking-confirmed` (live) and `/confirm-session` (retired free flow). `claimScheduleOnce` limits it to one per uid per browser. Since 9-Dec-2026 the page takes the booking (uid, name, date, time) from the hand-off `/session-booked` leaves in the tab's sessionStorage (`lib/booking-handoff.ts`), never from the page address, and pushes only when that hand-off is there and under 30 minutes old. The push carries the event id, the product labels and the user signals; her name, date and time are no longer top-level keys of it. | feeds GTM | `schedule_<uid>` | No direct fbq since `3a0b119`. Where sessionStorage is refused there is no browser leg; the server leg below still sends the same id. |
-| GTM "Meta Pixel - Schedule (Browser)" | web GTM | Browser | **GTM: check** it is `{{DLV - event_id}}` | Advanced matching from `metaUserData`. |
-| `/api/cal-webhook` | BOOKING_CREATED | Server | `schedule_<uid>` | The intended server leg. |
-| `/api/admin/replay-schedule` (RETIRED 9-Dec-2026, OPS-03: no longer answers; file in `retired/2026-12/`) | manual admin replay | Server | `schedule_<uid>` | Only for bookings the webhook missed. Replaying one the webhook DID send makes a second server leg. |
-| sGTM | `3a0b119` saw the server container forwarding the `schedule` push | Server | **GTM: check** | The current sGTM tag list (PageView, Lead, InitiateCheckout, Purchase, CalcomView) has no Schedule tag. Confirm none remains. |
-| `/api/events` | rejects Schedule with 409 | | | |
-
-**QualifiedSchedule** (custom): server only, `/api/cal-webhook`, `qsched_<uid>`.
-
-**CallHeld** (custom): server only, action_source phone_call, `call_<uid>`,
-event_time = call start. ONE sender since 9-Dec-2026, `lib/call-held.ts`
-(`sendCallHeld`), reached by two callers that both pass the booking uid: the
-desk's "she attended" tap (`/api/admin/call-outcome`) and `/api/fathom-webhook`
-(a third, `/api/admin/fathom-backfill`, was retired on 9-Dec-2026, OPS-03).
-One set of rules for both: not sent for
-a no-show, for no booking uid, for no email and no phone, for the owner's own
-test identity (Test Events when the worker holds a code), or for a call more
-than 7 days old. No custom_data. The id is the same whichever caller sends, so
-a call that is both recorded and marked is one event (the D1 ledger skips an id
-that already reached Meta). From the desk it also carries her stored fbc, fbp
-and visitor id (as external_id) when her Leads row has them.
-
-**Stored click ids** (9-Dec-2026): the Leads columns "FBC" and "FBP" hold the
-`_fbc` and `_fbp` values her browser had at quiz time, written once by
-`/api/quiz-lead` and never replaced (`lib/click-ids.ts`). The code finds both
-columns by header name and never creates them: on a sheet without them nothing
-is written or read and every event goes as before. `CallHeld` (desk) and the
-programme `Purchase` read them at send time; `Purchase` uses a stored FBC as it
-is and builds one from "FBclid" only when there is none.
+**Stored click ids**: the Leads columns "FBC" and "FBP" hold the `_fbc` and
+`_fbp` values her browser had at quiz time, written once by `/api/quiz-lead` and
+never replaced (`lib/click-ids.ts`). The code finds both columns by header name
+and never creates them. `CallHeld` (desk) and `Purchase` read them at send time;
+`Purchase` uses a stored FBC as it is and builds one from "FBclid" only when
+there is none.
 
 **One fbc** (TRK-07): every fbc value is made in `lib/fbc.ts`, under three
 rules. A value that already exists (her `_fbc` cookie, the "FBC" cell, the D1
@@ -188,88 +179,40 @@ first-seen time means no value. Nothing in that file reads the clock.
   with a bare click id and no usable lead time carries no fbc. The sale is sent
   either way.
 
-Event names, counts and ids are unchanged by this.
-
-**Hashed identity keys** (9-Dec-2026, TRK-03 part 1 of 2): the four conversion
-pushes (`lead`, `initiate_checkout`, `purchase`, `schedule`) and
-`metaUserDataReady` also carry `em_sha256`, `ph_sha256` and `fn_sha256` as
-top-level dataLayer keys. Each is the lower-case hex SHA-256 of the email
-(trimmed, lower-cased), the phone (digits with the country code) and the first
-name (trimmed, lower-cased): the same values the server legs hash
+**Hashed identity keys** (TRK-03 part 1 of 2): the conversion pushes, `lead` and
+`schedule`, also carry `em_sha256`, `ph_sha256` and `fn_sha256` as top-level
+dataLayer keys. Each is the lower-case hex SHA-256 of the email (trimmed,
+lower-cased), the phone (digits with the country code) and the first name
+(trimmed, lower-cased): the same values the server legs hash
 (`lib/identity-hash.ts`, checked against `lib/server-tracking.ts` in the tests).
-They sit beside the keys that were already there; no event id, event name or
-existing key changed. Hashing starts in `persistUserIdentity` and the result is
-kept in the tab's sessionStorage (`meta_identity_sha256`: digests and check
-numbers only). A key is on a push only once its hash is ready and only for the
-value that push itself carries; a push that is not ready goes out without it,
-with the same event id. Every other push never carries them. Which GTM tag
-reads them is decided in the container.
+They sit beside the keys that were already there. Hashing starts in
+`persistUserIdentity` and the result is kept in the tab's sessionStorage
+(`meta_identity_sha256`: digests and check numbers only). A push that is not
+ready goes out without them, with the same event id. No live tag reads them yet.
 
-**ReportReceived**: retired. Switched off on 9-Dec-2026 and its sender removed
-the same day; nothing in the app sends it. Her report is still stored, saved to
-Drive and answered on WhatsApp exactly as before. Never send anything to Meta
-to make up for the past. (History: server only, from `/api/whatsapp-webhook`,
-action_source business_messaging; the id was `report_<hash>_<IST YYYYMMDD>`.)
+**Other tags and pushes, not Meta**: tag 68 (GA4 configuration), 200 (GA4
+`video_progress`), 211 (GA4 `generate_lead`, on `lead`), 212 (GA4
+`schedule_call`, on `schedule`) and 121 (Microsoft Clarity, which gets the
+funnel stage and no lead tier). The remaining `decode_*`, `schedule_*`,
+`cta_click` and `page_view` pushes are funnel markers that no live tag listens
+to.
 
-**Browser-only dataLayer events** (which of these reach Meta is decided entirely
-in GTM):
-`symptom_pattern_reached` (`symptom_pattern_…`), `calcom_view` (`calcom_view_…`;
-the web GTM "CalcomView" tag sits on an obsolete trigger, while the sGTM has a
-CalcomView CAPI tag), `video_play` / `video_progress_75` (tags `Meta - VideoPlay` /
-`Meta - VideoProgress75` per `docs/gtm-video-events.md`, if they were built),
-`cta_click`, `scroll_depth` (no event_id), and `metaUserDataReady` (identity
-carrier, not a Meta event). Also `booking_identity` and the
-`decode_*`/`schedule_*`/`quiz_*` funnel markers.
+### 1.4 Where to look when a count seems wrong
 
-Dead code, for completeness: the `track*` functions in `lib/tracking.ts` have no
-importers (only its cookie/UTM getters are used), and `/api/events` allow-lists
-StartForm, CTAClick, WhatsAppClick, AddPaymentInfo, SessionQualified, Engagement
-and ScrollDepth with no caller.
-
-### 1.4 Headline findings
-
-1. **Purchase had two browser legs**: GTM's "Meta Pixel – Purchase" plus a direct
-   `fbq` call in `trackPurchase`, both `Purchase_<orderId>`. This is the same fault
-   that produced four Schedules per booking. `3a0b119` kept the Purchase `fbq` on
-   the belief that "that path has no GTM browser tag", but the tag exists (verified
-   in the console, June and 07-Sep).
-2. **The `/api/events` Purchase leg never reached Meta** (400, not allow-listed).
-   Code sends exactly one server Purchase, from the Cashfree webhook.
-3. **The only other possible Purchase leg is the Stape CAPI Purchase tag.** Code
-   cannot see it. Pause it (§4-A).
-4. **Lead on the live `/decode` gate has no code-side server leg**, so whether
-   Lead deduplicates depends entirely on two GTM/Stape event-id fields.
-5. **Nothing on the live funnel pushes ViewContent.**
-6. `/booking-confirmed` is the live Schedule page for paid bookings.
+- **The server legs**: the D1 table `meta_events`, one row per event id with its
+  status and attempts. PageView is not there.
+- **The browser legs**: Events Manager → Test Events → "Test browser events", or
+  GTM Preview. QuizStart and VSLWatch have no server copy.
+- **Purchase**: the "Meta Sent" cell on her row holds the time, the event name,
+  the amount and the id.
 
 ---
 
-## 2. What the code does now
+## 2. The direct pixel (`NEXT_PUBLIC_DIRECT_PIXEL`, default off)
 
-**Purchase (`trackPurchase`, no flag).**
-- Pushes the dataLayer `purchase` event and nothing else. The GTM tag is the
-  browser leg and the Cashfree webhook is the server leg: one pair.
-- Once per order per browser, durable across tabs (localStorage, with
-  sessionStorage as fallback, key `meta_purchase_claimed_Purchase_<orderId>`).
-  `/session-booked`'s own guard is sessionStorage only, so reopening the page in
-  a new tab (for instance from the WhatsApp booking link) used to fire Purchase
-  again.
-- Refuses any id that is not `Purchase_<orderId>`. The old fallback minted a
-  random id that could never pair with the webhook. The only caller always
-  passes the contract id and returns early when there is no order id.
+**It is off, and stays off unless §4-B is done in the same window.** With it
+off, the pixel loads through GTM and `MetaPixel.tsx` renders nothing. When on:
 
-Why no flag: the dataLayer payload and event name are byte-for-byte what GTM
-received before. "Meta Pixel – Purchase" and "GA4 – Purchase" see the same first
-fire for every order. The only changes are that the duplicate `fbq` leg is gone
-and repeat pushes for an order already pushed from this browser are suppressed.
-The worst case is that the GTM tag is broken or paused. Then there is no browser
-Purchase, the webhook still sends one, and Meta counts the sale once. It loses
-some browser match signals, but the count stays right, and that is the safe
-direction to fail.
-
-`/session-booked` was not edited.
-
-**Direct pixel (`NEXT_PUBLIC_DIRECT_PIXEL`, default off).** When on:
 - An inline `<head>` script (not `next/script`: in the App Router even
   `beforeInteractive` inline scripts wait for Next's bootstrap chunk) installs the
   standard fbq queue, loads `fbevents.js` async, and inits the pixel. Advanced
@@ -278,239 +221,158 @@ direction to fail.
   sends PageView with an event id minted in the browser. The HTML is served from
   a static cache, so an id minted at render time would be shared by every visitor.
 - It adds the pixel to `window._fbq_gtm_ids`, the list GTM's Facebook Pixel
-  template checks before calling `init`. GTM's per-event Meta tags (Lead,
-  Purchase, Schedule, video) keep firing. They reuse this pixel, and tags that
-  carry advanced matching re-init with it exactly as they do today.
+  template checks before calling `init`. GTM's own Meta tags keep firing. They
+  reuse this pixel, and tags that carry advanced matching re-init with it exactly
+  as they do today.
 - `fbq.disablePushState = true`: client-side route changes send their PageView
   from `trackPageView`, carrying the same id as that route's dataLayer push,
   instead of fbevents' automatic, id-less one.
 - The PageView id goes to `trackPageView` (the first `page_view` dataLayer push
   of the document reuses it) and to GTM as dataLayer key `meta_pageview_event_id`,
   pushed before gtm.js loads.
+- The site's own PageView server leg stands down, because it uses `pv_` ids and
+  the head pixel uses `page_view_` ids. PageView then has no server leg until
+  that leg is moved onto `__metaPageViewId`.
 - GTM keeps loading exactly as before, for everything else.
 
-Expected effect: the browser PageView request leaves as soon as `fbevents.js` and
-the signals config arrive. It no longer waits for hydration, then gtm.js through
-Stape, then the GTM tag. That targets the ~43% of ad clicks that never register a
-landing page view.
+Expected effect: the browser PageView leaves as soon as `fbevents.js` and the
+signals config arrive. It no longer waits for hydration, then gtm.js, then the
+GTM tag.
 
-`NEXT_PUBLIC_*` is **inlined at build time**. On Cloudflare, set it in the shell
-that runs `npm run deploy`. A Worker variable or secret does not reach client
-code. On Vercel, set it as a project env var and redeploy.
+`NEXT_PUBLIC_*` is **inlined at build time**. On Cloudflare it belongs in the
+Workers Builds settings, which every push to `main` builds with. A Worker
+variable or secret does not reach client code. On the Vercel rollback copy, set
+it as a project env var and redeploy.
 
 ---
 
 ## 3. Order of operations
 
-1. Merge + deploy the code **with the flag unset**. This changes Purchase only.
-2. Do §4-A (Purchase console checks). Verify. Let it run a few days of real
-   payments.
-3. Only then do §4-B: prepare GTM, deploy with `NEXT_PUBLIC_DIRECT_PIXEL=1`,
-   publish GTM within minutes, verify.
+The Purchase part (§4-A) is finished. Only §4-B is left. It is optional and has
+no date. If it is ever done: prepare GTM, deploy with
+`NEXT_PUBLIC_DIRECT_PIXEL=1`, publish GTM within minutes, verify.
 
 > **Plainly: `NEXT_PUBLIC_DIRECT_PIXEL=1` must only be deployed together with the
-> §4-B GTM publish.** Without it, every page sends two browser PageViews (the head
-> pixel's and GTM's "Meta Ads PageView"), and the server PageView pairs with at
-> most one of them.
+> §4-B GTM publish.** Without it, every page sends two browser PageViews: the head
+> pixel's and GTM's "Meta Ads PageView".
 
 ---
 
 ## 4. Console plan
 
-### 4-A. Purchase: one browser leg, one server leg
+### 4-A. Purchase (finished)
 
-**A0. Baseline.** Events Manager → Datasets → `1004294955172584` → Overview →
-Purchase. Note the last 7 days: total, Browser vs Server split, and the
-deduplication figures in the event's detail panel. Compare with the number of
-real Cashfree payments in the same window.
+Nothing to do here. Purchase has one server sender and no browser tag: the
+container has no live tag on `purchase`, and none may be added. To check a sale,
+read "Meta Sent" on her row and the `program_…` row in the ledger, then find the
+event in Events Manager the next day with the amount she paid. The browser and
+server pair this section once set up belonged to the ₹299 fee (§7).
 
-**A1. Web GTM `GTM-P3S5BXQB`, read the LIVE version.** Use Versions → the
-published version, not the workspace, since a workspace can differ from what is
-live.
-- `GA4 – Purchase`: must be **Paused** in the live version. If it is active,
-  pause it. It sends `purchase` to the server container with `{{JS - event_id}}`,
-  a random id.
-- Every tag on trigger `purchase` (id 165), and every tag on a regex or
-  "All Custom Events" trigger that would match `purchase`: the only Meta tag
-  should be `Meta Pixel – Purchase`. Its Event ID must be `{{DL - event_id}}`,
-  and in Preview it must resolve to `Purchase_thyroid_…`.
+### 4-B. Direct pixel
 
-**A2. Stape server container `GTM-TWZ9N346`.**
-- **Pause the Facebook CAPI "Purchase" tag** (tag 71, trigger 68). The Cashfree
-  webhook is the server Purchase owner. It fires on the payment itself, even if
-  she closes the tab, and it carries fbc/fbp/visitor_id from the order tags. A
-  second server Purchase, even with a matching id, is a third leg, and this
-  account counts third legs.
-- While there: any tag still carrying test event code `TEST13494` (June's list:
-  tags 49, 53, 58, 71, 81) routes its events to Test Events, where they do not
-  count. Remove it.
-- Publish.
-
-**A3. Verify with one test payment.**
-- Events Manager → Test Events → "Test browser events", open the site from there,
-  and pay through the normal `/decode/quiz` flow.
-- Expected browser rows: **one** Purchase, Event ID `Purchase_thyroid_<leadId>_<ts>`.
-  Reload `/session-booked`, then open it in a new tab: **no new row**.
-- The webhook's server Purchase appears in Test Events only if it carries a test
-  code. `META_TEST_EVENT_CODE` in `/api/cashfree-webhook` applies to **every**
-  payment. Unlike `/api/cal-webhook`, it has no owner-only fence. Do not set it
-  while real customers are paying: it would hide their Purchases from reporting
-  (the 28-Aug Schedule incident). Confirm the server leg from the Worker log
-  line `[cashfree-webhook] … Purchase CAPI result: { success: true, events_received: 1 }`
-  instead.
-- Next day, in the Events Manager Purchase detail: the test order appears once,
-  with value equal to one charge. Over the following week, Purchases in Ads
-  Manager should equal real Cashfree payments.
-
-If any Purchase leg still shows up twice, identify it by its parameters:
-
-| Leg | Test Events channel | Fingerprint |
-|---|---|---|
-| GTM "Meta Pixel – Purchase" | Browser | whatever the tag's object properties are; Event ID `Purchase_…` |
-| old direct fbq (should be gone) | Browser | custom data exactly `value`, `currency`, `order_id` |
-| Cashfree webhook | Server | `content_name: thyroid_session_fee`, `num_items: 1`, `order_id` |
-| Stape tag 71 | Server | GA4-shaped fields (page_location, page_title…); id from event data |
-
-**A4. Rollback.** GTM: Versions → publish the previous version (each container
-separately). Code: revert the commit. The old double browser leg comes back with
-it.
-
-### 4-B. Direct pixel (after 4-A is settled)
-
-**B1. Record before changing anything** (screenshots are fine):
-- Web GTM `Meta Ads PageView`: its Event ID field, "Disable Automatic
-  Configuration", "Disable History/pushState", advanced-matching table (expected
-  empty), trigger.
-- Which web tag feeds the server PageView: the Google tag / GA4 config sending
-  its automatic `page_view` to the server URL, or a GA4 event tag on the `page_view`
-  custom event. Record its `event_id` parameter.
-- Stape `GTM-TWZ9N346`, Facebook CAPI PageView tag: its Event ID field.
+**B1. Record before changing anything** (screenshots are fine): web GTM
+`Meta Ads PageView` (tag 75): its Event ID field, "Disable Automatic
+Configuration", "Disable History/pushState", the empty advanced-matching table,
+the trigger.
 
 **B2. Web GTM workspace (prepare, do NOT publish yet):**
-- **Pause `Meta Ads PageView`.**
-- New Data Layer Variable `DLV - meta_pageview_event_id` → key
-  `meta_pageview_event_id`.
-- Make the server PageView carry the head id. On the web tag that sends the page
-  load's `page_view` to the server container, set event parameter `event_id` =
-  `{{DLV - meta_pageview_event_id}}`. The key is pushed before gtm.js loads, so it
-  is already set at Initialization. If the server PageView is instead built from
-  the `page_view` custom event with `{{DLV - event_id}}`, nothing changes: under
-  the flag, that push's `event_id` is the head id.
-- Leave `Meta Pixel – Lead (Browser)`, `Meta Pixel – Purchase`,
-  `Meta Pixel - Schedule (Browser)` and the video tags **active**.
-- If `Meta Ads PageView` had "Disable Automatic Configuration" ticked, stop and
-  tell engineering: the head pixel leaves automatic configuration on, which is
-  also what powers Meta's automatic advanced matching.
+- **Pause `Meta Ads PageView`.** Leave every other tag active, the Lead,
+  Schedule, QuizStart and VSLWatch tags above all.
+- Tag 75 has "Disable Automatic Configuration" ticked in v529, and the head
+  pixel leaves automatic configuration on. Decide first whether the head pixel
+  should turn it off too. It also powers Meta's automatic advanced matching.
 
-**B3. Stape:** the Facebook CAPI PageView tag's Event ID must be
-`{{ED - event_id}}` (event data). Publish if it changed. On its own this is safe:
-the id it reads is the same kind of value as today.
+**B3.** Not used any more: it set an id in the server container, and there is
+none. The number is kept so that older notes still point to the right step.
 
 **B4. Deploy with the flag.**
-- Cloudflare (production): `NEXT_PUBLIC_DIRECT_PIXEL=1 npm run deploy`.
+- Cloudflare (production): set `NEXT_PUBLIC_DIRECT_PIXEL=1` in the Workers Builds
+  build variables and run the build again.
 - Vercel (rollback copy): add `NEXT_PUBLIC_DIRECT_PIXEL=1` to the project's env
   and redeploy. Otherwise a rollback to Vercel serves a site with no pixel
   PageView at all, because GTM's is paused.
 - Check view-source of `https://www.swapnilumbarkarfitness.in/decode`: the
-  `<head>` contains `<script id="meta-pixel-direct">`.
-- With the flag on, the site's own PageView server leg (`meta-pageview-server-leg`
-  and RouteTracker's route-change send, both `pv_` ids) stands down, because
-  it could pair with nothing: the head pixel uses `page_view_` ids. PageView then
-  has no server leg until that leg is moved onto `__metaPageViewId`.
+  `<head>` contains `<script id="meta-pixel-direct">`, and the browser console
+  shows no error from it.
 
 **B5. Publish the B2 workspace immediately.** Between B4 and B5 every page sends
-two browser PageViews, so keep that gap to minutes. A brief double PageView is
-the lesser harm. The reverse order would leave a gap with no browser PageView.
+two browser PageViews, so keep that gap to minutes. The reverse order would
+leave a gap with no browser PageView.
 
 **B6. Verify.**
 - Meta Pixel Helper on `/decode`: one pixel, PageView with `eventID page_view_…`,
   no duplicate-pixel warning.
-- Test Events: per page load, **one** browser PageView and **one** server
-  PageView with the same Event ID, one marked "Deduplicated".
-- Walk the funnel: the gate's Lead carries advanced-matching parameters as
-  before, Purchase shows one browser row, Schedule shows one browser row.
-- DevTools → Network on a cold load of `/decode`: record the time of the first
-  `facebook.com/tr?…ev=PageView` request after navigation start. It was ~1.5 s,
-  and it should now be well before GTM's own requests.
+- Test Events: per page load, **one** browser PageView and no server one (§2).
+- Walk the funnel: QuizStart arrives, the gate's Lead carries its
+  advanced-matching parameters as before, Schedule shows one browser row.
+- DevTools → Network on a cold load of `/decode`: the first
+  `facebook.com/tr?…ev=PageView` request leaves before GTM's own requests.
 
-**B7. Watch 3–7 days:** landing page views ÷ link clicks in Ads Manager (the 43%
-gap), daily PageView count against the baseline (a jump means the double is still
-there), and Schedule/Purchase counts unchanged.
+**B7. Watch 3 to 7 days:** the daily PageView count against the days before (a
+jump means a page still sends two), and unchanged Lead and Schedule counts in
+Ads Manager.
 
 **Rollback B.** Publish the previous web GTM version (this reactivates
-`Meta Ads PageView`), then redeploy without the flag (`npm run deploy` with the
-variable unset; remove it on Vercel and redeploy). GTM first, for the same reason
-as B5.
-
-### 4-C. Worth doing in the same console session (not required for this change)
-- `Meta Pixel – Lead (Browser)` Event ID → `{{DLV - event_id}}`, and the Stape
-  Lead tag → `{{ED - event_id}}`, so the gate's Lead pairs.
-- InitiateCheckout: list every tag on `initiate_checkout` in both containers.
-  Expect one browser tag plus one server tag, both reading the dataLayer
-  `event_id`.
+`Meta Ads PageView`), then build again without the flag (remove it on Vercel too
+and redeploy). GTM first, for the same reason as B5.
 
 ---
 
-## 5. Should Cloudflare Zaraz replace GTM + Stape?
+## 5. Cloudflare Zaraz in place of GTM: decided against (12-Sep-2026)
 
-**Cost is not the issue.** Every Cloudflare account gets 1,000,000 Zaraz events a
-month free, then $5 per extra million, and "one Zaraz Event is an event you are
-sending to Zaraz, whether that is a page view, a `zaraz.track` event, or similar"
-(developers.cloudflare.com/zaraz/pricing-info). This site's volume is far below that.
+Zaraz sends its Facebook events from Cloudflare's edge, as server events. Lead
+and Schedule already have a server leg in the app, so a Zaraz copy beside each
+would make server + server pairs (§1.2). Its documented fields did not list
+`event_id`, `fbc` or `fbp`, and it keeps its own `fbp` and `fbc` values rather
+than the cookies `middleware.ts` sets. Cost was not a factor: one million events
+a month are free.
 
-**Evidence on its Facebook Pixel tool** (the `managed-components/facebook-pixel`
-component):
-- Documented settings: Pixel ID, **Conversion API Access Token**, optional Test
-  Event Code. The documented event fields list `ev`, value, em/ph/fn/ln/…,
-  external_id and data-processing options. They do **not** list `event_id`,
-  `fbc` or `fbp`.
-- Its source (`src/track.ts`) sends events to the Graph API from Cloudflare's
-  edge. It takes `event_id` from `payload.event_id` **if present, otherwise a
-  random number**. That is undocumented behaviour, not a contract, so it can
-  change. It keeps `fbp` in its own client key (`fb-pixel`) and builds `fbc`
-  from `fbclid` into its own key (`fb-click`). It does not read the `_fbp`/`_fbc`
-  cookies that `middleware.ts` seeds and that the app's own server events
-  (Cashfree webhook, `/api/events`, cal-webhook metadata) forward. I found no
-  browser `fbevents.js` leg in it.
-
-**What that means for deduplication here.** Every "browser" event would become a
-server event sent from the edge. The money events already have a server leg in
-the app (Purchase via the Cashfree webhook, Schedule via cal-webhook, Lead via
-`/api/events` on some paths). Put a Zaraz copy beside each and you get
-server + server pairs, which this account has counted rather than folded. That is
-exactly the failure being fixed here. They pair at all only if every `zaraz.track`
-call passes the right `event_id`, and that relies on undocumented behaviour. The
-same visitor would also carry two different fbp values (Zaraz's and `_fbp`),
-which weakens matching between legs.
-
-**Recommendation: do not migrate now.** Finish §4-A and §4-B first. The lower-risk
-path to fewer moving parts, if that is still wanted later, is:
-- the browser pixel owned in code (this flag, extended to the other browser events),
-- the app's own CAPI sends for Lead, Purchase, Schedule and the custom events,
-- the Stape Meta tags retired,
-- GTM kept only for GA4.
-
-Revisit Zaraz only if Cloudflare documents `event_id` and `_fbp`/`_fbc`
-pass-through for the Facebook tool, or for GA4 offload alone.
+Look at it again only if Cloudflare documents `event_id` and `_fbp`/`_fbc`
+pass-through for the Facebook tool, or for GA4 alone.
 
 ---
 
-## 6. Risks
+## 6. Notes for whoever does §4-B
 
-- **Flag without console = double PageViews.** Stated above. It is the reason
-  the flag defaults off.
-- **Purchase browser leg now depends on the GTM tag**, as Schedule's already
-  does. If that tag is paused or broken, Purchase still counts once, via the
-  webhook, but with fewer browser signals.
-- **GTM template assumption.** `_fbq_gtm_ids` and the re-init-with-AM behaviour
-  come from the public Facebook Pixel GTM template source. If the container uses
-  a different or custom template, the per-event tags may call `init` again.
-  B6's Pixel Helper check catches that.
-- **Automatic configuration** is left on by the head pixel. If the GTM tag had it
-  off, automatic events and automatic advanced matching behave differently.
-  B1/B2 check for this.
+- **GTM template.** `_fbq_gtm_ids` and the re-init with advanced matching come
+  from the public Facebook Pixel GTM template source. With a different or custom
+  template the per-event tags may call `init` again. B6's Pixel Helper check
+  shows it.
 - **Build-time flag.** A flag set only as a Cloudflare runtime variable does
   nothing. The Cloudflare and Vercel builds must agree, or a rollback changes
   tracking.
 - **Development only:** React StrictMode runs effects twice in `next dev`, so the
   dev server shows a second, id-carrying PageView. Production is unaffected.
+
+---
+
+## 7. History
+
+Dated notes. None of this describes today.
+
+- **Aug to 12-Sep-2026.** The site sold a ₹299 call through Cashfree, and that
+  fee was the `Purchase` event (`Purchase_<orderId>`). It had two browser legs,
+  a GTM tag and a direct `fbq` call, so the direct call was removed: the same
+  fault, and the same fix, as Schedule in commit `3a0b119`.
+- **12-Sep-2026.** The programme sale took the name `Purchase`, with the id
+  `program_<Lead ID>`. The ₹299 fee was sent as `MicroPurchase` until 28-Nov.
+- **20-Sep-2026.** Lead got its server leg in `/api/quiz-lead`.
+- **28-Nov-2026.** Stape was cancelled: the server container `GTM-TWZ9N346`
+  ("MetaCAPI-Server") and its host `lime.swapnilumbarkarfitness.in` are gone, and
+  so is every server tag that lived there. The call, free on `/decode` since
+  23-Sep, became free everywhere, and the Cashfree webhook stopped sending events
+  for the ₹299 fee. The GTM tags for
+  InitiateCheckout and the ₹299 Purchase are gone from the container too.
+- **30-Nov-2026.** The container loads from `www.googletagmanager.com`. The ₹299
+  pages were retired (`retired/2026-11/`). `/api/events` takes PageView only.
+- **2-Dec-2026.** The D1 send claim: one sender at a time per event id.
+- **3-Dec-2026.** PageView got a server leg again (§1.3).
+- **9-Dec-2026.** One CallHeld sender. Stored click ids, one fbc and the hashed
+  keys. `ReportReceived` was removed: her report is still stored, saved to Drive
+  and answered on WhatsApp as before, and nothing is sent to Meta for the past.
+  `/api/admin/capi-test`, `/api/admin/replay-schedule` and
+  `/api/admin/fathom-backfill` were retired (OPS-03, `retired/2026-12/`).
+- **12-Dec-2026.** The history pull came back as `/api/admin/fathom-catchup`.
+- **25-Dec-2026.** The Cashfree webhook sends the programme Purchase.
+  `QualifiedSchedule` (`qsched_<uid>`) is no longer sent.
+  `trackInitiateCheckout`, `trackViewContent` and `/api/booking` were removed.

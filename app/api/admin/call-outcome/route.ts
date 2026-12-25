@@ -14,10 +14,9 @@
  *
  * META: CallHeld only (since 2-Dec-2026, owner-approved). When she attended,
  * lib/call-held sends CallHeld after the response, under the same event id
- * Fathom uses (call_<booking uid>). Fathom recording has been off since
- * 1-Oct-2026, so this tap is now how Meta learns a booked woman showed up.
- * Nothing else goes to Meta from here: a payment is still recorded through
- * /api/admin/mark, the one path that sends the programme sale, unchanged.
+ * Fathom uses (call_<booking uid>). Not every call is recorded, so this tap is
+ * how Meta learns that a woman whose call was not recorded showed up. Nothing
+ * else goes to Meta from here: a payment is recorded through /api/admin/mark.
  *
  * THE THANK-YOU HOOK (additive). When she attended and the outcome was
  * recorded, lib/thank-you's autoThankYou runs after the response. It does

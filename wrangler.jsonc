@@ -21,8 +21,8 @@
       "binding": "WORKER_SELF_REFERENCE",
       "service": "thyroid-funnel"
     },
-    // The consultation-summary PDF printer (workers/pdf): a separate worker
-    // because @cloudflare/puppeteer would not fit this one's 3 MB ceiling.
+    // The consultation-summary PDF printer (workers/pdf): a separate worker, so
+    // @cloudflare/puppeteer stays out of this one's bundle and start-up.
     // DEPLOY thyroid-pdf FIRST. A service binding to a worker that does not
     // exist yet fails this worker's deploy.
     {

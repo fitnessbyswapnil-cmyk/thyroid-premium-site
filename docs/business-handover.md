@@ -3,11 +3,13 @@
 > **Provenance.** Transcribed 2026-08-19 from `thyroid-business-handover.pdf`
 > (compiled 17 Aug 2026), which was supplied to a session and has since been lost
 > from the owner's machine. Committed here so it cannot be lost again. If the
-> original PDF resurfaces and disagrees with this file, the PDF wins.
+> original PDF resurfaces and disagrees with this file, the PDF wins, except in
+> the parts updated on 25-Dec-2026 for the free call: §1 offer, §2, §3, §4, §5,
+> §6 and §7.
 > Contains NO secret values — env vars are named, never valued.
 
 System handover: business model, funnel, backend, tracking and working
-conventions. swapnilumbarkarfitness.in · Next.js on Vercel ·
+conventions. swapnilumbarkarfitness.in · Next.js on Cloudflare Workers ·
 repo `fitnessbyswapnil-cmyk/thyroid-premium-site`.
 
 ---
@@ -22,10 +24,10 @@ not general fat loss.
 | Item | Detail |
 |---|---|
 | Coach | Swapnil Umbarkar. ACE, INFS and AIHM certified. Instagram `@heal_thyroid_with_swapnil` |
-| Front-end offer | Free 60-second Thyroid Score quiz |
-| Paid entry | ₹299 private 60-minute 1-on-1 thyroid consultation |
-| Back-end offer | 3-month reversal programme. Price quoted only on the call, after seeing reports. ₹299 is credited against it. |
-| Guarantee | Leave the call without knowing your blocker and the ₹299 is refunded |
+| Front-end offer | Free Thyroid Score quiz at `/decode/quiz` |
+| The call | Free private 60-minute 1-on-1 thyroid consultation. It cost ₹299 until autumn 2026: free on `/decode` since 23-Sep-2026, everywhere since 28-Nov-2026. |
+| Paid offer | 3-month coaching from ₹20,000, in one payment or 2 parts. She hears the exact fee before she decides. Paid on a Cashfree hosted form. |
+| Promise of the call | She leaves knowing her blocker, and the call costs her nothing. (The ₹299 call said: "Leave the call without knowing your blocker and the ₹299 is refunded".) |
 | Method | Home page: T.H.Y.R.O.I.D. Lean Method, presented as 3 pillars: Fix the Root, Fuel the Body, Flow into Fitness. /decode (since 5-Dec-2026): the Thyroid L.E.A.N. Method, Labs Decoded · Eat for Hormones · Activate Metabolism · Nourish Recovery, as an ink-drawn monogram (app/decode/LeanMethod.tsx). Names only, never numbers or how-to: the owner does not want the programme given away on the page |
 | Core promise | "Your weight isn't stuck. It's blocked." The tablet corrects TSH; it does not rebuild metabolism. |
 | Proprietary word | **blocker** — used on the CTA, the quiz, the guarantee and the pillars. Keep it. |
@@ -46,16 +48,15 @@ by opening the image.
 
 | Layer | Detail |
 |---|---|
-| Framework | Next.js App Router, TypeScript, Tailwind. Deps deliberately few: `@calcom/embed-react`, `@cashfreepayments/cashfree-js`, `framer-motion`, `googleapis`, `next`, `react` |
-| Host | Vercel. TWO projects deploy from the same repo: `thyroid-premium-site` and `thyroid_fatloss_premium_consultation` |
+| Framework | Next.js App Router, TypeScript, Tailwind. Deps deliberately few: `@calcom/embed-react`, `framer-motion`, `googleapis`, `next`, `react` |
+| Host | Cloudflare Workers since 11-Sep-2026 (worker `thyroid-funnel`; `AGENTS.md`, "Hosting and deploys"). Vercel is the rollback copy only. |
 | Production branch | `main` |
-| Cron | `vercel.json`: `/api/admin/digest` daily, `/api/cron/payment-reminder` daily |
+| Cron | `CRON_ROUTES` in `custom-worker.js`: `journey` daily, `payment-reminder` every 5 minutes, `meta-retry` and `thyrowell-invites` every 15 minutes, `ads-refresh` and `owner-summary` hourly |
 
 ### Two things past sessions got wrong
 
 - **There is no `HANDOFF.md`.** It has never existed in this repo. Do not look for it.
-- **Production serves `main`**, not any `claude/*` branch. Those only ever build as
-  Vercel Previews. A local clone may be far behind — always `git fetch` before
+- **Production serves `main`**, not any `claude/*` branch. A local clone may be far behind — always `git fetch` before
   reasoning about what is live.
 
 ---
@@ -67,23 +68,30 @@ by opening the image.
 | Route | Purpose |
 |---|---|
 | `/` | Landing page. Hero + VSL, symptom chips, certifications, 3 pillars, transformation wall, video testimonials, WhatsApp proof, written testimonials, fit filter, FAQ, sticky booking bar. |
-| `/assessment` | The quiz funnel. Live score, lead-capture gate, result screen, Cashfree checkout. |
-| `/book`, `/book-confirmed` | Alternate booking flow with a qualifying step |
-| `/payment`, `/payment-success` | 3-month programme enrolment |
-| `/session-booked`, `/booking-confirmed` | Post-payment confirmation and slot booking (Cal.com embed) |
-| `/admin` | Private ops dashboard: leads, WhatsApp inbox, broadcasts. Never indexed. |
-| `/how-it-works`, `/privacy` | Supporting pages |
+| `/decode` | The page the ads open: video, proof, the three steps to the call |
+| `/decode/quiz` | The quiz: 12 questions, the name and WhatsApp gate, the score screen |
+| `/session-booked` | She picks a time (Cal.com embed) |
+| `/booking-confirmed` | The slot is booked |
+| `/payment-success` | Where an older Cashfree link can return her: it checks the order, then opens `/session-booked` |
+| `/map/<token>`, `/r/<token>` | One client's private pages: her Blocker Map and her roadmap |
+| `/admin`, `/inbox` | The private desk and the WhatsApp inbox. Never indexed. |
+| `/privacy`, `/refund-policy`, `/terms-of-service` | Policies |
+
+The ₹299 pages (`/assessment`, `/book`, `/book-confirmed`, `/payment`,
+`/how-it-works` and others) are retired: the code is in `retired/2026-11/` and
+`next.config.ts` redirects the old addresses to `/decode` or `/decode/quiz`.
 
 ### API routes
 
 | Group | Routes |
 |---|---|
-| Payments | `/api/create-cashfree-order`, `/api/verify-payment`, `/api/cashfree-webhook` |
-| Booking | `/api/booking`, `/api/booking-access`, `/api/cal-webhook` |
+| Payments | `/api/cashfree-webhook`, and `/api/verify-payment` (used by `/payment-success`) |
+| Booking | `/api/booking-access`, `/api/free-times`, `/api/booking-activity`, `/api/cal-webhook` |
 | Leads | `/api/leads/[leadId]`, `/api/quiz-lead` (`/api/lead` and `/api/leads` were retired: 410 on 30-Nov-2026, removed 9-Dec-2026) |
-| Tracking | `/api/events` — browser-to-CAPI bridge |
-| WhatsApp | `/api/whatsapp-webhook`, and under `/api/admin/`: messages, send-template, templates, wa-account, wa-migrate, whatsapp-status (broadcast was retired on 9-Dec-2026) |
-| Admin / cron | `/api/admin/dashboard`, `/api/admin/ads`, `/api/admin/digest`, `/api/admin/mark`, `/api/cron/payment-reminder` |
+| Tracking | `/api/events` — the server copy of PageView, nothing else |
+| WhatsApp | `/api/whatsapp-webhook`, and under `/api/admin/`: messages, send-template, templates, wa-account, whatsapp-status (broadcast was retired on 9-Dec-2026) |
+| Call recordings | `/api/fathom-webhook` |
+| Admin / cron | `/api/admin/*` (dashboard, today, mark, call-outcome, ads and more), `/api/cron/*` (see §2) |
 
 ---
 
@@ -91,23 +99,22 @@ by opening the image.
 
 ```
 Meta ad
-  → /  (landing)                          PageView, ViewContent
-  → CTA "Find My Thyroid Blocker"
-  → /assessment                           quiz starts
-  → questions, live Thyroid Score
-  → UNLOCK GATE: name, phone, email       Lead  (browser + CAPI, shared event_id)
-  → result screen: blockers named, score shown
-  → "Book My Call ₹299"                   InitiateCheckout
-  → Cashfree checkout (real ₹299)
-  → /api/cashfree-webhook confirms payment
-  → /session-booked → Cal.com embed       Purchase (fires post-slot-confirm)
-  → slot booked → /api/cal-webhook        Schedule
-  → WhatsApp follow-up + Google Sheet row + Make digest
+  → /decode                               PageView
+  → "Book my 1-1 Thyroid Consultation"
+  → /decode/quiz, 12 questions            QuizStart
+  → GATE: name, WhatsApp number           Lead (browser + server), QuizComplete
+  → score screen
+  → /session-booked → Cal.com embed       she picks a time, nothing to pay
+  → /booking-confirmed + /api/cal-webhook Schedule (browser + server)
+  → WhatsApp reminders + her Google Sheet row
+  → the call                              CallHeld
+  → she pays on a Cashfree hosted form
+  → /api/cashfree-webhook                 Purchase, for the amount she paid
 ```
 
-Every landing-page CTA routes to the quiz. This is a deliberate owner decision
-recorded in `Hero.tsx`: the paid call is offered on the quiz result screen, once
-she has a score and a reason to book, rather than blind on first click.
+Every landing-page button goes to the quiz (`ScarcityProvider.tsx`). The call is
+offered on the score screen, once she has a score and a reason to book, rather
+than blind on first click. There is no payment step in front of the call.
 
 ### Lead scoring
 
@@ -124,21 +131,24 @@ the admin dashboard.
 | Component | Detail |
 |---|---|
 | Pixel / dataset | `1004294955172584` |
-| Browser | GTM container `GTM-P3S5BXQB`, loaded from `www.googletagmanager.com` (the Stape host `lime.swapnilumbarkarfitness.in` was cancelled in Nov-2026 and is no longer used) |
+| Browser | GTM container `GTM-P3S5BXQB`, loaded from `www.googletagmanager.com` |
 | Server | `lib/server-tracking.ts` posts to `graph.facebook.com/<META_PIXEL_ID>/events` |
-| Bridge | `/api/events` takes a browser payload and re-sends it via CAPI |
-| Dedup | `app/lib/analytics.ts` generates one `event_id`, pushes it to the dataLayer and returns it for the CAPI call, so both legs share an id |
-| Match quality | 9.3/10 on Lead. Hashed email, phone, first name, plus IP, UA, fbp, external_id |
+| Bridge | `/api/events` sends the server copy of PageView. Lead goes from `/api/quiz-lead`, Schedule from `/api/cal-webhook` |
+| Dedup | The browser copy and the server copy of one event carry the same `event_id` |
+| Match quality | 9.3/10 on Lead in Aug 2026. Hashed email, phone, first name, plus IP, UA, fbp, external_id |
 
 ### Events and where they fire
 
 | Event | Fires at |
 |---|---|
-| Lead | Quiz unlock gate (`QuizFunnel.tsx`), plus `BookingFlow.tsx` and `QualifyingFlow.tsx`. Not quiz-exclusive. |
-| InitiateCheckout | Just before Cashfree redirect |
-| Purchase | `/session-booked`, deliberately after slot confirmation. Deduped as `Purchase_<orderId>`. Value from `SESSION_PRICE`. |
-| Schedule | `/booking-confirmed`, contract `schedule_<uid>` |
-| ViewContent | `/book` |
+| Lead | The quiz gate (`DecodeQuiz.tsx` and `/api/quiz-lead`) |
+| QuizComplete | The same submit, server only |
+| Schedule | `/booking-confirmed` and `/api/cal-webhook`, contract `schedule_<uid>` |
+| CallHeld | When the call is marked as held, server only |
+| Purchase | When she pays for the programme, server only, `program_<Lead ID>` |
+
+The full table, with ids, values and what stops a second send, is
+`docs/tracking-cutover-plan.md`.
 
 ### Known state, Aug 2026
 
@@ -155,24 +165,21 @@ the admin dashboard.
 
 | Service | Role |
 |---|---|
-| Cashfree | ₹299 payment. `IS_TEST_MODE` in `create-cashfree-order` charges ₹1 when true. |
-| Cal.com | Slot booking, embedded. Webhook confirms and triggers Purchase/Schedule. |
-| WhatsApp Cloud API | Full BSP integration: templates, broadcasts, auto-reply, inbound webhook, admin inbox. |
+| Cashfree | Programme payments on hosted forms, whose links are set on the desk. The webhook records each payment. |
+| Cal.com | Slot booking, embedded. The webhook confirms the booking and sends Schedule. |
+| WhatsApp Cloud API | Templates, reminders, inbound webhook, inbox. |
 | Google Sheets | Lead sheet via service account. `lib/lead-sheet.ts` formats rows and tiers. |
-| Make.com | Digest webhook for the daily summary. |
 | Meta Ads API | `/api/admin/ads` reads spend. Windsor.ai key also present. |
 
 ### Environment variables (names only)
 
-`ADMIN_DASH_KEY`, `ALERT_WEBHOOK_URL`, `CAL_API_KEY`, `CAL_WEBHOOK_SECRET`,
-`CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_WEBHOOK_SECRET`,
-`CASHFREE_LINK_WEBHOOK_SECRET`, `CRON_SECRET`, `GOOGLE_PRIVATE_KEY`,
-`GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SHEETS_ID`, `MAKE_DIGEST_WEBHOOK`,
+`ADMIN_DASH_KEY`, `CAL_API_KEY`, `CAL_WEBHOOK_SECRET`, `CASHFREE_APP_ID`,
+`CASHFREE_SECRET_KEY`, `CASHFREE_WEBHOOK_SECRET`, `CASHFREE_LINK_WEBHOOK_SECRET`,
+`CRON_SECRET`,
+`GOOGLE_PRIVATE_KEY`, `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SHEETS_ID`,
 `META_ADS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_CAPI_TOKEN`, `META_PIXEL_ID`,
 `META_TEST_EVENT_CODE`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_GTM_ID`,
-`NEXT_PUBLIC_SGTM_URL`, `NEXT_PUBLIC_VSL_URL`, `NEXT_PUBLIC_WHATSAPP_NUMBER`,
-`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_AUTOREPLY`,
-`WHATSAPP_AUTOREPLY_COOLDOWN_HOURS`, `WHATSAPP_PHONE_NUMBER_ID`,
+`NEXT_PUBLIC_VSL_URL`, `NEXT_PUBLIC_WHATSAPP_NUMBER`, `WHATSAPP_PHONE_NUMBER_ID`,
 `WHATSAPP_TEMPLATE_LANG`, `WHATSAPP_TOKEN`, `WHATSAPP_VERIFY_TOKEN`,
 `WHATSAPP_WABA_ID`, `WINDSOR_API_KEY`
 
@@ -189,20 +196,19 @@ app/api/cal-webhook
 app/api/events
 middleware.ts
 app/lib/pricing.ts
-app/api/create-cashfree-order
+app/api/cashfree-webhook
 ```
 
 ### Verification to run after every commit
 
 ```bash
 git diff --stat origin/main -- app/booking-confirmed app/api/cal-webhook \
-  app/api/events middleware.ts app/lib/pricing.ts app/api/create-cashfree-order
-# must be EMPTY
+  app/api/events middleware.ts app/lib/pricing.ts app/api/cashfree-webhook
+# must be EMPTY, unless the change was asked for
 
-grep -n "SESSION_PRICE = " app/lib/pricing.ts        # expect 299
-grep -n "const IS_TEST_MODE" app/api/.../route.ts    # expect false
-npx tsc --noEmit && npm run build
-curl -s -o /dev/null -w "%{http_code}" https://swapnilumbarkarfitness.in/assessment  # expect 200
+grep -n "FREE_CALL_VALUE = " app/lib/pricing.ts      # expect 0
+npm test && npx tsc --noEmit && npm run build
+curl -s -o /dev/null -w "%{http_code}" https://www.swapnilumbarkarfitness.in/decode  # expect 200, after a deploy
 ```
 
 ---
@@ -211,7 +217,7 @@ curl -s -o /dev/null -w "%{http_code}" https://swapnilumbarkarfitness.in/assessm
 
 - **Never push to `main` directly.** Branch off `origin/main`, open a PR,
   squash-merge. Every production commit in this repo is a squash-merged PR.
-- Archived sections live in `app/components/_archived/` with a README recording
+- Archived sections live in `retired/2026-11/app/components/_archived/` with a README recording
   why each was removed. Read it before rebuilding anything — three separate
   "results section" attempts were archived for the same reason (they duplicate
   `TransformationWall`).
@@ -233,8 +239,9 @@ curl -s -o /dev/null -w "%{http_code}" https://swapnilumbarkarfitness.in/assessm
   transcribed from the composites.
 - Palette: cream `#faf7f0` · ink `#2b2620` · teal `#0b8f80` · coral `#c2453a` ·
   gold `#b8934a`.
-- Primary CTA site-wide: **"Find My Thyroid Blocker"**, sublabel "60-second quiz ·
-  then your private ₹299 consultation".
+- Main button: `/` says **"Schedule My 1-1 Thyroid Consultation"**, sublabel "Free ·
+  60 minutes · one to one". `/decode` says **"Book my 1-1 Thyroid Consultation"**,
+  sublabel "First call free · 3-month coaching is paid".
 
 ---
 
