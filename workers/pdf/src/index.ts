@@ -4,9 +4,9 @@
  * WHY THIS IS A WORKER OF ITS OWN
  * A PDF that looks like the approved design needs a real browser, and the only
  * one a Worker can drive is Cloudflare's Browser Run, through
- * @cloudflare/puppeteer. That library alone would push the site's worker
- * (thyroid-funnel, ~2.3 MB of a 3 MB gzipped ceiling on the Free plan) over
- * its limit. So the browser lives here, and the site reaches it through the
+ * @cloudflare/puppeteer. That library is large and only the PDF needs it, so
+ * it stays out of the bundle and start-up of the site's worker
+ * (thyroid-funnel). The browser lives here, and the site reaches it through the
  * PDF_RENDERER service binding (lib/pdf-render.ts) — no public URL, no token.
  *
  * NOBODY ELSE CAN CALL IT

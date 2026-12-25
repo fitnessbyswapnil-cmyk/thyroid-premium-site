@@ -360,12 +360,12 @@ custom conversion and optimised on, which gets the benefit without the damage.
 `CompleteRegistration` is the exception that proves it: it is a standard event,
 but it is not one `/decode` uses.
 
-**`/webinar` pixel calls go straight to `fbq`, not through a `dataLayer` push.**
-A `dataLayer` push can reach the Stape server container through the GA4
-forwarding tag, which would add a server leg with a *different* id — an
-unpairable duplicate. `Schedule` and `Purchase` are the **opposite**: their
-browser leg **is** a GTM tag, and `app/lib/analytics.ts` forbids a direct `fbq`
-for them. Do not copy this page's pattern there.
+**`/webinar` pixel calls went straight to `fbq`, not through a `dataLayer` push**
+(the pages were retired in Nov 2026). At the time a server container also read
+the `dataLayer`, and would have added a server leg with a *different* id. That
+container was cancelled in Nov 2026. `Schedule` is the **opposite**: its browser
+leg **is** a GTM tag, and `app/lib/analytics.ts` forbids a direct `fbq` for it.
+Do not copy this page's pattern there.
 
 ### GTM
 

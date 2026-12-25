@@ -302,7 +302,7 @@ test("/api/admin/mark checks the row before it resolves a column or writes, on b
 });
 
 test("/api/admin/mark hands the identity to the sender, and never logs the digits", () => {
-  assert.match(SALE, /meta = await sendWinToMeta\(sheets, sheetId, sheetName, cols, row, amount, plan\.closedAtMs, nowMs, sent\)/);
+  assert.match(SALE, /meta = await sendWinToMeta\(sheets, sheetId, sheetName, cols, row, received, plan\.closedAtMs, nowMs, sent\)/);
   assert.match(SALE, /return sendWinOnce\(\{[\s\S]{0,200}?\bidentity,/);
   for (const line of [...MARK.split("\n"), ...SALE.split("\n")].filter((l) => /console\.(log|warn|error)/.test(l))) {
     assert.doesNotMatch(line, /phoneLast4|sent\b|body\./, line.trim());

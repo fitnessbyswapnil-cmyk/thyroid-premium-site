@@ -17,7 +17,9 @@
  *     refuses a row already stamped, and stamps only after Meta accepted.
  *     The owner's own row goes to Test Events or nowhere (metaRoutingFor).
  *     The event id is programEventId of her Lead ID; the event time is the
- *     day she paid; the D1 ledger refuses an event id Meta already has.
+ *     day she paid; the D1 ledger refuses an event id Meta already has. The
+ *     value is the amount she really paid: on a part payment, what was
+ *     received now, while the sheet keeps the full agreed price.
  *
  * Nothing here is new: the code is the route's, with its replies returned as
  * { status, body } instead of NextResponse, so a caller that is not a route
@@ -96,8 +98,10 @@ export type ProgrammeSale = {
 type MetaOutcome = { status: string; tooOld?: boolean; detail?: ProgramConversionResult };
 
 /**
- * Read the lead's row and fire the programme conversion.
- * Never throws — returns a status the dashboard can display.
+ * Read the lead's row and fire the programme conversion. Two callers: the
+ * desk's sale below, and a confirmed Cashfree payment (lib/payment-purchase).
+ *
+ * `amount` is what she really paid, the value Meta receives.
  *
  * `closedAtMs` is WHEN THE MONEY CHANGED HANDS, not when the coach got round to
  * tapping the button: the date he picked, which the route requires. `nowMs` is
@@ -108,7 +112,7 @@ type MetaOutcome = { status: string; tooOld?: boolean; detail?: ProgramConversio
  * The "Meta Sent" guard and stamp live in lib/leads-mark.ts (sendWinOnce), so
  * the rule that a re-marked win is never sent twice is tested there.
  */
-async function sendWinToMeta(
+export async function sendWinToMeta(
   sheets: SheetsClient,
   sheetId: string,
   sheetName: string,
@@ -226,8 +230,9 @@ export async function recordProgrammeSale(sale: ProgrammeSale, sheet: SaleSheet)
     // A closed win is the highest-value signal the business produces. Send it.
     let meta: MetaOutcome | undefined;
     try {
-      meta = await sendWinToMeta(sheets, sheetId, sheetName, cols, row, amount, plan.closedAtMs, nowMs, sent);
-      console.log(`[admin/mark] programme conversion row=${row} amount=${amount} status=${meta.status}`, meta.detail ?? "");
+      const received = sale.collected > 0 && sale.collected < amount ? sale.collected : amount;
+      meta = await sendWinToMeta(sheets, sheetId, sheetName, cols, row, received, plan.closedAtMs, nowMs, sent);
+      console.log(`[admin/mark] programme conversion row=${row} amount=${received} status=${meta.status}`, meta.detail ?? "");
     } catch (metaErr) {
       // Fail OPEN — the sheet write above already succeeded and must stand.
       meta = { status: "error" };

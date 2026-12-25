@@ -24,7 +24,7 @@ import type { D1Database } from "./ledger.ts";
 import type { SheetsClient } from "./lead-sheet.ts";
 import {
   CONFIRM_SALE_ANSWERS, CONFIRM_SALE_WORDS, NOT_A_SALE_KIND, PAYMENT_HANDLED_KIND,
-  confirmSaleIsOld, confirmSaleLine, confirmSaleRequest, parseConfirmSaleAnswer, unmatchedPaymentLine,
+  confirmSaleIsOld, confirmSaleLateLine, confirmSaleLine, confirmSaleRequest, parseConfirmSaleAnswer, saleNotInMetaLine, unmatchedPaymentLine,
   type ConfirmSale,
 } from "./confirm-sale.ts";
 import { paymentsToConfirm, saleLeads, type PayColumns } from "./pay-asks.ts";
@@ -81,6 +81,7 @@ const COLUMNS: PayColumns = {
   closed: at(CLOSED_HEADER), programmeValue: at("Programme Value"), dmPresent: at("DM Present"),
   identity: { leadId: headerIndex(HEADER, IDENTITY_TITLES.leadId), phone: headerIndex(HEADER, IDENTITY_TITLES.phone) },
   status: saleStatusColumn(HEADER),
+  metaSent: at(META_SENT_HEADER), closedAt: at("Programme Closed At"),
 };
 function leadRow(fields: Record<string, string>): string[] {
   const r = HEADER.map(() => "");
@@ -223,6 +224,7 @@ const yesBody = (card: Extract<ConfirmSale, { kind: "match" }>) => confirmSaleRe
 
 test("the words are the guide's, exactly", () => {
   assert.equal(CONFIRM_SALE_WORDS.title, "Confirm this sale");
+  assert.equal(CONFIRM_SALE_WORDS.titleUnmatched, "Is this a sale?");
   assert.equal(CONFIRM_SALE_WORDS.yes, "Yes, record the sale");
   assert.equal(CONFIRM_SALE_WORDS.notASale, "Not a programme sale");
   assert.equal(CONFIRM_SALE_WORDS.tickOld, "Record only. Do not send to Meta (older than 7 days).");
@@ -234,7 +236,7 @@ test("the words are the guide's, exactly", () => {
   );
   assert.equal(
     unmatchedPaymentLine({ amount: 30000, paidAt: "2026-12-03T06:00:00.000Z" }),
-    "Cashfree payment of ₹30,000 on 3 Dec has no lead id. Find her and mark the sale on her card.",
+    "Cashfree received ₹30,000 on 3 Dec, and it does not match one woman in your leads. If it is a sale, find her and mark it on her card.",
   );
 });
 
@@ -242,6 +244,24 @@ test("the date on the card is his calendar's, and a row with no name still reads
   // 20:00 UTC on the 3rd is 01:30 on the 4th in India.
   assert.match(confirmSaleLine({ amount: 15000, paidAt: "2026-12-03T20:00:00.000Z", first: "Asha" }), /₹15,000 on 4 Dec from Asha\./);
   assert.equal(confirmSaleLine({ amount: 15000, paidAt: "2026-12-03T06:00:00.000Z", first: " " }), "Cashfree received ₹15,000 on 3 Dec from her. Is this her programme payment?");
+});
+
+// ── The red line ────────────────────────────────────────────────────────────
+
+test("a payment 2 to 7 days old whose sale Meta does not have carries a red line; not before, not after, not when Meta has it", () => {
+  const card = (agoMs: number, more: { inMeta?: true } = {}): ConfirmSale => ({ kind: "match", orderRef: "order_asha", amount: 20000, paidAt: new Date(NOW - agoMs).toISOString(), row: 5, leadId: "dq_fixture_asha", phoneLast4: "0001", first: "Asha", ...more });
+  assert.equal(confirmSaleLateLine(card(2 * DAY - 1), NOW), "");
+  assert.match(confirmSaleLateLine(card(2 * DAY), NOW), /^Meta does not have this sale yet\. Meta takes it until \d{1,2} \w+\.$/);
+  assert.match(confirmSaleLateLine(card(7 * DAY), NOW), /^Meta does not have this sale yet/);
+  assert.equal(confirmSaleLateLine(card(7 * DAY + 1), NOW), "", "past Meta's 7 days the card shows the record-only tick instead");
+  assert.equal(confirmSaleLateLine(card(3 * DAY, { inMeta: true }), NOW), "");
+  // The sale of an unmatched payment may already be marked on her own card, so the line never says Meta lacks it.
+  const unmatched: ConfirmSale = { kind: "unmatched", orderRef: "order_none", amount: 20000, paidAt: "2026-12-10T06:00:00.000Z" };
+  assert.equal(confirmSaleLateLine(unmatched, Date.parse("2026-12-13T06:00:00.000Z")), "If it is a sale, mark it by 17 Dec. After that Meta does not take it.");
+  assert.equal(
+    saleNotInMetaLine({ row: 5, leadId: "dq_fixture_asha", first: "Asha", amount: 20000, paidAt: "2026-12-10T06:00:00.000Z" }),
+    "Meta does not have Asha's sale of ₹20,000, paid on 10 Dec. Save it again in the CRM by 17 Dec.",
+  );
 });
 
 // ── The request the button posts ────────────────────────────────────────────
@@ -401,14 +421,14 @@ test("a payment that is not a programme sale (wrong amount band) never produces 
   const d1 = fakeD1();
   d1.addPayment("order_fee", ASHA["Lead ID"], 299, DAY);
   d1.addPayment("order_part", ASHA["Lead ID"], 5000, DAY);
-  d1.addPayment("order_under", BINA["Lead ID"], 14999, DAY);
+  d1.addPayment("order_under", BINA["Lead ID"], 9999, DAY);
   const s = fakeSheet({ [ASHA_ROW]: leadRow(ASHA), 6: leadRow(BINA) });
   assert.deepEqual(await cardsFor(s, d1.db), [], "no card");
   // No card, so no button and no request: the only request builder takes a card.
   assert.equal(posted.length, 0);
   assert.equal(s.writes.length, 0);
   // The other way: one rupee more, and the card is there.
-  d1.addPayment("order_bar", BINA["Lead ID"], 15000, DAY);
+  d1.addPayment("order_bar", BINA["Lead ID"], 10000, DAY);
   const cards = await cardsFor(s, d1.db);
   assert.deepEqual(cards.map((c) => [c.kind, c.orderRef]), [["match", "order_bar"]]);
   assert.equal(posted.length, 0, "listing a card sends nothing");
@@ -648,7 +668,8 @@ test("the sale route hands a sale to recordProgrammeSale as postSale does, and t
     "const plan = planSaleWrite({",
     "await writeRowCells({ sheets, spreadsheetId: sheetId, sheetName, row, cells });",
     "if (!plan.sendToMeta) {",
-    "meta = await sendWinToMeta(sheets, sheetId, sheetName, cols, row, amount, plan.closedAtMs, nowMs, sent);",
+    "const received = sale.collected > 0 && sale.collected < amount ? sale.collected : amount;",
+    "meta = await sendWinToMeta(sheets, sheetId, sheetName, cols, row, received, plan.closedAtMs, nowMs, sent);",
   ];
   from = CORE.indexOf("export async function recordProgrammeSale");
   for (const step of order) {

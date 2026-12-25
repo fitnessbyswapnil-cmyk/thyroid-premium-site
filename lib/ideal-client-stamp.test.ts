@@ -192,17 +192,17 @@ test("without any ideal client the order is exactly as before", () => {
 
 const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf8");
 
-test("the webhook stamps ONLY in the ideal branch, after the QualifiedSchedule send", () => {
+test("the webhook stamps ONLY in the ideal branch, after the Schedule send", () => {
   const hook = src("app/api/cal-webhook/route.ts");
   const branch = hook.indexOf("if (verdict.ideal) {");
-  const send = hook.indexOf("sendCAPIEvent('QualifiedSchedule'", branch);
+  const send = hook.indexOf("sendCAPIEvent('Schedule'");
   const stamp = hook.indexOf("stampIdealClientOnSheet(found?.rows", branch);
-  // The verdict's own else (not the owner-test guard's): where "not qualified" is logged.
-  const elseAt = hook.indexOf("Schedule not qualified", branch);
-  assert.ok(branch > 0 && send > branch && stamp > send && stamp < elseAt, "stamp sits after the send, inside the ideal branch");
+  // The verdict's own else (not the owner-test guard's): where "not ideal" is logged.
+  const elseAt = hook.indexOf("ideal: no (", branch);
+  assert.ok(send > 0 && branch > send && stamp > branch && stamp < elseAt, "stamp sits after the send, inside the ideal branch");
   // The owner's own test bookings (sent with a Test Events code) are never stamped.
-  const guard = hook.indexOf("if (testCode) {", send);
-  assert.ok(guard > send && guard < stamp, "owner test bookings skip the stamp");
+  const guard = hook.indexOf("if (testCode) {", branch);
+  assert.ok(guard > branch && guard < stamp, "owner test bookings skip the stamp");
   assert.equal(hook.split("stampIdealClientOnSheet(").length - 1, 1, "called exactly once");
   // It runs inside qualifyBooking, which after() runs and which has its own try/catch.
   const qualify = hook.indexOf("const qualifyBooking = async () => {");

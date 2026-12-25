@@ -128,14 +128,14 @@ test("cal-webhook: no secret → 503 before Schedule, the sheet and D1; a wrong 
     "after(() => applyBookingState('BOOKING_CREATED', payload))",
     "readBookingHint(await getLedgerDb()",
     "sendCAPIEvent('Schedule'",
-    "sendCAPIEvent('QualifiedSchedule'",
+    "stampIdealClientOnSheet(found?.rows",
+    "await sendOwnerAlert(",
     "after(qualifyBooking)",
   ], "cal-webhook");
   assert.ok(post.indexOf(reject401) < post.indexOf("JSON.parse(rawBody)"), "the 401 is answered before the body is parsed");
   nothingActsBefore(post.slice(0, post.indexOf(reject401)), "cal-webhook (401)");
-  // What a valid booking sends is not this package's business: the ids stay as they were.
+  // What a valid booking sends is not this package's business: the id stays as it was.
   assert.match(post, /const eventId = `schedule_\$\{uid\}`/);
-  assert.match(post, /eventId: `qsched_\$\{uid\}`/);
 });
 
 // ── Fathom ──────────────────────────────────────────────────────────────────

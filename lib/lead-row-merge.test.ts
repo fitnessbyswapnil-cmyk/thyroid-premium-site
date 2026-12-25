@@ -23,7 +23,7 @@ test("the exact failure from 12-Sep: score and payment survive the booking row",
   ];
   const merged = mergeLeadRows(all, "dq_1");
   assert.ok(merged);
-  assert.equal(merged.cells[52], "74", "the Lead Score must survive — QualifiedSchedule depends on it");
+  assert.equal(merged.cells[52], "74", "the Lead Score must survive");
   assert.equal(merged.cells[40], "Y", "Paid must survive the booking row");
   assert.equal(merged.cells[19], "Wednesday, 16 September 2026");
   assert.deepEqual(merged.rows, [2, 3, 4]);

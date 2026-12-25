@@ -18,9 +18,9 @@
  * What it does, in order: writes the sheet row unless the quiz gate already
  * did (existingLeadId), writes NATIVE_BOOKING_KEY so /session-booked can
  * prefill the Cal.com embed, posts her answer to the recording question to
- * /api/consent, then goes to /session-booked?leadId=<id>. It
- * sends no Lead of its own: the quiz gate's Lead is the only one, and
- * /api/events relays PageView only. Schedule and QualifiedSchedule come from
+ * /api/consent, then goes to /session-booked, with her lead id kept for this
+ * tab (lib/lead-link.ts). It sends no Lead of its own: the quiz gate's Lead is
+ * the only one, and /api/events relays PageView only. Schedule comes from
  * /api/cal-webhook on the booking.
  *
  * Until 30-Nov-2026 this was also the pay-first checkout of the retired
@@ -37,6 +37,8 @@ import { pushDL } from "@/app/lib/analytics";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
+import { handoffStore } from "@/lib/booking-handoff";
+import { keepBookingLead } from "@/lib/lead-link";
 import { CONSENT_WORDING } from "@/lib/consent-wording";
 import { bookingFieldsToAsk } from "@/lib/booking-fields";
 import { isSlot, timeLabel } from "@/lib/free-times";
@@ -211,9 +213,14 @@ export default function ScheduleClient({
     // relays PageView only.
     pushDL({ event: "schedule_lead_captured" });
 
-    const utms = getUtmParams();
-    const fbclid = getFbclid();
-    const visitorId = getVisitorId();
+    let utms: Record<string, string> = {};
+    let fbclid = "";
+    let visitorId = "";
+    try {
+      utms = getUtmParams();
+      fbclid = getFbclid();
+      visitorId = getVisitorId();
+    } catch { /* blocked storage: she books without them */ }
 
     const leadId = existingLeadId || `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -235,9 +242,7 @@ export default function ScheduleClient({
         ...prev,
         step1: { name: f.name.trim(), phone: phoneDigits, email },
         leadId,
-        // Carried to the Cal.com embed as metadata so the booking webhook can
-        // fire QualifiedSchedule. Cal's own form has no questions any more, so
-        // this is the only route the score has to the webhook.
+        // Her lead score, kept with the booking on this device.
         qscore: extraAnswers?.leadScore,
         ...(isSlot(slot) && { slot }),
         // Her answer to the recording question, so /session-booked can put it
@@ -295,17 +300,20 @@ export default function ScheduleClient({
     // ── straight to the calendar, no checkout ──
     // The lead is already captured (the quiz gate's Lead event, then
     // NATIVE_BOOKING_KEY and /api/quiz-lead above), so /session-booked
-    // receives step1, leadId and qscore and prefills the Cal.com embed from
-    // them.
+    // receives step1 and leadId and prefills the Cal.com embed from them.
     //
     // No orderId is written, and that is load-bearing rather than incidental:
     // /session-booked mints a Purchase only when it can resolve one ("No order
     // id → never mint a fake Purchase"), so a free booking reports no revenue.
     // InitiateCheckout is not fired either — nothing is being checked out.
-    // Schedule and QualifiedSchedule come from /api/cal-webhook on the
-    // booking itself.
+    // Schedule comes from /api/cal-webhook on the booking itself.
+    //
+    // Her lead id travels in this tab's storage. Where the browser refuses it,
+    // the id goes in the address and /session-booked takes it out on arrival
+    // (lib/lead-link.ts).
+    const kept = keepBookingLead(handoffStore(), leadId);
     pushDL({ event: "schedule_free_booking_started" });
-    window.location.href = `/session-booked?leadId=${encodeURIComponent(leadId)}`;
+    window.location.href = `/session-booked${kept ? "" : `?leadId=${encodeURIComponent(leadId)}`}`;
   }, [f, busy, recordingOk, slot]);
 
   // The read-only line: whatever she has given that no input is showing. Her

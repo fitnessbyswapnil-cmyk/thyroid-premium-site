@@ -8,10 +8,10 @@
  * Cal's datacenter, not her. The result was a server Schedule with NO device
  * signals at all. Counted from the D1 ledger on 2-Dec, real server events since
  * 10-Oct carried client_user_agent on 100% of Lead and QuizComplete and on 0%
- * of Schedule and QualifiedSchedule. Meta requires client_user_agent for
- * action_source "website" and recommends client_ip_address. Under the
- * cancelled Stape setup they arrived without anyone asking, because Stape's
- * server received the browser's own request.
+ * of Schedule. Meta requires client_user_agent for action_source "website" and
+ * recommends client_ip_address. Under the cancelled Stape setup they arrived
+ * without anyone asking, because Stape's server received the browser's own
+ * request.
  *
  * HOW. /api/quiz-lead sees her real browser request when she submits the quiz
  * gate. For a verified submission it saves (lead id, IP, user agent, fbc, fbp)

@@ -1,13 +1,14 @@
 /**
  * /api/cashfree-webhook after D6 (owner decision, 28-Nov-2026): the
  * consultation is free, so every Cashfree payment is a programme payment. The
- * route records it (her Leads row + the D1 payments ledger) and stops: nothing
- * to Meta, nothing on WhatsApp.
+ * route records it (her Leads row + the D1 payments ledger). The one thing it
+ * may send is her sale, through lib/payment-purchase, after the response.
+ * Nothing on WhatsApp.
  *
- * The route itself needs Sheets and D1 to run, so its contract is pinned by
- * source-shape assertions, as lib/free-call-tracking.test.ts does for the
- * cold /decode path. The failure they guard against is a later edit quietly
- * reconnecting a Meta send or a WhatsApp send to a payment. The header writer
+ * The route itself needs Sheets and D1 to run, so its contract is pinned here
+ * by source-shape assertions; lib/payment-purchase.test.ts runs the route file
+ * end to end on fakes. The failure these guard against is a later edit quietly
+ * connecting another Meta send or a WhatsApp send to a payment. The header writer
  * and the dashboard's reading of what the route writes are tested as
  * behaviour.
  */
@@ -28,13 +29,17 @@ const IMPORTS = (CODE.match(/^import[\s\S]*?from\s+['"][^'"]+['"]/gm) ?? []).joi
 
 const PAID_COLS = ["Paid", "Paid Amount", "Paid At", "Payment Ref"];
 
-// ── Nothing leaves for Meta or WhatsApp ──────────────────────────────────────
+// ── What may leave: her sale, one way only ──────────────────────────────────
 
-test("no Meta event is sent from the webhook, under any name", () => {
+test("the webhook sends no Meta event itself: her sale goes only through lib/payment-purchase, inside after()", () => {
   assert.doesNotMatch(IMPORTS, /sendCAPIEvent|buildUserData|getClientIp|getUserAgent/, "no CAPI helpers imported");
   assert.doesNotMatch(IMPORTS, /meta-conversion|lib\/events|fee-flow/);
   assert.match(IMPORTS, /import \{ PLACEHOLDER_EMAIL \} from '@\/lib\/server-tracking'/, "only the placeholder email constant, for row matching");
   assert.doesNotMatch(CODE, /sendCAPIEvent|MicroPurchase|['"]Purchase['"]|Purchase_|thyroid_session_fee/);
+  assert.equal((CODE.match(/sendPaymentSale\(/g) ?? []).length, 1);
+  assert.match(CODE, /after\(async \(\) => \{[\s\S]*?await recordPayment\([\s\S]*?if \(!owner \|\| !paid \|\| written === 'exists'\) return\s+const sale = await sendPaymentSale\(/);
+  // Never the desk's sale recorder, and no timed job's switch.
+  assert.doesNotMatch(CODE, /recordProgrammeSale|AUTOMATION_JOBS/);
 });
 
 test("no WhatsApp goes to her from the webhook", () => {
@@ -42,7 +47,7 @@ test("no WhatsApp goes to her from the webhook", () => {
   assert.doesNotMatch(CODE, /sendBookingConfirmation|sendWhatsApp|payment_receipt|payment_confirmed|booking_confirmation/);
 });
 
-test("there is no amount test: a ₹1, ₹299, ₹5,000 or ₹20,000 payment takes the same path", () => {
+test("the route has no amount test: every payment is recorded the same way, and what counts as a sale is lib/payment-purchase's", () => {
   assert.doesNotMatch(CODE, /isConsultFee|paymentKind|CONSULT_MAX_AMOUNT|PROGRAMME_MIN_AMOUNT|SESSION_PRICE/);
   assert.doesNotMatch(CODE, /payment\.amount\s*[<>]=?|[<>]=?\s*payment\.amount/, "no branch on the amount");
 });
@@ -63,7 +68,7 @@ test("a replayed payment is still caught: in memory, then by the sheet's Paid + 
   // The row decision is lib/payment-row's (behaviour in payment-row.test.ts):
   // a duplicate returns before any write, a new payment writes her total.
   assert.match(CODE, /const rowPlan = planPaidRow\(/);
-  assert.match(CODE, /if \(rowPlan\.action === 'duplicate'\) \{[\s\S]{0,300}?return 'already_paid'/);
+  assert.match(CODE, /if \(rowPlan\.action === 'duplicate'\) \{[\s\S]{0,300}?return \{ result: 'already_paid', owner \}/);
   assert.match(CODE, /paidCells\['Paid Amount'\] = String\(rowPlan\.paidAmount\)/);
   assert.match(CODE, /paidCells\['Payment Ref'\] = refCellValue\(rowPlan\.paymentRef\)/);
   assert.match(CODE, /'Payment Ref': refCellValue\(data\.refId\)/, "a fresh or orphan row keeps a numeric ref as text too");
@@ -100,7 +105,7 @@ test("the webhook writes no header row wholesale: 1:1 is only ever read", () => 
   assert.ok(occupied > widen && write > occupied, "the grid is widened, the target columns checked, then the header cells written");
   assert.match(CODE, /if \(tooNarrow\) return refuse\(tooNarrow\)/);
   assert.match(CODE, /if \(occupied\) return refuse\(occupied\)/);
-  assert.match(CODE, /const refuse = \(why: string\): PaymentRecordResult => \{[\s\S]*?return 'failed'/);
+  assert.match(CODE, /const refuse = \(why: string\): Recorded => \{[\s\S]*?return \{ result: 'failed', owner \}/);
 });
 
 // ── A short header read is refused, not trusted ─────────────────────────────

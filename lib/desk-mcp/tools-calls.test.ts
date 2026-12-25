@@ -180,7 +180,9 @@ test("open_cards keeps the ids the buttons need and drops the rest of the feed",
     confirmSales: [
       { kind: "match", orderRef: "order_test_1", amount: 25000, paidAt: "2026-12-19T06:00:00.000Z", first: "Test", ...WHO },
       { kind: "unmatched", orderRef: "order_test_2", amount: 20000, paidAt: "2026-12-10T06:00:00.000Z" },
+      { kind: "unmatched", orderRef: "order_test_3", amount: 20000, paidAt: "2026-12-17T06:00:00.000Z" },
     ],
+    salesNotInMeta: [{ row: 5, leadId: "dq_test_1", first: "Test", amount: 25000, paidAt: "2026-12-17T06:00:00.000Z" }],
     asks: [
       priceAskOf(hold({}), "Test One", PRICE_TIERS),
       sendAskOf(hold({ bookingUid: "uid_send", kind: "waiting", reason: "window_closed", price: 25000, url: "https://example.com/r/made-up" }), "Test Two", "9999900002"),
@@ -197,9 +199,11 @@ test("open_cards keeps the ids the buttons need and drops the rest of the feed",
   assert.deepEqual(data, {
     asOf: "2026-12-20T06:00:00.000Z",
     sales: [
-      { kind: "match", orderRef: "order_test_1", amount: 25000, paidAt: "2026-12-19T06:00:00.000Z", old: false, first: "Test", ...WHO },
-      { kind: "unmatched", orderRef: "order_test_2", amount: 20000, paidAt: "2026-12-10T06:00:00.000Z", old: true },
+      { kind: "match", orderRef: "order_test_1", amount: 25000, paidAt: "2026-12-19T06:00:00.000Z", old: false, late: "", first: "Test", ...WHO, inMeta: false },
+      { kind: "unmatched", orderRef: "order_test_2", amount: 20000, paidAt: "2026-12-10T06:00:00.000Z", old: true, late: "" },
+      { kind: "unmatched", orderRef: "order_test_3", amount: 20000, paidAt: "2026-12-17T06:00:00.000Z", old: false, late: "If it is a sale, mark it by 24 Dec. After that Meta does not take it." },
     ],
+    notInMeta: ["Meta does not have Test's sale of ₹25,000, paid on 17 Dec. Save it again in the CRM by 24 Dec."],
     prices: [{ bookingUid: "uid_price", name: "Test One", phone: PHONE, why: "More than one price was said on the call. Suggested: ₹25,000.", suggested: 25000, tiers: [...PRICE_TIERS] }],
     sends: [{ bookingUid: "uid_send", name: "Test Two", phone: "9999900002", why: "Her WhatsApp window is shut: send her plan from your phone.", planUrl: "https://example.com/r/made-up", price: 25000 }],
     reports: [{ name: "Test Three", why: "No date on report." }],
@@ -219,7 +223,7 @@ test("a plan to send by hand keeps her number when no list of the feed carries h
 });
 
 test("an empty feed gives empty lists", () => {
-  assert.deepEqual(openCards({}), { asOf: "", sales: [], prices: [], sends: [], reports: [], unsavedReports: [], unmarked: [], askNow: [] });
+  assert.deepEqual(openCards({}), { asOf: "", sales: [], notInMeta: [], prices: [], sends: [], reports: [], unsavedReports: [], unmarked: [], askNow: [] });
   assert.deepEqual(herStory({}), { events: [], more: 0 });
 });
 

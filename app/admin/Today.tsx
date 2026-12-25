@@ -48,8 +48,8 @@ import { LIGHT, DARK, FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { inkOf } from "./RowTools";
 import ConnectDrive from "./ConnectDrive";
 import JourneyCard, { type CardHooks } from "./JourneyCard";
-import { ConfirmSales } from "./ConfirmSaleCard";
-import type { ConfirmSale } from "@/lib/confirm-sale";
+import { ConfirmSales, SalesNotInMeta } from "./ConfirmSaleCard";
+import type { ConfirmSale, SaleNotInMeta } from "@/lib/confirm-sale";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { AutomationToggles } from "./AutomationToggles";
@@ -107,6 +107,7 @@ type Data = {
   markView?: { days: number; catchUp: boolean };
   /** Cashfree payments of a programme amount waiting for his answer (lib/pay-asks). */
   confirmSales?: ConfirmSale[];
+  salesNotInMeta?: SaleNotInMeta[];
 };
 
 /** "14:07" today, "13 Sep 14:07" otherwise — IST, the coach's clock. */
@@ -500,6 +501,7 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
             onConnected={() => { setDriveJustConnected(true); setBridgeCode(""); void loadDrive(); }} />
         ) : null}
 
+        <SalesNotInMeta t={t} sales={d?.salesNotInMeta ?? []} />
         {/* Money that arrived and is not yet a recorded sale: one card per payment. */}
         <ConfirmSales t={t} hooks={hooks} nowMs={nowMs} sales={d?.confirmSales ?? []} />
 

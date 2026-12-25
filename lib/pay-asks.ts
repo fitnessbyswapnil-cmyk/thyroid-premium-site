@@ -7,10 +7,10 @@
  *   3. planAutoSales: which of those payments lib/jobs/sale-auto records
  *      without his tap, and why each other one stays a card.
  *
- * None of them writes the sheet or sends anything. A sale reaches Meta from
- * one place only, lib/record-sale-core recordProgrammeSale: through
- * /api/admin/mark when the owner presses the button, or through the sale job
- * for a payment planAutoSales marks "record".
+ * None of them writes the sheet or sends anything. A sale reaches Meta through
+ * lib/record-sale-core sendWinToMeta only: from the payment itself on the day
+ * (lib/payment-purchase), from /api/admin/mark when the owner presses the
+ * button, or from the sale job for a payment planAutoSales marks "record".
  *
  * 1. "DID SHE PAY?"
  * The list used to start from the Calls sheet and keep only calls marked
@@ -34,11 +34,14 @@
  *
  * 2. "CONFIRM THIS SALE"
  * D1 `payments` rows with the status a recorded payment has ('paid'), of
- * PROGRAMME_MIN_AMOUNT or more, paid in the last 14 days, that he has not
- * answered. The lead row is found by the payment's lead id and nothing else.
+ * SALE_PAYMENT_MIN or more, paid in the last 14 days, that he has not
+ * answered. The lead row is found by the payment's lead id and nothing else
+ * (the webhook stored it when the payment matched one woman, lib/payment-owner).
  * A payment with no lead id, or one the sheet does not hold on a row with a
  * quiz behind it, is listed as unmatched, with its amount and date only. A
- * lead whose row already holds a sale gets no card.
+ * lead whose row already holds a sale gets no card. A card says when Meta
+ * already has the sale; salesNotInMeta lists the recorded sales Meta has not
+ * received two days on.
  *
  * 3. RECORDED WITHOUT HIS TAP
  * A payment is recorded by the sale job only when nothing about it needs a
@@ -50,21 +53,24 @@
  *
  * Nothing here is logged with a name, a phone or an amount.
  */
-import { MARK_WINDOW_DAYS, PLACEHOLDER_EMAIL, PROGRAMME_MIN_AMOUNT, isTestIdentity } from "./metrics.ts";
+import { MARK_WINDOW_DAYS, PLACEHOLDER_EMAIL, isTestIdentity } from "./metrics.ts";
 import { rowIdentity } from "./mark-identity.ts";
 import { isQuizRow } from "./sale-place.ts";
 import { CALL_MINUTES } from "./next-action.ts";
-import { CONFIRM_SALE_ANSWERS, type ConfirmSale } from "./confirm-sale.ts";
+import { CONFIRM_SALE_ANSWERS, META_LATE_DAYS, type ConfirmSale, type SaleNotInMeta } from "./confirm-sale.ts";
 import { headerIndex } from "./leads-columns.ts";
-import { CLOSED_HEADER, IDENTITY_TITLES, saleStatusColumn } from "./leads-mark.ts";
+import { CLOSED_HEADER, IDENTITY_TITLES, META_SENT_HEADER, saleStatusColumn } from "./leads-mark.ts";
 import { isOwnerTestIdentity } from "./owner-filter.ts";
 import { isStaleForMeta } from "./payment-date.ts";
+import { SALE_PAYMENT_MIN } from "./payment-owner.ts";
 import { isPriceTier } from "./payment-links.ts";
 import { modeCovers, type SendMode } from "./send-modes.ts";
 import type { D1Database, PaymentRecord } from "./ledger.ts";
 
 const DAY = 86_400_000;
 const CALL_MS = CALL_MINUTES * 60_000;
+/** A sale's Meta event id is this and her lead id (lib/meta-conversion programEventId; pay-asks.test holds the two together). */
+export const PURCHASE_ID_PREFIX = "program_";
 /** Sheet row of the first data row: row 1 is the header. */
 const FIRST_DATA_ROW = 2;
 
@@ -88,6 +94,9 @@ export type PayColumns = {
   identity: { leadId: number; phone: number };
   /** "Status" as /api/admin/mark finds it (lib/leads-mark saleStatusColumn). */
   status: number;
+  /** "Meta Sent" and "Programme Closed At": whether Meta has her sale, and the day she paid. */
+  metaSent: number;
+  closedAt: number;
 };
 
 /** One Leads row, as much of it as the two lists need. */
@@ -102,6 +111,10 @@ export type SaleLead = {
   email: string;
   /** Her sale is already recorded on this row. */
   settled: boolean;
+  /** The recorded sale's amount (0 when none), the day she paid, and the "Meta Sent" cell. */
+  saleAmount: number;
+  closedAt: string;
+  metaSent: string;
   dmPresent: string;
   /** The row has a quiz behind it, so a sale is marked on it here (lib/sale-place). False: it is marked in the CRM. */
   quizRow: boolean;
@@ -120,13 +133,17 @@ const emailKey = (s: unknown) => {
 
 function leadAt(rows: readonly Row[], c: PayColumns, index: number): SaleLead {
   const r = rows[index];
+  const saleAmount = amountOf(cell(r, c.closed)) || amountOf(cell(r, c.programmeValue));
   return {
     row: index + FIRST_DATA_ROW,
     ...rowIdentity(cell(r, c.identity.leadId), cell(r, c.identity.phone)),
     name: cell(r, c.name),
     phone: cell(r, c.phone),
     email: cell(r, c.email),
-    settled: amountOf(cell(r, c.closed)) > 0 || amountOf(cell(r, c.programmeValue)) > 0,
+    settled: saleAmount > 0,
+    saleAmount,
+    closedAt: cell(r, c.closedAt),
+    metaSent: cell(r, c.metaSent),
     dmPresent: cell(r, c.dmPresent),
     quizRow: isQuizRow({ leadId: cell(r, c.identity.leadId), status: cell(r, c.status) }),
   };
@@ -147,6 +164,8 @@ export function payColumnsOf(header: readonly unknown[]): PayColumns {
     dmPresent: headerIndex(header, "DM Present"),
     identity: { leadId: headerIndex(header, IDENTITY_TITLES.leadId), phone: headerIndex(header, IDENTITY_TITLES.phone) },
     status: saleStatusColumn(header),
+    metaSent: headerIndex(header, META_SENT_HEADER),
+    closedAt: headerIndex(header, "Programme Closed At"),
   };
 }
 
@@ -155,8 +174,13 @@ export function saleLeads(rows: readonly Row[], columns: PayColumns): SaleLead[]
   return rows.map((_, i) => leadAt(rows, columns, i));
 }
 
+/** Only the rows a sale is recorded on, for a caller that needs no other. */
+export function soldLeads(rows: readonly Row[], columns: PayColumns): SaleLead[] {
+  return rows.flatMap((r, i) => (cell(r, columns.closed) || cell(r, columns.programmeValue) ? [leadAt(rows, columns, i)] : []));
+}
+
 /**
- * The same, from lib/metrics' lead records (for a caller that holds those and
+ * saleLeads, from lib/metrics' lead records (for a caller that holds those and
  * not the raw rows). Those records carry no Status today, so without one the
  * Lead ID alone says whether the row has a quiz behind it.
  */
@@ -170,6 +194,9 @@ export function saleLeadsOfRecords(
     phone: l.phone,
     email: l.email,
     settled: (l.closedAmt ?? 0) > 0 || (l.programmeValue ?? 0) > 0,
+    saleAmount: l.closedAmt || l.programmeValue || 0,
+    closedAt: "",
+    metaSent: "",
     dmPresent: "",
     quizRow: isQuizRow({ leadId: l.leadId, status: l.status ?? "" }),
   }));
@@ -391,20 +418,24 @@ export type PaymentRow = {
   paid_at: number;
   status: string;
   answered_at?: number | null;
+  /** When Meta accepted the Purchase of this payment's lead id (null = it has not). */
+  meta_sent_at?: number | null;
 };
 
 export type LeadsInput = readonly SaleLead[] | (() => readonly SaleLead[]);
 
-/** A recorded payment of a programme amount, inside the window, that he has not answered. */
+/** A recorded payment of SALE_PAYMENT_MIN or more, inside the window, that he has not answered. */
 function isDue(p: PaymentRow, now: number): boolean {
   if (p.status !== PAID_STATUS || p.answered_at) return false;
   const amount = Number(p.amount);
   const paid = Number(p.paid_at);
-  if (!Number.isFinite(amount) || amount < PROGRAMME_MIN_AMOUNT) return false;
+  if (!Number.isFinite(amount) || amount < SALE_PAYMENT_MIN) return false;
   return Number.isFinite(paid) && paid > 0 && now - paid <= CONFIRM_SALE_DAYS * DAY;
 }
 
 const idOf = (p: PaymentRow) => String(p.lead_id ?? "").trim();
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
 /** The Leads rows holding each of these payments' lead ids. `leads` is only walked when one has a lead id. */
 function rowsByLeadId(payments: readonly PaymentRow[], leads: LeadsInput): Map<string, SaleLead[]> {
@@ -462,10 +493,46 @@ export function salesToConfirm(o: { payments: readonly PaymentRow[]; leads: Lead
       row: lead.row,
       leadId: lead.leadId,
       phoneLast4: lead.phoneLast4,
-      first: lead.name.trim().split(/\s+/)[0] ?? "",
+      first: firstName(lead.name),
+      ...(p.meta_sent_at || hers.some((l) => l.metaSent) ? { inMeta: true as const } : {}),
     });
   }
   return out;
+}
+
+/**
+ * PURE. The recorded sales Meta should have and does not: paid 2 to 7 days
+ * ago, on a row with a quiz behind it, with an empty "Meta Sent" cell. After 7
+ * days Meta takes no more, and a record-only sale carries its own stamp, so
+ * neither is listed.
+ */
+export function salesWithoutStamp(leads: readonly SaleLead[], now: number): SaleNotInMeta[] {
+  return leads.flatMap((l) => {
+    const paid = Date.parse(l.closedAt);
+    if (!l.settled || l.metaSent || !l.quizRow || !Number.isFinite(paid)) return [];
+    if (now - paid < META_LATE_DAYS * DAY || isStaleForMeta(paid, now)) return [];
+    if (isTestIdentity({ name: l.name, email: l.email, phone: l.phone })) return [];
+    return [{ row: l.row, leadId: l.leadId, first: firstName(l.name), amount: l.saleAmount, paidAt: new Date(paid).toISOString() }];
+  });
+}
+
+/**
+ * The same, less those the ledger says Meta accepted: a retry that worked
+ * leaves no stamp on the row. D1 is read only when there is one to ask about.
+ * A read that fails leaves the list as it is. Never throws.
+ */
+export async function salesNotInMeta(db: D1Database | null, leads: readonly SaleLead[], now: number): Promise<SaleNotInMeta[]> {
+  const open = salesWithoutStamp(leads, now).slice(0, 20);
+  if (!db || open.length === 0) return open;
+  try {
+    const ids = open.map((s) => PURCHASE_ID_PREFIX + s.leadId);
+    const sql = `SELECT event_id FROM meta_events WHERE status = 'sent' AND test_code IS NULL AND event_id IN (${ids.map((_, i) => `?${i + 1}`).join(", ")})`;
+    const sent = new Set(((await within(D1_TIMEOUT_MS, db.prepare(sql).bind(...ids).all<{ event_id: string }>())).results ?? []).map((r) => r.event_id));
+    return open.filter((_, i) => !sent.has(ids[i]));
+  } catch (err) {
+    console.error("[pay-asks] ledger read failed (sales listed as the sheet has them):", err instanceof Error ? err.message : String(err));
+    return open;
+  }
 }
 
 // ── 3. Recorded without his tap ─────────────────────────────────────────────
@@ -577,7 +644,9 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-const PAYMENT_COLUMNS = "p.order_ref, p.lead_id, p.amount, p.paid_at, p.status";
+/** The live Purchase of this payment's lead id (lib/meta-conversion programEventId), once Meta accepted it. */
+const PAYMENT_COLUMNS = `p.order_ref, p.lead_id, p.amount, p.paid_at, p.status,
+    (SELECT e.sent_at FROM meta_events e WHERE e.event_id = '${PURCHASE_ID_PREFIX}' || p.lead_id AND e.status = 'sent' AND e.test_code IS NULL) AS meta_sent_at`;
 const answerMarks = CONFIRM_SALE_ANSWERS.map((_, i) => `?${i + 4}`).join(", ");
 /** ONE statement: the payments in range, each with when he answered it (booking_claims, uid = the order reference). */
 const PAYMENTS_SQL = `SELECT ${PAYMENT_COLUMNS},
@@ -593,11 +662,11 @@ const PAYMENTS_ONLY_SQL = `SELECT ${PAYMENT_COLUMNS}
 
 /**
  * The recorded payments of the last CONFIRM_SALE_DAYS of at least `minAmount`
- * (default PROGRAMME_MIN_AMOUNT), newest first, each with when he answered
- * it. One D1 read. Null when there is no database or it did not answer:
+ * (default SALE_PAYMENT_MIN), newest first, each with when he answered it and
+ * when Meta received its sale. One D1 read. Null when there is no database or it did not answer:
  * unknown, which is not the same as none. Never throws.
  */
-export async function readDuePayments(db: D1Database | null, now: number, minAmount: number = PROGRAMME_MIN_AMOUNT): Promise<PaymentRow[] | null> {
+export async function readDuePayments(db: D1Database | null, now: number, minAmount: number = SALE_PAYMENT_MIN): Promise<PaymentRow[] | null> {
   if (!db) return null;
   const since = now - CONFIRM_SALE_DAYS * DAY;
   const read = (sql: string, extra: readonly string[]) =>

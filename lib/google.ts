@@ -2,9 +2,9 @@
  * lib/google.ts — the only googleapis entry point the site uses.
  *
  * `import { google } from "googleapis"` pulls in EVERY Google API client
- * (300+ of them) and they all land in the worker bundle, which sits close to
- * the Workers Free 3 MiB gzip limit. The site only ever calls google.sheets()
- * and google.auth.{GoogleAuth,JWT}, so this exports the same `google` shape
+ * (300+ of them) and they all land in the worker bundle, which has to start
+ * within 1 second. The site only ever calls google.sheets() and
+ * google.auth.{GoogleAuth,JWT}, so this exports the same `google` shape
  * built from the Sheets client alone. Measured on 01c5d72: about 560 KiB
  * (gzip) off the worker.
  *

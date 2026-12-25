@@ -2,22 +2,17 @@
  * lib/meta-conversion.ts — SERVER-ONLY. The programme sale → Meta CAPI.
  *
  * WHY THIS EXISTS
- * The funnel already tells Meta about the ₹299 consultation (Purchase, fired by
- * the Cashfree webhook). It has never told Meta about the sale that actually
- * pays for the business: the ₹20,000 three-month programme, which closes on a
- * call hours or days later and touches no web page at all. Meta has therefore
- * been optimising for people who buy a ₹299 call — not for people who become
- * clients. Those are different audiences.
+ * The programme is sold on a call, hours or days after her last page view, so
+ * no page can report it. This is what tells Meta who became a client. It is
+ * sent by lib/payment-purchase (a confirmed Cashfree payment) and
+ * lib/record-sale-core (a sale he records), once per woman.
  *
  * WHICH EVENT NAME, AND WHY IT CHANGED (12-Sep-2026)
  * This programme sale IS the revenue, so it is the one Meta knows as
- * 'Purchase'. The ₹299 consultation fee — same customer, 50× more often, 1/60th
- * the value — now sends as the custom event 'MicroPurchase' from the Cashfree
- * webhook. Before the swap the ₹299 owned the Purchase name, which made ROAS
- * meaningless and would have pointed value optimisation and value-based
- * lookalikes at the cheap event. The two must never share a name: that would
- * double the purchase COUNT per customer and wreck cost-per-purchase, the
- * number the ad account is judged on.
+ * 'Purchase'. The ₹299 consultation fee had that name before, then was sent as
+ * 'MicroPurchase', and since 28-Nov-2026 is not sent at all. No other payment
+ * may share this name: that would double the purchase COUNT per customer and
+ * wreck cost-per-purchase, the number the ad account is judged on.
  *
  * ATTRIBUTION
  * The close happens offline, so there is no cookie to read. Match quality comes

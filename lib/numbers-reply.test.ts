@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { CLIENTS_EXPORT_URL, NUMBERS_URL, cutoffsLine, numbersReplyFrom, paidOfCame, tooFewToJudge } from "../app/admin/numbers-types.ts";
+import { CLIENTS_EXPORT_URL, NUMBERS_URL, cutoffsLine, idealClientsLine, numbersReplyFrom, paidOfCame, tooFewToJudge } from "../app/admin/numbers-types.ts";
 import type { ByBand, NumbersResponse, WindowNumbers } from "./numbers.ts";
 
 const byBandOf = (booked: number): ByBand => ({
@@ -36,6 +36,7 @@ const win = (days: number, over: Partial<WindowNumbers> = {}): WindowNumbers => 
 const reply: NumbersResponse = {
   generatedAt: "2026-12-12T06:00:00.000Z",
   windows: [win(7), win(30)],
+  weeklyFit: { last7: { finished: 22, ideal: 3 }, before7: { finished: 31, ideal: 2 } },
   spendAsOf: null,
   health: { dot: "red", reasons: ["Ads spent ₹0 yesterday."], checks: { ads: "alert", whatsapp: "ok", fathom: "unknown", meta: "ok", cron: "ok" }, since: {} },
 };
@@ -83,6 +84,27 @@ test("a reply without the bands costs only that block", () => {
   assert.equal(r.windows.d30.byBand, null);
   assert.equal(r.windows.d30.funnel.leads, 30);
   assert.equal(r.whoPays.clients, 1);
+});
+
+test("ideal clients: both weeks are carried to the tab, and a reply without them costs only that block", () => {
+  assert.deepEqual(numbersReplyFrom(reply).weeklyFit, reply.weeklyFit);
+  const older: Partial<NumbersResponse> = { ...reply };
+  delete older.weeklyFit;
+  const r = numbersReplyFrom(older as NumbersResponse);
+  assert.equal(r.weeklyFit, null);
+  assert.equal(r.windows.d7.funnel.leads, 7);
+});
+
+test("the ideal clients line: counts in plain words, and an empty week said as one", () => {
+  assert.equal(idealClientsLine(reply.weeklyFit), "Last 7 days: 3 of 22 who finished the quiz. The 7 days before: 2 of 31.");
+  assert.equal(
+    idealClientsLine({ last7: { finished: 0, ideal: 0 }, before7: { finished: 5, ideal: 0 } }),
+    "Last 7 days: nobody finished the quiz. The 7 days before: 0 of 5.",
+  );
+  assert.equal(
+    idealClientsLine({ last7: { finished: 1, ideal: 1 }, before7: { finished: 0, ideal: 0 } }),
+    "Last 7 days: 1 of 1 who finished the quiz. The 7 days before: nobody finished the quiz.",
+  );
 });
 
 test("paid of came: a whole percent, a dash when nobody came, never over 100%", () => {

@@ -42,16 +42,17 @@ test("the scheduler has no paid leg: no checkout event, no order, no payment SDK
   assert.doesNotMatch(SCHEDULE, /checkoutRedirectTarget|SESSION_PRICE/, "no checkout target, no session price");
   assert.doesNotMatch(SCHEDULE, /₹/, "no rupee amount anywhere in the booking card, defaults included");
   assert.doesNotMatch(SCHEDULE, /\bfree\?: boolean|free = false/, "no `free` prop");
-  // And the only way out of submit is the calendar, with her leadId.
+  // And the only way out of submit is the calendar, with her leadId: kept for
+  // this tab, or in the address where storage is refused (lib/lead-link.ts).
   assert.match(
     SCHEDULE,
-    /pushDL\(\{ event: "schedule_free_booking_started" \}\);\n\s+window\.location\.href = `\/session-booked\?leadId=\$\{encodeURIComponent\(leadId\)\}`;\n\s+\}, \[f, busy, recordingOk, slot\]\);/,
+    /const kept = keepBookingLead\(handoffStore\(\), leadId\);\n\s+pushDL\(\{ event: "schedule_free_booking_started" \}\);\n\s+window\.location\.href = `\/session-booked\$\{kept \? "" : `\?leadId=\$\{encodeURIComponent\(leadId\)\}`\}`;\n\s+\}, \[f, busy, recordingOk, slot\]\);/,
     "submit ends by opening /session-booked with her leadId",
   );
 });
 
 test("a booking cannot inherit an order id from an earlier paid attempt", () => {
-  // /session-booked reads the order id from the URL, then from this key. A
+  // /session-booked reads the order id from her link, then from this key. A
   // stale one would mint a Purchase for a booking that was never charged.
   // Every booking is free, so the clean-up is unconditional.
   assert.match(

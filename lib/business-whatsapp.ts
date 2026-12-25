@@ -1,7 +1,10 @@
 /**
- * lib/business-whatsapp.ts — PURE, safe in client components. The business
+ * lib/business-whatsapp.ts — safe in client components. The business
  * WhatsApp number and the one-tap links to it from /booking-confirmed:
  * "Send My Reports" and "Confirm on WhatsApp".
+ *
+ * The page's own hrefs are businessChatHref() and WHATSAPP_HREF, which carry no
+ * words. The links with the words in them are opened by openOnTap().
  *
  * WHY
  * /booking-confirmed built its link from NEXT_PUBLIC_WHATSAPP_NUMBER alone,
@@ -23,6 +26,33 @@ export function businessWhatsAppNumber(configured?: string | null): string {
   const d = String(configured ?? "").replace(/\D/g, "");
   if (d.length === 10) return `91${d}`;
   return d.length >= 11 && d.length <= 15 ? d : WHATSAPP_BUSINESS_NUMBER;
+}
+
+/** The business chat with nothing typed in it. */
+export function businessChatHref(configured?: string | null): string {
+  return `https://wa.me/${businessWhatsAppNumber(configured)}`;
+}
+
+/** WhatsApp itself, with no number and nothing typed. */
+export const WHATSAPP_HREF = "https://wa.me/";
+
+/**
+ * Opens `href` from a tap on a link in the page. The full address goes on a
+ * second link that is never added to the page, so it is in no element the page
+ * holds and its click reaches no listener on the page. Clicked inside her tap,
+ * it opens the way the page's own link does: a link with target="_blank".
+ *
+ * If that throws, the tap is left alone and the page's own link opens.
+ */
+export function openOnTap(tap: { preventDefault(): void }, href: string): void {
+  try {
+    const link = document.createElement("a");
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.click();
+    tap.preventDefault();
+  } catch { /* the page's own link opens */ }
 }
 
 /**

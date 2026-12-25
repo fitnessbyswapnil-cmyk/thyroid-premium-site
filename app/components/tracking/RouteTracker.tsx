@@ -45,9 +45,6 @@ export function RouteTracker() {
     if (SERVER_LEG && leg === "route_change") {
       sendRouteChangePageView(window);
     }
-    // ViewContent fires once, on /book (the offer + checkout page) via
-    // BookPageClient — not on the homepage. Keeps the funnel's ViewContent
-    // count honest and the ViewContent audience qualified.
   }, [pathname]);
 
   return null;

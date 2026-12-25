@@ -24,7 +24,6 @@ import {
   PROGRAM_CONTENT_CATEGORY,
   PROGRAM_CONTENT_NAME,
   programCustomData,
-  qualifiedScheduleCustomData,
   quizCompleteCustomData,
   scheduleCustomData,
   withoutHealthWords,
@@ -118,7 +117,6 @@ test("A1 the word list matches a label that names a condition, and passes the ne
     "INR",
     "Schedule",
     "Purchase",
-    "QualifiedSchedule",
     "CallHeld",
     "QuizComplete",
     "Lead",
@@ -132,26 +130,21 @@ test("A2 no server custom_data builder holds a health word", () => {
   clean(scheduleCustomData(), "scheduleCustomData()");
   clean(programCustomData({ value: 20000, currency: "INR", predictedLtv: 20000 }), "programCustomData()");
   clean(quizCompleteCustomData(), "quizCompleteCustomData()");
-  clean(qualifiedScheduleCustomData(), "qualifiedScheduleCustomData()");
 });
 
 test("A3 no dataLayer push holds a health word", () => {
   // Every push that carries the content labels, plus page_view.
   A.trackPageView("/decode");
   clean(last(), "page_view");
-  A.trackViewContent();
-  clean(last(), "view_content");
   A.trackCtaClick("hero", "Start");
   clean(last(), "cta_click");
   A.trackLead({ first_name: "Asha", phone: "9000000001", email: "" }, "lead_1700000000_abcd");
   clean(last(), "lead");
-  A.trackInitiateCheckout();
-  clean(last(), "initiate_checkout");
   A.trackSchedule("schedule_uid_test_1", { first_name: "Asha" });
   clean(last(), "schedule");
   A.trackPurchase(undefined, "Purchase_order_test_1", "order_test_1", 1);
   clean(last(), "purchase");
-  assert.equal(win.dataLayer.length, 7, "all seven pushes were made and checked");
+  assert.equal(win.dataLayer.length, 5, "all five pushes were made and checked");
 });
 
 // ── A4: the sender files, read as text ───────────────────────────────────────
@@ -391,13 +384,11 @@ test("B3 SENT: the browser pushes keep their event names, ids and values; both l
   assert.equal(p.value, 1, "a purchase push still reports the charged amount");
   assert.equal(p.content_type, "service");
 
-  // Renamed, never removed: GTM variables read these keys on all six pushes.
-  A.trackViewContent();
+  // Renamed, never removed: GTM variables read these keys on all four pushes.
   A.trackCtaClick("hero", "Start");
-  A.trackInitiateCheckout();
   assert.deepEqual(
     win.dataLayer.map((x) => x.event),
-    ["lead", "schedule", "purchase", "view_content", "cta_click", "initiate_checkout"],
+    ["lead", "schedule", "purchase", "cta_click"],
   );
   for (const push of win.dataLayer) {
     assert.equal(push.content_name, "strategy_call", `${push.event} keeps content_name`);
@@ -447,9 +438,6 @@ test("B4 every dedup id is exactly what it was", () => {
   assert.match(read("lib/booking-handoff.ts"), /eventId: `schedule_\$\{uid\}`/);
   assert.match(BOOKED_PAGE, /trackSchedule\(\s*decision\.eventId,/);
 
-  // qsched_<uid>
-  assert.match(sendBlock(CAL_ROUTE, "QualifiedSchedule"), /eventId: `qsched_\$\{uid\}`,/);
-
   // call_<uid>
   assert.equal(callHeldEventId("uid_test_1"), "call_uid_test_1");
   // Since TRK-06 the Fathom route sends through lib/call-held, which makes
@@ -481,7 +469,7 @@ test("B4 every dedup id is exactly what it was", () => {
 
 test("B4 no sender changed which events it sends: the same event names, from the same files", () => {
   const sends = (src: string) => [...src.matchAll(/sendCAPIEvent\(\s*['"](\w+)['"]/g)].map((m) => m[1]);
-  assert.deepEqual(sends(CAL_ROUTE), ["Schedule", "QualifiedSchedule"]);
+  assert.deepEqual(sends(CAL_ROUTE), ["Schedule"]);
   assert.deepEqual(sends(QUIZ_ROUTE), ["QuizComplete", "Lead"]);
   assert.deepEqual(sends(read("lib/meta-conversion.ts")), [], "the Purchase send names its event through PROGRAM_EVENT_NAME");
   assert.match(read("lib/meta-conversion.ts"), /sendCAPIEvent\(PROGRAM_EVENT_NAME, \{/);

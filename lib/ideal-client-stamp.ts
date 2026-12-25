@@ -2,10 +2,10 @@
  * The ideal-client verdict, kept on HER Leads row so the coach sees it.
  *
  * Why (owner, 2-Dec-2026): an ideal client (lib/ideal-client: she can invest,
- * starts now, lives in a metro, and decides or brings the person who does) is
- * the booking worth a call within minutes, not whenever the day allows. The
- * webhook already decides it for Meta (QualifiedSchedule); this records the
- * same verdict where the dashboard can read it:
+ * starts now, and decides or brings the person who does) is the booking worth
+ * a call within minutes, not whenever the day allows. The Cal.com webhook
+ * decides it when she books; this records the verdict where the dashboard can
+ * read it:
  *
  *   "Ideal Client"     Y
  *   "Ideal Client At"  ISO time the verdict was made
@@ -55,8 +55,8 @@ export function idealStampData(
 
 /**
  * Writes the verdict on her newest row. Never throws: it runs in the
- * webhook's after(), after Schedule and QualifiedSchedule have gone, and a
- * sheet problem must cost only the badge.
+ * webhook's after(), after Schedule has gone, and a sheet problem must cost
+ * only the badge.
  */
 export async function stampIdealClient(
   deps: { sheets: SheetsClient; spreadsheetId: string; sheetName: string },

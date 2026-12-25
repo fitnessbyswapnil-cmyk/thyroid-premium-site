@@ -2,9 +2,9 @@
  * A small markdown-to-HTML converter for the two policy texts (Terms of
  * Service and the No-Refund Policy).
  *
- * Dependency-free on purpose: the Workers bundle is capped at 3 MB gzipped
- * and the policies use only a handful of constructs, so a full CommonMark
- * parser would be dead weight. It handles exactly what they use:
+ * Dependency-free on purpose: the policies use only a handful of constructs,
+ * so a full CommonMark parser would be dead weight in the Workers bundle. It
+ * handles exactly what they use:
  *
  *   - `#`, `##`, `###` headings, each with an id slug (see `slugify`);
  *   - `**bold**`;

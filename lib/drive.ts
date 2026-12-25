@@ -38,7 +38,7 @@
  * a folder shared with it, because reading needs no storage.
  *
  * No googleapis import here, deliberately: the bridge is one fetch, and the
- * Drive client is a large share of a bundle with a 3 MB ceiling.
+ * Drive client would add a large module to the worker's bundle.
  *
  * V2 — ONE FOLDER PER CLIENT (Nov 2026)
  * Everything about one woman lands in one folder, "<Name> · <10 digits>",

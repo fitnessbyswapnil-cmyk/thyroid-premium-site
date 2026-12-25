@@ -7,7 +7,7 @@
  * all; /api/events and the programme Purchase read the code for EVERY request,
  * so setting it for one test would have moved every real visitor's Lead, and a
  * real ₹20,000 sale, into Test Events. His 28-Nov 11:20 test reached Meta as a
- * counted Lead, Schedule, QuizComplete and QualifiedSchedule.
+ * counted Lead, Schedule and QuizComplete.
  *
  * Now every server sender asks lib/owner-filter metaRoutingFor(): a real woman
  * is sent with no code, whatever the env says; the owner is sent under a valid
@@ -213,7 +213,7 @@ test("/api/quiz-lead decides once, before after(), and applies it to QuizComplet
   }
 });
 
-test("/api/cal-webhook returns 200 for the owner without sending, and routes both events", () => {
+test("/api/cal-webhook returns 200 for the owner without sending, and routes its Schedule", () => {
   const decide = CAL.indexOf("const routing = metaRoutingFor({ name, email, phone })");
   const skip = CAL.indexOf("if (!routing.send) {", decide);
   const schedule = CAL.indexOf("sendCAPIEvent('Schedule'");
@@ -221,7 +221,6 @@ test("/api/cal-webhook returns 200 for the owner without sending, and routes bot
   assert.match(CAL.slice(skip, schedule), /return NextResponse\.json\(\{ received: true,/, "still a 200 for Cal.com");
   assert.doesNotMatch(CAL, /\/swapnil\/i\.test\(email\)/, "the email substring rule is gone");
   assert.match(CAL.slice(schedule, CAL.indexOf("})", schedule)), /\n\s*testCode,\n/);
-  assert.match(CAL, /\.\.\.\(testCode \? \{ testCode \} : \{\}\),/, "QualifiedSchedule shares the decision");
 });
 
 // Integration of #218 with #220: /api/events is the PageView-only relay and

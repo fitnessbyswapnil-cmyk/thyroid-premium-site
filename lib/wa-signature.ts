@@ -3,9 +3,8 @@
  *
  * Meta signs every webhook delivery with the App Secret of the app that holds
  * the subscription: the header X-Hub-Signature-256 is "sha256=" followed by
- * the hex HMAC-SHA256 of the RAW request body. Until this existed the route
- * trusted any caller, so anyone who found the URL could write rows into the
- * Messages tab and fire ReportReceived to Meta for any phone number.
+ * the hex HMAC-SHA256 of the RAW request body. The route runs this check
+ * before it processes anything in a delivery.
  *
  * THE SECRET MUST BE SET ON THE WORKER (WA-07)
  * With WHATSAPP_APP_SECRET unset there is nothing to check with: the verdict
@@ -60,7 +59,7 @@ export function signatureModeOf(raw: string | null | undefined): SignatureMode {
 export type SignatureGate = {
   /** Answer `status` and process nothing. */
   reject: boolean;
-  /** May this body fire Meta events (ReportReceived) or record a STOP? Only one whose signature was proven. */
+  /** May this body record a STOP, start a reply or raise an alert? Only one whose signature was proven. */
   trusted: boolean;
   /** One log line for this request, or "" when there is nothing worth saying. */
   log: string;

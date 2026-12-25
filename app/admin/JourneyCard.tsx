@@ -770,10 +770,10 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
 
       {card.badge || card.ideal ? (
         <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {/* Ideal client (lib/ideal-client-stamp): budget, urgency, metro and
-              the decision all fit. The booking to reach first. */}
+          {/* Ideal client (lib/ideal-client-stamp): budget, urgency and the
+              decision all fit. The booking to reach first. */}
           {card.ideal ? (
-            <StatusPill t={t} tone="ok" title="Can invest, starts now, metro, and decides or brings the person who does">
+            <StatusPill t={t} tone="ok" title="Can invest, starts now, and decides or brings the person who does">
               Ideal client
             </StatusPill>
           ) : null}

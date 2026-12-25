@@ -1,28 +1,21 @@
 /**
- * QuizComplete and QualifiedSchedule send value and currency to Meta, and
- * nothing about her quiz (Phase D rows 577 and 579).
+ * QuizComplete sends value and currency to Meta, and nothing about her quiz
+ * (Phase D rows 577 and 579). These pin the exact keys three ways: the
+ * builder, the request body sendCAPIEvent actually posts, and the send block
+ * in the route source (routes cannot be loaded by this test runner).
  *
- * Before 30-Nov-2026 QuizComplete (quiz_<leadId>) carried the thyroid pattern
- * score, the lead tier and a decides_alone flag, and QualifiedSchedule
- * (qsched_<uid>) carried the lead score, all on a dataset Meta has flagged
- * under its health-data terms. These pin the exact keys three ways: the
- * builders, the request body sendCAPIEvent actually posts, and the two send
- * blocks in the route source (routes cannot be loaded by this test runner).
+ * The ideal-client verdict stays in the house: the last tests hold that the
+ * booking webhook decides it, and that no live file sends it anywhere as an
+ * event of its own.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { quizCompleteCustomData, qualifiedScheduleCustomData } from "./meta-custom-data.ts";
+import { quizCompleteCustomData } from "./meta-custom-data.ts";
 
 test("QuizComplete custom_data is exactly value and currency, both as before", () => {
   const cd = quizCompleteCustomData();
-  assert.deepEqual(Object.keys(cd).sort(), ["currency", "value"]);
-  assert.deepEqual(cd, { value: 0, currency: "INR" });
-});
-
-test("QualifiedSchedule custom_data is exactly value and currency, both as before", () => {
-  const cd = qualifiedScheduleCustomData();
   assert.deepEqual(Object.keys(cd).sort(), ["currency", "value"]);
   assert.deepEqual(cd, { value: 0, currency: "INR" });
 });
@@ -39,7 +32,6 @@ const { sendCAPIEvent } = await import("./server-tracking.ts");
 
 for (const [name, eventId, build] of [
   ["QuizComplete", "quiz_lead_test_1", quizCompleteCustomData],
-  ["QualifiedSchedule", "qsched_uid_test_1", qualifiedScheduleCustomData],
 ] as const) {
   test(`${name}: the posted event's custom_data keys are value and currency, and the event_id is unchanged`, async () => {
     posted.length = 0;
@@ -61,7 +53,7 @@ for (const [name, eventId, build] of [
   });
 }
 
-// ── The routes use the builders, and nothing else, in those two sends ───────
+// ── The route uses the builder, and nothing else, in that send ──────────────
 const root = (p: string) => join(import.meta.dirname, "..", p);
 const QUIZ_ROUTE = readFileSync(root("app/api/quiz-lead/route.ts"), "utf8");
 const CAL_ROUTE = readFileSync(root("app/api/cal-webhook/route.ts"), "utf8");
@@ -86,13 +78,6 @@ test("/api/quiz-lead's QuizComplete send uses the builder and carries no score, 
   assert.doesNotMatch(block, /\bscore\s*:|\btier\s*:|decides_alone/);
 });
 
-test("/api/cal-webhook's QualifiedSchedule send uses the builder and carries no score", () => {
-  const block = sendBlock(CAL_ROUTE, "QualifiedSchedule");
-  assert.match(block, /customData: qualifiedScheduleCustomData\(\),/);
-  assert.match(block, /eventId: `qsched_\$\{uid\}`,/, "the QualifiedSchedule event_id is unchanged");
-  assert.doesNotMatch(block, /\bscore\s*:/);
-});
-
 test("QuizComplete still fires on the same condition, inside the bot-check fence", () => {
   const fence = QUIZ_ROUTE.indexOf("if (str(payload.phone) && !unverified) {");
   assert.ok(fence > 0);
@@ -103,25 +88,56 @@ test("QuizComplete still fires on the same condition, inside the bot-check fence
   assert.ok(QUIZ_ROUTE.indexOf('sendCAPIEvent("QuizComplete"') > cond);
 });
 
-test("QualifiedSchedule fires only for the ideal client, from after() (2-Dec-2026)", () => {
+// ── The ideal-client verdict: decided on a booking, sent nowhere ─────────────
+
+test("the booking webhook decides ideal client from her answers, from after(), and sends only Schedule", () => {
   assert.match(CAL_ROUTE, /const verdict = idealClientVerdict\(found\?\.answers\)/);
-  assert.match(CAL_ROUTE, /if \(verdict\.ideal\) \{\s*\n\s*const q = await sendCAPIEvent\('QualifiedSchedule'/);
   assert.match(CAL_ROUTE, /after\(qualifyBooking\)/);
-  // The score bar and its fallbacks are gone: the decision is the answers.
+  // The decision is the answers, never a score.
   assert.doesNotMatch(CAL_ROUTE, /QUALIFIED_MIN_SCORE|qScore|qualifiedScore\(|lookupSheetScore/);
+  // The work in after() holds no Meta send at all.
+  const work = CAL_ROUTE.slice(CAL_ROUTE.indexOf("const qualifyBooking = async () => {"), CAL_ROUTE.indexOf("after(qualifyBooking)"));
+  assert.ok(work.length > 0);
+  assert.doesNotMatch(work, /sendCAPIEvent|sendToCAPI|eventId|userData/);
 });
 
-test("an unreadable sheet sends NO QualifiedSchedule, and her answers never reach Meta", () => {
-  const block = sendBlock(CAL_ROUTE, "QualifiedSchedule");
-  for (const k of ["budget", "timing", "city", "decisionMaker", "partnerOnCall", "answers", "verdict", "reasons"]) {
-    assert.doesNotMatch(block, new RegExp(`\\b${k}\\s*:`), `${k} must not be in the event`);
-  }
-  // The lookup's catch returns before any send.
+test("an unreadable sheet stops the check, and the log carries reason codes, never her answers", () => {
+  // The lookup's catch returns before the badge and the alert.
   const a = CAL_ROUTE.indexOf("found = await lookupSheetAnswers(");
-  const fail = CAL_ROUTE.indexOf("QualifiedSchedule not sent: answers could not be read", a);
+  const fail = CAL_ROUTE.indexOf("Ideal client not checked: answers could not be read", a);
   const ret = CAL_ROUTE.indexOf("return", fail);
-  const send = CAL_ROUTE.indexOf("sendCAPIEvent('QualifiedSchedule'", a);
-  assert.ok(a > 0 && fail > a && ret > fail && ret < send, "the failed lookup returns before the send");
-  // The log carries reason codes, never her answers.
+  const stamp = CAL_ROUTE.indexOf("stampIdealClientOnSheet(found?.rows", a);
+  const alert = CAL_ROUTE.indexOf("await sendOwnerAlert(", a);
+  assert.ok(a > 0 && fail > a && ret > fail && ret < stamp && stamp < alert, "the failed lookup returns before the badge and the alert");
   assert.match(CAL_ROUTE, /ideal: no \(\$\{verdict\.reasons\.join\(','\)\}\)/);
+});
+
+/** Every .ts and .tsx file under app/ and lib/, tests left out. */
+const liveFiles = (): string[] =>
+  ["app", "lib"].flatMap((dir) =>
+    (readdirSync(root(dir), { recursive: true }) as string[])
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+      .map((f) => `${dir}/${f}`),
+  );
+
+// Any string that is one of the two event names or their dataLayer names, or
+// that starts with one of the two id prefixes. Comments name events without
+// quotes, so they do not count.
+const FIT_EVENTS = /['"`]Qualified(?:Lead|Schedule)['"`]|['"`]qualified_(?:lead|schedule)['"`]|['"`]q(?:lead|sched)_/i;
+
+test("no live file sends or pushes QualifiedSchedule or QualifiedLead", () => {
+  const files = liveFiles();
+  assert.ok(files.length > 200 && files.includes("app/api/cal-webhook/route.ts") && files.includes("app/lib/analytics.ts"), "the live files were found");
+  // The one line that may name it: the retry query's condition, which leaves its rows out.
+  const live = (f: string) => readFileSync(root(f), "utf8").replace("event_name <> 'QualifiedSchedule'", "");
+  assert.deepEqual(files.filter((f) => FIT_EVENTS.test(live(f))), []);
+  // What the guard must catch, in the forms this code base writes an event.
+  for (const line of [
+    "await sendCAPIEvent('QualifiedSchedule', {",
+    'sendCAPIEvent("QualifiedLead", {',
+    'pushEvent({ event: "qualified_lead" })',
+    "event: 'qualified_schedule',",
+    "eventId: `qsched_${uid}`,",
+    "eventId: `qlead_${leadId}`,",
+  ]) assert.match(line, FIT_EVENTS, line);
 });

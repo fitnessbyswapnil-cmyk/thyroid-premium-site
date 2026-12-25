@@ -15,7 +15,7 @@ import { budgetAnswer, scoreBooking } from "./lead-score.ts";
 import { bandOf, leadScore100, type LeadAnswers } from "./lead-score-100.ts";
 import { budgetRank, budgetShort } from "./budget-rank.ts";
 import { answerLinesOf } from "./duet-desk.ts";
-import { qualifiedScheduleCustomData, quizCompleteCustomData, scheduleCustomData } from "./meta-custom-data.ts";
+import { quizCompleteCustomData, scheduleCustomData } from "./meta-custom-data.ts";
 
 type Row = {
   answer: string;
@@ -36,7 +36,7 @@ type Row = {
 const OLD: Row[] = [
   { answer: "I can invest ₹50,000", ideal: [true, true], tier: 30, booking: 26, desk: 25, rank: 3, short: "₹20k+" },
   { answer: "I can invest ₹30,000", ideal: [true, true], tier: 30, booking: 24, desk: 25, rank: 3, short: "₹20k+" },
-  { answer: "I can invest ₹15,000", ideal: [true, false], tier: 15, booking: 17, desk: 12, rank: 2, short: "₹10–20k" },
+  { answer: "I can invest ₹15,000", ideal: [false, false], tier: 15, booking: 17, desk: 12, rank: 2, short: "₹10–20k" },
   { answer: "I'll decide on the call", ideal: [false, false], tier: 15, booking: 18, desk: 10, rank: 0, short: "Plan first" },
   // Still offered, unchanged. Only its label on the Leads list is its own.
   { answer: "Not right now", ideal: [false, false], tier: 0, booking: 18, desk: 0, rank: 0, short: "Not now" },
@@ -50,6 +50,7 @@ const old = (answer: string) => OLD.find((r) => r.answer === answer)!;
 const NEW: Row[] = [
   { ...old("I can invest ₹30,000"), answer: BUDGET_ONE_PAYMENT },
   { ...old("I can invest ₹30,000"), answer: BUDGET_TWO_PARTS },
+  // ideal: no partner answer in this table, so it does not count here.
   { ...old("I can invest ₹15,000"), answer: BUDGET_DISCUSS, short: "Asks at home" },
 ];
 
@@ -101,7 +102,9 @@ test("a new answer gives the same score, tier and band as the old one it replace
         ]) {
           const at = `${now} / ${timing} / ${city} / ${decision} / ${partner}`;
           const ideal = (budget: string) => idealClientVerdict({ budget, timing, city, decisionMaker: decision, partnerOnCall: partner });
-          assert.deepEqual(ideal(now), ideal(before), at);
+          // The one place they differ: ₹15,000 is under the price, so it is never ideal.
+          if (now !== BUDGET_DISCUSS) assert.deepEqual(ideal(now), ideal(before), at);
+          else assert.equal(ideal(before).ideal, false, at);
           const lead = (investment: string) => scoreLead({ investment, timing, city, profession: "Homemaker" });
           assert.deepEqual(lead(now), lead(before), at);
           const booking = (budget: string) =>
@@ -149,7 +152,7 @@ test("the call list shows her answer in her own words", () => {
 });
 
 test("no Meta event carries a budget answer or her work", () => {
-  const sent = JSON.stringify([qualifiedScheduleCustomData(), scheduleCustomData(), quizCompleteCustomData()]);
+  const sent = JSON.stringify([scheduleCustomData(), quizCompleteCustomData()]);
   for (const answer of [...BUDGET_ANSWERS, "Homemaker"]) assert.ok(!sent.includes(answer), answer);
   assert.doesNotMatch(sent, /budget|invest|profession/i);
   // Of the submission, the route's only uses of these two are the sheet write

@@ -340,12 +340,12 @@ async function post(world: World, body: Record<string, unknown>, env: Record<str
 /**
  * The exact request bodies the route sent to Meta, as strings. A live sale of
  * ₹20,000 paid a day before NOW; the same sale as ₹40,000 contracted with
- * ₹20,000 collected; the owner's own sale under a Test Events code.
+ * ₹20,000 collected, which is the same body since 25-Dec-2026 (until then it
+ * carried the contracted 40,000); the owner's own sale under a Test Events code.
  */
 const BODY_LIVE =
   '{"data":[{"event_name":"Purchase","event_id":"program_dq_testlead01","event_time":1796970600,"action_source":"phone_call","user_data":{"em":"9fbdefe2837a03c9225be80e741f316f4d174d1732b719b6abb6477efc1ae9d2","ph":"fb6bbcdb646fb8258ed38470b5dada644280dd3177ed3abbdf732d07066cf13f","fn":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","ln":"e3456bc1f4d270f4a97933758645fdc21e39642b31ca343c1818f7972ac27906","ct":"f082719d0f0d6fd81e6c92b72e0a6b7f101066852ec11a1efac762c299a50c6d","country":"582967534d0f909d196b97f9e6921342777aea87b46fa52df165389db1fb8ccf","external_id":"5205c34e2f62fa8aa0dbac4c72560227f6c66006ab50b0ab50c4e7ffa15bf7d3","fbc":"fb.1.1796707800000.IwAR0testclick0001","fbp":"fb.1.1765171800000.1111111111"},"custom_data":{"value":20000,"currency":"INR","content_name":"coaching_program_3m","content_category":"coaching_program","predicted_ltv":20000,"num_items":1}}]}';
-const BODY_INSTALMENT =
-  '{"data":[{"event_name":"Purchase","event_id":"program_dq_testlead01","event_time":1796970600,"action_source":"phone_call","user_data":{"em":"9fbdefe2837a03c9225be80e741f316f4d174d1732b719b6abb6477efc1ae9d2","ph":"fb6bbcdb646fb8258ed38470b5dada644280dd3177ed3abbdf732d07066cf13f","fn":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","ln":"e3456bc1f4d270f4a97933758645fdc21e39642b31ca343c1818f7972ac27906","ct":"f082719d0f0d6fd81e6c92b72e0a6b7f101066852ec11a1efac762c299a50c6d","country":"582967534d0f909d196b97f9e6921342777aea87b46fa52df165389db1fb8ccf","external_id":"5205c34e2f62fa8aa0dbac4c72560227f6c66006ab50b0ab50c4e7ffa15bf7d3","fbc":"fb.1.1796707800000.IwAR0testclick0001","fbp":"fb.1.1765171800000.1111111111"},"custom_data":{"value":40000,"currency":"INR","content_name":"coaching_program_3m","content_category":"coaching_program","predicted_ltv":40000,"num_items":1}}]}';
+const BODY_INSTALMENT = BODY_LIVE;
 const BODY_OWNER_TEST =
   '{"data":[{"event_name":"Purchase","event_id":"program_dq_testowner01","event_time":1796970600,"action_source":"phone_call","user_data":{"em":"c8cd3c6427301eaf6665bccacd65ddb614527acc843a15463e3faba57124c351","ph":"d15ca750a8ed4255ccca0a82876e8a2a68d592cd34e6a37bf1313dcc0573d8f0","fn":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","ln":"4c1029697ee358715d3a14a2add817c4b01651440de808371f78165ac90dc581","ct":"f082719d0f0d6fd81e6c92b72e0a6b7f101066852ec11a1efac762c299a50c6d","country":"582967534d0f909d196b97f9e6921342777aea87b46fa52df165389db1fb8ccf"},"custom_data":{"value":20000,"currency":"INR","content_name":"coaching_program_3m","content_category":"coaching_program","predicted_ltv":20000,"num_items":1}}],"test_event_code":"TEST11111"}';
 
@@ -457,7 +457,7 @@ test("Meta Sent cleared by hand: the ledger's event id stops the second Purchase
   });
 });
 
-test("a sale on instalments: Purchase carries the contracted value, the sheet also keeps what was collected", async () => {
+test("a sale on instalments: Purchase carries what she really paid, the sheet keeps the agreed price and what was collected", async () => {
   const t = await post(newWorld(), saleBody({ value: "40000", collected: 20000 }));
   assert.deepEqual(t, {
     status: 200,
@@ -467,13 +467,13 @@ test("a sale on instalments: Purchase carries the contracted value, the sheet al
       ...readRow(LEAD_ROW),
       saleWrite(LEAD_ROW, ["40000", "Y", "40000", PAID_DAY_BEFORE, "cashfree", "40000", "20000", PAID_DAY_BEFORE, "instalments"]),
       guardRead(LEAD_ROW),
-      stampWrite(LEAD_ROW, "2026-12-12T06:30:00.000Z|Purchase|40000|program_dq_testlead01"),
+      stampWrite(LEAD_ROW, SENT_STAMP),
     ],
     meta: [{ url: META_URL, method: "POST", body: BODY_INSTALMENT }],
     ledger: [ledgerRow("program_dq_testlead01", BODY_INSTALMENT, null)],
     claims: [{ event_id: "program_dq_testlead01", kind: "live", at: NOW }],
   });
-  assert.equal(JSON.parse(BODY_INSTALMENT).data[0].custom_data.value, 40000);
+  assert.equal(JSON.parse(BODY_INSTALMENT).data[0].custom_data.value, 20000);
 });
 
 test("the owner's own sale: Test Events under a valid code, and nothing at all without one", async () => {

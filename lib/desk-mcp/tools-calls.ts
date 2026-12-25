@@ -19,9 +19,11 @@
  *  confirm_roadmap_price { ok, url, price, hasLink }   url: her plan page. hasLink: a payment link is saved for
  *                        that price. A refusal with already_sent carries data: { url, price }, what went.
  *
- *  open_cards            { asOf, sales, prices, sends, reports, unsavedReports, unmarked, askNow }
- *    sales               { kind: "match", orderRef, amount, paidAt, first, row, leadId, phoneLast4, old }
- *                        { kind: "unmatched", orderRef, amount, paidAt, old }   old: past Meta's 7 days
+ *  open_cards            { asOf, sales, notInMeta, prices, sends, reports, unsavedReports, unmarked, askNow }
+ *    sales               { kind: "match", orderRef, amount, paidAt, first, row, leadId, phoneLast4, inMeta, old, late }
+ *                        { kind: "unmatched", orderRef, amount, paidAt, old, late }   old: past Meta's 7 days
+ *                        late: the red line for a payment 2 to 7 days old whose sale Meta does not have, or ""
+ *    notInMeta           the same red lines for sales already recorded, one string each
  *    prices              { bookingUid, name, phone, why, suggested: number | null, tiers: number[] }
  *    sends               { bookingUid, name, phone, why, planUrl, price }
  *    reports             { name, why }
@@ -42,7 +44,7 @@
  *    practice            { scoredCalls, avgMissed, checks: [{ key, label, missed, total }], pitched: { calls, avgPrice, discounted } }
  */
 import { callOutcomeBody } from "../../app/admin/desk-post.ts";
-import { CONFIRM_SALE_ANSWERS, confirmSaleIsOld, type ConfirmSale } from "../confirm-sale.ts";
+import { CONFIRM_SALE_ANSWERS, confirmSaleIsOld, confirmSaleLateLine, saleNotInMetaLine, type ConfirmSale, type SaleNotInMeta } from "../confirm-sale.ts";
 import { markRequestBody } from "../mark-identity.ts";
 import { checklistSummary, type CallRecord } from "../metrics.ts";
 import { isStaleForMeta } from "../payment-date.ts";
@@ -132,11 +134,12 @@ export function openCards(data: unknown): unknown {
   return {
     asOf: str(f.generatedAt),
     sales: list(f.confirmSales).map((s) => {
-      const paid = { orderRef: s.orderRef, amount: s.amount, paidAt: s.paidAt, old: confirmSaleIsOld(s as unknown as ConfirmSale, now) };
+      const paid = { orderRef: s.orderRef, amount: s.amount, paidAt: s.paidAt, old: confirmSaleIsOld(s as unknown as ConfirmSale, now), late: confirmSaleLateLine(s as unknown as ConfirmSale, now) };
       return s.kind === "match"
-        ? { kind: "match", ...paid, first: s.first, row: s.row, leadId: s.leadId, phoneLast4: s.phoneLast4 }
+        ? { kind: "match", ...paid, first: s.first, row: s.row, leadId: s.leadId, phoneLast4: s.phoneLast4, inMeta: s.inMeta === true }
         : { kind: "unmatched", ...paid };
     }),
+    notInMeta: list(f.salesNotInMeta).map((s) => saleNotInMetaLine(s as unknown as SaleNotInMeta)),
     prices: asks("price").map((a) => {
       const suggested = Number(str(a.why).match(/Suggested: ₹([\d,]+)/)?.[1]?.replace(/,/g, ""));
       return { ...askOf(a), suggested: suggested || null, tiers: a.tiers };
@@ -346,7 +349,7 @@ const TOOLS: readonly DeskTool[] = [
     name: "answer_sale_card",
     title: "Hide a payment card",
     description:
-      "Hides one payment card for good: not_a_sale for a payment that was not her programme, payment_handled for one with no lead id that he has dealt with. A yes is record_sale.",
+      "Hides one payment card for good: not_a_sale for a payment that was not her programme, payment_handled for an unmatched one that he has dealt with. A yes is record_sale.",
     input: input(
       {
         orderRef: { type: "string", description: "The card's orderRef", minLength: 1, maxLength: 200 },

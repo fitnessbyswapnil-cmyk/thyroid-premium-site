@@ -41,7 +41,7 @@
  * straight to /session-booked. No InitiateCheckout, no Cashfree order, no
  * orderId — and because /session-booked only mints a Purchase when it can
  * resolve an order id, a free booking correctly reports no revenue. Schedule
- * and QualifiedSchedule are unchanged; both come from /api/cal-webhook.
+ * is unchanged; it comes from /api/cal-webhook.
  *
  * The payment path is gone, not bypassed: /complete-payment, /schedule and the
  * order route were retired in #216 (code in retired/2026-11/), and on 30-Nov
@@ -76,7 +76,7 @@ import {
 } from "react";
 import { generateEventId, markOwnerDevice, pushDL, trackLead } from "@/app/lib/analytics";
 import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
-import { clarityTag, leadTierTag } from "@/app/lib/clarity";
+import { clarityTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
 import ScoreReport, { COACHING_LINE, NextSteps } from "./ScoreReport";
@@ -102,6 +102,7 @@ import { FREE_TIMES_SHOWN, isSlot } from "@/lib/free-times";
 import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
+import { leadLinkSnippet, linkParams } from "@/lib/lead-link";
 import { clearFirstAnswer, firstAnswerStore, readFirstAnswer } from "@/lib/first-answer";
 import { decidesTogether, recallMoneyDecision, rememberMoneyDecision } from "@/lib/booked-page-family";
 import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
@@ -477,10 +478,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   // Resume link from WhatsApp: /decode/quiz?leadId=<id> reopens her result
   // and the booking, nothing asked twice. The link carries her lead id only;
-  // the score she saw is read from her row (lib/decode-resume.ts).
+  // the score she saw is read from her row (lib/decode-resume.ts). By now the
+  // id is out of the address; linkParams() still has it (lib/lead-link.ts).
   useEffect(() => {
     try {
-      const q = new URLSearchParams(window.location.search);
+      const q = linkParams();
       const id = q.get("leadId") || q.get("lead") || "";
       if (!id) return;
       const urlScore = parseResumeScore(q.get("s"));
@@ -524,8 +526,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       setStatusLoaded(true);
     }
   }, []);
+  // The quiz starts with the page, once per load. Her result link, and a reload
+  // of it or Back to it, opens her result instead: no start.
   useEffect(() => {
-    if (autostart) {
+    const link = linkParams();
+    if (autostart && !(link.get("leadId") || link.get("lead"))) {
       pushDL({ event: "decode_quiz_start" });
       clarityTag("funnel_stage", "quiz_started");
     }
@@ -584,7 +589,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // that effect runs after this one.
   useEffect(() => {
     if (!autostart) return;
-    const url = new URLSearchParams(window.location.search);
+    const url = linkParams();
     if (url.get("leadId") || url.get("lead")) return;
     const store = progressStore();
     if (url.get(QUESTIONS[0].id) || readFirstAnswer(firstAnswerStore(), QUESTIONS)) { clearProgress(store); return; }
@@ -623,7 +628,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const tapStore = firstAnswerStore();
     const tapped = readFirstAnswer(tapStore, QUESTIONS);
     clearFirstAnswer(tapStore);
-    const url = new URLSearchParams(window.location.search);
+    const url = linkParams();
     // A WhatsApp resume link has its own path (the first effect above).
     if (url.get("leadId") || url.get("lead")) return;
     const fromUrl = url.get(first.id);
@@ -777,7 +782,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // on Event Match Quality against Lead's 9.3 because it was reaching Meta
     // with four keys instead of nine — no click id, no browser id, no IP, no
     // user agent. Those last two the server adds; these two only exist here.
-    const utms = getUtmParams(); const fbclid = getFbclid(); const visitorId = getVisitorId();
+    let utms: Record<string, string> = {}; let fbclid = ""; let visitorId = "";
+    try {
+      utms = getUtmParams(); fbclid = getFbclid(); visitorId = getVisitorId();
+    } catch { /* blocked storage: her answers are posted without them */ }
     const fbcCookie = getFbc(); const fbpCookie = getFbp();
     let counted = true;
     // Did the server take the submission? Read only for the "Sent to
@@ -816,11 +824,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // Display only; never sent anywhere.
     rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision);
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
-    // Clarity session tags (app/lib/clarity): the stage and the quality tier
-    // only, never her answers, so recordings can be filtered to ideal clients.
+    // Clarity session tag (app/lib/clarity): the stage only, never her answers.
     clarityTag("funnel_stage", "quiz_completed");
-    const tierTag = leadTierTag(leadNow.tier);
-    if (tierTag) clarityTag("lead_tier", tierTag);
     // Her number, to show back under the score: only when the server saved
     // the submission and counted it, which is when her result is on its way.
     const onItsWay = saved && counted;
@@ -1530,6 +1535,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 function Shell({ children, announce }: { children: React.ReactNode; announce?: string }) {
   return (
     <section id="quiz" className={s.root} style={{ scrollMarginTop: 12 }}>
+      {/* Takes her lead id out of the address while the page is still being
+          parsed, before GTM runs (lib/lead-link.ts). */}
+      <script dangerouslySetInnerHTML={{ __html: leadLinkSnippet() }} />
       {announce !== undefined && (
         <p className="sr-only" aria-live="polite">
           {announce}

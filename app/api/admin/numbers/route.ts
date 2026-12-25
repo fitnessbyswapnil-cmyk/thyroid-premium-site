@@ -6,6 +6,8 @@
  *   creatives  which ad brought clients, clients first
  *   whoPays    paying clients by city, age band, profession, who decides,
  *              and days from first row to payment
+ *   weeklyFit  women who finished the quiz in the last 7 days and the 7 before,
+ *              and how many are ideal clients (lib/ideal-client)
  *   health     the desk's one dot, green or red with the reason
  *              (lib/health-alerts), and since when each red check has been red
  *
@@ -30,7 +32,7 @@ import {
   healthDot, healthReport, readHealthAlertInputs, readHealthHeartbeats, waFailureRateOf,
   type AdsCacheView, type HealthReport,
 } from "@/lib/health-alerts";
-import { NUMBERS_WINDOWS, PROFESSION_HEADERS, numbersOf, professionByRowOf, type NumbersResponse } from "@/lib/numbers";
+import { NUMBERS_WINDOWS, PROFESSION_HEADERS, numbersOf, professionByRowOf, weeklyFitOf, type NumbersResponse } from "@/lib/numbers";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +83,7 @@ export async function GET(req: NextRequest) {
         daily: ads?.daily ?? null,
         professionOfRow: (row) => professionByRow.get(row) ?? "",
       }),
+      weeklyFit: weeklyFitOf(journeys, now),
       spendAsOf: ads?.asOf ?? null,
       health,
     };

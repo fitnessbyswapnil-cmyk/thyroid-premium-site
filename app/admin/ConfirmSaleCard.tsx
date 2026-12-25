@@ -9,11 +9,16 @@
  * goes through, with her row's lead id and last 4 phone digits
  * (lib/confirm-sale confirmSaleRequest). Nothing here talks to Meta. A payment
  * older than 7 days shows the tick ticked and locked, and is saved without
- * being sent. "Not a programme sale" hides the card for good.
+ * being sent. "Not a programme sale" hides the card for good. When the payment
+ * itself already reached Meta (lib/payment-purchase) the card says so, and
+ * "Yes" only records the sale on her row.
  *
- * A payment with no lead id: one line with the amount and the date, and a
- * button to hide it once he has marked the sale on her own card. No row is
- * ever guessed.
+ * A payment that matches no woman, or more than one: "Is this a sale?", with
+ * the amount and the date, and a button to hide it once he has marked the sale
+ * on her own card. No row is ever guessed.
+ *
+ * A payment 2 to 7 days old whose sale Meta does not have carries a red line,
+ * and so does a recorded sale Meta never received (SalesNotInMeta).
  *
  * Which payments are listed is the server's (lib/pay-asks). The words are
  * lib/confirm-sale and lib/sale-words.
@@ -25,8 +30,8 @@ import { useOnce } from "./RowTools";
 import type { CardHooks } from "./JourneyCard";
 import {
   CONFIRM_SALE_WORDS, NOT_A_SALE_KIND, PAYMENT_HANDLED_KIND,
-  confirmSaleIsOld, confirmSaleLine, confirmSaleRequest, unmatchedPaymentLine,
-  type ConfirmSale, type ConfirmSaleAnswer,
+  confirmSaleIsOld, confirmSaleLateLine, confirmSaleLine, confirmSaleRequest, saleNotInMetaLine, unmatchedPaymentLine,
+  type ConfirmSale, type ConfirmSaleAnswer, type SaleNotInMeta,
 } from "@/lib/confirm-sale";
 import { saleRefusalText, saleSavedText } from "@/lib/sale-words";
 
@@ -48,12 +53,12 @@ async function hide(adminKey: string, orderRef: string, answer: ConfirmSaleAnswe
 /** The payment's amount as a large figure in the tinted head. The sentence below says it in full. */
 const bigAmount = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
-function Frame({ t, amount, children }: { t: Tokens; amount: number; children: React.ReactNode }) {
+function Frame({ t, title, amount, children }: { t: Tokens; title: string; amount: number; children: React.ReactNode }) {
   return (
     <div style={{ background: t.card, border: `1px solid ${t.hairline}`, borderRadius: RADIUS.card, overflow: "hidden",
       boxShadow: `0 1px 2px ${t.shadowSoft}, 0 12px 32px -16px ${t.shadow}`, fontFamily: FONT.sans }}>
       <div style={{ background: t.amberTint, padding: "18px 24px 16px" }}>
-        <div style={{ fontSize: FS.sm, fontWeight: 600, lineHeight: 1.3, color: t.amber }}>{CONFIRM_SALE_WORDS.title}</div>
+        <div style={{ fontSize: FS.sm, fontWeight: 600, lineHeight: 1.3, color: t.amber }}>{title}</div>
         <div aria-hidden="true" style={{ marginTop: 4, fontFamily: FONT.serif, fontSize: FS.x2, fontWeight: 700, letterSpacing: "-0.02em",
           lineHeight: 1.2, color: t.ink1, fontVariantNumeric: "tabular-nums" }}>
           {bigAmount(amount)}
@@ -65,6 +70,11 @@ function Frame({ t, amount, children }: { t: Tokens; amount: number; children: R
 }
 
 const lineStyle = (t: Tokens): React.CSSProperties => ({ margin: 0, fontSize: FS.md, lineHeight: 1.5, color: t.ink1 });
+
+/** The red line: Meta does not have this sale. Renders nothing when there is nothing to say. */
+function LateLine({ t, text }: { t: Tokens; text: string }) {
+  return text ? <div style={{ marginTop: 10, fontSize: FS.base, fontWeight: 600, lineHeight: 1.5, color: t.clay }}>{text}</div> : null;
+}
 
 function MatchedCard({ t, hooks, nowMs, sale }: Shared & { sale: Matched }) {
   const once = useOnce();
@@ -120,8 +130,10 @@ function MatchedCard({ t, hooks, nowMs, sale }: Shared & { sale: Matched }) {
     });
 
   return (
-    <Frame t={t} amount={sale.amount}>
+    <Frame t={t} title={CONFIRM_SALE_WORDS.title} amount={sale.amount}>
       <div style={lineStyle(t)}>{confirmSaleLine(sale)}</div>
+      {sale.inMeta ? <div style={{ marginTop: 10, fontSize: FS.base, lineHeight: 1.5, color: t.ink2 }}>{CONFIRM_SALE_WORDS.inMeta}</div> : null}
+      <LateLine t={t} text={confirmSaleLateLine(sale, nowMs)} />
       {old ? (
         <label style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, padding: "10px 14px", borderRadius: RADIUS.cell,
           background: t.sunk, fontSize: FS.base, lineHeight: 1.45, color: t.ink1 }}>
@@ -142,7 +154,7 @@ function MatchedCard({ t, hooks, nowMs, sale }: Shared & { sale: Matched }) {
   );
 }
 
-function UnmatchedCard({ t, hooks, sale }: Shared & { sale: Extract<ConfirmSale, { kind: "unmatched" }> }) {
+function UnmatchedCard({ t, hooks, nowMs, sale }: Shared & { sale: Extract<ConfirmSale, { kind: "unmatched" }> }) {
   const once = useOnce();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -165,8 +177,9 @@ function UnmatchedCard({ t, hooks, sale }: Shared & { sale: Extract<ConfirmSale,
     });
 
   return (
-    <Frame t={t} amount={sale.amount}>
+    <Frame t={t} title={CONFIRM_SALE_WORDS.titleUnmatched} amount={sale.amount}>
       <div style={lineStyle(t)}>{unmatchedPaymentLine(sale)}</div>
+      <LateLine t={t} text={confirmSaleLateLine(sale, nowMs)} />
       <div style={{ marginTop: 12 }}>
         <Button t={t} variant="quiet" size="sm" busy={busy} onClick={() => void done()}>
           {CONFIRM_SALE_WORDS.unmatchedDone}
@@ -174,6 +187,18 @@ function UnmatchedCard({ t, hooks, sale }: Shared & { sale: Extract<ConfirmSale,
       </div>
       {err ? <div style={{ marginTop: 10, fontSize: FS.sm, lineHeight: 1.5, color: t.clay }}>{err}</div> : null}
     </Frame>
+  );
+}
+
+/** One red line for each recorded sale that Meta does not have. Renders nothing when there is none. */
+export function SalesNotInMeta({ t, sales }: { t: Tokens; sales: readonly SaleNotInMeta[] }) {
+  if (sales.length === 0) return null;
+  return (
+    <div role="status" style={{ marginTop: 24, padding: "14px 18px", borderRadius: RADIUS.card, background: t.clayTint, fontFamily: FONT.sans }}>
+      {sales.map((sale, i) => (
+        <div key={sale.row} style={{ marginTop: i ? 8 : 0, fontSize: FS.base, fontWeight: 600, lineHeight: 1.5, color: t.clay }}>{saleNotInMetaLine(sale)}</div>
+      ))}
+    </div>
   );
 }
 

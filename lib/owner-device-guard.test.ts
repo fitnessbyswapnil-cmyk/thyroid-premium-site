@@ -201,12 +201,11 @@ test("storage that cannot be read is a visitor's: every push still goes out once
 
 // ── What the guard leaves alone ──────────────────────────────────────────────
 
-test("on an owner device the other pushes are untouched: page_view, cta_click, initiate_checkout", () => {
+test("on an owner device the other pushes are untouched: page_view, cta_click", () => {
   local.set(OWNER_DEVICE_MARKER, "1");
   A.trackPageView("/decode");
   A.trackCtaClick("hero", "Start");
-  A.trackInitiateCheckout();
-  assert.deepEqual(events(), ["page_view", "cta_click", "initiate_checkout"]);
+  assert.deepEqual(events(), ["page_view", "cta_click"]);
 });
 
 test("the once-per-booking claim is still made on an owner device, so a reload cannot fire either", () => {

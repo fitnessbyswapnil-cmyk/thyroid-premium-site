@@ -29,7 +29,7 @@ import { DARK, FONT, FS, LIGHT, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { ScoreChip } from "./ui/LeadExtras";
 import { StepChips } from "./ui/JourneySteps";
-import { ConfirmSales } from "./ConfirmSaleCard";
+import { ConfirmSales, SalesNotInMeta } from "./ConfirmSaleCard";
 import { PaidControl, type CardHooks } from "./JourneyCard";
 import { markOwnerDevice } from "./adminKey";
 import { useOnce } from "./RowTools";
@@ -141,6 +141,7 @@ export default function Aaj({ adminKey, dark = false }: { adminKey: string; dark
 
       {feed ? (
         <>
+          <SalesNotInMeta t={t} sales={feed.salesNotInMeta ?? []} />
           <Section t={t} title="Calls" count={calls.length}>
             <Calls t={t} calls={calls} nowMs={nowMs} />
           </Section>

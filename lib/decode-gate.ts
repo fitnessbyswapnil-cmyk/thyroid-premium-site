@@ -72,8 +72,8 @@ export const NURTURE_TIMING_ANSWERS: readonly string[] = [
  * The budget answer that means "I cannot pay for coaching now": the same
  * string the quiz's budget question shows (lib/budget-answers.ts).
  * Written out here, not imported: with the import the build copies shared
- * code into every route and the worker goes over the 3 MiB limit. The gate
- * test holds the two equal.
+ * code into every route and the worker grows. The gate test holds the two
+ * equal.
  */
 export const NURTURE_MONEY_ANSWER = "Not right now";
 

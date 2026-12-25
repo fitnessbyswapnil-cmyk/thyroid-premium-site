@@ -5,9 +5,9 @@
  *
  * WHY A SECOND WORKER
  * Printing a PDF needs a real browser, and the only one a Worker can drive is
- * Cloudflare's Browser Run through @cloudflare/puppeteer. That library is far
- * too large for this app: the main worker is already ~2.3 MB of a 3 MB
- * gzipped ceiling on the Free plan. So the browser lives in a tiny worker of
+ * Cloudflare's Browser Run through @cloudflare/puppeteer. That library is
+ * large, and only the PDF needs it, so it stays out of the main worker's
+ * bundle and start-up. The browser lives in a tiny worker of
  * its own with no route and no public address, and this module only POSTs it
  * the HTML over a service binding, which costs nothing and adds no latency.
  *

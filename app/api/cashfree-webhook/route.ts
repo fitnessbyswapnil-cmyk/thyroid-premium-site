@@ -8,10 +8,12 @@
  * hosted payment form (`thyroid` ₹5,000, `PersonalizThyroid_Fat_Loss_Blueprint`
  * ₹15,000), one of his payment links, or an API order — is written to:
  *   - her Leads row: Status, Paid, Paid Amount, Paid At, Payment Ref;
- *   - the D1 payments ledger (lib/ledger recordPayment).
- * And nothing else. No event goes to Meta from here: the programme sale reaches
- * Meta as Purchase only when he marks it in Today (/api/admin/mark,
- * lib/meta-conversion). No WhatsApp goes to her from here either.
+ *   - the D1 payments ledger (lib/ledger recordPayment), with the lead id of
+ *     the row it was matched to (lib/payment-owner).
+ * Then, after Cashfree has its answer, lib/payment-purchase sends the sale to
+ * Meta as one Purchase when the payment is ₹10,000 or more and belongs to one
+ * woman with no sale yet. Every other payment of that size is a card on the
+ * desk (lib/pay-asks). No WhatsApp goes to her from here.
  *
  * Until 28-Nov this route sent every payment down the ₹299 fee flow: a
  * MicroPurchase to Meta for the paid amount and payment_receipt_v2 ("choose
@@ -31,7 +33,8 @@
  * route. ₹15,000 and over is programme revenue and a win; ₹300–₹14,999 is
  * "other payments" until her total reaches ₹15,000 or he marks the sale in
  * Today (whether a lone part-payment should count is an open question for the
- * owner, recorded at PROGRAMME_MIN_AMOUNT); ₹299 and under lands on the "₹299
+ * owner, recorded at PROGRAMME_MIN_AMOUNT). That is the dashboard's rule only;
+ * what Meta is told is lib/payment-purchase's. ₹299 and under lands on the "₹299
  * fees" line (never revenue), where the historical consultation fees live — a
  * new one can only be a ₹1 test form or a leftover ₹299 order.
  *
@@ -49,7 +52,7 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { getLedgerDb, recordPayment } from '@/lib/ledger'
 import { PLACEHOLDER_EMAIL } from '@/lib/server-tracking'
-import { normalize, parseLeadId, type Json } from '@/lib/cashfree-payload'
+import { normalize, parseLeadId, paymentTimeMs, type Json } from '@/lib/cashfree-payload'
 import {
   colLetter,
   ensureGridColumns,
@@ -59,7 +62,9 @@ import {
   RESERVED_INDEXES,
 } from '@/lib/lead-sheet'
 import { headerAppendRefusal, headerCellWrites, LEADS_MIN_WIDTH } from '@/lib/header-cells'
-import { planPaidRow, refCellValue } from '@/lib/payment-row'
+import { parseAmountCell, planPaidRow, refCellValue } from '@/lib/payment-row'
+import { whoPaid, type PaymentOwner } from '@/lib/payment-owner'
+import { sendPaymentSale, type PaymentSale } from '@/lib/payment-purchase'
 import { maskText, redactForLog, refForLog } from '@/lib/cashfree-log'
 import { google } from '@/lib/google'
 import { googleClientOptions } from '@/lib/google-fetch'
@@ -90,6 +95,14 @@ const processedOrders = new Set<string>()
  */
 type PaymentRecordResult = 'updated' | 'already_paid' | 'orphan_appended' | 'failed'
 
+type Recorded = {
+  result: PaymentRecordResult
+  /** Whose payment it is (lib/payment-owner). Absent when the sheet could not be read. */
+  owner?: PaymentOwner
+  /** On 'updated' only: what lib/payment-purchase needs of the sheet and the row just written. */
+  paid?: Pick<PaymentSale, 'sheets' | 'spreadsheetId' | 'paidRow' | 'paidBefore'>
+}
+
 async function recordPaymentInSheet(data: {
   refId: string
   leadId: string
@@ -99,14 +112,14 @@ async function recordPaymentInSheet(data: {
   amount: number
   currency: string
   tags: Record<string, string>
-}): Promise<PaymentRecordResult> {
+}): Promise<Recorded> {
   const svcEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL
   const key = process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, '\n')
   const sheetId = process.env.GOOGLE_SHEETS_ID
 
   if (!svcEmail || !key || !sheetId) {
     console.error('[cashfree-webhook] Missing Google Sheets env vars — cannot record payment')
-    return 'failed'
+    return { result: 'failed' }
   }
 
   const auth = new google.auth.GoogleAuth({
@@ -119,7 +132,7 @@ async function recordPaymentInSheet(data: {
   const statusValue = `payment_received|${data.amount}${data.currency}`
   const paidAt = new Date().toISOString()
 
-  // Header + the three match columns, in one batched read.
+  // Header + the three match columns and Status, in one batched read.
   const [headerRes, colsRes] = await Promise.all([
     sheets.spreadsheets.values.get({ spreadsheetId: sheetId, range: `${LEADS_SHEET_NAME}!1:1` }),
     sheets.spreadsheets.values.batchGet({
@@ -129,6 +142,7 @@ async function recordPaymentInSheet(data: {
         `${LEADS_SHEET_NAME}!${colLetter(MATCH_COLUMNS.leadId)}:${colLetter(MATCH_COLUMNS.leadId)}`,
         `${LEADS_SHEET_NAME}!${colLetter(MATCH_COLUMNS.phone)}:${colLetter(MATCH_COLUMNS.phone)}`,
         `${LEADS_SHEET_NAME}!${colLetter(MATCH_COLUMNS.email)}:${colLetter(MATCH_COLUMNS.email)}`,
+        `${LEADS_SHEET_NAME}!${colLetter(STATUS_COLUMN)}:${colLetter(STATUS_COLUMN)}`,
       ],
     }),
   ])
@@ -146,6 +160,8 @@ async function recordPaymentInSheet(data: {
     email: data.email,
     placeholderEmail: PLACEHOLDER_EMAIL,
   })
+  // Judged on the rows as they were before this payment is written.
+  const owner = whoPaid({ leadIds: col(0), phones: col(1), emails: col(2), statuses: col(3) }, data, rowNumber)
 
   const PAID_COLS = ['Paid', 'Paid Amount', 'Paid At', 'Payment Ref']
   const plan = planPaymentColumns(header, PAID_COLS)
@@ -162,9 +178,9 @@ async function recordPaymentInSheet(data: {
   // payment is left to the ledger, which still records it below.
   if (plan.newHeaders.length > 0) {
     const titles = plan.newHeaders.map((h) => h.title).join(', ')
-    const refuse = (why: string): PaymentRecordResult => {
+    const refuse = (why: string): Recorded => {
       console.error(`[cashfree-webhook] NOT appending header(s) ${titles}: ${why}. Payment not written to the sheet (ref=${refForLog(data.refId)}).`)
-      return 'failed'
+      return { result: 'failed', owner }
     }
     const tooNarrow = headerAppendRefusal({ headerLength: header.length, minWidth: LEADS_MIN_WIDTH, newHeaders: plan.newHeaders })
     if (tooNarrow) return refuse(tooNarrow)
@@ -234,7 +250,7 @@ async function recordPaymentInSheet(data: {
     )
     if (rowPlan.action === 'duplicate') {
       console.log(`[cashfree-webhook] Lead row ${rowNumber} already holds this payment (${rowPlan.reason}) — not re-recording (ref=${refForLog(data.refId)})`)
-      return 'already_paid'
+      return { result: 'already_paid', owner }
     }
     if (rowPlan.reason !== 'first') {
       console.log(`[cashfree-webhook] Lead row ${rowNumber} already held a payment; new payment ${refForLog(data.refId)} → Paid Amount ${rowPlan.paidAmount} (${rowPlan.reason})`)
@@ -261,7 +277,8 @@ async function recordPaymentInSheet(data: {
       },
     })
     console.log(`[cashfree-webhook] Payment recorded on existing lead row ${rowNumber} (ref=${refForLog(data.refId)})`)
-    return 'updated'
+    const paidBefore = stored('Paid').trim().toUpperCase() === 'Y' ? parseAmountCell(stored('Paid Amount')) ?? 0 : 0
+    return { result: 'updated', owner, paid: { sheets, spreadsheetId: sheetId, paidRow: rowNumber, paidBefore } }
   }
 
   // No matching lead — append, clearly marked, so it is visible rather than lost.
@@ -287,7 +304,7 @@ async function recordPaymentInSheet(data: {
     insertDataOption: 'INSERT_ROWS',
     requestBody: { values: [row] },
   })
-  return 'orphan_appended'
+  return { result: 'orphan_appended', owner }
 }
 
 // Cashfree pings this when validating an endpoint, and it makes the route
@@ -371,9 +388,9 @@ export async function POST(req: NextRequest) {
     // registered alongside the gateway, one payment could arrive twice — which
     // the ref-keyed guard cannot always catch. A lead row already stamped Paid
     // on this reference is reported as 'already_paid' and not written again.
-    let sheetResult: PaymentRecordResult = 'failed'
+    let recorded: Recorded = { result: 'failed' }
     try {
-      sheetResult = await recordPaymentInSheet({
+      recorded = await recordPaymentInSheet({
         refId: payment.refId,
         leadId,
         name: payment.name,
@@ -389,6 +406,14 @@ export async function POST(req: NextRequest) {
       console.error('[cashfree-webhook] Sheets payment record failed:', sheetsErr instanceof Error ? sheetsErr.message : String(sheetsErr))
     }
 
+    const sheetResult = recorded.result
+    const { owner, paid } = recorded
+    // The lead id stored with the payment: the matched row's. More than one
+    // woman matched: none, so the desk asks. The reference's own otherwise.
+    const herLeadId = owner && owner.women > 0 ? owner.leadId : leadId
+    const nowMs = Date.now()
+    const paidAtMs = paymentTimeMs(body, nowMs)
+
     // Payments ledger (D1): next to the sheet write, never instead of it.
     // Recorded after the response so a ledger outage cannot delay Cashfree's
     // 200. order_ref is the primary key, so a replayed webhook is a no-op. The
@@ -398,17 +423,26 @@ export async function POST(req: NextRequest) {
     if (ledgerDb) {
       const ledgerRow = {
         orderRef: payment.refId,
-        leadId,
+        leadId: herLeadId,
         amount: payment.amount,
         currency: payment.currency,
         status: sheetResult === 'already_paid' ? ('duplicate' as const) : ('paid' as const),
         source,
         sheetResult,
-        paidAtMs: Date.now(),
+        paidAtMs: paidAtMs ?? nowMs,
       }
       after(async () => {
         const written = await recordPayment(ledgerDb, ledgerRow)
         console.log(`[cashfree-webhook] ledger payment ref=${refForLog(ledgerRow.orderRef)} status=${ledgerRow.status} → ${written}`)
+        // The sale, once. A reference the ledger already held is a replay, and
+        // a payment not written on her row now ('already_paid', an orphan row,
+        // a failed write) is never sent.
+        if (!owner || !paid || written === 'exists') return
+        const sale = await sendPaymentSale({
+          ...paid, sheetName: LEADS_SHEET_NAME, owner,
+          amount: payment.amount, currency: payment.currency, paidAtMs, nowMs,
+        })
+        console.log(`[cashfree-webhook] Purchase for ref=${refForLog(ledgerRow.orderRef)}: ${sale.status}`)
       })
     }
 
@@ -417,7 +451,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, duplicate: true, source, leadId })
     }
 
-    // Recorded, and that is all. No Meta event and no WhatsApp: see the header.
+    // Recorded. The Purchase, if any, goes out in after() above. No WhatsApp: see the header.
     console.log(`[cashfree-webhook] ${source} payment of ${payment.amount} ${payment.currency} recorded as a programme payment (sheet=${sheetResult})`)
     return NextResponse.json({ received: true, source, leadId, sheet: sheetResult })
   } catch (err) {

@@ -2,14 +2,14 @@
  * app/admin/numbers-types.ts — the shape the Numbers tab reads, made from
  * GET /api/admin/numbers (lib/numbers NumbersResponse) by numbersReplyFrom,
  * and where it fetches the paying clients' CSV. Types, pure functions (the
- * reply's shape and the words of "Does the score work?"), two addresses and the
- * file name, safe for the browser and for a test.
+ * reply's shape and the words of "Ideal clients" and "Does the score work?"),
+ * two addresses and the file name, safe for the browser and for a test.
  *
  * The tab reads every field with care for it being absent, so a reply that
  * lacks a block costs that block, not the tab.
  */
 import { MIN_BAND_SAMPLE } from "../../lib/lead-score-100.ts";
-import type { BandRow, ByBand, NumbersResponse, WindowNumbers as ServerWindow } from "../../lib/numbers.ts";
+import type { BandRow, ByBand, NumbersResponse, QuizFit, WeeklyFit, WindowNumbers as ServerWindow } from "../../lib/numbers.ts";
 
 export const NUMBERS_URL = "/api/admin/numbers";
 
@@ -40,6 +40,8 @@ export type Share = { label: string; count: number };
 export type NumbersReply = {
   generatedAt: string;
   windows: { d7: WindowNumbers; d30: WindowNumbers };
+  /** Women who finished the quiz and how many are ideal clients, by week; null when the reply has none. */
+  weeklyFit: WeeklyFit | null;
   /** Every programme client since `since` (ISO, null = all time). */
   whoPays: {
     clients: number;
@@ -87,6 +89,7 @@ export function numbersReplyFrom(r: NumbersResponse): NumbersReply {
   return {
     generatedAt: r.generatedAt,
     windows: { d7: win(7), d30: win(30) },
+    weeklyFit: r.weeklyFit ?? null,
     whoPays: {
       clients: d30?.whoPays.clients ?? 0,
       since: new Date(Date.parse(r.generatedAt) - 30 * DAY_MS).toISOString(),
@@ -98,6 +101,12 @@ export function numbersReplyFrom(r: NumbersResponse): NumbersReply {
     },
     health: { dot: r.health.dot, reasons: r.health.reasons, checks: r.health.checks, since: r.health.since ?? {} },
   };
+}
+
+/** PURE. The two weeks of the "Ideal clients" block, in words. */
+export function idealClientsLine({ last7, before7 }: WeeklyFit): string {
+  const of = ({ finished, ideal }: QuizFit, who: string) => (finished === 0 ? "nobody finished the quiz" : `${ideal} of ${finished}${who}`);
+  return `Last 7 days: ${of(last7, " who finished the quiz")}. The 7 days before: ${of(before7, "")}.`;
 }
 
 /** PURE. Paid out of came as "40%", at most 100%; a dash when nobody came. */

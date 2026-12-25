@@ -185,7 +185,7 @@ export type MetaRouting =
  *  - The owner, with a valid code: sent under that code, so it shows in Test
  *    Events and counts nowhere else.
  *  - The owner, with no code: not sent. His 28-Nov 11:20 test reached Meta as a
- *    counted Lead, Schedule, QuizComplete and QualifiedSchedule.
+ *    counted Lead, Schedule and QuizComplete.
  *
  * Event ids, the ledger and dedup are untouched: this only decides whether a
  * send happens and which test code it carries. The ledger already keeps a test

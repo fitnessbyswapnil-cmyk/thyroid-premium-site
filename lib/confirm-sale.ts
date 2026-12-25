@@ -4,24 +4,32 @@
  * The "Confirm this sale" card on Today (DATA-01, OPS-02): what one card
  * holds, the words on it, and the request its button posts.
  *
- * A Cashfree payment writes her row and the D1 payments table, and stops: no
- * event goes to Meta from the payment itself. The card asks the owner whether
- * that payment was her programme sale. His "yes" posts to /api/admin/mark,
- * the route every sale already goes through. This file adds no route to Meta
- * and no event: it only builds the same body the "Did she pay?" control
- * builds, with the amount and the date taken from the payment.
+ * A Cashfree payment of ₹10,000 or more that belongs to one woman is sent to
+ * Meta on its own (lib/payment-purchase). The card asks the owner whether the
+ * payment was her programme sale, so the sale is recorded on her row; for a
+ * payment that matches no woman, or more than one, it is the only way the sale
+ * is found. His "yes" posts to /api/admin/mark, where the "Meta Sent" stamp
+ * stops a second send. This file adds no route to Meta and no event: it only
+ * builds the same body the "Did she pay?" control builds, with the amount and
+ * the date taken from the payment.
  *
  * Which payments get a card is decided on the server (lib/pay-asks.ts).
  */
 import { markRequestBody } from "./mark-identity.ts";
-import { isStaleForMeta } from "./payment-date.ts";
+import { META_ATTRIBUTION_WINDOW_DAYS, isStaleForMeta } from "./payment-date.ts";
 
 /** One payment waiting for his answer. `paidAt` is ISO; `orderRef` is the Cashfree reference. */
 export type ConfirmSale =
   /** Her lead id is on the payment and in the sheet: the row, and who that row is (lib/mark-identity). */
-  | { kind: "match"; orderRef: string; amount: number; paidAt: string; row: number; leadId: string; phoneLast4: string; first: string }
-  /** No lead id on the payment, or one the sheet does not hold: amount and date only. Never matched by name. */
+  | { kind: "match"; orderRef: string; amount: number; paidAt: string; row: number; leadId: string; phoneLast4: string; first: string; /** Meta already has her sale. */ inMeta?: true }
+  /** The payment matches no woman, or more than one: amount and date only. Never matched by name. */
   | { kind: "unmatched"; orderRef: string; amount: number; paidAt: string };
+
+/** A sale recorded on her row that Meta has not received (lib/pay-asks salesNotInMeta). `paidAt` is ISO. */
+export type SaleNotInMeta = { row: number; leadId: string; first: string; amount: number; paidAt: string };
+
+/** A sale this many days old that Meta does not have gets a red line. */
+export const META_LATE_DAYS = 2;
 
 /** booking_claims kind stored by "Not a programme sale" (uid = the order reference). */
 export const NOT_A_SALE_KIND = "not_a_sale";
@@ -48,6 +56,9 @@ export function parseConfirmSaleAnswer(
 
 export const CONFIRM_SALE_WORDS = {
   title: "Confirm this sale",
+  /** The title when no one woman could be found for the payment. */
+  titleUnmatched: "Is this a sale?",
+  inMeta: "Meta already has this sale.",
   yes: "Yes, record the sale",
   notASale: "Not a programme sale",
   /** The tick on a payment older than 7 days: shown ticked, and locked. */
@@ -75,9 +86,31 @@ export function confirmSaleLine(sale: { amount: number; paidAt: string; first: s
   return `Cashfree received ${rupees(sale.amount)} on ${dayOf(sale.paidAt)} from ${sale.first.trim() || "her"}. Is this her programme payment?`;
 }
 
-/** "Cashfree payment of {amount} on {date} has no lead id. Find her and mark the sale on her card." */
+/** "Cashfree received {amount} on {date}, and it does not match one woman in your leads. If it is a sale, find her and mark it on her card." */
 export function unmatchedPaymentLine(sale: { amount: number; paidAt: string }): string {
-  return `Cashfree payment of ${rupees(sale.amount)} on ${dayOf(sale.paidAt)} has no lead id. Find her and mark the sale on her card.`;
+  return `Cashfree received ${rupees(sale.amount)} on ${dayOf(sale.paidAt)}, and it does not match one woman in your leads. If it is a sale, find her and mark it on her card.`;
+}
+
+const DAY_MS = 86_400_000;
+
+/** The last day Meta takes a sale paid at `paidAt`. */
+const lastDayFor = (paidAt: string) => dayOf(new Date(Date.parse(paidAt) + META_ATTRIBUTION_WINDOW_DAYS * DAY_MS).toISOString());
+
+/**
+ * The red line on a card: the payment is 2 to 7 days old and Meta does not
+ * have the sale. "" otherwise. An unmatched payment may already be marked on
+ * her own card, so its line says what to do and not what Meta has.
+ */
+export function confirmSaleLateLine(sale: ConfirmSale, nowMs: number): string {
+  const age = nowMs - Date.parse(sale.paidAt);
+  if (!(age >= META_LATE_DAYS * DAY_MS) || confirmSaleIsOld(sale, nowMs)) return "";
+  if (sale.kind === "unmatched") return `If it is a sale, mark it by ${lastDayFor(sale.paidAt)}. After that Meta does not take it.`;
+  return sale.inMeta ? "" : `Meta does not have this sale yet. Meta takes it until ${lastDayFor(sale.paidAt)}.`;
+}
+
+/** The red line for a sale recorded on her row that Meta has not received. */
+export function saleNotInMetaLine(sale: SaleNotInMeta): string {
+  return `Meta does not have ${sale.first ? `${sale.first}'s` : "her"} sale of ${rupees(sale.amount)}, paid on ${dayOf(sale.paidAt)}. Save it again in the CRM by ${lastDayFor(sale.paidAt)}.`;
 }
 
 /**

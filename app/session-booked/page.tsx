@@ -12,6 +12,7 @@ import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig, calUtmEntries } from "@/lib/cal-metadata";
 import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
+import { bookingLinkParams, leadLinkSnippet } from "@/lib/lead-link";
 import { recordingOkLabel } from "@/lib/consent-wording";
 import { isSlot, timeLabel } from "@/lib/free-times";
 
@@ -273,7 +274,7 @@ function CalcomStep({
           // who does gets her confirmation on a phone the funnel has never
           // messaged. The embed has no read-only option, so the next best thing
           // is to make an override deliberate rather than accidental — and
-          // /api/booking now confirms to both numbers when they differ.
+          // lib/booking-state confirms to both numbers when they differ.
           <p
             className="mb-3 text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)]"
             style={{ color: "var(--t3)" }}
@@ -362,7 +363,7 @@ export default function SessionBooked() {
   useEffect(() => {
     const t = setTimeout(() => setShow(true), 80);
 
-    const p = new URLSearchParams(window.location.search);
+    const p = bookingLinkParams(handoffStore());
     const urlLeadId = p.get("leadId") || "";
     const urlOrderId = p.get("order_id") || p.get("orderId") || "";
     if (urlLeadId) setLeadId(urlLeadId);
@@ -389,9 +390,9 @@ export default function SessionBooked() {
       }
     } catch { /* non-critical */ }
 
-    // Fallback: localStorage empty but leadId is in URL (different browser/device).
+    // Fallback: localStorage empty but her link carried a leadId (different browser/device).
     // Fetch her first name so the greeting still works. That is all the route
-    // returns: a lead id in a URL must not unlock her number or email. Phone
+    // returns: a lead id in a link must not unlock her number or email. Phone
     // and email stay empty here, and the Cal.com form asks for both.
     if (!foundInStorage && urlLeadId) {
       fetch(`/api/leads/${encodeURIComponent(urlLeadId)}`)
@@ -419,13 +420,13 @@ export default function SessionBooked() {
   }, []);
 
   // ── Entitlement check ────────────────────────────────────────────────────────
-  // Runs once on mount against every identifier we hold: the order id from the
-  // URL or the localStorage bridge, and the lead id. The server decides; this
+  // Runs once on mount against every identifier we hold: the order id from her
+  // link or the localStorage bridge, and the lead id. The server decides; this
   // only renders the answer.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const p = new URLSearchParams(window.location.search);
+      const p = bookingLinkParams(handoffStore());
       let oid = p.get("order_id") || p.get("orderId") || "";
       let lid = p.get("leadId") || "";
       try {
@@ -486,13 +487,13 @@ export default function SessionBooked() {
   }, []);
 
   // ── A browser Purchase on page load, fired ONLY when an order id is present ──
-  // The order id comes from the URL (?order_id / ?orderId) or the stored
+  // The order id comes from her link (?order_id / ?orderId) or the stored
   // booking. The free booking arrives with a lead id and no order id, so it
   // never fires this. The Rs 299 checkout that used to supply one is retired
   // (30-Nov-2026). The only known source left is /payment-success, and only IF
   // a kept Cashfree programme form or payment link returns there, which has
   // NOT been checked (owner check, audit INVENTORY #810). If one does, this
-  // fires a second Purchase beside the programme sale the owner marks in Today.
+  // pushes `purchase`, which no live GTM tag listens for (v529).
   // What happens to this block waits on that check.
   //
   // NOT TOUCHED BY THE BOOKING HAND-OFF CHANGE (9-Dec-2026, BK-04 step 7): this
@@ -514,8 +515,8 @@ export default function SessionBooked() {
   useEffect(() => {
     if (purchaseFiredRef.current) return;
 
-    // Resolve the order id from URL first, then from stored booking.
-    const p = new URLSearchParams(window.location.search);
+    // Resolve the order id from her link first, then from stored booking.
+    const p = bookingLinkParams(handoffStore());
     let oid = p.get("order_id") || p.get("orderId") || "";
     let amount: number | undefined;
     let lead: Step1Data | null = step1Data;
@@ -561,9 +562,9 @@ export default function SessionBooked() {
     // There is deliberately NO /api/events leg here. It used to POST
     // event_name "Purchase", which is not in that endpoint's ALLOWED_EVENTS, so
     // every call 400'd — it had never sent anything. Nothing is lost by its
-    // removal: the browser Pixel Purchase fires above, and the paid event that
-    // reaches Meta server-side is MicroPurchase from /api/cashfree-webhook,
-    // carrying the real charged amount under the same Purchase_<orderId> id.
+    // removal: the `purchase` push above has no live GTM tag, and the paid event that
+    // reaches Meta is the programme sale, sent from the server under
+    // program_<leadId> (lib/meta-conversion).
   }, [step1Data]);
 
   // On a confirmed Cal.com booking: store the booking for the booked page
@@ -576,10 +577,11 @@ export default function SessionBooked() {
     if (submittedRef.current) return;
     submittedRef.current = true;
 
-    const storedRaw = localStorage.getItem(NATIVE_BOOKING_KEY);
-    const stored = storedRaw ? JSON.parse(storedRaw) as {
-      step1?: Step1Data;
-    } : null;
+    let stored: { step1?: Step1Data } | null = null;
+    try {
+      const storedRaw = localStorage.getItem(NATIVE_BOOKING_KEY);
+      stored = storedRaw ? JSON.parse(storedRaw) as { step1?: Step1Data } : null;
+    } catch { /* blocked storage: the booked page still opens */ }
 
     // Clear localStorage now that the booking is captured.
     try { localStorage.removeItem(NATIVE_BOOKING_KEY); } catch { /* non-critical */ }
@@ -595,6 +597,10 @@ export default function SessionBooked() {
       className="relative min-h-screen overflow-hidden"
       style={{ background: "var(--bg-page)", color: "var(--t1)" }}
     >
+      {/* Takes her lead id and the order id out of the address while the page
+          is still being parsed, before GTM runs (lib/lead-link.ts). */}
+      <script dangerouslySetInnerHTML={{ __html: leadLinkSnippet() }} />
+
       {/* Ambient brand tints (plum-rose) */}
       <div aria-hidden className="pointer-events-none fixed inset-0 z-0">
         <div

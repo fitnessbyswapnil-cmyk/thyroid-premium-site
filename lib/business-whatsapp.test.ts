@@ -11,9 +11,12 @@ import {
   CONFIRM_TEXT_MARKER,
   CONFIRM_TEXT_OPENING,
   WHATSAPP_BUSINESS_NUMBER,
+  WHATSAPP_HREF,
+  businessChatHref,
   businessWhatsAppNumber,
   confirmCallWhatsAppHref,
   isConfirmSentence,
+  openOnTap,
   reportsWhatsAppHref,
   partnerInviteHref,
 } from "./business-whatsapp.ts";
@@ -83,7 +86,7 @@ test("the confirm words are plain ASCII whatever the browser or her name hands i
 test("the booking-confirmed page builds the confirm link through the same number fallback", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
   assert.match(page, /confirmCallWhatsAppHref\(name, date, time, process\.env\.NEXT_PUBLIC_WHATSAPP_NUMBER\)/);
-  assert.match(page, /href=\{confirmHref\(dispName, dispDate, dispTime\)\}/);
+  assert.match(page, /onClick=\{\(e\) => openOnTap\(e, confirmHref\(dispName, dispDate, dispTime\)\)\}/);
 });
 
 // ── The webhook recognises that sentence (BK-01) ─────────────────────────────
@@ -127,7 +130,7 @@ test("isConfirmSentence: anything without the marker is not it", () => {
 test("the booked page says where the Meet link comes, and the calendar entry says the same", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
   const flat = page.replace(/\s+/g, " ");
-  const button = flat.indexOf("href={confirmHref(dispName, dispDate, dispTime)}");
+  const button = flat.indexOf("openOnTap(e, confirmHref(dispName, dispDate, dispTime))");
   const line = "Your Meet link reaches you on WhatsApp 1 hour before. It is also in your email.";
   assert.ok(button > 0 && flat.indexOf(line) > button, "the line sits under the Confirm on WhatsApp button");
   assert.ok(
@@ -146,4 +149,57 @@ test("the invite she forwards: the slot and 15 minutes, no number, no price, no 
   );
   assert.match(text, /^[\x20-\x7e]*$/);
   assert.doesNotMatch(text, /₹|\brs\b|price|fee|pay|cost|free|thyroid|weight|\bfat\b|health|report|blood|medicine|doctor|coach|consult|swapnil|\b(he|him|husband)\b/i);
+});
+
+// ── The hrefs in the page hold no words (25-Dec-2026) ───────────────────────
+
+/** A stand-in document whose links record what they were when clicked. */
+function withDocument(click: () => void, run: (opened: Record<string, string>[]) => void) {
+  const opened: Record<string, string>[] = [];
+  const g = globalThis as { document?: unknown };
+  const before = g.document;
+  g.document = {
+    createElement: (tag: string) => {
+      const link: Record<string, unknown> = { tag };
+      link.click = () => { click(); opened.push({ ...link } as Record<string, string>); };
+      return link;
+    },
+  };
+  try { run(opened); } finally { if (before === undefined) delete g.document; else g.document = before; }
+}
+
+test("the chat href names the business number and nothing else", () => {
+  assert.equal(businessChatHref(""), `https://wa.me/${WHATSAPP_BUSINESS_NUMBER}`);
+  assert.equal(businessChatHref("447700900123"), "https://wa.me/447700900123");
+  assert.equal(WHATSAPP_HREF, "https://wa.me/");
+});
+
+test("a tap opens the full link once, in a new tab, and stops the plain one", () => {
+  const full = confirmCallWhatsAppHref("Meera", "1 Dec", "10:00 am", "");
+  withDocument(() => {}, (opened) => {
+    let stopped = 0;
+    openOnTap({ preventDefault: () => { stopped++; } }, full);
+    assert.equal(opened.length, 1);
+    assert.deepEqual(
+      { tag: opened[0].tag, href: opened[0].href, target: opened[0].target, rel: opened[0].rel },
+      { tag: "a", href: full, target: "_blank", rel: "noopener noreferrer" },
+    );
+    assert.equal(stopped, 1);
+  });
+});
+
+test("when the full link cannot be opened, the tap keeps the page's own link", () => {
+  withDocument(() => { throw new Error("blocked"); }, () => {
+    let stopped = 0;
+    assert.doesNotThrow(() => openOnTap({ preventDefault: () => { stopped++; } }, "https://wa.me/1?text=x"));
+    assert.equal(stopped, 0);
+  });
+});
+
+test("no href in the booked page is built from her name, date or time", () => {
+  const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
+  const hrefs = [...page.matchAll(/href=\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.deepEqual(hrefs, ["CHAT_HREF", "CALENDAR_HREF", "CHAT_HREF", "WHATSAPP_HREF"]);
+  assert.match(page, /const CHAT_HREF = businessChatHref\(process\.env\.NEXT_PUBLIC_WHATSAPP_NUMBER\);/);
+  assert.equal(page.split("openOnTap(e, ").length - 1, 4, "the confirm, the calendar, the reports and the invite");
 });

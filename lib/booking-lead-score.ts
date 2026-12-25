@@ -1,16 +1,15 @@
 /**
  * A Cal.com booking's quiz answers (and score), found server-side.
  *
- * WHY. QualifiedSchedule is the Meta signal that marks which bookings came
- * from the right women. The cal webhook already holds what it needs to ask the
- * sheet directly: the lead id Cal carries in metadata, and the phone and email
- * she booked with. So it asks, and no browser hop (local storage, a forwarded
- * link, another phone) can lose the answer on the way.
+ * WHY. When a woman books, the cal webhook decides whether she is an ideal
+ * client, for the desk badge and the owner's alert. It already holds what it
+ * needs to ask the sheet directly: the lead id Cal carries in metadata, and the
+ * phone and email she booked with. So it asks, and no browser hop (local
+ * storage, a forwarded link, another phone) can lose the answer on the way.
  *
- * Since 2-Dec-2026 the webhook decides QualifiedSchedule from her ANSWERS
- * (lib/ideal-client: budget, timing, metro city, who decides) instead of from
- * the lead score. The score bar (45) passed 43 of 49 bookings. findBookingAnswers
- * is what the webhook uses; findBookingLeadScore stays as the score reader.
+ * The verdict comes from her ANSWERS (lib/ideal-client: budget, timing, who
+ * decides), not from the lead score. findBookingAnswers is what the webhook
+ * uses; findBookingLeadScore stays as the score reader.
  *
  * Match order is strictest first. A lead id is exact. Phone and email are how
  * a woman who booked from a forwarded link is still found, and they only run
@@ -90,7 +89,7 @@ export function scoreColumn(header: string[], fallback = 52): number {
   return i >= 0 ? i : fallback;
 }
 
-// ── Her answers (QualifiedSchedule, lib/ideal-client) ───────────────────────
+// ── Her answers (the ideal-client rule, lib/ideal-client) ───────────────────
 
 export type AnswerKey = keyof IdealAnswers;
 
