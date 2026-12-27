@@ -11,7 +11,8 @@
  *  - GET /api/leads/[leadId]: her first name only.
  *  - GET /api/lead-status: found, booked, sessionDate, gate, score, and the two
  *    numbers on her own result screen (patternScore, markersHit). No name, no Paid.
- *  - GET /api/booking-access: no Cashfree call, no Sheets read.
+ *  - GET /api/booking-access: allowed, and gated when her saved gate turned her
+ *    away. No Cashfree call; one read of six Leads columns.
  *
  * The pure rules are called directly. The wiring (what a route reads, what a
  * page reads back) is checked in the source, because the risk is a page or
@@ -234,7 +235,7 @@ test("/session-booked reads only firstName from the lead lookup", () => {
   assert.doesNotMatch(block, /data\.(name|phone|email)\b|data\?\.(name|phone|email)\b/);
 });
 
-// ── GET /api/booking-access: no Cashfree, no Sheets ─────────────────────────
+// ── GET /api/booking-access: no Cashfree, allowed or gated only ─────────────
 
 test("booking access: a lead id or an order id opens the calendar, neither keeps it shut", () => {
   assert.deepEqual(bookingAccessVerdict({ leadId: "dq_1764512345678_ab12cd" }), { allowed: true, via: "free_consultation" });
@@ -244,8 +245,9 @@ test("booking access: a lead id or an order id opens the calendar, neither keeps
   assert.deepEqual(bookingAccessVerdict({ leadId: "  ", orderId: "" }), { allowed: false, via: "none" });
 });
 
-test("/api/booking-access makes no network call and holds no Cashfree or Sheets client", () => {
+test("/api/booking-access calls no Cashfree and answers only allowed or gated", () => {
   const src = code("app/api/booking-access/route.ts");
   assert.doesNotMatch(src, /fetch\(|cashfree|CASHFREE_|googleapis|spreadsheets/i);
   assert.match(src, /bookingAccessVerdict\(/);
+  assert.deepEqual([...src.matchAll(/NextResponse\.json\((\{[^}]*\})/g)].map((m) => m[1]), ["{ allowed: false, gated: true }", "{ allowed }"]);
 });

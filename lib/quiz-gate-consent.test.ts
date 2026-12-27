@@ -165,7 +165,7 @@ test("a valid number: the same lead write and the same Lead id as before", () =>
 
 // ── The one box ─────────────────────────────────────────────────────────────
 
-test("the box starts empty, only her tap fills it, and the button waits for it", () => {
+test("the box starts empty, only her tap fills it, and the button is off only while it sends", () => {
   assert.match(QUIZ, /const \[agreed, setAgreed\] = useState\(false\);/, "starts unticked");
   assert.doesNotMatch(QUIZ, /defaultChecked/, "never pre-ticked");
   assert.equal([...QUIZ.matchAll(/setAgreed\(/g)].length, 1, "set in one place only: her own tap");
@@ -179,7 +179,13 @@ test("the box starts empty, only her tap fills it, and the button waits for it",
   const form = QUIZ.slice(at(QUIZ, "<form className={s.form}"), at(QUIZ, "</form>"));
   assert.equal([...form.matchAll(/type="checkbox"/g)].length, 1, "one tick, not two");
   assert.ok(form.indexOf('id="gate-agree"') < form.indexOf('type="submit"'));
-  assert.match(form, /disabled=\{gateBusy \|\| !agreed\}/);
+  // Without the tick the button can be tapped and says what is missing
+  // (lib/decode-quiz-walk.test.ts taps it), so it never looks off either.
+  const button = form.slice(at(form, 'type="submit"'), at(form, "</button>"));
+  assert.match(button, /disabled=\{gateBusy\}/);
+  assert.match(button, /style=\{\{ opacity: gateBusy \? 0\.7 : 1 \}\}/);
+  assert.match(QUIZ, /const TICK_ERROR = "Please tick the box above to see your score\.";/);
+  assert.match(form, /<\/label>\s*\{tickMissing && <p id="gate-agree-error" className=\{s\.err\} role="alert">\{TICK_ERROR\}<\/p>\}/, "straight under the box");
   // Its own name. The per-button consent lines were removed on purpose and
   // do not come back under this change.
   assert.match(form, /className=\{s\.agree\}/);
@@ -202,7 +208,7 @@ test("the box's words come from the stored wording, with the privacy page one ta
   assert.match(link, /style=\{\{ color: "var\(--clinic-red\)", textDecoration: "underline"/);
   // The one link in the gate: the line under the button carries none.
   assert.equal([...form.matchAll(/<a\b/g)].length, 1);
-  assert.match(QUIZ, /const GATE_NOTE = "Your answers stay private and are used only to prepare your call\.";/);
+  assert.match(QUIZ, /const GATE_NOTE = "Your answers stay private\. I use them for your score, your call and my WhatsApp messages to you\.";/);
   assert.match(form, /<p className=\{s\.gateNote\}>\{GATE_NOTE\}<\/p>/);
   assert.doesNotMatch(QUIZ, /No spam, reply stop any time/);
 });
@@ -211,7 +217,7 @@ test("the post carries her tick and the version she saw, and cannot be made with
   // One caller, and it hands over the box's state.
   assert.deepEqual([...QUIZ.matchAll(/submitGate\(([^)]*)\)/g)].map((m) => m[1]), ["agreed"]);
   const submit = QUIZ.slice(at(QUIZ, "const onGateSubmit ="), at(QUIZ, "void submitGate(agreed);"));
-  assert.match(submit, /if \(!agreed\) return;/);
+  assert.match(submit, /if \(!agreed\) \{[^}]*\breturn;\s*\}/);
   assert.match(QUIZ, /const submitGate = useCallback\(async \(ticked: boolean\) => \{/);
   assert.ok(at(GATE, "if (!ticked) return;") < at(GATE, "postWithBotCheck("));
   assert.ok(at(GATE, "if (!ticked) return;") < at(GATE, 'generateEventId("lead")'), "no Lead id for an unticked box either");

@@ -310,8 +310,9 @@
 
 /* The cost line under the pill, in the ground's muted ink. (globals.css
    paints .cta-sub for a place INSIDE a red button.) "First call free ·
-   3-month coaching is paid" is about 270px wide at 14px, so it is one line on
-   a 360px phone too; below 375px it may wrap, balanced, if it ever has to. A
+   3-month coaching from ₹20,000" is about 317px wide at 14px, and 294px at the
+   13px a 360px phone gets, so it is one line there too; below 375px it may
+   wrap, balanced, if it ever has to. A
    fixed 14px, not a token: inside the bands globals.css maps the 14px and
    15px tokens to 16px. */
 .theme-clinic.decode-premium .cta-cost {

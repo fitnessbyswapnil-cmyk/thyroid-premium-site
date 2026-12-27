@@ -37,7 +37,7 @@ const between = (src: string, from: string, to: string): string => {
   return end < 0 ? "" : src.slice(start, end);
 };
 
-const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : hasReport ? (");
+const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : askTalk ? (");
 const NOT_NOW_WITH_SCORE = between(QUIZ, ") : gatedOut && !noScore ? (", ") : gatedOut ? (");
 const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut && !noScore ? (");
 

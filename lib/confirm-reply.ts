@@ -17,7 +17,9 @@
  *    and not past; else her soonest live free call that has not started, or
  *    started under STARTED_GRACE_MINUTES ago. Never a past booking.
  *      Cal.com unreadable            F  confirmed, link is in the Cal.com email
- *      no current booking            D  no call on this number, booking link
+ *      no current booking            D  no call on this number, and a link:
+ *                                        her own booking page when her lead id
+ *                                        is found by her number, else /decode
  *      starts in <= SOON_MINUTES, or
  *        started < 60 min ago         E  starts at <time>, join link
  *      first tap (markReportAsked won)
@@ -72,8 +74,9 @@
  *   unreadable list sends.
  *
  * COST per webhook request: at most one Cal.com read (the route shares one),
- *   a handful of keyed D1 statements per tap, one Graph send per reply. At most
- *   MAX_PER_REQUEST taps per path per request.
+ *   a handful of keyed D1 statements per tap, one Graph send per reply, and one
+ *   narrow Leads read for a tap that gets D (waited for LINK_LOOKUP_MS at most).
+ *   At most MAX_PER_REQUEST taps per path per request.
  *
  * LOGS: the last four digits, the booking uid and the result. Never her name,
  *   never her words. Every reply is mirrored into her thread (Messages tab).
@@ -82,6 +85,7 @@ import { confirmationWhen } from "./booking-state.ts";
 import { CAL_SAME_SLOT_TOLERANCE_MS, phoneKey } from "./reminder-plan.ts";
 import { optOutBlocks } from "./wa-optout.ts";
 import {
+  DECODE_PAGE_URL,
   RESCHEDULED_NO_MEET_LINK,
   firstNameOf,
   v3SessionWhen,
@@ -141,8 +145,8 @@ import type { ReportSavedInput, WaInbound, WaWebhook } from "./wa-webhook.ts";
 export const CONFIRM_REPLY_CLAIM_KIND = "confirm_reply";
 /** booking_claims kind for "this report-answer tap was handled" (uid = her message id). */
 export const REPORT_ANSWER_CLAIM_KIND = "report_answer";
-/** The free call's Cal.com page, for a woman with no booking on this number. */
-export const CAL_BOOKING_PAGE = "https://cal.com/swapnilumbarkarfitness/60min";
+/** The longest reply D waits for her booking link before it goes with /decode. */
+export const LINK_LOOKUP_MS = 3_000;
 /** Her call starts this soon or sooner: send the join link, not the question. */
 export const SOON_MINUTES = 30;
 /** A call that started less than this ago still counts as hers (she may be late). */
@@ -218,9 +222,10 @@ export function laterTapText(first: string, when: string, meet: string, moved: b
   return `${hi}\n\n${movedLine}${whenLines(when)}\n${meetLine(meet)}\n\nSee you on the call 🙂`;
 }
 
-/** D: no live upcoming booking on this number. */
-export const NO_BOOKING_TEXT =
-  `I cannot see a booked call on this number right now.\n\n📅 You can pick a time that suits you here:\n${CAL_BOOKING_PAGE}`;
+/** D: no live upcoming booking on this number. `link`: her own booking page, or /decode. */
+export function noBookingText(link: string): string {
+  return `I cannot see a booked call on this number right now.\n\n📅 You can pick a time that suits you here:\n${link}`;
+}
 
 /** E: the call is about to start, or has just started. `meet` "" when Cal.com has no Meet link. */
 export function soonText(time: string, meet: string): string {
@@ -303,7 +308,8 @@ export function currentBookingOf(
 
 export type ConfirmPlan =
   | { kind: "cal_down"; booking: null; text: string }
-  | { kind: "no_booking"; booking: null; text: string }
+  /** No text: the runner looks up her link first (noBookingText). */
+  | { kind: "no_booking"; booking: null }
   | { kind: "soon"; booking: UpcomingBooking; text: string }
   | { kind: "confirm"; booking: UpcomingBooking; moved: boolean; first: string; when: string; meet: string };
 
@@ -323,7 +329,7 @@ export function planConfirmReply(input: {
     return { kind: "cal_down", booking: null, text: calDownText(firstNameOf(input.profileName)) };
   }
   const { booking, moved } = currentBookingOf(input.bookings, input.phone, input.mapped, input.now);
-  if (!booking) return { kind: "no_booking", booking: null, text: NO_BOOKING_TEXT };
+  if (!booking) return { kind: "no_booking", booking: null };
   if (booking.startMs - input.now <= SOON_MINUTES * MINUTE) {
     return { kind: "soon", booking, text: soonText(istClockTime(booking.startMs), meetOf(booking)) };
   }
@@ -451,6 +457,8 @@ export type ReplyDeps = {
 export type ConfirmReplyDeps = ReplyDeps & {
   sendButtons: (to: string, body: string, buttons: ReplyButton[]) => Promise<StorySendResult>;
   sendVideo: PrecallStoryDeps["sendVideo"];
+  /** Where reply D sends her to pick a time. A throw, or no answer in LINK_LOOKUP_MS: DECODE_PAGE_URL. */
+  bookLink: (phone: string) => Promise<string>;
 };
 
 export type ReportAckDeps = ReplyDeps & { sendVideo: PrecallStoryDeps["sendVideo"] };
@@ -460,6 +468,21 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 function once<T>(work: () => Promise<T>, fallback: T): () => Promise<T> {
   let p: Promise<T> | null = null;
   return () => (p ??= work().catch(() => fallback));
+}
+
+/** deps.bookLink, or /decode when it throws or is slow. Never throws. */
+async function bookLinkOrDecode(phone: string, deps: ConfirmReplyDeps): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(DECODE_PAGE_URL), LINK_LOOKUP_MS);
+  });
+  try {
+    return await Promise.race([deps.bookLink(phone), late]);
+  } catch {
+    return DECODE_PAGE_URL;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function safeSend(send: () => Promise<StorySendResult>): Promise<StorySendResult> {
@@ -753,7 +776,7 @@ export async function runConfirmReplies(
           result = plan.moved ? "sent_moved" : "sent_again";
         }
       } else {
-        text = plan.text;
+        text = plan.kind === "no_booking" ? noBookingText(await bookLinkOrDecode(tap.phone, deps)) : plan.text;
         r = await safeSend(() => deps.sendText(tap.phone, text));
         result = SENT_RESULT[plan.kind];
       }

@@ -46,10 +46,12 @@ const CTA_LABEL = "Book my 1-1 Thyroid Consultation";
 // 2: the session name meant nothing to her yet; the count is the reason to
 // trust it), and "Free &middot; 60-min call &middot; 100+ thyroid women
 // coached" until 24-Dec-2026 (owner's brief: she should know before she books
-// that the call is free and the coaching is paid). The test below still exists
-// for the same reason it always did: every CTA must say the same thing about
-// cost, so one stale button cannot promise a different offer.
-const CTA_SUB = "First call free &middot; 3-month coaching is paid";
+// that the call is free and the coaching is paid), and "First call free &middot;
+// 3-month coaching is paid" until 27-Dec-2026 (owner's brief: the starting
+// amount beside every button). The test below still exists for the same reason
+// it always did: every CTA must say the same thing about cost, so one stale
+// button cannot promise a different offer.
+const CTA_SUB = "First call free &middot; 3-month coaching from ₹20,000";
 /** The middot written as an entity or as the character reads the same. */
 const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
 
@@ -178,19 +180,22 @@ const amountsIn = (copy: string) =>
     m[1].replace(/[,\s]/g, "").toLowerCase(),
   );
 
-test("₹20,000 is the only price on the page, in the three places the owner chose", () => {
+test("₹20,000 is the only price on the page, in the places the owner chose", () => {
   // Until 24-Dec-2026 a ₹15,000-₹30,000 line sat in page.tsx behind
   // SHOW_PROGRAMME_PRICE, switched off, and this test only checked that the
   // switch existed. The owner's brief puts the starting price on the page, so
   // the parked line and its switch are gone and one figure is left.
   const code = rendered("app/decode/page.tsx");
   assert.ok(!PAGE.includes("SHOW_PROGRAMME_PRICE"), "the parked price block is gone, not switched on");
-  assert.deepEqual(amountsIn(code), ["20000", "20000", "20000"], "the fit list, the first FAQ answer and the price line");
-  assert.deepEqual(amountsIn(rendered("app/decode/CoachIntro.tsx") + rendered("app/decode/DecodeStickyCta.tsx")), []);
+  // 27-Dec-2026 (owner's brief): also under every Book button, so once in
+  // BookButton and once in the sticky bar.
+  assert.deepEqual(amountsIn(code), ["20000", "20000", "20000", "20000"], "the fit list, the first FAQ answer, the Book button and the price line");
+  assert.deepEqual(amountsIn(rendered("app/decode/DecodeStickyCta.tsx")), ["20000"], "the sticky bar's line");
+  assert.deepEqual(amountsIn(rendered("app/decode/CoachIntro.tsx")), []);
   // A price written without its sign is a price too. The one other number in
   // the thousands on this page is a step count.
   const thousands = [...code.matchAll(/\d{1,3}(?:,\d{2,3})+(?: steps)?/g)].map((m) => m[0]);
-  assert.deepEqual(thousands.sort(), ["10,000 steps", "20,000", "20,000", "20,000"]);
+  assert.deepEqual(thousands.sort(), ["10,000 steps", "20,000", "20,000", "20,000", "20,000"]);
   // The guard itself, both ways.
   assert.deepEqual(amountsIn("₹15,000&ndash;₹30,000, Rs. 299, &#8377;25,000, ₹20k"), ["15000", "30000", "299", "25000", "20k"]);
   assert.deepEqual(amountsIn("10,000 steps, 3 months, 2 parts, hours 40"), []);
@@ -784,7 +789,7 @@ test("both fit lists hold exactly the owner's lines, the price in the last one",
     "Two years or more on the tablet, and the scale has not moved",
     "You eat less than everyone at home and still gain",
     "By evening you are too tired to train, and there is no time left anyway",
-    "You have already paid someone else to fix this at least once",
+    "You have paid for a diet before. The weight came off, then came back",
     "You can start within 30 days and invest ₹20,000 or more in 3 months of coaching",
   ]);
   assert.deepEqual(linesOf("NOT_FOR_YOU"), [
@@ -864,7 +869,9 @@ test("the coach section says only what the owner said, and the hype stays off", 
 // under 620 and chose to cut nothing, so the budget is the count he approved.
 // 707 since his next brief, the same day: it supplied the exact headline, the
 // line under it and the week-4 sentence.
-const WORD_BUDGET = 707;
+// 710 with his 27-Dec-2026 brief: two lines of his exact copy (the amount
+// under the Book button +1, the fifth "This is for you" line +2).
+const WORD_BUDGET = 710;
 /** The words the page itself writes: JSX text and string constants, not the
  *  proof components, the imports, the metadata or the class names. */
 const pageWords = () => {
@@ -936,9 +943,10 @@ test("the page's own words stay under budget", () => {
   // heading is one word shorter (-1); the comparison line is the same length.
   // 24-Dec-2026 (owner's brief): 697, and he raised the budget to that.
   // 24-Dec-2026, his next brief: 707, all of it his exact copy.
+  // 27-Dec-2026, his brief: 710, all of it his exact copy.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
-  assert.equal(WORD_BUDGET, 707, "the budget is the owner's number: it moves only with his yes");
+  assert.equal(WORD_BUDGET, 710, "the budget is the owner's number: it moves only with his yes");
   assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}: cut, do not add`);
   // The same number of lines a side, so neither column of the comparison
   // outweighs the other. Three since 6-Dec-2026 (six until then).
@@ -984,6 +992,10 @@ test("proof is capped, and never cut", () => {
   const stories = rendered("app/decode/proof/ClientStories.tsx");
   assert.ok(!/FeaturedCard|video-c-feature/.test(stories), "no separate large card for one story");
   assert.match(stories, /ordered\.map\(\(story\) => \(\s*<StoryCard /);
+  // 27-Dec-2026 (owner's brief): the heading says three, so the shared list holds three.
+  assert.match(stories, /Three of my clients, <span className="decode-gold">in their own words\.<\/span>/);
+  const shared = read("app/components/VideoTestimonial.tsx").match(/export const STORIES: Story\[\] = \[([\s\S]*?)\n\];/)?.[1] ?? "";
+  assert.equal([...shared.matchAll(/^    id: "/gm)].length, 3, "three stories under a heading that says three");
   // The heading counts women, not cards (Namrata has two), and is derived.
   assert.match(caseWall, /new Set\(CARDS\.map\(\(c\) => c\.name\)\)\.size/);
   // No ages on the labels: the hero speaks to working women 35+.
@@ -1148,8 +1160,9 @@ test("a shared /decode or /decode/quiz link has its own card, with the offer the
   assert.ok(layout.includes(`"${line}. I go through your own blood report with you,`), "it opens with the line under every button");
   assert.match(layout, /openGraph: \{\s*title: SHARE_TITLE,\s*description: SHARE_DESCRIPTION,\s*url: "\/decode",/);
   assert.match(layout, /twitter: \{ card: "summary_large_image", title: SHARE_TITLE, description: SHARE_DESCRIPTION,/);
-  // No amount in the card, no promise of a plan and no false scarcity.
-  assert.doesNotMatch(layout, /₹|90-day|limited|slots/i);
+  // The button's amount and no other, no promise of a plan and no false scarcity.
+  assert.deepEqual(amountsIn(layout), ["20000"]);
+  assert.doesNotMatch(layout, /90-day|limited|slots/i);
   // Neither page sets its own, which would drop this one whole.
   for (const p of ["app/decode/page.tsx", "app/decode/quiz/page.tsx"]) assert.doesNotMatch(rendered(p), /openGraph|twitter:/, p);
 });

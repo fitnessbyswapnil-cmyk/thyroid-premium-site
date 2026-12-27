@@ -350,6 +350,10 @@
 .root .back[data-hidden] {
   visibility: hidden;
 }
+/* While the gate is sending. */
+.root .back:disabled {
+  opacity: 0.5;
+}
 
 /* ── The gate: two fields and the button ─────────────────────────────── */
 
@@ -439,7 +443,7 @@
 .root .phone .input:focus-visible {
   outline: none;
 }
-/* The one box she ticks before the button works. The whole row is the tap
+/* The one box she ticks before anything is sent. The whole row is the tap
    target (44px or more); the box itself is 24px so a thumb can see it. */
 .root .agree {
   display: flex;

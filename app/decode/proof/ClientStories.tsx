@@ -286,7 +286,7 @@ export default function ClientStories() {
         <header className="video-c-head">
           <p className="section-label">Client stories</p>
           <h2 id="video-c-heading" className="section-title video-c-title">
-            When the method is right, <span className="decode-gold">the results speak.</span>
+            Three of my clients, <span className="decode-gold">in their own words.</span>
           </h2>
         </header>
 

@@ -28,6 +28,7 @@ import {
   BOOKING_CANCELLED_BUTTON,
   BOOKING_CANCELLED_TEMPLATE,
   BOOKING_CANCELLED_TEXT,
+  DECODE_PAGE_URL,
   FREE_CALL_BOOKING_URL,
   RESCHEDULED_NO_MEET_LINK,
   planBookingConfirmation,
@@ -366,17 +367,19 @@ test("rescheduled send, Meta refuses for another reason: no text fallback (it wo
 
 // ── After a cancel: booking_cancelled_v2 ─────────────────────────────────────
 
-const CANCEL_TEXT =
+const HER_LINK = "https://www.swapnilumbarkarfitness.in/session-booked?leadId=dq_test_1";
+const cancelText = (link: string) =>
   "Hi Priya, our call on Wednesday, 9 December 2026 at 07:00 pm IST is cancelled.\n\n" +
-  "📅 Still want to talk? Pick a new time here:\nhttps://cal.com/swapnilumbarkarfitness/60min\n\n" +
+  `📅 Still want to talk? Pick a new time here:\n${link}\n\n` +
   "If you did not cancel this call, just reply here and I will fix it.";
 
 test("cancelled: first name and the cancelled slot with IST; the text fallback word for word; no slot sends nothing", () => {
-  const p = planCancelledMessage({ fullName: "Priya Sharma", sessionWhen: WHEN })!;
+  const p = planCancelledMessage({ fullName: "Priya Sharma", sessionWhen: WHEN, bookLink: HER_LINK })!;
   assert.equal(p.template, BOOKING_CANCELLED_TEMPLATE);
   assert.equal(BOOKING_CANCELLED_TEMPLATE, "booking_cancelled_v2");
   assert.deepEqual(p.params, ["Priya", `${WHEN} IST`]);
-  assert.equal(p.text, CANCEL_TEXT);
+  assert.equal(p.text, cancelText(HER_LINK));
+  assert.equal(planCancelledMessage({ fullName: "Priya", sessionWhen: WHEN })!.text, cancelText("https://www.swapnilumbarkarfitness.in/decode"), "no link of her own: /decode");
   assert.deepEqual(planCancelledMessage({ fullName: "Priya", sessionWhen: `${WHEN} IST` })!.params, ["Priya", `${WHEN} IST`], "IST never doubled");
   assert.equal(planCancelledMessage({ fullName: "Priya", sessionWhen: "" }), null);
   assert.equal(planCancelledMessage({ fullName: "", sessionWhen: WHEN })!.params[0], "there");
@@ -385,7 +388,7 @@ test("cancelled: first name and the cancelled slot with IST; the text fallback w
 
 test("cancelled send: one Graph call, the template with two params and no button component (the URL is static)", async () => {
   await withMeta(ok, async (graph) => {
-    const r = await sendBookingCancelled(OWNER, "Test Lead", { sessionWhen: WHEN });
+    const r = await sendBookingCancelled(OWNER, "Test Lead", { sessionWhen: WHEN, bookLink: HER_LINK });
     assert.equal(r.sent, true);
     assert.equal(r.template, BOOKING_CANCELLED_TEMPLATE);
     assert.equal(r.reason, "template");
@@ -404,13 +407,13 @@ test("cancelled send, template not approved yet: the same words once as a free-f
     await withMeta(
       (body) => ((body as { type?: string }).type === "template" ? json({ error }, 400) : ok()),
       async (graph) => {
-        const r = await sendBookingCancelled(HER, "Priya Sharma", { sessionWhen: WHEN });
+        const r = await sendBookingCancelled(HER, "Priya Sharma", { sessionWhen: WHEN, bookLink: HER_LINK });
         assert.equal(r.sent, true, String(error.code));
         assert.equal(r.template, BOOKING_CANCELLED_TEXT);
         assert.equal(r.reason, "template_unavailable");
         const texts = graph.filter((c) => (c.body as { type?: string }).type === "text");
         assert.equal(texts.length, 1);
-        assert.equal((texts[0].body as { text: { body: string } }).text.body, CANCEL_TEXT);
+        assert.equal((texts[0].body as { text: { body: string } }).text.body, cancelText(HER_LINK));
       },
     );
   }
@@ -1028,7 +1031,7 @@ test("booking_cancelled_v2: two placeholders as the code sends, one static URL b
   // the body in place of the button.
   const text = sent.text.split("\n\n");
   assert.equal(text[0], `Hi Priya, our call on ${sent.params[1]} is cancelled.`);
-  assert.equal(text[1], `📅 Still want to talk? Pick a new time here:\n${FREE_CALL_BOOKING_URL}`);
+  assert.equal(text[1], `📅 Still want to talk? Pick a new time here:\n${DECODE_PAGE_URL}`);
   assert.equal(text[2], "If you did not cancel this call, just reply here and I will fix it.");
 });
 

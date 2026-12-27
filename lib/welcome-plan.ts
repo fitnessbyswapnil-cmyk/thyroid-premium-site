@@ -402,7 +402,7 @@ export function resultButtonOf(tapText: unknown): "book" | "question" | null {
 /**
  * The one free-form line each button gets back. `link` is where she picks a
  * time (lib/waiting-nudge newTimeLink: her filled-in booking page when her
- * lead id is known, else lib/whatsapp FREE_CALL_BOOKING_URL).
+ * lead id is known, else lib/whatsapp DECODE_PAGE_URL).
  */
 export function resultButtonReply(button: "book" | "question", link: string): string {
   if (button === "book") {

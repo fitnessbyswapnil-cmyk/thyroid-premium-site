@@ -93,7 +93,7 @@ import { getLedgerDb } from "@/lib/ledger";
 import { recordLastIn } from "@/lib/inbox-last-in";
 import { recordTemplateMove } from "@/lib/wa-template-moves";
 import {
-  FREE_CALL_BOOKING_URL,
+  DECODE_PAGE_URL,
   resultButtonTapsOf,
   runResultButtonReplies,
   sendWhatsAppButtons,
@@ -316,6 +316,7 @@ export async function POST(req: NextRequest) {
               sendText: sendWhatsAppText,
               sendButtons: sendWhatsAppButtons,
               sendVideo: sendWhatsAppVideo,
+              bookLink: async (phone) => newTimeLink(await leadIdByPhone(getSheetsClient, phone), DECODE_PAGE_URL),
               appendMessage,
             });
           } catch (err) {
@@ -391,7 +392,7 @@ export async function POST(req: NextRequest) {
             isOptedOut: (phone) => isOptedOut(phone),
             isMessagesOff: (phone) => isMessagesOff(phone),
             leadIdFor: (phone) => leadIdByPhone(getSheetsClient, phone),
-            fallbackLink: FREE_CALL_BOOKING_URL,
+            fallbackLink: DECODE_PAGE_URL,
             sendText: sendWhatsAppText,
             appendMessage,
             // To the owner's own number, behind its switch (lib/owner-alert).
@@ -421,7 +422,7 @@ export async function POST(req: NextRequest) {
             isOptedOut: (phone) => isOptedOut(phone),
             isMessagesOff: (phone) => isMessagesOff(phone),
             claim: async (uid, kind, at) => claimKind(await getLedgerDb(), uid, kind, at),
-            bookLink: async (phone) => newTimeLink(await leadIdByPhone(getSheetsClient, phone), FREE_CALL_BOOKING_URL),
+            bookLink: async (phone) => newTimeLink(await leadIdByPhone(getSheetsClient, phone), DECODE_PAGE_URL),
             sendText: sendWhatsAppText,
             appendMessage,
           });

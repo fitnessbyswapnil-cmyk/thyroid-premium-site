@@ -15,6 +15,7 @@ import {
   businessChatHref,
   businessWhatsAppNumber,
   confirmCallWhatsAppHref,
+  homeTalkHref,
   isConfirmSentence,
   openOnTap,
   reportsWhatsAppHref,
@@ -149,6 +150,19 @@ test("the invite she forwards: the slot and 15 minutes, no number, no price, no 
   );
   assert.match(text, /^[\x20-\x7e]*$/);
   assert.doesNotMatch(text, /₹|\brs\b|price|fee|pay|cost|free|thyroid|weight|\bfat\b|health|report|blood|medicine|doctor|coach|consult|swapnil|\b(he|him|husband)\b/i);
+});
+
+test("the message she sends home from the score screen: word for word, no number, no health word", () => {
+  const href = homeTalkHref();
+  assert.ok(href.startsWith("https://wa.me/?text="), "she picks the contact: no number in the link");
+  const text = decodeURIComponent(href.split("?text=")[1]);
+  assert.equal(
+    text,
+    "I am thinking of 3 months of coaching with Swapnil. It starts at ₹20,000 and can be paid in 2 parts. Can we talk about it today?",
+  );
+  assert.ok(href.includes("%E2%82%B920%2C000"), "the rupee sign as wa.me takes it");
+  assert.doesNotMatch(text, /thyroid|weight|\bfat\b|\bkg\b|kilo|pcos|hormon|health|report|blood|\btsh\b|tablet|medicine|doctor|diagnos|disease|diet|\blose\b|\b(he|him|husband)\b|[\u2013\u2014]/i);
+  assert.equal(href, homeTalkHref(), "the same link every time: nothing of hers is in it");
 });
 
 // ── The hrefs in the page hold no words (25-Dec-2026) ───────────────────────

@@ -1,8 +1,8 @@
 /* ── /decode/quiz: the score screen ──────────────────────────────────────────
    The dial and flame (a canvas, app/decode/score-scale.ts), the two faces, the
    headline, the signs, the free times and the button. Words and taps are in
-   app/decode/ScoreReport.tsx. The booking heading below it is in
-   score-sticky.css.
+   app/decode/ScoreReport.tsx and TalkFirst.tsx. The booking heading below it is
+   in score-sticky.css.
 
    A phone column of at most 430px, edge to edge on a phone: the quiz's column
    has side padding, so this one is centred on the screen instead. */
@@ -362,6 +362,32 @@
   color: var(--n-ink);
 }
 
+/* ── "Talk at home first." ────────────────────────────────────────────── */
+/* The call card (.scale-call) with two buttons and no times. */
+.theme-clinic.decode-premium.look-night .scale-talk {
+  padding-bottom: 12px;
+}
+.theme-clinic.decode-premium.look-night .scale-talk .scale-cta {
+  width: 100%;
+  margin-top: 12px;
+}
+.theme-clinic.decode-premium.look-night .scale-talk .scale-cta--quiet {
+  min-height: 50px;
+  margin-top: 10px;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+/* A phone held upright: both buttons are on the screen, like the booking button. */
+@media (min-height: 520px) and (max-width: 759px) {
+  .theme-clinic.decode-premium.look-night .scale-talk {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+}
+
 /* ── The small print ──────────────────────────────────────────────────── */
 .theme-clinic.decode-premium.look-night .scale-foot {
   position: relative;
@@ -419,6 +445,35 @@
   .theme-clinic.decode-premium.look-night .scale-go {
     padding-top: 6px;
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  /* When she can book, the card's line takes two rows: the rest sits closer. */
+  .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-call {
+    padding-top: 8px;
+  }
+  .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-call p {
+    line-height: 1.35;
+  }
+  .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-times {
+    margin-top: 7px;
+  }
+  .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-time {
+    min-height: 48px;
+    padding-block: 4px;
+  }
+  .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-go {
+    padding-top: 4px;
+  }
+  .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-cta {
+    min-height: 50px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-talk {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  .theme-clinic.decode-premium.look-night .scale-talk .scale-cta {
+    margin-top: 10px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-talk .scale-cta--quiet {
+    margin-top: 8px;
   }
 }
 @media (max-width: 379px) {

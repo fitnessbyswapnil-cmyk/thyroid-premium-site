@@ -65,7 +65,7 @@ URL button `{{1}}` = `dq_1796186964189_abcdef`
 | Button | What the webhook sends back (free-form, her window is open after the tap) |
 |---|---|
 | View my result | Nothing. It opens her result page. |
-| Book my call | `resultButtonReply("book", link)`: "Here is where you pick your time: {link}" and a line asking her to keep a recent thyroid blood report ready. `link` is her filled-in booking page when her lead id is known, else the free call's Cal.com page. |
+| Book my call | `resultButtonReply("book", link)`: "Here is where you pick your time: {link}" and a line asking her to keep a recent thyroid blood report ready. `link` is her filled-in booking page when her lead id is known, else `/decode`. |
 | I have a question | `resultButtonReply("question", link)`: "Of course. Type your question here and I will reply to you myself." Her tap shows in the inbox; the owner answers by hand. |
 
 ## The risk in this version

@@ -16,7 +16,9 @@
  * the decision is shared.
  *
  * It GATES NOTHING. All three answers continue to the same free booking step,
- * and a woman who gives neither answer never sees the question at all.
+ * and a woman who gives neither answer never sees the question at all. The one
+ * who says she will come alone is first asked to talk at home, under her score
+ * (talksAtHomeFirst); one tap there shows her the same call times.
  *
  * Pure and side-effect free, so the quiz, the sheet writer and the lead score
  * all agree on one set of strings rather than three copies that can drift.
@@ -109,4 +111,18 @@ export function partnerOnCallValue(
 ): PartnerOnCall | "" {
   if (!partnerAskedAfter(asked)) return "";
   return normalizePartnerOnCall(answer);
+}
+
+/**
+ * Does her score screen ask her to talk at home before it shows the call
+ * times? Only when she can book, her stored follow-up answer is "No, I will
+ * come alone", and she has not yet asked for the times.
+ */
+export function talksAtHomeFirst(o: {
+  canBook: boolean;
+  asked: PartnerInputs;
+  answer: string | null | undefined;
+  talked: boolean;
+}): boolean {
+  return o.canBook && !o.talked && partnerOnCallValue(o.asked, o.answer) === "no";
 }

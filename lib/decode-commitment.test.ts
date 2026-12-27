@@ -7,6 +7,7 @@ import {
   normalizePartnerOnCall,
   partnerAskedAfter,
   partnerOnCallValue,
+  talksAtHomeFirst,
   withAnswer,
 } from "./decode-commitment.ts";
 import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
@@ -103,4 +104,18 @@ test("changing an answer drops a partner answer whose question moved or went awa
   // It moves up to the budget question: she is asked there.
   assert.equal("partner" in withAnswer({ budget: BUDGET_ONE_PAYMENT, decision: SHARED, partner: YES }, "budget", BUDGET_DISCUSS), false);
   assert.deepEqual(asked, { budget: BUDGET_DISCUSS, decision: SHARED, partner: YES }, "her earlier answers are not changed in place");
+});
+
+// ── "Talk at home first." under her score (27-Dec-2026) ─────────────────────
+
+test("only a woman who can book and will come alone is asked to talk at home first, until she asks for the times", () => {
+  const ask = (answer: string | undefined, over: Partial<Parameters<typeof talksAtHomeFirst>[0]> = {}) =>
+    talksAtHomeFirst({ canBook: true, asked: { decision: SHARED }, answer, talked: false, ...over });
+  for (const { value, label } of PARTNER_ON_CALL_OPTIONS) assert.equal(ask(label), value === "no", label);
+  assert.equal(ask("No, I will come alone", { asked: { budget: BUDGET_DISCUSS } }), true, "asked after the budget question too");
+  assert.equal(ask("No, I will come alone", { talked: true }), false, "she asked for the times");
+  assert.equal(ask("No, I will come alone", { canBook: false }), false, "gated, or already booked");
+  assert.equal(ask("No, I will come alone", { asked: { decision: DECIDES_ALONE } }), false, "never asked: she decides alone");
+  assert.equal(ask(undefined), false);
+  assert.equal(ask(undefined, { asked: {} }), false, "back on her link: no answers on this phone");
 });

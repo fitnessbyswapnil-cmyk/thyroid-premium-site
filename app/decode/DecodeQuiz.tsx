@@ -87,6 +87,7 @@ import {
   PARTNER_ON_CALL_QUESTION,
   partnerAskedAfter,
   partnerOnCallValue,
+  talksAtHomeFirst,
   withAnswer,
 } from "@/lib/decode-commitment";
 import { BUDGET_ANSWERS } from "@/lib/budget-answers";
@@ -312,8 +313,10 @@ const GRID = new Set(["city"]);
 const GATE_ASK = "Where should I send your score?";
 /** Shown when her number fails the rule in lib/phone-check.ts. */
 const PHONE_ERROR = "Please check the number. It should be your 10-digit WhatsApp number.";
+/** Shown under the box when she taps the button without ticking it. */
+const TICK_ERROR = "Please tick the box above to see your score.";
 /** Under the gate's button. The privacy link is in the box above it, once. */
-const GATE_NOTE = "Your answers stay private and are used only to prepare your call.";
+const GATE_NOTE = "Your answers stay private. I use them for your score, your call and my WhatsApp messages to you.";
 /** The gate's one box: the sentence (lib/consent-wording.ts) cut around its link. */
 const GATE_AGREE = quizGateLabelParts();
 /** How long "Change it" stays under her score (lib/phone-check.ts). */
@@ -427,8 +430,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [gateErr, setGateErr] = useState("");
   const [gateBusy, setGateBusy] = useState(false);
   // The gate's one box (lib/consent-wording.ts, "quiz_gate"). It starts empty
-  // and only her own tap fills it; the button waits for it.
+  // and only her own tap fills it; without it the button sends nothing.
+  // `tickAsked`: she tapped the button without it, so the line under the box
+  // shows until she ticks.
   const [agreed, setAgreed] = useState(false);
+  const [tickAsked, setTickAsked] = useState(false);
   // The number her result is going to, shown back under her score so a slip
   // is caught while it can still be put right. Set only when the server saved
   // and counted the submission, so the line is never drawn for a result that
@@ -442,6 +448,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const t = window.setTimeout(() => setChangeOpen(false), Math.max(0, sent.at + NUMBER_CHANGE_WINDOW_MS - Date.now()));
     return () => window.clearTimeout(t);
   }, [sent]);
+  // The name and number she sent, kept while "Change it" is open, so Back can
+  // put them in the fields again.
+  const gateSent = useRef(gate);
   const [leadId, setLeadId] = useState("");
   // The Lead event id minted for THIS lead, kept so a resubmit can reuse it
   // rather than mint a second Lead for the same woman.
@@ -474,6 +483,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // tapped under her score. `picked` goes to the booking card and nowhere else.
   const [times, setTimes] = useState<string[]>([]);
   const [picked, setPicked] = useState("");
+  // She has asked for the times under "Talk at home first."
+  // (talksAtHomeFirst). A fresh quiz starts without it.
+  const [talked, setTalked] = useState(false);
   const timesAsked = useRef(false);
 
   // Resume link from WhatsApp: /decode/quiz?leadId=<id> reopens her result
@@ -723,6 +735,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // they can join. A return visit has no taps, so it reads the answer this
   // device kept at the gate. It changes no gate: she can always book.
   const together = partnerAskedAfter(a) !== null || (resumed && decidesTogether(recallMoneyDecision()));
+  // She can book and said she will come alone: her score asks her to talk at
+  // home first, and everything under it that books waits until she asks for
+  // the times. A return visit has no taps, so it is never asked there.
+  const askTalk = talksAtHomeFirst({ canBook: booking, asked: a, answer: a.partner, talked });
   const meaning = !booking ? undefined : resumed ? undefined : hasReport ? (
     score100 >= 57
       ? <>Most women who score this high have a report they were told is &ldquo;normal&rdquo; and a weight that still will not move. In 60 minutes I go through yours with you, in plain words, and tell you <strong>what to change first</strong>.</>
@@ -929,6 +945,16 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     window.clearTimeout(timer.current);
     busy.current = false;
     readyAt.current = 0;
+    // The gate opened by "Change it": Back is her score again, with the name
+    // and number she sent. Once she has sent the gate, no question reopens.
+    if (atGate && leadId) {
+      moved.current = true;
+      setGate(gateSent.current);
+      setGateErr("");
+      setReading(false);
+      setI(QUESTIONS.length + 1);
+      return;
+    }
     const prev = i - 1;
     if (!showPartner && prev < 0) return;
     leave("back");
@@ -949,9 +975,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   const onGateSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // The box is required: the button is off until she ticks it, and this
-    // covers any other way a form can be submitted.
-    if (!agreed) return;
+    // The box comes first. Without her tick nothing below runs: the line under
+    // the box says what is missing and focus goes to the box. Her name and
+    // then her number are checked after it (submitGate).
+    setTickAsked(!agreed);
+    if (!agreed) {
+      setGateErr("");
+      turnRef.current?.querySelector<HTMLElement>("#gate-agree")?.focus();
+      return;
+    }
     // The reading beat shows only once submitGate has moved her past the
     // gate; a name or number it rejects leaves her here with the message.
     if (!reduced) setReading(true);
@@ -961,11 +993,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   };
 
   /** "Change it" under her score: back to the gate with her name and number
-   *  still in the fields. Submitting again corrects the lead she already has
+   *  still in the fields. It is for the number only: Back from there is her
+   *  score (goBack). Submitting again corrects the lead she already has
    *  (submitGate reuses her lead id and her Lead event id). Refused once the
    *  window has passed, even if the timer that hides it has not fired yet. */
   const changeNumber = () => {
     if (!sent || Date.now() - sent.at > NUMBER_CHANGE_WINDOW_MS) { setChangeOpen(false); return; }
+    gateSent.current = gate;
     moved.current = true;
     focusNext.current = "phone";
     setReading(false);
@@ -1047,6 +1081,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // quiet close now, so there are no longer two "Back"s that do different
   // things.
   const backHidden = phase === "ask" && i === 0 && !showPartner;
+  const tickMissing = tickAsked && !agreed;
   const backRow = (
     <div className={s.backRow}>
       <button
@@ -1056,6 +1091,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         data-hidden={backHidden ? "" : undefined}
         aria-hidden={backHidden || undefined}
         tabIndex={backHidden ? -1 : undefined}
+        disabled={gateBusy}
         onClick={(e) => goBack(e.detail === 0)}
       >
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -1214,6 +1250,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             picked={picked}
             onPick={setPicked}
             together={together}
+            talkFirst={askTalk ? () => setTalked(true) : undefined}
             under={sentLine}
           />
         )}
@@ -1352,6 +1389,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               </a>
             </p>
           </div>
+        ) : askTalk ? (
+          // ScoreReport is asking her to talk at home first. The heading and
+          // the booking card come when she asks for the times.
+          null
         ) : hasReport ? (
           <>
             <NextSteps />
@@ -1491,6 +1532,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                     className={s.agreeBox}
                     checked={agreed}
                     onChange={(e) => setAgreed(e.target.checked)}
+                    aria-invalid={tickMissing || undefined}
+                    aria-describedby={tickMissing ? "gate-agree-error" : undefined}
                     required
                   />
                   <span id="gate-agree-text">
@@ -1506,14 +1549,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                     {GATE_AGREE.after}
                   </span>
                 </label>
+                {tickMissing && <p id="gate-agree-error" className={s.err} role="alert">{TICK_ERROR}</p>}
                 {gateErr && <p className={s.err} role="alert">{gateErr}</p>}
                 <TurnstileBox bot={bot} hint="One quick check. Tap the box to see your score." hintColor="var(--t2)" />
                 <button
                   type="submit"
-                  disabled={gateBusy || !agreed}
+                  disabled={gateBusy}
                   aria-describedby="gate-agree-text"
                   className={`cta-button w-full ${s.submit}`}
-                  style={{ opacity: gateBusy || !agreed ? 0.7 : 1, ...(!agreed && !gateBusy ? { cursor: "not-allowed" } : null) }}
+                  style={{ opacity: gateBusy ? 0.7 : 1 }}
                 >
                   {gateBusy ? "One moment…" : "Show my score"}
                 </button>

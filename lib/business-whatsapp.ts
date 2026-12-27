@@ -1,7 +1,9 @@
 /**
  * lib/business-whatsapp.ts — safe in client components. The business
  * WhatsApp number and the one-tap links to it from /booking-confirmed:
- * "Send My Reports" and "Confirm on WhatsApp".
+ * "Send My Reports" and "Confirm on WhatsApp". Also the two messages she sends
+ * from her own phone to someone at home: partnerInviteHref() on
+ * /booking-confirmed and homeTalkHref() on the score screen.
  *
  * The page's own hrefs are businessChatHref() and WHATSAPP_HREF, which carry no
  * words. The links with the words in them are opened by openOnTap().
@@ -56,8 +58,8 @@ export function openOnTap(tap: { preventDefault(): void }, href: string): void {
 }
 
 /**
- * The "Send My Reports on WhatsApp" link. Plain ASCII text: non-ASCII
- * corrupts in wa.me prefills.
+ * The "Send My Reports on WhatsApp" link. Its own words are plain ASCII; her
+ * name and the date go in as they are handed over.
  */
 export function reportsWhatsAppHref(name: string, date: string, configured?: string | null): string {
   const text = `Hi Swapnil! Sharing my thyroid reports before our call${date ? ` on ${date}` : ""}.${name ? ` - ${name}` : ""}`;
@@ -65,11 +67,11 @@ export function reportsWhatsAppHref(name: string, date: string, configured?: str
 }
 
 /**
- * Plain printable ASCII, for words that go into a wa.me prefill. Any Unicode
- * space (a browser may format "10:00 am" with a narrow no-break space) becomes
- * a plain one, accents are dropped from their letters, and whatever is still
- * not ASCII is removed. A name written wholly in another script comes out
- * empty, and the caller leaves it off.
+ * Plain printable ASCII, for a name, a date or a time that goes into a wa.me
+ * prefill. Any Unicode space (a browser may format "10:00 am" with a narrow
+ * no-break space) becomes a plain one, accents are dropped from their letters,
+ * and whatever is still not ASCII is removed. A name written wholly in another
+ * script comes out empty, and the caller leaves it off.
  */
 function asciiPrefill(value: string): string {
   return String(value ?? "")
@@ -132,5 +134,19 @@ export function partnerInviteHref(date: string, time: string): string {
   const text =
     `I have a video call on ${asciiPrefill(date)} at ${asciiPrefill(time)} IST, on Google Meet. ` +
     "Can you join me? 15 minutes at the end is enough. I will send you the link.";
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * "Send it on WhatsApp" on the score screen: a message SHE sends to whoever
+ * decides with her at home. No number in the link, so WhatsApp opens her own
+ * contact list. The words say the coaching and what it costs, and nothing about
+ * her health, because someone else reads them. They hold one character outside
+ * ASCII, ₹, which goes into the link as %E2%82%B9; wa.me passes it on unchanged.
+ */
+export function homeTalkHref(): string {
+  const text =
+    "I am thinking of 3 months of coaching with Swapnil. " +
+    "It starts at ₹20,000 and can be paid in 2 parts. Can we talk about it today?";
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

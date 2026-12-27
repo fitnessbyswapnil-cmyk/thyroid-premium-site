@@ -73,7 +73,15 @@ import { CAL_UTM_MAX_LENGTH } from "./cal-metadata.ts";
 import { CAL_SAME_SLOT_TOLERANCE_MS, sessionInstant } from "./reminder-plan.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { PLACEHOLDER_EMAIL } from "./server-tracking.ts";
-import { formatBookingWhen, partnerTemplateEnabled, v3SessionWhen, waTemplatesV3For, waTemplatesV3Mode } from "./whatsapp.ts";
+import {
+  DECODE_PAGE_URL,
+  formatBookingWhen,
+  partnerTemplateEnabled,
+  v3SessionWhen,
+  waTemplatesV3For,
+  waTemplatesV3Mode,
+} from "./whatsapp.ts";
+import { newTimeLink } from "./waiting-nudge.ts";
 import { meetUrlOf, pickBooking, type RawCalBooking, type UpcomingBooking } from "./precall-story.ts";
 import { recordMessage, type MappedMessage } from "./wa-flow-state.ts";
 import { DECIDES_SHARED_KIND, rowDecidesShared } from "./partner-ask.ts";
@@ -548,8 +556,12 @@ export type BookingStateDeps = {
   rescheduleFor?: (who: { name: string; email: string; phone: string }) => boolean;
   /** Omit to write lib/wa-flow-state's message map through deps.db(). */
   recordMessage?: (m: MappedMessage) => Promise<boolean>;
-  /** The message after a cancel (lib/whatsapp sendBookingCancelled). Omitted: none is sent. */
-  sendCancelled?: (phone: string, fullName: string, opts: { sessionWhen: string }) => Promise<SendResult>;
+  /**
+   * The message after a cancel (lib/whatsapp sendBookingCancelled). `bookLink`
+   * is her own booking page, or /decode when no lead id of hers is known; the
+   * free-form text carries it, the template does not. Omitted: none is sent.
+   */
+  sendCancelled?: (phone: string, fullName: string, opts: { sessionWhen: string; bookLink: string }) => Promise<SendResult>;
   /** Omit to read WA_TEMPLATES_V3: does the switch cover her for the cancel message? */
   cancelFor?: (who: { name: string; email: string; phone: string }) => boolean;
   /**
@@ -639,6 +651,8 @@ export async function runBookingState(
   // What the confirmation needs from her row, when one is found.
   let rowPhone10 = "";
   let partnerOnCall = "";
+  // CANCELLED: the Lead ID cell of her row, for the link to book again.
+  let rowLeadId = "";
   // CANCELLED: her row already holds a DIFFERENT slot that is Booked and still
   // ahead (she moved or rebooked; this cancel is an older booking's).
   let rowHoldsLiveSlot = false;
@@ -678,6 +692,7 @@ export async function runBookingState(
       row = ((got.data.values?.[0] as unknown[]) ?? []).map((v) => String(v ?? ""));
       rowPhone10 = last10(row[MATCH_COLUMNS.phone] ?? "");
       if (rowPhone10.length !== 10) rowPhone10 = "";
+      rowLeadId = String(row[MATCH_COLUMNS.leadId] ?? "").trim();
       partnerOnCall = cols.partner >= 0 ? String(row[cols.partner] ?? "").trim() : "";
       decidesWithSomeone = rowDecidesShared(header, row);
       if (trigger === "BOOKING_CANCELLED") {
@@ -737,7 +752,8 @@ export async function runBookingState(
     return outcome;
   }
   if (trigger === "BOOKING_CANCELLED") {
-    await sendCancelledOnce(payload, booker, rowPhone10, rowHoldsLiveSlot, deps, now, outcome);
+    const bookLink = newTimeLink(rowLeadId || booker.leadId, DECODE_PAGE_URL);
+    await sendCancelledOnce(payload, booker, rowPhone10, rowHoldsLiveSlot, bookLink, deps, now, outcome);
     await alertOwner(trigger, payload, booker, deps, now);
     return outcome;
   }
@@ -875,6 +891,7 @@ async function sendCancelledOnce(
   booker: Booker,
   rowPhone10: string,
   rowHoldsLiveSlot: boolean,
+  bookLink: string,
   deps: BookingStateDeps,
   now: number,
   outcome: BookingStateOutcome,
@@ -920,7 +937,7 @@ async function sendCancelledOnce(
     if (claim === "unclaimed") console.warn(`[booking-state] cancelled message unclaimed uid=${uid} (no ledger)`);
 
     for (const phone of targets) {
-      const r = await deps.sendCancelled(phone, booker.name, { sessionWhen });
+      const r = await deps.sendCancelled(phone, booker.name, { sessionWhen, bookLink });
       result.sent.push({ phone4: phone.slice(-4), template: r.template, sent: r.sent });
       console.log(
         `[booking-state] ${r.template} → ***${phone.slice(-4)} sent=${r.sent} why=${r.reason}` +

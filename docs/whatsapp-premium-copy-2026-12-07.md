@@ -52,7 +52,7 @@ See you on the call 🙂
 I cannot see a booked call on this number right now.
 
 📅 You can pick a time that suits you here:
-https://cal.com/swapnilumbarkarfitness/60min
+{her own booking page when her lead id is known, else https://www.swapnilumbarkarfitness.in/decode}
 ```
 
 **Call starts within 30 min**

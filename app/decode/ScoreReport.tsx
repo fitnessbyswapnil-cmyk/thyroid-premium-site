@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { NURTURE_INSTAGRAM_URL, NURTURE_MONEY_RETURN_PATH } from "../../lib/decode-gate";
 import { OFFER_VIDEO } from "../../lib/call-videos";
 import { timeLabel, timeParts } from "../../lib/free-times";
+import TalkFirst from "./TalkFirst";
 import { startScale, type ScaleHandle } from "./score-scale";
 
 /**
@@ -13,7 +14,9 @@ import { startScale, type ScaleHandle } from "./score-scale";
  * answers shows its name, pushes the pointer to the right and shrinks the
  * flame. The pointer stops at her score. Holding the flame shows the goal.
  * Under the picture come the signs as chips with one line each, then, when she
- * can book, three free call times and the button to the booking form.
+ * can book, three free call times and the button to the booking form. Where the
+ * quiz asks for it, "Talk at home first." (TalkFirst.tsx) stands there until
+ * she asks for the times.
  *
  * The canvas is drawn by score-scale.ts. This file holds the words and what
  * she can tap. The look is in premium/score-scale.css.
@@ -95,6 +98,10 @@ type Props = {
   onPick(iso: string): void;
   /** She said someone at home decides with her: one line above the times. */
   together?: boolean;
+  /** Set while she is asked to talk at home first ("book" only): that block
+   *  stands in place of the question, the times and the booking button. Called
+   *  when she asks for the times. */
+  talkFirst?: () => void;
   /** One small line under the button. */
   under?: ReactNode;
 };
@@ -104,11 +111,12 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, times, picked, onPick, together, under }: Props) {
+function Scale({ score100, hits, markers, mode, times, picked, onPick, together, talkFirst, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  const callRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<ScaleHandle | null>(null);
   const [pic, setPic] = useState(START);
 
@@ -166,6 +174,22 @@ function Scale({ score100, hits, markers, mode, times, picked, onPick, together,
       behavior: reducedMotion() ? "auto" : "smooth",
     });
   }, [pic.sel]);
+
+  // The times take the place of "Talk at home first." when she asks for them:
+  // the first time (or, with none, the booking button) gets the focus, and the
+  // page glides until the question and the times are in the middle.
+  const asking = mode === "book" && !!talkFirst;
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (asking) { wasAsking.current = true; return; }
+    if (!wasAsking.current) return;
+    wasAsking.current = false;
+    if (mode !== "book") return;
+    const call = callRef.current;
+    const first = call?.querySelector("input") ?? call?.nextElementSibling?.querySelector("a");
+    first?.focus({ preventScroll: true });
+    call?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
+  }, [asking, mode]);
 
   const hold = (on: boolean) => {
     if (!pic.ended || !signs || on === (pic.view === "goal")) return;
@@ -277,13 +301,14 @@ function Scale({ score100, hits, markers, mode, times, picked, onPick, together,
         </details>
       )}
 
-      {mode !== "plain" && (
+      {asking && <TalkFirst onTimes={talkFirst} />}
+      {!asking && mode !== "plain" && (
         <>
-          <div className="scale-call">
+          <div ref={callRef} className="scale-call">
             <h3>{signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
             <p>
               {mode === "book"
-                ? "Your answers fit. I tell you on the free call."
+                ? "I answer this on the call. If I can help you, I also show you the coaching and the fee."
                 : "I answer that on the call, when you can start within 30 days."}
             </p>
             {mode === "book" && together && (

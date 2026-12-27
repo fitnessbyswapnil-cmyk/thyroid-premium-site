@@ -187,7 +187,7 @@ const FOR_YOU = [
   "Two years or more on the tablet, and the scale has not moved",
   "You eat less than everyone at home and still gain",
   "By evening you are too tired to train, and there is no time left anyway",
-  "You have already paid someone else to fix this at least once",
+  "You have paid for a diet before. The weight came off, then came back",
   "You can start within 30 days and invest ₹20,000 or more in 3 months of coaching",
 ] as const;
 
@@ -413,7 +413,8 @@ function Arrow() {
 // name meant nothing to her yet, and the count is the reason to trust it.
 // 24-Dec-2026 (owner): "First call free · 3-month coaching is paid", so she
 // knows both before she taps. The count stays in the stat tiles and the coach
-// section.
+// section. 27-Dec-2026 (owner): "is paid" became "from ₹20,000", the amount
+// itself.
 //
 // NO CONSENT LINE under the pills (owner, 6-Dec-2026: it cluttered every
 // button). The Terms / No-Refund notice sits once, in the site-wide legal
@@ -426,7 +427,7 @@ function BookButton() {
         <Arrow />
       </a>
       <p className="cta-cost">
-        <span className="cta-sub">First call free &middot; 3-month coaching is paid</span>
+        <span className="cta-sub">First call free &middot; 3-month coaching from ₹20,000</span>
       </p>
     </div>
   );
