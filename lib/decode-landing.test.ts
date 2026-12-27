@@ -397,24 +397,24 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
   // works on 4 things: ..." became three sentences about how he works; the
   // four names stay in the method block, which has its own test below.
   //
-  // 24-Dec-2026 (owner's brief): "and build your 90-day plan with" became
-  // "then coach you 1-to-1 for 90 days with", so the headline itself says the
-  // work goes on after the first call. Later the same day (his next brief): two
-  // sentences, and the method's name left the headline.
+  // 28-Dec-2026 (owner): "I'll help you lose 10+ kg" is the big line and the
+  // one accent. The line under it says what he finds first, then the coaching.
   const code = rendered("app/decode/page.tsx");
   const hero = heroOf(code);
   assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
   assert.ok(
     hero.includes(
-      '<span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">First I find <span className="decode-gold">what is blocking it</span>. Then I coach you through a complete <span className="whitespace-nowrap">90-day</span> system.</span>',
+      '<span className="h1-lead">I&rsquo;ll help you <span className="decode-gold">lose <span className="whitespace-nowrap">10+ kg</span></span></span> <span className="h1-rest">of stuck thyroid weight and get your energy back, with <span className="whitespace-nowrap">90 days</span> of <span className="whitespace-nowrap">1-to-1</span> coaching.</span>',
     ),
-    "the headline promises the work; what is blocking it is the one red phrase",
+    "the headline, word for word; the accent is on lose 10+ kg",
   );
   assert.equal((hero.match(/className="decode-gold"/g) ?? []).length, 1, "one red key phrase in the hero");
-  // The line under the headline, word for word (24-Dec-2026, owner's brief).
+  // The line under the headline, word for word (28-Dec-2026, owner's brief).
   // The week-4 promise stood here until then; its own test below says where it
   // is now.
-  assert.equal(plain(hero.match(/<p className="hero-line[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? ""), "Food, training and weekly check-ins, built around your thyroid and your routine. 1-to-1 with me.");
+  assert.equal(plain(hero.match(/<p className="hero-line[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? ""), "First I find what is blocking it. Then food, training and weekly check-ins, built around your routine.");
+  // The results line comes straight after it, above the video.
+  assert.match(hero.slice(hero.indexOf('className="hero-line')), /^[^>]*>[\s\S]*?<\/p>\s*<p className="hero-results/);
   assert.ok(!/week 4|L\.E\.A\.N/.test(hero), "the promise is by the price, the method's name in the method block");
   // 24-Dec-2026 (owner): the first screen keeps the headline, this promise, the
   // video and the button. The three lines that came off stay off.
@@ -433,78 +433,73 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
   assert.doesNotMatch(code, /your thyroid (condition|disease|problem)/i);
 });
 
-// A kilogram figure in a promise ("10+ kg", "10 kg"), as the headline carried
-// until 8-Dec-2026, and the sentence that has to sit directly under such a
-// headline if one ever comes back.
+// A kilogram figure in the headline ("10+ kg", "10 kg"), and the sentence that
+// has to stand on the same screen with it, above the video, in body size.
 const KG_PROMISE = /10\+|10&nbsp;kg/;
-const KG_QUALIFIER = "Results differ from person to person. This is coaching, not medical treatment.";
-/** True when a hero makes no kilogram promise, or makes one with the
- *  qualifier directly under the headline, in body size. */
+const KG_QUALIFIER = "Results differ from woman to woman.";
+/** True when a hero names no kilograms, or names them with the qualifier
+ *  closing the results line between the headline and the video. */
 const kgPromiseIsQualified = (hero: string) => {
   if (!KG_PROMISE.test(hero)) return true;
-  const afterH1 = hero.slice(hero.indexOf("</h1>") + "</h1>".length).trimStart();
-  const next = afterH1.match(/^<p className="([^"]*)">\s*([^<]*?)\s*<\/p>/);
-  return !!next && next[2] === KG_QUALIFIER && !/fs-xs|fs-sm|caption/.test(next[1]);
+  const video = hero.indexOf('className="hero-video');
+  const copy = hero.slice(hero.indexOf("</h1>"), video === -1 ? undefined : video);
+  const line = copy.match(/<p className="hero-results([^"]*)">\s*([^<]*?)\s*<\/p>/);
+  return !!line && line[2].endsWith(KG_QUALIFIER) && !/fs-xs|fs-sm|caption/.test(line[1]);
 };
 
-test("the headline promises his work; a kilogram promise can only return with its qualifier", () => {
-  // 8-Dec-2026 (WP-A2, LEG-01; Terms 15.2 is pinned by the week-4 test
-  // below). One headline ships: no variant, no flag.
+test("the kilogram figure stands in the headline only, with its qualifier on the same screen", () => {
+  // 28-Dec-2026 (owner): "I'll help you lose 10+ kg". One headline ships: no
+  // variant, no flag.
   const code = rendered("app/decode/page.tsx");
   const hero = heroOf(code);
-  assert.doesNotMatch(code, KG_PROMISE, "no kilogram promise anywhere in what the page writes");
-  assert.ok(kgPromiseIsQualified(hero));
+  assert.equal((code.match(new RegExp(KG_PROMISE, "g")) ?? []).length, 1, "the figure is written once");
   const h1 = hero.slice(hero.indexOf("<h1"), hero.indexOf("</h1>"));
-  assert.doesNotMatch(h1, /\bkg\b|kilo/i, "no kilogram figure in the headline");
+  assert.match(h1, KG_PROMISE, "in the headline");
+  assert.ok(kgPromiseIsQualified(hero), "with the qualifier above the video");
   assert.equal((code.match(/<h1\b/g) ?? []).length, 1, "one headline, not two behind a switch");
+  assert.doesNotMatch(code, /guarantee[sd]?\b[^.]{0,40}\bkg\b|\bkg\b[^.]{0,40}\bguarantee/i, "no kilograms are guaranteed");
   // The rule itself, both ways, on made-up heroes.
-  const made = (h1Text: string, under: string) =>
-    `<h1 className="hero-h1">${h1Text}</h1>\n${under}<p className="hero-line">x</p>`;
+  const made = (h1Text: string, results: string) =>
+    `<h1 className="hero-h1">${h1Text}</h1>\n<p className="hero-line">x</p>\n${results}<div className="hero-video mx-auto">`;
+  const line = (size: string, text: string) => `<p className="hero-results text-[length:var(--${size})]">${text}</p>\n`;
   assert.ok(kgPromiseIsQualified(made("I find what is blocking it", "")), "no figure, nothing needed");
-  assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg in 90 days", "")), "a figure alone fails");
-  assert.ok(!kgPromiseIsQualified(made("Lose 10&nbsp;kg in 90 days", "")), "written either way");
+  assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg", "")), "a figure alone fails");
+  assert.ok(!kgPromiseIsQualified(made("Lose 10&nbsp;kg", "")), "written either way");
+  assert.ok(kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", KG_QUALIFIER))), "with the qualifier it passes");
   assert.ok(
-    kgPromiseIsQualified(made("Lose 10+ kg in 90 days", `<p className="hero-qualifier text-[length:var(--fs-base)]">${KG_QUALIFIER}</p>\n`)),
-    "a figure with the qualifier directly under it passes",
+    kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", `Clients on this page lost 4 to 9 kg. ${KG_QUALIFIER}`))),
+    "and with the range of kilos in front of it",
   );
-  assert.ok(
-    !kgPromiseIsQualified(made("Lose 10+ kg in 90 days", `<p className="hero-qualifier text-[length:var(--fs-xs)]">${KG_QUALIFIER}</p>\n`)),
-    "caption size is not enough",
-  );
-  assert.ok(
-    !kgPromiseIsQualified(`<h1>Lose 10+ kg in 90 days</h1><p className="hero-line">x</p><p className="q">${KG_QUALIFIER}</p>`),
-    "further down is not directly under",
-  );
+  assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg", line("fs-xs", KG_QUALIFIER))), "caption size is not enough");
+  assert.ok(!kgPromiseIsQualified(`${made("Lose 10+ kg", "")}${line("fs-base", KG_QUALIFIER)}`), "under the video is too far down");
 });
 
-// The proof sentence under the headline: client results as proof, with the
-// two figures from the owner's client records.
-const PROOF_SENTENCE = /My clients have lost \d+ to \d+ kg in 90(?: |&nbsp;)days\. Results differ from woman to woman\./;
+// The proof sentence on the first screen: the range of kilos on the page's own
+// result cards.
+const PROOF_SENTENCE = /Clients on this page lost \d+ to \d+(?: |&nbsp;)kg\. Results differ from woman to woman\./;
 
 test("no placeholder ships on /decode, and a proof sentence is whole or absent", () => {
   // Raw source, comments included: a placeholder is wrong anywhere in this file.
   assert.ok(!PAGE.includes("[X") && !/\bX to Y\b/.test(PAGE), "a placeholder figure is in app/decode/page.tsx");
   const code = rendered("app/decode/page.tsx");
-  // Half a sentence, or a sentence somewhere else, never ships. The sentence
-  // is not on the page until the owner gives the two figures from his client
-  // records (see the todo under this test).
-  const said = (code.match(/My clients have lost/g) ?? []).length;
+  // Half a sentence, or a sentence somewhere else, never ships.
+  const said = (code.match(/Clients on this page/g) ?? []).length;
   assert.ok(said <= 1, "said once at most");
   if (said === 1) {
     const hero = heroOf(code);
-    const underH1 = hero.slice(hero.indexOf("</h1>"), hero.indexOf('className="hero-line'));
-    assert.match(underH1, PROOF_SENTENCE, "the whole sentence, with two figures, directly under the headline");
+    const line = hero.slice(hero.indexOf('className="hero-results'), hero.indexOf('className="hero-video'));
+    assert.match(line, PROOF_SENTENCE, "the whole sentence, with two figures, in the results line");
   }
   // The pattern, both ways.
-  assert.match("My clients have lost 4 to 9 kg in 90 days. Results differ from woman to woman.", PROOF_SENTENCE);
-  assert.doesNotMatch("My clients have lost [X to Y] kg in 90 days. Results differ from woman to woman.", PROOF_SENTENCE);
-  assert.doesNotMatch("My clients have lost 4 to 9 kg in 90 days.", PROOF_SENTENCE);
+  assert.match("Clients on this page lost 4 to 9 kg. Results differ from woman to woman.", PROOF_SENTENCE);
+  assert.doesNotMatch("Clients on this page lost [X to Y] kg. Results differ from woman to woman.", PROOF_SENTENCE);
+  assert.doesNotMatch("Clients on this page lost 4 to 9 kg.", PROOF_SENTENCE);
 });
 
 // Shown on every run until it is done. In the commit that adds the sentence:
 // delete this line, and make the test above demand the sentence (`said <= 1`
 // and the `if` become `assert.equal(said, 1)`), so it can never drop off.
-test.todo("the proof sentence is on /decode under the headline, with the owner's two figures (WP-A2, OWN-8)");
+test.todo("the results line on /decode opens with the range of kilos on its result cards (WP-A2, OWN-8)");
 
 // Words Meta's health standard keeps out of ad copy and the page behind it.
 const CURE_WORDS = /\b(heal|heals|cure|cures|reverse|reverses|reversal)\b/i;
@@ -877,7 +872,9 @@ test("the coach section says only what the owner said, and the hype stays off", 
 // under 620 and chose to cut nothing, so the budget is the count he approved.
 // 707 since his next brief, the same day: it supplied the exact headline, the
 // line under it and the week-4 sentence.
-const WORD_BUDGET = 707;
+// 718 since 28-Dec-2026: his brief gave the first screen its new headline, the
+// line under it and the results line, word for word.
+const WORD_BUDGET = 718;
 /** The words the page itself writes: JSX text and string constants, not the
  *  proof components, the imports, the metadata or the class names. */
 const pageWords = () => {
@@ -955,7 +952,7 @@ test("the page's own words stay under budget", () => {
   // the same length.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
-  assert.equal(WORD_BUDGET, 707, "the budget is the owner's number: it moves only with his yes");
+  assert.equal(WORD_BUDGET, 718, "the budget is the owner's number: it moves only with his yes");
   assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}: cut, do not add`);
   // The same number of lines a side, so neither column of the comparison
   // outweighs the other. Three since 6-Dec-2026 (six until then).

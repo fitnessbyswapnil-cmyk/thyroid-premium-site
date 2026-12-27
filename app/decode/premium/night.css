@@ -193,6 +193,32 @@
 .theme-clinic.decode-premium.look-night .h1-rest .decode-gold {
   color: var(--n-accent);
 }
+/* On a phone: "I'll help you" and "lose 10+ kg" take a line each, and the rest
+   of the headline two, so the headline is four lines at 390 px. */
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .h1-lead {
+    font-size: clamp(32px, 10vw, 56px);
+  }
+  .theme-clinic.decode-premium.look-night .h1-rest {
+    max-width: none;
+    margin-top: 12px;
+    font-size: 17px;
+    line-height: 1.35;
+    text-wrap: initial;
+  }
+}
+/* The one accent in the headline. */
+.theme-clinic.decode-premium.look-night .h1-lead .decode-gold {
+  color: var(--n-accent);
+}
+.theme-clinic.decode-premium.look-night .hero-results {
+  margin: 10px 0 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--n-soft);
+  text-wrap: balance;
+}
 .theme-clinic.decode-premium.look-night .hero-line {
   margin-top: 18px;
   font-size: 16px;
