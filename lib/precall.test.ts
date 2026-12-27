@@ -7,6 +7,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { BUDGET_ANSWERS, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
 import { SYMPTOM_COLUMNS, type NotesContent } from "./drive.ts";
 import {
   MAX_MARKERS,
@@ -317,6 +318,22 @@ test("buildPrecall: the full model, from his rows and her answers only", () => {
   assert.deepEqual(r.model.rows.map((x) => [x.marker, x.value, x.range, x.flag]), [["TSH", "5.8 µIU/mL", "0.4–4.0", "high"], ["Uric Acid", "6.4", "", "high"]]);
   assert.equal(r.model.split, 2);
   assert.deepEqual(r.warnings, ["No plain-language line for “Uric Acid”, so it prints with no explanation."]);
+});
+
+test("her money answer on the sheet never reaches the PDF's facts, lines or caption", () => {
+  const head = ["Name", "Phone", "Goal", "Tried Before", "Investment Ability"];
+  const row = ["Meera Kulkarni", CALL.phone, "10 to 15 kg", "No, never"];
+  const made = (budget: string) => {
+    const facts = quizFactsFromSheet([head, [...row, budget]], CALL.phone);
+    return { facts, pdf: buildPrecall({ markers: [{ marker: "TSH", value: "5.8" }], facts, call: CALL, now: NOW }) };
+  };
+  const none = made("");
+  assert.equal(none.facts.goal, "10 to 15 kg", "her row was read");
+  assert.ok(none.pdf.model);
+  for (const budget of [...BUDGET_ANSWERS, BUDGET_ONE_PAYMENT, "I can invest ₹50,000"]) {
+    assert.deepEqual(made(budget), none, budget);
+    assert.ok(!JSON.stringify(made(budget)).includes(budget), budget);
+  }
 });
 
 test("buildPrecall: past MAX_MARKERS the rest are left off with a warning, which is what keeps it to two pages", () => {

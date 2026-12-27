@@ -19,17 +19,18 @@
  *
  * The answer strings are the quiz's own option labels as /api/quiz-lead
  * writes them to the Leads sheet (app/decode/DecodeQuiz.tsx). The budget
- * labels changed on 24-Dec-2026 (lib/budget-answers), so the budget lists
- * below hold the new ones and the ones earlier leads gave. A test fails if a
- * label the quiz should still offer stops existing there.
+ * labels changed on 24-Dec-2026 and again on 28-Dec-2026, to three ranges
+ * (lib/budget-answers), so the budget lists below hold the ranges and the ones
+ * earlier leads gave. A test fails if a label the quiz should still offer
+ * stops existing there.
  */
-import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { classifyDecisionRole, classifyPartnerOnCall } from "./decision-maker.ts";
 
 /** What she answered, read back from her Leads row by header name. */
 export type IdealAnswers = {
-  /** "Budget": "Yes, in one payment" … "Not right now" (lib/budget-answers), or an older label. */
+  /** "Budget": "₹20,000 to ₹30,000" … "Not right now" (lib/budget-answers), or an older label. */
   budget?: string;
   /** "Timing": "This week" … "Just exploring for now". */
   timing?: string;
@@ -50,15 +51,18 @@ export const IDEAL_ANSWER_HEADERS = {
   partnerOnCall: PARTNER_ON_CALL_HEADER,
 } as const satisfies Record<keyof IdealAnswers, string>;
 
-/** Can pay for the coaching, whatever her timing. The last two are what leads
- *  before 24-Dec-2026 answered. */
+/** Can pay for the coaching, whatever her timing: each of the three ranges.
+ *  The two after them were offered 24 to 28-Dec-2026, and the last two are what
+ *  leads before that answered. */
 export const BUDGET_HIGH: readonly string[] = [
+  ...BUDGET_RANGES,
   BUDGET_ONE_PAYMENT,
   BUDGET_TWO_PARTS,
   "I can invest ₹50,000",
   "I can invest ₹30,000",
 ];
-/** Counts only when the person she will ask joins the call. */
+/** Counts only when the person she will ask joins the call. Offered 24 to
+ *  28-Dec-2026, so only leads from those days hold it. */
 export const BUDGET_WITH_PARTNER: readonly string[] = [BUDGET_DISCUSS];
 export const TIMING_THIS_WEEK = "This week";
 export const TIMING_THIS_MONTH = "This month";
@@ -105,10 +109,11 @@ const t = (v: string | undefined) => String(v ?? "").trim();
 
 /**
  * TRUE only when ALL hold:
- *  - budget: "Yes, in one payment" or "Yes, in 2 parts" (before 24-Dec-2026:
- *    ₹50,000 or ₹30,000); or "Yes, after I discuss it at home" when that
- *    person joins the call. "Not right now", the old "I'll decide on the call"
- *    and the old ₹15,000 (under the ₹20,000 price) never qualify;
+ *  - budget: any of the three ranges, "₹20,000 to ₹30,000" and up (24 to
+ *    28-Dec-2026: "Yes, in one payment" or "Yes, in 2 parts"; before that:
+ *    ₹50,000 or ₹30,000); or the old "Yes, after I discuss it at home" when
+ *    that person joins the call. "Not right now", the old "I'll decide on the
+ *    call" and the old ₹15,000 (under the lowest range) never qualify;
  *  - timing: "This week" or "This month";
  *  - decision: she decides on her own, or her partner will join the call.
  *    Read through lib/decision-maker, which knows every funnel's wording

@@ -7,7 +7,8 @@
  *   "Yes, I decide on my own"                            → hidden
  *   "No, I need to discuss it with my spouse or family"  → shown
  *   "Yes, after I discuss it at home" to the budget question → shown, even if
- *   she then says she decides on her own (the quiz saves that answer instead)
+ *   she then said she decides on her own (the quiz saved that answer instead).
+ *   Offered until 28-Dec-2026, and still read from her device
  *   no answer (other funnels, direct visit, cleared storage, private mode,
  *   or an answer older than MONEY_DECISION_MAX_AGE_MS)    → shown
  *
@@ -37,10 +38,11 @@ export function showFamilyBlock(decisionAnswer: string | null | undefined): bool
 }
 
 /**
- * True only when she SAID someone at home decides with her: the budget answer
- * "Yes, after I discuss it at home", or any shared answer to the decision
- * question. Unknown is false here, unlike showFamilyBlock: the lines this
- * switches on speak to her as a couple ("You decide together").
+ * True only when she SAID someone at home decides with her: any shared answer
+ * to the decision question, or the budget answer "Yes, after I discuss it at
+ * home", offered until 28-Dec-2026 and still read from her device. Unknown is
+ * false here, unlike showFamilyBlock: the lines this switches on speak to her
+ * as a couple ("You decide together").
  *
  * The quiz never asks who that person is ("my spouse or family", "at home"),
  * so everything written from this says "they" and "them", never "he".

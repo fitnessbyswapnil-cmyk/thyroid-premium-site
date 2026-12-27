@@ -9,7 +9,8 @@
  * The page lists the calls of the next 2 days; ?for=<card key> opens one. Her
  * Meet link comes from her own Cal.com booking (/api/admin/booking-link), and
  * is printed only when that booking's phone and first name match hers; the
- * check is shown above the pages and is not printed.
+ * check is shown above the pages and is not printed. Her money answer is shown
+ * there too, for the owner only.
  *
  * Nothing is sent from here, and nothing is written. Owner key only: the
  * booking lookup refuses the Duet key.
@@ -17,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ClientCard } from "@/lib/next-action";
 import { CALL_CHECKLIST, callWhen, questionsFor, sharesDecision, signsOf, storyNameFor, toldOf } from "@/lib/call-snapshot";
+import { moneyLine } from "@/lib/root-cause";
 import { WALL } from "@/app/components/TransformationWall";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { COACHING_LINE } from "@/app/decode/ScoreReport";
@@ -148,6 +150,7 @@ export default function SnapshotPage() {
               </p>
             ) : null}
             {!card.answers ? <p style={{ margin: "8px 0 0", color: RED }}>Her quiz answers are not on file, so pages 1 and 2 stay general.</p> : null}
+            {moneyLine(card.answers) ? <p style={{ margin: "8px 0 0" }}>{moneyLine(card.answers)} (only you see this, it is not in the PDF)</p> : null}
             <button type="button" style={{ ...btn(true), marginTop: 12 }} disabled={link.state === "loading"} onClick={() => window.print()}>
               Save as PDF
             </button>

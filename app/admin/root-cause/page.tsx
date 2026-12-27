@@ -15,12 +15,14 @@
  * The page lists the calls of the next 2 days; ?for=<card key> opens one.
  * "Start presenting" hides everything but step 1; → or Space shows the next
  * step, ← goes back, Esc stops. The call sheet and the buttons never print.
+ * Her money answer on the call sheet stays folded until the owner opens it, and
+ * folds again each time he presents.
  *
  * Nothing is sent from here, and nothing is written.
  */
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { ClientCard } from "@/lib/next-action";
-import { buildFlow, ROOTS, type Marker, type MarkerRow } from "@/lib/root-cause";
+import { buildFlow, moneyLine, ROOTS, type Marker, type MarkerRow } from "@/lib/root-cause";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { BodyMap } from "./BodyMap";
 import { readAdminKey } from "../adminKey";
@@ -349,7 +351,11 @@ export default function RootCausePage() {
               </div>
               <div style={{ background: "#FBEEDD", borderRadius: 14, padding: "12px 18px", marginTop: 14 }}>
                 <b style={{ fontFamily: FONT.serif }}>Your call sheet (only you see this)</b>
-                <ol style={{ margin: "6px 0 0", paddingLeft: 20, fontSize: 14, lineHeight: 1.55 }}>{flow.callSheet.map((s, i) => <li key={i}>{s}</li>)}</ol>
+                <ol style={{ margin: "6px 0 0", paddingLeft: 20, fontSize: 14, lineHeight: 1.55 }}>{flow.callSheet.map((s, i) => (
+                  <li key={i}>{s === moneyLine(card.answers) ? (
+                    <details key={card.key}><summary style={{ cursor: "pointer" }}>Open this once you are not sharing your screen.</summary>{s}</details>
+                  ) : s}</li>
+                ))}</ol>
               </div>
             </>
           ) : null}

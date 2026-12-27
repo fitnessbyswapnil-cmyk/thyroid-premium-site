@@ -755,6 +755,8 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
             <ScoreChip t={t} score={card.score} band={card.lead?.band} parts={card.lead?.parts} />
           </div>
           <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 4, lineHeight: 1.5 }}>{card.context}</div>
+          {/* Her money answer from the quiz, in her words (owner, 28-Dec-2026). */}
+          {card.answers?.budget ? <div style={{ fontSize: FS.sm, color: t.ink2, lineHeight: 1.5 }}>Can invest: {card.answers.budget}</div> : null}
         </div>
         <div style={{ flex: "none", paddingTop: 2, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
           <StatusPill t={t} tone={pill.tone} title={card.stageLabel}>

@@ -241,7 +241,7 @@ curl -s -o /dev/null -w "%{http_code}" https://www.swapnilumbarkarfitness.in/dec
   gold `#b8934a`.
 - Main button: `/` says **"Schedule My 1-1 Thyroid Consultation"**, sublabel "Free ·
   60 minutes · one to one". `/decode` says **"Book my 1-1 Thyroid Consultation"**,
-  sublabel "First call free · 3-month coaching from ₹20,000".
+  sublabel "First call free · 3-month coaching is paid".
 
 ---
 

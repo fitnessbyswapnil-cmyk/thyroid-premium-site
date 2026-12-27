@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { BUDGET_ANSWERS, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
 import { bookingIsHers, callWhen, CALL_CHECKLIST, questionsFor, sharesDecision, SIGNS, signsOf, storyNameFor, toldOf } from "./call-snapshot.ts";
 
 const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
@@ -29,6 +30,27 @@ test("BEHAVIOUR: what she told me leaves out empty answers and never mentions mo
   assert.ok(!JSON.stringify(lines).includes("₹"), "no rupee amount on the PDF");
   assert.equal(toldOf({ tried: "No, never" })[0].value, "No coach or programme yet");
   assert.deepEqual(toldOf(undefined), []);
+});
+
+test("BEHAVIOUR: her money answer changes none of the printed words", () => {
+  const a = { goal: "5 to 10 kg", stuck: "1 to 3 years", pattern: "I eat less, and the weight still goes up", tried: "No, never", timing: "This week", decision: "Yes, I decide on my own", diagnosis: "Yes, hypothyroid and on medication", age: "41 to 50" };
+  const printed = (x: typeof a & { budget?: string }) => [toldOf(x), signsOf(x, 7), questionsFor(x), storyNameFor(x), sharesDecision(x)];
+  for (const budget of [...BUDGET_ANSWERS, BUDGET_ONE_PAYMENT, "I can invest ₹50,000"]) {
+    assert.deepEqual(printed({ ...a, budget }), printed(a), budget);
+    assert.ok(!JSON.stringify([printed({ ...a, budget }), CALL_CHECKLIST]).includes(budget), budget);
+  }
+});
+
+test("SOURCE: her money answer sits in the owner's no-print box, never on the three sheets", () => {
+  const page = read("app/admin/snapshot/page.tsx");
+  const box = page.indexOf('<div className="no-print" style={bar}>');
+  const end = page.indexOf("{card ? <Snapshot card={card} link={link} /> : null}");
+  const line = page.indexOf("{moneyLine(card.answers)} (only you see this, it is not in the PDF)");
+  assert.ok(box > 0 && box < line && line < end, "inside the box");
+  assert.match(page, /\.no-print \{ display: none !important; \}/);
+  const sheets = page.slice(page.indexOf("function Snapshot("));
+  assert.ok(sheets.includes('className="sheet"'));
+  assert.doesNotMatch(sheets, /moneyLine|budget/, "the printed sheets never read it");
 });
 
 test("BEHAVIOUR: the story is chosen by her goal", () => {

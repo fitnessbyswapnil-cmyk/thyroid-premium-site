@@ -11,6 +11,9 @@
  *  - the gate sends nothing at all without her tick, and says so by the box;
  *  - "Change it" is for the number only: Back is her score, and a second
  *    submission is the same lead, the same answers and no second Lead;
+ *  - whatever she can invest, "Can you bring them onto the call?" follows a
+ *    shared decision, once, and nothing else; only "Not right now" and a late
+ *    start keep the call times from her;
  *  - "Talk at home first." is asked only of a woman who can book and said she
  *    will come alone, and hides the booking until she asks for the times.
  *
@@ -24,6 +27,9 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { PROGRESS_KEY } from "./decode-quiz-progress.ts";
+import { recallMoneyDecision, rememberMoneyDecision } from "./booked-page-family.ts";
+import { BUDGET_30_TO_50, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { PARTNER_ON_CALL_QUESTION as BRING_THEM } from "./decode-commitment.ts";
 
 const root = join(import.meta.dirname, "..");
 type Obj = Record<string, unknown>;
@@ -83,12 +89,15 @@ const same = (x?: unknown[], y?: unknown[]) => !!x && !!y && x.length === y.leng
 
 /** `reduced`: her phone asks for less motion, so there is no reading beat.
  *  `link` and `row`: she came back on her link, and what her row says.
- *  `samePhone`: the storage of the visit before is still there. */
-type VisitOptions = { bot?: boolean; reduced?: boolean; link?: string; row?: Obj; samePhone?: boolean };
+ *  `samePhone`: the storage of the visit before is still there.
+ *  `times`: the open call times the calendar has. */
+type VisitOptions = { bot?: boolean; reduced?: boolean; link?: string; row?: Obj; samePhone?: boolean; times?: string[] };
 
 class Visit {
   // What she would have sent.
   posts: Obj[] = []; leads: { user: Obj; id: string }[] = []; layer: Obj[] = []; identities: Obj[] = []; fetched: string[] = [];
+  /** The questions answerAll answered, in order. */
+  asked: string[] = [];
   focused = "";
   bot: Obj;
   // The hook runtime: cells by call order, like React's.
@@ -115,7 +124,7 @@ class Visit {
     };
     g.fetch = async (url: string) => {
       this.fetched.push(url);
-      return { ok: true, json: async () => (url === "/api/free-times" ? { times: [] } : url.startsWith("/api/lead-status") ? (o.row ?? {}) : {}) };
+      return { ok: true, json: async () => (url === "/api/free-times" ? { times: o.times ?? [] } : url.startsWith("/api/lead-status") ? (o.row ?? {}) : {}) };
     };
     this.render();
   }
@@ -238,13 +247,19 @@ class Visit {
     this.press(option);
     this.wait();
   }
-  /** Answers every question on the way to the gate: her answer, or the first one. */
+  /** Answers every question on the way to the gate: her answer, or the first
+   *  one. Every answer of hers must have been offered. */
   answerAll(her: string[]) {
+    const given = new Set<string>();
     for (let n = 0; n < 20 && this.options.length; n++) {
       const labels = this.options.map((el) => this.text(el));
-      this.tap(her.find((x) => labels.some((l) => l.includes(x))) ?? labels[0].replace(/^\d/, ""));
+      const hers = her.find((x) => labels.some((l) => l.includes(x)));
+      if (hers) given.add(hers);
+      this.asked.push(this.ask);
+      this.tap(hers ?? labels[0].replace(/^\d/, ""));
     }
     assert.equal(this.ask, "Where should I send your score?");
+    assert.deepEqual(her.filter((x) => !given.has(x)), [], "never offered to her");
   }
   type(id: string, value: string) { (this.id(id).props.onChange as (e: Obj) => void)({ target: { value } }); this.render(); }
   tick(checked: boolean) { (this.id("gate-agree").props.onChange as (e: Obj) => void)({ target: { checked } }); this.render(); }
@@ -265,8 +280,9 @@ class Visit {
   }
 }
 
+const BUDGET = "If the call gives you a clear roadmap, how much can you invest in your coaching?";
+const DECISION = "If you decide to go ahead, are you the one who decides about the money?";
 const TIMING = "If we find your blocker, when would you want to start?";
-const DISCUSS = "Yes, after I discuss it at home";
 const SHARED = "No, I need to discuss it with my spouse or family";
 const ALONE = "Yes, I decide on my own";
 const COMES_ALONE = "No, I will come alone";
@@ -377,7 +393,7 @@ test("Change it, then Back: her score as it was, and no question on the way", as
 
 test("Change it, then a new number: the same lead, the same answers, the same gate, and no second Lead", async () => {
   const CASES = [
-    { her: ["This month"], gate: "eligible" },
+    ...BUDGET_RANGES.map((range) => ({ her: [range, "This month"], gate: "eligible" })),
     { her: ["Just exploring for now"], gate: "nurture_timing" },
     { her: ["Not right now", "Just exploring for now"], gate: "nurture_money" },
   ];
@@ -415,14 +431,111 @@ test("a sent quiz leaves no taps on the phone to reopen; a fresh quiz is allowed
   assert.notEqual(again.posts[0].leadId, v.posts[0].leadId);
 });
 
-// ── "Talk at home first." ───────────────────────────────────────────────────
-
 const talkFirst = (v: Visit) => typeof v.card("ScoreReport")!.talkFirst === "function";
 /** Everything under the score that belongs to the booking. */
 const bookingShown = (v: Visit) => [!!v.card("NextSteps"), !!v.card("ScheduleClient")];
 
+// ── What she can invest (28-Dec-2026: three ranges and "Not right now") ─────
+
+test("each range, then a shared decision: the follow-up comes straight after the decision question, once", async () => {
+  for (const range of BUDGET_RANGES) {
+    for (const [answer, stored] of [["Yes, I can bring them", "yes"], ["Not sure, I will try", "unsure"], [COMES_ALONE, "no"]]) {
+      const v = new Visit();
+      await v.toScore([range, SHARED, answer]);
+      assert.deepEqual(v.asked.slice(v.asked.indexOf(BUDGET)), [BUDGET, DECISION, BRING_THEM, TIMING], range);
+      assert.equal(v.asked.filter((q) => q === BRING_THEM).length, 1);
+      const [post] = v.posts;
+      assert.deepEqual([post.budget, post.decisionMaker, post.partnerOnCall, post.gateOutcome], [range, SHARED, stored, "eligible"]);
+      assert.equal(v.card("ScoreReport")!.together, true);
+      assert.equal(recallMoneyDecision(undefined, device), SHARED, "what the booked page reads");
+    }
+  }
+});
+
+test("each range, then she decides on her own: the follow-up is never asked", async () => {
+  for (const range of BUDGET_RANGES) {
+    const v = new Visit();
+    await v.toScore([range, ALONE]);
+    assert.deepEqual(v.asked.slice(v.asked.indexOf(BUDGET)), [BUDGET, DECISION, TIMING], range);
+    assert.ok(!v.asked.includes(BRING_THEM));
+    const [post] = v.posts;
+    assert.deepEqual([post.budget, post.decisionMaker, post.partnerOnCall, post.gateOutcome], [range, ALONE, "", "eligible"]);
+    assert.equal(v.card("ScoreReport")!.together, false);
+    assert.equal(recallMoneyDecision(undefined, device), ALONE);
+  }
+});
+
+test("each range with each start time: only the start time decides whether she sees the call times", async () => {
+  const times = ["2027-01-02T05:30:00.000Z"];
+  for (const range of BUDGET_RANGES) {
+    for (const [start, books] of [["This week", true], ["This month", true], ["In a month or two", false], ["Just exploring for now", false]] as const) {
+      const v = new Visit({ times });
+      await v.toScore([range, start]);
+      const said = `${range}, ${start}`;
+      assert.deepEqual([v.posts[0].budget, v.posts[0].timing], [range, start]);
+      assert.equal(v.posts[0].gateOutcome, books ? "eligible" : "nurture_timing", said);
+      const score = v.card("ScoreReport")!;
+      assert.equal(score.mode, books ? "book" : "later", said);
+      assert.deepEqual(score.times, books ? times : [], said);
+      assert.equal(v.fetched.includes("/api/free-times"), books, said);
+      assert.deepEqual(bookingShown(v), [books, books], said);
+      assert.deepEqual([v.posts.length, v.leads.length], [1, 1], "one lead, one Lead, either way");
+    }
+  }
+});
+
+test("Not right now: her score and no call times, whenever she wants to start and whoever decides", async () => {
+  for (const start of ["This week", "This month", "In a month or two", "Just exploring for now"]) {
+    for (const who of [ALONE, SHARED]) {
+      const v = new Visit({ times: ["2027-01-02T05:30:00.000Z"] });
+      await v.toScore([BUDGET_NOT_NOW, who, start]);
+      const said = `${who}, ${start}`;
+      assert.deepEqual([v.posts[0].budget, v.posts[0].gateOutcome], [BUDGET_NOT_NOW, "nurture_money"], said);
+      const score = v.card("ScoreReport")!;
+      assert.equal(typeof score.score100, "number");
+      assert.equal(score.mode, "plain", said);
+      assert.deepEqual(score.times, [], said);
+      assert.ok(!v.fetched.includes("/api/free-times"), "the times are not even asked for");
+      assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, false, false], said);
+      assert.equal(v.asked.includes(BRING_THEM), who === SHARED, said);
+      assert.deepEqual([v.posts.length, v.leads.length], [1, 1], "still a lead, still one Lead");
+    }
+  }
+});
+
+test("her amount reaches her score screen, her row and nothing that goes to Meta or the dataLayer", async () => {
+  for (const budget of BUDGET_ANSWERS) {
+    const v = new Visit();
+    await v.toScore([budget]);
+    assert.equal(v.posts[0].budget, budget);
+    assert.equal(v.card("ScoreReport")!.range, budget);
+    assert.doesNotMatch(JSON.stringify([v.leads, v.layer, v.identities]), /₹|Not right now/, budget);
+  }
+});
+
+test("taps saved before 28-Dec-2026: the budget question is asked again, her other answers stay, and the follow-up comes once", async () => {
+  for (const [old, decision] of [[BUDGET_ONE_PAYMENT, SHARED], [BUDGET_TWO_PARTS, SHARED], [BUDGET_DISCUSS, SHARED], [BUDGET_DISCUSS, ALONE]]) {
+    // Everything answered and the gate not sent, then the budget answer of that time put in.
+    new Visit().answerAll(decision === SHARED ? [SHARED, COMES_ALONE] : [ALONE]);
+    const saved = JSON.parse(device.getItem(PROGRESS_KEY)!) as { a: Record<string, string> };
+    if (old === BUDGET_DISCUSS) saved.a.partner = COMES_ALONE;
+    saved.a.budget = old;
+    device.setItem(PROGRESS_KEY, JSON.stringify(saved));
+
+    const v = new Visit({ samePhone: true });
+    assert.equal(v.ask, BUDGET, old);
+    await v.toScore(decision === SHARED ? [BUDGET_30_TO_50, SHARED, "Yes, I can bring them"] : [BUDGET_30_TO_50, ALONE]);
+    assert.deepEqual(v.asked, decision === SHARED ? [BUDGET, DECISION, BRING_THEM, TIMING] : [BUDGET, DECISION, TIMING], old);
+    const [post] = v.posts;
+    assert.deepEqual([post.budget, post.partnerOnCall], [BUDGET_30_TO_50, decision === SHARED ? "yes" : ""], old);
+    assert.equal(post.struggleDuration, saved.a.stuck, "an answer from before");
+  }
+});
+
+// ── "Talk at home first." ───────────────────────────────────────────────────
+
 test("she can book and will come alone: the booking waits until she asks for the times", async () => {
-  for (const her of [[DISCUSS, COMES_ALONE, SHARED], [SHARED, COMES_ALONE], [SHARED, COMES_ALONE, "No, I have not done one"]]) {
+  for (const her of [...BUDGET_RANGES.map((range) => [range, SHARED, COMES_ALONE]), [SHARED, COMES_ALONE, "No, I have not done one"]]) {
     const v = new Visit();
     await v.toScore(her);
     assert.equal(v.posts[0].partnerOnCall, "no");
@@ -445,14 +558,13 @@ test("she can book and will come alone: the booking waits until she asks for the
 });
 
 test("every other woman who can book sees the booking straight away", async () => {
-  for (const [her, stored] of [
-    [[SHARED, "Yes, I can bring them"], "yes"],
-    [[SHARED, "Not sure, I will try"], "unsure"],
-    [[DISCUSS, "Yes, I can bring them"], "yes"],
-    [["Yes, in one payment", ALONE], ""],
-  ] as const) {
+  for (const [her, stored] of BUDGET_RANGES.flatMap((range): [string[], string][] => [
+    [[range, SHARED, "Yes, I can bring them"], "yes"],
+    [[range, SHARED, "Not sure, I will try"], "unsure"],
+    [[range, ALONE], ""],
+  ])) {
     const v = new Visit();
-    await v.toScore([...her]);
+    await v.toScore(her);
     assert.equal(v.posts[0].partnerOnCall, stored);
     assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true], her.join(", "));
   }
@@ -480,5 +592,16 @@ test("back on her link: the booking as today, whatever her row says about a part
     await v.settle();
     assert.equal(talkFirst(v), false);
     assert.deepEqual(bookingShown(v), booked ? [false, false] : [true, true]);
+  }
+});
+
+test("back on her link: \"You decide together\" follows the answer her phone kept, today's or one from before 28-Dec-2026", async () => {
+  for (const [kept, together] of [[SHARED, true], [ALONE, false], [BUDGET_DISCUSS, true]] as const) {
+    device = memory();
+    rememberMoneyDecision(kept, Date.now(), device);
+    const v = new Visit({ link: "dq_1_test", row: { patternScore: 43 }, samePhone: true });
+    await v.settle();
+    assert.equal(v.card("ScoreReport")!.together, together, kept);
+    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true], kept);
   }
 });

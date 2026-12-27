@@ -16,7 +16,7 @@ import {
   saveProgress,
 } from "./decode-quiz-progress.ts";
 import { DECIDES_ALONE, PARTNER_ON_CALL_OPTIONS } from "./decode-commitment.ts";
-import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
+import { BUDGET_30_TO_50, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 
 const QS = [
   { id: "stuck", options: ["Under 6 months", "1 to 3 years"] },
@@ -71,25 +71,59 @@ test("a partner answer is kept only where the follow-up was owed", () => {
 const WITH_BUDGET = [QS[0], { id: "budget", options: BUDGET_ANSWERS }, QS[2], QS[3]];
 const SHARED = QS[2].options[1];
 const YES = PARTNER_ON_CALL_OPTIONS[0].label;
-const where = (saved: Record<string, string>) => {
-  const r = resumeFrom(WITH_BUDGET, { stuck: "1 to 3 years", ...saved });
+const where = (saved: Record<string, string>, questions = WITH_BUDGET) => {
+  const r = resumeFrom(questions, { stuck: "1 to 3 years", ...saved });
   return r && { i: r.i, partnerOpen: r.partnerOpen, partner: r.a.partner };
 };
 
-test("'after I discuss it at home' with no follow-up answer reopens it at the budget question, and only there", () => {
-  assert.deepEqual(where({ budget: BUDGET_DISCUSS }), { i: 1, partnerOpen: true, partner: undefined });
-  assert.deepEqual(where({ budget: BUDGET_DISCUSS, partner: YES }), { i: 2, partnerOpen: false, partner: YES });
+test("where 'after I discuss it at home' is offered, the follow-up it owes reopens at the budget question, and only there", () => {
+  // The quiz offered it from 24 to 28-Dec-2026.
+  const offered = [QS[0], { id: "budget", options: [...BUDGET_ANSWERS, BUDGET_DISCUSS] }, QS[2], QS[3]];
+  assert.deepEqual(where({ budget: BUDGET_DISCUSS }, offered), { i: 1, partnerOpen: true, partner: undefined });
+  assert.deepEqual(where({ budget: BUDGET_DISCUSS, partner: YES }, offered), { i: 2, partnerOpen: false, partner: YES });
   // Asked once: a shared decision after it does not owe it again.
-  assert.deepEqual(where({ budget: BUDGET_DISCUSS, partner: YES, decision: SHARED }), { i: 3, partnerOpen: false, partner: YES });
-  assert.deepEqual(where({ budget: BUDGET_DISCUSS, partner: YES, decision: DECIDES_ALONE }), { i: 3, partnerOpen: false, partner: YES });
+  assert.deepEqual(where({ budget: BUDGET_DISCUSS, partner: YES, decision: SHARED }, offered), { i: 3, partnerOpen: false, partner: YES });
+  assert.deepEqual(where({ budget: BUDGET_DISCUSS, partner: YES, decision: DECIDES_ALONE }, offered), { i: 3, partnerOpen: false, partner: YES });
   // Another budget answer leaves the follow-up to the decision question.
-  assert.deepEqual(where({ budget: BUDGET_ONE_PAYMENT, decision: SHARED }), { i: 2, partnerOpen: true, partner: undefined });
+  assert.deepEqual(where({ budget: BUDGET_30_TO_50, decision: SHARED }, offered), { i: 2, partnerOpen: true, partner: undefined });
 });
 
-test("a saved budget answer from before the ₹20,000 question resumes at the budget question", () => {
-  for (const old of ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"]) {
-    assert.deepEqual(where({ budget: old, decision: DECIDES_ALONE, timing: "This week" }), { i: 1, partnerOpen: false, partner: undefined }, old);
-    assert.deepEqual(where({ budget: old, decision: SHARED, partner: YES }), { i: 1, partnerOpen: false, partner: YES }, old);
+test("each of today's four budget answers resumes past the budget question, and only the decision opens the follow-up", () => {
+  assert.equal(BUDGET_ANSWERS.length, 4);
+  for (const budget of BUDGET_ANSWERS) {
+    assert.deepEqual(resumeFrom(WITH_BUDGET, { stuck: "1 to 3 years", budget }), {
+      a: { stuck: "1 to 3 years", budget }, i: 2, partnerOpen: false,
+    }, budget);
+    assert.deepEqual(where({ budget, decision: SHARED }), { i: 2, partnerOpen: true, partner: undefined }, budget);
+    assert.deepEqual(where({ budget, decision: SHARED, partner: YES }), { i: 3, partnerOpen: false, partner: YES }, budget);
+    assert.deepEqual(where({ budget, decision: DECIDES_ALONE, timing: "This week" }), { i: 4, partnerOpen: false, partner: undefined }, budget);
+  }
+});
+
+test("a saved budget answer the quiz no longer offers is asked again, with her other answers kept", () => {
+  const others = { stuck: "1 to 3 years", decision: DECIDES_ALONE, timing: "This week" };
+  for (const old of [
+    BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, BUDGET_DISCUSS,
+    "I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call",
+  ]) {
+    assert.deepEqual(resumeFrom(WITH_BUDGET, { ...others, budget: old }), { a: others, i: 1, partnerOpen: false }, old);
+    assert.deepEqual(where({ budget: old }), { i: 1, partnerOpen: false, partner: undefined }, old);
+    // Asked after the decision question, so it is still hers.
+    if (old !== BUDGET_DISCUSS) {
+      assert.deepEqual(where({ budget: old, decision: SHARED, partner: YES }), { i: 1, partnerOpen: false, partner: YES }, old);
+    }
+  }
+});
+
+test("a follow-up answer given after 'after I discuss it at home' goes with it", () => {
+  // The rule withAnswer keeps on every tap: the answer belongs to the place it
+  // was asked in, and she is asked again where it now belongs.
+  for (const { label } of PARTNER_ON_CALL_OPTIONS) {
+    const saved = { budget: BUDGET_DISCUSS, partner: label };
+    const again = { i: 1, partnerOpen: false, partner: undefined };
+    assert.deepEqual(where(saved), again, label);
+    assert.deepEqual(where({ ...saved, decision: DECIDES_ALONE, timing: "This week" }), again, label);
+    assert.deepEqual(where({ ...saved, decision: SHARED, timing: "This week" }), again, label);
   }
 });
 

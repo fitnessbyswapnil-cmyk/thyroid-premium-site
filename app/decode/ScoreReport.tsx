@@ -102,6 +102,8 @@ type Props = {
    *  stands in place of the question, the times and the booking button. Called
    *  when she asks for the times. */
   talkFirst?: () => void;
+  /** Her budget answer, for the message that block opens. Not shown here. */
+  range?: string;
   /** One small line under the button. */
   under?: ReactNode;
 };
@@ -111,7 +113,7 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, times, picked, onPick, together, talkFirst, under }: Props) {
+function Scale({ score100, hits, markers, mode, times, picked, onPick, together, talkFirst, range, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
@@ -301,7 +303,7 @@ function Scale({ score100, hits, markers, mode, times, picked, onPick, together,
         </details>
       )}
 
-      {asking && <TalkFirst onTimes={talkFirst} />}
+      {asking && <TalkFirst range={range} onTimes={talkFirst} />}
       {!asking && mode !== "plain" && (
         <>
           <div ref={callRef} className="scale-call">

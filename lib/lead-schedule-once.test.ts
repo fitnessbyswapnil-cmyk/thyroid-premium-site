@@ -52,7 +52,7 @@ export const getSheetsClient = async () => { throw new Error("no sheet in this t
 export const SHEET_NAME = "Leads";`),
   // The webhook's sheet work. It runs in after(), and none of it reaches Meta.
   "@/lib/booking-state-sheet": dataModule("export const applyBookingState = async () => {};"),
-  "@/lib/booking-lead-score-sheet": dataModule("export const lookupSheetAnswers = async () => null;"),
+  "@/lib/booking-lead-score-sheet": dataModule("export const lookupSheetAnswers = async () => globalThis.__once.row;"),
   "@/lib/ideal-client-stamp-sheet": dataModule("export const stampIdealClientOnSheet = async () => null;"),
 };
 nodeModule.registerHooks({
@@ -90,6 +90,7 @@ const phone = await import("./phone-check.ts");
 const gateRules = await import("./decode-gate.ts");
 const commitment = await import("./decode-commitment.ts");
 const family = await import("./booked-page-family.ts");
+const { BUDGET_20_TO_30, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } = await import("./budget-answers.ts");
 const { CONSENT_WORDING } = await import("./consent-wording.ts");
 const handoff = await import("./booking-handoff.ts");
 type Route = { POST: (req: Request) => Promise<Response> };
@@ -99,10 +100,13 @@ const calWebhook = async (process: string) => (await import(`../app/api/cal-webh
 
 // ── The network ─────────────────────────────────────────────────────────────
 
-const g = globalThis as unknown as { __once: { db: unknown; jobs: (() => unknown)[] }; fetch: typeof fetch };
+/** `row`: what her row on the sheet answers the webhook, or null when she has none. */
+const g = globalThis as unknown as { __once: { db: unknown; jobs: (() => unknown)[]; row: unknown }; fetch: typeof fetch };
 const realFetch = globalThis.fetch;
 /** What reached Meta from the server. */
 let meta: { name: string; id: string }[];
+/** The same sends, word for word. */
+let metaText: string[];
 /** What her browser posted to /api/quiz-lead. */
 let posts: Obj[];
 /** Answers to give instead of the route's, first one first (a server that is down). */
@@ -114,14 +118,15 @@ const runJobs = async () => { while (g.__once.jobs.length) await g.__once.jobs.s
 const said = { log: console.log, warn: console.warn, error: console.error };
 
 beforeEach(() => {
-  g.__once = { db: sqliteD1({ schema: [read("migrations/0001_init.sql"), read("migrations/0011_meta_send_claims.sql"), read("migrations/0024_lead_outbox.sql")] }).db, jobs: [] };
+  g.__once = { db: sqliteD1({ schema: [read("migrations/0001_init.sql"), read("migrations/0011_meta_send_claims.sql"), read("migrations/0024_lead_outbox.sql")] }).db, jobs: [], row: null };
   win.dataLayer = []; win.location.href = "";
   local.clear(); session.clear();
-  meta = []; posts = []; refuse = []; human = true;
+  meta = []; metaText = []; posts = []; refuse = []; human = true;
   console.log = console.warn = console.error = () => {};
   g.fetch = (async (url: string, init: RequestInit) => {
     const { hostname } = new URL(url, "https://www.swapnilumbarkarfitness.in");
     if (hostname === "graph.facebook.com") {
+      metaText.push(String(init.body));
       const { data } = JSON.parse(String(init.body)) as { data: { event_name: string; event_id: string }[] };
       meta.push(...data.map((e) => ({ name: e.event_name, id: e.event_id })));
       return Response.json({ events_received: data.length });
@@ -138,6 +143,12 @@ beforeEach(() => {
 });
 after(() => { g.fetch = realFetch; Object.assign(console, said); });
 
+/** Her budget answer is in nothing Meta was sent and nothing the dataLayer holds. */
+function amountStaysHere(budget: string) {
+  const out = [...metaText, JSON.stringify(win.dataLayer)].join("\n");
+  assert.ok(!out.includes(budget) && !/₹|\\u20b9|budget|invest/i.test(out), budget);
+}
+
 /** Code cut out of a page, as JavaScript that sees only the names it is handed. */
 function cut(source: string, from: string, to: string, names: Obj, shape = (code: string) => `return (${code});`): unknown {
   const at = source.indexOf(from);
@@ -152,7 +163,7 @@ function cut(source: string, from: string, to: string, names: Obj, shape = (code
 // ── Lead ────────────────────────────────────────────────────────────────────
 
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
-const ELIGIBLE = { stuck: "1 to 3 years", budget: "Yes, in one payment", decision: "Yes, I decide on my own", timing: "This week" };
+const ELIGIBLE = { stuck: "1 to 3 years", budget: BUDGET_20_TO_30, decision: "Yes, I decide on my own", timing: "This week" };
 const NOTHING = () => {};
 
 /** The gate for one woman: her answers and fields, and the quiz's own submitGate over them. */
@@ -193,21 +204,28 @@ function oneLead(postCount = 1): string {
   return id;
 }
 
+const COMES_ALONE = "No, I will come alone";
 const GATES = {
-  eligible: ELIGIBLE,
-  "partner cannot join": { ...ELIGIBLE, budget: "Yes, after I discuss it at home", partner: "No, I will come alone" },
+  ...Object.fromEntries(BUDGET_RANGES.map((budget) => [budget, { ...ELIGIBLE, budget }])),
+  "partner cannot join": { ...ELIGIBLE, decision: "No, I need to discuss it with my spouse or family", partner: COMES_ALONE },
   nurture_timing: { ...ELIGIBLE, timing: "Just exploring for now" },
-  nurture_money: { ...ELIGIBLE, budget: "Not right now" },
+  nurture_money: { ...ELIGIBLE, budget: BUDGET_NOT_NOW },
+  // From a page loaded before 28-Dec-2026.
+  "older: one payment": { ...ELIGIBLE, budget: BUDGET_ONE_PAYMENT },
+  "older: 2 parts": { ...ELIGIBLE, budget: BUDGET_TWO_PARTS },
+  "older: at home": { ...ELIGIBLE, budget: BUDGET_DISCUSS, partner: COMES_ALONE },
 };
 
 test("Lead: one tap is one push and one server send with the same id, whatever she answered, bot check off or on", async () => {
   for (const [who, answers] of Object.entries(GATES)) {
     for (const bot of [{}, { token: "test" }]) {
-      win.dataLayer = []; meta = []; posts = [];
+      win.dataLayer = []; meta = []; metaText = []; posts = [];
       const { s, submit } = gateFor(answers, bot);
       await submit();
       oneLead();
       assert.equal(s.score, 1, who);
+      assert.deepEqual([posts[0].budget, posts[0].partnerOnCall], [answers.budget, "partner" in answers ? "no" : ""], who);
+      amountStaysHere(answers.budget);
     }
   }
 });
@@ -322,6 +340,23 @@ test("Schedule: one booking, said twice by the calendar and twice by the webhook
   // Twice to one process, then to another whose memory is empty.
   await calSays("one"); await calSays("one"); await calSays("two");
   assert.deepEqual(meta, [{ name: "Schedule", id: pushed("schedule")[0].event_id }]);
+});
+
+test("Schedule: each of the four budget answers, on her row, leaves it one Schedule with the id schedule_<uid>", async () => {
+  assert.equal(BUDGET_ANSWERS.length, 4);
+  for (const [n, budget] of BUDGET_ANSWERS.entries()) {
+    win.dataLayer = []; meta = []; metaText = []; session.clear();
+    const uid = `bk_Test001${n}`;
+    g.__once.row = { answers: { budget, timing: "This week", decisionMaker: "Yes, I decide on my own" }, matchedBy: "phone", rows: [2] };
+    calendarPage()({ detail: { data: { uid, startTime: SLOT } } });
+    openBookedPage();
+    openBookedPage();
+    await calSays("four", uid);
+    await calSays("four", uid);
+    assert.deepEqual(pushed("schedule").map((p) => p.event_id), [`schedule_${uid}`], budget);
+    assert.deepEqual(meta, [{ name: "Schedule", id: `schedule_${uid}` }], budget);
+    amountStaysHere(budget);
+  }
 });
 
 test("Schedule: a second, real booking is its own Schedule", async () => {

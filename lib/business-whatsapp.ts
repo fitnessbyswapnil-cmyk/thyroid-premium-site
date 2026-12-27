@@ -20,6 +20,8 @@
  * business number every automated message comes from.
  */
 
+import { BUDGET_RANGES } from "./budget-answers.ts";
+
 /** +91 79784 60386, WABA 976081968452524 (lib/whatsapp, phone number id 1238533092683765). */
 export const WHATSAPP_BUSINESS_NUMBER = "917978460386";
 
@@ -140,13 +142,17 @@ export function partnerInviteHref(date: string, time: string): string {
 /**
  * "Send it on WhatsApp" on the score screen: a message SHE sends to whoever
  * decides with her at home. No number in the link, so WhatsApp opens her own
- * contact list. The words say the coaching and what it costs, and nothing about
- * her health, because someone else reads them. They hold one character outside
- * ASCII, ₹, which goes into the link as %E2%82%B9; wa.me passes it on unchanged.
+ * contact list. The words say the coaching and, since 28-Dec-2026 (owner), the
+ * amount she chose in the quiz; nothing about her health, because someone else
+ * reads them. `range` is her budget answer: one of BUDGET_RANGES is said word
+ * for word, and with anything else (none, an older answer, "Not right now")
+ * that sentence is left out. The range holds the one character outside ASCII,
+ * ₹, which goes into the link as %E2%82%B9; wa.me passes it on unchanged.
  */
-export function homeTalkHref(): string {
+export function homeTalkHref(range?: string | null): string {
+  const amount = range && BUDGET_RANGES.includes(range) ? `I can invest ${range}. ` : "";
   const text =
-    "I am thinking of 3 months of coaching with Swapnil. " +
-    "It starts at ₹20,000 and can be paid in 2 parts. Can we talk about it today?";
+    `I am thinking of 3 months of coaching with Swapnil. ${amount}` +
+    "It can be paid in 2 parts. Can we talk about it today?";
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

@@ -27,7 +27,9 @@
  * isMetroCity), so the maximum is still 100 and TIER_CUTOFFS keep their
  * meaning. Every profession lost the same 40%, so they rank as before.
  */
-import { BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import {
+  BUDGET_20_TO_30, BUDGET_30_TO_50, BUDGET_50_PLUS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS,
+} from "./budget-answers.ts";
 import { isMetroCity } from "./ideal-client.ts";
 
 export type Answers = Record<string, string | string[] | number | undefined>;
@@ -38,6 +40,11 @@ export type LeadTier = "Best" | "Average" | "Worst";
 export const SCORING = {
   // 1. Ability to invest / budget — 30 pts (strongest single buying signal)
   investment: {
+    // The ranges the quiz offers since 28-Dec-2026. Each one means she can pay.
+    [BUDGET_20_TO_30]: 30,
+    [BUDGET_30_TO_50]: 30,
+    [BUDGET_50_PLUS]: 30,
+    // What the quiz offered from 24 to 28-Dec-2026.
     [BUDGET_ONE_PAYMENT]: 30,
     [BUDGET_TWO_PARTS]: 30,
     [BUDGET_DISCUSS]: 15,

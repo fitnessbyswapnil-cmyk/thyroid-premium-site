@@ -24,6 +24,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isLeadIdShape, leadFirstName, leadStatusFrom } from "./lead-lookup.ts";
 import { bookingAccessVerdict } from "./booking-access.ts";
+import { BUDGET_30_TO_50 } from "./budget-answers.ts";
 
 const root = (p: string) => join(import.meta.dirname, "..", p);
 const read = (p: string) => readFileSync(root(p), "utf8");
@@ -112,7 +113,7 @@ test("/api/leads/[leadId] reads only B:C, checks the id first, and answers { fir
 
 // ── GET /api/lead-status: no name, no Paid ──────────────────────────────────
 
-const HEADER = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Paid", "Booking Status", "Session Date", "Lead Score", "Weight Struggles", "Thyroid Score", "Blockers"];
+const HEADER = ["Timestamp", "Lead ID", "Name", "Phone", "Email", "Paid", "Booking Status", "Session Date", "Lead Score", "Weight Struggles", "Thyroid Score", "Blockers", "Budget"];
 /** Gate Outcome past column BZ (index 77): the old A1:BZ read would miss it. */
 const WIDE = [...HEADER, ...Array.from({ length: 80 - HEADER.length }, (_, i) => `Col ${i}`), "Gate Outcome"];
 const rowFor = (cells: Record<string, string>) => WIDE.map((h) => cells[h] ?? "");
@@ -197,13 +198,13 @@ test("lead-status: an older row falls back to the score in its sentence; junk re
 
 test("lead-status: the two result numbers are all it adds; no answer, sign list or contact detail", () => {
   const sentence = "Report: Yes, but it is older | Work: Teacher / educator | Pattern score: 57/100 (4/7)";
-  const all = [WIDE, rowFor({ "Lead ID": ID, Name: "Asha Rao", Phone: "9000000000", Email: "test@example.com", "Weight Struggles": sentence, "Thyroid Score": "57", Blockers: "4" })];
+  const all = [WIDE, rowFor({ "Lead ID": ID, Name: "Asha Rao", Phone: "9000000000", Email: "test@example.com", "Weight Struggles": sentence, "Thyroid Score": "57", Blockers: "4", Budget: BUDGET_30_TO_50 })];
   const s = leadStatusFrom(all, ID);
   assert.deepEqual(Object.keys(s).sort(), ["booked", "found", "gate", "markersHit", "patternScore", "score", "sessionDate"]);
   assert.equal(typeof s.patternScore, "number");
   assert.equal(typeof s.markersHit, "number");
   const flat = JSON.stringify(s);
-  for (const secret of ["Asha", "9000000000", "test@example.com", "Report", "Teacher", "Pattern score"]) assert.ok(!flat.includes(secret), secret);
+  for (const secret of ["Asha", "9000000000", "test@example.com", "Report", "Teacher", "Pattern score", BUDGET_30_TO_50]) assert.ok(!flat.includes(secret), secret);
 });
 
 test("/api/lead-status reads A1:DZ, checks the id first, and answers through leadStatusFrom", () => {

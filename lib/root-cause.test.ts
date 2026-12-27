@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildFlow, rootOfMarker, statusOf, SYMPTOMS, type Marker } from "./root-cause.ts";
+import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { buildFlow, moneyLine, rootOfMarker, statusOf, SYMPTOMS, type Marker } from "./root-cause.ts";
 
 // Made-up numbers and a made-up name; no real person.
 const m = (name: string, value: number, low: number | null, high: number | null): Marker => ({ name, value, unit: "", low, high });
@@ -72,11 +73,44 @@ test("BEHAVIOUR: with a read report, every marker is counted, grouped, and the m
 });
 
 test("SOURCE: the flow never prices, prescribes or diagnoses", () => {
-  const f = buildFlow({ name: "Asha", answers: ANSWERS, markers: [m("TSH", 7.8, 0.4, 4.5), m("Ferritin", 9, 15, 150), m("HbA1c", 6.0, 4, 5.6), m("CRP", 9, 0, 5), m("Prolactin", 40, 4, 25)] });
-  const shown = JSON.stringify({ ...f, callSheet: [] });
-  assert.doesNotMatch(shown, /₹|rupee|\b\d+k\b|price|supplement|\bdose\b|tablets? (more|less)|you have (hypo|hashimoto|diabetes|pcos)/i);
+  const markers = [m("TSH", 7.8, 0.4, 4.5), m("Ferritin", 9, 15, 150), m("HbA1c", 6.0, 4, 5.6), m("CRP", 9, 0, 5), m("Prolactin", 40, 4, 25)];
+  for (const budget of [undefined, ...BUDGET_ANSWERS, "I can invest ₹50,000"]) {
+    const f = buildFlow({ name: "Asha", answers: { ...ANSWERS, budget }, markers });
+    const shown = JSON.stringify({ ...f, callSheet: [] });
+    assert.doesNotMatch(shown, /₹|rupee|\b\d+k\b|price|supplement|\bdose\b|tablets? (more|less)|you have (hypo|hashimoto|diabetes|pcos)/i, budget);
+  }
   const lib = readFileSync(new URL("./root-cause.ts", import.meta.url), "utf8");
   assert.doesNotMatch(lib, /fetch\(|appendMessage|sendWhatsApp|sheets/, "pure: nothing is read or sent");
+});
+
+test("BEHAVIOUR: her money answer is on the owner's call sheet, word for word, just before the investment line", () => {
+  const plain = buildFlow({ name: "Asha", answers: ANSWERS });
+  const cases: [string, string][] = [
+    ...BUDGET_RANGES.map((r): [string, string] => [r, `She said she can invest: ${r}.`]),
+    ...[BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, BUDGET_DISCUSS, "I can invest ₹30,000", "I'll decide on the call"].map((o): [string, string] => [o, `Her money answer: “${o}”.`]),
+  ];
+  assert.equal(BUDGET_RANGES.length, 3);
+  for (const [budget, line] of cases) {
+    const f = buildFlow({ name: "Asha", answers: { ...ANSWERS, budget } });
+    assert.equal(f.callSheet.at(-2), line);
+    assert.match(f.callSheet.at(-1) ?? "", /the investment face to face/);
+    assert.equal(f.callSheet[0], plain.callSheet[0], "the report line stays first");
+    assert.deepEqual(f.callSheet.filter((s) => s !== line), plain.callSheet, "one line added, nothing else moved");
+    assert.deepEqual({ ...f, callSheet: [] }, { ...plain, callSheet: [] }, "nothing she can see changes");
+  }
+  assert.equal(moneyLine({ budget: "  " }), "");
+  assert.equal(moneyLine(null), "");
+  assert.ok(!plain.callSheet.some((s) => /money answer|can invest/i.test(s)), "no answer on file, no line");
+});
+
+test("SOURCE: the call sheet is in the block that never prints and is gone while presenting, with her money answer folded", () => {
+  const page = readFileSync(new URL("../app/admin/root-cause/page.tsx", import.meta.url), "utf8");
+  const own = page.indexOf('{!presenting ? (\n        <div className="no-print"');
+  const hers = page.indexOf('<div className="rc-flow">');
+  assert.ok(own > 0 && hers > own);
+  const owner = page.slice(own, hers);
+  assert.match(owner, /s === moneyLine\(card\.answers\) \? \(\s*<details key=\{card\.key\}>/, "folded, and folded again for the next woman");
+  assert.doesNotMatch(page.slice(hers), /callSheet|moneyLine|budget/, "never on the part she sees");
 });
 
 test("the body map flags her roots, marks checked places ok and leaves the rest unchecked", () => {

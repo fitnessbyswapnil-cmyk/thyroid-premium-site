@@ -105,7 +105,7 @@ const wide = localFont({
 // type and url are repeated here. Each page keeps its own title and robots.
 const SHARE_TITLE = "Book your 1-1 Thyroid Consultation | Swapnil Umbarkar";
 const SHARE_DESCRIPTION =
-  "First call free · 3-month coaching from ₹20,000. I go through your own blood report with you, in plain words, to find what is blocking your weight.";
+  "First call free · 3-month coaching is paid. I go through your own blood report with you, in plain words, to find what is blocking your weight.";
 const SHARE_IMAGE = "https://swapnilumbarkarfitness.in/og-image.jpg";
 
 export const metadata: Metadata = {

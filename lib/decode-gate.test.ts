@@ -15,7 +15,10 @@ import {
   offersBooking,
   strictestGateOutcome,
 } from "./decode-gate.ts";
-import { BUDGET_ANSWERS, BUDGET_NOT_NOW } from "./budget-answers.ts";
+import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+
+/** What the quiz offered from 24 to 28-Dec-2026, still on the sheet. */
+const DEC24_PAYING = [BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, BUDGET_DISCUSS];
 
 /** The answers past leads hold, from before 24-Dec-2026. */
 const OLD_PAYING = ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"];
@@ -70,7 +73,9 @@ test('"Not right now" to the budget question is stamped nurture_money', () => {
   assert.equal(NURTURE_MONEY_ANSWER, "Not right now");
   assert.equal(NURTURE_MONEY_ANSWER, BUDGET_NOT_NOW, "the gate and the quiz use one wording");
   assert.equal(gateOutcome({ budget: "Not right now" }), "nurture_money");
-  assert.equal(gateOutcome({ budget: "Not right now", timing: "This week" }), "nurture_money");
+  for (const t of ["This week", "This month", "In a month or two", "Just exploring for now", "", undefined]) {
+    assert.equal(gateOutcome({ budget: "Not right now", timing: t }), "nurture_money", String(t));
+  }
 });
 
 test("money beats timing when both apply", () => {
@@ -79,10 +84,13 @@ test("money beats timing when both apply", () => {
   }
 });
 
-test("every other budget answer, today's and the old ones, leaves the decision to timing", () => {
+test("every other budget answer, the three ranges and the old ones, leaves the decision to timing", () => {
   const paying = BUDGET_ANSWERS.filter((b) => b !== NURTURE_MONEY_ANSWER);
-  assert.deepEqual(paying, ["Yes, in one payment", "Yes, in 2 parts", "Yes, after I discuss it at home"]);
-  for (const budget of [...paying, ...OLD_PAYING]) {
+  assert.deepEqual(paying, ["₹20,000 to ₹30,000", "₹30,000 to ₹50,000", "₹50,000 or more"]);
+  assert.deepEqual(paying, [...BUDGET_RANGES]);
+  assert.deepEqual(DEC24_PAYING, ["Yes, in one payment", "Yes, in 2 parts", "Yes, after I discuss it at home"]);
+  for (const budget of [...paying, ...DEC24_PAYING, ...OLD_PAYING]) {
+    assert.equal(gateOutcome({ budget }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "This week" }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "This month" }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "In a month or two" }), "nurture_timing", budget);

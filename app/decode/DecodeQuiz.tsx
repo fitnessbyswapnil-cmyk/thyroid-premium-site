@@ -194,11 +194,13 @@ const QUESTIONS: Q[] = [
   },
   {
     id: "budget",
-    q: "The 3-month coaching starts at ₹20,000. If the call shows I can help you, can you invest this?",
+    q: "If the call gives you a clear roadmap, how much can you invest in your coaching?",
     // The words are in lib/budget-answers, shared with the gate and the
-    // scores. "Not right now" is the one budget answer that gates
-    // (lib/decode-gate.ts, NURTURE_MONEY_ANSWER): her score, then no booking.
-    // "Yes, after I discuss it at home" opens the partner follow-up.
+    // scores. The three ranges (28-Dec-2026, owner) are what she can invest,
+    // and all of them count as "can pay". "Not right now" is the one budget
+    // answer that gates (lib/decode-gate.ts, NURTURE_MONEY_ANSWER): her score,
+    // then no booking. None of the four opens the partner follow-up; the
+    // decision question below does.
     options: [...BUDGET_ANSWERS],
   },
   {
@@ -353,7 +355,7 @@ const BOOKING_CARD = {
   ctaBg: "var(--clinic-red)",
   rationaleTitle: "Why it is free",
   rationaleBody:
-    "The first call is free so we can both see if I can help you. If we are a fit, the 3-month coaching starts at ₹20,000.",
+    "The first call is free so we can both see if I can help you. The 3-month coaching is paid. The fee depends on your plan. I tell you on the call.",
 } as const;
 
 /**
@@ -581,8 +583,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       setA((prev) => withAnswer(prev, q.id, value));
       pushDL({ event: "decode_quiz_answer", quiz_step: String(i + 1), quiz_question: q.id });
       // The commitment follow-up arrives as his next line while the question
-      // that calls for it (budget or decision) holds position, so the progress
-      // bar does not jump and the quiz does not get longer for her.
+      // that calls for it (the decision question) holds position, so the
+      // progress bar does not jump and the quiz does not get longer for her.
       if (partnerAskedAfter({ ...a, [q.id]: value }) === q.id) {
         setPartnerOpen(true);
         return;
@@ -835,9 +837,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     if (bot.enabled && counted && !resubmit) trackLead(leadUser, leadEventId);
     // Her money-decision answer, kept on this device for /booking-confirmed,
     // which shows "bring your family" only when someone decides with her
-    // (lib/booked-page-family). If she said she will discuss it at home, that
-    // budget answer is the one kept, whatever she said about deciding.
-    // Display only; never sent anywhere.
+    // (lib/booked-page-family). The budget answer "after I discuss it at
+    // home", offered until 28-Dec-2026, was kept in its place; none of
+    // today's budget answers is. Display only; never sent anywhere.
     rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision);
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
     // Clarity session tag (app/lib/clarity): the stage only, never her answers.
@@ -1251,6 +1253,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             onPick={setPicked}
             together={together}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
+            range={a.budget}
             under={sentLine}
           />
         )}

@@ -20,10 +20,11 @@
  *                        nobody ticks the top box on a form before a call, and
  *                        Rs 15,000 is usually "I don't want to over-commit",
  *                        not "this is my ceiling". She is a buyer with a gap to
- *                        close, and is scored as one. The /decode quiz's answers
- *                        since 24-Dec-2026 (lib/budget-answers) take the same
- *                        points: one payment or 2 parts as Rs 30,000, "after I
- *                        discuss it at home" as Rs 15,000.
+ *                        close, and is scored as one. The /decode quiz's three
+ *                        ranges since 28-Dec-2026 (lib/budget-answers) all take
+ *                        the points of Rs 30,000. Its answers from 24 to
+ *                        28-Dec-2026 keep theirs: one payment or 2 parts as
+ *                        Rs 30,000, "after I discuss it at home" as Rs 15,000.
  *   18  Decision maker   "I need to discuss with my spouse" is the commonest
  *                        way a good call dies. A delay, though, not a refusal.
  *    4  Partner on call  The follow-up the /decode quiz asks only when she has
@@ -66,7 +67,7 @@
  * exact-match table would silently start scoring every lead zero.
  */
 
-import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 
 export type ScoreBreakdown = {
   id: string;
@@ -115,8 +116,11 @@ const RULES: Rule[] = [
     // Every option on the form is a paying one, so the spread is deliberately
     // narrow. Rs 15,000 is a buyer with a gap to close on the call, not a lost
     // cause — treating her as one was costing real leads their ranking.
+    // The /decode ranges score alike and hold these amounts in their own text,
+    // so they are read before the amounts are.
     points: (v) =>
-      has(v, "50,000", "50000", "50k") ? 26
+      has(v, ...BUDGET_RANGES.map(norm)) ? 24
+      : has(v, "50,000", "50000", "50k") ? 26
       : has(v, "30,000", "30000", "30k") ? 24
       : has(v, "20,000 or more", "20000 or more") ? 24
       : has(v, norm(BUDGET_ONE_PAYMENT), norm(BUDGET_TWO_PARTS)) ? 24

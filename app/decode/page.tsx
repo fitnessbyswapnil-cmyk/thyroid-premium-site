@@ -55,9 +55,10 @@ import LeanMethod from "./LeanMethod";
  * results joined the results wall, and three lines left the hero.
  *
  * 24-Dec-2026, later (owner's brief): the page says before she books that the
- * first call is free, the coaching is paid, and it starts at ₹20,000. That is
- * in the headline, the line under every button, the block after the coach,
- * the fit lists and the first three FAQ answers.
+ * first call is free and the coaching is paid. That is in the headline, the
+ * line under every button, the block after the coach, the fit lists and the
+ * first three FAQ answers. 28-Dec-2026 (owner): no amount anywhere on the
+ * page; the fee depends on her plan and he tells her on the call.
  *
  * 24-Dec-2026, last (owner's brief): a new headline and line under it, the
  * week-4 promise moved from the hero to just above the price, the example
@@ -171,8 +172,9 @@ const STEPS = [
 // Self-qualification. 5-Dec-2026: the second line said "You have been
 // diagnosed hypothyroid", which tells the reader she has a condition (Meta's
 // personal-attributes rule, see the header). It now describes the situation.
-// 24-Dec-2026 (owner): the last line states the price. It was "You are ready to
-// start within the next 30 days", and until then this list kept money out.
+// 24-Dec-2026 (owner): the last line also says she will invest. It was "You are
+// ready to start within the next 30 days", and until then this list kept money
+// out. 28-Dec-2026 (owner): it says "paid coaching" and names no amount.
 // Who decides at home is still not a filter here: the FAQ and the quiz ask her
 // to bring them to the call instead.
 // 6-Dec-2026 (copy cut to three lines): "Your report says normal and your
@@ -188,7 +190,7 @@ const FOR_YOU = [
   "You eat less than everyone at home and still gain",
   "By evening you are too tired to train, and there is no time left anyway",
   "You have paid for a diet before. The weight came off, then came back",
-  "You can start within 30 days and invest ₹20,000 or more in 3 months of coaching",
+  "You can start within 30 days and invest in paid coaching",
 ] as const;
 
 // "Not for you" (26-Nov, owner). The push half of the fit section: it lets a
@@ -220,9 +222,10 @@ const NOT_FOR_YOU = [
 // 7-Dec-2026 (Aakash order, owner approved): "Will you try to sell me
 // something?" answers the fear a free call raises, straight after "Is it
 // really free?".
-// 24-Dec-2026 (owner): those two became "What is free and what is paid?", which
-// names the starting price, and "Do I have to join on the call?". The third
-// answers "I decide with my husband or family." The rest did not change.
+// 24-Dec-2026 (owner): those two became "What is free and what is paid?" and
+// "Do I have to join on the call?". The third answers "I decide with my husband
+// or family." The rest did not change. 28-Dec-2026 (owner): the first answer
+// names no amount; the fee depends on her plan and he tells her on the call.
 // 7-Dec-2026 (later): ", read line by line," left the "Tried diets" answer to
 // make room in the word budget for the week-4 promise and the 5-calls line.
 // The page still says "line by line" three times.
@@ -232,7 +235,7 @@ const NOT_FOR_YOU = [
 const FAQ = [
   {
     q: "What is free and what is paid?",
-    a: "The first 60-minute call is free. The 3-month coaching after it starts at ₹20,000, and you can pay in 2 parts. I tell you the exact fee before you decide.",
+    a: "The first 60-minute call is free. The 3-month coaching after it is paid, and you can pay in 2 parts. The fee depends on your plan. I tell you on the call, before you decide.",
   },
   {
     q: "Do I have to join on the call?",
@@ -413,8 +416,7 @@ function Arrow() {
 // name meant nothing to her yet, and the count is the reason to trust it.
 // 24-Dec-2026 (owner): "First call free · 3-month coaching is paid", so she
 // knows both before she taps. The count stays in the stat tiles and the coach
-// section. 27-Dec-2026 (owner): "is paid" became "from ₹20,000", the amount
-// itself.
+// section. 28-Dec-2026 (owner): these words stay, with no amount in them.
 //
 // NO CONSENT LINE under the pills (owner, 6-Dec-2026: it cluttered every
 // button). The Terms / No-Refund notice sits once, in the site-wide legal
@@ -427,7 +429,7 @@ function BookButton() {
         <Arrow />
       </a>
       <p className="cta-cost">
-        <span className="cta-sub">First call free &middot; 3-month coaching from ₹20,000</span>
+        <span className="cta-sub">First call free &middot; 3-month coaching is paid</span>
       </p>
     </div>
   );
@@ -761,7 +763,7 @@ export default function DecodePage() {
                 </p>
                 {/* Two spans, so a narrow phone breaks between the sentences. */}
                 <p className="offer-price">
-                  <span>From ₹20,000 for 3 months.</span> <span>You can pay in 2 parts.</span>
+                  <span>The fee depends on your plan.</span> <span>I tell you on the call.</span>
                 </p>
                 <p className="offer-note">I explain it on the call only if I can help you. You decide.</p>
               </div>

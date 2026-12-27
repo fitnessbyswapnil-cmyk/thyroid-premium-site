@@ -113,7 +113,8 @@ test("a sole decider gets the green badge and no opener to read", () => {
 });
 
 test("a sole decider who was asked about someone at home: that answer decides the badge", () => {
-  // "Yes, after I discuss it at home" to the budget, then "Yes, I decide on my own".
+  // "Yes, after I discuss it at home" to the budget (offered 24 to 28-Dec-2026),
+  // then "Yes, I decide on my own".
   const sole = "Yes, I decide on my own";
   assert.deepEqual(decisionBadge(sole, "yes"), { label: "PARTNER JOINING", tone: "good" });
   for (const partner of ["unsure", "no"]) {

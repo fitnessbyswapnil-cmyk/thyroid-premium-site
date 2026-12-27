@@ -1,12 +1,16 @@
 /**
  * lib/decode-commitment.ts
  *
- * The /decode quiz's commitment follow-up. Two answers say that someone at home
- * has a say in the money: "Yes, after I discuss it at home" to the budget
- * question, and "No, I need to discuss it" to the decision question. After the
- * first of the two she gives, ONE more question appears in that question's
- * place: "Can you bring them onto the call for 15 minutes?" It is asked once
- * (partnerAskedAfter).
+ * The /decode quiz's commitment follow-up. "No, I need to discuss it" to the
+ * decision question says that someone at home has a say in the money. ONE more
+ * question then appears in that question's place: "Can you bring them onto the
+ * call for 15 minutes?" It is asked once (partnerAskedAfter).
+ *
+ * From 24 to 28-Dec-2026 the budget question offered a second such answer,
+ * "Yes, after I discuss it at home", and the follow-up came after whichever of
+ * the two she gave first. The quiz no longer offers it (lib/budget-answers.ts).
+ * It is still read here, so the answers of a page loaded before the change are
+ * stored as that page asked them.
  *
  * WHY IT EXISTS: the point is not the data, it is that reading the question
  * sets the expectation that the decision-maker joins the call. "I need to
@@ -16,7 +20,7 @@
  * the decision is shared.
  *
  * It GATES NOTHING. All three answers continue to the same free booking step,
- * and a woman who gives neither answer never sees the question at all. The one
+ * and a woman who decides on her own never sees the question at all. The one
  * who says she will come alone is first asked to talk at home, under her score
  * (talksAtHomeFirst); one tap there shows her the same call times.
  *
@@ -58,14 +62,16 @@ export function needsPartnerQuestion(decision: string | null | undefined): boole
   return d !== "" && d !== DECIDES_ALONE;
 }
 
-/** The two answers the follow-up depends on. */
+/** The answers the follow-up depends on. Only one budget answer counts, from
+ *  before 28-Dec-2026: BUDGET_DISCUSS. */
 export type PartnerInputs = { budget?: string | null; decision?: string | null };
 
 /**
  * The question (by id) the follow-up comes straight after, or null when it is
- * not asked. The budget question comes first in the quiz, so when both answers
- * call for the follow-up it is asked there and the decision question does not
- * ask it again.
+ * not asked. None of the budget answers offered now calls for it, so it comes
+ * after the decision question. "budget" is for BUDGET_DISCUSS, offered until
+ * 28-Dec-2026: the budget question comes first in the quiz, so with that answer
+ * it was asked there and the decision question did not ask it again.
  */
 export function partnerAskedAfter(a: PartnerInputs): "budget" | "decision" | null {
   if ((a.budget ?? "").toString().trim() === BUDGET_DISCUSS) return "budget";
@@ -99,11 +105,11 @@ export function normalizePartnerOnCall(v: string | null | undefined): PartnerOnC
 }
 
 /**
- * What belongs in the Partner On Call column for one lead. Empty when neither
- * answer calls for the follow-up, because she was never shown the question and
- * a "no" there would read as a refusal she never made. A woman who will discuss
- * it at home was asked, so her answer is kept even when she then says she
- * decides on her own.
+ * What belongs in the Partner On Call column for one lead. Empty when she
+ * decides on her own, because she was never shown the question and a "no" there
+ * would read as a refusal she never made. A woman who said she will discuss it
+ * at home (BUDGET_DISCUSS, before 28-Dec-2026) was asked, so her answer is kept
+ * even when she then said she decides on her own.
  */
 export function partnerOnCallValue(
   asked: PartnerInputs,

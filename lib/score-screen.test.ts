@@ -23,6 +23,8 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { createElement, type FC, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { BUDGET_NOT_NOW, BUDGET_RANGES } from "./budget-answers.ts";
+import { homeTalkHref } from "./business-whatsapp.ts";
 import { SIGNS } from "./call-snapshot.ts";
 import { gateOutcome, NURTURE_INSTAGRAM_URL, NURTURE_MONEY_ANSWER, NURTURE_MONEY_RETURN_PATH, NURTURE_TIMING_ANSWERS } from "./decode-gate.ts";
 import { FREE_TIMES_SHOWN, timeLabel } from "./free-times.ts";
@@ -59,7 +61,7 @@ type Marker = { label: string; hit: boolean };
 type Picture = { sign: number; landed: number; ended: boolean; sel: number; view: "score" | "goal" | "after" | "booked" };
 type Props = {
   score100: number; hits: number; total: number; markers: Marker[] | null; mode: Mode;
-  times: string[]; picked: string; onPick(iso: string): void; together?: boolean; talkFirst?: () => void; under?: ReactNode;
+  times: string[]; picked: string; onPick(iso: string): void; together?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
 };
 
 const slot = globalThis as { __scorePicture?: Picture };
@@ -390,7 +392,7 @@ test("the heading over the booking form is where the button lands, with no rows 
 
 const TOGETHER = "You decide together. Pick a time when they can join for 15 minutes.";
 const TALK_TITLE = "Talk at home first.";
-const TALK_TEXT = "You decide this together. Tell them the price now, so the call can end with a clear answer.";
+const TALK_TEXT = "You decide this together. Tell them the amount now, so the call can end with a clear answer.";
 const asked = { mode: "book", together: true, talkFirst: () => {} } as const;
 
 test("talk at home first: the block, word for word, in the place of the times and the booking button", () => {
@@ -431,8 +433,36 @@ test("talk at home first: WhatsApp opens from her tap, and the page's own link h
   // globals.css resets every link, so colour and underline are inline.
   assert.match(link, /style="color:[^"]*text-decoration:none/);
   assert.equal((html.match(/<a\b/g) ?? []).length, 1);
-  assert.doesNotMatch(html, /wa\.me\/[^"]|\?text=|₹|20,000|2 parts/, "the message is in no element of the page");
-  assert.match(TALK, /onClick=\{\(e\) => openOnTap\(e, homeTalkHref\(\)\)\}/);
+  // 28-Dec-2026: the message names the range she chose. The page is the same with it and without it.
+  for (const range of [undefined, ...BUDGET_RANGES, BUDGET_NOT_NOW]) {
+    const card = draw({ ...asked, range });
+    assert.equal(card, html, `${range}: her answer changes nothing on the page`);
+    assert.doesNotMatch(card, /wa\.me\/[^"]|\?text=|₹|%E2%82%B9|\d{2},\d{3}|2 parts|invest/, "the message is in no element of the page");
+    if (range) assert.ok(!card.includes(range));
+  }
+  assert.match(TALK, /onClick=\{\(e\) => openOnTap\(e, homeTalkHref\(range\)\)\}/);
+});
+
+test("talk at home first: her tap opens the message with the range she chose", async () => {
+  type Link = { props: { href?: string; onClick?(e: { preventDefault(): void }): void; children?: Link[] } };
+  const { default: TalkFirst } = (await import(asModule("app/decode/TalkFirst.tsx"))) as {
+    default(props: { range?: string; onTimes(): void }): Link;
+  };
+  const g = globalThis as { document?: unknown };
+  const had = g.document;
+  try {
+    for (const range of [...BUDGET_RANGES, undefined]) {
+      const opened: string[] = [];
+      g.document = { createElement: () => ({ href: "", click() { opened.push(this.href); } }) };
+      const link = TalkFirst({ range, onTimes: () => {} }).props.children?.find((c) => c.props.href);
+      let stopped = 0;
+      link?.props.onClick?.({ preventDefault: () => { stopped++; } });
+      assert.deepEqual(opened, [homeTalkHref(range)]);
+      assert.equal(stopped, 1, "the page's own wordless link stays shut");
+    }
+  } finally {
+    if (had === undefined) delete g.document; else g.document = had;
+  }
 });
 
 test("talk at home first: the second button is a real button, never disabled, and asks for the times", () => {
@@ -440,7 +470,7 @@ test("talk at home first: the second button is a real button, never disabled, an
   assert.match(button, /^<button type="button"/);
   assert.doesNotMatch(button, /disabled/);
   assert.match(TALK, /<button type="button" className="[^"]*" onClick=\{onTimes\}>/);
-  assert.match(REPORT, /<TalkFirst onTimes=\{talkFirst\} \/>/);
+  assert.match(REPORT, /<TalkFirst range=\{range\} onTimes=\{talkFirst\} \/>/);
   assert.match(CSS, /\.scale-talk \.scale-cta--quiet \{\s*min-height: 50px;/, "tall enough to tap");
   // It keeps nothing about the first button, so it cannot wait for it.
   assert.doesNotMatch(TALK, /useState|useRef|disabled|\bsent\b/);

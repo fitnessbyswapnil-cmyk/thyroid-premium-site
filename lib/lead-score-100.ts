@@ -48,7 +48,7 @@
  *
  * Nothing here is sent anywhere. Meta never receives the score or the answers.
  */
-import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { classifyDecisionRole, classifyPartnerOnCall } from "./decision-maker.ts";
 
 /** Her answers, as the Leads sheet stores them (the quiz's own labels). */
@@ -149,7 +149,9 @@ const QUESTIONS: Q[] = [
   {
     id: "budget", part: "pay", max: 25,
     points: (a) => ask(a.budget, (v) =>
-      has(v, norm(BUDGET_ONE_PAYMENT), norm(BUDGET_TWO_PARTS)) ? 25
+      has(v, ...BUDGET_RANGES.map(norm)) ? 25
+      // What the quiz offered from 24 to 28-Dec-2026.
+      : has(v, norm(BUDGET_ONE_PAYMENT), norm(BUDGET_TWO_PARTS)) ? 25
       : has(v, norm(BUDGET_DISCUSS)) ? 12
       // What leads before 24-Dec-2026 answered.
       : has(v, "50,000", "50000", "30,000", "30000") ? 25
