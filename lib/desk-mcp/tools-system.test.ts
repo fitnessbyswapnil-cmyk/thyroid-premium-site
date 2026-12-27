@@ -70,6 +70,11 @@ test("numbers keeps every figure and cuts only the tail of the ads", () => {
   assert.equal((out.windows[0].creatives as unknown[]).length, CREATIVES_MAX);
   assert.equal(out.windows[0].moreCreatives, 3);
   assert.deepEqual(out.windows[1], { days: 30, spend: 5, creatives: [], moreCreatives: 0 });
+
+  const counts = { finished: 4, fit: 2, unmarked: 1 };
+  const sinceChange = { date: "2026-12-20", counts, before: counts, spend: null };
+  const since = tool("numbers").shape!({ windows: [{ days: 7, counts, costPerFitCame: null }], sinceChange }, {}) as { windows: Args[]; sinceChange: unknown };
+  assert.deepEqual([since.windows[0].counts, since.windows[0].costPerFitCame, since.sinceChange], [counts, null, sinceChange]);
 });
 
 test("retention answers counts, without the list of women", () => {

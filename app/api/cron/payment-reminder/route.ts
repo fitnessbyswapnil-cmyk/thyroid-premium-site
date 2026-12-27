@@ -341,8 +341,9 @@ export async function GET(req: NextRequest) {
     const freeGate = freeNudgeCalGateFrom(cal);
 
     const bookedEmails = cal?.state.active;
-    // Calls that started in the last hour, from the reads above (no extra
-    // Cal.com call): the owner's "Did she join?" alert, lib/owner-alert.ts.
+    // Calls that started in the last JOIN_CHECK_MAX_MINUTES, from the reads
+    // above (no extra Cal.com call): the owner's "Did she join?" alert,
+    // lib/owner-alert.ts.
     const startedCalls = cal?.state.startedCalls ?? null;
 
     // Free funnel, quiz done and never booked. Cal.com's active set is passed
@@ -792,8 +793,9 @@ export async function GET(req: NextRequest) {
         toSend: reportNudgePlan.candidates.length,
         skipped: reportNudgePlan.skipped,
       },
-      // The owner's "Did she join?" alert, a count only: calls that started
-      // 15 to 45 minutes ago. Whether one is sent depends on its switch.
+      // The owner's "Did she join?" alert, a count only: calls inside the
+      // join window (JOIN_CHECK_MIN_MINUTES to JOIN_CHECK_MAX_MINUTES after
+      // the start). Whether one is sent depends on its switch.
       joinCheck: { due: joinChecksDue(startedCalls, Date.now()).length },
       // The delayed welcome (lib/welcome-plan.ts), counts only. `due` is how
       // many rows still wait for it; `settled` is how many get a final stamp

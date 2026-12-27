@@ -53,31 +53,15 @@ test("a document OR an image counts as her report — most women photograph the 
   assert.equal(get(text, "report_received").state, "not_applicable");
 });
 
-test("nothing is a failure before its time — attendance during the grace window", () => {
-  // Both assume the ingest has already searched this far back; the window rule
-  // is covered separately below.
-  const covered = hoursAgo(500);
+test("a call nobody marked is unknown, not missed, however long ago it was", () => {
+  // Slot 10 minutes ago: the call is still running.
+  const running = get(milestonesFor(base({ sessionStart: hoursAgo(0.16), call: null })), "attended");
+  assert.equal(running.state, "not_applicable");
+  assert.doesNotMatch(running.note ?? "", /unknown/i);
 
-  // Slot 10 minutes ago: Fathom has not had time to produce anything.
-  const fresh = milestonesFor(base({ sessionStart: hoursAgo(0.16), call: null, callDataSince: covered }));
-  assert.equal(get(fresh, "attended").state, "not_applicable");
-
-  // Slot yesterday, inside the searched window, still no recording: that IS a gap.
-  const stale = milestonesFor(base({ sessionStart: hoursAgo(26), call: null, callDataSince: covered }));
-  assert.equal(get(stale, "attended").state, "missing");
-});
-
-test("attendance is unknown, not missed, outside the ingested window", () => {
-  const past = base({ sessionStart: hoursAgo(26), call: null });
-
-  // Nothing ingested, and ingested-but-only-since-later: both unknown.
-  assert.equal(get(milestonesFor(past), "attended").state, "not_applicable");
-  const partial = milestonesFor({ ...past, callDataSince: hoursAgo(2) });
-  assert.equal(get(partial, "attended").state, "not_applicable");
-  assert.match(get(partial, "attended").note ?? "", /unknown, not missed/i);
-
-  // Ingest covers her slot and found nothing — that is a real gap.
-  assert.equal(get(milestonesFor({ ...past, callDataSince: hoursAgo(200) }), "attended").state, "missing");
+  const past = milestonesFor(base({ sessionStart: hoursAgo(26), call: null }));
+  assert.equal(get(past, "attended").state, "not_applicable");
+  assert.match(get(past, "attended").note ?? "", /unknown, not missed/i);
 });
 
 test("a future booking never reports a missing attendance", () => {

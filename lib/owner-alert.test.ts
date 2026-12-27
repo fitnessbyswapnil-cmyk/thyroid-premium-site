@@ -57,6 +57,7 @@ import {
 } from "./owner-alert.ts";
 import { allModesOff, type Modes, type SendMode } from "./send-modes.ts";
 import { confirmCallWhatsAppHref } from "./business-whatsapp.ts";
+import { CALL_MINUTES } from "./next-action.ts";
 import type { UpcomingBooking } from "./precall-story.ts";
 import type { WaInbound, WaWebhook } from "./wa-webhook.ts";
 import type { WhatsAppResult } from "./whatsapp.ts";
@@ -682,26 +683,28 @@ test("reply: a malformed body never throws", async () => {
 
 const startedAgo = (minutes: number, over: Partial<UpcomingBooking> = {}) => booking({ startMs: NOW - minutes * MIN, ...over });
 
-test("did she join: due only between 15 and 45 minutes after the start", () => {
-  assert.equal(JOIN_CHECK_MIN_MINUTES, 15);
-  assert.equal(JOIN_CHECK_MAX_MINUTES, 45);
+test("did she join: due only between 65 and 95 minutes after the start, once the 60-minute call is over", () => {
+  assert.equal(JOIN_CHECK_MIN_MINUTES, 65);
+  assert.equal(JOIN_CHECK_MAX_MINUTES, 95);
+  assert.ok(JOIN_CHECK_MIN_MINUTES > CALL_MINUTES, "never while the call is on");
   const due = (minutes: number) => joinChecksDue([startedAgo(minutes)], NOW, OWNER_EMAILS).length;
-  assert.equal(due(14), 0);
-  assert.equal(due(15), 1);
-  assert.equal(due(30), 1);
-  assert.equal(due(45), 1);
-  assert.equal(due(46), 0);
+  assert.equal(due(20), 0, "she is on the call");
+  assert.equal(due(64), 0);
+  assert.equal(due(65), 1);
+  assert.equal(due(80), 1);
+  assert.equal(due(95), 1);
+  assert.equal(due(96), 0);
   assert.equal(due(-10), 0, "a call still ahead is not due");
   assert.deepEqual(joinChecksDue(null, NOW), []);
 });
 
 test("did she join: a cancelled call, another event and his own test booking are skipped; a real one is not", () => {
   const list = [
-    startedAgo(20, { uid: "real" }),
-    startedAgo(20, { uid: "cancelled", status: "cancelled" }),
-    startedAgo(20, { uid: "paid", eventSlug: "programme-call" }),
-    startedAgo(20, { uid: "owner", name: "Sample Tester", email: "owner@example.com" }),
-    startedAgo(20, { uid: "real" }),
+    startedAgo(70, { uid: "real" }),
+    startedAgo(70, { uid: "cancelled", status: "cancelled" }),
+    startedAgo(70, { uid: "paid", eventSlug: "programme-call" }),
+    startedAgo(70, { uid: "owner", name: "Sample Tester", email: "owner@example.com" }),
+    startedAgo(70, { uid: "real" }),
   ];
   assert.deepEqual(joinChecksDue(list, NOW, OWNER_EMAILS).map((b) => b.uid), ["real"]);
 });
@@ -727,12 +730,12 @@ function joinRig(over: { mode?: SendMode; phone?: string } = {}) {
 
 test("did she join: one alert per due call, keyed by the booking uid, with the slot time", async () => {
   const r = joinRig();
-  const out = await runJoinAlerts([startedAgo(20, { uid: "bk_7" })], r.deps);
+  const out = await runJoinAlerts([startedAgo(70, { uid: "bk_7" })], r.deps);
   assert.deepEqual(out, { due: 1, sent: 1 });
   assert.equal(r.calls.length, 1);
   assert.equal(r.calls[0].reason, "did_she_join");
   assert.equal(r.calls[0].opts.dedupeKey, "bk_7:did_she_join");
-  assert.equal(r.calls[0].opts.startMs, NOW - 20 * MIN);
+  assert.equal(r.calls[0].opts.startMs, NOW - 70 * MIN);
 });
 
 test("did she join: nothing due reads nothing; switch off or number unset sends nothing", async () => {
@@ -742,11 +745,11 @@ test("did she join: nothing due reads nothing; switch off or number unset sends 
   assert.equal(idle.reads.modes, 0);
 
   const off = joinRig({ mode: "off" });
-  assert.deepEqual(await runJoinAlerts([startedAgo(20)], off.deps), { due: 1, sent: 0 });
+  assert.deepEqual(await runJoinAlerts([startedAgo(70)], off.deps), { due: 1, sent: 0 });
   assert.equal(off.calls.length, 0);
 
   const unset = joinRig({ phone: "" });
-  assert.deepEqual(await runJoinAlerts([startedAgo(20)], unset.deps), { due: 1, sent: 0 });
+  assert.deepEqual(await runJoinAlerts([startedAgo(70)], unset.deps), { due: 1, sent: 0 });
   assert.equal(unset.calls.length, 0);
   assert.equal(unset.reads.modes, 0);
 });
@@ -754,20 +757,20 @@ test("did she join: nothing due reads nothing; switch off or number unset sends 
 test("did she join: the poll's send budget is asked first; when it says no, nothing is sent", async () => {
   const no = joinRig();
   let asked = 0;
-  const out = await runJoinAlerts([startedAgo(20)], { ...no.deps, takeSend: () => { asked++; return false; } });
+  const out = await runJoinAlerts([startedAgo(70)], { ...no.deps, takeSend: () => { asked++; return false; } });
   assert.deepEqual(out, { due: 1, sent: 0 });
   assert.equal(asked, 1);
   assert.equal(no.calls.length, 0);
 
   const yes = joinRig();
-  const out2 = await runJoinAlerts([startedAgo(20)], { ...yes.deps, takeSend: () => true });
+  const out2 = await runJoinAlerts([startedAgo(70)], { ...yes.deps, takeSend: () => true });
   assert.deepEqual(out2, { due: 1, sent: 1 });
   assert.equal(yes.calls.length, 1);
 });
 
 test("did she join: at most two alerts in one run", async () => {
   const r = joinRig();
-  const list = [1, 2, 3, 4].map((n) => startedAgo(20, { uid: `bk_${n}`, phones: [`999990010${n}`] }));
+  const list = [1, 2, 3, 4].map((n) => startedAgo(70, { uid: `bk_${n}`, phones: [`999990010${n}`] }));
   const out = await runJoinAlerts(list, r.deps);
   assert.equal(MAX_JOIN_ALERTS_PER_RUN, 2);
   assert.deepEqual(out, { due: 4, sent: 2 });
@@ -778,7 +781,7 @@ test("did she join: end to end, six polls in the window send one message", async
   const d = fakeD1();
   const sent: Sent[] = [];
   let now = NOW;
-  const started = [booking({ uid: "bk_9", startMs: NOW - 16 * MIN })];
+  const started = [booking({ uid: "bk_9", startMs: NOW - 66 * MIN })];
   for (let poll = 0; poll < 6; poll++) {
     const at = now;
     await runJoinAlerts(started, {
@@ -800,23 +803,107 @@ test("did she join: end to end, six polls in the window send one message", async
   }
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, OWNER_TO);
-  // The slot was 16 minutes before 15:30 IST.
-  assert.deepEqual(sent[0].params, ["Did she join? Test, 3:14 pm. Mark it on Today"]);
+  // The slot was 66 minutes before 15:30 IST.
+  assert.deepEqual(sent[0].params, ["Did she join? Test, 2:24 pm. Mark it on Today"]);
 });
 
-test("the calls that started in the last hour, from raw Cal.com bookings, once per uid", () => {
+/** One raw Cal.com booking, as the poll's window read returns it. */
+const rawCall = (uid: string, startMs: number, status = "accepted") => ({
+  uid,
+  status,
+  start: new Date(startMs).toISOString(),
+  eventType: { slug: "60min" },
+  attendees: [{ name: "Test Lead", email: "lead@example.com", phoneNumber: "+919000000001" }],
+});
+
+/**
+ * The poll, every five minutes from `from` to `to` minutes after NOW, exactly
+ * as the route chains it: raw bookings, startedCallsOf, runJoinAlerts, the
+ * real sendOwnerAlert on a real ledger. Returns the minutes an alert went.
+ */
+async function pollJoin(
+  rawAt: (minute: number) => unknown[],
+  over: { from?: number; to?: number; db?: D1Database; takeSend?: (minute: number) => boolean } = {},
+): Promise<number[]> {
+  const db = over.db ?? fakeD1().db;
+  const went: number[] = [];
+  for (let minute = over.from ?? 0; minute <= (over.to ?? 120); minute += 5) {
+    const at = NOW + minute * MIN;
+    await runJoinAlerts(startedCallsOf(rawAt(minute), at), {
+      ownerPhone: () => OWNER_TO,
+      modes: async () => modesOf("on"),
+      now: () => at,
+      ownerEmails: OWNER_EMAILS,
+      ...(over.takeSend ? { takeSend: () => over.takeSend!(minute) } : {}),
+      alert: (reason, who, opts) =>
+        sendOwnerAlert(reason, who, opts, {
+          ownerPhone: () => OWNER_TO,
+          db: async () => db,
+          send: async () => { went.push(minute); return { sent: true }; },
+          now: () => at,
+          ownerEmails: OWNER_EMAILS,
+          log: () => {},
+        }),
+    });
+  }
+  return went;
+}
+
+test("did she join: a call that started 70 minutes ago gets through the whole chain; 64 and 96 minutes do not", async () => {
+  const chain = async (minutes: number) => {
+    const started = startedCallsOf([rawCall("bk_1", NOW - minutes * MIN)], NOW);
+    const r = joinRig();
+    const out = await runJoinAlerts(started, r.deps);
+    return { started: started.length, due: joinChecksDue(started, NOW, OWNER_EMAILS).length, sent: out.sent, calls: r.calls.length };
+  };
+  assert.deepEqual(await chain(70), { started: 1, due: 1, sent: 1, calls: 1 });
+  assert.deepEqual(await chain(64), { started: 1, due: 0, sent: 0, calls: 0 });
+  assert.deepEqual(await chain(96), { started: 0, due: 0, sent: 0, calls: 0 });
+});
+
+test("did she join: polls every five minutes from the start to two hours on send one alert, after the call", async () => {
+  assert.deepEqual(await pollJoin(() => [rawCall("bk_1", NOW)]), [65]);
+  // Polls that fall between the five-minute marks still land in the window.
+  assert.deepEqual(await pollJoin(() => [rawCall("bk_1", NOW)], { from: 3 }), [68]);
+});
+
+test("did she join: a call already asked about under an earlier window is not asked about again", async () => {
+  const d = fakeD1();
+  await sendOwnerAlert("did_she_join", LEAD, { dedupeKey: "bk_1:did_she_join", startMs: NOW }, {
+    ownerPhone: () => OWNER_TO, modes: async () => modesOf("on"), db: async () => d.db,
+    send: async () => ({ sent: true }), now: () => NOW + 15 * MIN, ownerEmails: OWNER_EMAILS, log: () => {},
+  });
+  assert.deepEqual(d.claims(), [{ uid: "bk_1:did_she_join", kind: OWNER_ALERT_CLAIM_KIND }]);
+  assert.deepEqual(await pollJoin(() => [rawCall("bk_1", NOW)], { from: 20, db: d.db }), []);
+});
+
+test("did she join: a run with no send budget left leaves the call for the next poll", async () => {
+  assert.deepEqual(await pollJoin(() => [rawCall("bk_1", NOW)], { takeSend: (minute) => minute >= 90 }), [90]);
+});
+
+test("did she join: a moved call is asked about once, at its new time only", async () => {
+  // Moved half an hour in, to a slot an hour after the first: Cal.com cancels the old uid and makes a new one.
+  const raw = (minute: number) =>
+    minute < 30
+      ? [rawCall("bk_old", NOW)]
+      : [rawCall("bk_old", NOW, "cancelled"), rawCall("bk_new", NOW + 60 * MIN)];
+  assert.deepEqual(await pollJoin(raw, { to: 240 }), [125]);
+});
+
+test("the calls that started inside the join window's look-back, from raw Cal.com bookings, once per uid", () => {
   const iso = (ms: number) => new Date(ms).toISOString();
   const raw = [
     { uid: "a", status: "accepted", start: iso(NOW - 20 * MIN), eventType: { slug: "60min" }, attendees: [{ name: "Test Lead", email: "lead@example.com", phoneNumber: "+919999900001" }] },
     { uid: "a", status: "accepted", start: iso(NOW - 20 * MIN), attendees: [{ name: "Test Lead" }] },
     { uid: "ahead", status: "accepted", start: iso(NOW + 20 * MIN), attendees: [{ name: "Test Lead" }] },
-    { uid: "old", status: "accepted", start: iso(NOW - 61 * MIN), attendees: [{ name: "Test Lead" }] },
+    { uid: "edge", status: "accepted", start: iso(NOW - JOIN_CHECK_MAX_MINUTES * MIN), attendees: [{ name: "Test Lead" }] },
+    { uid: "old", status: "accepted", start: iso(NOW - (JOIN_CHECK_MAX_MINUTES + 1) * MIN), attendees: [{ name: "Test Lead" }] },
     { uid: "", status: "accepted", start: iso(NOW - 20 * MIN) },
     { uid: "nodate", status: "accepted" },
     null,
   ];
   const started = startedCallsOf(raw, NOW);
-  assert.deepEqual(started.map((b) => b.uid), ["a"]);
+  assert.deepEqual(started.map((b) => b.uid), ["a", "edge"]);
   assert.deepEqual(started[0].phones, [HER10]);
   assert.deepEqual(startedCallsOf(null, NOW), []);
   assert.deepEqual(startedCallsOf(undefined, NOW), []);

@@ -23,7 +23,9 @@
  * "booked" fills attended and pitched with `inferred: true`, dated at the step
  * that proved them. The funnel reads these, so Attended can never be below Won.
  * The daily job stores them (lib/journey-store) and a stored stage is never
- * lost: `ratchet` keeps the union of stored and derived.
+ * lost: `ratchet` keeps the union of stored and derived. The exception is won:
+ * a stored win counts only while her rows hold a programme payment
+ * (lib/metrics paymentsOf), and the steps it filled in go with it.
  *
  * ── State: where she is now (current_state) ──────────────────────────────────
  * crm-stage's deriveStage on her latest booking, plus `nurture`. It drives the
@@ -39,8 +41,8 @@
  * ── Needs action: one definition for every tab and the digest ───────────────
  * At most one item per woman, from her state:
  *   cancelled (slot ≤14 days ago or ahead)  → win the slot back
- *   no-show (≤14 days)                      → reschedule
- *   attendance unknown (≤14 days)           → mark whether she joined
+ *   no-show, as recorded (≤14 days)         → reschedule
+ *   no recorded outcome (≤14 days)          → mark whether she joined
  *   attended, no price (≤14 days)           → send the price
  *   pitched                                 → get a decision
  *   said yes on the call, no payment        → check the payment
@@ -62,7 +64,6 @@
  */
 import {
   clusterPeople,
-  coverageOf,
   paymentsOf,
   NO_SHOW_GRACE_MIN,
   type BookingRecord,
@@ -175,6 +176,16 @@ export function ratchet(derived: Reached, stored: Reached | undefined): Reached 
   return merged;
 }
 
+/** Stored marks without a win, and without the steps only that win filled in. */
+function withoutWin(stored: Reached): Reached {
+  const observed: Partial<Record<FunnelStage, string>> = {};
+  for (const s of FUNNEL_STAGES) {
+    const m = stored[s];
+    if (s !== "won" && m && !m.inferred) observed[s] = m.at;
+  }
+  return fillInferred(observed);
+}
+
 export function furthestOf(r: Reached): FunnelStage {
   for (let i = FUNNEL_STAGES.length - 1; i >= 0; i--) if (r[FUNNEL_STAGES[i]]) return FUNNEL_STAGES[i];
   return "new";
@@ -230,7 +241,6 @@ export function journeysOf(data: Dataset, ctx: JourneyContext): Journey[] {
   for (const p of people) for (const k of p.keys) idByKey.set(k, p.id);
 
   const callsByUid = new Map(data.calls.map((c) => [c.bookingUid, c]));
-  const coverage = coverageOf(data.calls);
 
   // Payments, per person.
   const programmeAt = new Map<string, string>();
@@ -286,6 +296,7 @@ export function journeysOf(data: Dataset, ctx: JourneyContext): Journey[] {
       storedReached = storedReached ? ratchet(storedReached, s.reached) : s.reached;
       if (s.nurtureSince !== null && (nurtureSince === null || s.nurtureSince > nurtureSince)) nurtureSince = s.nurtureSince;
     }
+    if (!wonAt && storedReached?.won) storedReached = withoutWin(storedReached);
     const reached = ratchet(derived, storedReached);
 
     // The booking her state is about.
@@ -310,8 +321,6 @@ export function journeysOf(data: Dataset, ctx: JourneyContext): Journey[] {
       bookingCancelled: !!booking?.cancelled,
       sessionStart: booking?.startAt || null,
       call: facts,
-      callDataSince: coverage.since ?? undefined,
-      callDataUntil: coverage.until ?? undefined,
       paid: won || !!consultPaidAt,
       won,
       now: new Date(now),

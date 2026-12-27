@@ -76,13 +76,11 @@ export type MilestoneInput = {
     lowestPriceSaid: number | null;
     occurredAt: string;
   } | null;
-  /** Cashfree. */
+  /** A programme sale (lib/metrics' win), never a payment of ₹299 or less. */
   paid: boolean;
   paidAmount: number | null;
   /** Her whole story, chronological. */
   events: MsEvent[];
-  /** See crm-stage: the earliest call the ingest has covered, ISO. */
-  callDataSince?: string;
   now: Date;
 };
 
@@ -114,11 +112,8 @@ export function milestonesFor(input: MilestoneInput): Milestone[] {
   const callAt = call?.occurredAt || input.sessionStart || "";
   const callMs = t(callAt);
 
-  // The slot has passed by enough that Fathom would have produced a recording.
-  const callJudgeable = !Number.isNaN(callMs) && nowMs - callMs > CALL_GRACE_MIN * 60000;
-  // ...and the ingest has actually looked back this far.
-  const sinceMs = t(input.callDataSince ?? "");
-  const coveredByIngest = !Number.isNaN(sinceMs) && !Number.isNaN(callMs) && callMs >= sinceMs;
+  // The slot has passed: the call is over.
+  const callOver = !Number.isNaN(callMs) && nowMs - callMs > CALL_GRACE_MIN * 60000;
 
   const mk = (id: MilestoneId, state: MilestoneState, value = "", note?: string): Milestone => ({
     id,
@@ -178,10 +173,8 @@ export function milestonesFor(input: MilestoneInput): Milestone[] {
     out.push(call.attended ? mk("attended", "done", "attended") : mk("attended", "missing", "no-show", "She did not join the call"));
   } else if (!input.hasBooking && !input.cancelled) {
     out.push(mk("attended", "not_applicable", "", "No call booked yet"));
-  } else if (callJudgeable && coveredByIngest) {
-    out.push(mk("attended", "missing", "", "The slot has passed and no recording has been ingested"));
-  } else if (callJudgeable) {
-    out.push(mk("attended", "not_applicable", "", "Older than the ingest has reached — attendance is unknown, not missed"));
+  } else if (callOver) {
+    out.push(mk("attended", "not_applicable", "", "Not marked yet — whether she joined is unknown, not missed"));
   } else {
     out.push(mk("attended", "not_applicable", "", "The call has not happened yet"));
   }

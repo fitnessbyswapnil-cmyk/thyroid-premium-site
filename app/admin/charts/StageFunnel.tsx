@@ -19,12 +19,16 @@
  * Screen readers get a list, one item per stage, read as "Confirmed 64, 53%
  * of Lead". When `onSelect` is given, each row is a real button. With nobody
  * at the first stage the stages still list, at 0, under one plain sentence.
+ *
+ * A stage may carry `aside`, words beside its count ("4 fit"), and `share`,
+ * its own words for the gap above it instead of the percentage (null: nothing
+ * is printed there). A chart whose stages have neither is drawn as above.
  */
 import type { JSX } from "react";
 import { EASE, FONT, FS, RADIUS, stageRamp, type Tokens } from "../tokens";
 import { clean, formatPct, funnelWidths, rampIndex, stepConversions } from "./geometry";
 
-export type FunnelStage = { key: string; label: string; count: number };
+export type FunnelStage = { key: string; label: string; count: number; aside?: string; share?: string | null };
 
 const CSS =
   ".akf-row{background-color:transparent;transition:background-color .12s ease}" +
@@ -61,7 +65,8 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
   // bars keep most of a 375px card; a longer label wraps instead.
   const longest = Math.max(...stages.map((s) => s.label.length));
   const digits = Math.max(...stages.map((s) => count(s.count).length));
-  const columns = `minmax(0, min(${(longest * 0.6 + 0.6).toFixed(1)}em, 38%)) minmax(0, 1fr) ${digits + 0.5}ch`;
+  const asideLen = Math.max(...stages.map((s) => s.aside?.length ?? 0));
+  const columns = `minmax(0, min(${(longest * 0.6 + 0.6).toFixed(1)}em, 38%)) minmax(0, 1fr) ${digits + 0.5}ch${asideLen ? ` ${(asideLen * 0.75).toFixed(1)}ch` : ""}`;
   // fontSize is set on the grid itself so its em and ch units are the FS.sm
   // of the labels and counts, not whatever size the page inherits.
   const grid: React.CSSProperties = { display: "grid", gridTemplateColumns: columns, columnGap: 12, alignItems: "center", padding: "0 8px", fontSize: FS.sm };
@@ -80,7 +85,8 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
           const step = rampIndex(i, stages.length, ramp.length);
           const fill = ramp[step];
           const pct = conv[i];
-          const said = i > 0 && pct !== null ? `, ${formatPct(pct)} of ${stages[i - 1].label}` : "";
+          const share = s.share !== undefined ? s.share : pct === null ? null : formatPct(pct);
+          const said = i > 0 && share !== null ? `, ${share} ${s.share !== undefined ? "from" : "of"} ${stages[i - 1].label}` : "";
           const row: React.CSSProperties = {
             ...grid,
             boxSizing: "border-box",
@@ -111,8 +117,12 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
               </span>
               <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontSize: FS.sm, fontWeight: 600, color: t.ink1, textAlign: "right" }}>
                 {count(s.count)}
+                {s.aside ? <span style={SR_ONLY}>, {s.aside}</span> : null}
                 <span style={SR_ONLY}>{said}</span>
               </span>
+              {asideLen ? (
+                <span aria-hidden="true" style={{ fontVariantNumeric: "tabular-nums", fontSize: FS.sm, fontWeight: 600, color: t.teal, whiteSpace: "nowrap" }}>{s.aside}</span>
+              ) : null}
             </>
           );
           return (
@@ -122,8 +132,8 @@ export function StageFunnel({ t, stages, onSelect, ariaLabel }: { t: Tokens; sta
                 // in that row's spoken text, so here it is for the eye only.
                 <div aria-hidden="true" style={{ ...grid, minHeight: 20 }}>
                   <span />
-                  <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontSize: FS.xs, lineHeight: "20px", color: t.ink2 }}>
-                    {pct === null ? "" : `↓ ${formatPct(pct)}`}
+                  <span style={{ fontFamily: FONT.mono, fontVariantNumeric: "tabular-nums", fontSize: FS.xs, lineHeight: "20px", color: t.ink2, whiteSpace: s.share ? "nowrap" : undefined }}>
+                    {share === null ? "" : `↓ ${share}`}
                   </span>
                   <span />
                 </div>

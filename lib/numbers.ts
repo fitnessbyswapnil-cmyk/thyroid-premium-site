@@ -11,6 +11,22 @@
  *  booked and wrote on WhatsApp after booking, or got further. A later step
  *  counts every earlier one, so each step is at most the one before.
  *
+ *  COUNTS (Finished → Fit → Booked → Confirmed → Came → Paid). The funnel's
+ *  women, each once, with who finished the quiz and who is fit (the IDEAL
+ *  CLIENTS rule below) beside the funnel's own steps. Unmarked: her call is
+ *  over and has no recorded outcome (lib/metrics callsWithoutOutcome), so it
+ *  is unknown whether she came. See countsOf.
+ *
+ *  COST PER FIT WOMAN WHO CAME. Spend ÷ counts.fitCame, shown only once
+ *  MIN_MARKED_CALLS calls of these women have an outcome.
+ *
+ *  SINCE A DATE. The same counts and cost for the women whose first row is on
+ *  or after a date he set, beside the same number of women from just before
+ *  it. See sinceChangeOf.
+ *
+ *  PAID everywhere here is lib/metrics' won: one payment of ₹15,000 or more,
+ *  or a sale he marked. ₹299 or less, paid or marked, is never a client.
+ *
  *  COSTS. Today's own rule (app/api/admin/today): spend ÷ lib/metrics
  *  summarize().booked (the Booked tile, bookings MADE in the window) and
  *  spend ÷ summarize().won (women with programme money dated in the window).
@@ -35,7 +51,7 @@
  *
  * Nothing here is sent anywhere. Meta never receives any of it.
  */
-import { outcomesByAd, paymentsOf, summarize, windowFor, type Dataset, type Window } from "./metrics.ts";
+import { attendanceOf, callsWithoutOutcome, outcomesByAd, paymentsOf, summarize, windowFor, type Dataset, type Window } from "./metrics.ts";
 import { funnelOf, type FunnelStage, type Journey } from "./journey.ts";
 import { dropStepOf, factsOf, inboxStats, inDropBar, type InboxStats } from "./next-action.ts";
 import { NO_AD_LABEL } from "./ad-outcomes.ts";
@@ -52,6 +68,49 @@ const DAY_MS = 86_400_000;
 // ── The response ────────────────────────────────────────────────────────────
 
 export type NumbersFunnel = { leads: number; booked: number; confirmed: number; showed: number; paid: number };
+
+/**
+ * One group of women, each counted once: how many finished the quiz, how many
+ * of those are fit (lib/ideal-client), and how far each woman in the group got.
+ * Booked can be more than fit: a woman who is not fit can still book.
+ */
+export type WomenCounts = {
+  /** Everyone in the group, with or without a finished quiz. */
+  women: number;
+  finished: number;
+  fit: number;
+  booked: number;
+  confirmed: number;
+  came: number;
+  /** Booked, her call time is over, and no outcome is recorded. Unknown, never a no-show. */
+  unmarked: number;
+  paid: number;
+  /** Of the fit women: how many booked, confirmed, came and paid. */
+  fitBooked: number;
+  fitConfirmed: number;
+  fitCame: number;
+  fitPaid: number;
+  /** Calls of these women with a recorded outcome, joined or not. */
+  markedCalls: number;
+};
+
+/** The same counts since the date he set, beside the same number of women from just before it. */
+export type SinceChange = {
+  /** The date he set, yyyy-mm-dd, from 00:00 IST. */
+  date: string;
+  counts: WomenCounts;
+  before: WomenCounts;
+  /** Ad spend since the date, ₹. null: nothing cached for these days. */
+  spend: number | null;
+  /** The first cached day when the cache starts after `date`, else null. */
+  spendFrom: string | null;
+  costPerFitCame: number | null;
+};
+
+/** Calls that must be marked before ad spend per fit woman who came is shown. */
+export const MIN_MARKED_CALLS = 10;
+/** Below this many women a share is shown as a count, never as a percentage. */
+export const MIN_FOR_PERCENT = 20;
 
 export type CreativeRow = {
   /** "UTM Content" as her rows hold it; NO_AD_LABEL for women whose rows name no ad. */
@@ -100,6 +159,10 @@ export type WindowNumbers = {
   revenue: number;
   costPerBookedCall: number | null;
   costPerClient: number | null;
+  /** The funnel's women (first Leads row in the window), with fit and unmarked beside the steps. */
+  counts: WomenCounts;
+  /** Main figure: spend ÷ counts.fitCame. null: no spend, fewer than MIN_MARKED_CALLS marked, or no fit woman came. */
+  costPerFitCame: number | null;
   /** Clients first, then revenue, bookings, leads. */
   creatives: CreativeRow[];
   /** The creative with the most clients; null when no named ad brought one. */
@@ -120,6 +183,8 @@ export type NumbersResponse = {
   /** One per NUMBERS_WINDOWS entry, in that order. */
   windows: WindowNumbers[];
   weeklyFit: WeeklyFit;
+  /** null: he has set no date. Left out when the saved date could not be read. */
+  sinceChange?: SinceChange | null;
   /** When the ad spend shown was fetched (lib/ads-cache). */
   spendAsOf: string | null;
   health: HealthReport;
@@ -204,6 +269,25 @@ export function spendFor(daily: readonly { date: string; spend: number }[] | nul
   return rows.length ? sumSpend(rows, from, to) : null;
 }
 
+const IST_OFFSET_MS = 330 * 60_000;
+
+/**
+ * Spend from `date` (yyyy-mm-dd) to today in India, and the first cached day
+ * when the cache starts after `date`: the spend then covers only the days from
+ * there. No cached day since `date` is no figure.
+ */
+function spendSince(daily: readonly { date: string; spend: number }[] | null, date: string, now: number): Pick<SinceChange, "spend" | "spendFrom"> {
+  const to = isoDate(now + IST_OFFSET_MS);
+  const rows = (daily ?? []).filter((r) => r.date >= date && r.date <= to);
+  if (!daily || !rows.length) return { spend: null, spendFrom: null };
+  const first = daily.reduce((min, r) => (r.date < min ? r.date : min), daily[0].date);
+  return { spend: sumSpend(rows, date, to), spendFrom: first > date ? first : null };
+}
+
+/** Spend per fit woman who came. null: no spend, too few marked calls, or none came. */
+const costPerFitCameOf = (spend: number | null, c: WomenCounts): number | null =>
+  spend !== null && c.markedCalls >= MIN_MARKED_CALLS && c.fitCame > 0 ? Math.round(spend / c.fitCame) : null;
+
 /** Buckets largest first, Unknown last; labels grouped whatever their case. */
 function bucketsOf(labels: string[]): Bucket[] {
   const byKey = new Map<string, Bucket>();
@@ -234,6 +318,74 @@ function funnelFor(journeys: Journey[], inbox: Map<string, InboxStats>, w: Windo
       inDropBar({ drop: dropStepOf(factsOf(j, { now, inbox })), firstLeadAt: j.firstLeadAt }, "confirmed", w),
   ).length;
   return { leads: n("new"), booked: n("booked"), confirmed, showed: n("attended"), paid: n("won") };
+}
+
+/** When she wrote in last, by phone. Confirmed reads nothing else, so the thread is reduced to that. */
+const inboxOf = (data: Dataset) =>
+  inboxStats((data.messages ?? []).map((m) => ({ phone: m.phone, at: m.at, dir: m.dir, manual: m.manual })));
+
+/**
+ * One group of women, each counted once. Booked, confirmed, came and paid are
+ * funnelFor's over the same women, and again over the fit ones, so these counts
+ * and the funnel cannot disagree. Came therefore includes a woman whose price or
+ * programme payment proves the call.
+ *
+ * Unmarked: she booked, did not come as far as anyone knows, and one of her
+ * calls is over with no recorded outcome. A woman whose next call is still
+ * ahead is not unmarked: her answer is still to come.
+ *
+ * Marked calls are her calls with a recorded outcome, joined or not, a
+ * cancelled booking left out, as lib/metrics outcomesByAd counts them.
+ */
+function countsOf(group: Journey[], data: Dataset, inbox: Map<string, InboxStats>, now: number): WomenCounts {
+  const everyone: Window = { from: null, to: now + 1 };
+  const all = funnelFor(group, inbox, everyone, now);
+  const finished = group.filter((j) => finishedQuizAt(j) !== undefined);
+  const fitWomen = finished.filter(isFit);
+  const fit = funnelFor(fitWomen, inbox, everyone, now);
+  const open = new Set(callsWithoutOutcome(data, now).map((b) => b.uid));
+  const callByUid = new Map(data.calls.map((c) => [c.bookingUid, c]));
+  const isAhead = (b: Journey["person"]["bookings"][number]) => attendanceOf(b, callByUid.get(b.uid), null, now) === "upcoming";
+  return {
+    women: group.length,
+    finished: finished.length,
+    fit: fitWomen.length,
+    booked: all.booked,
+    confirmed: all.confirmed,
+    came: all.showed,
+    unmarked: group.filter((j) => !j.reached.attended && j.person.bookings.some((b) => open.has(b.uid)) && !j.person.bookings.some(isAhead)).length,
+    paid: all.paid,
+    fitBooked: fit.booked,
+    fitConfirmed: fit.confirmed,
+    fitCame: fit.showed,
+    fitPaid: fit.paid,
+    markedCalls: group.flatMap((j) => j.person.bookings).filter((b) => !b.cancelled && typeof callByUid.get(b.uid)?.attended === "boolean").length,
+  };
+}
+
+/**
+ * The counts since `date` (yyyy-mm-dd, from 00:00 IST): women whose first Leads
+ * row is on or after it, beside the same number of women from just before it,
+ * the newest ones, or all of them when there are fewer.
+ */
+export function sinceChangeOf(input: {
+  data: Dataset;
+  journeys: Journey[];
+  now: number;
+  daily: readonly { date: string; spend: number }[] | null;
+  date: string;
+}): SinceChange {
+  const { data, journeys, now, daily, date } = input;
+  const from = Date.parse(`${date}T00:00:00+05:30`);
+  const inbox = inboxOf(data);
+  const since = journeys.filter((j) => inWindow(j.firstLeadAt, { from, to: now + 1 }));
+  const before = journeys
+    .filter((j) => inWindow(j.firstLeadAt, { from: null, to: from }))
+    .sort((a, b) => ms(b.firstLeadAt) - ms(a.firstLeadAt))
+    .slice(0, since.length);
+  const counts = countsOf(since, data, inbox, now);
+  const { spend, spendFrom } = spendSince(daily, date, now);
+  return { date, counts, before: countsOf(before, data, inbox, now), spend, spendFrom, costPerFitCame: costPerFitCameOf(spend, counts) };
 }
 
 /**
@@ -277,6 +429,17 @@ export function byBandFor(journeys: Journey[], w: Window): ByBand {
 /** Fewest answers on one row that make it a finished quiz: the same three the Lead score asks for. */
 const QUIZ_MIN_ANSWERS = 3;
 
+/** When she first finished the quiz, ISO; undefined when no row of hers holds a finished one. */
+const finishedQuizAt = (j: Journey): string | undefined =>
+  j.person.rows
+    .filter((r) => Object.keys(r.answers ?? {}).length >= QUIZ_MIN_ANSWERS && Number.isFinite(ms(r.createdAt)))
+    .map((r) => r.createdAt)
+    .sort((a, b) => ms(a) - ms(b))[0];
+
+/** Fit: the ideal-client rule on the answers the desk shows for her (lib/journey `answers`). */
+const isFit = ({ answers: a }: Journey): boolean =>
+  idealClientVerdict({ budget: a?.budget, timing: a?.timing, decisionMaker: a?.decision, partnerOnCall: a?.partner }).ideal;
+
 /**
  * Women who finished the quiz in the last 7 days and in the 7 days before, and
  * how many of them pass the ideal-client rule (lib/ideal-client).
@@ -294,15 +457,11 @@ export function weeklyFitOf(journeys: Journey[], now: number): WeeklyFit {
   const last = windowFor(7, now);
   const out: WeeklyFit = { last7: { finished: 0, ideal: 0 }, before7: { finished: 0, ideal: 0 } };
   for (const j of journeys) {
-    const finishedAt = j.person.rows
-      .filter((r) => Object.keys(r.answers ?? {}).length >= QUIZ_MIN_ANSWERS && Number.isFinite(ms(r.createdAt)))
-      .map((r) => r.createdAt)
-      .sort((a, b) => ms(a) - ms(b))[0];
+    const finishedAt = finishedQuizAt(j);
     const fit = inWindow(finishedAt, last) ? out.last7 : inWindow(finishedAt, before) ? out.before7 : null;
     if (!fit) continue;
     fit.finished++;
-    const a = j.answers;
-    if (idealClientVerdict({ budget: a?.budget, timing: a?.timing, decisionMaker: a?.decision, partnerOnCall: a?.partner }).ideal) fit.ideal++;
+    if (isFit(j)) fit.ideal++;
   }
   return out;
 }
@@ -372,12 +531,12 @@ export function numbersOf(input: NumbersInput): WindowNumbers[] {
   const { data, journeys, now, daily, professionOfRow } = input;
   const windows = NUMBERS_WINDOWS.map((d) => windowFor(d, now));
   const byAd = outcomesByAd(data, windows, now);
-  // Confirmed reads only when she last wrote in, so the thread is reduced to that.
-  const inbox = inboxStats((data.messages ?? []).map((m) => ({ phone: m.phone, at: m.at, dir: m.dir, manual: m.manual })));
+  const inbox = inboxOf(data);
   return NUMBERS_WINDOWS.map((days, i) => {
     const w = windows[i];
     const s = summarize(data, w, now);
     const spend = spendFor(daily, days, now);
+    const counts = countsOf(journeys.filter((j) => inWindow(j.firstLeadAt, w)), data, inbox, now);
     return {
       days,
       funnel: funnelFor(journeys, inbox, w, now),
@@ -387,6 +546,8 @@ export function numbersOf(input: NumbersInput): WindowNumbers[] {
       revenue: s.revenue,
       costPerBookedCall: spend !== null && s.booked > 0 ? Math.round(spend / s.booked) : null,
       costPerClient: spend !== null && s.won > 0 ? Math.round(spend / s.won) : null,
+      counts,
+      costPerFitCame: costPerFitCameOf(spend, counts),
       ...creativesFor(byAd[i]),
       whoPays: whoPaysFor(journeys, data, w, professionOfRow),
       byBand: byBandFor(journeys, w),

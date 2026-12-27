@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   DECIDES_ALONE,
   DECIDES_WITH_FAMILY,
+  MIN_MARKED_CALLS,
   NUMBERS_WINDOWS,
   UNKNOWN,
   ageBandOf,
@@ -13,9 +14,11 @@ import {
   numbersOf,
   professionByRowOf,
   professionOf,
+  sinceChangeOf,
   spendFor,
   weeklyFitOf,
   type WindowNumbers,
+  type WomenCounts,
 } from "./numbers.ts";
 import { journeysOf } from "./journey.ts";
 import { NO_AD_LABEL } from "./ad-outcomes.ts";
@@ -399,6 +402,191 @@ test("ideal clients: no answers is not a finished quiz; answers the rule does no
   );
 });
 
+// ── One group of women, each counted once ───────────────────────────────────
+
+const NOT_FIT: LeadAnswers = { ...FITS, budget: "Not right now" };
+/** One call: when it starts (days ago, below 0 is ahead), and what was recorded. */
+type Slot = { ago: number; joined?: boolean; cancelled?: boolean };
+type Guest = { ago: number; answers?: LeadAnswers; calls?: Slot[]; wrote?: boolean; amount?: number; sale?: number; over?: Partial<LeadRecord> };
+
+/** Made-up women on 90000000xx. Each booked one hour after her first row. */
+const guests = (list: Guest[]): Dataset => {
+  const phone = (i: number) => `90000000${String(i).padStart(2, "0")}`;
+  const slots = list.flatMap((g, i) => (g.calls ?? []).map((c, k) => ({ g, i, c, uid: `g${i}-${k}` })));
+  return {
+    leads: list.map((g, i) =>
+      lead({
+        name: `Guest ${i}`, phone: phone(i), createdAt: iso(NOW - g.ago * DAY), answers: g.answers,
+        ...(g.amount ? { paid: true, paidAmount: g.amount, paidAt: iso(NOW - HOUR) } : {}),
+        ...(g.sale ? { closedAmt: g.sale, programmeValue: g.sale, closedAt: iso(NOW - HOUR) } : {}),
+        ...g.over,
+      }),
+    ),
+    bookings: slots.map(({ g, i, c, uid }) =>
+      booking({ uid, name: `Guest ${i}`, phone: phone(i), createdAt: iso(NOW - g.ago * DAY + HOUR), startAt: iso(NOW - c.ago * DAY), cancelled: !!c.cancelled }),
+    ),
+    calls: slots.flatMap(({ c, uid }) => (c.joined === undefined ? [] : [call(uid, c.joined, NOW - c.ago * DAY)])),
+    messages: list.flatMap((g, i) => (g.wrote ? [msg(phone(i), NOW - g.ago * DAY + 2 * HOUR, "in")] : [])),
+  };
+};
+const windowsOf = (list: Guest[], d: typeof daily | null = daily) => {
+  const g = guests(list);
+  return numbersOf({ data: g, journeys: journeysOf(g, { now: NOW }), now: NOW, daily: d, professionOfRow: () => "" });
+};
+const NOBODY: WomenCounts = { women: 0, finished: 0, fit: 0, booked: 0, confirmed: 0, came: 0, unmarked: 0, paid: 0, fitBooked: 0, fitConfirmed: 0, fitCame: 0, fitPaid: 0, markedCalls: 0 };
+
+const GROUP: Guest[] = [
+  { ago: 6, answers: FITS, calls: [{ ago: 2, joined: true }], wrote: true, amount: 30000 }, // fit, came, paid
+  { ago: 6, answers: FITS, calls: [{ ago: 2, joined: true }] }, // fit, came
+  { ago: 6, answers: FITS, calls: [{ ago: 2, joined: false }], wrote: true }, // fit, did not join
+  { ago: 6, answers: FITS, calls: [{ ago: 2 }] }, // fit, call over, nobody marked it
+  { ago: 6, answers: NOT_FIT, calls: [{ ago: 2, joined: true }] }, // not fit, still booked and came
+  { ago: 6, answers: NOT_FIT }, // finished only
+  { ago: 6 }, // no quiz on her row
+  { ago: 6, answers: FITS }, // fit, never booked
+  { ago: 20, answers: FITS, calls: [{ ago: 15, joined: true }] }, // the 30-day window only
+];
+
+test("counts: finished, fit and how far each got, every woman once", () => {
+  const [g7, g30] = windowsOf(GROUP);
+  assert.deepEqual(g7.counts, {
+    women: 8, finished: 7, fit: 5, booked: 5, confirmed: 4, came: 3, unmarked: 1, paid: 1,
+    fitBooked: 4, fitConfirmed: 3, fitCame: 2, fitPaid: 1, markedCalls: 4,
+  });
+  assert.deepEqual([g30.counts.finished, g30.counts.fit, g30.counts.came, g30.counts.fitCame, g30.counts.markedCalls], [8, 6, 4, 3, 5]);
+  assert.deepEqual(windowsOf([])[0].counts, NOBODY);
+});
+
+test("counts agree with the funnel, on every fixture and in both windows", () => {
+  for (const [name, ws] of [["the tab's women", build()], ["the group", windowsOf(GROUP)]] as const) {
+    for (const w of ws) {
+      const { counts: c, funnel: f } = w;
+      assert.deepEqual([c.booked, c.confirmed, c.came, c.paid], [f.booked, f.confirmed, f.showed, f.paid], `${name}, ${w.days} days`);
+      assert.ok(c.fit <= c.finished && c.finished <= f.leads, JSON.stringify(c));
+      assert.ok(c.fitPaid <= c.fitCame && c.fitCame <= c.fitConfirmed && c.fitConfirmed <= c.fitBooked && c.fitBooked <= c.fit, JSON.stringify(c));
+      assert.ok(c.came + c.unmarked <= c.booked, "a woman who came is never also unmarked");
+    }
+  }
+});
+
+test("counts: one woman on two rows is one woman; a test identity is nobody", () => {
+  const twice = guests([{ ago: 3, answers: FITS, calls: [{ ago: 1, joined: true }] }, { ago: 1, answers: FITS, over: { phone: "9000000000" } }]);
+  const [x] = numbersOf({ data: twice, journeys: journeysOf(twice, { now: NOW }), now: NOW, daily, professionOfRow: () => "" });
+  assert.deepEqual([x.funnel.leads, x.counts.finished, x.counts.fit, x.counts.fitCame], [1, 1, 1, 1]);
+  assert.deepEqual(windowsOf([{ ago: 3, answers: FITS, over: { name: "Test Owner" } }])[0].counts, NOBODY);
+});
+
+test("unmarked: her call is over and nobody recorded it, and she has no call ahead", () => {
+  const unmarked = (calls: Slot[], more: Partial<Guest> = {}) => {
+    const { counts } = windowsOf([{ ago: 6, answers: FITS, calls, ...more }])[0];
+    return [counts.booked, counts.unmarked, counts.came];
+  };
+  assert.deepEqual(unmarked([{ ago: 2 }]), [1, 1, 0]);
+  assert.deepEqual(unmarked([{ ago: 3 }, { ago: 2 }]), [1, 1, 0], "two such calls are one woman");
+  assert.deepEqual(unmarked([{ ago: 2, joined: false }]), [1, 0, 0], "recorded as not joined: known");
+  assert.deepEqual(unmarked([{ ago: 2, cancelled: true }]), [1, 0, 0], "a cancelled call has no outcome to record");
+  assert.deepEqual(unmarked([{ ago: 2 }, { ago: -1 }]), [1, 0, 0], "she booked again and that call is ahead");
+  assert.deepEqual(unmarked([{ ago: 2 }, { ago: -1, cancelled: true }]), [1, 1, 0], "the one ahead was cancelled");
+  assert.deepEqual(unmarked([{ ago: 1 / 24 }]), [1, 0, 0], "her call may still be running");
+  assert.deepEqual(unmarked([{ ago: 3, joined: true }, { ago: 2 }]), [1, 0, 1], "she came to one of them");
+  assert.deepEqual(unmarked([{ ago: 2 }], { amount: 30000 }), [1, 0, 1], "a programme payment proves the call");
+});
+
+test("one marked call never turns the unmarked ones into no-shows", () => {
+  const { counts } = windowsOf([
+    { ago: 6, answers: FITS, calls: [{ ago: 5, joined: true }] },
+    { ago: 6, answers: FITS, calls: [{ ago: 3 }] },
+    { ago: 6, answers: FITS, calls: [{ ago: 2 }] },
+    { ago: 6, answers: FITS, calls: [{ ago: 1, joined: true }] },
+  ])[0];
+  assert.deepEqual([counts.came, counts.unmarked, counts.markedCalls], [2, 2, 2]);
+});
+
+test("₹299 or less is never a client, as a payment or as a marked sale", () => {
+  const came = { ago: 6, answers: FITS, calls: [{ ago: 2, joined: true }] };
+  for (const small of [1, 299]) {
+    const [x] = windowsOf([{ ...came, amount: small }, { ...came, sale: small }]);
+    assert.deepEqual([x.counts.paid, x.counts.fitPaid, x.funnel.paid, x.clients, x.revenue, x.whoPays.clients], [0, 0, 0, 0, 0, 0], `₹${small}`);
+    assert.equal(x.byBand.rows.reduce((n, r) => n + r.paid, 0), 0);
+    assert.equal(x.creatives.reduce((n, c) => n + c.clients, 0), 0);
+    assert.equal(x.counts.came, 2);
+  }
+  const [y] = windowsOf([{ ...came, amount: 15000 }, { ...came, sale: 5000 }]);
+  assert.deepEqual([y.counts.paid, y.clients], [2, 2], "one payment of ₹15,000, and a sale he marked");
+});
+
+test("ad spend per fit woman who came: only with spend, enough marked calls and one who came", () => {
+  const many = (joined: number, missed: number, answers = FITS): Guest[] =>
+    Array.from({ length: joined + missed }, (_, i) => ({ ago: 6, answers, calls: [{ ago: 2, joined: i < joined }] }));
+  const cost = (list: Guest[], d: typeof daily | null = daily) => windowsOf(list, d)[0].costPerFitCame;
+  assert.equal(MIN_MARKED_CALLS, 10);
+  assert.equal(cost(many(3, 7)), 167, "₹500 over 3 women, rounded");
+  assert.equal(cost(many(3, 6)), null, "9 marked calls");
+  assert.equal(cost([...many(3, 6), { ago: 6, answers: FITS, calls: [{ ago: 2 }] }]), null, "an unmarked call is not a marked one");
+  assert.equal(cost(many(0, 10)), null, "nobody came");
+  assert.equal(cost(many(10, 0, NOT_FIT)), null, "nobody fit came");
+  assert.equal(cost(many(3, 7), null), null, "no spend cached");
+});
+
+// ── Since the date he set ───────────────────────────────────────────────────
+
+const since = (list: Guest[], date: string, d: typeof daily | null = daily, now = NOW) => {
+  const g = guests(list);
+  return sinceChangeOf({ data: g, journeys: journeysOf(g, { now }), now, daily: d, date });
+};
+/** Days before NOW of an instant. */
+const agoOf = (at: string) => (NOW - Date.parse(at)) / DAY;
+
+test("since the change: from 00:00 IST that day, beside the same number of women just before it", () => {
+  const came = (ago: number, answers: LeadAnswers, joined: boolean): Guest => ({ ago, answers, calls: [{ ago: 0.5, joined }] });
+  const r = since(
+    [
+      { ago: agoOf("2026-12-10T00:00:00+05:30"), answers: FITS }, // the first moment of the day
+      came(1, FITS, true),
+      came(agoOf("2026-12-09T23:59:59+05:30"), NOT_FIT, true), // one second before it
+      came(4, FITS, false),
+      came(9, FITS, true), // older than the two just before
+      { ago: 30, answers: FITS },
+    ],
+    "2026-12-10",
+  );
+  assert.equal(r.date, "2026-12-10");
+  assert.deepEqual(r.counts, { ...NOBODY, women: 2, finished: 2, fit: 2, booked: 1, confirmed: 1, came: 1, fitBooked: 1, fitConfirmed: 1, fitCame: 1, markedCalls: 1 });
+  assert.deepEqual(r.before, { ...NOBODY, women: 2, finished: 2, fit: 1, booked: 2, confirmed: 1, came: 1, fitBooked: 1, markedCalls: 2 });
+});
+
+test("since the change: fewer women before it are all taken; nobody since is nobody before", () => {
+  const three = [{ ago: 1, answers: FITS }, { ago: 1, answers: FITS }, { ago: 5, answers: FITS }];
+  const r = since(three, "2026-12-10");
+  assert.deepEqual([r.counts.finished, r.before.finished], [2, 1]);
+  const none = since([{ ago: 5, answers: FITS }], "2026-12-12");
+  assert.deepEqual([none.counts, none.before], [NOBODY, NOBODY]);
+});
+
+test("since the change: spend from that day to today, and the first cached day when the cache starts later", () => {
+  const spend = (date: string, d: typeof daily | null = daily, now = NOW) => {
+    const r = since([], date, d, now);
+    return [r.spend, r.spendFrom];
+  };
+  assert.deepEqual(spend("2026-12-05"), [500, null]);
+  assert.deepEqual(spend("2026-12-06"), [300, null], "no row for that very day, but the cache goes further back");
+  assert.deepEqual(spend("2026-11-20"), [1600, null]);
+  assert.deepEqual(spend("2026-11-01"), [1600, "2026-11-20"], "the days before it are not in the figure");
+  assert.deepEqual(spend("2026-12-12"), [null, null], "nothing cached for today yet");
+  assert.deepEqual(spend("2026-12-05", []), [null, null]);
+  assert.deepEqual(spend("2026-12-05", null), [null, null]);
+  // 01:00 IST on the 12th is still the 11th in UTC.
+  const today = [...daily, { date: "2026-12-12", spend: 40 }];
+  assert.deepEqual(spend("2026-12-12", today, Date.parse("2026-12-11T19:30:00Z")), [40, null]);
+});
+
+test("since the change: the cost follows the same three conditions", () => {
+  const ten = Array.from({ length: 10 }, (_, i): Guest => ({ ago: 6, answers: FITS, calls: [{ ago: 2, joined: i < 4 }] }));
+  assert.equal(since(ten, "2026-12-05").costPerFitCame, 125);
+  assert.equal(since(ten.slice(1), "2026-12-05").costPerFitCame, null);
+  assert.equal(since(ten, "2026-12-05", null).costPerFitCame, null);
+});
+
 test("the owner's test identity is in no figure", () => {
   const all = JSON.stringify(build());
   assert.doesNotMatch(all, /Test Owner|9999900009|owner@example\.com/);
@@ -442,11 +630,15 @@ test("profession: its own column first, else the Work part of Weight Struggles",
 
 const code = (p: string) => read(p).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
-test("GET /api/admin/numbers: owner key, the one metrics source, nothing sent or written", () => {
+test("/api/admin/numbers: owner key, the one metrics source, nothing sent; POST saves only his change date", () => {
   const src = code("app/api/admin/numbers/route.ts");
   assert.match(src, /if \(!checkAdminKey\(req\)\) return NextResponse\.json\(\{ error: "unauthorized" \}, \{ status: 401 \}\)/);
   assert.match(src, /export async function GET\(/);
-  assert.doesNotMatch(src, /export async function (POST|PUT|PATCH|DELETE)\b/);
+  assert.doesNotMatch(src, /export async function (PUT|PATCH|DELETE)\b/);
+  const [get, post] = src.split("export async function POST(");
+  assert.doesNotMatch(get, /saveChangeDate\(/, "GET writes nothing");
+  assert.match(post, /if \(!checkAdminKey\(req\)\) return reply\(401, /);
+  assert.deepEqual(post.match(/\b(save|set|write|record|mark)[A-Z]\w*\(/g), ["saveChangeDate("], "the one write");
   assert.match(src, /loadJourneys\(/);
   assert.match(src, /numbersOf\(/);
   assert.match(src, /readLeadsColumns\(/, "profession read by header name, not a fixed range");

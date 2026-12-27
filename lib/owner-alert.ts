@@ -1,9 +1,8 @@
 /**
  * lib/owner-alert.ts — SERVER ONLY. Short alerts to the coach's OWN WhatsApp
  * number when something needs him: a booked lead wrote, an ideal client
- * booked, a call was cancelled or moved, she asked to reschedule, a call
- * started a while ago and is still unmarked, she tapped "Joining in 5
- * minutes".
+ * booked, a call was cancelled or moved, she asked to reschedule, her call's
+ * hour is over (did she join?), she tapped "Joining in 5 minutes".
  *
  * WHO IT CAN REACH: one number, the one in the env var OWNER_ALERT_PHONE. It
  * is the only recipient this file ever passes to a sender. No lead, client or
@@ -72,9 +71,9 @@ export const DAILY_ALERT_CAP = 30;
 export const REPLY_QUIET_MS = 30 * 60_000;
 /** Senders handled per webhook request (D1 and outside-call budget). */
 export const MAX_REPLY_ALERTS_PER_REQUEST = 3;
-/** "Did she join?" goes when her call started between these many minutes ago. */
-export const JOIN_CHECK_MIN_MINUTES = 15;
-export const JOIN_CHECK_MAX_MINUTES = 45;
+/** "Did she join?" goes when her call started between these many minutes ago: after its 60 minutes, not during them. */
+export const JOIN_CHECK_MIN_MINUTES = 65;
+export const JOIN_CHECK_MAX_MINUTES = 95;
 /** At most this many "Did she join?" alerts in one run of the poll. */
 export const MAX_JOIN_ALERTS_PER_RUN = 2;
 
@@ -507,25 +506,29 @@ export async function runOwnerAlerts(
 
 // ── "Did she join?" (the five-minute poll) ───────────────────────────────────
 
+/** How far back startedCallsOf looks: to the end of the join window. */
+const STARTED_LOOKBACK_MS = JOIN_CHECK_MAX_MINUTES * 60_000;
+
 /**
  * PURE. From raw Cal.com bookings, the ones whose slot started within the
- * last hour, once per booking uid. The poll already holds these lists, so
- * this costs no read.
+ * last JOIN_CHECK_MAX_MINUTES, once per booking uid. The poll already holds
+ * these lists, so this costs no read.
  */
 export function startedCallsOf(raw: readonly unknown[] | null | undefined, now: number): UpcomingBooking[] {
   const byUid = new Map<string, UpcomingBooking>();
   for (const item of Array.isArray(raw) ? raw : []) {
     const b = normaliseUpcoming(item as RawCalBooking);
     if (!b || byUid.has(b.uid)) continue;
-    if (!Number.isFinite(b.startMs) || b.startMs > now || b.startMs < now - 3_600_000) continue;
+    if (!Number.isFinite(b.startMs) || b.startMs > now || b.startMs < now - STARTED_LOOKBACK_MS) continue;
     byUid.set(b.uid, b);
   }
   return [...byUid.values()];
 }
 
 /**
- * PURE. The live free calls that started 15 to 45 minutes ago and are not one
- * of his own test bookings: each gets one "Did she join?" alert.
+ * PURE. The live free calls that started JOIN_CHECK_MIN_MINUTES to
+ * JOIN_CHECK_MAX_MINUTES ago and are not one of his own test bookings: each
+ * gets one "Did she join?" alert.
  */
 export function joinChecksDue(
   started: readonly UpcomingBooking[] | null | undefined,

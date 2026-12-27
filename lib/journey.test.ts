@@ -111,6 +111,43 @@ test("a stored stage is never lost, even when its evidence disappears", () => {
   for (const s of FUNNEL_STAGES) assert.ok(r2[s], `${s} filled`);
 });
 
+test("a stored win counts only while her rows hold a programme payment", () => {
+  const phone = "9000000251";
+  // What the daily job stored while a ₹1 mark still read as a sale.
+  const stored = new Map([[`p:${phone}`, { reached: fillInferred({ new: iso(NOW - 9 * DAY), booked: iso(NOW - 8 * DAY), won: iso(NOW - 5 * DAY) }), nurtureSince: null }]]);
+  const mark = (amount: number): Dataset => ({
+    leads: [lead({ phone, closedAmt: amount, programmeValue: amount, closedAt: iso(NOW - 5 * DAY), paid: true, paidAmount: amount, paidAt: iso(NOW - 5 * DAY) })],
+    bookings: [],
+    calls: [],
+  });
+  const small = one(run(mark(1), stored), phone);
+  assert.equal(small.won, false);
+  assert.equal(small.furthest, "booked", "the win and the call it stood for are gone; the booking she made stays");
+  assert.deepEqual(funnelOf([small], { from: null, to: NOW + 1 }).map((s) => s.n), [1, 1, 0, 0, 0]);
+  const sold = one(run(mark(20000), stored), phone);
+  assert.deepEqual([sold.won, sold.furthest], [true, "won"]);
+
+  // A call she really came to is kept, win or no win.
+  const came = new Map([[`p:${phone}`, { reached: fillInferred({ attended: iso(NOW - 7 * DAY), won: iso(NOW - 5 * DAY) }), nurtureSince: null }]]);
+  assert.equal(one(run(mark(1), came), phone).furthest, "attended");
+});
+
+test("a past call nobody marked is unknown, whatever other calls were marked around it", () => {
+  const data: Dataset = {
+    leads: ["9000000261", "9000000262", "9000000263"].map((phone) => lead({ phone, createdAt: iso(NOW - 12 * DAY) })),
+    bookings: [
+      booking({ uid: "m1", phone: "9000000261", startAt: iso(NOW - 9 * DAY) }),
+      booking({ uid: "m2", phone: "9000000262", startAt: iso(NOW - 5 * DAY) }),
+      booking({ uid: "m3", phone: "9000000263", startAt: iso(NOW - 2 * DAY) }),
+    ],
+    calls: [call({ bookingUid: "m1", occurredAt: iso(NOW - 9 * DAY) }), call({ bookingUid: "m3", attended: false, occurredAt: iso(NOW - 2 * DAY) })],
+  };
+  const js = run(data);
+  assert.deepEqual(js.map((j) => j.state), ["attended", "unknown", "no_show"]);
+  assert.deepEqual(pipelineCounts(js).byState, { attended: 1, unknown: 1, no_show: 1 });
+  assert.equal(needsActionOf(js, data, NOW).items.find((i) => i.phone === "9000000262")?.kind, "mark_call", "he is asked, she is not told she missed it");
+});
+
 test("one woman across a phone-only row, an email row and a booking is one person", () => {
   const data: Dataset = {
     leads: [
@@ -219,7 +256,7 @@ test("unknown attendance asks to be marked and is not cleared by a message", () 
   const data: Dataset = {
     leads: [lead({ phone: "9000000901", createdAt: iso(NOW - 6 * DAY) })],
     bookings: [booking({ uid: "k1", phone: "9000000901", startAt: iso(NOW - DAY) })],
-    // Coverage ends well before her slot, so no recording means unknown.
+    // No outcome is recorded for her slot.
     calls: [call({ bookingUid: "other", occurredAt: iso(NOW - 20 * DAY) })],
     messages: [msg("9000000901", NOW - HOUR, "out", true)],
   };
@@ -259,7 +296,7 @@ test("a non-programme payment with no booking is 'paid, no slot chosen'", () => 
 });
 
 test("the digest's stale-decision counts: unmarked calls and held calls with no sale, 3-14 days old", () => {
-  const coverageEnd = call({ bookingUid: "cov", occurredAt: iso(NOW - 20 * DAY) }); // where the ingest window starts
+  const older = call({ bookingUid: "older", occurredAt: iso(NOW - 20 * DAY) });
   const data: Dataset = {
     leads: [
       lead({ phone: "9000001301", createdAt: iso(NOW - 10 * DAY) }),
@@ -268,14 +305,12 @@ test("the digest's stale-decision counts: unmarked calls and held calls with no 
       lead({ phone: "9000001304", createdAt: iso(NOW - 10 * DAY), paidAmount: 20000, paid: true, paidAt: iso(NOW - 4 * DAY) }),
     ],
     bookings: [
-      // Recordings stop at the attended calls 6 days ago, so a slot 4 days ago is
-      // past the ingest window (+1 day grace) → unknown, not a no-show.
       booking({ uid: "u", phone: "9000001301", startAt: iso(NOW - 4 * DAY) }), // unknown, 4 days → unmarked
       booking({ uid: "a", phone: "9000001302", startAt: iso(NOW - 6 * DAY) }), // attended, no sale → undecided
       booking({ uid: "r", phone: "9000001303", startAt: iso(NOW - DAY) }), // unknown but only 1 day → not yet
       booking({ uid: "w", phone: "9000001304", startAt: iso(NOW - 6 * DAY) }), // attended and won → neither
     ],
-    calls: [coverageEnd, call({ bookingUid: "a", occurredAt: iso(NOW - 6 * DAY) }), call({ bookingUid: "w", occurredAt: iso(NOW - 6 * DAY) })],
+    calls: [older, call({ bookingUid: "a", occurredAt: iso(NOW - 6 * DAY) }), call({ bookingUid: "w", occurredAt: iso(NOW - 6 * DAY) })],
   };
   assert.deepEqual(staleDecisionsOf(run(data), NOW), { unmarked: 1, undecided: 1 });
 });

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   summarize, paymentKind, isWonRow, attendanceOf, checklistSummary, headlineTiles,
-  isTestIdentity, personKey, windowFor, PROGRAMME_MIN_AMOUNT,
+  isTestIdentity, personKey, windowFor, PROGRAMME_MIN_AMOUNT, CONSULT_MAX_AMOUNT,
   callsWithoutOutcome, callsToMark, markWindow, MARK_WINDOW_DAYS, MARK_LIST_MAX, MARK_CATCHUP_MAX_DAYS,
   looksLikeTestData, testRuleOf, hiddenAsTestOf, TEST_RULE_LABEL, PLACEHOLDER_EMAIL,
   attendanceByRow, outcomesByAd,
@@ -64,7 +64,7 @@ const FIXTURE: Dataset = {
   calls: [
     { bookingUid: "attended", occurredAt: iso(3 * DAY), attended: true,
       scorecard: { price_said_cleanly: false, past_spend_totalled: false, total_held: true } },
-    // The earliest ingested call — makes "noshow" judgeable and "unknown" not.
+    // Recorded before and after the "noshow" slot, which has no Calls row of its own.
     { bookingUid: "other-earlier", occurredAt: iso(10 * DAY), attended: true,
       scorecard: { price_said_cleanly: false, past_spend_totalled: true, total_held: true } },
   ],
@@ -213,9 +213,15 @@ test("attendance: unknown is never a no-show, cancelled is neither", () => {
   assert.equal(s.booked, 5, "bookings made in window, cancelled included, owner excluded");
   assert.equal(s.cancelled, 1);
   assert.equal(s.attended, 1);
-  assert.equal(s.noShow, 1);
-  assert.equal(s.attendanceUnknown, 1, "slot before the earliest ingested call");
-  assert.equal(s.showUpRate, 0.5, "attended ÷ (attended + no-show) — unknown and cancelled in neither half");
+  assert.equal(s.noShow, 0, "nobody recorded that she did not join");
+  assert.equal(s.attendanceUnknown, 2, "two calls are over with no outcome, one of them between two recorded calls");
+  assert.equal(s.showUpRate, 1, "the one call with an outcome was attended");
+
+  // He marks one of the two as not joined.
+  const marked = { ...FIXTURE, calls: [...FIXTURE.calls, { bookingUid: "noshow", occurredAt: iso(5 * DAY), attended: false, scorecard: null }] };
+  const m = summarize(marked, W14, NOW);
+  assert.deepEqual([m.attended, m.noShow, m.attendanceUnknown], [1, 1, 1]);
+  assert.equal(m.showUpRate, 0.5, "attended ÷ (attended + no-show) — unknown and cancelled in neither half");
 });
 
 test("the date window follows the event, not the lead", () => {
@@ -238,22 +244,73 @@ test("payment kinds sit exactly on the owner's thresholds", () => {
   assert.equal(isWonRow({ closedAmt: null, paidAmount: 299, programmeValue: 25000 }), true, "Programme Value alone is a marked sale");
 });
 
-test("attendanceOf honours the grace period and BOTH ingest edges", () => {
-  const cov = { since: iso(10 * DAY), until: iso(DAY) };
-  assert.equal(attendanceOf({ cancelled: false, startAt: iso(30 * 60000) }, undefined, cov, NOW), "upcoming");
-  assert.equal(attendanceOf({ cancelled: false, startAt: iso(2 * DAY) }, undefined, cov, NOW), "no_show");
-  assert.equal(attendanceOf({ cancelled: false, startAt: iso(20 * DAY) }, undefined, cov, NOW), "unknown", "before the first recording");
-  assert.equal(attendanceOf({ cancelled: false, startAt: iso(DAY) }, undefined, { since: null, until: null }, NOW), "unknown", "no ingest at all → nothing is judgeable");
-  assert.equal(attendanceOf({ cancelled: true, startAt: iso(DAY) }, { attended: true }, cov, NOW), "cancelled");
+test("₹299 or less is never a client, whichever cell holds it", () => {
+  for (const small of [1, CONSULT_MAX_AMOUNT]) {
+    assert.equal(isWonRow({ closedAmt: small, paidAmount: small, programmeValue: small }), false, `₹${small}`);
+    assert.equal(isWonRow({ closedAmt: small, paidAmount: null }), false, `Closed ₹${small} alone`);
+    assert.equal(isWonRow({ closedAmt: null, paidAmount: null, programmeValue: small }), false, `Programme Value ₹${small} alone`);
+  }
+  // A sale he marked stays a sale at any amount above the fee line.
+  assert.equal(isWonRow({ closedAmt: CONSULT_MAX_AMOUNT + 1, paidAmount: null }), true);
+  assert.equal(isWonRow({ closedAmt: 5000, paidAmount: 5000, programmeValue: 5000 }), true);
 });
 
-test("the 14-Sep trap: recordings stopped, so later calls are unknown — not no-shows", () => {
-  // Every recording ever ingested was from two days; calls a week later have
-  // no recording because the ingest stopped, not because she stayed away.
-  const cov = { since: iso(16 * DAY), until: iso(15 * DAY) };
-  assert.equal(attendanceOf({ cancelled: false, startAt: iso(15.5 * DAY) }, undefined, cov, NOW), "no_show", "between recordings: judgeable");
-  assert.equal(attendanceOf({ cancelled: false, startAt: iso(3 * DAY) }, undefined, cov, NOW), "unknown", "after the last recording + a day: unknown");
-  assert.equal(attendanceOf({ cancelled: false, startAt: iso(3 * DAY) }, { attended: true }, cov, NOW), "attended", "a recording always wins");
+test("a ₹1 sale mark is a fee: no win, no revenue, no client for her ad", () => {
+  const mark = (amount: number) => ({
+    closedAmt: amount, programmeValue: amount, programmeCollected: amount, closedAt: iso(2 * DAY),
+    paid: true, paidAmount: amount, paidAt: iso(2 * DAY), adId: "ad-0009",
+  });
+  const data: Dataset = {
+    leads: [lead({ phone: "9000000061", ...mark(1) }), lead({ phone: "9000000062", ...mark(20000) })],
+    bookings: [], calls: [],
+  };
+  const s = summarize(data, W14, NOW);
+  assert.deepEqual([s.won, s.revenue, s.contracted], [1, 20000, 20000]);
+  assert.deepEqual(s.wins.map((w) => w.amount), [20000]);
+  assert.deepEqual(s.consultFees, { count: 1, amount: 1 }, "it shows on the fees line");
+  const [[ad]] = outcomesByAd(data, [W14], NOW);
+  assert.deepEqual([ad.key, ad.leads, ad.clients, ad.revenue], ["ad-0009", 2, 1, 20000]);
+});
+
+test("a small mark does not hide the programme payment on the same row", () => {
+  const data: Dataset = {
+    leads: [lead({ phone: "9000000063", closedAmt: 1, programmeValue: 1, programmeCollected: 1, closedAt: iso(6 * DAY), paid: true, paidAmount: 30000, paidAt: iso(2 * DAY) })],
+    bookings: [], calls: [],
+  };
+  const s = summarize(data, W14, NOW);
+  assert.deepEqual([s.won, s.revenue], [1, 30000]);
+});
+
+test("attendanceOf: only a recorded outcome says she came or did not", () => {
+  const past = { cancelled: false, startAt: iso(2 * DAY) };
+  assert.equal(attendanceOf(past, { attended: true }, null, NOW), "attended");
+  assert.equal(attendanceOf(past, { attended: false }, null, NOW), "no_show");
+  assert.equal(attendanceOf(past, undefined, null, NOW), "unknown");
+  assert.equal(attendanceOf(past, { attended: null }, null, NOW), "unknown", "a Calls row nobody judged");
+  assert.equal(attendanceOf({ cancelled: false, startAt: iso(30 * 60000) }, undefined, null, NOW), "upcoming", "inside the grace period");
+  assert.equal(attendanceOf({ cancelled: false, startAt: "" }, undefined, null, NOW), "upcoming");
+  assert.equal(attendanceOf({ cancelled: true, startAt: iso(DAY) }, { attended: true }, null, NOW), "cancelled");
+});
+
+test("one marked call never turns another call into a no-show", () => {
+  // Marked calls on both sides of the slot, and on neither.
+  for (const cov of [{ since: iso(10 * DAY), until: iso(DAY) }, { since: iso(16 * DAY), until: iso(15 * DAY) }, { since: null, until: null }]) {
+    for (const days of [2, 3, 15.5, 20]) {
+      assert.equal(attendanceOf({ cancelled: false, startAt: iso(days * DAY) }, undefined, cov, NOW), "unknown", `${days} days ago`);
+    }
+  }
+  const unmarked = Array.from({ length: 6 }, (_, i) => booking({ uid: `open-${i}`, phone: `900000007${i}`, startAt: iso((i + 3) * DAY) }));
+  const data: Dataset = {
+    leads: [],
+    bookings: [...unmarked, booking({ uid: "old", phone: "9000000080", startAt: iso(12 * DAY) }), booking({ uid: "new", phone: "9000000081", startAt: iso(2 * DAY) })],
+    calls: [
+      { bookingUid: "old", occurredAt: iso(12 * DAY), attended: true, scorecard: null },
+      { bookingUid: "new", occurredAt: iso(2 * DAY), attended: false, scorecard: null },
+    ],
+  };
+  const s = summarize(data, W14, NOW);
+  assert.deepEqual([s.attended, s.noShow, s.attendanceUnknown, s.showUpRate], [1, 1, 6, 0.5]);
+  assert.equal(callsWithoutOutcome(data, NOW).length, s.attendanceUnknown, "the tile and Today's list count the same calls");
 });
 
 test("checklist: most-missed first, average misses per scored call", () => {
@@ -340,13 +397,11 @@ test("calls without an outcome: a future booking is not counted, nor one still i
   assert.deepEqual(callsWithoutOutcome(data, NOW), []);
 });
 
-test("a call the recording coverage would guess as a no-show still has no outcome", () => {
-  // Recordings exist on both sides of her slot, none for her: attendanceOf
-  // guesses no_show. Nobody recorded that, so the call is still open.
+test("a call between two recorded calls still has no outcome", () => {
   const data = {
     bookings: [
       booking({ uid: "before", phone: "9000000109", startAt: iso(10 * DAY) }),
-      booking({ uid: "guessed", phone: "9000000110", startAt: iso(6 * DAY) }),
+      booking({ uid: "between", phone: "9000000110", startAt: iso(6 * DAY) }),
       booking({ uid: "after", phone: "9000000111", startAt: iso(2 * DAY) }),
     ],
     calls: [
@@ -354,8 +409,7 @@ test("a call the recording coverage would guess as a no-show still has no outcom
       { bookingUid: "after", occurredAt: iso(2 * DAY), attended: true, scorecard: null },
     ],
   };
-  assert.equal(attendanceOf(data.bookings[1], undefined, { since: iso(10 * DAY), until: iso(2 * DAY) }, NOW), "no_show");
-  assert.deepEqual(callsWithoutOutcome(data, NOW).map((b) => b.uid), ["guessed"]);
+  assert.deepEqual(callsWithoutOutcome(data, NOW).map((b) => b.uid), ["between"]);
 });
 
 test("the mark window: 14 days and 20 rows on an ordinary day; catch-up is capped at 120 days with no row cut", () => {

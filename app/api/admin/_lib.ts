@@ -241,8 +241,9 @@ export type CalState = {
    */
   recentPhones: Set<string> | null;
   /**
-   * Free calls whose slot started within the last hour, from the same two
-   * reads (no extra Cal.com call). Only the reminder cron asks for it
+   * Bookings whose slot started within the last JOIN_CHECK_MAX_MINUTES
+   * (lib/owner-alert startedCallsOf), from the same two reads (no extra
+   * Cal.com call). Only the reminder cron asks for it
    * (`recentPast: true`), for the owner's "Did she join?" alert. Null when it
    * was not asked for.
    */
