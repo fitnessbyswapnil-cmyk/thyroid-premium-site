@@ -1,0 +1,361 @@
+/* /premium-plans: start. Three steps, each with a small moving picture. Phone
+   and tablet: the steps run down a rail. From 900px: three across, joined by
+   one line. --d holds a step back until the one before it is done. */
+.premium-plans.decode-premium.look-night .pp-start-list {
+  --num: 44px;
+  --pic: 248px;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.premium-plans.decode-premium.look-night .pp-start-step {
+  --d: 0ms;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--num) minmax(0, 1fr);
+  column-gap: 16px;
+  padding-bottom: 48px;
+}
+.premium-plans.decode-premium.look-night .pp-start-step:last-child {
+  padding-bottom: 0;
+}
+.premium-plans.decode-premium.look-night .pp-start-num {
+  display: grid;
+  place-items: center;
+  width: var(--num);
+  height: var(--num);
+  border-radius: 999px;
+  background: var(--dp-ink);
+  font-family: var(--n-wide), sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--n-ink);
+  transition:
+    background-color 300ms var(--pp-ease) var(--d),
+    color 300ms var(--pp-ease) var(--d);
+}
+.premium-plans.decode-premium.look-night .pp-start-rail {
+  position: absolute;
+  top: calc(var(--num) + 8px);
+  bottom: 8px;
+  left: calc(var(--num) / 2 - 1px);
+  width: 2px;
+  border-radius: 2px;
+  background: rgba(14, 13, 12, 0.14);
+}
+.premium-plans.decode-premium.look-night .pp-start-rail::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--dp-ink);
+  transform-origin: 0 0;
+  transition: transform 1300ms var(--pp-ease) calc(var(--d) + 300ms);
+}
+.premium-plans.decode-premium.look-night .pp-start-words {
+  min-width: 0;
+  padding-top: 9px;
+}
+.premium-plans.decode-premium.look-night .pp-start-h {
+  margin: 0;
+  font-family: var(--n-title), sans-serif;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0;
+  word-spacing: 0.06em;
+  color: var(--dp-ink);
+}
+.premium-plans.decode-premium.look-night .pp-start-p {
+  margin: 8px 0 0;
+  font-size: 17px;
+  line-height: 1.5;
+  text-wrap: balance;
+  color: var(--dp-muted);
+}
+
+/* ── The picture ──────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-start-pic {
+  position: relative;
+  display: grid;
+  grid-column: 2;
+  justify-items: center;
+  height: var(--pic);
+  margin-top: 20px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #0b0b0c;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night .pp-start-pic p {
+  margin: 0;
+  line-height: 1.2;
+}
+.premium-plans.decode-premium.look-night .pp-start-tick path {
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  transition: stroke-dashoffset 400ms var(--pp-ease) calc(var(--d) + var(--t, 900ms));
+}
+
+/* 1. A question being answered. */
+.premium-plans.decode-premium.look-night .pp-ask {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  width: min(100% - 40px, 270px);
+}
+.premium-plans.decode-premium.look-night .pp-ask__bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #2b2925;
+}
+.premium-plans.decode-premium.look-night .pp-ask__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--n-accent);
+  transform-origin: 0 50%;
+  transition: transform 1000ms var(--pp-ease) calc(var(--d) + 250ms);
+}
+.premium-plans.decode-premium.look-night .pp-ask__q {
+  padding: 10px 0 6px;
+  font-family: var(--n-title), sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+}
+.premium-plans.decode-premium.look-night .pp-ask__o {
+  position: relative;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #211f1c;
+  font-size: 14px;
+  font-weight: 600;
+}
+.premium-plans.decode-premium.look-night .pp-ask__on {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  border-radius: inherit;
+  background: var(--n-ink);
+  color: #0e0d0c;
+  clip-path: inset(0 0 0 0 round 10px);
+  transition: clip-path 450ms var(--pp-ease) calc(var(--d) + 750ms);
+}
+.premium-plans.decode-premium.look-night .pp-ask .pp-start-tick {
+  --t: 1050ms;
+  width: 18px;
+  height: 18px;
+}
+
+/* 2. The receipt. */
+.premium-plans.decode-premium.look-night .pp-slip {
+  --notch: radial-gradient(circle at 6px 100%, transparent 5px, #000 5.5px) 0 0 / 12px 100% repeat-x;
+  align-self: center;
+  width: 192px;
+  padding: 22px 16px 26px;
+  border-radius: 10px 10px 0 0;
+  background: var(--n-ink);
+  text-align: center;
+  color: #0e0d0c;
+  -webkit-mask: var(--notch);
+  mask: var(--notch);
+  transition: transform 700ms var(--pp-ease) calc(var(--d) + 150ms);
+}
+.premium-plans.decode-premium.look-night .pp-slip__done {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  border-radius: 999px;
+  background: var(--n-accent);
+  transition: transform 450ms var(--pp-ease) calc(var(--d) + 650ms);
+}
+.premium-plans.decode-premium.look-night .pp-slip .pp-start-tick {
+  --t: 850ms;
+  width: 30px;
+  height: 30px;
+}
+.premium-plans.decode-premium.look-night .pp-slip .pp-slip__name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.premium-plans.decode-premium.look-night .pp-slip .pp-slip__sum {
+  margin-top: 8px;
+  font-size: 30px;
+}
+.premium-plans.decode-premium.look-night .pp-slip .pp-slip__term {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px dashed rgba(14, 13, 12, 0.3);
+  font-size: 14px;
+  color: #57524a;
+}
+
+/* 3. The phone. Its lower part runs out of the picture. */
+.premium-plans.decode-premium.look-night .pp-phone {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  width: 214px;
+  height: 300px;
+  margin-top: 26px;
+  padding: 10px 12px;
+  border: 3px solid #403c34;
+  border-radius: 30px;
+  background: #171614;
+  transition: transform 700ms var(--pp-ease) calc(var(--d) + 150ms);
+}
+.premium-plans.decode-premium.look-night .pp-phone__cam {
+  width: 46px;
+  height: 12px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: #0b0b0c;
+}
+.premium-plans.decode-premium.look-night .pp-phone__name {
+  padding: 4px 2px 2px;
+  font-family: var(--n-title), sans-serif;
+  font-size: 17px;
+  font-weight: 800;
+}
+.premium-plans.decode-premium.look-night .pp-phone__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 10px 11px 12px;
+  border-radius: 10px;
+  background: #2b2925;
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    opacity 450ms var(--pp-ease) calc(var(--d) + var(--r)),
+    transform 550ms var(--pp-ease) calc(var(--d) + var(--r));
+}
+.premium-plans.decode-premium.look-night .pp-phone__row:nth-child(3) {
+  --r: 600ms;
+  --t: 800ms;
+}
+.premium-plans.decode-premium.look-night .pp-phone__row:nth-child(4) {
+  --r: 760ms;
+  --t: 960ms;
+}
+.premium-plans.decode-premium.look-night .pp-phone__row:nth-child(5) {
+  --r: 920ms;
+  --t: 1120ms;
+}
+.premium-plans.decode-premium.look-night .pp-phone .pp-start-tick {
+  width: 18px;
+  height: 18px;
+  color: var(--n-accent);
+}
+
+/* ── Before the step scrolls in ───────────────────────────────────────── */
+@media screen {
+  .premium-plans.decode-premium.look-night .pp-start-step.reveal-wait *,
+  .premium-plans.decode-premium.look-night .pp-start-step.reveal-wait .pp-start-rail::after {
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-start-num {
+    background: #e4dcd2;
+    color: var(--dp-ink);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-start-rail::after {
+    transform: scaleY(0);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-ask__fill {
+    transform: scaleX(0);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-ask__on {
+    clip-path: inset(0 100% 0 0 round 10px);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-start-tick path {
+    stroke-dashoffset: 1;
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-slip {
+    transform: translateY(calc(var(--pic) * 0.66));
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-slip__done {
+    transform: scale(0);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-phone {
+    transform: translateY(120px);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-phone__row {
+    opacity: 0;
+    transform: translateY(-18px);
+  }
+}
+
+@media (max-width: 389px) {
+  .premium-plans.decode-premium.look-night .pp-start-list {
+    --num: 40px;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-step {
+    column-gap: 14px;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-h {
+    font-size: 20px;
+  }
+}
+@media (min-width: 900px) {
+  .premium-plans.decode-premium.look-night .pp-start-list {
+    --num: 56px;
+    --pic: 288px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 24px;
+    max-width: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-step {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-step:nth-child(2) {
+    --d: 650ms;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-step:nth-child(3) {
+    --d: 1300ms;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-pic {
+    order: -1;
+    margin: 0 0 28px;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-num {
+    font-size: 23px;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-rail {
+    top: calc(var(--pic) + 28px + var(--num) / 2 - 1px);
+    right: -12px;
+    bottom: auto;
+    left: calc(var(--num) + 12px);
+    width: auto;
+    height: 2px;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-rail::after {
+    transition-duration: 700ms;
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-start-rail::after {
+    transform: scaleX(0);
+  }
+  .premium-plans.decode-premium.look-night .pp-start-words {
+    padding-top: 22px;
+  }
+  .premium-plans.decode-premium.look-night .pp-start-h {
+    font-size: clamp(21px, 2.1vw, 26px);
+  }
+  .premium-plans.decode-premium.look-night .pp-start-p {
+    max-width: 300px;
+    margin-top: 10px;
+  }
+}

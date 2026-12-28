@@ -1,0 +1,89 @@
+/* /premium-plans: shared rules. The ground, type, buttons and bands come from
+   the shared premium look; this file adds what every section here needs.
+
+   Every rule starts with .premium-plans. Section rules use the prefix
+   `.premium-plans.decode-premium.look-night`, which outranks the shared look
+   without !important. Section CSS lives in css/<section>.css. */
+
+.premium-plans.theme-clinic.decode-premium.look-night {
+  --pp-ease: var(--dp-ease-out);
+  --pp-line-light: rgba(14, 13, 12, 0.1);
+  --pp-line-dark: var(--n-line);
+}
+
+/* White cards on the light bands. */
+.premium-plans.theme-clinic.decode-premium.look-night .band-clinic {
+  --dp-white: #ffffff;
+  --t2: #57524a;
+  --t3: #57524a;
+}
+.premium-plans.theme-clinic.decode-premium.look-night .band-clinic .decode-card {
+  background: #ffffff;
+}
+
+/* The fixed bar never covers the start of the plans. */
+.premium-plans #plans {
+  scroll-margin-top: 0;
+}
+
+/* The display face has no rupee sign. Poppins' own is set beside the digits,
+   sized and weighted so the two read as one. */
+.premium-plans.decode-premium.look-night .pp-price {
+  font-family: var(--n-wide), sans-serif;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.premium-plans.decode-premium.look-night .pp-rs {
+  display: inline-block;
+  margin-right: 0.12em;
+  font-family: var(--font-dp-head), sans-serif;
+  font-size: 0.955em;
+  font-weight: 700;
+  letter-spacing: 0;
+  -webkit-text-stroke: 0.018em currentColor;
+  transform: scaleX(1.14);
+  transform-origin: 0 50%;
+}
+
+.premium-plans .pp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The words of the sale: hidden until the visitor's clock says the sale is on. */
+.premium-plans .pp-launch {
+  display: none;
+}
+.premium-plans[data-sale="on"] .pp-launch,
+.premium-plans .pp-launch[data-on] {
+  display: contents;
+}
+
+/* Gold is laid on as metal: one light running across the filled buttons and the
+   goal in the hero. Everywhere else it is the flat --n-accent. */
+.premium-plans.decode-premium.look-night {
+  --pp-gold: linear-gradient(102deg, #f2e2ba 0%, #dfc28a 36%, #c8a263 70%, #e6cd98 100%);
+}
+.premium-plans.theme-clinic.decode-premium.look-night :is(.decode-hero, .band-sand),
+.premium-plans.theme-clinic.decode-premium.look-night .pp-sticky .pp-sticky__button {
+  --cta-bg: var(--pp-gold);
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .premium-plans.decode-premium.look-night .pp-hero__goal {
+    background: var(--pp-gold);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .premium-plans.decode-premium.look-night .pp-hero__goal {
+    -webkit-text-fill-color: currentColor;
+  }
+}

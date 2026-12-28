@@ -1,0 +1,246 @@
+.theme-clinic.decode-premium .coach-intro {
+  --dp-section-y: 48px;
+  padding-inline: 24px;
+}
+
+.theme-clinic.decode-premium .coach-intro__head {
+  margin: 0 auto 24px;
+  max-width: 40rem;
+  text-align: center;
+}
+.theme-clinic.decode-premium .coach-intro__head .section-title {
+  margin: 12px auto 0;
+}
+
+.theme-clinic.decode-premium .coach-intro__grid {
+  --coach-photo: clamp(104px, 33vw, 148px);
+  display: grid;
+  grid-template-columns: var(--coach-photo) minmax(0, 1fr);
+  grid-template-areas:
+    "photo body"
+    "certs certs";
+  column-gap: 16px;
+  row-gap: 16px;
+  align-items: center;
+  width: 100%;
+  max-width: 440px;
+  margin-inline: auto;
+}
+
+.theme-clinic.decode-premium .coach-intro__photo {
+  grid-area: photo;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--dp-ink);
+  box-shadow: var(--dp-card-shadow);
+}
+
+.theme-clinic.decode-premium .coach-intro__body {
+  grid-area: body;
+  min-width: 0;
+  text-align: left;
+}
+
+.theme-clinic.decode-premium .coach-intro__focus {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  color: var(--dp-muted);
+}
+
+.theme-clinic.decode-premium .coach-intro__count {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 2px;
+  margin: 12px 0 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .coach-intro__num {
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--dp-ink);
+}
+
+.theme-clinic.decode-premium .coach-intro__certs {
+  grid-area: certs;
+  margin: 0;
+  font-size: var(--fs-3xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .coach-intro__cert {
+  white-space: nowrap;
+  font-weight: 600;
+
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .coach-intro {
+    --dp-section-y: 64px;
+    padding-inline: 32px;
+  }
+  .theme-clinic.decode-premium .coach-intro__head {
+    margin-bottom: 32px;
+  }
+  .theme-clinic.decode-premium .coach-intro__grid {
+    --coach-photo: 184px;
+    grid-template-areas:
+      "photo body"
+      "photo certs";
+    column-gap: 32px;
+    row-gap: 12px;
+    max-width: 600px;
+  }
+  .theme-clinic.decode-premium .coach-intro__photo {
+    border-radius: 20px;
+  }
+  .theme-clinic.decode-premium .coach-intro__body {
+    align-self: end;
+  }
+  .theme-clinic.decode-premium .coach-intro__certs {
+    align-self: start;
+  }
+  .theme-clinic.decode-premium .coach-intro__focus {
+    font-size: var(--fs-base);
+  }
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .coach-intro {
+    --dp-section-y: 80px;
+  }
+  .theme-clinic.decode-premium .coach-intro__grid {
+    --coach-photo: 216px;
+    column-gap: 40px;
+    max-width: 640px;
+  }
+}
+
+.theme-clinic.decode-premium .cred-card {
+  background: var(--dp-white);
+  border: 0;
+  border-radius: var(--dp-radius);
+  box-shadow: none;
+  padding: 12px;
+  transition: transform 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .cred-card .cred-thumb {
+  background: var(--dp-cream);
+  border: 0;
+  border-radius: var(--dp-radius-sm);
+  box-shadow: none;
+}
+.theme-clinic.decode-premium .cred-card .cred-thumb__img {
+  padding: 6px;
+}
+.theme-clinic.decode-premium .cred-card__title {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .cred-card__sub {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .cred-card:active {
+  transform: scale(0.97);
+}
+.theme-clinic.decode-premium .cred-card:focus-visible {
+  outline: 2px solid var(--dp-red);
+  outline-offset: 3px;
+}
+
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card {
+  background: var(--dp-night-card);
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card .cred-thumb {
+  background: var(--dp-white);
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card__title {
+  color: var(--dp-on-night);
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card__sub {
+  color: var(--dp-on-night-muted);
+}
+.theme-clinic.decode-premium :is(.band-night, .band-wine) .cred-card:focus-visible {
+  outline-color: var(--dp-on-night);
+}
+
+.theme-clinic.decode-premium .cred-dialog {
+  --t1: var(--dp-ink);
+  --t2: var(--dp-muted);
+  border: 0;
+  border-radius: var(--dp-radius);
+  background: var(--dp-white);
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .cred-dialog__bar {
+  border: 0;
+  background: var(--dp-cream);
+  padding: 12px 12px 12px 18px;
+}
+.theme-clinic.decode-premium .cred-dialog__text {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--dp-muted);
+}
+.theme-clinic.decode-premium .cred-dialog__award {
+  font-weight: 700;
+  color: var(--dp-ink);
+}
+.theme-clinic.decode-premium .cred-dialog__close {
+  min-height: 44px;
+  min-width: 88px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dp-sand);
+  color: var(--dp-ink);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--dp-ease-out),
+    background-color 160ms var(--dp-ease-out);
+}
+@media (hover: hover) {
+  .theme-clinic.decode-premium .cred-dialog__close:hover {
+    background: var(--dp-cream);
+  }
+}
+.theme-clinic.decode-premium .cred-dialog__close:active {
+  transform: scale(0.97);
+}
+.theme-clinic.decode-premium .cred-dialog__close:focus-visible {
+  outline: 2px solid var(--dp-red);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium :is(.cred-thumb, .cred-card, .cred-dialog__close) {
+    transition: none;
+  }
+  .theme-clinic.decode-premium .cred-card:active,
+  .theme-clinic.decode-premium .cred-dialog__close:active {
+    transform: none;
+  }
+}

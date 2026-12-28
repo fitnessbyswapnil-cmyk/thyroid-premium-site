@@ -1,0 +1,258 @@
+/* /premium-plans: why. Left: the top sheet of a stack of copied diet charts,
+   its lines crossed out, its progress chart blank. Right: the plan, with ticks
+   and a drawn chart. Each part waits for its own .reveal-wait to come off. */
+.premium-plans.decode-premium.look-night .pp-why .compare-grid {
+  margin-top: 0;
+}
+.premium-plans.decode-premium.look-night .pp-why :is(.pp-why-sheet, .pp-why-now) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 28px 20px 26px;
+  border-radius: 12px;
+}
+
+/* The stack of copies. */
+.premium-plans.decode-premium.look-night .pp-why .pp-why-old {
+  position: relative;
+  isolation: isolate;
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-old::before,
+.premium-plans.decode-premium.look-night .pp-why .pp-why-old::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 12px;
+  background: var(--n-paper-card);
+  box-shadow: inset 0 0 0 1px rgba(14, 13, 12, 0.16);
+  transform: rotate(1.5deg);
+  transition: transform 700ms var(--pp-ease) 200ms;
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-old::after {
+  transform: rotate(-1.3deg);
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-sheet {
+  background: var(--n-paper-card);
+  box-shadow: inset 0 0 0 1px rgba(14, 13, 12, 0.16);
+}
+
+/* The plan: the one dark card on this light band. */
+.premium-plans.decode-premium.look-night .pp-why .compare-grid .pp-why-now {
+  background: var(--n-ground);
+  animation: none;
+}
+.premium-plans.decode-premium.look-night .pp-why .compare-vs {
+  z-index: 2;
+}
+
+/* Rows: a ruled chart on the sheet, open lines on the plan. */
+.premium-plans.decode-premium.look-night .pp-why .pp-why-rows {
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-rows > li {
+  display: flex;
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid rgba(247, 243, 234, 0.14);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-sheet .pp-why-rows {
+  border: solid rgba(14, 13, 12, 0.24);
+  border-width: 0 1px 1px;
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-sheet .pp-why-rows > li {
+  padding: 13px 11px;
+  border-top-color: rgba(14, 13, 12, 0.24);
+  color: var(--dp-ink);
+}
+
+/* The pen line: the same words again, unseen, carrying only the strike. It
+   follows the text when a line wraps, and runs behind the letters. */
+.premium-plans.decode-premium.look-night .pp-why .pp-why-struck {
+  position: relative;
+  isolation: isolate;
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-struck::after {
+  content: attr(data-line);
+  content: attr(data-line) / "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  color: transparent;
+  text-decoration: line-through 2px rgba(14, 13, 12, 0.5);
+  transform: rotate(-0.5deg);
+  pointer-events: none;
+  user-select: none;
+  clip-path: inset(0 -4px);
+  transition: clip-path 420ms var(--pp-ease) calc(var(--pp-why-from, 200ms) + var(--i) * var(--pp-why-step, 110ms));
+}
+
+/* Ticks. */
+.premium-plans.decode-premium.look-night .pp-why .dp-mark::before {
+  clip-path: inset(0);
+  transition: clip-path 380ms var(--pp-ease) calc(var(--pp-why-from, 200ms) + var(--i) * var(--pp-why-step, 110ms));
+}
+
+/* The chart: blank on the sheet, drawn on the plan. */
+.premium-plans.decode-premium.look-night .pp-why .pp-why-chart {
+  margin-top: auto;
+  padding-top: 22px;
+  color: var(--dp-ink);
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-grid {
+  stroke: currentColor;
+  stroke-dasharray: 2 5;
+  opacity: 0.22;
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-axis {
+  stroke: currentColor;
+  opacity: 0.4;
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-line {
+  stroke: var(--n-accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1200ms linear var(--pp-why-draw, 250ms);
+}
+.premium-plans.decode-premium.look-night .pp-why .pp-why-dot {
+  fill: var(--n-accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    transform 320ms var(--pp-ease) calc(var(--pp-why-draw, 250ms) + var(--i) * 145ms),
+    opacity 120ms linear calc(var(--pp-why-draw, 250ms) + var(--i) * 145ms);
+}
+
+/* Cards rise, the disc turns once. */
+.premium-plans.decode-premium.look-night .pp-why :is(.pp-why-old, .pp-why-now) {
+  transition:
+    opacity 550ms var(--pp-ease),
+    transform 550ms var(--pp-ease);
+}
+.premium-plans.decode-premium.look-night .pp-why .compare-vs {
+  transform: perspective(260px) rotateY(0deg);
+  transition:
+    opacity 200ms linear var(--pp-why-turn, 100ms),
+    transform 1000ms var(--pp-ease) var(--pp-why-turn, 100ms);
+}
+
+/* Waiting. */
+@media screen {
+  .premium-plans.decode-premium.look-night .pp-why :is(.pp-why-old, .pp-why-now).reveal-wait {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-old.reveal-wait::before,
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-old.reveal-wait::after {
+    transform: none;
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .compare-vs.reveal-wait {
+    opacity: 0;
+    transform: perspective(260px) rotateY(-360deg);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .reveal-wait .pp-why-struck::after {
+    clip-path: inset(0 100% 0 -4px);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .reveal-wait .dp-mark::before {
+    clip-path: inset(0 100% 0 0);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .reveal-wait .pp-why-line {
+    stroke-dashoffset: 1;
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .reveal-wait .pp-why-dot {
+    opacity: 0;
+    transform: scale(0.2);
+    transition: none;
+  }
+}
+
+/* Room for the disc, which overlaps both cards when they stack. */
+@media (max-width: 767px) {
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-sheet {
+    padding-bottom: 40px;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-now {
+    padding-top: 38px;
+  }
+}
+/* Side by side: the old sheet goes first, then the plan answers it. */
+@media (min-width: 768px) {
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-old {
+    --pp-why-from: 300ms;
+    --pp-why-step: 150ms;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .compare-grid {
+    --pp-why-turn: 600ms;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-now {
+    --pp-why-from: 850ms;
+    --pp-why-step: 150ms;
+    --pp-why-draw: 1100ms;
+    transition-delay: 90ms;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .premium-plans.decode-premium.look-night .pp-why .dp-list-card__title {
+    font-size: 20px;
+  }
+}
+@media (min-width: 1024px) {
+  .premium-plans.decode-premium.look-night .pp-why :is(.pp-why-sheet, .pp-why-now) {
+    padding: 40px 36px 36px;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .dp-list-card__title {
+    font-size: 26px;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-rows {
+    margin-top: 28px;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-rows > li {
+    padding: 16px 0;
+    font-size: 17px;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-sheet .pp-why-rows > li {
+    padding: 16px 15px;
+  }
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-chart {
+    padding-top: 30px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-old:hover::before {
+    transform: rotate(2.6deg);
+    transition: transform 400ms var(--pp-ease);
+  }
+  .premium-plans.decode-premium.look-night .pp-why .pp-why-old:hover::after {
+    transform: rotate(-2.3deg);
+    transition: transform 400ms var(--pp-ease);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .premium-plans.decode-premium.look-night .pp-why :is(.pp-why-old, .pp-why-now, .compare-vs, .pp-why-line, .pp-why-dot),
+  .premium-plans.decode-premium.look-night .pp-why :is(.pp-why-old, .pp-why-struck, .dp-mark)::before,
+  .premium-plans.decode-premium.look-night .pp-why :is(.pp-why-old, .pp-why-struck)::after {
+    transition: none;
+  }
+}

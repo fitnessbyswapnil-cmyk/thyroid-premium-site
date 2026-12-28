@@ -1,0 +1,177 @@
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) .section-title {
+      animation: night-ink linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 27%;
+    }
+    @media (max-width: 719px) {
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card {
+        animation: night-focus linear both;
+        animation-timeline: view(inline);
+      }
+    }
+    .theme-clinic.decode-premium.look-night .coach-intro__photo img {
+      animation: night-settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 60%;
+    }
+  }
+}
+@keyframes night-ink {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes night-focus {
+  0%,
+  100% {
+    opacity: 0.68;
+  }
+  32%,
+  68% {
+    opacity: 1;
+  }
+}
+@keyframes night-settle {
+  from {
+    transform: scale(1.08);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .theme-clinic.decode-premium.look-night .dp-head.reveal-stagger > * {
+      transition: none;
+    }
+    .theme-clinic.decode-premium.look-night .dp-head.reveal-stagger.reveal-wait > * {
+      opacity: 1;
+      transform: none;
+    }
+    .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) :is(.section-label, .dp-head .dp-sub, .dp-subhead) {
+      animation: night-ink linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 27%;
+    }
+
+    .theme-clinic.decode-premium.look-night .coach-intro__photo {
+      view-timeline: --n-coach block;
+    }
+    .theme-clinic.decode-premium.look-night .coach-intro__photo img {
+      animation-timeline: --n-coach;
+      animation-range: entry 0% cover 55%;
+    }
+
+    .theme-clinic.decode-premium.look-night .hero-video__frame {
+      view-timeline: --n-hero block;
+    }
+    .theme-clinic.decode-premium.look-night .hero-video__poster {
+      transform-origin: 78% 40%;
+      animation: night-lean linear both;
+      animation-timeline: --n-hero;
+      animation-range: cover 38% cover 100%;
+    }
+
+    @media (max-width: 719px) {
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid {
+        view-timeline: --n-row block;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card {
+        view-timeline: --n-card inline;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card .wall-c-loss {
+        transform-origin: 0 100%;
+        animation: night-rise linear both;
+        animation-timeline: --n-card;
+        animation-range: cover 10% cover 38%;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card .wall-c-line {
+        transition: none;
+        animation: night-draw linear both;
+        animation-timeline: --n-card;
+        animation-range: cover 14% cover 43%;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-card .wall-c-dot-to {
+        transition: none;
+        animation: night-dot linear both;
+        animation-timeline: --n-card;
+        animation-range: cover 40% cover 45%;
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child :is(.wall-c-loss, .wall-c-line, .wall-c-dot-to) {
+        animation-timeline: --n-row;
+      }
+
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child .wall-c-loss {
+        animation-range: entry-crossing calc(35.5% + 10px) entry-crossing calc(35.5% + 90px);
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child .wall-c-line {
+        animation-range: entry-crossing calc(43% + 30px) entry-crossing calc(43% + 120px);
+      }
+      .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid:not(.wall-c-grid-chat) .wall-c-card:first-child .wall-c-dot-to {
+        animation-range: entry-crossing calc(43% + 110px) entry-crossing calc(43% + 130px);
+      }
+    }
+  }
+}
+@keyframes night-lean {
+  from {
+    transform: none;
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+@keyframes night-rise {
+  from {
+    opacity: 0.35;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes night-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes night-dot {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .theme-clinic.decode-premium.look-night .steps-num {
+    transition-property: background-color, color, border-color;
+  }
+  @supports (animation-timeline: view()) {
+    .theme-clinic.decode-premium.look-night .compare-grid .dp-list-card[data-good] {
+      animation: night-forward linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 40%;
+    }
+  }
+}
+@keyframes night-forward {
+  from {
+    scale: 0.9;
+  }
+  to {
+    scale: 1;
+  }
+}
