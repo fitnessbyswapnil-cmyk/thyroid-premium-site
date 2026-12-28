@@ -16,8 +16,8 @@ const TRIM: Record<string, { zoom: number; from: string }> = {
 /** The line under the title, split so "1-to-1" is never broken over two lines. */
 const [eachCard, notTypical] = NOT_TYPICAL.split("1-to-1");
 
-/** Client results: before/after cards in a grid, then two whole WhatsApp
- *  screenshots. Everything stands still and inside the screen at every width. */
+/** Client results: framed before/after cards one under the other, then two
+ *  whole WhatsApp screenshots. Everything stands still and inside the screen at every width. */
 export default function ResultsWall() {
   return (
     <section className="pp-results px-4 md:px-6" aria-labelledby="pp-results-heading">
@@ -52,13 +52,13 @@ export default function ResultsWall() {
   );
 }
 
-/** Two photos, the kilos, the days, and the two weights. */
+/** A frame with the two photos, the weight under each, then the kilos and the days. */
 function ResultCard({ r }: { r: Result }) {
   return (
     <article className="pp-wall-card">
       <div className="pp-wall-pair">
-        <Photo src={r.beforeImg} alt={`${r.name} before, ${r.before} kg`} />
-        <Photo src={r.afterImg} alt={`${r.name} after, ${r.after} kg`} />
+        <Photo src={r.beforeImg} alt={`${r.name} before, ${r.before} kg`} label="Before" weight={r.before} />
+        <Photo src={r.afterImg} alt={`${r.name} after, ${r.after} kg`} label="After" weight={r.after} />
       </div>
       <div className="pp-wall-body">
         <h3 className="pp-wall-who">
@@ -71,33 +71,29 @@ function ResultCard({ r }: { r: Result }) {
           </b>{" "}
           <span>lighter in {r.days} days</span>
         </p>
-        <p className="pp-wall-scale">
-          <span className="pp-wall-end">
-            <span className="pp-wall-end-label">Before</span> <span className="pp-wall-end-kg">{kg(r.before)}</span>
-          </span>
-          <span className="pp-wall-rule" aria-hidden="true" />
-          <span className="pp-wall-end pp-wall-end--after">
-            <span className="pp-wall-end-label">After</span> <span className="pp-wall-end-kg">{kg(r.after)}</span>
-          </span>
-        </p>
       </div>
     </article>
   );
 }
 
-/** No `sizes`, so the browser picks from two files per photo (256 and 384). */
-function Photo({ src, alt }: { src: string; alt: string }) {
+/** No `sizes`, so the browser picks from two files per photo, one per screen density. */
+function Photo({ src, alt, label, weight }: { src: string; alt: string; label: "Before" | "After"; weight: number }) {
   const trim = TRIM[src.split("/").pop()!.replace(".jpg", "")];
   return (
-    <span className="pp-wall-photo">
-      <Image
-        src={src}
-        alt={alt}
-        width={192}
-        height={302}
-        style={trim ? { transform: `scale(${trim.zoom})`, transformOrigin: trim.from } : undefined}
-      />
-    </span>
+    <div className="pp-wall-side">
+      <span className="pp-wall-photo">
+        <Image
+          src={src}
+          alt={alt}
+          width={320}
+          height={504}
+          style={trim ? { transform: `scale(${trim.zoom})`, transformOrigin: trim.from } : undefined}
+        />
+      </span>
+      <p className={`pp-wall-end${label === "After" ? " pp-wall-end--after" : ""}`}>
+        <span className="pp-wall-end-label">{label}</span> <span className="pp-wall-end-kg">{kg(weight)}</span>
+      </p>
+    </div>
   );
 }
 
