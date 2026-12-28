@@ -42,7 +42,8 @@ import { ENV_SWITCHES_TITLE, envSwitchLines } from "@/lib/env-switch-lines";
 import { readAdminKey } from "./adminKey";
 import { DARK, FONT, FS, RADIUS, type Tokens } from "./tokens";
 
-type Row = { kind: "switch" | "approval" | "later"; label: string; help: string; template?: string };
+/** `until`: what happens before an approval, said in its confirm step. Left out: sends fall back to his phone. */
+type Row = { kind: "switch" | "approval" | "later"; label: string; help: string; template?: string; until?: string };
 
 /** `choices` are the modes that mean something for this message, in order. `to` "lead": it reaches a booked lead, not his own number. */
 type ModeRow = { label: string; help: string; choices: readonly SendMode[]; to?: "lead" };
@@ -190,6 +191,20 @@ const ROWS: Record<FlagKey, Row> = {
     label: "Result with buttons",
     help: "Lets her quiz result go with the Book my call and I have a question buttons.",
     template: "assessment_result_v3",
+  },
+  nudge_templates_approved: {
+    kind: "approval",
+    label: "Booking reminder templates",
+    help: "Lets the two reminders go to a woman who finished the quiz and did not book: the next day, and once more between day 3 and day 10. Off: neither goes. When you turn it on, women from the last 10 days who have not booked get theirs.",
+    template: "free_booking_nudge_v2 and free_booking_nudge_day3_v2",
+    until: "Until it is, neither reminder goes.",
+  },
+  cancel_page_template_approved: {
+    kind: "approval",
+    label: "Cancel message with our own page",
+    help: "Her Pick a new time button opens your own booking page instead of Cal.com.",
+    template: "booking_cancelled_v3",
+    until: "Until it is, the cancel message goes as it does today.",
   },
   followups_enabled: { kind: "later", label: "Automatic follow-ups", help: "Follow-ups stay one tap each, sent by you." },
   onboarding_enabled: { kind: "later", label: "Onboarding messages", help: "Onboarding stays a button you press." },
@@ -467,7 +482,7 @@ export function AutomationToggles(p: { t: Tokens; apiKey?: string }) {
                   <div style={{ marginTop: 12, padding: 16, borderRadius: RADIUS.cell, background: t.sunk }}>
                     <div style={{ fontSize: FS.base, lineHeight: 1.5, color: t.ink1 }}>
                       Turn this on only once WhatsApp Manager shows <span style={{ fontWeight: 600 }}>{row.template}</span> as
-                      Approved. Until it is, sends fall back to your phone.
+                      Approved. {row.until ?? "Until it is, sends fall back to your phone."}
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
                       <button type="button" className="desk-lift" onClick={() => void set(k, true)} disabled={busy !== null} aria-busy={busy === k}

@@ -73,6 +73,7 @@ import {
 import { downloadMedia, isMediaId, whatsappToken, type MediaDownload } from "./wa-media.ts";
 import type { WaMessage } from "./wa-messages.ts";
 import type { UpcomingBooking } from "./precall-story.ts";
+import { countsAsReport, photoKind } from "./photo-kind.ts";
 import { queueReportRead } from "./report-markers.ts";
 
 /** Who is saving. See the header: the webhook's after(), the retry job, or his press. */
@@ -966,11 +967,14 @@ const STOP = new Set([
 
 export type BackfillMessage = Pick<
   WaMessage,
-  "ts" | "phone" | "direction" | "messageId" | "name" | "mediaId" | "mediaType" | "mediaMime" | "mediaName"
+  "ts" | "phone" | "direction" | "text" | "messageId" | "name" | "mediaId" | "mediaType" | "mediaMime" | "mediaName"
 >;
 export type BackfillItem = Required<
   Pick<ReportSaveInput, "mediaId" | "phone" | "name" | "messageId" | "mime" | "filename" | "kind" | "ts">
->;
+> & {
+  /** Her words on the file, "" when none. */
+  caption: string;
+};
 
 /** PURE. Inbound images and documents inside the window, one per media id, oldest first. */
 export function inboundReports(messages: BackfillMessage[], now: number, windowMs = BACKFILL_WINDOW_MS): BackfillItem[] {
@@ -985,11 +989,15 @@ export function inboundReports(messages: BackfillMessage[], now: number, windowM
     // A webhook Meta redelivered is logged twice with the same media id.
     if (seen.has(mediaId)) continue;
     seen.add(mediaId);
+    const kind = String(m.mediaType).toLowerCase();
+    // With no caption the Messages tab keeps this label (lib/wa-webhook describe).
+    const label = `[${m.mediaName || `${kind} attachment`}]`;
     rows.push({
       at,
       item: {
         mediaId, phone: m.phone, name: m.name, messageId: m.messageId,
-        mime: m.mediaMime, filename: m.mediaName, kind: String(m.mediaType).toLowerCase(), ts: m.ts,
+        mime: m.mediaMime, filename: m.mediaName, kind, ts: m.ts,
+        caption: m.text === label ? "" : m.text,
       },
     });
   }
@@ -1095,7 +1103,7 @@ export async function backfillReports(deps: Partial<BackfillDeps> = {}, opts: Ba
     let skipped = 0;
     let settled = 0;
     let hint: string | undefined;
-    for (const item of plan.batch) {
+    for (const { caption, ...item } of plan.batch) {
       const timeUp = deadline != null ? deadline - d.now() < MIN_DOWNLOAD_START_MS : d.now() - started > BACKFILL_BUDGET_MS;
       if (timeUp) break;
       const r = await saveReportFromWhatsApp({ ...item, path: "retry", ...(deadline != null ? { deadline } : {}) }, each);
@@ -1105,7 +1113,11 @@ export async function backfillReports(deps: Partial<BackfillDeps> = {}, opts: Ba
         // Her report is in (lib/wa-flow-state): the 6 h nudge and the 24 h
         // reminder's report line stop asking for it. The webhook stamps the
         // saves that finish there; this covers the ones that finished here.
-        await markReportReceived(await d.db().catch(() => null), item.phone, d.now()).catch(() => "unclaimed");
+        // Not every saved file is her report (lib/photo-kind). This job does
+        // not check when her call is, so a photo whose caption says nothing
+        // counts as her report even after the call. The webhook does check.
+        const kind = photoKind({ caption, filename: item.filename, flow: null, booking: null, now: d.now() });
+        if (countsAsReport(kind, caption)) await markReportReceived(await d.db().catch(() => null), item.phone, d.now()).catch(() => "unclaimed");
         continue;
       }
       skipped++;

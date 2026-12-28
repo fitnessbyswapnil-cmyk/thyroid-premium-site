@@ -252,6 +252,24 @@ test("the reply to her is still sent: a saved photo or PDF reaches afterReportSa
   assert.equal(h.metaCalls(), 0);
 });
 
+test("her caption and the file name reach afterReportSaved, and never a log line", async () => {
+  const h = reportHarness();
+  const seen: unknown[] = [];
+  h.deps.afterReportSaved = async (saved) => {
+    seen.push([saved.messageId, saved.caption, saved.filename]);
+  };
+  const photo = { ...REPORT_IMAGE, image: { ...REPORT_IMAGE.image, caption: "payment ho gaya" } };
+  const pdf = { ...REPORT_PDF, document: { ...REPORT_PDF.document, caption: "my thyroid values", filename: "TSH_Meera.pdf" } };
+  await processWebhook(body({ messages: [msg("wamid.P", photo), msg("wamid.D", pdf), msg("wamid.B", REPORT_IMAGE)] }), h.deps, { trusted: true });
+  await h.runAfter();
+  assert.deepEqual(seen, [
+    ["wamid.P", "payment ho gaya", ""],
+    ["wamid.D", "my thyroid values", "TSH_Meera.pdf"],
+    ["wamid.B", "", ""],
+  ]);
+  assert.doesNotMatch(h.calls.logs.join("\n"), /payment ho gaya|thyroid values|TSH_Meera/);
+});
+
 test("an untrusted request's report is stored and saved too, and still nothing can reach Meta", async () => {
   const h = reportHarness();
   await processWebhook(body({ messages: [msg("wamid.IMG", REPORT_IMAGE)] }), h.deps, { trusted: false });

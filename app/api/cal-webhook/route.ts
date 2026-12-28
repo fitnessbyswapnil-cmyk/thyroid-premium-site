@@ -15,7 +15,7 @@
  *                       once per new booking uid. No Schedule: a reschedule
  *                       is not a new booking.
  *  BOOKING_CANCELLED    after(): Booking Status = Cancelled, and
- *                       (WA_TEMPLATES_V3) booking_cancelled_v1 once per
+ *                       (WA_TEMPLATES_V3) booking_cancelled_v2 or _v3 once per
  *                       cancelled uid, skipped when the cancel is part of a
  *                       reschedule (requestReschedule), the slot has started,
  *                       or she still has another live booking. No Meta event:

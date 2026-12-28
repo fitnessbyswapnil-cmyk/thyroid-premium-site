@@ -446,7 +446,7 @@ test("the webhook answers her tap after the response, only for a verified delive
 });
 
 test("the poll reads the flag once, only when a welcome may go, and passes it to every welcome", () => {
-  assert.equal(CRON.split("readFlags(").length - 1, 1, "one read per run");
+  assert.equal(CRON.split("readFlags(").length - 1, 2, "one read for a due welcome, one for a due booking nudge");
   assert.match(CRON, /const resultButtonsApproved = welcomePlan\.candidates\.length\s*\? \(await readFlags\(\)\)\.result_buttons_template_approved\s*: false;/);
   const read = CRON.indexOf("const resultButtonsApproved = ");
   const loop = CRON.indexOf("for (const c of welcomePlan.candidates) {");

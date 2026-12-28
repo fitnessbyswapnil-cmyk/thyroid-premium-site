@@ -32,6 +32,7 @@
  *             radius is one batch, not the whole list.
  */
 import { isMoneyGated, offersBooking } from "./decode-gate.ts";
+import { RESUME_BASE } from "./draft-message.ts";
 import type { FlowClaim, FlowState } from "./wa-flow-state.ts";
 import { istDayKey } from "./ist-day.ts";
 
@@ -41,9 +42,10 @@ export type ReminderCandidate = {
   name: string;
   phone: string;
   ageMinutes: number;
-  /** Quiz leadId, so the reminder can link her straight back to
-   *  /complete-payment?leadId=... instead of the quiz intro. Only populated
-   *  by planReminders — planBroadcast/planBookingNudges leave it "". */
+  /** Quiz leadId, so the message can link her straight back to her own page
+   *  (/complete-payment?leadId=... for planReminders, her result page for
+   *  planFreeBookingNudges) instead of the quiz intro. planBroadcast and
+   *  planBookingNudges leave it "". */
   leadId?: string;
 };
 
@@ -739,6 +741,10 @@ export type FreeBookingNudgeColumns = {
    *  existed reads. See the gate in planFreeBookingNudges, which no stage can
    *  turn off. */
   gateOutcome?: number;
+  /** "Lead ID". Both nudges open her own result page, which needs it. */
+  leadId?: number;
+  /** Stage 2 only: when the stage 1 nudge went ("Free Booking Nudge At"). */
+  priorNudgeAt?: number;
 };
 
 export type FreeBookingNudgeSkips = {
@@ -758,6 +764,12 @@ export type FreeBookingNudgeSkips = {
   unparseableTime: number;
   duplicatePhone: number;
   overCap: number;
+  /** Due, but her row has no usable lead id (`isLeadId`), so there is no page
+   *  to send her to. */
+  noLeadId: number;
+  /** Due, but the first nudge went to her under FREE_NUDGE_GAP_HOURS ago. She
+   *  is due again once that has passed. */
+  tooSoonAfterFirst: number;
   /** Would have been nudged, but Cal.com could not be read in full this run,
    *  so nobody was. See FreeNudgeCalGate. */
   calUnavailable: number;
@@ -778,9 +790,11 @@ export const FREE_NUDGE_STAGE1_MAX_DAYS = 3;
 
 // Stage 2 answers the objection rather than repeating the offer, so it is
 // worth sending to someone stage 1 did not move. Its window starts where
-// stage 1's ends, so the two can never both fire on the same day.
+// stage 1's ends, and it waits FREE_NUDGE_GAP_HOURS after a stage 1 that went
+// late, so the two never reach her on the same day.
 export const FREE_NUDGE_STAGE2_MIN_HOURS = FREE_NUDGE_STAGE1_MAX_DAYS * 24;
 export const FREE_NUDGE_MAX_AGE_DAYS = 10;
+export const FREE_NUDGE_GAP_HOURS = 24;
 export const FREE_NUDGE_LIMIT = 25;
 
 // Who the stages are for: women the page offered the booking to
@@ -798,13 +812,13 @@ export type FreeNudgeStageRules = {
   maxAgeDays: number;
 };
 
-/** free_booking_nudge_v1, the next morning. */
+/** free_booking_nudge_v2, the next morning. */
 export const FREE_NUDGE_STAGE1: FreeNudgeStageRules = {
   minAgeHours: FREE_NUDGE_STAGE1_MIN_HOURS,
   maxAgeDays: FREE_NUDGE_STAGE1_MAX_DAYS,
 };
 
-/** free_booking_nudge_day3_v1, day 3 to day 10. */
+/** free_booking_nudge_day3_v2, day 3 to day 10. */
 export const FREE_NUDGE_STAGE2: FreeNudgeStageRules = {
   minAgeHours: FREE_NUDGE_STAGE2_MIN_HOURS,
   maxAgeDays: FREE_NUDGE_MAX_AGE_DAYS,
@@ -827,8 +841,8 @@ export const FREE_NUDGE_RECENT_BOOKING_DAYS = FREE_NUDGE_MAX_AGE_DAYS + 1;
  * The sheet only learns of a booking when she lands on /session-booked and
  * /api/booking writes her row, and /decode quiz rows carry no email for the
  * Cal.com email match. A woman who books from a direct cal.com link, or whose
- * redirect POST fails, therefore looked "never booked" and could be told her
- * free slot is still open. `bookedPhones` is the phone key of everyone with a
+ * redirect POST fails, therefore looked "never booked" and could be told she
+ * did not pick a call time. `bookedPhones` is the phone key of everyone with a
  * Cal.com booking whose slot is within FREE_NUDGE_RECENT_BOOKING_DAYS or later,
  * whatever its status. It can only take women OUT of the nudge, never add one.
  *
@@ -977,6 +991,10 @@ export function planFreeBookingNudges(opts: {
   /** Required so the Cal.com phone check cannot be skipped by accident. Null
    *  holds every nudge this run. See FreeNudgeCalGate. */
   cal: FreeNudgeCalGate | null;
+  /** The shape every lead id has (isLeadIdShape, lib/lead-lookup, which reads
+   *  this file and so is passed in). Given, a due row whose lead id is blank or
+   *  fails it is skipped and counted. */
+  isLeadId?: (id: string) => boolean;
 }): FreeBookingNudgePlan {
   const {
     rows,
@@ -987,6 +1005,7 @@ export function planFreeBookingNudges(opts: {
     limit = FREE_NUDGE_LIMIT,
     bookedEmails,
     cal,
+    isLeadId,
   } = opts;
 
   const skipped: FreeBookingNudgeSkips = {
@@ -1001,6 +1020,8 @@ export function planFreeBookingNudges(opts: {
     unparseableTime: 0,
     duplicatePhone: 0,
     overCap: 0,
+    noLeadId: 0,
+    tooSoonAfterFirst: 0,
     calUnavailable: 0,
   };
 
@@ -1022,10 +1043,13 @@ export function planFreeBookingNudges(opts: {
   };
 
   const settledPhones = new Set<string>();
+  const justNudged = new Set<string>();
   for (const r of rows) {
     const row = r ?? [];
     const p = phoneKey(cell(row, cols.phone));
     if (!p) continue;
+    const priorAt = parseSheetTime(cell(row, cols.priorNudgeAt ?? -1));
+    if (priorAt !== null && now - priorAt < FREE_NUDGE_GAP_HOURS * 3600_000) justNudged.add(p);
     if (bookedEvidence(row) || !!cell(row, cols.nudgeSent) || cell(row, cols.paid).toUpperCase() === "Y") {
       settledPhones.add(p);
     }
@@ -1035,7 +1059,7 @@ export function planFreeBookingNudges(opts: {
   // just the row being scanned. She can retake the quiz: a woman who was
   // offered the booking on Monday and answered "Not right now" or "Just
   // exploring for now" on Tuesday has told us the second thing last, and her
-  // Monday row must not earn "your free slot is still open". The reverse also
+  // Monday row must not earn "you did not pick a call time". The reverse also
   // holds: a later eligible quiz releases the earlier gated row's phone, and
   // her new row is nudged as any eligible row is. Rows with no parseable time
   // cannot be ordered and say nothing here; their own stamp still counts below.
@@ -1109,7 +1133,18 @@ export function planFreeBookingNudges(opts: {
       continue;
     }
 
-    eligible.push({ rowNumber, name: cell(row, cols.name), phone, ageMinutes: Math.round(ageMinutes) });
+    if (justNudged.has(phoneKey(phone))) {
+      skipped.tooSoonAfterFirst++;
+      continue;
+    }
+
+    const leadId = cell(row, cols.leadId ?? -1);
+    if (isLeadId && !isLeadId(leadId)) {
+      skipped.noLeadId++;
+      continue;
+    }
+
+    eligible.push({ rowNumber, name: cell(row, cols.name), phone, ageMinutes: Math.round(ageMinutes), leadId });
   }
 
   // Freshest quiz first. Interest decays fast, and the max-age window already
@@ -1138,6 +1173,27 @@ export function planFreeBookingNudges(opts: {
   return { candidates, skipped, scanned: rows.length };
 }
 
+// ── The flag both nudges wait for (29-Dec-2026) ─────────────────────────────
+
+/**
+ * Which due women the two free nudges may go to this run. `approved` is the
+ * flag nudge_templates_approved (lib/automation-flags), which the owner turns
+ * on once Meta has approved free_booking_nudge_v2 and
+ * free_booking_nudge_day3_v2. Only `true` lets them go. Off, unreadable or not
+ * read: both lists are empty, so neither nudge goes as a template or as text,
+ * and `held` says how many were due. A woman on both lists gets the first only.
+ */
+export function gateFreeNudges(
+  due: { stage1: ReminderCandidate[]; stage2: ReminderCandidate[] },
+  approved: boolean | null | undefined,
+): { stage1: ReminderCandidate[]; stage2: ReminderCandidate[]; held: { stage1: number; stage2: number } } {
+  if (approved === true) {
+    const first = new Set(due.stage1.map((c) => phoneKey(c.phone)));
+    return { stage1: due.stage1, stage2: due.stage2.filter((c) => !first.has(phoneKey(c.phone))), held: { stage1: 0, stage2: 0 } };
+  }
+  return { stage1: [], stage2: [], held: { stage1: due.stage1.length, stage2: due.stage2.length } };
+}
+
 // ── The free nudges inside her open window (12-Dec-2026) ────────────────────
 //
 // Both free nudges are MARKETING templates, so Meta's per-person marketing
@@ -1148,28 +1204,29 @@ export function planFreeBookingNudges(opts: {
 // as text; shut or unknown, the template as before, held for 24 hours after a
 // #131049 (lib/wa-cap).
 
-/** Where both templates' static button leads, given as the text's last line. */
-export const FREE_NUDGE_LINK = "https://www.swapnilumbarkarfitness.in/decode";
-
 /**
- * The approved bodies of the two templates, word for word as WhatsApp Manager
- * showed them on 28-Nov-2026, {{1}} her first name. A body changed in
- * WhatsApp Manager is changed here too, in the same commit, or the text and
- * the template say different things.
+ * The bodies of the two templates, the owner's words of 29-Dec-2026, the same
+ * as in docs/templates, {{1}} her first name. A body changed in WhatsApp
+ * Manager is changed here too, in the same commit, or the text and the
+ * template say different things.
  */
 export const FREE_NUDGE_TEXT: Readonly<Record<string, string>> = {
-  free_booking_nudge_v1:
-    "Hi {{1}}, you took the thyroid quiz and saw your score, but your consultation slot is still open. It is 60 minutes, one to one with me. I read your blood report line by line and tell you which blocker is actually holding your weight. There is no fee and no card. Bring your latest report and turn up on time. Only a few slots open each week, because I read every report before the call.",
-  free_booking_nudge_day3_v1:
-    "Hi {{1}}, one thing I hear almost every week: my reports are normal, so what will a call even tell me? Normal on paper is not the same as optimal for fat loss. The difference usually sits in three or four markers nobody ever explained to you. That is the whole hour. Your report read line by line, and the blocker named. No fee and no card. If the answer is that you do not need me, you will hear that too.",
+  free_booking_nudge_v2:
+    "Hi {{1}}, you finished the thyroid quiz but did not pick a call time. It is 60 minutes, one to one with me, and we go through your latest blood report. The first call is free. The 3-month coaching is paid. Pick a time only if you can join on time.",
+  free_booking_nudge_day3_v2:
+    "Hi {{1}}, many women ask me: my reports are normal, so why is my weight not moving? On the call we look at your report, food and routine together, and I say honestly if I can help. The first call is free. The 3-month coaching is paid.",
 };
 
-/** The free-form text for a nudge template, or "" when it has none (then only the template can go). */
-export function freeNudgeText(template: string, name: string): string {
+/**
+ * The free-form text for a nudge template, or "" when it has none (then only
+ * the template can go). Its last line is the page the template's button opens:
+ * her own result page, with her score and the free call times.
+ */
+export function freeNudgeText(template: string, name: string, leadId: string): string {
   const body = FREE_NUDGE_TEXT[template];
   if (!body) return "";
   const first = firstNameOf(name);
-  return `${body.replace("{{1}}", () => first)}\n\n${FREE_NUDGE_LINK}`;
+  return `${body.replace("{{1}}", () => first)}\n\n${RESUME_BASE}${encodeURIComponent(leadId)}`;
 }
 
 /**
@@ -1197,7 +1254,7 @@ const WINDOW_CLOSED = /131047|reply window has closed/i;
  * stays unstamped. A fallback asks the run's send budget again (`takeSend`).
  */
 export async function sendFreeNudge(
-  input: { phone: string; name: string; template: string; channel: "text" | "template"; capped: boolean },
+  input: { phone: string; name: string; leadId: string; template: string; channel: "text" | "template"; capped: boolean },
   deps: {
     sendText: (phone: string, text: string) => Promise<SendOutcome>;
     sendTemplate: (phone: string, template: string, params: string[]) => Promise<SendOutcome>;
@@ -1215,7 +1272,7 @@ export async function sendFreeNudge(
   const viaTemplate = () =>
     attempt(() => deps.sendTemplate(input.phone, input.template, [firstNameOf(input.name)]));
 
-  const text = input.channel === "text" ? freeNudgeText(input.template, input.name) : "";
+  const text = input.channel === "text" ? freeNudgeText(input.template, input.name, input.leadId) : "";
   if (!text) return { result: await viaTemplate(), via: "template", held: false };
 
   const r = await attempt(() => deps.sendText(input.phone, text));

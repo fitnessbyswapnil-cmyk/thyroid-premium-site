@@ -132,8 +132,8 @@ test("the next-morning nudge is stage 1 rules, the day-3 nudge is stage 2 rules"
     assert.doesNotMatch(code(call), /minAgeHours|maxAgeDays|includeNurture/, `${name}: no override`);
   }
   // And each plan goes out under the template it was written for.
-  assert.match(ROUTE, /const FREE_NUDGE_TEMPLATE = "free_booking_nudge_v1";/);
-  assert.match(ROUTE, /const FREE_NUDGE_TEMPLATE2 = "free_booking_nudge_day3_v1";/);
+  assert.match(ROUTE, /const FREE_NUDGE_TEMPLATE = "free_booking_nudge_v2";/);
+  assert.match(ROUTE, /const FREE_NUDGE_TEMPLATE2 = "free_booking_nudge_day3_v2";/);
   assert.match(ROUTE, /template: FREE_NUDGE_TEMPLATE, candidates: freeNudgePlan\.candidates/);
   assert.match(ROUTE, /template: FREE_NUDGE_TEMPLATE2, candidates: freeNudge2Plan\.candidates/);
 });

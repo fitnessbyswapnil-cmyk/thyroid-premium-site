@@ -22,6 +22,11 @@
  *    show_up_templates_approved and result_buttons_template_approved are the
  *    same kind of fact for precall_map_ready_v1, roadmap_ready_v1, the three
  *    show-up templates and assessment_result_v3.
+ *  - nudge_templates_approved is that fact for free_booking_nudge_v2 and
+ *    free_booking_nudge_day3_v2, and also decides whether the two booking
+ *    reminders go at all: off, neither is sent, as a template or as text.
+ *  - cancel_page_template_approved is that fact for booking_cancelled_v3, whose
+ *    button opens our own booking page. Off, booking_cancelled_v2 goes.
  *  - followups_enabled and onboarding_enabled are reserved. The owner decided
  *    (10-Nov-2026) that follow-ups and onboarding stay his click, so nothing
  *    reads them and the admin route refuses to turn them on (COMING_LATER).
@@ -50,6 +55,8 @@ export const FLAG_KEYS = [
   "show_up_templates_approved",
   "result_buttons_template_approved",
   "band_routing",
+  "nudge_templates_approved",
+  "cancel_page_template_approved",
 ] as const;
 
 export type FlagKey = (typeof FLAG_KEYS)[number];
@@ -115,17 +122,26 @@ export async function loadFlags(db?: D1Database | null): Promise<{ flags: Flags;
   return { flags, stored: true };
 }
 
+/** The longest readFlags waits for the database. */
+const READ_TIMEOUT_MS = 2000;
+
 /**
  * Every switch, for code that decides whether to send. NEVER THROWS: a
- * database that cannot be read answers all-off, which stops automatic
- * messages and starts none.
+ * database that cannot be read, or gives no answer in READ_TIMEOUT_MS, answers
+ * all-off, which stops automatic messages and starts none.
  */
 export async function readFlags(db?: D1Database | null): Promise<Flags> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return (await loadFlags(db)).flags;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer in ${READ_TIMEOUT_MS} ms`)), READ_TIMEOUT_MS);
+    });
+    return (await Promise.race([loadFlags(db), late])).flags;
   } catch (err) {
     console.error("[automation-flags] read failed, every switch treated as off:", err instanceof Error ? err.message : String(err));
     return defaultFlags();
+  } finally {
+    clearTimeout(timer);
   }
 }
 

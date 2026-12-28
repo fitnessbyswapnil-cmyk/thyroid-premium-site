@@ -144,6 +144,30 @@ the run and logs one line.
   another moment. A live run ignores `at`. No Meta event, no cron trigger and
   no sheet column were added.
 
+**The free-call reminders, the cancel button and photo replies (29-Dec-2026).**
+Three new templates are written in `docs/templates`, for the owner to submit.
+Two new approval switches sit on the admin screen (`lib/automation-flags.ts`).
+Both start off, and he turns each on after Meta approves its templates.
+
+| Switch | Templates | Off | On |
+|---|---|---|---|
+| "Booking reminder templates" (`nudge_templates_approved`) | `free_booking_nudge_v2`, `free_booking_nudge_day3_v2` (Marketing) | neither reminder goes, as a template or as text, and nothing is stamped | the v2 names and words go, at the same times as before, and never both within 24 hours |
+| "Cancel message with our own page" (`cancel_page_template_approved`) | `booking_cancelled_v3` (Utility) | `booking_cancelled_v2` goes | v3 goes when her lead id is known, else v2 |
+
+- `free_booking_nudge_v1` and `free_booking_nudge_day3_v1` are no longer sent.
+- The reminders' button "Pick a time" opens `/decode/quiz?leadId={{1}}`, her
+  result page with the free call times. The cancel message's button "Pick a new
+  time" opens `/session-booked?leadId={{1}}`. Both take her lead id at send time.
+- `booking_cancelled_v3` has v2's two parameters and its body with one line
+  reworded. If Meta refuses that template, a paused one too, v2 goes, then the
+  free-form text.
+- A photo or PDF she sends is sorted first (`lib/photo-kind.ts`). Her report gets
+  the "I have your report now" reply. A payment, or a file we cannot place, gets
+  only "Got it, I will check this." One such reply a day, whichever it is.
+  With no words on it, a photo counts as her report only when she answered yes
+  to the report question for a call that is still ahead.
+- `lib/free-call-templates.test.ts` holds the three documents to the code.
+
 ---
 
 ## 2. Decisions already made — do not re-litigate without new information

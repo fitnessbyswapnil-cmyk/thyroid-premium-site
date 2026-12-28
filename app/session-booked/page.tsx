@@ -12,7 +12,7 @@ import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig, calUtmEntries } from "@/lib/cal-metadata";
 import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
-import { bookingLinkParams, leadLinkSnippet } from "@/lib/lead-link";
+import { bookingHeading, bookingLinkParams, leadLinkSnippet, openedFromLink } from "@/lib/lead-link";
 import { recordingOkLabel } from "@/lib/consent-wording";
 import { isSlot, timeLabel } from "@/lib/free-times";
 
@@ -355,6 +355,8 @@ export default function SessionBooked() {
   // The time she picked under her score, once the calendar says it is still
   // open. "" when there is none to pass, null while that is being asked.
   const [slot, setSlot] = useState<string | null>(null);
+  // She came on a link with her lead id (WhatsApp), not from the booking card.
+  const [fromLink, setFromLink] = useState(false);
   const submittedRef = useRef(false);     // guards the booking redirect (once)
   const purchaseFiredRef = useRef(false); // guards the page-load Purchase (once)
 
@@ -364,6 +366,7 @@ export default function SessionBooked() {
 
     const p = bookingLinkParams(handoffStore());
     const urlLeadId = p.get("leadId") || "";
+    setFromLink(openedFromLink());
     const urlOrderId = p.get("order_id") || p.get("orderId") || "";
     if (urlLeadId) setLeadId(urlLeadId);
     if (urlOrderId) setOrderId(urlOrderId);
@@ -718,7 +721,7 @@ export default function SessionBooked() {
                   {/* Was "Payment received". Nobody pays for this call since
                       23-Sep, so that line told her a transaction happened that
                       did not. */}
-                  Your place is held{step1Data?.name ? `, ${step1Data.name.split(" ")[0]}` : ""}.
+                  {bookingHeading(step1Data?.name, { fromLink, slot })}
                 </p>
               </div>
               <p data-clarity-mask={slot ? "true" : undefined} className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
