@@ -12,20 +12,18 @@
   }
 }
 
-/* ── The before/after cards ── */
+/* ── The before/after cards: one to a row, each in a gold frame ── */
 .premium-plans.decode-premium.look-night .pp-wall {
   display: grid;
-  gap: 16px;
-  max-width: 1200px;
+  gap: 24px;
+  max-width: 560px;
   margin-inline: auto;
 }
 .premium-plans.decode-premium.look-night .pp-wall-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-  overflow: hidden;
-  border-radius: 12px;
+  padding: 8px;
+  border: 3px solid var(--n-accent);
+  border-radius: 14px;
   background: var(--n-card);
   color: var(--n-ink);
   text-align: left;
@@ -33,13 +31,14 @@
 .premium-plans.decode-premium.look-night .pp-wall-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px;
+  gap: 6px;
 }
 .premium-plans.decode-premium.look-night .pp-wall-photo {
   position: relative;
   display: block;
   aspect-ratio: 501 / 789;
   overflow: hidden;
+  border-radius: 6px;
 }
 .premium-plans.decode-premium.look-night .pp-wall-photo img {
   display: block;
@@ -47,17 +46,43 @@
   height: 100%;
   object-fit: cover;
 }
-.premium-plans.decode-premium.look-night .pp-wall-body {
-  container-type: inline-size;
+
+/* The weight under its own photo. */
+.premium-plans.decode-premium.look-night .pp-wall-end {
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  padding: 18px 20px 22px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: 8px;
+  max-width: none;
+  margin: 0;
+  padding: 10px 4px;
+  line-height: 1.2;
+  color: var(--n-soft);
+}
+.premium-plans.decode-premium.look-night .pp-wall-end--after {
+  color: var(--n-accent);
+}
+.premium-plans.decode-premium.look-night .pp-wall-end-label {
+  font-size: 15px;
+  font-weight: 500;
+}
+.premium-plans.decode-premium.look-night .pp-wall-end-kg {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The name, then the kilos large with the days under them. */
+.premium-plans.decode-premium.look-night .pp-wall-body {
+  padding: 16px 10px 14px;
+  border-top: 1px solid var(--n-line);
+  text-align: center;
 }
 .premium-plans.decode-premium.look-night .pp-wall-who {
   margin: 0;
   font-family: var(--n-body), sans-serif;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: 0;
@@ -68,66 +93,28 @@
   font-weight: 500;
   color: var(--n-soft);
 }
-
-/* The kilos large, the days under them. */
 .premium-plans.decode-premium.look-night .pp-wall-loss {
   max-width: none;
-  margin: 10px 0 20px;
-  font-size: 17px;
+  margin: 10px 0 0;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.3;
-  white-space: nowrap;
   color: var(--n-ink);
 }
 .premium-plans.decode-premium.look-night .pp-wall-loss > :is(b, span) {
   display: block;
 }
 .premium-plans.decode-premium.look-night .pp-wall-loss b {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   font-family: var(--n-wide), sans-serif;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 800;
   line-height: 1;
   color: var(--n-accent);
 }
 .premium-plans.decode-premium.look-night .pp-wall-num {
-  font-size: clamp(40px, 20cqw, 56px);
+  font-size: 56px;
   letter-spacing: -0.02em;
-}
-
-/* Before to After: a slim line between the two weights. */
-.premium-plans.decode-premium.look-night .pp-wall-scale {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: end;
-  column-gap: 12px;
-  max-width: none;
-  margin: auto 0 0;
-  line-height: 1.2;
-  color: var(--n-soft);
-}
-.premium-plans.decode-premium.look-night .pp-wall-end {
-  display: grid;
-  gap: 3px;
-}
-.premium-plans.decode-premium.look-night .pp-wall-end-label {
-  font-size: 13px;
-  font-weight: 500;
-}
-.premium-plans.decode-premium.look-night .pp-wall-end-kg {
-  font-size: 18px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.premium-plans.decode-premium.look-night .pp-wall-end--after {
-  text-align: right;
-  color: var(--n-accent);
-}
-.premium-plans.decode-premium.look-night .pp-wall-rule {
-  height: 2px;
-  margin-bottom: 10px;
-  background: var(--n-accent);
 }
 
 /* ── The chats: whole screens, one height ── */
@@ -177,28 +164,8 @@
   color: var(--n-soft);
 }
 
-/* ── Phone: two cards across, and one chat under the other ── */
+/* ── Phone: one chat under the other ── */
 @media (max-width: 719px) {
-  .premium-plans.decode-premium.look-night .pp-wall {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .premium-plans.decode-premium.look-night .pp-wall-body {
-    padding: 12px 12px 14px;
-  }
-  .premium-plans.decode-premium.look-night .pp-wall-loss {
-    margin: 8px 0 14px;
-    font-size: 15px;
-  }
-  .premium-plans.decode-premium.look-night .pp-wall-loss > span {
-    white-space: normal;
-  }
-  .premium-plans.decode-premium.look-night .pp-wall-scale {
-    column-gap: 8px;
-  }
-  .premium-plans.decode-premium.look-night .pp-wall-end-kg {
-    font-size: 15px;
-  }
   .premium-plans.decode-premium.look-night .pp-wall-chats {
     flex-direction: column;
     align-items: center;
@@ -208,20 +175,48 @@
   }
 }
 
-/* ── Two by four, then four by two: eight cards always fill the rows ── */
-@media (min-width: 720px) {
-  .premium-plans.decode-premium.look-night .pp-wall {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: 760px;
-  }
-}
+/* ── Wide screens: the photos on the left, the words beside them ── */
 @media (min-width: 1000px) {
   .premium-plans.decode-premium.look-night .pp-wall {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    max-width: 1200px;
+    gap: 36px;
+    max-width: 1040px;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-card {
+    display: grid;
+    grid-template-columns: minmax(0, 640px) minmax(0, 1fr);
+    padding: 14px;
+    border-radius: 18px;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-pair {
+    gap: 10px;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-end {
+    padding: 14px 4px 2px;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-end-label {
+    font-size: 17px;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-end-kg {
+    font-size: 26px;
   }
   .premium-plans.decode-premium.look-night .pp-wall-body {
-    padding-inline: clamp(16px, 1.5vw, 20px);
+    align-self: center;
+    padding: 24px;
+    border-top: 0;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-who {
+    font-size: 24px;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-loss {
+    margin-top: 18px;
+    font-size: 20px;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-loss b {
+    margin-bottom: 12px;
+    font-size: 36px;
+  }
+  .premium-plans.decode-premium.look-night .pp-wall-num {
+    font-size: 92px;
   }
   .premium-plans.decode-premium.look-night .pp-wall-chats-title {
     margin-top: 104px;
