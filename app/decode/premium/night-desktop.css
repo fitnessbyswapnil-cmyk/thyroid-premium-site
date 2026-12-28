@@ -63,13 +63,6 @@
     width: 100%;
     margin-top: 28px;
   }
-  .theme-clinic.decode-premium.look-night .h1-lead {
-    font-size: clamp(42px, 3.9vw, 56px);
-  }
-  .theme-clinic.decode-premium.look-night .h1-rest {
-    max-width: 24em;
-    font-size: clamp(22px, 2vw, 25px);
-  }
   .theme-clinic.decode-premium.look-night .hero-line {
     max-width: 34em;
   }
@@ -166,7 +159,7 @@
 
   /* Two dark bands meet here: the glow starts under the seam, not on it. */
   .theme-clinic.decode-premium.look-night .decode-hero + .band-sand {
-    background-image: radial-gradient(75% 380px at 50% 380px, #3a1019 0, rgba(58, 16, 25, 0) 100%);
+    background-image: radial-gradient(75% 380px at 50% 380px, #2b2417 0, rgba(43, 36, 23, 0) 100%);
   }
 
   /* ── Heads: long titles take two or three lines, not five. They may run

@@ -3,14 +3,14 @@
 .theme-clinic.decode-premium.look-night.decode-quiz-page {
   --clinic-cream: var(--n-ground);
   --clinic-green: var(--n-accent);
-  --clinic-red: #140b0d;
-  --clinic-ink: #140b0d;
+  --clinic-red: #0e0d0c;
+  --clinic-ink: #0e0d0c;
   --p500: var(--n-accent);
   min-height: 100dvh;
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz {
-  --line: rgba(250, 246, 241, 0.14);
-  --edge: rgba(250, 246, 241, 0.22);
+  --line: rgba(247, 243, 234, 0.14);
+  --edge: rgba(247, 243, 234, 0.22);
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-ask] {
   font-size: clamp(27px, 1.6vw + 21px, 38px);
@@ -21,6 +21,10 @@
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt] {
   border: 1px solid transparent;
 }
+/* A thin edge, so each answer reads as a button on a dim phone. */
+.theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt]:not([data-prev], [data-chosen]) {
+  border-color: rgba(247, 243, 234, 0.2);
+}
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-prev]:not([data-chosen]) {
   border-color: var(--n-accent);
   box-shadow: 0 0 0 1px var(--n-accent);
@@ -29,21 +33,21 @@
   fill: var(--n-accent);
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-prev]:not([data-chosen]) svg path {
-  stroke: #140b0d;
+  stroke: #0e0d0c;
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-chosen] {
-  color: #140b0d;
+  color: #0e0d0c;
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-chosen] svg circle {
-  fill: #140b0d;
+  fill: #0e0d0c;
 }
 @media (hover: hover) {
   .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt]:hover:not([data-chosen]) {
-    border-color: rgba(250, 246, 241, 0.34);
+    border-color: rgba(247, 243, 234, 0.34);
   }
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input::placeholder {
-  color: #978a84;
+  color: #928b7e;
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] a {
   color: var(--n-accent) !important;
@@ -54,12 +58,12 @@
 .theme-clinic.decode-premium.look-night .cta-button {
   box-shadow: none;
 }
-/* The reading list: dark tick on yellow, and a dash she can see. */
+/* The reading list: dark tick on gold, and a dash she can see. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li > span[aria-hidden="true"] svg path {
-  stroke: #140b0d;
+  stroke: #0e0d0c;
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li:not([data-hit]) > span[aria-hidden="true"] > span:last-child:not(:first-child) {
-  background: rgba(250, 246, 241, 0.34);
+  background: rgba(247, 243, 234, 0.34);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -74,18 +78,18 @@
   }
 }
 
-/* Desktop number keys: a hairline she can see, dark on the yellow answer. */
+/* Desktop number keys: a hairline she can see, dark on the gold answer. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt] > span[aria-hidden="true"] {
-  border-color: rgba(250, 246, 241, 0.16);
+  border-color: rgba(247, 243, 234, 0.16);
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-opt][data-chosen] > span[aria-hidden="true"] {
   border-color: transparent;
-  background: rgba(20, 11, 13, 0.12);
-  color: #140b0d;
+  background: rgba(14, 13, 12, 0.12);
+  color: #0e0d0c;
 }
 @media (hover: hover) {
   .theme-clinic.decode-premium.look-night.decode-quiz-page > header a:hover {
-    background-color: rgba(250, 246, 241, 0.1);
+    background-color: rgba(247, 243, 234, 0.1);
   }
 }
 
@@ -100,18 +104,18 @@
   text-transform: none;
 }
 
-/* The box she ticks: a dark box with a clear edge, yellow with a dark tick. */
+/* The box she ticks: a dark box with a clear edge, gold with a dark tick. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input[type="checkbox"] {
   -webkit-appearance: none;
   appearance: none;
-  border: 1.5px solid #978a84;
+  border: 1.5px solid #928b7e;
   border-radius: 6px;
   background: var(--n-card) center / 16px 16px no-repeat;
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input[type="checkbox"]:checked {
   border-color: var(--n-accent);
   background-color: var(--n-accent);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.4l3.3 3.3L13 4.8' fill='none' stroke='%23140b0d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.4l3.3 3.3L13 4.8' fill='none' stroke='%230e0d0c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 /* She tapped the button without ticking it: the colour of the line under it. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page [data-gate] input[type="checkbox"][aria-invalid="true"] {
@@ -132,7 +136,7 @@
    ScheduleClient.tsx sets these inline, so each needs !important. The three
    :has() steps are its outer block, its column and its form card. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > div > .recording-ok) {
-  --focus-ring: #140b0d;
+  --focus-ring: #0e0d0c;
   padding: 32px 16px 16px !important;
   border-radius: 12px;
   background: var(--n-paper) !important;
@@ -165,7 +169,7 @@
   color: #756a60;
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) :is(input, select):focus-visible {
-  outline: 2px solid #140b0d !important;
+  outline: 2px solid #0e0d0c !important;
   outline-offset: 2px;
 }
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz .recording-ok + button {
@@ -207,10 +211,10 @@
 }
 /* The dash for a sign that was not found: 4:1 on the card. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li:not([data-hit]) > span[aria-hidden="true"] > span:last-child:not(:first-child) {
-  background: rgba(250, 246, 241, 0.5);
+  background: rgba(247, 243, 234, 0.5);
 }
 
 /* The booking card is ivory, so its focus ring is the dark one. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) button:focus-visible {
-  outline-color: #140b0d;
+  outline-color: #0e0d0c;
 }

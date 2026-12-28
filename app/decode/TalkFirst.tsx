@@ -23,7 +23,7 @@ export default function TalkFirst({ range, onTimes }: { range?: string; onTimes(
         target="_blank"
         rel="noopener noreferrer"
         className="scale-cta"
-        style={{ color: "#140b0d", textDecoration: "none" }}
+        style={{ color: "#0e0d0c", textDecoration: "none" }}
       >
         Send it on WhatsApp
       </a>

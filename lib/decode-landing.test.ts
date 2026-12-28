@@ -247,16 +247,20 @@ test("the coaching block says how the 3 months work, and where the fee is told, 
     "The fee depends on your plan. I tell you on the call.",
   );
   assert.match(block, /<span>The fee depends on your plan\.<\/span> <span>I tell you on the call\.<\/span>/);
-  // The block's look: last of the page's sheets, and only on this look. The one
-  // after it is the quiz's score screen, whose rules reach no other element.
+  // The block's look, and only on this look. After it come the bold headline's
+  // sheet and the quiz's score screen, whose rules reach no other element.
   const imports = [...read("app/decode/layout.tsx").matchAll(/^import "(\.\/premium\/[^"]+)";$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports.slice(-2), ["./premium/night-offer.css", "./premium/score-scale.css"]);
+  assert.deepEqual(imports.slice(-3), ["./premium/night-offer.css", "./premium/night-bold.css", "./premium/score-scale.css"]);
   const css = uncommented(read("app/decode/premium/night-offer.css"));
   for (const [, selector] of css.matchAll(/([^{};]+)\{/g)) {
     if (selector.trim().startsWith("@")) continue;
     assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night "), `${selector.trim()} reaches past /decode`);
   }
-  assert.doesNotMatch(css, /animation|--n-accent|#ffd75e/i, "nothing moves, and yellow stays with buttons, results and progress");
+  for (const [, selector] of uncommented(read("app/decode/premium/night-bold.css")).matchAll(/([^{};]+)\{/g)) {
+    if (selector.trim().startsWith("@")) continue;
+    assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night"), `${selector.trim()} reaches past /decode`);
+  }
+  assert.doesNotMatch(css, /animation|--n-accent|#dfc28a/i, "nothing moves, and gold stays with buttons, results and progress");
 });
 
 test("the page makes a risk-reversal promise, and never asks for money", () => {
@@ -409,13 +413,16 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
   const code = rendered("app/decode/page.tsx");
   const hero = heroOf(code);
   assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
-  assert.ok(
-    hero.includes(
-      '<span className="h1-lead">I&rsquo;ll help you <span className="decode-gold whitespace-nowrap">lose 10+ kg</span> and get your energy back</span> <span className="h1-rest">with 90 days of 1-to-1 thyroid coaching</span>',
-    ),
-    "the headline, word for word; the accent is on lose 10+ kg",
+  //
+  // The same day, later (owner): the same words in stacked lines, like the
+  // headline of /premium-plans. The kilos stand on the gold bar.
+  const h1 = hero.slice(hero.indexOf("<h1"), hero.indexOf("</h1>")).replace(/\{" "\}/g, " ");
+  assert.equal(
+    plain(h1.slice(h1.indexOf(">") + 1)),
+    "I&rsquo;ll help you lose 10+ kg and get your energy back with 90 days of 1-to-1 thyroid coaching",
+    "the headline, word for word",
   );
-  assert.equal((hero.match(/className="decode-gold[ "]/g) ?? []).length, 1, "one red key phrase in the hero");
+  assert.match(h1, /className="h1-bar__in">\s*<span className="h1-fig">10\+ kg<\/span>/, "the kilos are on the gold bar");
   // The line under the headline, word for word (28-Dec-2026, owner's brief).
   // The week-4 promise stood here until then; its own test below says where it
   // is now.

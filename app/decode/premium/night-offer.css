@@ -1,8 +1,8 @@
 /* ── /decode NIGHT LOOK: how the 3 months work ───────────────────────────────
    The block under the coach intro, in the same dark band: one card, a step for
    each month, his closing line, the week-4 promise, then the price. Ivory
-   only: yellow stays with buttons, results and progress. Nothing here moves by
-   itself. */
+   here; night-bold.css sets the one word of each month in gold. Nothing here
+   moves by itself. */
 
 /* The second half of the coach band: the same air as the page's other
    mid-band heading (.dp-subhead), a little more than page.css gives two
@@ -76,7 +76,7 @@
 /* ── The week-4 promise, then the price ─────────────────────────────────── */
 .theme-clinic.decode-premium.look-night .offer-foot {
   padding-top: 24px;
-  border-top: 1px solid rgba(250, 246, 241, 0.28);
+  border-top: 1px solid rgba(247, 243, 234, 0.28);
 }
 .theme-clinic.decode-premium.look-night .offer-promise {
   max-width: 36em;

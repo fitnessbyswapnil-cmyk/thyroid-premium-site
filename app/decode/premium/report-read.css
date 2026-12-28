@@ -1,7 +1,7 @@
 /* ── /decode NIGHT LOOK: how he reads a report (ReportRead.tsx) ──────────────
    A paper lab sheet on the dark coach band, three taps under it, and the line
-   for the chosen tap. The highlight is a wine tint, as a pen would leave it:
-   yellow stays with buttons, results and progress. */
+   for the chosen tap. The highlight is a light gold tint, as a marker
+   would leave it. */
 
 /* The coach intro follows this section in the same band: the same air as the
    offer block has after it (night-offer.css). */
@@ -11,9 +11,9 @@
 
 /* ── The sheet ────────────────────────────────────────────────────────── */
 .theme-clinic.decode-premium.look-night .report-sheet {
-  --paper-ink: #140b0d;
-  --paper-soft: #5e524d;
-  --paper-mark: #f0cfc9;
+  --paper-ink: #0e0d0c;
+  --paper-soft: #57524a;
+  --paper-mark: #ecdcb8;
   overflow: hidden;
   padding: 18px 12px 16px;
   border-radius: 6px;
@@ -36,7 +36,7 @@
 .theme-clinic.decode-premium.look-night .report-sheet :is(th, td) {
   height: 48px;
   padding: 0 10px;
-  border-bottom: 1px solid rgba(20, 11, 13, 0.16);
+  border-bottom: 1px solid rgba(14, 13, 12, 0.16);
   font-size: 17px;
   line-height: 1.3;
   text-align: left;
@@ -107,7 +107,7 @@
   justify-content: center;
   min-height: 48px;
   padding: 0 6px;
-  border: 1px solid rgba(250, 246, 241, 0.42);
+  border: 1px solid rgba(247, 243, 234, 0.42);
   border-radius: 999px;
   font-size: 16px;
   font-weight: 600;
@@ -119,7 +119,7 @@
 .theme-clinic.decode-premium.look-night .report-tap input:checked + span {
   border-color: var(--n-ink);
   background: var(--n-ink);
-  color: #140b0d;
+  color: #0e0d0c;
 }
 .theme-clinic.decode-premium.look-night .report-tap input:focus-visible + span {
   outline: 3px solid var(--n-accent);

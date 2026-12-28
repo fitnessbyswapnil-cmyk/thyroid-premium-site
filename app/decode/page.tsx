@@ -513,7 +513,17 @@ export default function DecodePage() {
                 accent and always on one line, and the 90 days in a smaller
                 line under it. The results line further down goes with the
                 figure: lib/decode-landing.test.ts fails without it. */}
-            <span className="h1-lead">I&rsquo;ll help you <span className="decode-gold whitespace-nowrap">lose 10+ kg</span> and get your energy back</span> <span className="h1-rest">with 90 days of 1-to-1 thyroid coaching</span>
+            {/* Later on 28-Dec-2026 (owner): the same words, set like the
+                headline of /premium-plans: stacked lines that all end at one
+                right edge, the kilos on a gold bar. The look is in
+                premium/night-bold.css. */}
+            <span className="h1-say">I&rsquo;ll help you lose</span>{" "}
+            <span className="h1-bar">
+              <span className="h1-bar__in">
+                <span className="h1-fig">10+ kg</span> <span className="h1-gain">and get your energy back</span>
+              </span>
+            </span>{" "}
+            <span className="h1-with">with 90 days of 1-to-1</span> <span className="h1-what">thyroid coaching</span>
           </h1>
 
           {/* 28-Dec-2026 (owner's brief): what he does first, then what the
@@ -842,7 +852,7 @@ export default function DecodePage() {
         <section className="dp-close px-4 md:px-6" aria-labelledby="close-heading">
           <div className="mx-auto w-full max-w-[760px]">
             <SectionHead id="close-heading" label="Next step">
-              Find your <span className="decode-gold">blocker</span>.
+              Find your <span className="decode-gold">blocker.</span>
             </SectionHead>
             <BookButton />
           </div>
