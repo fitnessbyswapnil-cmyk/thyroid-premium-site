@@ -171,7 +171,7 @@
   min-height: 44px;
   padding: 0 13px;
   border-radius: 10px;
-  background: #2b1d1f;
+  background: #211f1c;
   font-size: 14.5px;
   font-weight: 600;
   visibility: hidden;
@@ -213,7 +213,7 @@
 }
 .theme-clinic.decode-premium.look-night :is(.scale-chip, .scale-time):has(input:checked) {
   background: var(--n-ink);
-  color: #140b0d;
+  color: #0e0d0c;
 }
 .theme-clinic.decode-premium.look-night :is(.scale-chip, .scale-time):has(input:focus-visible),
 .theme-clinic.decode-premium.look-night :is(.scale-hold, .scale-cta):focus-visible {
@@ -258,7 +258,7 @@
   margin: 10px 16px 0;
   overflow: hidden;
   border-radius: 12px;
-  background: #38272a;
+  background: #2e2b26;
 }
 .theme-clinic.decode-premium.look-night .scale-video summary {
   display: flex;
@@ -306,7 +306,7 @@
   min-height: 54px;
   padding: 6px 4px;
   border-radius: 12px;
-  background: #38272a;
+  background: #2e2b26;
   font-size: 14px;
   line-height: 1.25;
   opacity: 0;
@@ -345,7 +345,7 @@
   padding: 6px 12px;
   border-radius: 27px;
   background: var(--n-accent);
-  color: #140b0d;
+  color: #0e0d0c;
   font-size: 17px;
   font-weight: 700;
   line-height: 1.25;
@@ -511,7 +511,7 @@
     margin-block: 14px 40px;
     border-radius: 34px;
     overflow: hidden;
-    box-shadow: 0 0 0 1px rgba(250, 246, 241, 0.16);
+    box-shadow: 0 0 0 1px rgba(247, 243, 234, 0.16);
   }
   .theme-clinic.decode-premium.look-night .scale-screen .scale-top {
     padding-top: 20px;

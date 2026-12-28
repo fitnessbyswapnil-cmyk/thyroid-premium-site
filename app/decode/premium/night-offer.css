@@ -1,8 +1,8 @@
-/* ── /decode NIGHT LOOK: what the 3-month coaching includes ──────────────────
-   The block under the coach intro, in the same dark band: one card, six lines
-   with their numbers in one column, the week-4 promise, then the price. Ivory
-   only: yellow stays with buttons, results and progress. Nothing here moves by
-   itself. */
+/* ── /decode NIGHT LOOK: how the 3 months work ───────────────────────────────
+   The block under the coach intro, in the same dark band: one card, a step for
+   each month, his closing line, the week-4 promise, then the price. Ivory
+   here; night-bold.css sets the one word of each month in gold. Nothing here
+   moves by itself. */
 
 /* The second half of the coach band: the same air as the page's other
    mid-band heading (.dp-subhead), a little more than page.css gives two
@@ -18,55 +18,65 @@
   text-align: left;
 }
 
-/* ── The six lines ────────────────────────────────────────────────────── */
-.theme-clinic.decode-premium.look-night .offer-list {
-  --offer-num: 36px;
-  --offer-col: 54px;
+/* ── The three steps ──────────────────────────────────────────────────── */
+.theme-clinic.decode-premium.look-night .offer-months {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.theme-clinic.decode-premium.look-night .offer-list > li {
-  display: grid;
-  grid-template-columns: var(--offer-col) minmax(0, 1fr);
-  column-gap: 14px;
-  align-items: center;
-  min-height: 76px;
+.theme-clinic.decode-premium.look-night .offer-months > li {
   margin: 0;
-  padding: 14px 0;
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--n-ink);
-  /* Even lines, so none ends on one or two short words. */
-  text-wrap: balance;
+  padding: 22px 0;
 }
-.theme-clinic.decode-premium.look-night .offer-list > li + li {
+.theme-clinic.decode-premium.look-night .offer-months > li + li {
   border-top: 1px solid var(--n-line);
 }
-.theme-clinic.decode-premium.look-night .offer-num {
+.theme-clinic.decode-premium.look-night .offer-months h3 {
+  margin: 0 0 8px;
   font-family: var(--n-wide), sans-serif;
-  font-size: var(--offer-num);
+  font-size: 26px;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.15;
   letter-spacing: -0.02em;
   color: var(--n-ink);
 }
-/* The WhatsApp line has no number: an outlined speech bubble, quieter than
-   the numbers, holds its place in the column. */
-.theme-clinic.decode-premium.look-night .offer-chat {
-  width: 30px;
-  height: 30px;
-  background: var(--n-soft);
-  --offer-chat-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3.5a8.5 8.5 0 0 0-7.3 12.8L3.5 20.5l4.2-1.2A8.5 8.5 0 1 0 12 3.5z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
-  -webkit-mask: var(--offer-chat-icon) center / contain no-repeat;
-  mask: var(--offer-chat-icon) center / contain no-repeat;
+/* The month, small and quiet, on its own line above the step's one word. */
+.theme-clinic.decode-premium.look-night .offer-month {
+  display: block;
+  margin-bottom: 4px;
+  font-family: var(--font-body), sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--n-soft);
+}
+.theme-clinic.decode-premium.look-night .offer-months p {
+  max-width: 36em;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--n-ink);
+  text-wrap: pretty;
+}
+.theme-clinic.decode-premium.look-night .offer-close {
+  margin: 0;
+  padding: 22px 0 24px;
+  border-top: 1px solid var(--n-line);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--n-ink);
+  text-wrap: pretty;
+}
+.theme-clinic.decode-premium.look-night .offer-close strong {
+  font-weight: 700;
 }
 
-/* ── The week-4 promise, the price, then the small line ─────────────────── */
+/* ── The week-4 promise, then the price ─────────────────────────────────── */
 .theme-clinic.decode-premium.look-night .offer-foot {
   padding-top: 24px;
-  border-top: 1px solid rgba(250, 246, 241, 0.28);
+  border-top: 1px solid rgba(247, 243, 234, 0.28);
 }
 .theme-clinic.decode-premium.look-night .offer-promise {
   max-width: 36em;
@@ -89,14 +99,6 @@
 .theme-clinic.decode-premium.look-night .offer-price > span {
   display: inline-block;
 }
-.theme-clinic.decode-premium.look-night .offer-note {
-  margin: 10px 0 0;
-  font-size: 16px;
-  font-weight: 400;
-  line-height: 1.5;
-  color: var(--n-soft);
-  text-wrap: pretty;
-}
 @media (min-width: 380px) {
   .theme-clinic.decode-premium.look-night .offer-price {
     font-size: 21.5px;
@@ -110,13 +112,10 @@
   .theme-clinic.decode-premium.look-night .offer-card {
     padding: 16px 32px 32px;
   }
-  .theme-clinic.decode-premium.look-night .offer-list {
-    --offer-num: 44px;
-    --offer-col: 66px;
+  .theme-clinic.decode-premium.look-night .offer-months h3 {
+    font-size: 30px;
   }
-  .theme-clinic.decode-premium.look-night .offer-list > li {
-    column-gap: 20px;
-    min-height: 88px;
+  .theme-clinic.decode-premium.look-night :is(.offer-months p, .offer-close) {
     font-size: 17px;
   }
   .theme-clinic.decode-premium.look-night .offer-price {
@@ -124,28 +123,20 @@
   }
 }
 
-/* Laptop: the same 960px card as the steps under it, the lines in two
-   columns read across, so the whole offer and its price fit one screen. */
+/* Laptop: the same 960px card as the steps under it, the months side by side,
+   so they and the price fit one screen. */
 @media (min-width: 1024px) {
   .theme-clinic.decode-premium.look-night .offer-card {
     max-width: none;
     padding: 24px 40px 40px;
   }
-  .theme-clinic.decode-premium.look-night .offer-list {
+  .theme-clinic.decode-premium.look-night .offer-months {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 48px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 40px;
   }
-  .theme-clinic.decode-premium.look-night .offer-list > li:nth-child(2) {
+  .theme-clinic.decode-premium.look-night .offer-months > li + li {
     border-top: 0;
-  }
-}
-
-/* Windows high contrast drops background fills, so the bubble keeps one. */
-@media (forced-colors: active) {
-  .theme-clinic.decode-premium.look-night .offer-chat {
-    forced-color-adjust: none;
-    background: CanvasText;
   }
 }
 

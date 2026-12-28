@@ -74,9 +74,9 @@ function Face({ className, fill, mouth, ref }: { className: string; fill: string
   return (
     <svg ref={ref} viewBox="0 0 100 100" aria-hidden="true" className={className}>
       <circle cx="50" cy="50" r="48" fill={fill} />
-      <ellipse cx="34" cy="41" rx="6.5" ry="9" fill="#140b0d" />
-      <ellipse cx="66" cy="41" rx="6.5" ry="9" fill="#140b0d" />
-      <path d={mouth} stroke="#140b0d" strokeWidth="7" strokeLinecap="round" fill="none" />
+      <ellipse cx="34" cy="41" rx="6.5" ry="9" fill="#0e0d0c" />
+      <ellipse cx="66" cy="41" rx="6.5" ry="9" fill="#0e0d0c" />
+      <path d={mouth} stroke="#0e0d0c" strokeWidth="7" strokeLinecap="round" fill="none" />
     </svg>
   );
 }
