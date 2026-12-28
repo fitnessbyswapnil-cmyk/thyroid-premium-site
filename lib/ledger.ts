@@ -9,7 +9,8 @@
  * on its event_id, which buys three things:
  *   - exactly-once: an id already recorded as 'sent' is not sent again;
  *   - retries: a failed send is resent by /api/cron/meta-retry with its
- *     ORIGINAL event_id and event_time, on a capped exponential backoff;
+ *     ORIGINAL event_id and event_time, on a capped exponential backoff, until
+ *     6 days after event_time (Lead and Schedule: 48 hours, PAIRED_EVENTS);
  *   - a payments record that does not depend on a Sheets write landing.
  *
  * DEGRADES TO A NO-OP
@@ -30,7 +31,9 @@
  *     The guard stays for any id that ever carries a number again.
  *   - event_source_url keeps only fbclid / utm_* query params. The browser
  *     relays send window.location.href, which may carry anything.
- *   - client_ip_address is kept only while a row can still be retried.
+ *   - client_ip_address is kept only while a row can still be retried: until
+ *     its last try, planned at most 6 days after event_time, or 7 days less an
+ *     hour for an event that was already old when its first send failed.
  *
  * The pure half (backoff, retry eligibility, the duplicate decision,
  * redaction) is unit-tested in ledger.test.ts and needs no binding.
@@ -39,13 +42,35 @@ import type { CAPIEvent, CAPIResult } from './server-tracking.ts'
 
 // ── Tunables ─────────────────────────────────────────────────────────────────
 
-/** Total sends per event, the first live one included, before it goes 'dead'. */
-export const MAX_ATTEMPTS = 5
+/**
+ * The most sends one event can ever get, the first live one included. Time
+ * ends the retries first (RETRY_WINDOW_S): about 17 sends fit in 6 days. This
+ * is the stop that does not depend on a clock.
+ */
+export const MAX_ATTEMPTS = 40
+/**
+ * Sends an event gets whatever its age, the first live one included, as long
+ * as Meta still takes it (isTooOldForMeta). After these, RETRY_WINDOW_S decides.
+ */
+export const MIN_ATTEMPTS = 5
 
-/** One cron tick. After attempt n the wait is BASE × 2^(n-1): 15m, 30m, 1h, 2h. */
+/** One cron tick. After attempt n the wait is BASE × 2^(n-1): 15m, 30m, 1h, 2h, 4h, 8h, then the cap. */
 export const BACKOFF_BASE_MS = 15 * 60 * 1000
-/** Ceiling on a single wait. Unreached at MAX_ATTEMPTS = 5; there if it is raised. */
-export const BACKOFF_CAP_MS = 6 * 60 * 60 * 1000
+/** Ceiling on a single wait: an event still failing after a day is tried twice a day. */
+export const BACKOFF_CAP_MS = 12 * 60 * 60 * 1000
+/** No retry is planned later than this after event_time: a day inside Meta's limit below. */
+export const RETRY_WINDOW_S = 6 * 24 * 60 * 60
+/**
+ * The events her browser sends too, with the same id. Meta counts the two
+ * copies once only when both arrive within 48 hours ("Deduplicate pixel and
+ * server events", checked 2026-12-29), so these are never sent later than that
+ * after event_time.
+ */
+export const PAIRED_EVENTS: readonly string[] = ['Lead', 'Schedule']
+export const PAIR_WINDOW_S = 48 * 60 * 60
+/** Is it too late to send this event, if its browser copy is to be counted with it? */
+const isPastPairing = (eventName: string | undefined, eventTimeS: number, atMs: number): boolean =>
+  PAIRED_EVENTS.includes(eventName ?? '') && atMs / 1000 - eventTimeS > PAIR_WINDOW_S - EXPIRY_MARGIN_S
 
 /**
  * Meta's event_time window, from the Conversions API "Server Event parameters"
@@ -64,12 +89,13 @@ export const EXPIRY_MARGIN_S = 60 * 60
  * calls (the due list, the claim table's create-if-missing, the stale-claim
  * purge), the route adds 1 more (the 7-day booking-hint purge), then at most 5
  * per row: the live send claim, the run lease (claimRetry), the Meta send, the
- * outcome write, the claim release. 4 + 8 × 5 = 44, leaving headroom. It was
- * 20 (20 × 3 + 1 = 61) before the send claim, which could already overflow if
- * D1 counts. At one run every 15 minutes that is 32 resends an hour, far above
- * the failure rate.
+ * outcome write, the claim release. 4 + 7 × 5 = 39. A run that delivered a
+ * programme sale adds 4 to stamp her rows (lib/program-sent
+ * RETRY_STAMP_CALLS): 43, which leaves room for the reads of the two jobs that
+ * share the run. At one run every 15 minutes that is 28 resends an hour, far
+ * above the failure rate.
  */
-export const RETRY_BATCH_SIZE = 8
+export const RETRY_BATCH_SIZE = 7
 /** How long a cron run holds a row it is resending, so an overlapping run skips it. */
 export const RETRY_LEASE_MS = 10 * 60 * 1000
 
@@ -140,12 +166,17 @@ export type FailurePlan = {
 
 /**
  * What a failed send becomes. `attempts` counts the attempt that just failed.
+ * It is tried again after backoffMs until the next try would fall more than
+ * RETRY_WINDOW_S after event_time. The first MIN_ATTEMPTS tries are held only
+ * to Meta's own limit, so an event sent late still gets them. One of
+ * PAIRED_EVENTS ends before PAIR_WINDOW_S, whatever its tries.
  *
  * A Test Events send is recorded as 'failed' with no retry time: the cron must
  * never resend it, because a resend carries no test code and would land in
  * production as a real conversion.
  */
 export function planAfterFailure(o: {
+  eventName?: string
   attempts: number
   nowMs: number
   eventTimeS: number
@@ -159,6 +190,12 @@ export function planAfterFailure(o: {
   if (isTooOldForMeta(o.eventTimeS, next)) {
     return { status: 'dead', nextRetryAt: null, reason: "past Meta's 7-day event_time window" }
   }
+  if (isPastPairing(o.eventName, o.eventTimeS, next)) {
+    return { status: 'dead', nextRetryAt: null, reason: `gave up after ${o.attempts} attempts, 48 hours after event_time` }
+  }
+  if (o.attempts >= MIN_ATTEMPTS && next / 1000 - o.eventTimeS > RETRY_WINDOW_S) {
+    return { status: 'dead', nextRetryAt: null, reason: `gave up after ${o.attempts} attempts, 6 days after event_time` }
+  }
   return { status: 'failed', nextRetryAt: next }
 }
 
@@ -167,16 +204,18 @@ export type RetryDecision = 'retry' | 'wait' | 'expire' | 'ineligible'
 /**
  * What the cron does with a row. The SQL already selects due, real, failed
  * rows; this is the second check, and the one that retires rows it can no
- * longer send.
+ * longer send. A retry planned inside RETRY_WINDOW_S that the cron reaches late
+ * still goes, as long as Meta takes it, and one of PAIRED_EVENTS as long as
+ * its browser copy is still counted with it.
  */
 export function retryDecision(
-  row: Pick<MetaEventRow, 'status' | 'attempts' | 'test_code' | 'next_retry_at'>,
+  row: Pick<MetaEventRow, 'status' | 'attempts' | 'test_code' | 'next_retry_at'> & { event_name?: string },
   eventTimeS: number,
   nowMs: number,
 ): RetryDecision {
   if (row.status !== 'failed' || row.test_code) return 'ineligible'
   if (row.attempts >= MAX_ATTEMPTS) return 'expire'
-  if (isTooOldForMeta(eventTimeS, nowMs)) return 'expire'
+  if (isTooOldForMeta(eventTimeS, nowMs) || isPastPairing(row.event_name, eventTimeS, nowMs)) return 'expire'
   if (row.next_retry_at == null) return 'ineligible'
   return row.next_retry_at <= nowMs ? 'retry' : 'wait'
 }
@@ -389,7 +428,7 @@ export async function recordMetaSend(
   let nextRetryAt: number | null = null
   let lastError: string | null = null
   if (!o.result.success) {
-    const plan = planAfterFailure({ attempts, nowMs: now, eventTimeS: o.event.event_time, testCode })
+    const plan = planAfterFailure({ eventName: o.event.event_name, attempts, nowMs: now, eventTimeS: o.event.event_time, testCode })
     status = plan.status
     nextRetryAt = plan.nextRetryAt
     lastError = clip([o.result.error || 'unknown error', plan.reason].filter(Boolean).join(' · '))
@@ -664,7 +703,13 @@ export async function purgeMetaSendClaims(db: D1Database | null, nowMs: number =
 const ROW_COLUMNS =
   'event_id, event_name, status, attempts, last_error, payload_json, test_code, created_at, sent_at, next_retry_at'
 
-/** Real failed rows whose retry time has come, oldest-due first. QualifiedSchedule is no longer sent, so a row of it is never retried. */
+/**
+ * Real failed rows whose retry time has come, oldest-due first. A failed try
+ * moves its row's time on by a whole wait, behind every row already due, so
+ * rows that keep failing never hold a new one back: it is reached once the
+ * rows due before it have had one try each. QualifiedSchedule is no longer
+ * sent, so a row of it is never retried.
+ */
 export async function listDueRetries(db: D1Database, nowMs: number, limit = RETRY_BATCH_SIZE): Promise<MetaEventRow[]> {
   const res = await safely('list due retries', () =>
     db
@@ -720,7 +765,7 @@ export async function recordRetry(
     return ok ? 'sent' : null
   }
 
-  const plan = planAfterFailure({ attempts, nowMs: now, eventTimeS: o.event.event_time, testCode: null })
+  const plan = planAfterFailure({ eventName: o.event.event_name, attempts, nowMs: now, eventTimeS: o.event.event_time, testCode: null })
   const lastError = clip([o.result.error || 'unknown error', plan.reason].filter(Boolean).join(' · '))
   const ok = await safely('retry write', () =>
     db

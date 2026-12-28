@@ -29,6 +29,7 @@
  * zeros: "0 sent" and "could not count" must not look alike.
  */
 import { isLedgerable, type D1Database, type D1PreparedStatement } from './ledger.ts'
+import { GAVE_UP_SINCE_SQL } from './poll-health.ts'
 import { isOwnerTestIdentity } from './owner-filter.ts'
 
 /** The window every number here covers. */
@@ -70,13 +71,13 @@ export type MetaSendHealth = {
   /** Real events created in the window that reached Meta. */
   sent: number
   /**
-   * Real events waiting for the retry cron right now, WHATEVER their age. A
-   * healthy cron clears a waiting event in under four hours, so anything
-   * older means the cron is not running, which is the case this number
-   * exists to show. Cutting it at 24 hours would hide exactly that.
+   * Real events waiting for the retry cron right now, WHATEVER their age. The
+   * cron tries an event for days, so an old one means the cron is not
+   * running or Meta keeps refusing it, which is the case this number exists to
+   * show. Cutting it at 24 hours would hide exactly that.
    */
   failed: number
-  /** Real events created in the window that were given up (out of attempts, or too old for Meta). */
+  /** Real events given up in the window, out of attempts or of time (lib/poll-health GAVE_UP_SINCE_SQL). */
   dead: number
   /** Age of the oldest waiting event in whole minutes; null when nothing is waiting. */
   oldestFailedMinutes: number | null
@@ -96,7 +97,7 @@ export async function metaSendHealth(db: D1Database | null, nowMs: number): Prom
       db
         .prepare(
           `SELECT status, COUNT(*) AS n FROM meta_events
-           WHERE test_code IS NULL AND created_at >= ?1 AND status IN ('sent', 'dead')
+           WHERE test_code IS NULL AND ((status = 'sent' AND created_at >= ?1) OR ${GAVE_UP_SINCE_SQL})
            GROUP BY status`,
         )
         .bind(since),

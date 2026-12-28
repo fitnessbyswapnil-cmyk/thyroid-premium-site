@@ -15,10 +15,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import type { D1Database } from "./ledger.ts";
+import { MIN_ATTEMPTS, type D1Database } from "./ledger.ts";
 import {
   claimPollLock,
   DEAD_EVENT_WINDOW_MS,
+  STUCK_EVENT_ATTEMPTS,
   HEALTH_ALARM_CHECKS,
   HEALTH_CHECKS,
   healthStatus,
@@ -439,6 +440,40 @@ test("readHealthInputs: three reads in one batch, straight from the real tables"
   const after = await readHealthInputs(db, NOW);
   assert.equal(after?.deadMetaEvents, 1);
   assert.deepEqual(failing(healthVerdict(after, NOW)), ["meta"]);
+});
+
+test("readHealthInputs: an event that keeps failing shows after its fifth try, not when the retry job gives up days later", async () => {
+  const { db, sql } = fakeD1();
+  const event = sql.prepare(
+    "INSERT INTO meta_events (event_id, event_name, status, attempts, payload_json, test_code, created_at) VALUES (?1, 'Schedule', 'failed', ?2, '{}', ?3, ?4)",
+  );
+  assert.equal(STUCK_EVENT_ATTEMPTS, MIN_ATTEMPTS, "the ledger's own number");
+  event.run("schedule_test_waiting", STUCK_EVENT_ATTEMPTS - 1, null, NOW - 2 * 3_600_000);
+  event.run("schedule_test_code", 30, "TEST00000", NOW - 5 * 3_600_000);
+  assert.equal((await readHealthInputs(db, NOW))?.deadMetaEvents, 0, "still inside its first tries, or a test event");
+  event.run("schedule_test_stuck", STUCK_EVENT_ATTEMPTS, null, NOW - 5 * 3_600_000);
+  event.run("schedule_test_stuck_days", 14, null, NOW - 5 * 24 * 3_600_000);
+  const after = await readHealthInputs(db, NOW);
+  assert.equal(after?.deadMetaEvents, 2, "whatever its age");
+  assert.equal(healthVerdict(after, NOW).checks.meta, "fail");
+});
+
+test("readHealthInputs: an event given up after days of tries stays on the alarm for about a day more", async () => {
+  const { db, sql } = fakeD1();
+  const H = 3_600_000;
+  const event = sql.prepare(
+    "INSERT INTO meta_events (event_id, event_name, status, attempts, payload_json, created_at) VALUES (?1, ?2, 'dead', ?3, '{}', ?4)",
+  );
+  const count = async () => (await readHealthInputs(db, NOW))?.deadMetaEvents;
+  event.run("program_test_old", "Purchase", 17, NOW - 8 * 24 * H);
+  event.run("schedule_test_old", "Schedule", 9, NOW - 4 * 24 * H);
+  event.run("program_test_short", "Purchase", 5, NOW - 2 * 24 * H);
+  assert.equal(await count(), 0, "each was given up more than a day ago");
+  event.run("program_test_new", "Purchase", 17, NOW - 6 * 24 * H);
+  assert.equal(await count(), 1, "tried for 6 days");
+  event.run("schedule_test_new", "Schedule", 9, NOW - 50 * H);
+  event.run("lead_test_new", "Lead", 9, NOW - 50 * H);
+  assert.equal(await count(), 3, "tried for under 48 hours");
 });
 
 test("readHealthInputs: a quiet ad account still counts as fetched, a failed refresh does not", async () => {

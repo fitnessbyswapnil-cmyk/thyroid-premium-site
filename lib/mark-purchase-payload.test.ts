@@ -149,6 +149,12 @@ function fakeSheet() {
     assert.ok(m && m[1] === m[2], `unexpected range ${range}`);
     return [...(grid.get(Number(m[1])) ?? [])];
   };
+  /** One whole column, row 1 first, as `majorDimension: "COLUMNS"` answers it. null: not a column range. */
+  const columnRange = (range: string) => {
+    const m = /^Leads!([A-Z]+):([A-Z]+)$/.exec(range);
+    if (!m || m[1] !== m[2]) return null;
+    return Array.from({ length: Math.max(...grid.keys()) }, (_, i) => grid.get(i + 1)?.[colIndex(m[1])] ?? "");
+  };
   const cellRange = (range: string) => {
     const m = /^Leads!([A-Z]+)(\d+)$/.exec(range);
     assert.ok(m, `unexpected cell range ${range}`);
@@ -172,7 +178,7 @@ function fakeSheet() {
         },
         async batchGet(o: { ranges: string[] }) {
           calls.push({ op: "batchGet", ranges: [...o.ranges] });
-          return { data: { valueRanges: o.ranges.map((r) => ({ values: [rowRange(r)] })) } };
+          return { data: { valueRanges: o.ranges.map((r) => ({ values: [columnRange(r) ?? rowRange(r)] })) } };
         },
         async batchUpdate(o: { requestBody: { valueInputOption: string; data: { range: string; values: string[][] }[] } }) {
           calls.push({
@@ -369,6 +375,8 @@ const saleWrite = (row: number, values: string[], extra: [string, string][] = []
   values: [...values, ...extra.map(([, v]) => v)].map((v) => [v]),
 });
 const guardRead = (row: number): SheetCall => ({ op: "batchGet", ranges: ["Leads!1:1", `Leads!${row}:${row}`] });
+/** Lead ID, Phone, Email and Meta Sent, whole: which other rows are hers (lib/program-sent). None is, in these cases. */
+const herRowsRead: SheetCall = { op: "batchGet", ranges: ["Leads!B:B", "Leads!D:D", "Leads!E:E", `Leads!${STAMP_COLUMN}:${STAMP_COLUMN}`] };
 const stampWrite = (row: number, stamp: string): SheetCall => ({ op: "batchUpdate:RAW", ranges: [`Leads!${STAMP_COLUMN}${row}`], values: [[stamp]] });
 
 const FULL_20000 = ["20000", "Y", "20000", PAID_DAY_BEFORE, "cashfree", "20000", "20000", PAID_DAY_BEFORE, "full"];
@@ -400,7 +408,7 @@ const LEAD_KEYS = ["em", "ph", "fn", "ln", "ct", "external_id", "fbc", "fbp"];
 
 // ── The cases ───────────────────────────────────────────────────────────────
 
-test("a live sale: one Purchase to Meta, byte for byte, then the sale cells, the guard read and the stamp, in that order", async () => {
+test("a live sale: one Purchase to Meta, byte for byte, with the sale cells, the guard read, the read of her rows and the stamp, in that order", async () => {
   const world = newWorld();
   const t = await post(world, saleBody());
   assert.deepEqual(t.meta, [{ url: META_URL, method: "POST", body: BODY_LIVE }]);
@@ -408,7 +416,7 @@ test("a live sale: one Purchase to Meta, byte for byte, then the sale cells, the
     status: 200,
     reply: { ok: true, meta: { status: "sent", tooOld: false, detail: sentDetail("program_dq_testlead01", LEAD_KEYS, 1) } },
     opened: 1,
-    sheet: [...readRow(LEAD_ROW), saleWrite(LEAD_ROW, FULL_20000), guardRead(LEAD_ROW), stampWrite(LEAD_ROW, SENT_STAMP)],
+    sheet: [...readRow(LEAD_ROW), saleWrite(LEAD_ROW, FULL_20000), guardRead(LEAD_ROW), herRowsRead, stampWrite(LEAD_ROW, SENT_STAMP)],
     meta: [{ url: META_URL, method: "POST", body: BODY_LIVE }],
     ledger: [ledgerRow("program_dq_testlead01", BODY_LIVE, null)],
     claims: [{ event_id: "program_dq_testlead01", kind: "live", at: NOW }],
@@ -450,7 +458,7 @@ test("Meta Sent cleared by hand: the ledger's event id stops the second Purchase
     status: 200,
     reply: { ok: true, meta: { status: "sent", tooOld: false, detail: sentDetail("program_dq_testlead01", LEAD_KEYS, 0) } },
     opened: 1,
-    sheet: [...readRow(LEAD_ROW), saleWrite(LEAD_ROW, FULL_20000), guardRead(LEAD_ROW), stampWrite(LEAD_ROW, SENT_STAMP)],
+    sheet: [...readRow(LEAD_ROW), saleWrite(LEAD_ROW, FULL_20000), guardRead(LEAD_ROW), herRowsRead, stampWrite(LEAD_ROW, SENT_STAMP)],
     meta: [],
     ledger: [ledgerRow("program_dq_testlead01", BODY_LIVE, null)],
     claims: [{ event_id: "program_dq_testlead01", kind: "live", at: NOW }],
@@ -467,6 +475,7 @@ test("a sale on instalments: Purchase carries what she really paid, the sheet ke
       ...readRow(LEAD_ROW),
       saleWrite(LEAD_ROW, ["40000", "Y", "40000", PAID_DAY_BEFORE, "cashfree", "40000", "20000", PAID_DAY_BEFORE, "instalments"]),
       guardRead(LEAD_ROW),
+      herRowsRead,
       stampWrite(LEAD_ROW, SENT_STAMP),
     ],
     meta: [{ url: META_URL, method: "POST", body: BODY_INSTALMENT }],
@@ -487,6 +496,7 @@ test("the owner's own sale: Test Events under a valid code, and nothing at all w
       ...readRow(OWNER_ROW),
       saleWrite(OWNER_ROW, FULL_20000),
       guardRead(OWNER_ROW),
+      herRowsRead,
       stampWrite(OWNER_ROW, "2026-12-12T06:30:00.000Z|Purchase|20000|program_dq_testowner01"),
     ],
     meta: [{ url: META_URL, method: "POST", body: BODY_OWNER_TEST }],

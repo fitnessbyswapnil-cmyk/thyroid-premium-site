@@ -31,8 +31,10 @@ code cannot reach GTM or Meta.
 **Claim + ledger**: before a send, the server claims the event id in D1 for 60
 seconds, so two requests cannot send it at the same moment. After it, the ledger
 keeps the id, and an id that reached Meta is not sent again. A failed send is
-retried by `/api/cron/meta-retry` with its first id and first time, up to 5
-sends in all. PageView is not in the ledger and is not retried.
+retried by `/api/cron/meta-retry` with its first id and first time, at 15 min,
+30 min, 1 h, 2 h, 4 h, 8 h and then every 12 h, until 6 days after the event.
+Lead and Schedule stop within 48 hours: the browser sends them too, and Meta
+counts the two copies once only when both arrive in that time (§1.2). The desk's Meta check goes red once an event has failed 5 tries. PageView is not in the ledger and is not retried.
 
 **Rules for every event**
 - Only `www.swapnilumbarkarfitness.in` sends (`lib/tracking-host.ts`).
@@ -52,6 +54,9 @@ sends in all. PageView is not in the ledger and is not retried.
   code or use a separate test dataset. On his own devices the browser pushes
   `owner_test` in place of `lead` and `schedule`.
 - `custom_data` never holds a quiz answer, a score or a city.
+- Her city goes only as the hashed `ct` match key, cleaned in one place
+  (`lib/meta-city.ts`): "Delhi NCR" is `delhi`; "Kerala", "Somewhere else" and
+  an empty value send no `ct`.
 - Her lead id is removed from the page address before tracking loads.
 
 **Not sent to Meta**: QualifiedLead, QualifiedSchedule, InitiateCheckout,
@@ -128,13 +133,17 @@ gets 409 and any other name 400. The dataLayer `page_view` push is separate, and
 no live tag listens to it.
 
 **Lead.** `DecodeQuiz` makes the id, posts it to `/api/quiz-lead` as
-`leadEventId`, and passes it to `trackLead`. No id posted, no server Lead. When
+`leadEventId`, and passes it to `trackLead`. No id posted, or one that is not in
+the browser's `lead_<unix>_<rand4>` form, no server Lead. When
 the bot check is on, the browser pushes after the server has answered, and a
 submission that was not verified sends neither leg. Tag 96 matches on em, ph, fn
 and external_id from `metaUserData`.
 
-**QuizComplete.** The same `/api/quiz-lead` request, in `after()`, only for the
-`/decode` quiz.
+**QuizComplete.** The same `/api/quiz-lead` request, only for the `/decode` quiz.
+Lead and QuizComplete start as soon as D1 holds her submission, before the sheet
+write, and are held by `after()`. When D1 could not store it, they start once
+the sheet has her. The page sends the request with `keepalive`, so it finishes
+when she closes the page.
 
 **Schedule** (the event the ads optimise for). `/booking-confirmed` takes the
 booking from the hand-off `/session-booked` leaves in the tab's sessionStorage
@@ -142,7 +151,8 @@ booking from the hand-off `/session-booked` leaves in the tab's sessionStorage
 that hand-off is there and under 30 minutes old. Where sessionStorage is refused
 there is no browser leg, and the server leg still sends the same id. The server
 leg is `/api/cal-webhook` on BOOKING_CREATED of the 60-minute event only: a
-reschedule, a cancel or a booking of another event sends nothing. There is no direct `fbq` call beside tag 77.
+reschedule, a cancel or a booking of another event sends nothing. external_id is
+the visitor id in the booking; a booking without one sends none. There is no direct `fbq` call beside tag 77.
 
 **CallHeld** (custom). One sender, `sendCallHeld`, with action_source phone_call
 and event_time = the start of the call. Three callers, all passing the booking
@@ -154,7 +164,8 @@ uid, so one call is one event:
 
 Not sent for a no-show, with no booking uid, with no email and no phone, for the
 owner's own test without a test code, or for a call more than 7 days old. No
-custom_data. From the desk it also carries her stored fbc, fbp and visitor id.
+custom_data. All three also send her stored fbc, fbp and visitor id
+(`lib/call-signals.ts` for the two Fathom ones).
 
 **Purchase.** The programme sale, with action_source phone_call and event_time =
 when she paid.
@@ -167,8 +178,10 @@ when she paid.
   "Part payment" sends the amount received. The automatic sale job
   (`lib/jobs/sale-auto.ts`) uses it too, and runs only while `AUTOMATION_JOBS`
   is `on`.
-- *Once per woman.* If any of her rows is already stamped "Meta Sent", nothing
-  is sent. The stamp is written only after Meta accepted the event.
+- *Once per woman.* If any row of hers is already stamped "Meta Sent", or the
+  ledger holds a Purchase under another row's lead id, nothing is sent
+  (`lib/program-sent.ts`). The stamp is written only once Meta has the event,
+  on every row of hers, by the live send and by the retry job.
 - *Old sales.* A sale older than 7 days is never sent, by either path. It can be
   recorded only.
 
@@ -177,7 +190,7 @@ The browser has no Purchase leg, and none may be added.
 **Stored click ids**: the Leads columns "FBC" and "FBP" hold the `_fbc` and
 `_fbp` values her browser had at quiz time, written once by `/api/quiz-lead` and
 never replaced (`lib/click-ids.ts`). The code finds both columns by header name
-and never creates them. `CallHeld` (desk) and `Purchase` read them at send time;
+and never creates them. `CallHeld` and `Purchase` read them at send time;
 `Purchase` uses a stored FBC as it is and builds one from "FBclid" only when
 there is none.
 
@@ -399,3 +412,8 @@ Dated notes. None of this describes today.
 - **25-Dec-2026.** The Cashfree webhook sends the programme Purchase.
   `QualifiedSchedule` (`qsched_<uid>`) is no longer sent.
   `trackInitiateCheckout`, `trackViewContent` and `/api/booking` were removed.
+- **29-Dec-2026.** Lead and QuizComplete start before the sheet write. City as
+  one hashed match key. CallHeld from Fathom carries her stored click ids.
+  Schedule's external_id is the visitor id only. Retries run for days, and the
+  programme Purchase is held to one per woman across her rows. The two quiz
+  pushes for "not now" became one, `decode_gate_nurture`.

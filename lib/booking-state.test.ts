@@ -36,7 +36,9 @@ import {
   type BookingTrigger,
   type CalBookingPayload,
 } from "./booking-state.ts";
-import { LEAD_COLUMNS, RESERVED_INDEXES, colLetter, type SheetsClient } from "./lead-sheet.ts";
+import { LEAD_COLUMNS, RESERVED_INDEXES, colLetter, findLeadRowNumber, type SheetsClient } from "./lead-sheet.ts";
+import { whoPaid } from "./payment-owner.ts";
+import { PLACEHOLDER_EMAIL } from "./server-tracking.ts";
 import {
   istCalendarDate,
   phoneKey,
@@ -1324,13 +1326,13 @@ test("no metadata: today's row exactly, on both paths", () => {
   void _utm;
   const old = planBookingState({ trigger: "BOOKING_CREATED", booker: bookerFrom(withUtm({ leadId: null })), cols: colsWithoutUtm, nowIso: new Date(NOW).toISOString() });
   assert.deepEqual(old, base);
-  // The update path: S, T, U and nothing else.
-  const upd = plan("BOOKING_CREATED", leadRow());
+  // The update path, on a row that holds her email: S, T, U and nothing else.
+  const upd = plan("BOOKING_CREATED", leadRow({ email: EMAIL }));
   assert.deepEqual(upd.action === "update" && upd.cells.map((c) => c.index), [S, T, U]);
 });
 
 test("a matched row with UTM already present is not changed", () => {
-  const row = leadRow();
+  const row = leadRow({ email: EMAIL });
   row[C("UTM Source")] = "instagram";
   row[C("UTM Medium")] = "bio";
   row[C("UTM Campaign")] = "First Campaign";
@@ -1423,6 +1425,94 @@ test("the booking page and the sheet writer name the same five UTM keys, with on
   const { CAL_UTM_KEYS, CAL_UTM_MAX_LENGTH } = await import("./cal-metadata.ts");
   assert.deepEqual(BOOKING_UTM_COLUMNS.map((c) => c.key), [...CAL_UTM_KEYS]);
   assert.equal(BOOKING_UTM_MAX_LENGTH, CAL_UTM_MAX_LENGTH);
+});
+
+// ── Her email from the booking, on her own row ──────────────────────────────
+
+const E = C("Email");
+const emailCells = (p: ReturnType<typeof plan>) => (p.action === "update" ? p.cells.filter((c) => c.index === E) : null);
+
+test("a booking fills her blank Email cell, when she books and when she moves the call", () => {
+  assert.equal(LEAD_COLUMNS.find((l) => l.key === "email")?.pin, E, "the quiz writer's own Email column");
+  assert.equal(RESERVED_INDEXES.has(E), false);
+  for (const t of ["BOOKING_CREATED", "BOOKING_RESCHEDULED"] as const) {
+    assert.deepEqual(emailCells(plan(t, leadRow())), [{ index: E, value: EMAIL }], t);
+    // Only spaces counts as blank; the address is written without the spaces around it.
+    assert.deepEqual(emailCells(plan(t, leadRow({ email: "  " }), calPayload({ email: ` ${EMAIL} ` }))), [{ index: E, value: EMAIL }], t);
+  }
+});
+
+test("an Email cell that holds something is never changed, and a row that came back with no cells is not filled", () => {
+  for (const t of ["BOOKING_CREATED", "BOOKING_RESCHEDULED"] as const) {
+    for (const held of [EMAIL, "first@example.com", PLACEHOLDER_EMAIL]) {
+      assert.deepEqual(emailCells(plan(t, leadRow({ email: held }), calPayload({ email: "second@example.com" }))), [], `${t}: ${held}`);
+    }
+    assert.deepEqual(emailCells(plan(t, [])), [], `${t}: no cells`);
+  }
+});
+
+test("the shared placeholder, or a value that is not an email address, is never written to her row", () => {
+  for (const email of [PLACEHOLDER_EMAIL, PLACEHOLDER_EMAIL.toUpperCase(), "", "   ", "priya", "priya@example", "priya @example.com", `+91${PHONE}`]) {
+    for (const t of ["BOOKING_CREATED", "BOOKING_RESCHEDULED"] as const) {
+      const p = plan(t, leadRow(), calPayload({ email }));
+      assert.deepEqual(emailCells(p), [], `${t}: ${JSON.stringify(email)}`);
+      assert.deepEqual(p.action === "update" && p.cells.map((c) => c.index), [S, T, U], "the slot is written all the same");
+    }
+  }
+});
+
+test("the owner's own address, on a booking he makes for her, is never written to her row", () => {
+  for (const email of ["fitnessbyswapnil@gmail.com", "fitnessbyswapnil+call@gmail.com", "support@swapnilumbarkarfitness.in"]) {
+    for (const t of ["BOOKING_CREATED", "BOOKING_RESCHEDULED"] as const) {
+      assert.deepEqual(emailCells(plan(t, leadRow(), calPayload({ email }))), [], t);
+    }
+  }
+});
+
+test("a booking made under another phone number does not put its email on her row", () => {
+  for (const t of ["BOOKING_CREATED", "BOOKING_RESCHEDULED"] as const) {
+    assert.deepEqual(emailCells(plan(t, leadRow({ phone: OTHER_PHONE }))), [], t);
+    assert.deepEqual(emailCells(plan(t, leadRow({ phone: "" }))), [{ index: E, value: EMAIL }], `${t}: a row with no phone is matched by her lead id`);
+  }
+});
+
+test("a cancel writes no email", () => {
+  const p = plan("BOOKING_CANCELLED", leadRow({ s: BOOKED, t: "15 Sep 2026 10:00 AM", u: "10:00" }));
+  assert.deepEqual(p, { action: "update", rowNumber: 5, cells: [{ index: S, value: CANCELLED }], stampsCleared: false });
+});
+
+test("IO: a payment that arrives with only her email finds the row the booking filled", async () => {
+  const sheet = fakeLeads([leadRow(), leadRow({ leadId: "dq_other", phone: OTHER_PHONE, name: "Test Other" })]);
+  const other = [...rowsOf(sheet)[1]];
+  const column = (i: number) => sheet.grid.map((r) => String(r[i] ?? ""));
+  const paidRow = () =>
+    findLeadRowNumber({
+      leadIds: column(C("Lead ID")), phones: column(C("Phone")), emails: column(E),
+      leadId: "", phone: "", email: EMAIL, placeholderEmail: PLACEHOLDER_EMAIL,
+    });
+  assert.equal(paidRow(), undefined, "before the booking no row holds her email");
+
+  const { d, sent } = deps(sheet);
+  const out = await runBookingState("BOOKING_CREATED", calPayload(), d);
+  assert.equal(out.sheet, "updated");
+  assert.equal(rowsOf(sheet)[0][E], EMAIL);
+  assert.equal(paidRow(), 2);
+  assert.deepEqual(
+    whoPaid(
+      { leadIds: column(C("Lead ID")), phones: column(C("Phone")), emails: column(E), statuses: column(C("Status")) },
+      { leadId: "", phone: "", email: EMAIL },
+      paidRow(),
+    ),
+    { women: 1, rows: [2], own: [2], saleRow: 2, leadId: LEAD },
+  );
+
+  // One RAW cell on her row; row 1, the other woman's row and the confirmation are as before.
+  const write = sheet.ops.find((o) => o.kind === "batchUpdate")!;
+  assert.equal(write.option, "RAW");
+  assert.deepEqual(write.ranges!.filter((r) => r.startsWith(`Leads!${colLetter(E)}`)), [`Leads!${colLetter(E)}2`]);
+  assert.deepEqual(sheet.grid[0], LIVE_HEADER);
+  assert.deepEqual(rowsOf(sheet)[1], other);
+  assert.equal(sent.length, 1);
 });
 
 // ── The "decides with someone" marker (lib/partner-ask, WA-08) ───────────────

@@ -1138,13 +1138,19 @@ test("the store and the timed run cannot send: no Meta or WhatsApp sender, and n
 
 test("for a kept lead the route sends the same Lead and QuizComplete, with the same ids, from her own request", () => {
   const route = src("app/api/quiz-lead/route.ts");
-  // Only `lost` leaves before the Meta work; `kept` runs on to it.
+  // Stored: the Meta work starts from onStored, before the sheet is tried, and
+  // after() is handed its promise. Not stored: it waits for the sheet write,
+  // and `lost` leaves before it. Both are run in lib/quiz-lead-meta.test.ts.
   const save = route.indexOf("const saved = await saveQuizLead({");
   const lost = route.indexOf('if (saved.kind === "lost") return');
-  const fence = route.indexOf("if (str(payload.phone) && !unverified) {");
+  const fence = route.lastIndexOf("if (str(payload.phone) && !unverified) {");
   assert.ok(save > 0 && lost > save && fence > lost);
+  assert.match(route.slice(save, lost), /onStored: \(\) => after\(sendToMeta\(\)\),\s*write: async/);
+  assert.equal(route.match(/sendToMeta\b(?! above)/g)?.length, 3, "made once, called in those two places");
+  assert.ok(route.indexOf("after(sendToMeta);") > lost);
+  // Only `lost` leaves before the rest of the after() work; `kept` runs on to it.
   const between = route.slice(route.indexOf("\n", lost), fence).split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
-  assert.equal(between.match(/\breturn\b/g), null, "no other way out between the save and the Meta work");
+  assert.equal(between.match(/\breturn\b/g), null, "no other way out between the save and the rest");
   // One sender each, each with the id it always had.
   assert.equal(route.match(/sendCAPIEvent\(/g)?.length, 2);
   assert.match(route, /sendCAPIEvent\("QuizComplete", \{\s*eventId: `quiz_\$\{leadId\}`,/);
@@ -1403,6 +1409,38 @@ test("postWithBotCheck with the bot check on: a fresh token per try, and the one
   const refused = fakeFetch([403]);
   assert.equal((await postJsonWithBotCheck(fakeBot(true).bot, "/api/quiz-lead", BODY, refused.io)).status, 403);
   assert.equal(refused.bodies.length, 2, "a second refusal is final");
+});
+
+/** What `keepalive` was on each request. */
+async function keepaliveOf(body: Record<string, unknown>, answers: (number | Error)[] = [200], bot = fakeBot(false).bot) {
+  const seen: boolean[] = [];
+  const io = fakeFetch(answers).io;
+  const fetchImpl = (url: string, init: RequestInit) => {
+    seen.push(init.keepalive === true);
+    return io.fetchImpl(url, init);
+  };
+  await postJsonWithBotCheck(bot, "/api/quiz-lead", body, { ...io, fetchImpl });
+  return seen;
+}
+
+test("A1 the quiz post outlives the page: keepalive on every try the server answered", async () => {
+  assert.deepEqual(await keepaliveOf(POSTED), [true]);
+  assert.deepEqual(await keepaliveOf(POSTED, [500, 502, 200]), [true, true, true]);
+  assert.deepEqual(await keepaliveOf(POSTED, [403, 200], fakeBot(true).bot), [true, true]);
+});
+
+test("A1 a body near the browser's 64 KB for keepalive goes without it, counted in bytes and with the token", async () => {
+  const LIMIT = 64 * 1024;
+  assert.deepEqual(await keepaliveOf({ ...POSTED, note: "x".repeat(20_000) }), [true]);
+  for (const size of [LIMIT - 2_000, LIMIT, LIMIT * 3]) assert.deepEqual(await keepaliveOf({ note: "x".repeat(size) }), [false], String(size));
+  // 22,000 Devanagari letters are 66,000 bytes.
+  assert.deepEqual(await keepaliveOf({ note: "\u0905".repeat(22_000) }), [false]);
+  const bigToken = { ...fakeBot(true).bot, getToken: async () => "t".repeat(LIMIT) };
+  assert.deepEqual(await keepaliveOf(POSTED, [200], bigToken), [false]);
+});
+
+test("A1 a try that got no answer is followed by a plain one, so a browser that refused keepalive still posts her", async () => {
+  assert.deepEqual(await keepaliveOf(POSTED, [new TypeError("Failed to fetch"), 500, 200]), [true, false, false]);
 });
 
 // ── /api/lead-status: one sheet read a minute ───────────────────────────────

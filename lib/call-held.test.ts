@@ -230,6 +230,22 @@ test("a lookup that throws, or finds nothing, still sends the event exactly as b
   }
 });
 
+test("a lookup that never answers does not hold the event", async () => {
+  const { sent, send } = recorder();
+  const realError = console.error;
+  console.error = () => {};
+  try {
+    const out = await Promise.race([
+      sendCallHeld({ ...WOMAN, signals: () => new Promise(() => {}) }, { send, ...quiet, signalsTimeoutMs: 20 }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000)),
+    ]);
+    assert.equal(out?.result?.success, true);
+    assert.equal(sent.length, 1);
+  } finally {
+    console.error = realError;
+  }
+});
+
 test("only a value in Meta's own cookie format is passed on: anything else is dropped, never mended", async () => {
   const { sent, send } = recorder();
   await sendCallHeld(

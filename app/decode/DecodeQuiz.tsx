@@ -680,14 +680,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   useEffect(() => {
     if (done) window.dispatchEvent(new Event("decode-quiz-done"));
   }, [done]);
+  // One event for both, so it never says which answer it was. dataLayer only:
+  // no GTM tag reads it, and no Meta event is sent from it.
+  const nurtured = gatedOut || moneyGated;
   useEffect(() => {
-    if (gatedOut && !already) pushDL({ event: "decode_gate_nurture_timing" });
-  }, [gatedOut, already]);
-  // dataLayer only, like the timing one above: no GTM tag reads it, and no
-  // Meta event is sent from it.
-  useEffect(() => {
-    if (moneyGated && !already) pushDL({ event: "decode_gate_nurture_money" });
-  }, [moneyGated, already]);
+    if (nurtured && !already) pushDL({ event: "decode_gate_nurture" });
+  }, [nurtured, already]);
 
   const hasReport = a.report?.startsWith("Yes");
   const ms = done ? markers(a) : [];

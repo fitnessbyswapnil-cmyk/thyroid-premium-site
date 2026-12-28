@@ -16,6 +16,9 @@
  *  5. Purchase through lib/leads-mark sendWinOnce, which reads her row again,
  *     refuses a row already stamped, and stamps only after Meta accepted.
  *     The owner's own row goes to Test Events or nowhere (metaRoutingFor).
+ *     One Purchase per woman: a sale another row of hers already sent, or is
+ *     still sending, is not sent again, and a sent one is stamped on every row
+ *     of hers (lib/program-sent).
  *     The event id is programEventId of her Lead ID; the event time is the
  *     day she paid; the D1 ledger refuses an event id Meta already has. The
  *     value is the amount she really paid: on a part payment, what was
@@ -46,6 +49,7 @@ import {
 } from "./leads-mark.ts";
 import { ROW_CHANGED_ERROR, type RowIdentity } from "./mark-identity.ts";
 import { metaRoutingFor } from "./owner-filter.ts";
+import { heldByOtherRow, otherRowsOf, stampHerRows, writeStamps, type Her, type LeadsTab } from "./program-sent.ts";
 import { planSaleWrite, RECORD_ONLY_STATUS, saleRefusal, SALE_REFUSAL_REPLY } from "./record-only-sale.ts";
 import { NO_QUIZ_ROW_ERROR, NO_QUIZ_ROW_MESSAGE } from "./sale-place.ts";
 
@@ -110,7 +114,9 @@ type MetaOutcome = { status: string; tooOld?: boolean; detail?: ProgramConversio
  * here; if one did, the sender would answer too_old_not_sent and send nothing.
  *
  * The "Meta Sent" guard and stamp live in lib/leads-mark.ts (sendWinOnce), so
- * the rule that a re-marked win is never sent twice is tested there.
+ * the rule that a re-marked win is never sent twice is tested there. Her other
+ * rows are asked just before the send and stamped after it (lib/program-sent).
+ * A Test Events send is not held back by them: it is no sale of hers.
  */
 export async function sendWinToMeta(
   sheets: SheetsClient,
@@ -123,6 +129,9 @@ export async function sendWinToMeta(
   nowMs: number,
   identity: RowIdentity,
 ): Promise<MetaOutcome> {
+  const tab: LeadsTab = { sheets, spreadsheetId: sheetId, sheetName, header: cols.header };
+  /** Who the row being sent says she is, and whether it is known to be her only one. */
+  const her: { who?: Her; oneRow?: boolean } = {};
   return sendWinOnce({
     sheets,
     spreadsheetId: sheetId,
@@ -144,12 +153,24 @@ export async function sendWinToMeta(
         email: lead.email,
       });
       if (!routing.send) return { skipped: "owner_test_skipped" };
+      her.who = { leadId: lead.seed, phone: lead.phone };
+      const others = await otherRowsOf(tab, row, her.who);
+      her.oneRow = others?.length === 0;
+      const held = others && !routing.testCode ? await heldByOtherRow(others, lead.seed) : null;
+      if (held) {
+        // Meta has the sale: this row, and any other of hers without it, carries the stamp too.
+        if (held.stamp) await writeStamps(tab, new Map([row, ...others!.filter((r) => !r.metaSent).map((r) => r.row)].map((r) => [r, held.stamp!])));
+        return { skipped: held.status };
+      }
       return sendProgramConversion({
         ...lead,
         amount,
         closedAtMs,
         ...(routing.testCode ? { testCode: routing.testCode } : {}),
       }, nowMs);
+    },
+    onStamped: async ({ eventName, eventId }: ProgramConversionResult) => {
+      if (her.who && !her.oneRow) await stampHerRows(tab, [{ ...her.who, eventName, eventId, amount }]);
     },
   });
 }

@@ -52,6 +52,7 @@ import {
 } from "@/lib/fathom";
 import { fetchBookings } from "@/lib/cal-bookings";
 import { sendCallHeld } from "@/lib/call-held";
+import { storedSignals } from "@/lib/call-signals";
 import { extractCall, failedCount, EXTRACT_MODEL } from "@/lib/call-extract";
 import { writeCall, type CallFields } from "@/lib/crm-calls";
 import { recordFathomIngest } from "@/lib/fathom-health";
@@ -246,7 +247,18 @@ async function processMeeting(meeting: ReturnType<typeof normaliseMeeting>) {
   // as ever (call_<booking uid>). Its rules decide what goes: not attended,
   // the owner's own test, no identity or a call more than 7 days old is not
   // sent. It never throws, and it carries nothing about who was on the call.
-  await sendCallHeld({ attended, bookingUid: match.uid, occurredAt: fields.occurredAt ?? "", name: fields.name ?? "", email: fields.email ?? "", phone: fields.phone ?? "" });
+  // `signals` is her stored fbc, fbp and visitor id (lib/call-signals), as the
+  // desk tap sends them. The sender runs the lookup only when the event is
+  // going out; no row or a failed read, and the event goes without them.
+  await sendCallHeld({
+    attended,
+    bookingUid: match.uid,
+    occurredAt: fields.occurredAt ?? "",
+    name: fields.name ?? "",
+    email: fields.email ?? "",
+    phone: fields.phone ?? "",
+    signals: () => storedSignals({ phone: fields.phone, email: fields.email }),
+  });
   if (attended) {
     await autoThankYou({
       trigger: "fathom",

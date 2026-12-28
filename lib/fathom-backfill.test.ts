@@ -73,9 +73,11 @@ const BOOKINGS: BackfillBooking[] = [
 const TRANSCRIPTS: Record<string, string> = { rec_recent: HELD, rec_noshow: NO_SHOW, rec_owner: HELD, rec_done: HELD };
 
 type Wire = { name: string; eventId: string; testCode?: string };
+type Who = { phone?: string; email?: string };
+const SIGNALS = { fbc: "fb.1.1765000000000.TESTclick0001", fbp: "fb.1.1765000000000.1234567890", externalId: "visitor-test-0001" };
 
 function fakes(over: Partial<BackfillDeps> = {}) {
-  const seen = { transcripts: [] as string[], writes: [] as CallFields[], wire: [] as Wire[] };
+  const seen = { transcripts: [] as string[], writes: [] as CallFields[], wire: [] as Wire[], lookups: [] as Who[], userData: [] as Record<string, string>[] };
   const deps: BackfillDeps = {
     listMeetings: async () => MEETINGS,
     listBookings: async () => ({ bookings: BOOKINGS, error: "" }),
@@ -93,12 +95,17 @@ function fakes(over: Partial<BackfillDeps> = {}) {
       sendCallHeld(input, {
         now: () => NOW,
         testCodeEnv: undefined,
-        send: (async (name: string, opts: { eventId: string; testCode?: string }) => {
+        send: (async (name: string, opts: { eventId: string; testCode?: string; userData: Record<string, string> }) => {
           seen.wire.push({ name, eventId: opts.eventId, testCode: opts.testCode });
+          seen.userData.push(opts.userData);
           return { success: true };
         }) as never,
       }),
     previewCallHeld: (input) => planCallHeld(input, NOW, undefined),
+    readSignals: async (who) => {
+      seen.lookups.push(who);
+      return SIGNALS;
+    },
     now: () => NOW,
     ...over,
   };
@@ -138,6 +145,7 @@ test("DRY RUN lists the right calls: per recording, what would be written and wh
   // Nothing written, nothing sent; the inline transcript was not fetched again.
   assert.equal(seen.writes.length, 0);
   assert.equal(seen.wire.length, 0);
+  assert.deepEqual(seen.lookups, [], "and her stored signals were not looked up");
   assert.deepEqual(seen.transcripts, ["rec_recent", "rec_noshow", "rec_owner"]);
 });
 
@@ -179,6 +187,23 @@ test("LIVE: a September call is written as attendance only, and the owner's test
   );
   assert.equal(seen.writes.length, 2, "both rows written");
   assert.equal(seen.wire.length, 0, "nothing reached Meta");
+  assert.deepEqual(seen.lookups, [], "so nothing was looked up");
+});
+
+test("LIVE: her stored fbc, fbp and visitor id go with the event, looked up by her booking's phone and email, only for the one that goes", async () => {
+  const { deps, seen } = fakes();
+  await runFathomBackfill({ limit: 2, force: false, live: true }, deps);
+  assert.deepEqual(seen.lookups, [{ phone: "9999900001", email: "9999900001@example.com" }]);
+  assert.equal(seen.userData.length, 1);
+  assert.deepEqual([seen.userData[0].fbc, seen.userData[0].fbp], [SIGNALS.fbc, SIGNALS.fbp]);
+  assert.match(seen.userData[0].external_id, /^[a-f0-9]{64}$/, "the visitor id, hashed");
+});
+
+test("LIVE: a lookup that fails does not stop the event", async () => {
+  const { deps, seen } = fakes({ readSignals: async () => { throw new Error("sheets down"); } });
+  const { summary } = await runFathomBackfill({ limit: 1, force: false, live: true }, deps);
+  assert.equal(summary.callHeldSent, 1);
+  assert.deepEqual(Object.keys(seen.userData[0]).sort(), ["country", "em", "fn", "ph"]);
 });
 
 test("LIVE: a row he marked Reviewed is left alone and gets no CallHeld; a failure on one recording does not stop the next", async () => {

@@ -177,7 +177,14 @@ test("the route runs these same pieces, in this order, and hands CallHeld exactl
     "let fields: CallFields = record.fields;",
     "writeCall(fields)",
     "recordFathomIngest(Date.now())",
-    'await sendCallHeld({ attended, bookingUid: match.uid, occurredAt: fields.occurredAt ?? "", name: fields.name ?? "", email: fields.email ?? "", phone: fields.phone ?? "" });',
+    "await sendCallHeld({",
+    "attended,",
+    "bookingUid: match.uid,",
+    'occurredAt: fields.occurredAt ?? "",',
+    'name: fields.name ?? "",',
+    'email: fields.email ?? "",',
+    'phone: fields.phone ?? "",',
+    "signals: () => storedSignals({ phone: fields.phone, email: fields.email }),",
   ];
   let at = -1;
   for (const piece of order) {

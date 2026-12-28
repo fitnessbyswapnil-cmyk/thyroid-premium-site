@@ -548,8 +548,8 @@ test("fathom-webhook: the delivery contract and CallHeld are untouched; the hook
   assert.match(post, /after\(async \(\) => \{\s*try \{\s*await processMeeting\(meeting\);/);
   // Since TRK-06 the route's own fireCallHeld is gone: the call goes to the one
   // sender (lib/call-held) under the same booking uid, still before the hook.
-  const callHeld = "await sendCallHeld({ attended, bookingUid: match.uid, occurredAt: fields.occurredAt ?? \"\", name: fields.name ?? \"\", email: fields.email ?? \"\", phone: fields.phone ?? \"\" });";
-  assert.ok(src.includes(callHeld), "the CallHeld call changed");
+  const callHeld = /await sendCallHeld\(\{[\s\S]*?\n {2}\}\);/.exec(src)?.[0] ?? "";
+  assert.match(callHeld, /\battended,\s*bookingUid: match\.uid,/, "the CallHeld call changed");
   const tail = src.slice(src.indexOf(callHeld) + callHeld.length);
   assert.match(tail, /^\s*if \(attended\) \{\s*await autoThankYou\(\{\s*trigger: "fathom",/);
   assert.match(tail, /callStart: meeting\.startedAt \|\| booking\?\.startIso \|\| ""/);

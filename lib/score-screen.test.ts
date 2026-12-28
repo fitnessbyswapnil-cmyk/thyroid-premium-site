@@ -781,15 +781,15 @@ test("the canvas is drawn at two to three pixels a pixel, with no shadow and no 
 test("every event is the one it was: same names, same data, same places", () => {
   const sent = (src: string) =>
     [...src.matchAll(/\b(?:pushDL|trackLead|trackPurchase|clarityTag|fbq|gtag|sendServerEvent|generateEventId)\((?!\))[^;]*;|dispatchEvent\([^;]*;/g)].map((m) => m[0].replace(/\s+/g, " "));
-  // Taken from the quiz as it was before this screen, less the lead_tier tag (25-Dec-2026).
+  // Taken from the quiz as it was before this screen, less the lead_tier tag (25-Dec-2026),
+  // and with one gate event for both gates (29-Dec-2026).
   assert.deepEqual(sent(QUIZ), [
     'pushDL({ event: "decode_quiz_start" });',
     'clarityTag("funnel_stage", "quiz_started");',
     'pushDL({ event: "decode_quiz_answer", quiz_step: String(i + 1), quiz_question: q.id });',
     'pushDL({ event: "decode_quiz_answer", quiz_step: String(i + 1), quiz_question: "partner_on_call" });',
     'dispatchEvent(new Event("decode-quiz-done"));',
-    'pushDL({ event: "decode_gate_nurture_timing" });',
-    'pushDL({ event: "decode_gate_nurture_money" });',
+    'pushDL({ event: "decode_gate_nurture" });',
     'generateEventId("lead");',
     "trackLead(leadUser, leadEventId);",
     'pushDL({ event: "decode_gate_submitted" });',

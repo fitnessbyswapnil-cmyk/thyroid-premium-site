@@ -198,8 +198,9 @@ test("the money gate is decided from her answers by id, remembered, and announce
   assert.match(QUIZ, /const outcome = gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\);\s*rememberGateOutcome\(id, outcome\);/);
   assert.match(QUIZ, /gateOutcome: outcome,/, "the outcome rides to /api/quiz-lead for the Gate Outcome column");
   assert.match(QUIZ, /strictestGateOutcome\(remembered, gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\)\)/);
-  assert.match(QUIZ, /if \(gatedOut && !already\) pushDL\(\{ event: "decode_gate_nurture_timing" \}\);/);
-  assert.match(QUIZ, /if \(moneyGated && !already\) pushDL\(\{ event: "decode_gate_nurture_money" \}\);/);
+  // One event for both gates (lib/decode-gate-event.test.ts runs it).
+  assert.match(QUIZ, /const nurtured = gatedOut \|\| moneyGated;/);
+  assert.match(QUIZ, /if \(nurtured && !already\) pushDL\(\{ event: "decode_gate_nurture" \}\);/);
   // The resume link (and her WhatsApp "View my result" button) must show the
   // same screen: the sheet's verdict is read, and can only make it stricter.
   assert.match(QUIZ, /const fromSheet = normalizeGateOutcome\(d\?\.gate\);/);

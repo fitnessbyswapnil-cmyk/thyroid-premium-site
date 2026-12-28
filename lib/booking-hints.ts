@@ -34,6 +34,9 @@
  * every-15-minutes /api/cron/meta-retry run (so the limit holds even when no
  * quiz comes in for weeks), every save deletes them too, and a read ignores
  * them. fbc and fbp are Meta's own cookie values, kept on the same terms.
+ * A Schedule carries the hint's IP to Meta. If that send fails, the ledger
+ * keeps the event, IP included, until its last retry: at most 6 days after the
+ * booking (lib/ledger.ts, PRIVACY).
  * Never a name, phone or email.
  */
 import type { D1Database } from "./ledger.ts";

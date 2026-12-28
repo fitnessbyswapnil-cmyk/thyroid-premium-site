@@ -252,6 +252,10 @@ export function programmeCloseCells(o: {
  */
 export const META_SENT_HEADER = "Meta Sent";
 
+/** What that cell holds for a sale Meta accepted: when it was stamped, the event, the amount sent and the event id. */
+export const metaSentStamp = (sale: { eventName: string; eventId: string }, amount: number) =>
+  `${new Date().toISOString()}|${sale.eventName}|${amount}|${sale.eventId}`;
+
 /** The sale cell /api/admin/mark writes: the full agreed price of a programme sale. */
 export const CLOSED_HEADER = "Closed ₹";
 
@@ -336,6 +340,8 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
    */
   identity?: RowIdentity;
   send: (lead: WinLead) => Promise<R | SendSkipped>;
+  /** Called once Meta has the sale and this row is stamped. Never throws. */
+  onStamped?: (detail: R) => Promise<void>;
 }): Promise<{ status: string; tooOld?: boolean; detail?: R }> {
   const { sheets, spreadsheetId, sheetName, row, amount, cols, identity, send } = opts;
   const res = await sheets.spreadsheets.values.batchGet({
@@ -384,7 +390,8 @@ export async function sendWinOnce<R extends SendOutcome>(opts: {
     spreadsheetId,
     sheetName,
     row,
-    cells: [{ index: stamp.index, value: `${new Date().toISOString()}|${detail.eventName}|${amount}|${detail.eventId}` }],
+    cells: [{ index: stamp.index, value: metaSentStamp(detail, amount) }],
   });
+  await opts.onStamped?.(detail);
   return { status: "sent", tooOld: detail.timestampAdjusted, detail };
 }

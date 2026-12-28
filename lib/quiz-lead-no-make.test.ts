@@ -43,12 +43,16 @@ test("the rest of the quiz-lead flow is still wired", () => {
   assert.match(ROW, /const wrote = await writeQuizLead\(\{/);
   assert.match(WRITER, /sheets\.spreadsheets\.values\.batchUpdate\(/);
   assert.match(WRITER, /sheets\.spreadsheets\.values\.append\(/);
-  // Post-response work still uses after(), inside the bot-check fence.
-  const fence = ROUTE.indexOf("if (str(payload.phone) && !unverified) {");
-  assert.ok(fence > 0, "the bot-check fence for WhatsApp + Meta moved");
-  assert.ok(ROUTE.indexOf("after(async () => {", fence) > fence, "WhatsApp + Meta must still run in after()");
+  // Two bot-check fences: Meta's (sendToMeta, handed to after() above the
+  // sheet write) and WhatsApp's, whose work still runs in after().
+  const metaFence = ROUTE.indexOf("if (str(payload.phone) && !unverified) {");
+  const fence = ROUTE.lastIndexOf("if (str(payload.phone) && !unverified) {");
+  assert.ok(metaFence > 0 && fence > metaFence, "the bot-check fences for Meta and WhatsApp moved");
+  assert.ok(ROUTE.indexOf("after(async () => {", fence) > fence, "WhatsApp must still run in after()");
+  assert.match(ROUTE, /onStored: \(\) => after\(sendToMeta\(\)\),/, "Meta must still run in after()");
   // Lead CAPI and the WhatsApp welcome are still sent.
-  assert.ok(ROUTE.indexOf('sendCAPIEvent("Lead"') > fence, "server Lead must still be sent");
+  const lead = ROUTE.indexOf('sendCAPIEvent("Lead"');
+  assert.ok(lead > metaFence && lead < fence, "server Lead must still be sent");
   // Since 2-Dec-2026 the welcome is her result (assessment_result_v1), sent
   // through the shared chain in lib/whatsapp.ts.
   assert.ok(ROUTE.indexOf("await sendQuizResult(") > fence, "WhatsApp welcome must still be sent");

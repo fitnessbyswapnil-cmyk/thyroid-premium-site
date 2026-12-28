@@ -206,8 +206,8 @@ export async function POST(req: NextRequest) {
 
     // Cal.com → here is machine-to-machine, so there are no browser cookies on
     // this request. The /book Cal embed forwards the visitor's first-party
-    // signals in booking metadata; we read them here (falling back to any cookie
-    // that happens to ride along, then to the booking uid for external_id).
+    // signals in booking metadata; we read them here (for fbc and fbp, falling
+    // back to any cookie that happens to ride along).
     const metadata = payload.metadata
     // The live Cal form's city question uses the slug "which-city"; the plain
     // "city" key belongs to the old /book flow's metadata. Read both, so the
@@ -216,9 +216,10 @@ export async function POST(req: NextRequest) {
       responseValue(payload.responses, 'city') ||
       responseValue(payload.responses, 'which-city') ||
       metaValue(metadata, 'city')
-    // SAME external_id the browser Schedule sends (visitor_id) so they match;
-    // uid only as a last resort. event_id (schedule_<uid>) is unchanged either way.
-    const externalId = metaValue(metadata, 'visitor_id') || uid
+    // SAME external_id the browser Schedule sends (visitor_id) so they match.
+    // With no visitor id in the booking, Schedule carries no external_id. The
+    // event_id (schedule_<uid>) is the same either way.
+    const externalId = metaValue(metadata, 'visitor_id')
     // Device and click signals saved from HER request at the quiz
     // (lib/booking-hints.ts), found by the lead id /session-booked passes to
     // Cal.com. See the user-data comment below for why. Fail-open: no hint, no
@@ -297,7 +298,7 @@ export async function POST(req: NextRequest) {
     // (esp. whether ct/fbc/fbp/external_id rode in via Cal booking metadata).
     const matchKeys = Object.keys(userData).filter((k) => userData[k as keyof typeof userData])
     console.log(
-      `[cal-webhook] Schedule match keys present: [${matchKeys.join(',')}] metadataPresent=${!!metadata} external_id_source=${metaValue(metadata, 'visitor_id') ? 'visitor_id' : 'uid'}`,
+      `[cal-webhook] Schedule match keys present: [${matchKeys.join(',')}] metadataPresent=${!!metadata} external_id_source=${externalId ? 'visitor_id' : 'none'}`,
     )
     console.log(
       `[cal-webhook] BOOKING_CREATED — sending Schedule CAPI: trigger=${trigger} uid=${uid} event_id=${eventId} test_event_code=${testCode || '(unset)'}`,

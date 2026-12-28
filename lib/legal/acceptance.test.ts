@@ -293,9 +293,21 @@ test("the quiz records a quiz_gate consent in after(), once the lead row is save
   assert.doesNotMatch(ROUTE, /if \(!payload\.consent\)|payload\.consent !== true/, "a post without the tick is not refused");
   // After the sheet write: a lead that was not saved leaves no record.
   assert.ok(ROUTE.indexOf('"sheet_write_failed"') < guard, "recorded only after the row is saved");
-  // Not inside the bot-check fence: an unverified lead is still a saved row.
-  const fence = ROUTE.indexOf("if (str(payload.phone) && !unverified) {");
-  assert.ok(fence > call, "outside the WhatsApp + Meta fence");
+  // Inside neither bot-check fence, the Meta one (sendToMeta, above the sheet
+  // write) nor the WhatsApp one: an unverified lead is still a saved row.
+  const fences = [...ROUTE.matchAll(/if \(str\(payload\.phone\) && !unverified\) \{/g)].map((m) => {
+    let end = m.index + m[0].length;
+    for (let depth = 1; depth > 0; end++) {
+      assert.ok(end < ROUTE.length, "the fence is closed");
+      if (ROUTE[end] === "{") depth++;
+      else if (ROUTE[end] === "}") depth--;
+    }
+    return { start: m.index, end, code: ROUTE.slice(m.index, end) };
+  });
+  assert.equal(fences.length, 2, "one fence for Meta, one for WhatsApp");
+  assert.match(fences[0].code, /sendCAPIEvent\("QuizComplete"[\s\S]*sendCAPIEvent\("Lead"/);
+  assert.match(fences[1].code, /sendQuizResult\(/);
+  for (const f of fences) assert.ok(call < f.start || call > f.end, "outside the fence");
   // The request header is read before the response, never inside after().
   const body = ROUTE.indexOf("await req.json()");
   const referer = ROUTE.indexOf('req.headers.get("referer")');

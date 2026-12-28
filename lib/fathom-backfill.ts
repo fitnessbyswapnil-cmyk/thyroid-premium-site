@@ -16,7 +16,8 @@
  * owner's own test and a booking with no email or phone are written to Calls
  * as attendance only and not sent. The event id is call_<booking uid>, so the
  * ledger skips a call the webhook or the desk tap already sent, and a re-run
- * cannot send twice.
+ * cannot send twice. Her stored fbc, fbp and visitor id ride along, as they do
+ * from the desk; the sender looks them up only for an event that is going out.
  *
  * WHAT IT DOES NOT DO. It never runs the paid AI call analysis (the row is
  * attendance, duration and talk share, from the transcript), and it never
@@ -27,18 +28,18 @@
  * Reviewed is never overwritten (lib/crm-calls).
  */
 import { matchBooking, transcriptCallRecord, type BookingCandidate, type FathomMeeting } from "./fathom.ts";
-import type { CallHeldInput, CallHeldOutcome, CallHeldPlan, CallHeldSkip } from "./call-held.ts";
+import type { CallHeldInput, CallHeldOutcome, CallHeldPlan, CallHeldSignals, CallHeldSkip } from "./call-held.ts";
 import type { CallFields } from "./crm-calls.ts";
 
 /**
  * Recordings per live run. Workers on the free plan allow 50 outside calls
- * per invocation: up to 17 go on listing meetings, bookings and existing
- * calls; each live recording costs up to 11 (its transcript 1, the Calls row
- * up to 4, the Meta send 1 and its D1 ledger calls up to 5); the ledger's
- * create-if-missing adds 1 once. 17 + 2 × 11 + 1 = 40.
+ * per invocation (D1 has its own, larger allowance): up to 18 go on listing
+ * meetings, bookings and existing calls; each live recording costs up to 11
+ * (its transcript 1, the Calls row 6, her stored signals 3, the Meta send 1),
+ * Google sign-ins included. 18 + 2 × 11 = 40.
  */
 export const LIVE_BATCH = 2;
-/** Recordings per dry run: each costs only its transcript. 17 + 20 = 37. */
+/** Recordings per dry run: each costs only its transcript. 18 + 20 = 38. */
 export const DRY_BATCH = 20;
 
 export type BackfillBooking = BookingCandidate & { phone?: string };
@@ -55,6 +56,8 @@ export type BackfillDeps = {
   sendCallHeld: (input: CallHeldInput) => Promise<CallHeldOutcome>;
   /** What sendCallHeld would decide now, with nothing sent. */
   previewCallHeld: (input: CallHeldInput) => CallHeldPlan;
+  /** Her stored fbc, fbp and visitor id (lib/call-signals storedSignals). */
+  readSignals: (who: { phone?: string; email?: string }) => Promise<CallHeldSignals | null>;
   now: () => number;
 };
 
@@ -144,6 +147,7 @@ export async function runFathomBackfill(
         name: fields.name ?? "",
         email: fields.email ?? "",
         phone: fields.phone ?? "",
+        signals: () => deps.readSignals({ phone: fields.phone, email: fields.email }),
       };
       const detail = `attendance from transcript (${heard.basis})`;
 

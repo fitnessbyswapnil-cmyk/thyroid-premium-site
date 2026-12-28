@@ -123,6 +123,9 @@ type QuizLeadPayload = {
   };
 };
 
+/** A Lead id as the browser makes it: generateEventId("lead") in app/lib/analytics.ts. */
+const LEAD_EVENT_ID = /^lead_\d{10}_[0-9a-z]{1,4}$/;
+
 const str = (v?: string) => (v ?? "").toString().trim().slice(0, 500);
 
 export async function POST(req: NextRequest) {
@@ -217,6 +220,109 @@ export async function POST(req: NextRequest) {
     console.warn(`[quiz-lead] bot check UNVERIFIED (${bot.reason}) leadId=${str(payload.leadId) || "(none)"}: lead saved and marked; WhatsApp and Meta skipped`);
   }
 
+  // Is this the owner testing his own quiz? Decided once, here, from the name,
+  // email and phone on the submission (lib/owner-filter metaRoutingFor): his
+  // phone, his email, or a name that starts with his. A real woman's QuizComplete and Lead always go out
+  // with no test code, even if META_TEST_EVENT_CODE is set. His go out under
+  // that code when it is a valid TEST code, and are not sent at all when it is
+  // not, so his own run-throughs stop counting as real conversions. Event ids
+  // and the ledger are unchanged. The sheet row and WhatsApp are not affected.
+  const metaRouting = metaRoutingFor({ name: str(payload.name), email: str(payload.email), phone: str(payload.phone) });
+  const metaTestCode = metaRouting.send && metaRouting.testCode ? { testCode: metaRouting.testCode } : {};
+
+  // QuizComplete and Lead → Meta, for this one submission. Called in one of
+  // two places: as soon as D1 has her, before the sheet is tried, or, when
+  // nothing could be stored, after the sheet write that saved her. A repeat of
+  // the submission carries the same two ids, and the ledger sends each id once
+  // (lib/server-tracking sendWithLedger). Never rejects. A submission the bot
+  // check did not verify sends nothing.
+  const sendToMeta = async (): Promise<void> => {
+    if (str(payload.phone) && !unverified) {
+      const phone = str(payload.phone);
+      const name = str(payload.name);
+      const leadId = str(payload.leadId);
+
+      // QuizComplete → Meta, server-side: she finished the /decode quiz.
+      // custom_data is value and currency ONLY (lib/meta-custom-data.ts). Her
+      // pattern score, tier and decides_alone flag used to travel too; they
+      // are built from her thyroid answers, this dataset is flagged under
+      // Meta's health-data terms (lib/tracking-host.ts), and they stay in the
+      // sheet, which is where the CRM reads them. Never a diagnosis,
+      // medication or symptom either.
+      if (str(payload.source) === "decode_quiz" && typeof payload.patternScore === "number" && leadId) {
+        try {
+          if (metaRouting.send) {
+            const at = payload.attribution ?? {};
+            // fbc: the one value decided at the top of POST (lib/fbc.ts).
+            const r = await sendCAPIEvent("QuizComplete", {
+              eventId: `quiz_${leadId}`,
+              sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
+              userData: buildUserData({ phone, firstName: name.split(" ")[0] || "", email: str(payload.email), externalId: at.visitor_id || undefined, fbc, fbp: at.fbp || undefined, clientIp, userAgent, country: "in", city: str(payload.city) }),
+              customData: quizCompleteCustomData(),
+              ...metaTestCode,
+            });
+            console.log(`[quiz-lead] QuizComplete → Meta leadId=${leadId} score=${payload.patternScore} result=${JSON.stringify(r).slice(0, 160)}`);
+          } else {
+            console.log(`[quiz-lead] QuizComplete owner test, not sent leadId=${leadId}`);
+          }
+        } catch (e) {
+          console.error("[quiz-lead] QuizComplete failed (swallowed):", e instanceof Error ? e.message : String(e));
+        }
+      }
+
+      // Lead → Meta, server-side. The SECOND leg of a pair whose first leg is
+      // the browser pixel; both carry the same event_id, so Meta keeps one.
+      //
+      // Why this exists: until now Lead had no server leg anywhere on the live
+      // funnel. /decode's gate fires trackLead(), which only pushes to the
+      // dataLayer, and /schedule's own /api/events Lead is behind
+      // `if (!existingLeadId)` — always false here, because the quiz created
+      // the lead id first. So every Lead depended on fbq surviving in her
+      // browser. The ledger shows the traffic this matters for: a real quiz
+      // completion on 18-Sep came through the Instagram in-app webview, which
+      // is exactly where an ad blocker, ITP or a locked-down webview drops the
+      // pixel and the conversion is simply never counted.
+      //
+      // Deduplication is the whole risk, so it is made structural rather than
+      // careful: the id is MINTED BY THE BROWSER and passed in. No id, or one
+      // that is not in the browser's format (LEAD_EVENT_ID), no send. A caller
+      // that never fired a browser Lead cannot accidentally produce a lone
+      // server one, and the browser can never produce an id this leg does not
+      // match.
+      //
+      // The `!unverified` on the enclosing block is what keeps the two legs
+      // agreeing under the bot check: the browser withholds Lead until the
+      // server says the submission was verified, and an unverified submission
+      // never reaches this line either.
+      const leadEventId = str(payload.leadEventId);
+      if (leadEventId) {
+        try {
+          if (!LEAD_EVENT_ID.test(leadEventId)) {
+            console.warn(`[quiz-lead] Lead not sent: its id is not in the browser's format leadId=${leadId || "(none)"}`);
+          } else if (metaRouting.send) {
+            const at = payload.attribution ?? {};
+            // fbc: the same one value QuizComplete and the booking hint carry.
+            const r = await sendCAPIEvent("Lead", {
+              eventId: leadEventId,
+              sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
+              userData: buildUserData({ phone, firstName: name.split(" ")[0] || "", email: str(payload.email), externalId: at.visitor_id || undefined, fbc, fbp: at.fbp || undefined, clientIp, userAgent, country: "in", city: str(payload.city) }),
+              // Matches what the browser leg already puts in the dataLayer
+              // (PRODUCT carries FREE_CALL_VALUE and "INR"), so the two halves
+              // of the dedup pair do not disagree about what a Lead is worth.
+              customData: { value: LEAD_VALUE, currency: CURRENCY },
+              ...metaTestCode,
+            });
+            console.log(`[quiz-lead] Lead → Meta event_id=${leadEventId} leadId=${leadId} result=${JSON.stringify(r).slice(0, 160)}`);
+          } else {
+            console.log(`[quiz-lead] Lead owner test, not sent event_id=${leadEventId} leadId=${leadId}`);
+          }
+        } catch (e) {
+          console.error("[quiz-lead] Lead failed (swallowed):", e instanceof Error ? e.message : String(e));
+        }
+      }
+    }
+  };
+
   // Does her welcome WhatsApp wait for the five-minute poll? Set below only
   // when the "due" stamp is actually placed in her row; if it is not, the
   // welcome goes out straight away exactly as before, so no woman loses it.
@@ -225,7 +331,8 @@ export async function POST(req: NextRequest) {
   // Her submission is stored in D1 first, then the sheet is tried (SEC-06,
   // lib/lead-outbox.ts). The sheet write itself is lib/quiz-lead-row.ts: the
   // header read, the column placer, her click-id cells and update-or-append
-  // of her row, as before.
+  // of her row, as before. Once D1 has her, and before the sheet is tried,
+  // her Meta events start (sendToMeta above).
   //   written  the sheet has her. The D1 row is marked done, and its stored
   //            copy erased, once her answer has gone.
   //   kept     the sheet write failed and D1 has her. She gets her usual
@@ -240,6 +347,9 @@ export async function POST(req: NextRequest) {
     leadId: str(payload.leadId),
     receivedAt: rowAt.getTime(),
     stored: { v: 1, at: rowAt.toISOString(), unverified, payload: leadRowPayload(payload), clickIds },
+    // A promise, not a callback: after() holds it from this moment, while a
+    // callback would wait for the response, and so for the sheet.
+    onStored: () => after(sendToMeta()),
     write: async () => {
       const { sheets, sheetId } = await getSheetsClient();
       return writeQuizLeadRow({ sheets, sheetId, sheetName: SHEET_NAME, payload, unverified, at: rowAt.toISOString(), clickIds });
@@ -255,6 +365,9 @@ export async function POST(req: NextRequest) {
       after(async () => {
         await markLeadWritten(await getLedgerDb(), outboxId, Date.now());
       });
+    } else {
+      // Nothing was stored, so her events waited for the sheet write above.
+      after(sendToMeta);
     }
   } else {
     // Kept: her first message is never sent from here. Whether her row is
@@ -296,16 +409,6 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Is this the owner testing his own quiz? Decided once, here, from the name,
-  // email and phone on the submission (lib/owner-filter metaRoutingFor): his
-  // phone, his email, or a name that starts with his. A real woman's QuizComplete and Lead always go out
-  // with no test code, even if META_TEST_EVENT_CODE is set. His go out under
-  // that code when it is a valid TEST code, and are not sent at all when it is
-  // not, so his own run-throughs stop counting as real conversions. Event ids
-  // and the ledger are unchanged. The sheet row and WhatsApp are not affected.
-  const metaRouting = metaRoutingFor({ name: str(payload.name), email: str(payload.email), phone: str(payload.phone) });
-  const metaTestCode = metaRouting.send && metaRouting.testCode ? { testCode: metaRouting.testCode } : {};
-
   // First-touch WhatsApp. Since 1-Dec-2026 it is queued in her row and sent by
   // the five-minute poll ~10 minutes later, unless she has booked by then
   // (lib/welcome-plan.ts); it is sent from here only if the queue stamp could
@@ -346,89 +449,13 @@ export async function POST(req: NextRequest) {
         // runs for a bot-check failure. Never throws, gives up after 2 s.
         // Her fbc/fbp ride along as a FALLBACK for bookings that reach Cal.com
         // without them. fbc is the one value decided at the top of POST, the
-        // same string QuizComplete and Lead carry below; fbp is the page's
+        // same string QuizComplete and Lead carry; fbp is the page's
         // value, else the cookie read at the top of POST.
         // Nothing here touches the request: after() runs once it has gone.
         if (leadId) {
           const hintAt = payload.attribution ?? {};
           const hintFbp = hintAt.fbp || cookieFbp;
           await saveBookingHint(await getLedgerDb(), { leadId, ip: clientIp, ua: userAgent, fbc, fbp: hintFbp, at: Date.now() });
-        }
-
-        // QuizComplete → Meta, server-side: she finished the /decode quiz.
-        // custom_data is value and currency ONLY (lib/meta-custom-data.ts). Her
-        // pattern score, tier and decides_alone flag used to travel too; they
-        // are built from her thyroid answers, this dataset is flagged under
-        // Meta's health-data terms (lib/tracking-host.ts), and they stay in the
-        // sheet, which is where the CRM reads them. Never a diagnosis,
-        // medication or symptom either.
-        if (str(payload.source) === "decode_quiz" && typeof payload.patternScore === "number" && leadId) {
-          try {
-            if (metaRouting.send) {
-              const at = payload.attribution ?? {};
-              // fbc: the one value decided at the top of POST (lib/fbc.ts).
-              const r = await sendCAPIEvent("QuizComplete", {
-                eventId: `quiz_${leadId}`,
-                sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
-                userData: buildUserData({ phone, firstName: name.split(" ")[0] || "", email: str(payload.email), externalId: at.visitor_id || undefined, fbc, fbp: at.fbp || undefined, clientIp, userAgent, country: "in" }),
-                customData: quizCompleteCustomData(),
-                ...metaTestCode,
-              });
-              console.log(`[quiz-lead] QuizComplete → Meta leadId=${leadId} score=${payload.patternScore} result=${JSON.stringify(r).slice(0, 160)}`);
-            } else {
-              console.log(`[quiz-lead] QuizComplete owner test, not sent leadId=${leadId}`);
-            }
-          } catch (e) {
-            console.error("[quiz-lead] QuizComplete failed (swallowed):", e instanceof Error ? e.message : String(e));
-          }
-        }
-
-        // Lead → Meta, server-side. The SECOND leg of a pair whose first leg is
-        // the browser pixel; both carry the same event_id, so Meta keeps one.
-        //
-        // Why this exists: until now Lead had no server leg anywhere on the live
-        // funnel. /decode's gate fires trackLead(), which only pushes to the
-        // dataLayer, and /schedule's own /api/events Lead is behind
-        // `if (!existingLeadId)` — always false here, because the quiz created
-        // the lead id first. So every Lead depended on fbq surviving in her
-        // browser. The ledger shows the traffic this matters for: a real quiz
-        // completion on 18-Sep came through the Instagram in-app webview, which
-        // is exactly where an ad blocker, ITP or a locked-down webview drops the
-        // pixel and the conversion is simply never counted.
-        //
-        // Deduplication is the whole risk, so it is made structural rather than
-        // careful: the id is MINTED BY THE BROWSER and passed in. No id, no
-        // send. A caller that never fired a browser Lead cannot accidentally
-        // produce a lone server one, and the browser can never produce an id
-        // this leg does not match.
-        //
-        // The `!unverified` on the enclosing block is what keeps the two legs
-        // agreeing under the bot check: the browser withholds Lead until the
-        // server says the submission was verified, and an unverified submission
-        // never reaches this line either.
-        const leadEventId = str(payload.leadEventId);
-        if (leadEventId) {
-          try {
-            if (metaRouting.send) {
-              const at = payload.attribution ?? {};
-              // fbc: the same one value QuizComplete and the booking hint carry.
-              const r = await sendCAPIEvent("Lead", {
-                eventId: leadEventId,
-                sourceUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz",
-                userData: buildUserData({ phone, firstName: name.split(" ")[0] || "", email: str(payload.email), externalId: at.visitor_id || undefined, fbc, fbp: at.fbp || undefined, clientIp, userAgent, country: "in" }),
-                // Matches what the browser leg already puts in the dataLayer
-                // (PRODUCT carries FREE_CALL_VALUE and "INR"), so the two halves
-                // of the dedup pair do not disagree about what a Lead is worth.
-                customData: { value: LEAD_VALUE, currency: CURRENCY },
-                ...metaTestCode,
-              });
-              console.log(`[quiz-lead] Lead → Meta event_id=${leadEventId} leadId=${leadId} result=${JSON.stringify(r).slice(0, 160)}`);
-            } else {
-              console.log(`[quiz-lead] Lead owner test, not sent event_id=${leadEventId} leadId=${leadId}`);
-            }
-          } catch (e) {
-            console.error("[quiz-lead] Lead failed (swallowed):", e instanceof Error ? e.message : String(e));
-          }
         }
 
         // A Cal.com booking is not a quiz completion, and /api/booking-payment

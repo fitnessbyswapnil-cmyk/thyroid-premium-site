@@ -9,8 +9,9 @@
  *             days) and "silent_after_slot" (a held call with no recording 24
  *             hours after it ended) are alerts; "unknown", "slots_unknown" and
  *             "no_ingest" (nothing ever ingested) are unknown
- *   meta      a Meta event was given up on ('dead') in the last 24 hours,
- *             the same count GET /api/health reads (lib/poll-health)
+ *   meta      a Meta event was given up on ('dead') in the last 24 hours, or
+ *             is still failing after five tries, the same count GET
+ *             /api/health reads (lib/poll-health)
  *   cron      the five-minute job has not reported a run in 20 minutes, the
  *             same rule as Today's red line (lib/poll-health pollStatus)
  * The dot is red when any check is "alert". "unknown" (a store that could not
@@ -50,7 +51,7 @@ export type HealthAlertInputs = {
   waFailureRate: number | null;
   /** lib/fathom-health fathomHealth's reason. null: it could not be asked. */
   fathom: FathomHealthReason | null;
-  /** Meta events gone 'dead' in the last 24 hours. null: unreadable. */
+  /** Meta events gone 'dead' in the last 24 hours, or still failing after five tries. null: unreadable. */
   deadMetaEvents24h: number | null;
   /**
    * The five-minute job's last heartbeat, epoch ms. null: no run has ever
@@ -97,7 +98,7 @@ export function healthDot(i: HealthAlertInputs, now: number): HealthDot {
 
   const dead = i.deadMetaEvents24h;
   set("meta", dead === null || !Number.isFinite(dead) ? "unknown" : dead > 0 ? "alert" : "ok",
-    `Meta: ${dead} event${dead === 1 ? "" : "s"} failed for good in the last 24 hours.`);
+    `Meta: ${dead} event${dead === 1 ? "" : "s"} could not be delivered after repeated tries.`);
 
   const poll = i.pollLastRunAt === undefined ? null : pollStatus(i.pollLastRunAt, now);
   set("cron", poll === null ? "unknown" : poll.stale ? "alert" : "ok", pollBannerText(poll));

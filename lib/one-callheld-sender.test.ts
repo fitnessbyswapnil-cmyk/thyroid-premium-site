@@ -55,7 +55,7 @@ const UID = "TESTuidCallHeld0001";
 const LEAD = { name: "Test Lead", email: "lead@example.com", phone: "9999900001" };
 const AT = (agoMs: number) => new Date(NOW - agoMs).toISOString();
 
-/** What /api/fathom-webhook hands the sender: no signals. */
+/** What /api/fathom-webhook hands the sender, less the lookup of her signals. */
 const fathomInput = (over: Partial<CallHeldInput> = {}): CallHeldInput => ({
   attended: true,
   bookingUid: UID,
@@ -333,12 +333,15 @@ test('the Fathom route does not contain sendCAPIEvent("CallHeld"): it hands the 
     assert.match(src, /bookingUid: match\.uid,/, `${f} keys it to the booking uid, so the id stays call_<uid>`);
     assert.equal(src.match(/\bsendCallHeld\(/g)?.length, 1, `${f} calls it once`);
   }
-  // The webhook passes the meeting's own time and no signals.
-  assert.ok(
-    read(FATHOM_ROUTES[0]).includes(
-      'await sendCallHeld({ attended, bookingUid: match.uid, occurredAt: fields.occurredAt ?? "", name: fields.name ?? "", email: fields.email ?? "", phone: fields.phone ?? "" });',
-    ),
-  );
+  // The webhook passes the meeting's own time, and her stored signals as a
+  // lookup the sender runs only when the event goes out. What it finds is run
+  // down to the request in lib/fathom-callheld-signals.test.ts.
+  const src = read(FATHOM_ROUTES[0]);
+  const from = src.indexOf("await sendCallHeld({");
+  const block = src.slice(from, src.indexOf("});", from));
+  assert.match(block, /occurredAt: fields\.occurredAt \?\? "",/);
+  assert.match(block, /signals: \(\) => storedSignals\(\{ phone: fields\.phone, email: fields\.email \}\),/);
+  assert.match(src, /import \{ storedSignals \} from "@\/lib\/call-signals";/);
   assert.equal(existsSync(root("app/api/admin/fathom-backfill/route.ts")), false, "the history pull is retired");
 });
 
