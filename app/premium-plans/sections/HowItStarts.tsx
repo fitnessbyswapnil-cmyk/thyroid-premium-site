@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Price, SectionHead } from "../ui";
 import { START } from "../copy";
-import { FACILITIES, MONTHS, PRO } from "../plans";
+import { MONTHS, PRO } from "../plans";
 import { QUESTIONS } from "../start/quiz";
 
 function Tick() {
@@ -60,7 +60,7 @@ function Receiving() {
     <div className="pp-phone">
       <span className="pp-phone__cam" />
       <p className="pp-phone__name">{PRO.name}</p>
-      {[FACILITIES.diet, FACILITIES.workout, FACILITIES.grocery].map(({ label }) => (
+      {START.first.map((label) => (
         <p key={label} className="pp-phone__row">
           <span>{label}</span>
           <Tick />

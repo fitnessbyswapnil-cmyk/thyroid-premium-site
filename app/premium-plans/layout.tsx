@@ -10,6 +10,7 @@ import "./css/look/night-motion.css";
 import "./css/look/night-desktop.css";
 import "./premium-plans.css";
 import "./css/hero.css";
+import "./css/method.css";
 import "./css/results.css";
 import "./css/work-on.css";
 import "./css/why.css";
@@ -60,7 +61,7 @@ const wide = localFont({
 
 const TITLE = "3-Month Fat Loss Plans | Swapnil Umbarkar";
 const DESCRIPTION =
-  "A 3-month diet and workout plan made for your body, your food and your work hours. Home food, home or gym, all in one app.";
+  "3 diet plans and 3 workout plans for 3 months, made for your body, your food and your work hours. Home food, home or gym, all in one app.";
 
 // openGraph and twitter are written out whole: Next replaces the root layout's
 // objects, it does not merge into them.

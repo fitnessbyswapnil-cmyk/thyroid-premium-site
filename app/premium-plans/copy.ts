@@ -2,7 +2,7 @@
  * Every word on /premium-plans that is not a price (plans.ts) or a client
  * figure (results.ts). Simple English, short sentences.
  *
- * THE GOALS: each plan has its own kilos, always worded as a goal, and GOAL_NOTE
+ * THE GOALS: each plan has its own kilos, and GOAL_NOTE, which calls them a goal,
  * stands next to them at reading size. lib/premium-plans.test.ts fails if a
  * figure shows without the note.
  */
@@ -20,12 +20,25 @@ export const GOAL_NOTE =
   "A goal, not a guarantee. It is for people who have that much to lose. Results differ from person to person.";
 
 export const HERO = {
-  label: "For busy men and women",
-  titleStart: "Your 3-month goal: lose",
-  titleRest: "Build muscle. Get stronger. Eat home food.",
-  line: "A diet and workout plan made for your body, your food and your work hours. All in one app.",
-  button: "See the 2 plans",
-  under: `${MONTHS} months · from ${rupees(FROM_PRICE)}`,
+  say: "I will help you lose",
+  when: `in ${MONTHS} months`,
+  by: "with my",
+  method: "B.U.R.N. Method",
+  line: "Eat home food. Build muscle. Boost your metabolism.",
+  whose: `This is the goal on ${PRO.name}.`,
+  button: "Start my fat loss",
+};
+
+/** The four letters of HERO.method, in order. Each step is in both plans. */
+export const METHOD = {
+  label: "The system",
+  title: `The ${HERO.method.replace(" ", "\u00a0")}`,
+  steps: [
+    { letter: "B", h: "Build your food plan", p: "Your diet is made from the home food you already eat." },
+    { letter: "U", h: "Up your metabolism", p: "Strength workouts build muscle. Muscle burns a little more energy, even at rest." },
+    { letter: "R", h: "Record your progress", p: "Your food, weight and workouts go in one tracker." },
+    { letter: "N", h: "New plan every month", p: "Your body changes, so your diet and workout change too." },
+  ],
 };
 
 export const WALL = { label: "Results", title: "Real clients. Real photos.", chats: "WhatsApp chats from two more clients" };
@@ -68,14 +81,14 @@ export const INSIDE: { label: string; title: string; both: string; pro: string; 
   both: "In both plans",
   pro: `Only in ${PRO.name}`,
   cards: [
-    { icon: "diet", h: "Diet plan", p: "Made for your body, from the home food you already eat." },
-    { icon: "workout", h: "Workout plan", p: "For home or gym, at your level." },
-    { icon: "fatLoss", h: "Fat loss schedule", p: "What to do each week to bring body fat down." },
+    { icon: "diet", h: "3 diet plans", p: "A new one every month, from the home food you already eat." },
+    { icon: "workout", h: "3 workout plans", p: "A new one every month, for home or gym, at your level." },
     { icon: "grocery", h: "Grocery list", p: "What to buy each week." },
     { icon: "tracker", h: "Tracker and planner", p: "Your food, weight and workouts in one place." },
-    { icon: "demos", h: "Exercise demos", p: "See how to do your exercises." },
     { icon: "abs", h: "Abs builder plan", p: "Training for your abs. How much shows depends on your body fat.", pro: true },
     { icon: "muscle", h: "Muscle building schedule", p: "Which muscles to train on which day.", pro: true },
+    { icon: "fatLoss", h: "Fat loss schedule", p: "What to do each week to bring body fat down.", pro: true },
+    { icon: "demos", h: "Exercise demos", p: "See how to do your exercises.", pro: true },
     { icon: "review", h: "Progress review", p: "I check your progress every 2 weeks, in the app.", pro: true },
     { icon: "recipes", h: "Recipe book", p: "Simple recipes that fit your plan.", pro: true },
   ],
@@ -85,7 +98,7 @@ export const APP = {
   label: "The app",
   title: "Everything in one app",
   line: "Works on Android and iPhone.",
-  note: "Sample screens",
+  note: `Sample screens from ${PRO.name}`,
 };
 
 export const PLANS_HEAD = {
@@ -94,7 +107,8 @@ export const PLANS_HEAD = {
   sub: "Compare them side by side, then tap the one you want.",
   goal: "Goal: lose",
   compare: "What you get",
-  between: `${rupees(EXTRA_FOR_PRO)} more gets you a new plan every month, the abs builder, the muscle schedule, my reviews and the recipe book.`,
+  between: `${rupees(EXTRA_FOR_PRO)} more gets you the fat loss schedule, the abs builder, the muscle schedule, exercise demos, my reviews and the recipe book.`,
+  app: `Both plans run in one app, on Android and iPhone, for ${MONTHS} months.`,
 };
 
 export const START = {
@@ -103,8 +117,10 @@ export const START = {
   steps: [
     { h: `Answer ${QUESTIONS.length} questions.`, p: "About your body, food and routine. It takes about 2 minutes." },
     { h: "Pay on Cashfree.", p: `One payment for the full ${MONTHS} months. The fee is not refunded.` },
-    { h: "Get your plan.", p: "Your plan and app login come within 3 working days of payment, to the number or email you give." },
+    { h: "Get your plan.", p: "Your first diet plan, workout plan and app login come within 3 working days of payment, to the number or email you give." },
   ],
+  /** Ticked in the third step's picture. */
+  first: ["Diet plan 1", "Workout plan 1", "Grocery list"],
 };
 
 export const COACH = {
@@ -146,13 +162,13 @@ export const FAQ: { label: string; title: string; items: Faq[] } = {
     },
     {
       q: "What happens after I pay?",
-      a: "I make your plan from the answers you gave before paying. Your plan and app login come within 3 working days of payment, to the number or email you give in the questions.",
+      a: "I make your plans from the answers you gave before paying. Your first diet plan, workout plan and app login come within 3 working days of payment, to the number or email you give in the questions. After that you get a new diet plan and workout plan every month.",
     },
     { q: "Will I have to stop roti and rice?", a: "No. Your plan is built on the food you already eat." },
     { q: "Can I do this at home?", a: "Yes. In the questions, pick gym, home with some equipment, or home with no equipment." },
     {
       q: "Which plan should I take?",
-      a: `Take ${BASIC.name} if you can follow one plan on your own. Take ${PRO.name} if you also want abs and muscle training, a new plan every month and my review every 2 weeks.`,
+      a: `Take ${BASIC.name} if you want the diet, the workouts, the grocery list and the tracker, and can follow them on your own. Take ${PRO.name} if you also want abs and muscle training, exercise demos and my review every 2 weeks.`,
     },
     { q: "Do I get calls with you?", a: "No. These two plans run in the app. Pro has my review every 2 weeks." },
     {
@@ -175,4 +191,4 @@ export const LAST = {
   note: "Individual results vary. This is fitness coaching, not medical advice.",
 };
 
-export const STICKY = { text: `3-month plans from ${rupees(FROM_PRICE)}`, button: "See plans" };
+export const STICKY = { text: `3-month plans from ${rupees(FROM_PRICE)}`, button: "Start" };

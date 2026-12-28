@@ -7,6 +7,7 @@ import Hero from "./sections/Hero";
 import HowItStarts from "./sections/HowItStarts";
 import Inside from "./sections/Inside";
 import LastCall from "./sections/LastCall";
+import Method from "./sections/Method";
 import Plans from "./sections/Plans";
 import ResultsWall from "./sections/ResultsWall";
 import StickyBar from "./sections/StickyBar";
@@ -28,6 +29,9 @@ export default function PremiumPlansPage() {
       <SaleSwitch />
       <RevealOnScroll />
       <Hero />
+      <div className="band-sand">
+        <Method />
+      </div>
       <div className="band-clinic">
         <ResultsWall />
         <ButtonRow />

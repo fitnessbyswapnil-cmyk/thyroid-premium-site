@@ -51,10 +51,6 @@
 }
 .premium-plans.decode-premium.look-night .pp-coach-word {
   display: block;
-  overflow: hidden;
-}
-.premium-plans.decode-premium.look-night .pp-coach-word > span {
-  display: block;
 }
 .premium-plans.decode-premium.look-night .pp-coach-role {
   display: block;
@@ -109,7 +105,7 @@
   border-radius: 12px;
   background: var(--n-card);
   text-align: center;
-  transition: transform 260ms var(--pp-ease), background-color 260ms var(--pp-ease);
+  transition: background-color 260ms var(--pp-ease);
 }
 .premium-plans.theme-clinic.decode-premium.look-night .pp-coach-certs .cred-thumb {
   border: 0;
@@ -131,9 +127,6 @@
   line-height: 1.3;
   color: var(--n-soft);
 }
-.premium-plans.theme-clinic.decode-premium.look-night .pp-coach-certs .cred-tile:active {
-  transform: scale(0.97);
-}
 .premium-plans.theme-clinic.decode-premium.look-night .pp-coach-certs .cred-tile:focus-visible {
   outline: 2px solid var(--n-accent);
   outline-offset: 3px;
@@ -142,7 +135,6 @@
 @media (hover: hover) and (pointer: fine) {
   .premium-plans.theme-clinic.decode-premium.look-night .pp-coach-certs .cred-tile:hover {
     background: var(--dp-sand);
-    transform: translateY(-4px);
   }
 }
 
@@ -220,35 +212,8 @@ html:has(.premium-plans .cred-dialog[open]) {
   }
 }
 
-/* ── Entrance: photo, name, lines one by one, then the certificates ── */
+/* ── Entrance: the three lines, one by one ── */
 @media screen and (prefers-reduced-motion: no-preference) {
-  .premium-plans.decode-premium.look-night .pp-coach-photo img {
-    transition: opacity 1200ms ease, transform 1400ms var(--pp-ease);
-  }
-  .premium-plans.decode-premium.look-night .pp-coach-photo.reveal-wait img {
-    opacity: 0;
-    transform: scale(1.05);
-    transition: none;
-  }
-
-  .premium-plans.decode-premium.look-night .pp-coach-word > span {
-    transition: transform 900ms var(--pp-ease);
-  }
-  .premium-plans.decode-premium.look-night .pp-coach-word + .pp-coach-word > span {
-    transition-delay: 90ms;
-  }
-  .premium-plans.decode-premium.look-night .pp-coach-role {
-    transition: opacity 550ms ease 400ms;
-  }
-  .premium-plans.decode-premium.look-night .reveal-wait .pp-coach-word > span {
-    transform: translateY(102%);
-    transition: none;
-  }
-  .premium-plans.decode-premium.look-night .reveal-wait .pp-coach-role {
-    opacity: 0;
-    transition: none;
-  }
-
   .premium-plans.decode-premium.look-night .pp-coach-lines li::before {
     transition: transform 900ms var(--pp-ease) var(--pp-wait, 0ms);
   }
@@ -270,42 +235,10 @@ html:has(.premium-plans .cred-dialog[open]) {
     transform: translateY(14px);
     transition: none;
   }
-
-  /* The three start as one stack behind the middle one and open like a hand
-     of cards. */
-  .premium-plans.decode-premium.look-night .pp-coach-certs .cred-row__item {
-    transform-origin: 50% 100%;
-    transition: opacity 400ms ease, transform 1000ms var(--pp-ease);
-  }
-  .premium-plans.decode-premium.look-night .pp-coach-certs .cred-row__item:nth-child(2) {
-    position: relative;
-    z-index: 1;
-  }
-  .premium-plans.decode-premium.look-night .pp-coach-certs.reveal-wait .cred-row__item {
-    opacity: 0;
-    transform: translateY(16px);
-    transition: none;
-  }
-  .premium-plans.decode-premium.look-night .pp-coach-certs.reveal-wait .cred-row__item:first-child {
-    transform: translate(calc(100% + 4px), 16px) rotate(-7deg);
-  }
-  .premium-plans.decode-premium.look-night .pp-coach-certs.reveal-wait .cred-row__item:last-child {
-    transform: translate(calc(-100% - 4px), 16px) rotate(7deg);
-  }
-}
-
-/* Side by side, the certificates wait for the three lines. */
-@media screen and (min-width: 768px) and (prefers-reduced-motion: no-preference) {
-  .premium-plans.decode-premium.look-night .pp-coach-certs:not(.reveal-wait) .cred-row__item {
-    transition-delay: 450ms;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .premium-plans.theme-clinic.decode-premium.look-night .pp-coach-certs .cred-tile {
     transition: none;
-  }
-  .premium-plans.theme-clinic.decode-premium.look-night .pp-coach-certs .cred-tile:is(:active, :hover) {
-    transform: none;
   }
 }

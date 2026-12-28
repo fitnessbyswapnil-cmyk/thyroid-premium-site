@@ -379,7 +379,7 @@ function Cards({ cards }: { cards: readonly Card[] }) {
   );
 }
 
-/** What is inside: six pictures for both plans, then four in the Pro frame. */
+/** What is inside: four pictures for both plans, then six in the Pro frame. */
 export default function Inside() {
   return (
     <section className="pp-inside px-4 md:px-6" aria-labelledby="pp-inside-heading">

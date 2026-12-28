@@ -50,7 +50,7 @@ export const PAY = {
   proOnly: `The abs builder and the muscle schedule are only in ${PRO.name}.`,
   seePro: `See ${PRO.name}`,
   number: "Use the same WhatsApp number when you pay.",
-  when: "Your plan and app login come within 3 working days of payment, to the number or email you gave.",
+  when: "Your first diet plan, workout plan and app login come within 3 working days of payment, to the number or email you gave.",
   again: "Answer the questions again",
 };
 
