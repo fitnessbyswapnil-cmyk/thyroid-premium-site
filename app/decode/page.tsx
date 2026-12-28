@@ -44,8 +44,8 @@ import LeanMethod from "./LeanMethod";
  *   4 who it's for ...... for you / not for you + button (sand)
  *   5 why my method works  the diet loop, handed-vs-instead, then the way
  *                         out: Thyroid L.E.A.N. (cream, one band)
- *   6 your coach ........ how I read her report, who I am, then what the
- *                         3-month coaching is, the week-4 promise and what it
+ *   6 your coach ........ how I read her report, who I am, then how the
+ *                         3 months work, the week-4 promise and what it
  *                         costs (sand, one band)
  *   7 how it works ...... three steps, what she leaves with + button (sand)
  *   8 FAQ (cream)
@@ -264,16 +264,14 @@ const FAQ = [
   { q: "I work long hours. Will this fit?", a: "Yes. 30 to 40 minutes of training, and your family's food." },
 ] as const;
 
-// THE COACHING (24-Dec-2026, owner's brief): what the paid 3 months include,
-// right after the coach intro and in the same band. Each line is one whole
-// sentence; OfferLine sets its leading number large.
-const OFFER = [
-  "1 deep onboarding call on your reports, food, sleep and routine",
-  "3 diet plans from your own kitchen, a new one each month",
-  "3 joint-friendly training plans, for home or gym",
-  "12 weekly check-ins on weight, inches and energy",
-  "6 video reviews with me, one every two weeks",
-  "WhatsApp support, straight to me",
+// THE COACHING: how the paid 3 months work, right after the coach intro and
+// in the same band. 28-Dec-2026 (owner): three steps, a month each, in place
+// of the counted list of calls, plans and check-ins. The counts are in the
+// Terms and the after-call roadmap (lib/roadmap-copy.ts).
+const MONTHS = [
+  { month: "Month 1:", h: "Find.", p: "We find what is holding the weight, from your reports, food, sleep and routine." },
+  { month: "Month 2:", h: "Move.", p: "Every week we look at your weight, inches and energy, and change what is not working." },
+  { month: "Month 3:", h: "Keep.", p: "You learn to hold it through travel, festivals and busy weeks." },
 ] as const;
 
 /**
@@ -376,20 +374,6 @@ function ListCard({ title, lines, good }: { title: string; lines: readonly strin
       <h3 className="dp-list-card__title">{title}</h3>
       <MarkList lines={lines} good={good} />
     </article>
-  );
-}
-
-/** One line of the coaching list. The leading number stands in its own column
- *  with the rest of the sentence beside it, so the words still read in order.
- *  A line with no number gets a small chat mark in that column. The look is in
- *  premium/night-offer.css. */
-function OfferLine({ line }: { line: string }) {
-  const [, count, rest] = line.match(/^(\d+) (.+)$/) ?? [];
-  return (
-    <li>
-      {count ? <span className="offer-num">{count}</span> : <span aria-hidden="true" className="offer-chat" />}{" "}
-      <span>{rest ?? line}</span>
-    </li>
   );
 }
 
@@ -734,14 +718,23 @@ export default function DecodePage() {
         <section className="coaching-offer px-4 md:px-6" aria-labelledby="offer-heading">
           <div className="mx-auto w-full max-w-[960px]">
             <SectionHead id="offer-heading" label="The coaching">
-              What you get in <span className="decode-gold">3 months</span>
+              How the <span className="decode-gold whitespace-nowrap">3 months</span> work
             </SectionHead>
             <div className="decode-card offer-card" data-reveal>
-              <ul className="offer-list">
-                {OFFER.map((line) => (
-                  <OfferLine key={line} line={line} />
+              {/* The look is in premium/night-offer.css. */}
+              <ol className="offer-months">
+                {MONTHS.map((m) => (
+                  <li key={m.h}>
+                    <h3>
+                      <span className="offer-month">{m.month}</span> {m.h}
+                    </h3>
+                    <p>{m.p}</p>
+                  </li>
                 ))}
-              </ul>
+              </ol>
+              <p className="offer-close">
+                <strong><span className="whitespace-nowrap">1-to-1</span> with me.</strong> On the call, I show you what your 3 months would look like.
+              </p>
               <div className="offer-foot">
                 {/* THE WEEK-4 PROMISE (owner approved, 7-Dec-2026; in the hero
                     until 24-Dec-2026). It promises what he controls, a rebuilt
@@ -756,7 +749,6 @@ export default function DecodePage() {
                 <p className="offer-price">
                   <span>The fee depends on your plan.</span> <span>I tell you on the call.</span>
                 </p>
-                <p className="offer-note">I explain it on the call only if I can help you. You decide.</p>
               </div>
             </div>
           </div>
