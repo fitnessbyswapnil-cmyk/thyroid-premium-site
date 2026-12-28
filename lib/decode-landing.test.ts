@@ -201,7 +201,7 @@ test("no amount of money anywhere on the page or in its share card", () => {
   assert.deepEqual(amountsIn("10,000 steps, 3 months, 2 parts, hours 40"), []);
 });
 
-test("the coaching block says what she gets, what it costs and who decides, in the owner's words", () => {
+test("the coaching block says how the 3 months work, and where the fee is told, in the owner's words", () => {
   // 24-Dec-2026 (owner's brief). In the coach band, straight after the coach
   // intro: no band of its own, so the dark and light bands keep their turns.
   // The example report comes before the intro, in the same band.
@@ -211,31 +211,37 @@ test("the coaching block says what she gets, what it costs and who decides, in t
   const block = code.slice(at, code.indexOf("</section>", at));
   assert.match(block, /<SectionHead id="offer-heading" label="The coaching">/);
   const said = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-  assert.equal(said(block.match(/<SectionHead [^>]*>([\s\S]*?)<\/SectionHead>/)?.[1] ?? ""), "What you get in 3 months");
-  // The six lines, whole, in order.
-  const list = code.match(/const OFFER = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
-  assert.deepEqual([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [
-    "1 deep onboarding call on your reports, food, sleep and routine",
-    "3 diet plans from your own kitchen, a new one each month",
-    "3 joint-friendly training plans, for home or gym",
-    "12 weekly check-ins on weight, inches and energy",
-    "6 video reviews with me, one every two weeks",
-    "WhatsApp support, straight to me",
+  assert.equal(said(block.match(/<SectionHead [^>]*>([\s\S]*?)<\/SectionHead>/)?.[1] ?? ""), "How the 3 months work");
+  // 28-Dec-2026 (owner): a step for each month, whole and in order, in place
+  // of the counted list.
+  const months = code.match(/const MONTHS = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+  assert.deepEqual([...months.matchAll(/month: "([^"]+)", h: "([^"]+)", p: "([^"]+)"/g)].map((m) => m.slice(1).join(" ")), [
+    "Month 1: Find. We find what is holding the weight, from your reports, food, sleep and routine. Your food and training start here.",
+    "Month 2: Move. Every week we look at your weight, inches and energy, and change what is not working.",
+    "Month 3: Keep. You learn to hold it through travel, festivals and busy weeks.",
   ]);
-  assert.match(block, /<ul className="offer-list">\s*\{OFFER\.map\(\(line\) => \(\s*<OfferLine key=\{line\} line=\{line\} \/>/);
-  // The number is set apart by style only: number, space, the rest.
-  assert.ok(code.includes("line.match(/^(\\d+) (.+)$/)"), "split at the first space, nothing dropped");
-  assert.match(
-    code,
-    /\{count \? <span className="offer-num">\{count\}<\/span> : <span aria-hidden="true" className="offer-chat" \/>\}\{" "\}\s*<span>\{rest \?\? line\}<\/span>/,
-  );
-  // The fee line, then the small line, once each and in that order. The fee
-  // line was "From ₹20,000 for 3 months. You can pay in 2 parts." until
-  // 28-Dec-2026 (owner). Still two spans, one a sentence.
   assert.match(
     block,
-    /<p className="offer-price">([\s\S]*?)<\/p>\s*<p className="offer-note">I explain it on the call only if I can help you\. You decide\.<\/p>/,
+    /<ol className="offer-months">\s*\{MONTHS\.map\(\(m\) => \(\s*<li key=\{m\.h\}>\s*<h3>\s*<span className="offer-month">\{m\.month\}<\/span> \{m\.h\}\s*<\/h3>\s*<p>\{m\.p\}<\/p>/,
   );
+  // His closing line, after the steps and above the week-4 promise.
+  assert.equal(
+    said(block.match(/<\/ol>\s*<p className="offer-close">([\s\S]*?)<\/p>\s*<div className="offer-foot">/)?.[1] ?? ""),
+    "1-to-1 with me. On the call, I show you what your 3 months would look like.",
+  );
+  // The counts are in the Terms and the after-call roadmap, not on /decode or its quiz.
+  for (const dir of ["app/decode", "app/decode/proof", "app/decode/quiz"]) {
+    for (const f of readdirSync(join(root, dir)).filter((x) => /\.tsx?$/.test(x))) {
+      assert.doesNotMatch(
+        rendered(`${dir}/${f}`),
+        /onboarding call|\b\d+ (?:[\w-]+ )?(?:diet plans?|training plans?|check-ins?|video reviews?)|WhatsApp support/i,
+        `${dir}/${f} counts what the coaching includes`,
+      );
+    }
+  }
+  // The fee line ends the block. It was "From ₹20,000 for 3 months. You can
+  // pay in 2 parts." until 28-Dec-2026 (owner). Still two spans, one a sentence.
+  assert.match(block, /<p className="offer-price">(?:(?!<\/p>)[\s\S])*<\/p>\s*<\/div>/);
   assert.equal(
     said(block.match(/<p className="offer-price">([\s\S]*?)<\/p>/)?.[1] ?? ""),
     "The fee depends on your plan. I tell you on the call.",
@@ -347,7 +353,7 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["meet your coach", "<CoachIntro />"],
     // Since 24-Dec-2026 (owner's brief): what the paid coaching is, in the
     // coach band.
-    ["what the coaching includes", 'id="offer-heading"'],
+    ["how the 3 months work", 'id="offer-heading"'],
     ["the week-4 promise", 'className="offer-promise"'],
     ["the price", 'className="offer-price"'],
     ["how booking works", 'id="steps-heading"'],
@@ -952,7 +958,8 @@ test("the page's own words stay under budget", () => {
   // 28-Dec-2026 (owner): still 707, all of it his exact copy. The fifth "This
   // is for you" line (+2) and the first FAQ answer (+4) are longer, the last
   // "This is for you" line is shorter (-6), and the offer block's fee line is
-  // the same length.
+  // the same length. Later that day (owner's brief): the three months took the
+  // place of the counted list, and the small line under the fee went.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
   assert.equal(WORD_BUDGET, 730, "the budget is the owner's number: it moves only with his yes");
