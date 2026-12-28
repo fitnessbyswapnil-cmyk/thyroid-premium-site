@@ -525,31 +525,24 @@ export default function DecodePage() {
                 ships: the old one is not kept as a variant. "90-day" was
                 kept on one line: a wide screen broke it after the hyphen.
 
-                24-Dec-2026 (owner): the second half was "and build your 90-day
-                plan with my Thyroid L.E.A.N. Method". It now says he coaches
-                her, 1-to-1, for 90 days. Later the same day (owner's brief):
-                two sentences, what he finds, then the 90-day system he coaches
-                her through. The method's name is in the method block. "90-day"
-                stays on one line. */}
-            <span className="h1-lead">Thyroid weight stuck?</span> <span className="h1-rest">First I find <span className="decode-gold">what is blocking it</span>. Then I coach you through a complete <span className="whitespace-nowrap">90-day</span> system.</span>
+                28-Dec-2026 (owner): "I'll help you lose 10+ kg" is the big
+                line and the one accent; the rest of the sentence is smaller.
+                "10+ kg", "90 days" and "1-to-1" each stay on one line. The
+                results line further down goes with the figure:
+                lib/decode-landing.test.ts fails without it. */}
+            <span className="h1-lead">I&rsquo;ll help you <span className="decode-gold">lose <span className="whitespace-nowrap">10+ kg</span></span></span> <span className="h1-rest">of stuck thyroid weight and get your energy back, with <span className="whitespace-nowrap">90 days</span> of <span className="whitespace-nowrap">1-to-1</span> coaching.</span>
           </h1>
 
-          {/* THE PROOF SENTENCE GOES HERE, directly under the headline, and
-              is NOT on the page yet (8-Dec-2026, WP-A2). It states the range
-              of kilos his clients lost in 90 days, then that results differ
-              from woman to woman. The two figures are the owner's, from his
-              client records; nobody else fills them in and no placeholder
-              ships. The exact sentence and its place (between this headline
-              and the line under it) are pinned in lib/decode-landing.test.ts,
-              beside a todo that says what to change when it goes in. Client
-              results stay proof, never the promise. Do not give it the class
-              hero-proof: that one is the stat tiles' (premium/hero-media.css). */}
-
-          {/* 24-Dec-2026 (owner's brief): what the 90 days are, in one line. The
-              week-4 promise stood here and is now in the offer card, just above
-              the price. */}
+          {/* 28-Dec-2026 (owner's brief): what he does first, then what the
+              coaching is made of. */}
           <p className="hero-line mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
-            Food, training and weekly <span className="whitespace-nowrap">check-ins</span>, built around your thyroid and your routine. <span className="whitespace-nowrap">1-to-1</span> with me.
+            First I find what is blocking it. Then food, training and weekly <span className="whitespace-nowrap">check-ins</span>, built around your routine.
+          </p>
+          {/* 28-Dec-2026 (owner): the smallest and the largest loss on the
+              before/after photo cards below. lib/decode-landing.test.ts reads
+              the cards and fails when these two figures no longer match. */}
+          <p className="hero-results text-[length:var(--fs-base)] leading-[var(--lh-tight)]">
+            Clients in the photos on this page lost 5 to <span className="whitespace-nowrap">16 kg.</span> Results differ from woman to woman.
           </p>
 
           {/* 24-Dec-2026 (owner: minimal text on the first screen): the "Thyroid
@@ -572,12 +565,10 @@ export default function DecodePage() {
                 rule. It belonged directly under the claim, visible, never in a
                 footer.
 
-              8-DEC-2026 (WP-A2): the kilogram figure left the headline, so
-              the headline no longer needs this line. The rule below still
-              stands for any later headline, and lib/decode-landing.test.ts
-              now holds it: a kilogram figure in the hero without "Results
-              differ from person to person. This is coaching, not medical
-              treatment." directly under it fails the suite.
+              28-DEC-2026: a kilogram figure is in the headline, and "Results
+              differ from woman to woman." is on the same screen, in body size,
+              above the video. lib/decode-landing.test.ts holds the pair: the
+              figure without the sentence fails the suite.
 
               So: REMOVE THE KILOGRAM FIGURE OR PUT THE LINE BACK. If the ad
               account is ever restricted under Health and Wellness, this is the
