@@ -1,0 +1,106 @@
+.theme-clinic.decode-premium [data-reveal].reveal-wait {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+.theme-clinic.decode-premium .reveal-stagger > * {
+  transition:
+    opacity 550ms var(--dp-ease-out),
+    transform 550ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(2) {
+  transition-delay: 70ms;
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(3) {
+  transition-delay: 140ms;
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(4) {
+  transition-delay: 210ms;
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(5) {
+  transition-delay: 280ms;
+}
+.theme-clinic.decode-premium .reveal-stagger > :nth-child(n + 6) {
+  transition-delay: 350ms;
+}
+
+@media screen {
+  .theme-clinic.decode-premium .reveal-stagger.reveal-wait > * {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: none;
+  }
+}
+
+.theme-clinic.decode-premium .one-tap {
+  transition:
+    transform 160ms var(--dp-ease-out),
+    background-color 160ms var(--dp-ease-out),
+    border-color 160ms var(--dp-ease-out),
+    box-shadow 160ms var(--dp-ease-out),
+    color 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .one-tap:active {
+  transform: scale(0.97);
+}
+
+@media (hover: none) {
+  .theme-clinic.decode-premium .one-tap:hover:not(:focus-visible) {
+    box-shadow: none;
+  }
+}
+
+.theme-clinic.decode-premium .faq-item > summary {
+  transition: transform 160ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .faq-item > summary:active {
+  transform: scale(0.98);
+}
+
+.theme-clinic.decode-premium .faq-chevron {
+  transition: transform 200ms var(--dp-ease-out);
+}
+.theme-clinic.decode-premium .faq-item[open] > :not(summary) {
+  animation: dp-faq-open 240ms var(--dp-ease-out);
+}
+@keyframes dp-faq-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.theme-clinic.decode-premium :is(a, button, summary, label, [role="button"]) {
+  touch-action: manipulation;
+}
+
+.theme-clinic.decode-premium :where(:focus-visible) {
+  outline: 2px solid var(--dp-red);
+  outline-offset: 2px;
+}
+.theme-clinic.decode-premium :where(.band-night, .band-wine) :where(:focus-visible) {
+  outline-color: var(--dp-on-night);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-clinic.decode-premium .reveal-stagger > :nth-child(n) {
+    transition: opacity 150ms linear;
+  }
+  .theme-clinic.decode-premium .reveal-stagger.reveal-wait > * {
+    transform: none;
+  }
+  .theme-clinic.decode-premium :is(.one-tap, .faq-item > summary):active {
+    transform: none;
+  }
+  .theme-clinic.decode-premium .faq-chevron {
+    transition: none;
+  }
+  .theme-clinic.decode-premium .faq-item[open] > :not(summary) {
+    animation: none;
+  }
+}

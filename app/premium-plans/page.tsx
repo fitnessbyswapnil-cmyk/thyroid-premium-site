@@ -1,4 +1,5 @@
 import RevealOnScroll from "@/app/decode/RevealOnScroll";
+import SaleSwitch from "./SaleSwitch";
 import AppPreview from "./sections/AppPreview";
 import Coach from "./sections/Coach";
 import Faq from "./sections/Faq";
@@ -23,7 +24,8 @@ import { ButtonRow } from "./ui";
  */
 export default function PremiumPlansPage() {
   return (
-    <main className="theme-decode theme-clinic decode-premium look-night premium-plans">
+    <main className="theme-decode theme-clinic decode-premium look-night premium-plans" suppressHydrationWarning>
+      <SaleSwitch />
       <RevealOnScroll />
       <Hero />
       <div className="band-clinic">

@@ -16,6 +16,10 @@
 .premium-plans.decode-premium.look-night .pp-ap-phones::-webkit-scrollbar {
   display: none;
 }
+.premium-plans.decode-premium.look-night .pp-ap-phones:focus-visible {
+  outline: 3px solid var(--dp-ink);
+  outline-offset: -3px;
+}
 .premium-plans.decode-premium.look-night .pp-ap-phone {
   position: relative;
   flex: none;
@@ -533,6 +537,9 @@
     margin-inline: 0;
     padding-inline: 0;
     overflow: visible;
+  }
+  .premium-plans.decode-premium.look-night .pp-ap-phones:focus-visible {
+    outline-offset: 12px;
   }
   .premium-plans.decode-premium.look-night .pp-ap-phone:not(:nth-child(2)) {
     padding-top: 44px;

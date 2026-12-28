@@ -1,5 +1,5 @@
 import { Arrow, Price, SectionHead } from "../ui";
-import { INSIDE, PLANS_HEAD } from "../copy";
+import { INSIDE, LAST, PLANS_HEAD } from "../copy";
 import {
   BASIC,
   EXTRA_FOR_PRO,
@@ -8,6 +8,7 @@ import {
   MONTHS,
   PLANS,
   PRO,
+  QUESTION_LINK,
   SALE_NAME,
   perDay,
   planButton,
@@ -39,17 +40,21 @@ function SaleTicket() {
 }
 
 /** One facility the plan has: its name, how much of it, and what it means. The
- *  diet and workout plans also draw the 3 months, one bar for each new plan. */
+ *  diet and workout plans also draw the 3 months, one bar for each new plan.
+ *  On Pro their names say "new every month", and the count stands beside them. */
 function Row({ row, plan }: { row: PlanRow; plan: Plan }) {
   const { label, what } = FACILITIES[row.facility];
   const bars = isPlan(row) ? (plan.id === PRO.id ? MONTHS : 1) : 0;
+  const [when, count] = bars === MONTHS && row.value ? row.value.split(", ") : [];
+  const name = count ? `${label}, ${when.toLowerCase()}` : label;
+  const value = count ?? row.value;
   return (
     <li className="pp-fac">
       <span aria-hidden="true" className="dp-mark dp-mark--tick" />
       <div className="pp-fac__text">
         <p className="pp-fac__top">
-          <span className="pp-fac__label">{label}</span>{" "}
-          {row.value === "Included" ? null : <span className="pp-fac__value">{row.value}</span>}
+          <span className="pp-fac__label">{name}</span>{" "}
+          {value === "Included" ? null : <span className="pp-fac__value">{value}</span>}
         </p>
         {bars ? (
           <span aria-hidden="true" className="pp-months" data-bars={bars}>
@@ -78,7 +83,7 @@ function Facilities({ plan }: { plan: Plan }) {
       <div className="pp-own" data-reveal="self">
         {missing.length ? null : (
           <p id={`${id}-own`} className="pp-group">
-            {INSIDE.pro}
+            What Pro adds
           </p>
         )}
         <ul className="pp-rows" aria-labelledby={missing.length ? undefined : `${id}-own`}>
@@ -108,7 +113,8 @@ function Facilities({ plan }: { plan: Plan }) {
                 <span aria-hidden="true" className="dp-mark dp-mark--cross" />
                 <span>
                   <span className="pp-sr">Not included: </span>
-                  {FACILITIES[facility].label}
+                  {FACILITIES[facility].label}{" "}
+                  <span className="pp-missing__what">{FACILITIES[facility].what}</span>
                 </span>
               </li>
             ))}
@@ -208,6 +214,9 @@ export default function Plans() {
         <Between />
         <PlanCard plan={PLANS[1]} />
       </div>
+      <p className="pp-plans__ask">
+        <a href={QUESTION_LINK}>{LAST.question}</a>
+      </p>
     </section>
   );
 }

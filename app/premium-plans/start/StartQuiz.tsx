@@ -14,8 +14,8 @@ import { TurnstileBox, loadTurnstile, postWithBotCheck, useTurnstile } from "@/a
 import { indianMobileDigits } from "@/lib/phone-check";
 import { PLANS, QUESTION_LINK, type Plan, type PlanId } from "../plans";
 import { ASK_ID, Choice, ContactFields, ErrorLine, HELP_ID, HeightField, LineField, Multi, NumberField, errorId } from "./fields";
-import { CONSENT, QUESTIONS, problemsIn, stopReason, type Answers, type Problem, type Question } from "./quiz";
-import { clearSaved, isDone, newId, readSaved, setDone, writeSaved } from "./saved";
+import { CONSENT, QUESTIONS, healthOptions, problemsIn, stopReason, type Answers, type Problem, type Question } from "./quiz";
+import { clearDone, isDone, newId, readSaved, setDone, writeSaved } from "./saved";
 import { Heading, PayScreen, Prices, StopScreen } from "./screens";
 import { FAILED, NAV, SEND } from "./words";
 
@@ -57,12 +57,11 @@ export default function StartQuiz({ planId }: { planId: PlanId }) {
 
 function opening(plan: Plan, live: boolean) {
   const kept = live ? readSaved() : null;
-  if (kept) {
-    const unsent = kept.step === PAY_STEP;
-    return { answers: kept.answers, step: unsent ? PAY_STEP : Math.min(kept.step, firstOpen(kept.answers)), saved: false, skipped: unsent, kept };
-  }
-  const saved = live && isDone(plan.id);
-  return { answers: {} as Answers, step: saved ? PAY_STEP : 0, saved, skipped: false, kept };
+  const answers: Answers = kept?.answers ?? {};
+  if (live && isDone(plan.id)) return { answers, step: PAY_STEP, saved: true, skipped: false, kept };
+  // On the pay screen without a save. The other plan opens on the last question instead.
+  const skipped = kept?.step === PAY_STEP && kept.idPlan === plan.id;
+  return { answers, step: skipped ? PAY_STEP : Math.min(kept?.step ?? 0, firstOpen(answers)), saved: false, skipped, kept };
 }
 
 function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
@@ -100,7 +99,7 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
 
   /* ── Moving between screens ─────────────────────────────────────────── */
 
-  const show = (to: number, way: Dir, a: Answers = answers, isSaved = saved) => {
+  const show = (to: number, way: Dir, a: Answers = answers) => {
     clearTimeout(timer.current);
     moves.current += 1;
     const swap = () => {
@@ -112,7 +111,7 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
       setProblems([]);
       setMetric(false);
       if (!sending.current) setSend("idle");
-      if (!isSaved) keep(a, to);
+      if (!isDone(plan.id)) keep(a, to);
     };
     if (still()) swap();
     else {
@@ -122,9 +121,9 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
   };
 
   const depth = (): number => (typeof window.history.state?.ppDepth === "number" ? window.history.state.ppDepth : 0);
-  const forward = (to: number, a?: Answers, isSaved?: boolean) => {
+  const forward = (to: number, a?: Answers) => {
     window.history.pushState({ ...window.history.state, ppStep: to, ppDepth: depth() + 1 }, "");
-    show(to, "next", a, isSaved);
+    show(to, "next", a);
   };
   const back = () => {
     fixing.current = false;
@@ -139,7 +138,7 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
     if (typeof asked !== "number") return;
     fixing.current = false;
     const open = firstOpen(answers);
-    // The answers were sent and are gone from this page: leave it for the plans.
+    // The answers are gone from this page: leave it for the plans.
     if (asked > 0 && asked < PAY_STEP && open === 0) return window.history.go(-(depth() + 1));
     const to = asked === PAY_STEP && (saved || skipped) ? PAY_STEP : Math.min(asked, open);
     if (to !== step || leaving !== "none") show(to, to < step ? "back" : "next");
@@ -179,6 +178,8 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
       const field = document.activeElement;
       const next = form.current?.querySelector("[data-next]");
       if (!next || !(field instanceof HTMLInputElement) || !form.current?.contains(field)) return;
+      // These open no keyboard, and a scroll while the finger is down would lose the tap.
+      if (field.type === "checkbox" || field.type === "radio") return;
       const hidden = next.getBoundingClientRect().bottom + 12 - (view.offsetTop + view.height);
       const room = field.getBoundingClientRect().top - view.offsetTop - 56;
       const by = Math.min(hidden, room);
@@ -196,13 +197,13 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
 
   const change = (part: Partial<Answers>) => {
     const next = { ...answers, ...part };
+    if (part.sex && next.health) next.health = next.health.filter((h) => healthOptions(part.sex).includes(h));
     setAnswers(next);
     setProblems((list) => list.filter((p) => !(p.field in part)));
-    if (saved) {
-      // Changed after they were sent: these are new answers, to be sent again.
+    // Changed after they were sent: these are new answers, to be sent again. The consent tick is not an answer.
+    if (Object.entries(part).some(([k, v]) => k !== "consent" && answers[k as keyof Answers] !== v)) {
       setSaved(false);
-      setDone(plan.id, false);
-      id.current = null;
+      clearDone();
     }
     keep(next, step);
     return next;
@@ -220,7 +221,7 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
     if (step === LAST) return void submit(a);
     const to = fixing.current ? LAST : step + 1;
     fixing.current = false;
-    forward(to, a, false);
+    forward(to, a);
   };
 
   const choose = (option: string) => {
@@ -261,11 +262,12 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
     if (moves.current !== at) return setSend("idle");
 
     if (status === 200 && reply?.ok === true) {
-      clearSaved();
-      setDone(plan.id, true);
+      id.current = null;
+      keep(a, PAY_STEP);
+      setDone(plan.id);
       setSaved(true);
       setSkipped(false);
-      return forward(PAY_STEP, a, true);
+      return forward(PAY_STEP, a);
     }
     if (status === 400 && reply?.error === "invalid" && reply.field) {
       const { field } = reply;
@@ -292,12 +294,11 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
   };
 
   const again = () => {
-    setDone(plan.id, false);
-    id.current = null;
+    clearDone();
     setSaved(false);
     setAnswers({});
     window.history.replaceState({ ...window.history.state, ppStep: 0 }, "");
-    show(0, "back", {}, false);
+    show(0, "back", {});
   };
 
   /* ── The screens ────────────────────────────────────────────────────── */
@@ -320,7 +321,7 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
           />
         );
       case "multi":
-        return <Multi q={question} value={answers.health} onChange={(health) => change({ health })} />;
+        return <Multi q={question} options={healthOptions(answers.sex)} value={answers.health} onChange={(health) => change({ health })} />;
       case "number":
         return (
           <NumberField
@@ -364,7 +365,7 @@ function Quiz({ plan, live }: { plan: Plan; live: boolean }) {
   const screen = () => {
     if (stop) return <StopScreen reason={stop} head={head} onFix={back} />;
     if (!q) {
-      return <PayScreen plan={plan} answers={answers} saved={saved} head={head} onAgain={saved && !answers.goal ? again : undefined} />;
+      return <PayScreen plan={plan} answers={answers} saved={saved} head={head} onAgain={saved ? again : undefined} />;
     }
     // Rows and pairs of fields are one group named by the question; a single field is named by it directly.
     const group = q.kind !== "number" && q.kind !== "text";

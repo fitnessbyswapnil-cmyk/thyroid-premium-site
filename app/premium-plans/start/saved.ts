@@ -1,9 +1,10 @@
-import type { PlanId } from "../plans";
+import { PLANS, type PlanId } from "../plans";
 import { QUESTIONS, type Answers } from "./quiz";
 
 /**
- * The answers so far, kept in this tab only, so a refresh, Back or a change of
- * plan does not lose them. The tick in the consent box is not kept.
+ * The answers, kept in this tab only, so a refresh, Back or a change of plan
+ * does not lose them, before or after they are saved. The tick in the consent
+ * box is not kept.
  */
 export type Saved = { answers: Answers; step: number; id?: string; idPlan?: PlanId };
 
@@ -26,17 +27,17 @@ export function writeSaved(v: Saved) {
   } catch { /* storage is off: the answers live in memory only */ }
 }
 
-export function clearSaved() {
+/** Remembers that the kept answers were saved for this plan, so a return to it opens the pay screen. */
+export function setDone(plan: PlanId) {
   try {
-    window.sessionStorage.removeItem(KEY);
+    window.sessionStorage.setItem(DONE(plan), "1");
   } catch { /* storage is off */ }
 }
 
-/** Remembers only that this plan's answers were saved, so a return from the payment page opens the pay screen. */
-export function setDone(plan: PlanId, on: boolean) {
+/** The kept answers are not the ones that were saved: each plan's quiz sends them again. */
+export function clearDone() {
   try {
-    if (on) window.sessionStorage.setItem(DONE(plan), "1");
-    else window.sessionStorage.removeItem(DONE(plan));
+    for (const plan of PLANS) window.sessionStorage.removeItem(DONE(plan.id));
   } catch { /* storage is off */ }
 }
 

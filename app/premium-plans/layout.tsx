@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import "../decode/premium/base.css";
-import "../decode/premium/page.css";
-import "../decode/premium/coach.css";
-import "../decode/premium/motion.css";
-import "../decode/premium/night.css";
-import "../decode/premium/night-motion.css";
-import "../decode/premium/night-desktop.css";
+// css/look/ holds this page's own copies of the shared look.
+import "./css/look/base.css";
+import "./css/look/page.css";
+import "./css/look/coach.css";
+import "./css/look/motion.css";
+import "./css/look/night.css";
+import "./css/look/night-motion.css";
+import "./css/look/night-desktop.css";
 import "./premium-plans.css";
 import "./css/hero.css";
 import "./css/results.css";

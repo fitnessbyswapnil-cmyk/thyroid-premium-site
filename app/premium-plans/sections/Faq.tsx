@@ -1,5 +1,6 @@
 import { SectionHead } from "../ui";
-import { FAQ } from "../copy";
+import { FAQ, LAST } from "../copy";
+import { QUESTION_LINK } from "../plans";
 
 /** Native <details>, so every answer opens without JavaScript. The first one
  *  starts open: it shows how the list works, and the goal keeps its note. */
@@ -34,6 +35,11 @@ export default function Faq() {
             </details>
           ))}
         </div>
+        <p className="pp-faq__foot">
+          <a href={QUESTION_LINK} className="pp-faq__ask">
+            {LAST.question}
+          </a>
+        </p>
       </div>
     </section>
   );

@@ -55,3 +55,12 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* The words of the sale: hidden until the visitor's clock says the sale is on. */
+.premium-plans .pp-launch {
+  display: none;
+}
+.premium-plans[data-sale="on"] .pp-launch,
+.premium-plans .pp-launch[data-on] {
+  display: contents;
+}

@@ -30,11 +30,35 @@
   text-wrap: pretty;
 }
 .premium-plans.decode-premium.look-night .pp-faq__link {
+  position: relative;
   color: var(--n-ink);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
   white-space: nowrap;
+}
+/* A 44px touch area over the one line of the link. */
+.premium-plans.decode-premium.look-night .pp-faq__link::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 22px) -4px;
+}
+.premium-plans.decode-premium.look-night .pp-faq__foot {
+  max-width: none;
+  margin: 24px 0 0;
+  text-align: center;
+}
+.premium-plans.decode-premium.look-night .pp-faq__ask {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--n-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 /* The sign fills when its answer is open. */
 .premium-plans.decode-premium.look-night .pp-faq__sign {

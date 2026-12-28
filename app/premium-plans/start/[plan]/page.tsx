@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { WHO } from "../../copy";
 import { PLANS, QUESTION_LINK, payButton, payHref, payLine, type Plan } from "../../plans";
+import SaleSwitch from "../../SaleSwitch";
 import { Price } from "../../ui";
 import StartQuiz from "../StartQuiz";
 import { NO_SCRIPT, REFUND } from "../words";
@@ -24,7 +25,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function StartPage({ params }: Props) {
   const plan = await planOf(params);
   return (
-    <main className="theme-decode theme-clinic decode-premium look-night premium-plans">
+    <main className="theme-decode theme-clinic decode-premium look-night premium-plans" suppressHydrationWarning>
+      <SaleSwitch />
       <div className="band-sand pp-q">
         <StartQuiz planId={plan.id} />
         <noscript>

@@ -421,7 +421,7 @@
 .premium-plans.decode-premium.look-night .pp-in-cal {
   position: relative;
   width: 100%;
-  max-width: 190px;
+  max-width: 140px;
   padding-bottom: 41px;
 }
 .premium-plans.decode-premium.look-night .pp-in-cal ol {
@@ -461,7 +461,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   width: 100%;
-  max-width: 200px;
+  max-width: 168px;
   aspect-ratio: 1.42;
   perspective: 700px;
 }
@@ -769,6 +769,7 @@
     display: block;
   }
   .premium-plans.decode-premium.look-night .pp-in-cal {
+    max-width: 190px;
     padding-bottom: 45px;
   }
   .premium-plans.decode-premium.look-night .pp-in-note {

@@ -7,6 +7,9 @@ import { HERO_NOT_TYPICAL, HERO_RESULT } from "../results";
 import { SeePlans } from "../ui";
 import HeroWipe from "./HeroWipe";
 
+/** The caption, split so "1-to-1" is never broken over two lines. */
+const [ownResult, notTypical] = HERO_NOT_TYPICAL.split("1-to-1");
+
 const { name, age, before, after, days, beforeImg, afterImg } = HERO_RESULT;
 
 const shot = (side: string, kg: number, src: string) => (
@@ -15,7 +18,7 @@ const shot = (side: string, kg: number, src: string) => (
     alt={`${name}, ${side}, ${kg} kg`}
     width={501}
     height={789}
-    sizes="(min-width: 1024px) 600px, (min-width: 740px) 46vw, 100vw"
+    sizes="(min-width: 1024px) 500px, (min-width: 740px) 46vw, 100vw"
     draggable={false}
     preload
   />
@@ -61,7 +64,9 @@ export default function Hero() {
             <b>
               {name}, {age}. {days} days.
             </b>{" "}
-            {HERO_NOT_TYPICAL}
+            {ownResult}
+            <span className="whitespace-nowrap">1-to-1</span>
+            {notTypical}
           </figcaption>
         </figure>
 

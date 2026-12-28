@@ -10,7 +10,7 @@ import { BASIC, EXTRA_FOR_PRO, FROM_PRICE, MONTHS, PRO, rupees } from "./plans";
 import { QUESTIONS } from "./start/quiz";
 
 export const COACH_LINE = "fat loss coach";
-export const CERT_LINE = "Certificates: ACE · INFS · BLS";
+export const CERT_LINE = "Certificates earned: ACE · INFS · BLS";
 
 export const GOAL_KG = "10 to 12 kg";
 export const GOAL_NOTE =
@@ -97,8 +97,8 @@ export const START = {
   title: "Three steps to start",
   steps: [
     { h: `Answer ${QUESTIONS.length} questions.`, p: "About your body, food and routine. It takes about 2 minutes." },
-    { h: "Pay on Cashfree.", p: `One payment for the full ${MONTHS} months.` },
-    { h: "Get your plan.", p: "Your plan and app login come within 3 working days of payment." },
+    { h: "Pay on Cashfree.", p: `One payment for the full ${MONTHS} months. The fee is not refunded.` },
+    { h: "Get your plan.", p: "Your plan and app login come within 3 working days of payment, to the number or email you give." },
   ],
 };
 
@@ -107,7 +107,7 @@ export const COACH = {
   title: "Hi, I am Swapnil.",
   lines: [
     "I build your plan around your body, your food and your work hours.",
-    "My certificates: ACE for training, INFS for nutrition, BLS for basic life support.",
+    "I earned my certificates in training (ACE), nutrition (INFS) and basic life support (BLS).",
     "On Pro, I review your progress every 2 weeks.",
   ],
 };
@@ -117,13 +117,13 @@ export const WHO = {
   title: "Is this right for you?",
   yes: {
     title: "This is for you if",
-    lines: ["You work long hours", "You eat home food", "You can give 30 to 45 minutes, 3 to 5 days a week"],
+    lines: ["Your day is full, at work or at home", "You eat home food", "You can give 30 to 45 minutes, 3 to 5 days a week"],
   },
   no: {
     title: "This is not for you if",
     lines: ["You want a quick fix", "You want a guaranteed number", "You will not track your food"],
   },
-  doctor: "Pregnant, under 18, or under treatment for a medical condition? Speak to your doctor first.",
+  doctor: "These plans are for 18 and over. Pregnant, had a baby in the last 6 months, or under treatment for a medical condition? Speak to your doctor first.",
 };
 
 export type Faq = { q: string; a: string; link?: { href: string; text: string } };
@@ -136,11 +136,15 @@ export const FAQ: { label: string; title: string; items: Faq[] } = {
       a: `I cannot promise that. ${GOAL_NOTE} Your start weight, food, sleep and training all matter. The client photos here are from 1-to-1 coaching, not from these two plans.`,
     },
     {
+      q: "What if I do not lose weight?",
+      a: `On ${PRO.name}, I check your progress every 2 weeks and tell you what to change. ${BASIC.name} has no review, so you follow the plan on your own. The fee is not refunded on either plan.`,
+    },
+    {
       q: "What happens after I pay?",
-      a: "I make your plan from the answers you gave before paying. Your plan and app login come within 3 working days of payment.",
+      a: "I make your plan from the answers you gave before paying. Your plan and app login come within 3 working days of payment, to the number or email you give in the questions.",
     },
     { q: "Will I have to stop roti and rice?", a: "No. Your plan is built on the food you already eat." },
-    { q: "Can I do this at home?", a: "Yes. Tell me in the questions what equipment you have." },
+    { q: "Can I do this at home?", a: "Yes. In the questions, pick gym, home with some equipment, or home with no equipment." },
     {
       q: "Which plan should I take?",
       a: `Take ${BASIC.name} if you can follow one plan on your own. Take ${PRO.name} if you also want abs and muscle training, a new plan every month and my review every 2 weeks.`,

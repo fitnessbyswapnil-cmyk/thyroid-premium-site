@@ -57,14 +57,14 @@ export function Choice({ q, value, onPick, onChoose }: {
 }
 
 /** Several answers; the "none" answer stands alone. */
-export function Multi({ q, value = [], onChange }: { q: Kind<"multi">; value?: string[]; onChange: (v: string[]) => void }) {
+export function Multi({ q, options, value = [], onChange }: { q: Kind<"multi">; options: readonly string[]; value?: string[]; onChange: (v: string[]) => void }) {
   const toggle = (option: string) => {
     if (value.includes(option)) onChange(value.filter((v) => v !== option));
     else onChange(option === q.none ? [option] : [...value.filter((v) => v !== q.none), option]);
   };
   return (
     <div className="pp-q__rows">
-      {q.options.map((option) => (
+      {options.map((option) => (
         <label key={option} className="pp-q__row">
           <input type="checkbox" name={q.id} value={option} checked={value.includes(option)} onChange={() => toggle(option)} />
           <span className="pp-q__fill" aria-hidden="true" />
@@ -82,8 +82,12 @@ const decimal = (s: string) => {
   const [a, ...rest] = s.replace(/,/g, ".").replace(/[^\d.]/g, "").split(".");
   return rest.length ? `${a.slice(0, 3)}.${rest.join("").slice(0, 1)}` : a.slice(0, 3);
 };
-/** A number filled in by the phone may carry +91, which already stands before the field. */
-const withoutCode = (s: string) => (s.replace(/\D/g, "").length === 12 ? indianMobileDigits(s) : s);
+/** A number filled in by the phone may carry +91, which already stands before the field, or start with a 0. */
+const withoutCode = (s: string) => {
+  const d = s.replace(/\D/g, "");
+  if (d.length === 11 && d.startsWith("0")) return d.slice(1);
+  return d.length === 12 ? indianMobileDigits(s) : s;
+};
 const toNumber = (s: string) => (/\d/.test(s) ? Number(s) : undefined);
 
 type BoxProps = InputHTMLAttributes<HTMLInputElement> & { unit: string; box?: React.Ref<HTMLInputElement> };
@@ -305,7 +309,7 @@ export function ContactFields({ answers, problems, onChange }: {
           <Mark square />
           <span>{CONSENT.text}</span>
         </label>
-        <a className="pp-q__link" href="/privacy" target="_blank" rel="noopener">
+        <a className="pp-q__link pp-q__reach" href="/privacy" target="_blank" rel="noopener">
           {SEND.privacy}
         </a>
         <ErrorLine field="consent" problems={problems} />

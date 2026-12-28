@@ -45,7 +45,10 @@ export default function WhoFor() {
             <h3 className="dp-list-card__title">{WHO.yes.title}</h3>
             <MarkList lines={WHO.yes.lines} good />
           </div>
-          <Week />
+          <div className="pp-who-side">
+            <Week />
+            <p className="pp-who-cap">3 days, up to 5</p>
+          </div>
         </article>
         <article className="dp-list-card pp-who-no" data-reveal="self">
           <h3 className="dp-list-card__title">{WHO.no.title}</h3>

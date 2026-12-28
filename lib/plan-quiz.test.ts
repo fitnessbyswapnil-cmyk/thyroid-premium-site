@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONSENT, QUESTIONS } from "../app/premium-plans/start/quiz.ts";
+import { CONSENT, healthOptions, problemsIn, QUESTIONS } from "../app/premium-plans/start/quiz.ts";
 import { PLANS, rupees } from "../app/premium-plans/plans.ts";
 import {
   COLUMNS, handlePlanStart, headerRow, istTime, knownAnswers, MAX_BODY_BYTES, PLAN_QUIZ_TAB, readCapped, rowOf, safeText,
@@ -132,6 +132,16 @@ test("a good post saves one row with one Google call", async () => {
     assert.equal(row["Bot check"], "");
     assert.deepEqual(r.log, []);
   }
+});
+
+test("the same id posted again is one more row with the same Id, and only the time differs", async () => {
+  const sheet = fakeSheet();
+  assert.equal((await post(goodBody(), sheet)).status, 200);
+  assert.equal((await post(goodBody(), sheet, { now: () => AT + 4000 })).status, 200);
+  assert.equal(sheet.rows().length, 3);
+  const [first, second] = [saved(sheet, 1), saved(sheet, 2)];
+  assert.deepEqual([first.Id, second.Id], [ID, ID]);
+  assert.deepEqual(headerRow().filter((title) => first[title] !== second[title]), ["Time (IST)"]);
 });
 
 test("the columns follow QUESTIONS, in order, and each answer is under its own question", async () => {
@@ -312,6 +322,16 @@ test("text that could be a formula is kept as text", async () => {
   for (const value of sheet.rows()[1]) assert.doesNotMatch(String(value), /^[=+\-@]/);
 });
 
+test("half of a surrogate pair is dropped, a whole pair is kept", async () => {
+  for (const [typed, cell] of [
+    ["As\ud83dha", "Asha"], ["Asha\ude00", "Asha"], ["\ud83d Asha", "Asha"], ["\ude00\ud83d", ""],
+    ["Asha \ud83d\ude00", "Asha \ud83d\ude00"], ["\ud83d=1+1", "'=1+1"], ["आशा", "आशा"],
+  ]) assert.equal(safeText(typed), cell, JSON.stringify(typed));
+
+  const { sheet } = await post(goodBody({ name: "Test\ud83d Person" }));
+  assert.equal(saved(sheet).Name, NAME);
+});
+
 test("several health answers share one cell, each once", () => {
   const plan = PLANS[0];
   const row = rowOf({ id: ID, plan, answers: { ...goodAnswers(), health: [INJURY, INJURY] }, at: AT, unverified: false });
@@ -380,4 +400,17 @@ test("the route answers POST only, and its code touches no other tab, no Meta an
     "../app/premium-plans/plans.ts", "../app/premium-plans/start/quiz.ts", "./phone-check.ts", "./turnstile.ts",
     "@/app/api/admin/_lib", "@/lib/plan-quiz", "@/lib/turnstile", "next/server",
   ]);
+});
+
+test("a man is not asked about pregnancy, everyone else is, and each height mistake has its own message", () => {
+  const all = healthOptions("Woman");
+  assert.deepEqual(healthOptions("Prefer not to say"), all);
+  assert.deepEqual(healthOptions(undefined), all);
+  assert.deepEqual(all.filter((o) => !healthOptions("Man").includes(o)), all.filter((o) => /pregnant/i.test(o)));
+  assert.equal(healthOptions("Man").length, all.length - 1);
+  const height = QUESTIONS.find((q) => q.id === "height")!;
+  const [missing] = problemsIn(height, {});
+  const [short] = problemsIn(height, { height: 100 });
+  assert.notEqual(missing.message, short.message);
+  assert.deepEqual(problemsIn(height, { height: 170 }), []);
 });

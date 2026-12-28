@@ -40,14 +40,11 @@
   font-size: 22px;
   color: var(--n-ink);
 }
-/* Two short lines beside the digits. */
 .premium-plans.decode-premium.look-night .pp-sticky__sale {
-  width: min-content;
-  min-width: 4.8em;
-  text-wrap: wrap;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.1;
+  white-space: nowrap;
   color: var(--n-ink);
 }
 .premium-plans.theme-clinic.decode-premium.look-night .pp-sticky .pp-sticky__button {
@@ -61,6 +58,12 @@
   min-height: 48px;
   margin: 0;
   padding: 0 22px;
+}
+/* Tab stops land above the bar, not under it. */
+@media (max-width: 767px) {
+  html:has(.premium-plans .pp-sticky) {
+    scroll-padding-bottom: 88px;
+  }
 }
 @media (min-width: 768px) {
   .premium-plans.decode-premium.look-night .pp-sticky {

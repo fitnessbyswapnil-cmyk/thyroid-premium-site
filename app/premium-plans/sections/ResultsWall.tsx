@@ -14,12 +14,26 @@ const TRIM: Record<string, { zoom: number; from: string }> = {
   "nehamia-after": { zoom: 1.08, from: "50% 100%" },
 };
 
+/** The line under the title, split so "1-to-1" is never broken over two lines. */
+const [eachCard, notTypical] = NOT_TYPICAL.split("1-to-1");
+
 /** Client results: before/after cards, then two whole WhatsApp screenshots.
  *  A swipe row on a phone, a grid from 720px. */
 export default function ResultsWall() {
   return (
     <section className="pp-results px-4 md:px-6" aria-labelledby="pp-results-heading">
-      <SectionHead id="pp-results-heading" label={WALL.label} title={WALL.title} sub={NOT_TYPICAL} />
+      <SectionHead
+        id="pp-results-heading"
+        label={WALL.label}
+        title={WALL.title}
+        sub={
+          <>
+            {eachCard}
+            <span className="whitespace-nowrap">1-to-1</span>
+            {notTypical}
+          </>
+        }
+      />
 
       <div className="pp-wall" role="region" aria-labelledby="pp-results-heading" tabIndex={0} data-reveal>
         {RESULTS.map((r) => (

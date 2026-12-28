@@ -17,11 +17,17 @@ export type Question =
   | (Base & { kind: "contact" });
 
 export const ADULT = 18;
+const MUSCLE = "Lose fat and build muscle";
+const ABS = "Build my abs";
+/** The facility a goal needs. Not every plan has it. */
+export const GOAL_NEEDS: Readonly<Record<string, "muscle" | "abs">> = { [MUSCLE]: "muscle", [ABS]: "abs" };
+
 const TREATMENT = "Under treatment for a medical condition";
 const PREGNANT = "Pregnant, or had a baby in the last 6 months";
+const HEALTH = ["Old injury or joint pain", TREATMENT, PREGNANT, "None of these"] as const;
 
 export const QUESTIONS = [
-  { id: "goal", kind: "choice", ask: "What do you want most?", options: ["Lose fat", "Lose fat and build muscle", "Build my abs", "Get stronger and fitter"] },
+  { id: "goal", kind: "choice", ask: "What do you want most?", options: ["Lose fat", MUSCLE, ABS, "Get stronger and fitter"] },
   { id: "lose", kind: "choice", ask: "How much weight do you want to lose?", options: ["Up to 5 kg", "5 to 10 kg", "More than 10 kg", "I am not sure"] },
   { id: "sex", kind: "choice", ask: "Are you a man or a woman?", help: "It changes how much food you need.", options: ["Man", "Woman", "Prefer not to say"] },
   { id: "age", kind: "number", ask: "How old are you?", min: 10, max: 90, unit: "years" },
@@ -33,7 +39,7 @@ export const QUESTIONS = [
   { id: "place", kind: "choice", ask: "Where will you work out?", options: ["Gym", "Home, with some equipment", "Home, with no equipment"] },
   { id: "days", kind: "choice", ask: "How many days a week can you train?", options: ["3 days", "4 days", "5 days"] },
   { id: "level", kind: "choice", ask: "How much have you trained before?", options: ["I am new to it", "On and off", "Regularly for 6 months or more"] },
-  { id: "health", kind: "multi", ask: "Is any of this true for you?", help: "Pick all that fit.", options: ["Old injury or joint pain", TREATMENT, PREGNANT, "None of these"], none: "None of these" },
+  { id: "health", kind: "multi", ask: "Is any of this true for you?", help: "Pick all that fit.", options: HEALTH, none: "None of these" },
   { id: "contact", kind: "contact", ask: "Where should I send your plan?", help: "Use the same number when you pay." },
 ] as const satisfies readonly Question[];
 
@@ -74,7 +80,8 @@ export function problemsIn(q: Question, a: Answers): Problem[] {
     case "height": {
       const ok = typeof v === "number" && Number.isFinite(v) && v >= q.min && v <= q.max;
       if (ok) return [];
-      return bad(q.kind === "height" ? "Enter your height in feet and inches." : `Enter a number from ${q.min} to ${q.max}.`);
+      if (q.kind === "number") return bad(`Enter a number from ${q.min} to ${q.max}.`);
+      return bad(v === undefined ? "Enter feet and inches. Inches go from 0 to 11." : "Enter a height from 4 ft to 7 ft 2 in.");
     }
     case "text":
       return v === undefined || (typeof v === "string" && v.length <= q.max) ? [] : bad(`Keep it under ${q.max} letters.`);
@@ -84,7 +91,7 @@ export function problemsIn(q: Question, a: Answers): Problem[] {
       if (name.length < 2 || name.length > 80) out.push({ field: "name", message: "Enter your name." });
       if (!isIndianMobile(indianMobileDigits(a.phone))) out.push({ field: "phone", message: "Enter your 10-digit WhatsApp number." });
       const email = typeof a.email === "string" ? a.email.trim() : "";
-      if (email.length > 120 || !EMAIL.test(email)) out.push({ field: "email", message: "Enter your email." });
+      if (email.length > 120 || !EMAIL.test(email)) out.push({ field: "email", message: email ? "Check your email. It should look like name@gmail.com." : "Enter your email." });
       if (a.consent !== true) out.push({ field: "consent", message: "Tick the box to go on." });
       return out;
     }
@@ -92,6 +99,9 @@ export function problemsIn(q: Question, a: Answers): Problem[] {
 }
 
 export const allProblems = (a: Answers): Problem[] => QUESTIONS.flatMap((q) => problemsIn(q, a));
+
+/** The health answers a man is shown leave out the one about pregnancy. */
+export const healthOptions = (sex?: string): readonly string[] => (sex === "Man" ? HEALTH.filter((o) => o !== PREGNANT) : HEALTH);
 
 /** Why this visitor is not shown a payment button, or null when they are. */
 export function stopReason(a: Answers): "under18" | "doctor" | null {

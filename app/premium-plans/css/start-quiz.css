@@ -31,6 +31,15 @@
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
+/* A finger-sized touch area that takes no room. */
+.premium-plans.decode-premium.look-night .pp-q__reach {
+  position: relative;
+}
+.premium-plans.decode-premium.look-night .pp-q__reach::after {
+  content: "";
+  position: absolute;
+  inset: -13px 0;
+}
 
 /* ── The plan line ────────────────────────────────────────────────────── */
 .premium-plans.decode-premium.look-night .pp-q__bar {
@@ -284,6 +293,7 @@
 .premium-plans.decode-premium.look-night .pp-q__text {
   flex: 1;
   min-width: 0;
+  text-wrap: balance;
 }
 .premium-plans.decode-premium.look-night .pp-q__mark {
   flex: none;
@@ -625,6 +635,9 @@
   padding: 4px 0;
   font-size: 15px;
 }
+.premium-plans.decode-premium.look-night .pp-q__agree > a::after {
+  inset: 0 0 -16px;
+}
 
 /* ── The stop and the failed save ─────────────────────────────────────── */
 .premium-plans.decode-premium.look-night .pp-q__stop .pp-q__help,
@@ -735,6 +748,19 @@
 .premium-plans.decode-premium.look-night .pp-q__bill .pp-q__go {
   margin-top: 22px;
 }
+.premium-plans.decode-premium.look-night .pp-q__only {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--n-line);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--n-ink);
+  text-wrap: balance;
+}
+.premium-plans.decode-premium.look-night .pp-q__only a {
+  white-space: nowrap;
+}
 .premium-plans.decode-premium.look-night .pp-q__facts {
   margin: 20px 0 0;
   padding: 0;
@@ -754,6 +780,12 @@
 }
 .premium-plans.decode-premium.look-night .pp-q__facts a {
   white-space: nowrap;
+}
+.premium-plans.decode-premium.look-night .pp-q__question a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 16px;
 }
 .premium-plans.decode-premium.look-night .pp-q__again {
   min-height: 44px;

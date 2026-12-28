@@ -59,18 +59,18 @@ export default function LastCall() {
           {PLANS.map((plan) => (
             <div key={plan.id} className={`decode-card pp-last__plan pp-last__plan--${plan.id}`}>
               <p className="pp-last__name">{plan.name}</p>
-              <LaunchOnly>
-                <p className="pp-last__price">
+              <p className="pp-last__price">
+                <LaunchOnly>
                   <span className="pp-sr">Regular price </span>
                   <s>
                     <Price amount={plan.regular} />
                   </s>{" "}
                   <span className="pp-sr">Sale price </span>
-                  <span className="pp-last__now">
-                    <Price amount={plan.launch} />
-                  </span>
-                </p>
-              </LaunchOnly>
+                </LaunchOnly>
+                <span className="pp-last__now">
+                  <Price amount={plan.launch} />
+                </span>
+              </p>
               <PlanLink
                 plan={plan}
                 location="last_call"

@@ -1,9 +1,12 @@
 import type { ReactNode, Ref } from "react";
+import { LAST } from "../copy";
 import LaunchOnly from "../LaunchOnly";
-import { DOCTOR_LINK, LAUNCH_LINE, MONTHS, QUESTION_LINK, SALE_NAME, payButton, payHref, payLine, type Plan } from "../plans";
+import {
+  DOCTOR_LINK, LAUNCH_LINE, MONTHS, PRO, QUESTION_LINK, SALE_NAME, payButton, payHref, payLine, planHref, type Plan,
+} from "../plans";
 import { Arrow, Price } from "../ui";
 import { BigTick } from "./drawings";
-import type { Answers } from "./quiz";
+import { GOAL_NEEDS, type Answers } from "./quiz";
 import { NAV, PAY, REFUND, STOP } from "./words";
 
 /** The regular price, struck, then the price now. */
@@ -62,11 +65,13 @@ export function PayScreen({ plan, answers, saved, head, onAgain }: {
   answers: Answers;
   saved: boolean;
   head: Ref<HTMLHeadingElement>;
-  /** Given only when the answers are no longer on this page. */
+  /** Given once the answers are saved. It starts the questions from empty. */
   onAgain?: () => void;
 }) {
   const first = answers.name?.trim().split(/\s+/)[0];
-  const from = [answers.goal, answers.food, answers.place, answers.days && `${answers.days} a week`].filter(Boolean);
+  const from = saved ? [answers.food, answers.place, answers.days && `${answers.days} a week`].filter(Boolean) : [];
+  const needs = GOAL_NEEDS[answers.goal ?? ""];
+  const missing = plan.rows.some((row) => row.facility === needs && row.value === false);
   return (
     <div className="pp-q__pay">
       <div className="pp-q__thanks">
@@ -88,6 +93,14 @@ export function PayScreen({ plan, answers, saved, head, onAgain }: {
         <LaunchOnly>
           <p className="pp-q__small">{LAUNCH_LINE}</p>
         </LaunchOnly>
+        {missing ? (
+          <p className="pp-q__only">
+            {PAY.proOnly}{" "}
+            <a className="pp-q__link pp-q__reach" href={planHref(PRO)}>
+              {PAY.seePro}
+            </a>
+          </p>
+        ) : null}
         <a className="cta-button cta-pill pp-q__go" href={payHref(plan)} rel="noopener">
           {payButton(plan)}
           <Arrow />
@@ -115,11 +128,18 @@ export function PayScreen({ plan, answers, saved, head, onAgain }: {
         <li>{PAY.when}</li>
         <li>
           {REFUND.text}{" "}
-          <a className="pp-q__link" href={REFUND.href} target="_blank" rel="noopener">
+          <a className="pp-q__link pp-q__reach" href={REFUND.href} target="_blank" rel="noopener">
             {REFUND.link}
           </a>
         </li>
       </ul>
+      {saved ? (
+        <p className="pp-q__question">
+          <a className="pp-q__link" href={QUESTION_LINK} target="_blank" rel="noopener">
+            {LAST.question}
+          </a>
+        </p>
+      ) : null}
       {onAgain ? (
         <button type="button" className="pp-q__link pp-q__again" onClick={onAgain}>
           {PAY.again}

@@ -15,6 +15,7 @@
   position: relative;
   height: var(--h);
   margin-top: 84px;
+  margin-bottom: 36px;
 }
 .premium-plans.decode-premium.look-night .pp-climb__stairs {
   position: absolute;
@@ -255,6 +256,7 @@
   .premium-plans.decode-premium.look-night .pp-climb {
     --h: 250px;
     margin-top: 132px;
+    margin-bottom: 56px;
   }
   .premium-plans.decode-premium.look-night .pp-climb__weeks {
     bottom: 18px;

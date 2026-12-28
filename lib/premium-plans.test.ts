@@ -18,7 +18,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { createElement, type FC } from "react";
@@ -116,6 +116,15 @@ const withoutImportPaths = (text: string) =>
     .replace(/^(\s*(?:import|export)\b[^"'`;=]*?\bfrom\s*)(["'])[^"'\n]*\2/gm, "$1$2$2")
     .replace(/^(\s*@?import\s*)(["'])[^"'\n]*\2/gm, "$1$2$2")
     .replace(/(\bimport\(\s*)(["'])[^"'\n]*\2/g, "$1$2$2");
+
+/** The .css files a page file imports from outside the page's folder. */
+const cssFromOutside = (name: string, text: string) =>
+  [...text.matchAll(/import\s*(?:[^"'`;]*?\bfrom\s*)?(?:\(\s*|url\(\s*)?["']?([^"'()\s;]+\.css)\b/g)]
+    .map((m) => m[1])
+    .filter((path) => {
+      const full = path.startsWith("@/") ? join(ROOT, path.slice(2)) : path.startsWith(".") ? join(ROOT, dirname(name), path) : null;
+      return !full || relative(PAGE, full).startsWith("..");
+    });
 
 /* ── The rules ────────────────────────────────────────────────────────── */
 
@@ -245,6 +254,22 @@ test("the word check catches each banned word, and exempts only an import's path
   for (const caught of [
     'import Thyroid from "./x";', 'import A from "./x"; // thyroid', 'export const TITLE = "Thyroid plans";', 'const href = "/decode";',
   ]) assert.notDeepEqual(left(caught), [], caught);
+});
+
+test("the page imports no .css file from outside its own folder", () => {
+  const styled = files.filter(({ name }) => /\.(tsx?|css)$/.test(name));
+  assert.ok(styled.some(({ text }) => text.includes('import "./css/look/base.css";')), "the page's own copies are not imported");
+  for (const { name, text } of styled) assert.deepEqual(cssFromOutside(name, text), [], name);
+
+  const layout = "app/premium-plans/layout.tsx";
+  for (const bad of [
+    'import "../decode/premium/base.css";', "import '@/app/decode/premium/night.css';", 'import s from "../x.module.css";',
+    '@import "../decode/premium/page.css";', "@import url(../x.css);", 'await import("../x.css");', 'import "some-package/x.css";',
+  ]) assert.equal(cssFromOutside(layout, bad).length, 1, bad);
+  assert.equal(cssFromOutside("app/premium-plans/css/look/base.css", '@import "../../../decode/premium/base.css";').length, 1);
+  for (const fine of ['import "./css/look/base.css";', 'import "@/app/premium-plans/premium-plans.css";', 'import A from "../decode/A";']) {
+    assert.deepEqual(cssFromOutside(layout, fine), [], fine);
+  }
 });
 
 /* ── 2. Prices and links ──────────────────────────────────────────────── */

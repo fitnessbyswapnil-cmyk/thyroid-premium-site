@@ -6,6 +6,12 @@
   text-wrap: balance;
 }
 
+@media (min-width: 768px) {
+  .premium-plans.decode-premium.look-night .pp-results .dp-sub {
+    max-width: none;
+  }
+}
+
 /* ── The before/after cards ── */
 .premium-plans.decode-premium.look-night .pp-wall {
   display: grid;
@@ -37,7 +43,7 @@
   pointer-events: none;
 }
 .premium-plans.decode-premium.look-night .pp-wall-loss > .pp-wall-cue {
-  top: 100%;
+  top: 0;
 }
 .premium-plans.decode-premium.look-night .pp-wall-pair {
   display: grid;
@@ -268,6 +274,7 @@
     }
     .premium-plans.decode-premium.look-night :is(.pp-wall-card, .pp-wall-chat)::scroll-marker {
       content: "";
+      content: "" / "Show these clients";
       width: 7px;
       height: 7px;
       border-radius: 99px;
@@ -275,6 +282,13 @@
     }
     .premium-plans.decode-premium.look-night :is(.pp-wall-card, .pp-wall-chat)::scroll-marker:target-current {
       background: var(--dp-ink);
+    }
+    .premium-plans.decode-premium.look-night :is(.pp-wall-card, .pp-wall-chat)::scroll-marker:focus-visible {
+      outline: 3px solid var(--dp-ink);
+      outline-offset: 3px;
+    }
+    .premium-plans.decode-premium.look-night .pp-wall-chat::scroll-marker {
+      content: "" / "Show this chat";
     }
     .premium-plans.decode-premium.look-night .pp-wall-card:nth-child(even)::scroll-marker {
       content: none;

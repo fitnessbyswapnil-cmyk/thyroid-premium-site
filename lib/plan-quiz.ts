@@ -6,6 +6,9 @@
  *
  * The rows go to their own tab, "Plan Quiz". No other tab is read or written.
  *
+ * The browser posts again after a 5xx or a lost reply (lib/bot-check-post.ts),
+ * so the same Id twice is one person sent twice: count people by Id.
+ *
  * The columns come from COLUMNS, which is built from QUESTIONS, so a new
  * question brings its own column. The header row is written once, when the tab
  * is made. After changing QUESTIONS on a live page, rename the old tab: the
@@ -61,9 +64,9 @@ type Cell = string | number;
 type RowInput = Submission & { at: number; unverified: boolean };
 type Column = { title: string; cell: (row: RowInput) => Cell };
 
-/** One line of text that no spreadsheet reads as a formula. */
+/** One line of well-formed text that no spreadsheet reads as a formula. Half of a surrogate pair is dropped. */
 export function safeText(value: string): string {
-  const line = value.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
+  const line = value.replace(/\p{Surrogate}/gu, "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
   return /^[=+\-@]/.test(line) ? `'${line}` : line;
 }
 

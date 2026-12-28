@@ -1,6 +1,10 @@
 /* /premium-plans: plans. A sale ticket, then two package cards on the dark
    band. One column up to 1023px; from there Plan and Pro stand side by side. */
 
+/* Nothing that slides in may widen the page. */
+.premium-plans.decode-premium.look-night .pp-plans {
+  overflow-x: clip;
+}
 .premium-plans.decode-premium.look-night .pp-plans__grid {
   display: grid;
   gap: 40px;
@@ -197,7 +201,7 @@
   font-weight: 700;
   color: var(--n-ink);
 }
-.premium-plans.decode-premium.look-night .pp-plan__save + .pp-plan__day {
+.premium-plans.decode-premium.look-night :is([data-sale="on"] .pp-launch, .pp-launch[data-on]) + .pp-plan__day {
   padding-left: 12px;
   border-left: 1px solid rgba(250, 246, 241, 0.24);
 }
@@ -302,7 +306,7 @@
 }
 
 /* Too narrow for the name and the amount on one line. */
-@media (max-width: 389px) {
+@media (max-width: 419px) {
   .premium-plans.decode-premium.look-night .pp-fac__top:has(+ [data-bars="3"]) .pp-fac__value {
     flex-basis: 100%;
   }
@@ -311,7 +315,7 @@
 /* What only Pro has stands on its own panel. */
 .premium-plans.decode-premium.look-night .pp-plan--pro .pp-own {
   margin-inline: -8px;
-  padding: 18px 12px 18px 8px;
+  padding: 18px 8px;
   border-radius: 10px;
   background: #2b1d1f;
 }
@@ -338,6 +342,13 @@
   line-height: 22px;
   color: var(--n-soft);
 }
+/* On one column the Pro card above has already said it. */
+.premium-plans.decode-premium.look-night .pp-missing__what {
+  display: none;
+  font-size: 14px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
 
 /* ── What the higher price adds ───────────────────────────────────────── */
 .premium-plans.decode-premium.look-night .pp-between {
@@ -352,6 +363,29 @@
 .premium-plans.decode-premium.look-night .pp-between .pp-price {
   font-size: 30px;
   color: var(--n-ink);
+}
+
+/* ── A question, for someone not ready to pick ────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-plans__ask {
+  margin-top: 24px;
+  text-align: center;
+}
+.premium-plans.decode-premium.look-night .pp-plans__ask a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 8px;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--n-soft);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+@media (hover: hover) {
+  .premium-plans.decode-premium.look-night .pp-plans__ask a:hover {
+    color: var(--n-ink);
+  }
 }
 
 @media (min-width: 768px) {
@@ -391,7 +425,7 @@
   }
   .premium-plans.decode-premium.look-night .pp-plan--pro .pp-own {
     margin-inline: -12px;
-    padding: 20px 16px 20px 12px;
+    padding: 20px 12px;
   }
 }
 
@@ -436,24 +470,36 @@
     .premium-plans.decode-premium.look-night .pp-plan__buy:last-child {
       margin-top: 0;
     }
-    /* The shorter list opens up to the height of the longer one. */
+    /* The shorter list opens up to the height of the longer one: each block
+       grows by its number of gaps, so every gap grows by the same amount. */
     .premium-plans.decode-premium.look-night .pp-plan--plan .pp-plan__has {
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
     }
-    .premium-plans.decode-premium.look-night .pp-plan--plan .pp-rows {
-      gap: 20px;
+    .premium-plans.decode-premium.look-night .pp-plan--plan .pp-plan__has > div {
+      display: flex;
+      flex-direction: column;
+      flex: var(--gaps) 0 auto;
     }
-    .premium-plans.decode-premium.look-night .pp-plan--plan .pp-missing ul {
-      gap: 10px;
+    .premium-plans.decode-premium.look-night .pp-plan--plan .pp-own {
+      --gaps: 1;
+    }
+    .premium-plans.decode-premium.look-night .pp-plan--plan .pp-both {
+      --gaps: 4;
+    }
+    .premium-plans.decode-premium.look-night .pp-plan--plan .pp-missing {
+      --gaps: 3;
+    }
+    .premium-plans.decode-premium.look-night .pp-plan--plan .pp-plan__has ul {
+      flex: 1;
+      align-content: space-between;
     }
   }
-}
-
-@media (min-width: 1024px) and (max-width: 1199px) {
-  .premium-plans.decode-premium.look-night .pp-plan--plan .pp-rows {
-    gap: 28px;
+  .premium-plans.decode-premium.look-night .pp-missing ul {
+    gap: 14px;
+  }
+  .premium-plans.decode-premium.look-night .pp-missing__what {
+    display: block;
   }
 }
 
@@ -486,11 +532,11 @@
   }
   .premium-plans.decode-premium.look-night .pp-ticket.reveal-wait > span {
     opacity: 0;
-    transform: translateX(-22px);
+    transform: translateX(-14px);
     transition: none;
   }
   .premium-plans.decode-premium.look-night .pp-ticket.reveal-wait > .pp-ticket__body {
-    transform: translateX(22px);
+    transform: translateX(14px);
   }
 
   /* The line crosses out the old price, the new one comes down from it. */

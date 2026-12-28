@@ -156,6 +156,15 @@
   --dp-red: #140b0d;
 }
 
+/* The page behind an open certificate stays still, and keeps its width where
+   a scroll bar takes up room. */
+body:has(.premium-plans .cred-dialog[open]) {
+  overflow: hidden;
+}
+html:has(.premium-plans .cred-dialog[open]) {
+  scrollbar-gutter: stable;
+}
+
 .premium-plans.decode-premium.look-night .pp-coach-certs .cred-dialog__text {
   line-height: 1.4;
   text-wrap: pretty;
@@ -180,7 +189,7 @@
     margin: 0 0 28px;
     text-align: left;
   }
-  .premium-plans.decode-premium.look-night .pp-coach :is(.section-label, .section-title) {
+  .premium-plans.theme-clinic.decode-premium.look-night .pp-coach .dp-head :is(.section-label, .section-title) {
     margin-inline: 0;
     text-align: left;
   }

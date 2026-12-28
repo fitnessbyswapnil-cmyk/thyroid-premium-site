@@ -52,7 +52,7 @@
   font-weight: 500;
   line-height: 1.42;
   color: var(--n-soft);
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .premium-plans.decode-premium.look-night .pp-hero__rest {
   margin: 14px 0 0;
@@ -289,12 +289,45 @@
   color: var(--n-soft);
 }
 
-/* Two columns. --w is the word column; the type is sized from it. */
+/* Phone: the weights stand in the top corners, beside the faces, on a soft
+   dark corner each. The line runs the full height. */
+@media (max-width: 739px) {
+  .premium-plans.decode-premium.look-night .pp-hero__fade {
+    inset: 0;
+    background:
+      radial-gradient(ellipse 48% 25% at 0 0, rgba(16, 10, 11, 0.78) 30%, rgba(16, 10, 11, 0)),
+      radial-gradient(ellipse 48% 25% at 100% 0, rgba(16, 10, 11, 0.78) 30%, rgba(16, 10, 11, 0)),
+      linear-gradient(to bottom, rgba(16, 10, 11, 0) 82%, #100a0b);
+  }
+  .premium-plans.decode-premium.look-night .pp-hero__kg {
+    top: 11px;
+    bottom: auto;
+  }
+  .premium-plans.decode-premium.look-night .pp-hero__kg > span:first-child {
+    margin-bottom: 0;
+    font-size: 14px;
+    line-height: 1.15;
+  }
+  .premium-plans.decode-premium.look-night .pp-hero__kg b {
+    font-size: clamp(33px, 9.4vw, 54px);
+  }
+  .premium-plans.decode-premium.look-night .pp-hero__kg i {
+    font-size: 16px;
+  }
+  .premium-plans.decode-premium.look-night .pp-hero__wipe::before {
+    bottom: 0;
+  }
+}
+
+/* Two columns. --photo is the photo column: the after photo is drawn 1.12
+   times as wide, so it stays within its own 501px. --w is the word column; the
+   type is sized from it. */
 @media (min-width: 740px) {
   .premium-plans.decode-premium.look-night .pp-hero__inner {
     --gap: clamp(28px, 5vw, 80px);
     --full: min(100vw - 2 * clamp(24px, 4vw, 64px), 1312px);
-    --w: calc((var(--full) - var(--gap)) * 0.54);
+    --photo: min((var(--full) - var(--gap)) * 0.46, 446px);
+    --w: calc(var(--full) - var(--gap) - var(--photo));
     display: grid;
     grid-template-columns: var(--w) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
@@ -321,7 +354,7 @@
     font-size: calc(var(--w) * 0.142);
   }
   .premium-plans.decode-premium.look-night .pp-hero__kg b {
-    font-size: clamp(50px, 7.4vw, 108px);
+    font-size: clamp(50px, 7.4vw, 84px);
   }
   .premium-plans.decode-premium.look-night .pp-hero__coach {
     align-self: end;
@@ -329,6 +362,9 @@
   }
 }
 @media (min-width: 1024px) {
+  .premium-plans.decode-premium.look-night .pp-hero__pair {
+    aspect-ratio: 2 / 3;
+  }
   .premium-plans.decode-premium.look-night .pp-hero__label {
     font-size: 17px;
   }

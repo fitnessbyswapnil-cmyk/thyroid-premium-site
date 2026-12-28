@@ -100,35 +100,37 @@ function Day() {
   );
 }
 
-/** A thali seen from above, filled one item at a time. */
-function Thali() {
+/** A clock whose hour hand goes round once, and lights a plate at each of
+ *  three meal times. */
+function MealClock() {
   return (
     <>
-      <circle cx="100" cy="75" r="67" />
-      <circle className="pp-wo-dim" cx="100" cy="75" r="59" />
-      <g className="pp-wo-item">
-        <circle cx="78" cy="92" r="24" />
-        <path className="pp-wo-gold" d="M66 85c2-2 5-2 7 0M82 81c2-2 5-2 7 0M75 96c2-2 5-2 7 0M90 95c1-1 3-1 4 0M65 102c1-1 3-1 4 0M82 107c2-1 4-1 6 0" />
-      </g>
-      <g className="pp-wo-item">
-        <path d="M112 102c-4-5-1-12 5-13 2-6 10-8 14-4 6-2 12 2 12 8 5 3 5 11 0 14-1 6-8 9-13 6-5 3-12 1-13-4-3-1-5-4-5-7z" />
-        <path className="pp-wo-gold" d="M120 97l3-3M129 92l3 3M136 99l-1 4M125 104l4 1M130 99h.01" />
-      </g>
-      <g className="pp-wo-item">
-        <circle cx="70" cy="51" r="15" />
-        <circle className="pp-wo-fill" cx="70" cy="51" r="9.5" />
-      </g>
-      <g className="pp-wo-item">
-        <circle cx="101" cy="37" r="15" />
-        <path className="pp-wo-gold" d="M93 35c3-3 5-3 8 0s5 3 8 0M94 41c3-3 4-3 7 0s4 3 7 0" />
-      </g>
-      <g className="pp-wo-item">
-        <circle cx="131" cy="54" r="15" />
-        <path className="pp-wo-gold" d="M125 59c-2-9 4-13 13-12 1 9-4 15-13 12zM123 62l9-9" />
-      </g>
+      <circle cx="100" cy="75" r="58" />
+      <path
+        className="pp-wo-dim"
+        d="M100 25v5M125 31.7l-2.5 4.3M150 75h-5M143.3 100l-4.3-2.5M125 118.3l-2.5-4.3M100 125v-5M56.7 100l4.3-2.5M56.7 50l4.3 2.5M75 31.7l2.5 4.3"
+      />
+      <path d="M100 75V41" />
+      <path className="pp-wo-hand" d="M100 75V50" />
+      <circle className="pp-wo-hub" cx="100" cy="75" r="3.6" />
+      {MEAL_TIMES.map(([cx, cy]) => (
+        <g key={cx} className="pp-wo-meal">
+          <circle className="pp-wo-rim" cx={cx} cy={cy} r="14" />
+          <g className="pp-wo-item">
+            <circle className="pp-wo-gold" cx={cx} cy={cy} r="14" />
+            <circle className="pp-wo-fill" cx={cx} cy={cy} r="7.5" />
+          </g>
+        </g>
+      ))}
     </>
   );
 }
+/** 9, 1 and 7 on the rim, in the order the hand passes them. */
+const MEAL_TIMES = [
+  [42, 75],
+  [129, 24.8],
+  [71, 125.2],
+];
 
 /* In the order of WORK_ON.tiles. */
 const ART: ReactNode[] = [
@@ -137,15 +139,16 @@ const ART: ReactNode[] = [
   <Barbell key="barbell" />,
   <Pulse key="pulse" />,
   <Day key="day" />,
-  <Thali key="thali" />,
+  <MealClock key="meals" />,
 ];
 
-/** The first word sits on its own quiet line, the rest is set big. */
+/** The first word sits on its own quiet line, the rest is set big. "in the
+ *  day" stays on one line. */
 function TileTitle({ children }: { children: string }) {
   const cut = children.indexOf(" ");
   return (
     <h3 className="pp-work-on__h">
-      <span className="pp-work-on__lead">{children.slice(0, cut)}</span> {children.slice(cut + 1)}
+      <span className="pp-work-on__lead">{children.slice(0, cut)}</span> {children.slice(cut + 1).replace("in the day", "in\u00a0the\u00a0day")}
     </h3>
   );
 }
@@ -153,18 +156,16 @@ function TileTitle({ children }: { children: string }) {
 export default function WorkOn() {
   return (
     <section className="pp-work-on px-4 md:px-6" aria-labelledby="pp-work-on-heading">
-      <div className="mx-auto w-full max-w-[1080px]">
+      <div className="mx-auto w-full max-w-[1200px]">
         <SectionHead id="pp-work-on-heading" label={WORK_ON.label} title={WORK_ON.title} />
-        <ul className="pp-work-on__grid">
+        <ul className="pp-work-on__sheet">
           {WORK_ON.tiles.map((tile, i) => (
             <li key={tile.h} className="pp-work-on__tile" data-reveal="self">
+              <TileTitle>{tile.h}</TileTitle>
               <svg className="pp-wo-art" viewBox="0 0 200 150" aria-hidden="true" focusable="false">
                 {ART[i]}
               </svg>
-              <div className="pp-work-on__words">
-                <TileTitle>{tile.h}</TileTitle>
-                <p className="pp-work-on__p">{tile.p}</p>
-              </div>
+              <p className="pp-work-on__p">{tile.p}</p>
             </li>
           ))}
         </ul>

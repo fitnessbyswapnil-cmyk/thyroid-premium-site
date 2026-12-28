@@ -70,6 +70,9 @@ function Receiving() {
   );
 }
 
+/** Keeps a number and the word after it on one line. */
+const joined = (text: string) => text.replace(/(\d) /g, "$1\u00a0");
+
 const PICTURES: readonly ReactNode[] = [<Asking key="ask" />, <Paying key="pay" />, <Receiving key="get" />];
 
 export default function HowItStarts() {
@@ -86,7 +89,7 @@ export default function HowItStarts() {
               </span>
               <div className="pp-start-words">
                 <h3 className="pp-start-h">{step.h}</h3>
-                <p className="pp-start-p">{step.p}</p>
+                <p className="pp-start-p">{joined(step.p)}</p>
               </div>
               <div aria-hidden="true" className="pp-start-pic">
                 {PICTURES[i]}
