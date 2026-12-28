@@ -37,7 +37,7 @@ function Diet() {
   return (
     <div className="pp-in-diet">
       <svg className="pp-in-plate" viewBox="0 0 200 200">
-        <circle cx="100" cy="100" r="98" fill="#b9b4ae" />
+        <circle cx="100" cy="100" r="98" fill="#b8b3a8" />
         <circle cx="100" cy="100" r="92" fill="#dedad5" />
         <circle cx="100" cy="100" r="82" fill="#cfcac4" />
         <g className="pp-in-pop" style={step(0)}>
@@ -52,14 +52,14 @@ function Diet() {
           </g>
         </g>
         <g className="pp-in-pop" style={step(1)}>
-          <circle cx="68" cy="50" r="27" fill="#f4f1ed" />
+          <circle cx="68" cy="50" r="27" fill="#f2eee5" />
           <circle cx="68" cy="50" r="22" fill="#dd9a28" />
           <path d="M57 48c5-6 13-6 20 0" stroke="#f4cd74" strokeWidth="4" strokeLinecap="round" fill="none" />
           <circle cx="66" cy="60" r="2.5" fill="#5e8b3f" />
           <circle cx="75" cy="57" r="2" fill="#5e8b3f" />
         </g>
         <g className="pp-in-pop" style={step(2)}>
-          <circle cx="128" cy="50" r="27" fill="#f4f1ed" />
+          <circle cx="128" cy="50" r="27" fill="#f2eee5" />
           <circle cx="128" cy="50" r="22" fill="#5e8b3f" />
           <g fill="#a9c77f">
             <circle cx="120" cy="44" r="4.5" />
@@ -69,7 +69,7 @@ function Diet() {
           <circle cx="133" cy="41" r="3.5" fill="#dd9a28" />
         </g>
         <g className="pp-in-pop" style={step(3)}>
-          <circle cx="159" cy="98" r="24" fill="#f4f1ed" />
+          <circle cx="159" cy="98" r="24" fill="#f2eee5" />
           <circle cx="159" cy="98" r="19.5" fill="#fffdf8" />
           <path d="M150 96c5 5 12 4 17-1" stroke="#ddd3c6" strokeWidth="2.5" strokeLinecap="round" fill="none" />
         </g>
@@ -107,10 +107,10 @@ function Workout() {
   return (
     <div className="pp-in-work">
       <svg viewBox="0 0 200 100">
-        <rect x="12" y="45" width="176" height="10" rx="5" fill="#8f827d" />
-        <rect x="74" y="41" width="52" height="18" rx="5" fill="#b9aca6" />
-        <path d="M82 41v18M90 41v18M98 41v18M106 41v18M114 41v18" stroke="#8f827d" strokeWidth="2" />
-        <g fill="#faf6f1">
+        <rect x="12" y="45" width="176" height="10" rx="5" fill="#888174" />
+        <rect x="74" y="41" width="52" height="18" rx="5" fill="#b5aea1" />
+        <path d="M82 41v18M90 41v18M98 41v18M106 41v18M114 41v18" stroke="#888174" strokeWidth="2" />
+        <g fill="#f7f3ea">
           {side}
           <g transform="translate(200 0) scale(-1 1)">{side}</g>
         </g>
@@ -147,10 +147,10 @@ function Grocery() {
       {SHOPPING.map((item, i) => (
         <li key={item} style={step(i)}>
           <svg viewBox="0 0 20 20">
-            <rect x="1" y="1" width="18" height="18" rx="5" fill="none" stroke="#8f827d" strokeWidth="1.5" />
+            <rect x="1" y="1" width="18" height="18" rx="5" fill="none" stroke="#888174" strokeWidth="1.5" />
             <g className="pp-in-tick">
-              <rect width="20" height="20" rx="5.5" fill="#140b0d" />
-              <path d="M5.5 10.4l3 3 6-6.4" fill="none" stroke="#faf6f1" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              <rect width="20" height="20" rx="5.5" fill="#0e0d0c" />
+              <path d="M5.5 10.4l3 3 6-6.4" fill="none" stroke="#f7f3ea" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
             </g>
           </svg>
           <span>{item}</span>
@@ -169,7 +169,7 @@ function Tracker() {
           <path
             d="M10 9L30 15L50 13L70 26L90 31L110 41L130 47"
             fill="none"
-            stroke="#faf6f1"
+            stroke="#f7f3ea"
             strokeWidth="2.5"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -195,8 +195,8 @@ function Demos() {
   return (
     <div className="pp-in-video">
       <svg viewBox="0 0 160 112">
-        <path d="M34 101h92" stroke="#faf6f1" strokeOpacity=".22" strokeWidth="2" strokeLinecap="round" />
-        <g stroke="#faf6f1" strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <path d="M34 101h92" stroke="#f7f3ea" strokeOpacity=".22" strokeWidth="2" strokeLinecap="round" />
+        <g stroke="#f7f3ea" strokeLinecap="round" strokeLinejoin="round" fill="none">
           <path d="M78 97.5h10" strokeWidth="6" />
           <g className="pp-in-shin">
             <path d="M80 95V71" strokeWidth="8" />
@@ -204,8 +204,8 @@ function Demos() {
               <path d="M80 71V46" strokeWidth="10.5" />
               <g className="pp-in-torso">
                 <path d="M80 45V24" strokeWidth="14" />
-                <circle cx="81" cy="7" r="7.5" fill="#faf6f1" stroke="none" />
-                <path className="pp-in-arm" d="M80 23V48" strokeWidth="6" stroke="#b9aca6" />
+                <circle cx="81" cy="7" r="7.5" fill="#f7f3ea" stroke="none" />
+                <path className="pp-in-arm" d="M80 23V48" strokeWidth="6" stroke="#b5aea1" />
               </g>
             </g>
           </g>
@@ -233,21 +233,21 @@ function Abs() {
     <svg className="pp-in-abs" viewBox="24 0 192 250">
       <path
         d="M26 0C26 38 48 68 57 104C62 130 59 160 48 186C42 200 40 225 42 250H198C200 225 198 200 192 186C181 160 178 130 183 104C192 68 214 38 214 0Z"
-        fill="#faf6f1"
+        fill="#f7f3ea"
         fillOpacity=".09"
       />
-      <path d="M43 212Q120 236 197 212L198 250H42Z" fill="#faf6f1" fillOpacity=".16" />
+      <path d="M43 212Q120 236 197 212L198 250H42Z" fill="#f7f3ea" fillOpacity=".16" />
       {[0, 1].map((side) => (
         <g key={side} transform={side ? undefined : "translate(240 0) scale(-1 1)"}>
-          <g fill="none" stroke="#faf6f1" strokeOpacity=".34" strokeWidth="2.5" strokeLinecap="round">
+          <g fill="none" stroke="#f7f3ea" strokeOpacity=".34" strokeWidth="2.5" strokeLinecap="round">
             <path d="M194 16C184 43 146 50 124 34" />
             <path d="M176 63l13-11M175 79l10-9M174 94l7-7" />
             <path d="M180 178Q168 201 150 212" />
           </g>
           {ABS_HALF.map((d, row) => (
             <g key={d}>
-              <path d={d} fill="#faf6f1" fillOpacity=".14" />
-              <path className="pp-in-lit" style={step(row * 2 + side)} d={d} fill="#ffd75e" />
+              <path d={d} fill="#f7f3ea" fillOpacity=".14" />
+              <path className="pp-in-lit" style={step(row * 2 + side)} d={d} fill="#dfc28a" />
             </g>
           ))}
         </g>
@@ -267,7 +267,7 @@ function Body({ area, i }: { area: Area; i: number }) {
   };
   return (
     <svg viewBox="0 0 40 92">
-      <g fill="#faf6f1" fillOpacity={area === "Rest" ? 0.1 : 0.2}>
+      <g fill="#f7f3ea" fillOpacity={area === "Rest" ? 0.1 : 0.2}>
         <circle cx="20" cy="7" r="5.8" />
         {parts.Chest}
         <path d="M12.6 28h14.8l-1 9 1 9.6H12.6l1-9.6Z" />
@@ -276,7 +276,7 @@ function Body({ area, i }: { area: Area; i: number }) {
         {parts.Legs}
       </g>
       {area !== "Rest" ? (
-        <g className="pp-in-lit" style={step(i)} fill="#ffd75e">
+        <g className="pp-in-lit" style={step(i)} fill="#dfc28a">
           {parts[area]}
         </g>
       ) : null}

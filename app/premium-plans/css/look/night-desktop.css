@@ -155,7 +155,7 @@
   }
 
   .theme-clinic.decode-premium.look-night .decode-hero + .band-sand {
-    background-image: radial-gradient(75% 380px at 50% 380px, #3a1019 0, rgba(58, 16, 25, 0) 100%);
+    background-image: radial-gradient(75% 380px at 50% 380px, #2b2417 0, rgba(43, 36, 23, 0) 100%);
   }
 
   .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) :is(#wall-c-heading, #video-c-heading, #method-heading, #coach-heading) {

@@ -278,7 +278,7 @@
       width: 7px;
       height: 7px;
       border-radius: 99px;
-      background: rgba(20, 11, 13, 0.24);
+      background: rgba(14, 13, 12, 0.24);
     }
     .premium-plans.decode-premium.look-night :is(.pp-wall-card, .pp-wall-chat)::scroll-marker:target-current {
       background: var(--dp-ink);

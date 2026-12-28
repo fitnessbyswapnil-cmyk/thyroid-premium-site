@@ -49,9 +49,9 @@
 }
 .premium-plans.theme-clinic.decode-premium.look-night .pp-sticky .pp-sticky__button {
   --cta-bg: var(--n-accent);
-  --cta-fg: #140b0d;
-  --cta-bg-hover: #ffe184;
-  --cta-bg-active: #f2c741;
+  --cta-fg: #0e0d0c;
+  --cta-bg-hover: #ecd8ab;
+  --cta-bg-active: #cbab6c;
   --focus-ring: var(--n-accent);
   flex: none;
   width: auto;

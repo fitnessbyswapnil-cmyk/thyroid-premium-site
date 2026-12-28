@@ -149,11 +149,11 @@
 /* The opened certificate is a white sheet: the dark band's colours turn back. */
 .premium-plans.decode-premium.look-night .pp-coach-certs .cred-dialog {
   --dp-white: #ffffff;
-  --dp-cream: #faf7f2;
-  --dp-sand: #efe9e0;
-  --dp-ink: #140b0d;
-  --dp-muted: #5e524d;
-  --dp-red: #140b0d;
+  --dp-cream: #f7f4ec;
+  --dp-sand: #ece6d9;
+  --dp-ink: #0e0d0c;
+  --dp-muted: #57524a;
+  --dp-red: #0e0d0c;
 }
 
 /* The page behind an open certificate stays still, and keeps its width where

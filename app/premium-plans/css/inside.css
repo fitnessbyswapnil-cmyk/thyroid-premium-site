@@ -102,7 +102,7 @@
   font-weight: 700;
   line-height: 34px;
   white-space: nowrap;
-  color: #140b0d;
+  color: #0e0d0c;
   transform: translateX(-50%);
 }
 .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-grid {
@@ -175,7 +175,7 @@
   height: 5px;
   overflow: hidden;
   border-radius: 3px;
-  background: rgba(250, 246, 241, 0.16);
+  background: rgba(247, 243, 234, 0.16);
 }
 .premium-plans.decode-premium.look-night .pp-in-sets i::after {
   content: "";
@@ -200,7 +200,7 @@
   display: grid;
   place-items: center;
   border-radius: 6px;
-  box-shadow: inset 0 0 0 1px rgba(250, 246, 241, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(247, 243, 234, 0.2);
   font-family: var(--n-wide), sans-serif;
   font-size: 13px;
   font-weight: 800;
@@ -212,13 +212,13 @@
   position: absolute;
   inset: 0;
   border-radius: 6px;
-  background: rgba(250, 246, 241, 0.17);
+  background: rgba(247, 243, 234, 0.17);
 }
 .premium-plans.decode-premium.look-night .pp-in-weeks li:last-child::before {
   background: var(--n-accent);
 }
 .premium-plans.decode-premium.look-night .pp-in-weeks li:last-child {
-  color: #140b0d;
+  color: #0e0d0c;
 }
 .premium-plans.decode-premium.look-night .pp-in-weeks span {
   position: relative;
@@ -228,7 +228,7 @@
 .premium-plans.decode-premium.look-night .pp-in-paper {
   border-radius: 8px;
   background: var(--n-paper);
-  color: #140b0d;
+  color: #0e0d0c;
 }
 .premium-plans.decode-premium.look-night .pp-in-grid .pp-in-shop {
   display: grid;
@@ -301,7 +301,7 @@
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px rgba(250, 246, 241, 0.26);
+  box-shadow: inset 0 0 0 1.5px rgba(247, 243, 234, 0.26);
 }
 .premium-plans.decode-premium.look-night .pp-in-track li[data-on="true"] i::after {
   content: "";
@@ -320,7 +320,7 @@
   height: 100%;
   overflow: hidden;
   border-radius: 10px;
-  background: #332326;
+  background: #292622;
 }
 .premium-plans.decode-premium.look-night .pp-in-video > svg {
   height: 78%;
@@ -433,7 +433,7 @@
   position: relative;
   aspect-ratio: 1;
   border-radius: 4px;
-  background: rgba(250, 246, 241, 0.13);
+  background: rgba(247, 243, 234, 0.13);
 }
 .premium-plans.decode-premium.look-night .pp-in-cal li[data-mark="true"]::after {
   content: "";
@@ -485,7 +485,7 @@
 .premium-plans.decode-premium.look-night .pp-in-recipe b {
   width: 76%;
   height: 7px;
-  background: #140b0d;
+  background: #0e0d0c;
 }
 .premium-plans.decode-premium.look-night .pp-in-recipe i:last-child {
   width: 58%;

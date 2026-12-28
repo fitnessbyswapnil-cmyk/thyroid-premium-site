@@ -205,15 +205,15 @@
   overflow: hidden;
   isolation: isolate;
   box-shadow:
-    0 0 22px 2px rgba(176, 16, 48, 0.3),
-    0 6px 14px -4px rgba(176, 16, 48, 0.55),
-    0 16px 36px -8px rgba(176, 16, 48, 0.5);
+    0 0 22px 2px rgba(223, 194, 138, 0.3),
+    0 6px 14px -4px rgba(223, 194, 138, 0.55),
+    0 16px 36px -8px rgba(223, 194, 138, 0.5);
 }
 .theme-clinic.decode-premium .cta-pill:hover {
   box-shadow:
-    0 0 26px 3px rgba(176, 16, 48, 0.36),
-    0 8px 18px -4px rgba(176, 16, 48, 0.6),
-    0 20px 44px -8px rgba(176, 16, 48, 0.55);
+    0 0 26px 3px rgba(223, 194, 138, 0.36),
+    0 8px 18px -4px rgba(223, 194, 138, 0.6),
+    0 20px 44px -8px rgba(223, 194, 138, 0.55);
 }
 .theme-clinic.decode-premium .cta-pill::after {
   content: "";
@@ -507,7 +507,7 @@
 .theme-clinic.decode-premium .steps-get {
   margin-top: 24px;
   padding-top: 22px;
-  border-top: 1px solid rgba(34, 9, 15, 0.08);
+  border-top: 1px solid rgba(14, 13, 12, 0.08);
 }
 .theme-clinic.decode-premium .steps-get .dp-list-card__title {
   font-size: var(--fs-sm);
@@ -521,7 +521,7 @@
   text-align: center;
 }
 .theme-clinic.decode-premium .steps-rail {
-  background: rgba(34, 9, 15, 0.12);
+  background: rgba(14, 13, 12, 0.12);
 }
 .theme-clinic.decode-premium .steps-rail__fill {
   background: var(--dp-ink);

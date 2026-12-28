@@ -25,7 +25,7 @@
   inset: 0;
   border-radius: 12px;
   background: var(--n-paper-card);
-  box-shadow: inset 0 0 0 1px rgba(20, 11, 13, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(14, 13, 12, 0.16);
   transform: rotate(1.5deg);
   transition: transform 700ms var(--pp-ease) 200ms;
 }
@@ -34,7 +34,7 @@
 }
 .premium-plans.decode-premium.look-night .pp-why .pp-why-sheet {
   background: var(--n-paper-card);
-  box-shadow: inset 0 0 0 1px rgba(20, 11, 13, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(14, 13, 12, 0.16);
 }
 
 /* The plan: the one dark card on this light band. */
@@ -56,7 +56,7 @@
   display: flex;
   gap: 12px;
   padding: 13px 0;
-  border-top: 1px solid rgba(250, 246, 241, 0.14);
+  border-top: 1px solid rgba(247, 243, 234, 0.14);
   font-size: 16px;
   font-weight: 500;
   line-height: 1.5;
@@ -64,12 +64,12 @@
   color: var(--n-ink);
 }
 .premium-plans.decode-premium.look-night .pp-why .pp-why-sheet .pp-why-rows {
-  border: solid rgba(20, 11, 13, 0.24);
+  border: solid rgba(14, 13, 12, 0.24);
   border-width: 0 1px 1px;
 }
 .premium-plans.decode-premium.look-night .pp-why .pp-why-sheet .pp-why-rows > li {
   padding: 13px 11px;
-  border-top-color: rgba(20, 11, 13, 0.24);
+  border-top-color: rgba(14, 13, 12, 0.24);
   color: var(--dp-ink);
 }
 
@@ -86,7 +86,7 @@
   z-index: -1;
   inset: 0;
   color: transparent;
-  text-decoration: line-through 2px rgba(20, 11, 13, 0.5);
+  text-decoration: line-through 2px rgba(14, 13, 12, 0.5);
   transform: rotate(-0.5deg);
   pointer-events: none;
   user-select: none;

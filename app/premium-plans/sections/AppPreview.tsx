@@ -79,14 +79,14 @@ function PlateArt({ kind }: { kind: Plate }) {
       )}
       {kind === "thali" && (
         <>
-          <circle cx="24" cy="24" r="23" fill="#b9b4ae" />
+          <circle cx="24" cy="24" r="23" fill="#b8b3a8" />
           <circle cx="24" cy="24" r="20.5" fill="#d8d4cf" />
           <circle cx="17" cy="30" r="11" fill="#d9ad72" />
           <circle cx="19" cy="28" r="11" fill="#e6c08a" />
           <g fill="#b98246"><circle cx="15" cy="25" r="1.5" /><circle cx="22" cy="31" r="1.8" /><circle cx="17" cy="33" r="1.2" /><circle cx="22" cy="23" r="1.2" /></g>
-          <circle cx="19" cy="11" r="6.2" fill="#f4f1ed" /><circle cx="19" cy="11" r="4.9" fill="#dd9a28" />
-          <circle cx="33.5" cy="14.5" r="6.2" fill="#f4f1ed" /><circle cx="33.5" cy="14.5" r="4.9" fill="#5e8b3f" />
-          <circle cx="38" cy="28.5" r="6.2" fill="#f4f1ed" /><circle cx="38" cy="28.5" r="4.9" fill="#fffdf8" />
+          <circle cx="19" cy="11" r="6.2" fill="#f2eee5" /><circle cx="19" cy="11" r="4.9" fill="#dd9a28" />
+          <circle cx="33.5" cy="14.5" r="6.2" fill="#f2eee5" /><circle cx="33.5" cy="14.5" r="4.9" fill="#5e8b3f" />
+          <circle cx="38" cy="28.5" r="6.2" fill="#f2eee5" /><circle cx="38" cy="28.5" r="4.9" fill="#fffdf8" />
           <path d="M16.5 10.5c1.5-1.5 3-1.5 4.5 0" stroke="#f4cd74" strokeWidth="1.3" strokeLinecap="round" fill="none" />
           <g fill="#a9c77f"><circle cx="32" cy="13" r="1.2" /><circle cx="35.5" cy="15.5" r="1.2" /></g>
         </>
@@ -121,8 +121,8 @@ function PlateArt({ kind }: { kind: Plate }) {
 function Tick({ at }: { at: number }) {
   return (
     <svg className="pp-ap-tick" style={vars({ "--at": `${at}ms` })} viewBox="0 0 20 20" width="20" height="20" fill="none">
-      <circle cx="10" cy="10" r="10" fill="#ffd75e" />
-      <path d="M5.8 10.3l2.9 2.9 5.5-6" stroke="#140b0d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="10" cy="10" r="10" fill="#dfc28a" />
+      <path d="M5.8 10.3l2.9 2.9 5.5-6" stroke="#0e0d0c" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -205,13 +205,13 @@ function DietScreen() {
       <div className="pp-ap-box pp-ap-day">
         <div className="pp-ap-ring">
           <svg viewBox="0 0 88 88" width="88" height="88" fill="none" strokeWidth="8" strokeLinecap="round">
-            <circle cx="44" cy="44" r="38" stroke="#3a282b" />
+            <circle cx="44" cy="44" r="38" stroke="#302d28" />
             <circle
               className="pp-ap-ring__arc"
               cx="44"
               cy="44"
               r="38"
-              stroke="#ffd75e"
+              stroke="#dfc28a"
               strokeDasharray={`${full.toFixed(1)} ${(round * 2).toFixed(1)}`}
               transform="rotate(-90 44 44)"
               style={vars({ "--from": `${(full + 6).toFixed(1)}px`, "--mid": `${(full - arc(first.kcal)).toFixed(1)}px` })}
@@ -374,24 +374,24 @@ function ProgressScreen() {
         <svg className="pp-ap-chart" viewBox="0 0 236 126" fill="none">
           {[82, 80, 78, 76].map((kg) => (
             <g key={kg}>
-              <path d={`M26 ${y(kg)}H232`} stroke="#3a282b" />
+              <path d={`M26 ${y(kg)}H232`} stroke="#302d28" />
               <text x="0" y={y(kg) + 4}>
                 {kg}
               </text>
             </g>
           ))}
-          <path className="pp-ap-line" d={line} pathLength={1} stroke="#ffd75e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path className="pp-ap-line" d={line} pathLength={1} stroke="#dfc28a" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
           {WEIGHTS.slice(0, -1).map((kg, i) => (
-            <circle key={i} className="pp-ap-point" cx={x(i)} cy={y(kg)} r="2.6" fill="#ffd75e" style={vars({ "--p": PACE[i] })} />
+            <circle key={i} className="pp-ap-point" cx={x(i)} cy={y(kg)} r="2.6" fill="#dfc28a" style={vars({ "--p": PACE[i] })} />
           ))}
-          <circle className="pp-ap-pulse" cx={x(WEIGHTS.length - 1)} cy={y(NOW)} r="6.5" stroke="#ffd75e" strokeWidth="1.5" />
+          <circle className="pp-ap-pulse" cx={x(WEIGHTS.length - 1)} cy={y(NOW)} r="6.5" stroke="#dfc28a" strokeWidth="1.5" />
           <circle
             className="pp-ap-dot"
             cx={x(WEIGHTS.length - 1)}
             cy={y(NOW)}
             r="6.5"
-            fill="#ffd75e"
-            stroke="#1e1315"
+            fill="#dfc28a"
+            stroke="#171614"
             strokeWidth="3"
             style={vars(Object.fromEntries(WEIGHTS.map((kg, i) => [`--y${i}`, `${(y(kg) - y(NOW)).toFixed(1)}px`])))}
           />

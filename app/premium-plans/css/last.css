@@ -25,11 +25,11 @@
   overflow: visible;
 }
 .premium-plans.decode-premium.look-night .pp-climb__body {
-  fill: #1e1315;
+  fill: #171614;
 }
 .premium-plans.decode-premium.look-night .pp-climb__edge {
   fill: none;
-  stroke: #4a373b;
+  stroke: #403c34;
   stroke-width: 2px;
 }
 .premium-plans.decode-premium.look-night .pp-climb__stairs--lit {
@@ -37,7 +37,7 @@
   transition: clip-path 1400ms cubic-bezier(0.45, 0, 0.3, 1) 150ms;
 }
 .premium-plans.decode-premium.look-night .pp-climb__stairs--lit .pp-climb__body {
-  fill: #33191f;
+  fill: #29251f;
 }
 .premium-plans.decode-premium.look-night .pp-climb__stairs--lit .pp-climb__edge {
   stroke: var(--n-accent);
@@ -180,15 +180,15 @@
 }
 .premium-plans.theme-clinic.decode-premium.look-night .pp-last__button--line {
   background: transparent;
-  border: 1.5px solid rgba(250, 246, 241, 0.42);
+  border: 1.5px solid rgba(247, 243, 234, 0.42);
   color: var(--n-ink);
 }
 .premium-plans.theme-clinic.decode-premium.look-night .pp-last__button--line:active {
-  background: rgba(250, 246, 241, 0.1);
+  background: rgba(247, 243, 234, 0.1);
 }
 @media (hover: hover) and (pointer: fine) {
   .premium-plans.theme-clinic.decode-premium.look-night .pp-last__button--line:hover {
-    background: rgba(250, 246, 241, 0.06);
+    background: rgba(247, 243, 234, 0.06);
     border-color: var(--n-ink);
   }
 }

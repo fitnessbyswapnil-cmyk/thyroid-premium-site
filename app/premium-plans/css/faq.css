@@ -68,7 +68,7 @@
   width: 32px;
   height: 32px;
   border-radius: 999px;
-  background: #35252a;
+  background: #2b2925;
   transition: background-color 240ms var(--pp-ease);
 }
 .premium-plans.decode-premium.look-night .pp-faq__sign .faq-chevron {
@@ -79,7 +79,7 @@
   background: var(--n-ink);
 }
 .premium-plans.decode-premium.look-night .pp-faq__item[open] .faq-chevron {
-  color: #140b0d;
+  color: #0e0d0c;
 }
 /* The row grows to its answer and closes the same way. A browser without this
    opens it at once. */
@@ -105,7 +105,7 @@
     transition: background-color 200ms var(--pp-ease);
   }
   .premium-plans.decode-premium.look-night .pp-faq__item:hover {
-    background: #271a1d;
+    background: #211f1b;
   }
 }
 @media (prefers-reduced-motion: reduce) {

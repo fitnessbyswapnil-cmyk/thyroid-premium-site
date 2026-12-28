@@ -43,7 +43,7 @@
   left: calc(var(--num) / 2 - 1px);
   width: 2px;
   border-radius: 2px;
-  background: rgba(20, 11, 13, 0.14);
+  background: rgba(14, 13, 12, 0.14);
 }
 .premium-plans.decode-premium.look-night .pp-start-rail::after {
   content: "";
@@ -86,7 +86,7 @@
   margin-top: 20px;
   overflow: hidden;
   border-radius: 12px;
-  background: #100a0b;
+  background: #0b0b0c;
   color: var(--n-ink);
 }
 .premium-plans.decode-premium.look-night .pp-start-pic p {
@@ -113,7 +113,7 @@
   height: 4px;
   overflow: hidden;
   border-radius: 4px;
-  background: #35252a;
+  background: #2b2925;
 }
 .premium-plans.decode-premium.look-night .pp-ask__fill {
   display: block;
@@ -133,7 +133,7 @@
   position: relative;
   padding: 11px 14px;
   border-radius: 10px;
-  background: #2b1d1f;
+  background: #211f1c;
   font-size: 14px;
   font-weight: 600;
 }
@@ -146,7 +146,7 @@
   padding: 0 14px;
   border-radius: inherit;
   background: var(--n-ink);
-  color: #140b0d;
+  color: #0e0d0c;
   clip-path: inset(0 0 0 0 round 10px);
   transition: clip-path 450ms var(--pp-ease) calc(var(--d) + 750ms);
 }
@@ -165,7 +165,7 @@
   border-radius: 10px 10px 0 0;
   background: var(--n-ink);
   text-align: center;
-  color: #140b0d;
+  color: #0e0d0c;
   -webkit-mask: var(--notch);
   mask: var(--notch);
   transition: transform 700ms var(--pp-ease) calc(var(--d) + 150ms);
@@ -196,9 +196,9 @@
 .premium-plans.decode-premium.look-night .pp-slip .pp-slip__term {
   margin-top: 12px;
   padding-top: 11px;
-  border-top: 1px dashed rgba(20, 11, 13, 0.3);
+  border-top: 1px dashed rgba(14, 13, 12, 0.3);
   font-size: 14px;
-  color: #5e524d;
+  color: #57524a;
 }
 
 /* 3. The phone. Its lower part runs out of the picture. */
@@ -210,9 +210,9 @@
   height: 300px;
   margin-top: 26px;
   padding: 10px 12px;
-  border: 3px solid #4a373b;
+  border: 3px solid #403c34;
   border-radius: 30px;
-  background: #1e1315;
+  background: #171614;
   transition: transform 700ms var(--pp-ease) calc(var(--d) + 150ms);
 }
 .premium-plans.decode-premium.look-night .pp-phone__cam {
@@ -220,7 +220,7 @@
   height: 12px;
   margin: 0 auto;
   border-radius: 999px;
-  background: #100a0b;
+  background: #0b0b0c;
 }
 .premium-plans.decode-premium.look-night .pp-phone__name {
   padding: 4px 2px 2px;
@@ -234,7 +234,7 @@
   justify-content: space-between;
   padding: 11px 10px 11px 12px;
   border-radius: 10px;
-  background: #35252a;
+  background: #2b2925;
   font-size: 14px;
   font-weight: 600;
   transition:

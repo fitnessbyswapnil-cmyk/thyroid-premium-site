@@ -17,7 +17,7 @@
   display: flex;
   justify-content: center;
   margin: -8px 0 44px;
-  color: #140b0d;
+  color: #0e0d0c;
 }
 .premium-plans.decode-premium.look-night .pp-ticket > span {
   display: flex;
@@ -46,7 +46,7 @@
   column-gap: 0.3em;
   max-width: 162px;
   padding: 0 20px 0 18px;
-  border-left: 2px dashed rgba(20, 11, 13, 0.32);
+  border-left: 2px dashed rgba(14, 13, 12, 0.32);
   border-radius: 0 8px 8px 0;
   font-size: 15px;
   font-weight: 600;
@@ -104,7 +104,7 @@
   padding: 0 12px;
   border-radius: 999px;
   background: var(--n-accent);
-  color: #140b0d;
+  color: #0e0d0c;
   font-size: 14px;
   font-weight: 700;
   line-height: 26px;
@@ -159,7 +159,7 @@
   padding: 0 11px 0 24px;
   border-radius: 13px 5px 5px 13px;
   background: var(--n-paper);
-  color: #140b0d;
+  color: #0e0d0c;
   font-size: 14px;
   font-weight: 700;
   line-height: 26px;
@@ -203,7 +203,7 @@
 }
 .premium-plans.decode-premium.look-night :is([data-sale="on"] .pp-launch, .pp-launch[data-on]) + .pp-plan__day {
   padding-left: 12px;
-  border-left: 1px solid rgba(250, 246, 241, 0.24);
+  border-left: 1px solid rgba(247, 243, 234, 0.24);
 }
 
 /* ── The button, near the price and again at the foot ─────────────────── */
@@ -218,8 +218,8 @@
 .premium-plans.decode-premium.look-night .pp-outline {
   --cta-bg: transparent;
   --cta-fg: var(--n-ink);
-  --cta-bg-hover: rgba(250, 246, 241, 0.1);
-  --cta-bg-active: rgba(250, 246, 241, 0.16);
+  --cta-bg-hover: rgba(247, 243, 234, 0.1);
+  --cta-bg-active: rgba(247, 243, 234, 0.16);
   border: 2px solid var(--n-ink);
 }
 .premium-plans.decode-premium.look-night .pp-plan__next {
@@ -317,7 +317,7 @@
   margin-inline: -8px;
   padding: 18px 8px;
   border-radius: 10px;
-  background: #2b1d1f;
+  background: #211f1c;
 }
 .premium-plans.decode-premium.look-night .pp-both {
   margin-top: 24px;
