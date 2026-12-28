@@ -204,6 +204,54 @@ test("its language is found as the poll finds it; every other template goes out 
   assert.deepEqual(sent[0].template.components.map((c) => c.type), ["body"], "no button");
 });
 
+test("the two retired nudges are refused with the name to use instead: no sheet read, nothing sent", async () => {
+  g.__send.sheets = async () => assert.fail("a retired name reads no sheet");
+  for (const [old, now] of [["free_booking_nudge_v1", "free_booking_nudge_v2"], ["free_booking_nudge_day3_v1", "free_booking_nudge_day3_v2"]]) {
+    const r = await post({ phone: HER, template: old, params: ["Asha"] });
+    assert.deepEqual([r.status, r.body.error], [409, "retired_template"], old);
+    assert.equal(r.body.hint, `This reminder is retired. Use ${now} once Meta has approved it.`);
+    assert.equal(surelyNotSent(r.status, r.body.error!, r.body.hint), true);
+  }
+  assert.equal(sent.length, 0);
+});
+
+const LEAD_ID_BUTTONS = ["free_booking_nudge_v2", "free_booking_nudge_day3_v2", "booking_cancelled_v3"];
+
+test("the two new nudges and the new cancel template go with her newest lead id in their button, with no claim", async () => {
+  for (const template of LEAD_ID_BUTTONS) {
+    sent = [];
+    assert.equal((await post({ phone: HER, template, params: ["Asha"] })).status, 200, template);
+    assert.deepEqual(sent.map((s) => s.template.name), [template]);
+    const [bodyPart, button] = sent[0].template.components;
+    assert.deepEqual(bodyPart.parameters.map((p) => p.text), ["Asha"]);
+    assert.deepEqual([button.type, button.sub_type, button.parameters[0].text], ["button", "url", "lead-id-1"]);
+  }
+  assert.deepEqual(claims(), []);
+});
+
+test("those three with no lead id, a malformed one or an unreadable sheet: refused in plain words, nothing sent", async () => {
+  for (const template of LEAD_ID_BUTTONS) {
+    for (const sheets of [leads(["lead-id-other"], ["9000000002"]), leads([""], [HER]), leads(["bad id"], [HER]), leads(["abc"], [HER])]) {
+      g.__send.sheets = sheets;
+      const r = await post({ phone: HER, template, params: ["Asha"] });
+      assert.deepEqual([r.status, r.body.error], [409, "no_booking_link"], template);
+      assert.match(r.body.hint!, /Nothing was sent/);
+      assert.doesNotMatch(r.body.hint!, /[\u2013\u2014]/);
+      assert.equal(surelyNotSent(r.status, r.body.error!, r.body.hint), true);
+    }
+    g.__send.sheets = async () => { throw new Error("sheet down"); };
+    const r = await post({ phone: HER, template, params: ["Asha"] });
+    assert.deepEqual([r.status, r.body.error], [503, "sheet_read_failed"], template);
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("noshow_rebook_v1 still goes with whatever lead id her row has", async () => {
+  g.__send.sheets = leads(["abc"], [HER]);
+  assert.equal((await post(rebook)).status, 200);
+  assert.equal(sent[0].template.components[1].parameters[0].text, "abc");
+});
+
 test("a number on his do-not-message list gets nothing, and the booking stays free", async () => {
   await syncNoMessage(d.db, [HER], 1);
   const r = await post(rebook);

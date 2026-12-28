@@ -39,7 +39,7 @@ export const SYSTEM_TOOLS: readonly DeskTool[] = [
     name: "automation_set",
     title: "Change a switch",
     description:
-      "Changes one switch: { key, on }, or one mode: { mode, value }. A mode set to on lets that message go to real women by itself. Answers with every switch as saved. Only when he asks for this himself.",
+      "Changes one switch: { key, on }, or one mode: { mode, value }. A mode set to on lets that message go to real women by itself, and nudge_templates_approved set to on lets the two booking reminders go to real women by themselves. Answers with every switch as saved. Only when he asks for this himself.",
     input: {
       type: "object",
       additionalProperties: false,

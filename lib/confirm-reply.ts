@@ -40,10 +40,18 @@
  *    returns "won" (or "unclaimed", no ledger). The same answer twice sends
  *    nothing.
  *
- * 3. Her report file (runReportAck, from lib/wa-webhook once the Drive save
- *    said saved). markReportReceived, then "Got it" when claimReportAck wins
- *    (at most once a day; no ledger sends nothing). After her FIRST report the
- *    pre-call story may follow, by the same rules as after B.
+ * 3. Her photo or PDF (runReportAck, from lib/wa-webhook once the Drive save
+ *    said saved). lib/photo-kind says what it is, from her caption, the file
+ *    name, her stored answers and her booking:
+ *      report    markReportReceived, then reportAckText. After her FIRST
+ *                report, or while no story has gone to her yet, the pre-call
+ *                story may follow, by the same rules as after B.
+ *      payment   PHOTO_CHECK_TEXT only. Not noted as a report.
+ *      unsure    PHOTO_CHECK_TEXT only. If her caption says nothing it is
+ *                noted as received while her call is ahead, or when Cal.com
+ *                cannot be read, so the reminder does not ask for it again.
+ *    One reply a day whatever she sends (claimReportAck; no ledger sends
+ *    nothing).
  *
  * SINCE 9-DEC-2026, two additions, each behind a switch in lib/send-modes
  * that starts at "owner" (his own test identities only):
@@ -116,12 +124,14 @@ import {
   releaseReportAnswer,
   releaseReportAsked,
   markReportReceived,
+  readFlowState,
   recordReportAnswer,
   type MappedMessage,
   type ReportAnswer,
 } from "./wa-flow-state.ts";
 import { isConfirmSentence } from "./business-whatsapp.ts";
 import { REPORT_READING_SENTENCE } from "./consent-wording.ts";
+import { countsAsReport, photoKind, type PhotoKind } from "./photo-kind.ts";
 import { recordReportReadingNotice } from "./report-markers.ts";
 import { allModesOff, modeCovers, type Modes, type SendMode } from "./send-modes.ts";
 import {
@@ -256,6 +266,9 @@ export function reportAckText(first: string): string {
     "📄 I have your report now. I will go through it properly before our call, so we can spend our time on what matters for you."
   );
 }
+
+/** Her photo or PDF is a payment, or we cannot tell what it is (lib/photo-kind). */
+export const PHOTO_CHECK_TEXT = "Got it, I will check this.";
 
 /** "6:00 pm IST": the clock time of an instant in India. */
 export function istClockTime(ms: number): string {
@@ -1083,15 +1096,17 @@ export type AckOutcome = {
     | "opted_out"
     /** She is on his do-not-message list: the report is noted, no thank-you goes. */
     | "messages_off";
-  /** markReportReceived: won = her first report. */
+  /** What the file is; absent when it was skipped before that was worked out. */
+  kind?: PhotoKind;
+  /** markReportReceived: won = her first report. Absent when the file was not noted as one. */
   received?: "won" | "taken" | "unclaimed";
   story?: PrecallOutcome["result"];
 };
 
 /**
- * After lib/report-save stored her photo or document (saved: true): note the
- * report, thank her at most once a day, and after her first report let the
- * pre-call story follow. Never throws.
+ * After lib/report-save stored her photo or document (saved: true): work out
+ * what it is, note a report, reply at most once a day, and after her first
+ * report let the pre-call story follow. Never throws.
  */
 export async function runReportAck(
   input: ReportSavedInput,
@@ -1104,7 +1119,7 @@ export async function runReportAck(
   const phone = digitsOf(input.phone);
   const phone4 = phone.slice(-4);
   const done = (o: AckOutcome) => {
-    log(`[report-ack] ***${phone4} ${o.result}${o.received ? ` first=${o.received === "won"}` : ""}`);
+    log(`[report-ack] ***${phone4} ${o.result}${o.kind ? ` kind=${o.kind}` : ""}${o.received ? ` first=${o.received === "won"}` : ""}`);
     return o;
   };
   try {
@@ -1115,36 +1130,46 @@ export async function runReportAck(
 
     const bookings = once(() => deps.readBookings(), null);
     const db = once(() => deps.db(), null);
-    const booking = currentBookingOf((await bookings()) ?? [], phone, null, now).booking;
+    const upcoming = await bookings();
+    const booking = currentBookingOf(upcoming ?? [], phone, null, now).booking;
     if (!v3CoversHer(ctx.mode, phone, booking)) return done({ phone4, result: "not_covered" });
 
     const ledger = await db();
-    const received = await markReportReceived(ledger, phone, now);
+    // Read before the stamp below: a report already in is part of the answer.
+    const flow = await readFlowState(ledger, phone);
+    const kind = photoKind({ caption: input.caption, filename: input.filename, flow, booking, now });
+    const maybeAhead = upcoming === null || (booking !== null && booking.startMs > now);
+    const noted = countsAsReport(kind, input.caption) && (kind === "report" || maybeAhead);
+    const received = noted ? await markReportReceived(ledger, phone, now) : undefined;
     const optedOut = await deps.isOptedOut(phone).catch(() => null);
-    if (optedOut === true && optOutBlocks("booking")) return done({ phone4, result: "opted_out", received });
-    if ((await deps.isMessagesOff(phone).catch(() => null)) === true) return done({ phone4, result: "messages_off", received });
+    if (optedOut === true && optOutBlocks("booking")) return done({ phone4, result: "opted_out", kind, received });
+    if ((await deps.isMessagesOff(phone).catch(() => null)) === true) return done({ phone4, result: "messages_off", kind, received });
 
-    const outcome: AckOutcome = { phone4, result: "ack_unclaimed", received };
+    const outcome: AckOutcome = { phone4, result: "ack_unclaimed", kind, received };
     const ack = await claimReportAck(ledger, phone, now);
     if (ack === "won") {
-      const text = reportAckText(firstNameOf(booking?.name || input.name));
+      const isReport = kind === "report";
+      const text = isReport ? reportAckText(firstNameOf(booking?.name || input.name)) : PHOTO_CHECK_TEXT;
       const r = await safeSend(() => deps.sendText(phone, text));
       if (r.sent) {
         outcome.result = "sent_ack";
-        await mirror(deps, phone, now, `[report ack] ${text}`, r.messageId ?? "", "report-ack");
+        await mirror(deps, phone, now, `[${isReport ? "report" : "photo"} ack] ${text}`, r.messageId ?? "", "report-ack");
       } else {
         error(`[report-ack] ***${phone4} not sent: ${r.skipped ?? r.error ?? "unknown"}`);
         outcome.result = "send_failed";
       }
     } else {
-      // taken: thanked already today. unclaimed (no ledger): quiet, since ten
+      // taken: answered already today. unclaimed (no ledger): quiet, since ten
       // pages could otherwise mean ten thank-yous.
       outcome.result = ack === "taken" ? "ack_taken" : "ack_unclaimed";
     }
     done(outcome);
 
-    // Her first report: the story may follow, once per lead, same rules as after B.
-    if (received === "won" && ctx.storyMode !== "off") {
+    // Her first report, or no story sent to her yet (a photo we could not place
+    // may have taken the first stamp): the story may follow, once per lead,
+    // same rules as after B.
+    const storyDue = received === "won" || (flow !== null && flow.storyAt === null);
+    if (kind === "report" && storyDue && ctx.storyMode !== "off") {
       const inbound: PrecallInbound = {
         phone,
         type: input.kind,

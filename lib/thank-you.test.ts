@@ -160,13 +160,17 @@ test("every drafted template obeys the copy rules and declares its parameters ho
   // rules below always run on it.
   const files = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
   assert.deepEqual(files, [
-    "assessment_result_v3.md", "call_morning_of_v1.md", "call_starting_10m_v1.md", "call_thank_you_v1.md",
-    "confirm_reminder_v1.md", "followup_day1_v1.md", "followup_day3_v1.md", "followup_day7_v1.md",
-    "late_reply_v1.md", "noshow_rebook_v1.md", "precall_map_ready_v1.md", "roadmap_ready_v1.md",
+    "assessment_result_v3.md", "booking_cancelled_v3.md", "call_morning_of_v1.md", "call_starting_10m_v1.md",
+    "call_thank_you_v1.md", "confirm_reminder_v1.md", "followup_day1_v1.md", "followup_day3_v1.md",
+    "followup_day7_v1.md", "free_booking_nudge_day3_v2.md", "free_booking_nudge_v2.md", "late_reply_v1.md",
+    "noshow_rebook_v1.md", "precall_map_ready_v1.md", "roadmap_ready_v1.md",
   ]);
   // assessment_result_v3 keeps the approved assessment_result_v2 body word for
   // word (emoji, "/100", "of 7"), so only the checks every spec shares apply.
-  const keepsApprovedBody = new Set(["assessment_result_v3"]);
+  // booking_cancelled_v3 keeps booking_cancelled_v2's body but for one line, and
+  // the two booking nudges are the owner's own words: lib/free-call-templates.test.ts
+  // holds those three word for word.
+  const keepsApprovedBody = new Set(["assessment_result_v3", "booking_cancelled_v3", "free_booking_nudge_day3_v2", "free_booking_nudge_v2"]);
   const categories: Record<string, string> = {};
   for (const f of files) {
     const doc = readFileSync(new URL(f, dir), "utf8");
@@ -192,6 +196,7 @@ test("every drafted template obeys the copy rules and declares its parameters ho
   }
   assert.deepEqual(categories, {
     assessment_result_v3: "UTILITY",
+    booking_cancelled_v3: "UTILITY",
     call_morning_of_v1: "UTILITY",
     call_starting_10m_v1: "UTILITY",
     call_thank_you_v1: "UTILITY",
@@ -199,6 +204,8 @@ test("every drafted template obeys the copy rules and declares its parameters ho
     followup_day1_v1: "MARKETING",
     followup_day3_v1: "MARKETING",
     followup_day7_v1: "MARKETING",
+    free_booking_nudge_day3_v2: "MARKETING",
+    free_booking_nudge_v2: "MARKETING",
     late_reply_v1: "UTILITY",
     noshow_rebook_v1: "UTILITY",
     precall_map_ready_v1: "UTILITY",

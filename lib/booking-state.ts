@@ -23,11 +23,12 @@
  *   BOOKING_CANCELLED    S = Cancelled, and only when the row still holds the
  *                        slot being cancelled (or no slot). T stays as history.
  *                        Then, to the women WA_TEMPLATES_V3 covers,
- *                        booking_cancelled_v2 ONCE per cancelled uid (claim
- *                        kind "cancelled"), never when the cancel is part of a
- *                        reschedule (cancelIsReschedule), the slot has started,
- *                        her row holds another live slot, or Cal.com shows her
- *                        another live booking. No Meta event, ever.
+ *                        booking_cancelled_v2 (or _v3, lib/whatsapp) ONCE
+ *                        per cancelled uid (claim kind "cancelled"), never
+ *                        when the cancel is part of a reschedule
+ *                        (cancelIsReschedule), the slot has started, her row
+ *                        holds another live slot, or Cal.com shows her another
+ *                        live booking. No Meta event, ever.
  *
  * COLUMNS. S "Booking Status" and T "Session Date" are found by header name
  * through the #207 placer (lib/leads-header columnPlacer). U, the slot as 24h
@@ -588,9 +589,19 @@ export type BookingStateDeps = {
   /**
    * The message after a cancel (lib/whatsapp sendBookingCancelled). `bookLink`
    * is her own booking page, or /decode when no lead id of hers is known; the
-   * free-form text carries it, the template does not. Omitted: none is sent.
+   * free-form text carries it, the template does not. `leadId` ("" when not
+   * known) and `pageApproved` choose the template. Omitted: none is sent.
    */
-  sendCancelled?: (phone: string, fullName: string, opts: { sessionWhen: string; bookLink: string }) => Promise<SendResult>;
+  sendCancelled?: (
+    phone: string,
+    fullName: string,
+    opts: { sessionWhen: string; bookLink: string; leadId: string; pageApproved: boolean },
+  ) => Promise<SendResult>;
+  /**
+   * The flag cancel_page_template_approved, read once per cancel and only when
+   * a message is about to go. Omitted, or a read that fails or is slow: off.
+   */
+  cancelPageApproved?: () => Promise<boolean>;
   /** Omit to read WA_TEMPLATES_V3: does the switch cover her for the cancel message? */
   cancelFor?: (who: { name: string; email: string; phone: string }) => boolean;
   /**
@@ -781,8 +792,7 @@ export async function runBookingState(
     return outcome;
   }
   if (trigger === "BOOKING_CANCELLED") {
-    const bookLink = newTimeLink(rowLeadId || booker.leadId, DECODE_PAGE_URL);
-    await sendCancelledOnce(payload, booker, rowPhone10, rowHoldsLiveSlot, bookLink, deps, now, outcome);
+    await sendCancelledOnce(payload, booker, rowPhone10, rowHoldsLiveSlot, rowLeadId || booker.leadId, deps, now, outcome);
     await alertOwner(trigger, payload, booker, deps, now);
     return outcome;
   }
@@ -920,7 +930,7 @@ async function sendCancelledOnce(
   booker: Booker,
   rowPhone10: string,
   rowHoldsLiveSlot: boolean,
-  bookLink: string,
+  leadId: string,
   deps: BookingStateDeps,
   now: number,
   outcome: BookingStateOutcome,
@@ -965,8 +975,12 @@ async function sendCancelledOnce(
     }
     if (claim === "unclaimed") console.warn(`[booking-state] cancelled message unclaimed uid=${uid} (no ledger)`);
 
+    const bookLink = newTimeLink(leadId, DECODE_PAGE_URL);
+    const pageApproved = deps.cancelPageApproved
+      ? await within(CLAIM_TIMEOUT_MS, deps.cancelPageApproved()).catch(() => false)
+      : false;
     for (const phone of targets) {
-      const r = await deps.sendCancelled(phone, booker.name, { sessionWhen, bookLink });
+      const r = await deps.sendCancelled(phone, booker.name, { sessionWhen, bookLink, leadId, pageApproved });
       result.sent.push({ phone4: phone.slice(-4), template: r.template, sent: r.sent });
       console.log(
         `[booking-state] ${r.template} → ***${phone.slice(-4)} sent=${r.sent} why=${r.reason}` +

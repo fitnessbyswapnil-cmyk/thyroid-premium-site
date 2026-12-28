@@ -35,6 +35,7 @@ import { formatQuizDate, resultButtonOf, resultButtonReply, resultTemplateFor } 
 import { modeCovers, type Modes, type SendMode } from './send-modes.ts'
 import type { WaWebhook } from './wa-webhook.ts'
 import { isOwnerTestIdentity } from './owner-filter.ts'
+import { isLeadIdShape } from './lead-lookup.ts'
 
 const GRAPH_VERSION = 'v21.0'
 
@@ -102,6 +103,15 @@ export function isTemplateMissing(error: string | undefined): boolean {
  */
 export function isTemplateConfigError(error: string | undefined): boolean {
   return isTemplateMissing(error) || /132000|number of parameters/i.test(error ?? '')
+}
+
+/**
+ * Meta refused the template itself, whatever the reason: every 132xxx code
+ * (missing, wrong parameters, paused, disabled, policy) and 131008, a required
+ * parameter missing. Nothing was sent, so another template may go in its place.
+ */
+export function isTemplateRefused(error: string | undefined): boolean {
+  return isTemplateConfigError(error) || /^\s*(132\d{3}|131008):/.test(error ?? '')
 }
 
 /**
@@ -854,7 +864,7 @@ export async function sendBookingRescheduled(
   return { ...text, template: BOOKING_RESCHEDULED_TEXT, reason: 'template_unavailable' }
 }
 
-// ── After she cancels: booking_cancelled_v2 (WA_TEMPLATES_V3) ────────────────
+// ── After she cancels: booking_cancelled_v3 / _v2 (WA_TEMPLATES_V3) ──────────
 //
 // Cal.com tells /api/cal-webhook BOOKING_CANCELLED. Until then that only marked
 // her row Cancelled: Cal.com emailed her and WhatsApp said nothing, so a woman
@@ -863,42 +873,64 @@ export async function sendBookingRescheduled(
 // never for a cancel that is part of a reschedule, a slot already started, or
 // a woman who still has another live booking.
 //
-// UTILITY, two body params (first name, the cancelled slot with IST) and one
+// v2: UTILITY, two body params (first name, the cancelled slot with IST) and one
 // STATIC URL button, "Pick a new time" → the free call's Cal.com page. A static
 // button takes no parameter at send time, so the send carries the body only.
 //
-// Until Meta approves it the send is refused as a config error; she then gets
-// the same words as a free-form text, with a link in the body: her own booking
-// page when her lead id is known, else /decode. That arrives only inside her
-// 24-hour window and fails visibly in the log outside it. Never both.
+// v3: the same params, one line worded differently, and the button DYNAMIC →
+// our own booking page, so the send also carries her lead id. It goes only when the flag
+// cancel_page_template_approved (lib/automation-flags) is on and her lead id is
+// known (isLeadIdShape, lib/lead-lookup); when Meta refuses that template, paused
+// ones too, v2 goes instead.
+//
+// When v2 is refused as a config error too, she gets the same words as a
+// free-form text, with a link in the body: her own booking page when her lead id
+// is known, else /decode. That arrives only inside her 24-hour window and fails
+// visibly in the log outside it. Never both.
 export const BOOKING_CANCELLED_TEMPLATE = 'booking_cancelled_v2'
 /** The free-form fallback, as logged (not a template). */
 export const BOOKING_CANCELLED_TEXT = 'booking_cancelled_text'
-/** The template's static URL button, word for word as submitted. */
+/** The URL button's label in v2 and v3, word for word as submitted. */
 export const BOOKING_CANCELLED_BUTTON = 'Pick a new time'
-/** Where that button sends her, as registered at Meta: the free call's Cal.com page. No text we write uses it. */
+/** Where v2's button sends her, as registered at Meta: the free call's Cal.com page. No text we write uses it. */
 export const FREE_CALL_BOOKING_URL = 'https://cal.com/swapnilumbarkarfitness/60min'
+/** v2's two params (words in docs/templates/booking_cancelled_v3.md); its URL button is DYNAMIC and opens our own booking page. */
+export const BOOKING_CANCELLED_V3_TEMPLATE = 'booking_cancelled_v3'
+/** v3's button address, as registered at Meta ({{1}} = her lead id): lib/waiting-nudge SESSION_BOOKED_BASE. */
+export const BOOKING_CANCELLED_V3_BUTTON_URL = 'https://www.swapnilumbarkarfitness.in/session-booked?leadId={{1}}'
 /** The booking link in our own texts when her lead id is not known (else lib/waiting-nudge newTimeLink). */
 export const DECODE_PAGE_URL = 'https://www.swapnilumbarkarfitness.in/decode'
 
-export type CancelledMessagePlan = { template: string; params: string[]; text: string }
+export type CancelledMessagePlan = {
+  template: string
+  params: string[]
+  /** v3 only: her lead id, for the URL button's {{1}}. */
+  buttonParam?: string
+  text: string
+}
 
 /**
  * PURE. What she is sent after a cancel: the template's two params (first
  * name, the cancelled slot with IST) and the same words as a free-form text
- * with `bookLink` (DECODE_PAGE_URL when omitted) in place of the button. Null
+ * with `bookLink` (DECODE_PAGE_URL when omitted) in place of the button. The
+ * template is v3 when `pageApproved` and her `leadId` is known, else v2. Null
  * when the slot is unreadable: never "your call on  is cancelled".
  */
 export function planCancelledMessage(input: {
   fullName?: string | null
   sessionWhen?: string | null
   bookLink?: string
+  leadId?: string | null
+  pageApproved?: boolean
 }): CancelledMessagePlan | null {
   const when = v3SessionWhen(input.sessionWhen)
   if (!when) return null
   const first = firstNameOf(input.fullName)
+  const leadId = String(input.leadId ?? '').trim()
   return {
-    template: BOOKING_CANCELLED_TEMPLATE,
+    ...(input.pageApproved === true && isLeadIdShape(leadId)
+      ? { template: BOOKING_CANCELLED_V3_TEMPLATE, buttonParam: leadId }
+      : { template: BOOKING_CANCELLED_TEMPLATE }),
     params: [first, when],
     text:
       `Hi ${first}, our call on ${when} is cancelled.\n\n` +
@@ -907,11 +939,16 @@ export function planCancelledMessage(input: {
   }
 }
 
-/** One message per call, template first, then the free-form text on a config error. */
+/**
+ * One message per call: the planned template, v2 when Meta refuses the v3
+ * template itself (isTemplateRefused), then the free-form text when v2 is
+ * refused on a config error.
+ * `template` in the result is the one that went (or was last tried).
+ */
 export async function sendBookingCancelled(
   phone: string,
   fullName: string,
-  opts: { sessionWhen?: string | null; bookLink?: string } = {},
+  opts: { sessionWhen?: string | null; bookLink?: string; leadId?: string | null; pageApproved?: boolean } = {},
 ): Promise<WhatsAppResult & { template: string; reason: string }> {
   const plan = planCancelledMessage({ fullName, ...opts })
   if (!plan) return { sent: false, skipped: 'no_session_time', template: BOOKING_CANCELLED_TEMPLATE, reason: 'no_session_time' }
@@ -919,10 +956,20 @@ export async function sendBookingCancelled(
   const skip = await optOutSkip(phone, 'booking')
   if (skip) return { sent: false, skipped: skip, template: plan.template, reason: skip }
 
-  // Static URL button: no button component (sendWhatsAppTemplate adds one only
-  // for a buttonUrlParam, which a static button must not get).
-  const r = await sendTryingLanguages((language) => sendWhatsAppTemplate(phone, plan.template, plan.params, language))
-  if (r.sent || !isTemplateConfigError(r.error)) return { ...r, template: plan.template, reason: 'template' }
+  if (plan.buttonParam) {
+    const v3 = await sendTryingLanguages((language) =>
+      sendWhatsAppTemplate(phone, plan.template, plan.params, language, plan.buttonParam),
+    )
+    if (v3.sent || !isTemplateRefused(v3.error)) return { ...v3, template: plan.template, reason: 'template' }
+  }
+  // v2's static URL button: no button component (sendWhatsAppTemplate adds one
+  // only for a buttonUrlParam, which a static button must not get).
+  const r = await sendTryingLanguages((language) =>
+    sendWhatsAppTemplate(phone, BOOKING_CANCELLED_TEMPLATE, plan.params, language),
+  )
+  if (r.sent || !isTemplateConfigError(r.error)) {
+    return { ...r, template: BOOKING_CANCELLED_TEMPLATE, reason: plan.buttonParam ? 'v3_unavailable' : 'template' }
+  }
   const text = await sendWhatsAppText(phone, plan.text)
   return { ...text, template: BOOKING_CANCELLED_TEXT, reason: 'template_unavailable' }
 }

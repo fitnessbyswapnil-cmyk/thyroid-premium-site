@@ -9,6 +9,7 @@
  */
 import { getSheetsClient } from "@/app/api/admin/_lib";
 import { getLedgerDb } from "@/lib/ledger";
+import { readFlags } from "@/lib/automation-flags";
 import { sendBookingCancelled, sendBookingConfirmedSlot, sendBookingRescheduled } from "@/lib/whatsapp";
 import { meetUrlFor, readUpcomingCalBookings } from "@/lib/precall-story";
 import { bookingAlertKey, sendOwnerAlert } from "@/lib/owner-alert";
@@ -27,6 +28,7 @@ export async function applyBookingState(trigger: BookingTrigger, payload: CalBoo
       readMeetUrl: async (phone, startMs) =>
         meetUrlFor(await readUpcomingCalBookings({ apiKey: process.env.CAL_API_KEY }), phone, startMs),
       sendCancelled: sendBookingCancelled,
+      cancelPageApproved: async () => (await readFlags()).cancel_page_template_approved,
       // After a cancel: does she still have another live booking on Cal.com?
       // null when Cal.com cannot be read, and the message then goes.
       hasLiveBooking: async (phones, cancelledUid) => {

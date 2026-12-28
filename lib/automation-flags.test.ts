@@ -48,7 +48,7 @@ function fakeD1(opts: { failReads?: boolean } = {}) {
 
 const allOff = () => Object.fromEntries(FLAG_KEYS.map((k) => [k, false]));
 
-test("the eleven switches, all known, and the three reserved ones", () => {
+test("the thirteen switches, all known, and the three reserved ones", () => {
   assert.deepEqual([...FLAG_KEYS], [
     "thank_you_auto",
     "thank_you_template_approved",
@@ -61,6 +61,8 @@ test("the eleven switches, all known, and the three reserved ones", () => {
     "show_up_templates_approved",
     "result_buttons_template_approved",
     "band_routing",
+    "nudge_templates_approved",
+    "cancel_page_template_approved",
   ]);
   for (const k of FLAG_KEYS) assert.ok(isFlagKey(k));
   for (const bad of ["", "thank_you", "flag:thank_you_auto", "THANK_YOU_AUTO", null, 1, undefined]) assert.equal(isFlagKey(bad), false);
@@ -81,6 +83,16 @@ test("every switch defaults to off: no database, a fresh database, and the migra
   const migrated = fakeD1();
   migrated.sql.exec(MIGRATION);
   assert.deepEqual(await readFlags(migrated.db), allOff());
+});
+
+test("a database that never answers reads as every switch off, in about two seconds", async () => {
+  const silent = { prepare: () => ({ bind: () => silent.prepare(), all: () => new Promise(() => {}), run: () => new Promise(() => {}) }), batch: () => new Promise(() => {}), exec: () => new Promise(() => {}) } as unknown as Parameters<typeof readFlags>[0] & { prepare: () => unknown };
+  const hold = setTimeout(() => {}, 10_000); // keeps this test alive while nothing else is pending
+  const startedAt = Date.now();
+  const flags = await Promise.race([readFlags(silent), new Promise((r) => setTimeout(() => r("still waiting"), 4_000))]);
+  clearTimeout(hold);
+  assert.deepEqual(flags, allOff());
+  assert.ok(Date.now() - startedAt < 3_000);
 });
 
 test("a switch turned on reads back on, stored as flag:<name> = on, with the others still off", async () => {
@@ -115,6 +127,29 @@ test("only exactly 'on' is on: a hand-edited or mistyped value is the safe side"
   put.run("flag:onboarding_enabled", "on");
   assert.equal((await readFlags(d.db)).onboarding_enabled, true);
   assert.equal(Object.keys(await readFlags(d.db)).length, FLAG_KEYS.length, "an unknown key never appears");
+});
+
+test("the booking reminder and cancel message switches: off in a database already in use, on only under their exact name, one at a time", async () => {
+  const d = fakeD1();
+  await setFlag("thank_you_auto", true, d.db);
+  await setFlag("show_up_templates_approved", true, d.db);
+  const put = d.sql.prepare("INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, 1)");
+  put.run("flag:nudge_template_approved", "on");
+  put.run("flag:free_booking_nudge_v2", "on");
+  put.run("flag:cancel_page_templates_approved", "on");
+  put.run("mode:nudge_templates_approved", "on");
+  put.run("mode:cancel_page_template_approved", "on");
+  let flags = await readFlags(d.db);
+  assert.equal(flags.nudge_templates_approved, false);
+  assert.equal(flags.cancel_page_template_approved, false);
+
+  await setFlag("nudge_templates_approved", true, d.db);
+  flags = await readFlags(d.db);
+  assert.deepEqual([flags.nudge_templates_approved, flags.cancel_page_template_approved], [true, false]);
+  await setFlag("nudge_templates_approved", false, d.db);
+  await setFlag("cancel_page_template_approved", true, d.db);
+  flags = await readFlags(d.db);
+  assert.deepEqual([flags.nudge_templates_approved, flags.cancel_page_template_approved], [false, true]);
 });
 
 test("a read that fails is every switch off for the senders, and an error for the admin screen", async () => {
@@ -155,4 +190,23 @@ test("the admin screen has a row for every switch, and the route refuses the res
   assert.doesNotMatch(ui, /import\s+\{[^}]*\}\s+from\s+"@\/lib\/automation-flags"/, "the client may import types only");
   const route = readFileSync(new URL("../app/api/admin/automation/route.ts", import.meta.url), "utf8");
   assert.match(route, /COMING_LATER\.has\(key\) && body\.on/);
+});
+
+test("the booking reminder and cancel message rows name their templates and say what happens until they are approved", () => {
+  const ui = readFileSync(new URL("../app/admin/AutomationToggles.tsx", import.meta.url), "utf8");
+  const row = (k: FlagKey) => ui.match(new RegExp(`\\n  ${k}: \\{\\n([\\s\\S]*?)\\n  \\},`))?.[1] ?? "";
+  const nudge = row("nudge_templates_approved");
+  assert.match(nudge, /kind: "approval"/);
+  assert.match(nudge, /template: "free_booking_nudge_v2 and free_booking_nudge_day3_v2"/);
+  assert.match(nudge, /Off: neither goes\./);
+  assert.match(nudge, /women from the last 10 days who have not booked get theirs/);
+  assert.match(nudge, /until: "Until it is, neither reminder goes\."/);
+  const cancel = row("cancel_page_template_approved");
+  assert.match(cancel, /kind: "approval"/);
+  assert.match(cancel, /template: "booking_cancelled_v3"/);
+  assert.match(cancel, /your own booking page instead of Cal\.com/);
+  assert.match(cancel, /until: "Until it is, the cancel message goes as it does today\."/);
+  for (const text of [nudge, cancel]) assert.doesNotMatch(text, /[\u2013\u2014]/);
+  // The confirm step uses the row's own sentence; a row without one keeps the usual words.
+  assert.match(ui, /\{row\.until \?\? "Until it is, sends fall back to your phone\."\}/);
 });

@@ -37,7 +37,12 @@
  *
  * HER BOOKING LINK (noshow_rebook_v1): the button ends in her lead id, read
  * here from the Leads tab by her number. With no lead id nothing is sent: 409
- * no_booking_link. Its language is found as the poll finds it.
+ * no_booking_link. Its language is found as the poll finds it. The same for
+ * free_booking_nudge_v2, free_booking_nudge_day3_v2 and booking_cancelled_v3,
+ * whose lead id must also have the shape of one (isLeadIdShape).
+ *
+ * RETIRED: free_booking_nudge_v1 and free_booking_nudge_day3_v1 are refused
+ * with 409 retired_template and the name that replaced them.
  *
  * 409 messages_off: she is on his do-not-message list (lib/messages-off, asked by
  * the sender), so nothing went and the claim is freed.
@@ -46,7 +51,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminKey, getSheetsClient } from "../_lib";
-import { sendTryingLanguages, sendWhatsAppTemplate, toWhatsAppNumber } from "@/lib/whatsapp";
+import { BOOKING_CANCELLED_V3_TEMPLATE, sendTryingLanguages, sendWhatsAppTemplate, toWhatsAppNumber } from "@/lib/whatsapp";
 import { isOptedOut, isMarketingTemplate } from "@/lib/wa-optout";
 import { CAP_HOLD_ERROR, CAP_HOLD_HINT, isCappedNow } from "@/lib/wa-cap";
 import { claimKind, releaseKind } from "@/lib/precall-story";
@@ -55,6 +60,7 @@ import { CONFIRM_REMINDER_KIND, CONFIRM_REMINDER_TEMPLATE } from "@/lib/jobs/con
 import { getLedgerDb } from "@/lib/ledger";
 import { MESSAGES_OFF, MESSAGES_OFF_HINT } from "@/lib/messages-off";
 import { leadIdByPhone } from "@/lib/waiting-nudge";
+import { isLeadIdShape } from "@/lib/lead-lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +69,15 @@ const ONCE_PER_BOOKING = new Map([
   [CONFIRM_REMINDER_TEMPLATE, { kind: CONFIRM_REMINDER_KIND, went: "The reminder already went for this booking." }],
   [NOSHOW_REBOOK_TEMPLATE, { kind: NOSHOW_REBOOK_KIND, went: "The message to pick a new time already went for this booking." }],
 ]);
+
+/** Names that are never sent again, each with the one that replaced it. */
+const RETIRED = new Map([
+  ["free_booking_nudge_v1", "free_booking_nudge_v2"],
+  ["free_booking_nudge_day3_v1", "free_booking_nudge_day3_v2"],
+]);
+
+/** Besides noshow_rebook_v1, the templates whose URL button ends in her lead id. */
+const LEAD_ID_BUTTON: ReadonlySet<string> = new Set([...RETIRED.values(), BOOKING_CANCELLED_V3_TEMPLATE]);
 
 export async function POST(req: NextRequest) {
   if (!checkAdminKey(req)) {
@@ -84,6 +99,13 @@ export async function POST(req: NextRequest) {
   const template = String(body.template ?? "").trim();
   if (!/^[a-z0-9_]{3,60}$/.test(template)) {
     return NextResponse.json({ error: "bad_template" }, { status: 400 });
+  }
+  const replacedBy = RETIRED.get(template);
+  if (replacedBy) {
+    return NextResponse.json(
+      { error: "retired_template", hint: `This reminder is retired. Use ${replacedBy} once Meta has approved it.` },
+      { status: 409 },
+    );
   }
 
   // Template params are substituted into the approved body; anything longer
@@ -121,7 +143,7 @@ export async function POST(req: NextRequest) {
   }
 
   let leadId = "";
-  if (rebook) {
+  if (rebook || LEAD_ID_BUTTON.has(template)) {
     try {
       leadId = await leadIdByPhone(getSheetsClient, phone);
     } catch (err) {
@@ -134,6 +156,12 @@ export async function POST(req: NextRequest) {
     if (!leadId) {
       return NextResponse.json(
         { error: "no_booking_link", hint: "Her number is not in the Leads sheet with a lead ID, so the booking button would not work. Nothing was sent. Write to her yourself." },
+        { status: 409 },
+      );
+    }
+    if (!rebook && !isLeadIdShape(leadId)) {
+      return NextResponse.json(
+        { error: "no_booking_link", hint: "Her lead ID in the Leads sheet is not a valid one, so the booking button would not work. Nothing was sent. Write to her yourself." },
         { status: 409 },
       );
     }
@@ -154,7 +182,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const result = rebook
+  const result = leadId
     ? await sendTryingLanguages((lang) => sendWhatsAppTemplate(phone, template, params, lang, leadId))
     : await sendWhatsAppTemplate(phone, template, params, language);
 

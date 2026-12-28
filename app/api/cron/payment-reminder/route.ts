@@ -3,7 +3,8 @@
  *
  * WhatsApp jobs on the Leads sheet, polled every five minutes: the delayed
  * welcome (quiz done ~10 minutes ago and not booked yet, lib/welcome-plan.ts),
- * the two free booking nudges (quiz done, slot never picked), the two call
+ * the two free booking nudges (quiz done, slot never picked; held until the
+ * flag nudge_templates_approved is on), the two call
  * reminders (24h and 1h before her call) and the one free-form report reminder
  * (6 h after she said she has a thyroid report). The route keeps its old name because
  * the crons call it by this path.
@@ -84,6 +85,7 @@ import {
   type FreeBookingNudgeColumns,
   type ReminderCandidate,
   isWithinSendingHoursIST,
+  gateFreeNudges,
   sendFreeNudge,
   FREE_NUDGE_STAGE1,
   FREE_NUDGE_STAGE2,
@@ -129,6 +131,7 @@ import {
   type WelcomeCandidate,
 } from "@/lib/welcome-plan";
 import { THYROID_SCORE_HEADER, BLOCKERS_HEADER } from "@/lib/leads-header";
+import { isLeadIdShape } from "@/lib/lead-lookup";
 import { sameIstDay } from "@/lib/next-action";
 import { joinChecksDue, ownerAlertPhone, runJoinAlerts } from "@/lib/owner-alert";
 import { modeCovers, readModes } from "@/lib/send-modes";
@@ -169,19 +172,22 @@ const LEADS_SHEET = "Leads";
 // only thing in this cron that speaks to a woman who has not booked, and the
 // only one whose copy is written for a call that costs nothing.
 //
-// Neither of these two asks for money. Until Meta approves them every send
-// fails with a template error, the row is left UNSTAMPED, and the next run
-// tries again — so approval is the only switch that has to be flipped.
+// Both say the first call is free and the 3-month coaching is paid. Neither
+// goes, as a template or as text, until the flag nudge_templates_approved
+// (lib/automation-flags) is on: the owner turns it on once Meta has approved
+// both. Until then they are planned and counted, and nothing is stamped. Each
+// one's button opens her own result page, so each send carries her lead id.
+//
 // The titles below are deliberately NOT the ones this job first used. Reading
 // the sheet as A1:BZ hid every column past 78, so its first run appended its
 // four stamp columns straight over Quiz Tier, Source Path, Webinar Date and
 // Amount Agreed — the first two of which the webinar reminder cron runs on.
 // Renaming them makes findCol miss, so fresh columns are claimed at the true
 // end of the now-untruncated header. See retired/2026-11/app/api/admin/repair-leads-header.
-const FREE_NUDGE_TEMPLATE = "free_booking_nudge_v1";
+const FREE_NUDGE_TEMPLATE = "free_booking_nudge_v2";
 const FREE_NUDGE_SENT_TITLE = "Free Booking Nudge Sent";
 const FREE_NUDGE_AT_TITLE = "Free Booking Nudge At";
-const FREE_NUDGE_TEMPLATE2 = "free_booking_nudge_day3_v1";
+const FREE_NUDGE_TEMPLATE2 = "free_booking_nudge_day3_v2";
 const FREE_NUDGE2_SENT_TITLE = "Free Booking Nudge 2 Sent";
 const FREE_NUDGE2_AT_TITLE = "Free Booking Nudge 2 At";
 
@@ -349,7 +355,7 @@ export async function GET(req: NextRequest) {
     // Free funnel, quiz done and never booked. Cal.com's active set is passed
     // in because the sheet's booking columns miss most real bookings; a woman
     // who booked yesterday and whose row was never stamped is exactly who must
-    // not receive "your slot is still open".
+    // not receive "you did not pick a call time".
     const freeNudgeColsBase = {
       name: 2,
       phone: 3,
@@ -361,6 +367,7 @@ export async function GET(req: NextRequest) {
       // Gated leads, by timing or by budget, are left out of both stages.
       // -1 until the quiz has written the column once.
       gateOutcome: findCol(header, GATE_OUTCOME_HEADER),
+      leadId: MATCH_COLUMNS.leadId,
     };
     const nudgeableRows = nudgeableRowsOnly(rows, 3, findCol(header, "Bot Check"));
     const freeNudgeCols: FreeBookingNudgeColumns = {
@@ -373,6 +380,7 @@ export async function GET(req: NextRequest) {
       now: Date.now(),
       // 20 h to 3 days.
       ...FREE_NUDGE_STAGE1,
+      isLeadId: isLeadIdShape,
       // ?limit=1 is the documented way to watch a single send land before
       // trusting a job. It has to reach these stages too, or the valve is a
       // lie for the only jobs in here whose copy has never been sent before.
@@ -383,6 +391,7 @@ export async function GET(req: NextRequest) {
     const freeNudge2Cols: FreeBookingNudgeColumns = {
       ...freeNudgeColsBase,
       nudgeSent: findCol(header, FREE_NUDGE2_SENT_TITLE),
+      priorNudgeAt: findCol(header, FREE_NUDGE_AT_TITLE),
     };
     const freeNudge2Plan = planFreeBookingNudges({
       rows: nudgeableRows,
@@ -390,10 +399,25 @@ export async function GET(req: NextRequest) {
       now: Date.now(),
       // 3 to 10 days.
       ...FREE_NUDGE_STAGE2,
+      isLeadId: isLeadIdShape,
       limit,
       bookedEmails,
       cal: freeGate,
     });
+    // The flag for the two nudge templates (lib/automation-flags), read only
+    // when a nudge is due. Off or unreadable: both lists empty here, before the
+    // reads and the send budget below, so neither goes in any form and no row
+    // is stamped. The first run after it is on finds the women still in window.
+    const nudgeTemplatesApproved = freeNudgePlan.candidates.length || freeNudge2Plan.candidates.length
+      ? (await readFlags()).nudge_templates_approved
+      : null;
+    const nudgeGate = gateFreeNudges({ stage1: freeNudgePlan.candidates, stage2: freeNudge2Plan.candidates }, nudgeTemplatesApproved);
+    freeNudgePlan.candidates = nudgeGate.stage1;
+    freeNudge2Plan.candidates = nudgeGate.stage2;
+    const nudgesHeld = nudgeGate.held.stage1 + nudgeGate.held.stage2 > 0;
+    if (nudgesHeld) {
+      console.log(`[payment-reminder] free nudges held: their templates are not approved (stage1=${nudgeGate.held.stage1} stage2=${nudgeGate.held.stage2})`);
+    }
 
     // The welcome WhatsApp, queued by quiz-lead ("due" in the Welcome column)
     // and sent here once the row is WELCOME_DELAY_MINUTES old, unless she has
@@ -805,6 +829,16 @@ export async function GET(req: NextRequest) {
         toSend: welcomePlan.candidates.length,
         settled: welcomePlan.settle.length + welcomeOptedOut.length + welcomeOff.length,
         skipped: welcomePlan.skipped,
+      },
+      // The free nudges' flag, nudge_templates_approved, in every response.
+      // `approved` is null when no nudge was due, so it was not read. `held` is
+      // how many were due and did not go because it is off; `noLeadId` how many
+      // were left out because their row has no usable lead id. Counts only.
+      freeNudgeApproval: {
+        approved: nudgeTemplatesApproved,
+        reason: nudgesHeld ? "held: the nudge templates are not approved" : "",
+        held: nudgeGate.held,
+        noLeadId: { stage1: freeNudgePlan.skipped.noLeadId, stage2: freeNudge2Plan.skipped.noLeadId },
       },
       // The free nudges' Cal.com check (B7), in every response. `open: false`
       // means no free nudge went out this run. `recentBookedPhones` is how many
@@ -1346,7 +1380,7 @@ export async function GET(req: NextRequest) {
         // sendFreeNudge), unless the cap holds her.
         const out = await sendFreeNudge(
           {
-            phone: c.phone, name: c.name, template: stage.template,
+            phone: c.phone, name: c.name, leadId: c.leadId ?? "", template: stage.template,
             channel: textNudge.has(c) ? "text" : "template",
             capped: capHold.has(c.phone.replace(/\D/g, "").slice(-10)),
           },
@@ -1370,8 +1404,9 @@ export async function GET(req: NextRequest) {
         } else if (out.held) {
           heldForCap[stage.job === "free_booking_nudge" ? "stage1" : "stage2"]++;
         } else if (out.via === "template" && (isTemplateMissing(r.error) || isTemplateConfigError(r.error))) {
-          // Not yet approved by Meta. Nothing was stamped, so every woman in
-          // this stage is picked up again by the next run.
+          // The flag is on but Meta does not have the template as sent. Nothing
+          // was stamped, so every woman in this stage is picked up again by the
+          // next run.
           console.warn(`[payment-reminder] ${stage.template} not sendable yet (${r.error}) — stage halted, rows left unstamped`);
           break;
         }

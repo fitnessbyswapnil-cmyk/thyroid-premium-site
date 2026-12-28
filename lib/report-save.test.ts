@@ -533,7 +533,7 @@ test("adding the 0015 columns tolerates 'duplicate column' when another isolate 
 
 const msg = (o: Partial<BackfillMessage>): BackfillMessage => ({
   ts: new Date(NOW - DAY).toISOString(), phone: "919876543210", direction: "in", messageId: "wamid.x", name: "Meeru",
-  mediaId: "100000000001", mediaType: "image", mediaMime: "image/jpeg", mediaName: "", ...o,
+  mediaId: "100000000001", mediaType: "image", mediaMime: "image/jpeg", mediaName: "", text: "[image attachment]", ...o,
 });
 const ago = (days: number, hours = 0) => new Date(NOW - days * DAY - hours * 3_600_000).toISOString();
 
@@ -559,7 +559,7 @@ test("planBackfill: leads' reports from the last 30 days, not yet in drive_files
   const first = plan.batch[0];
   assert.deepEqual(first, {
     mediaId: due[0].mediaId, phone: "919876543210", name: "Meeru", messageId: "wamid.x",
-    mime: "image/jpeg", filename: "", kind: "image", ts: due[0].ts,
+    mime: "image/jpeg", filename: "", kind: "image", ts: due[0].ts, caption: "",
   });
   assert.equal(planBackfill({ messages, leads: LEADS, finished: new Set(), now: NOW, cap: 3 }).batch.length, 3);
 });
@@ -847,6 +847,31 @@ test("the retry job: misses from anyone, leads and booked numbers, each in the r
   const { readFlowState } = await import("./wa-flow-state.ts");
   assert.notEqual((await readFlowState(o.db, "919876543210"))?.reportReceivedAt ?? null, null, "her 9 MB scan counts as arrived");
   assert.equal(await readFlowState(o.db, "917000000002"), null, "nothing stamped for a file that was not saved");
+});
+
+test("the retry job: a payment, or a file with other words on it, is saved like any other but does not count as her report", async (t) => {
+  const { readFlowState } = await import("./wa-flow-state.ts");
+  for (const [file, isReport] of [
+    [{ text: "payment ho gaya" }, false],
+    [{ text: "[UPI_1234.pdf]", mediaType: "document", mediaMime: "application/pdf", mediaName: "UPI_1234.pdf" }, false],
+    [{ text: "[image attachment]" }, true],
+    [{ text: "aaj ka lunch" }, false],
+    [{ text: "report kal bhejungi" }, false],
+    [{ text: "Report fees done sir" }, false],
+    [{ text: "Please check sir" }, true],
+    [{ text: "my TSH report" }, true],
+    [{ text: "[Scan.pdf]", mediaType: "document", mediaMime: "application/pdf", mediaName: "Scan.pdf" }, true],
+    [{ text: "[TSH.pdf]", mediaType: "document", mediaMime: "application/pdf", mediaName: "TSH.pdf" }, true],
+  ] as const) {
+    const o = await openDb();
+    if (!o) return t.skip("node:sqlite unavailable");
+    const r = await backfillReports({
+      ...deps({ fetchImpl: fakeFetch().impl, db: async () => o.db }),
+      messages: async () => [msg({ mediaId: "730000000001", ts: ago(0, 1), ...file })],
+    });
+    assert.deepEqual(r, { saved: 1, skipped: 0, remaining: 0 }, file.text);
+    assert.equal((await readFlowState(o.db, "919876543210"))?.reportReceivedAt ?? null, isReport ? NOW : null, file.text);
+  }
 });
 
 test("runReportRetry: idle without misses (no sheet read), runs for a miss or on the sweep, and keeps inside the cron's subrequests and time", async (t) => {

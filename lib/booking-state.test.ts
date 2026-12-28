@@ -220,7 +220,7 @@ function calPayload(o: { uid?: string; start?: string; leadId?: string | null; p
 
 type Sent = { phone: string; name: string; partnerOnCall?: string | null; sessionWhen?: string | null };
 type Resched = { phone: string; name: string; sessionWhen: string; meetUrl: string };
-type Cancelled = { phone: string; name: string; sessionWhen: string; bookLink: string };
+type Cancelled = { phone: string; name: string; sessionWhen: string; bookLink: string; leadId: string; pageApproved: boolean };
 
 function deps(
   sheet: ReturnType<typeof fakeLeads>,
@@ -234,12 +234,15 @@ function deps(
     cancelCovered?: boolean;
     /** What Cal.com says about another live booking; "throw" = the read blew up. */
     liveBooking?: boolean | null | "throw";
+    /** The flag cancel_page_template_approved; "throw" = the read blew up. Unset: not wired. */
+    pageFlag?: boolean | "throw";
   } = {},
 ) {
   const sent: Sent[] = [];
   const resched: Resched[] = [];
   const cancelled: Cancelled[] = [];
   const liveReads: { phones: string[]; cancelledUid: string }[] = [];
+  const pageFlagReads: number[] = [];
   const meetReads: { phone: string; startMs: number }[] = [];
   const mapped: MappedMessage[] = [];
   const d: BookingStateDeps = {
@@ -278,7 +281,14 @@ function deps(
       return o.liveBooking === undefined ? false : o.liveBooking;
     },
   };
-  return { d, sent, resched, cancelled, liveReads, meetReads, mapped };
+  if (o.pageFlag !== undefined) {
+    d.cancelPageApproved = async () => {
+      pageFlagReads.push(cancelled.length);
+      if (o.pageFlag === "throw") throw new Error("D1 down");
+      return o.pageFlag === true;
+    };
+  }
+  return { d, sent, resched, cancelled, liveReads, pageFlagReads, meetReads, mapped };
 }
 
 const rowsOf = (sheet: ReturnType<typeof fakeLeads>) => sheet.grid.slice(1);
@@ -920,7 +930,7 @@ test("CANCELLED, covered: one message with her name and the cancelled slot, afte
   const out = await runBookingState("BOOKING_CANCELLED", calPayload(), d);
   assert.equal(out.sheet, "updated");
   assert.equal(rowsOf(sheet)[0][S], CANCELLED);
-  assert.deepEqual(cancelled, [{ phone: PHONE, name: "Test Priya", sessionWhen: SLOT_WHEN_IST, bookLink: `${SESSION_BOOKED_BASE}${LEAD}` }]);
+  assert.deepEqual(cancelled, [{ phone: PHONE, name: "Test Priya", sessionWhen: SLOT_WHEN_IST, bookLink: `${SESSION_BOOKED_BASE}${LEAD}`, leadId: LEAD, pageApproved: false }]);
   assert.deepEqual(liveReads, [{ phones: [PHONE], cancelledUid: "uid_test_1" }], "Cal.com asked once, the cancelled uid excluded");
   assert.deepEqual(sent, [], "never the booking confirmation");
   assert.deepEqual(resched, [], "never the reschedule message");
@@ -946,6 +956,55 @@ test("CANCELLED: the link is her own booking page, by her row's lead id, else th
   assert.equal(await linkOf([], calPayload({ leadId: null })), DECODE_PAGE_URL);
   assert.equal(await linkOf([leadRow()], calPayload({ leadId: null }), true), DECODE_PAGE_URL);
   assert.equal(await linkOf([leadRow({ leadId: "" })], calPayload({ leadId: null })), DECODE_PAGE_URL);
+});
+
+test("CANCELLED: the sender gets the lead id the link is built from, \"\" when there is none", async () => {
+  const idOf = async (rows: string[][], payload: CalBookingPayload, sheetsThrow = false) => {
+    const { d, cancelled } = deps(fakeLeads(rows), { sheetsThrow });
+    await runBookingState("BOOKING_CANCELLED", payload, d);
+    return cancelled[0].leadId;
+  };
+  assert.equal(await idOf([leadRow({ leadId: "dq_row_7" })], calPayload({ leadId: null })), "dq_row_7", "her row's");
+  assert.equal(await idOf([leadRow()], calPayload(), true), LEAD, "the booking's, with no sheet");
+  assert.equal(await idOf([leadRow({ leadId: "" })], calPayload({ leadId: null })), "", "none anywhere");
+  // The row the webhook made for a direct Cal.com booking has an id of its own.
+  assert.equal(await idOf([leadRow({ leadId: "cal_uid_test_1" })], calPayload({ leadId: null })), "cal_uid_test_1");
+});
+
+test("CANCELLED: the page flag is read once, before the first send, and both numbers get its answer; a failed read is off", async () => {
+  for (const [pageFlag, approved] of [[true, true], [false, false], ["throw", false]] as const) {
+    const { d, cancelled, pageFlagReads } = deps(fakeLeads([leadRow({ phone: OTHER_PHONE })]), { pageFlag });
+    await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+    assert.deepEqual(pageFlagReads, [0], String(pageFlag));
+    assert.deepEqual(cancelled.map((c) => [c.phone, c.pageApproved]), [[PHONE, approved], [OTHER_PHONE, approved]], String(pageFlag));
+  }
+});
+
+test("CANCELLED: a page flag that never answers is off after 2 seconds, and the message still goes", async () => {
+  const { d, cancelled } = deps(fakeLeads([leadRow()]));
+  d.cancelPageApproved = () => new Promise<boolean>(() => {});
+  await runBookingState("BOOKING_CANCELLED", calPayload(), d);
+  assert.deepEqual(cancelled.map((c) => c.pageApproved), [false]);
+});
+
+test("CANCELLED with nothing to send, a second delivery included, never reads the page flag", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  const cases: [string, Parameters<typeof deps>[1], CalBookingPayload][] = [
+    ["not covered", { cancelCovered: false }, calPayload()],
+    ["part of a reschedule", {}, { ...calPayload(), requestReschedule: true }],
+    ["slot passed", {}, calPayload({ start: "2026-09-13T04:30:00.000Z" })],
+    ["another live booking", { liveBooking: true }, calPayload()],
+  ];
+  for (const [label, opts, payload] of cases) {
+    const x = deps(fakeLeads([leadRow()]), { ...opts, pageFlag: true });
+    await runBookingState("BOOKING_CANCELLED", payload, x.d);
+    assert.deepEqual([x.pageFlagReads.length, x.cancelled.length], [0, 0], label);
+  }
+  const twice = deps(fakeLeads([leadRow()]), { db: o.db, pageFlag: true });
+  await runBookingState("BOOKING_CANCELLED", calPayload(), twice.d);
+  await runBookingState("BOOKING_CANCELLED", calPayload(), twice.d);
+  assert.deepEqual([twice.pageFlagReads.length, twice.cancelled.length], [1, 1], "the duplicate stops at the claim");
 });
 
 test("CANCELLED, not covered by WA_TEMPLATES_V3: the row is still Cancelled, no message, no Cal.com read, no claim", async (t) => {
@@ -1140,6 +1199,7 @@ test("hasOtherLiveBooking: her phone, a live free call still ahead, never the on
 test("the production binding wires the cancel sender and the Cal.com live-booking read; nothing on the cancel path reaches Meta", () => {
   const binding = src("lib/booking-state-sheet.ts");
   assert.match(binding, /sendCancelled: sendBookingCancelled/);
+  assert.match(binding, /cancelPageApproved: async \(\) => \(await readFlags\(\)\)\.cancel_page_template_approved/);
   assert.match(binding, /hasLiveBooking: async \(phones, cancelledUid\) => \{\s*const bookings = await readUpcomingCalBookings\(/);
   assert.match(binding, /bookings \? hasOtherLiveBooking\(bookings, phones, cancelledUid, Date\.now\(\)\) : null/, "unreadable Cal.com is null: fail open");
   for (const rel of ["lib/booking-state.ts", "lib/booking-state-sheet.ts"]) {

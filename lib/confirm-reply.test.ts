@@ -12,6 +12,7 @@ import { join } from "node:path";
 import {
   CONFIRM_REPLY_CLAIM_KIND,
   LINK_LOOKUP_MS,
+  PHOTO_CHECK_TEXT,
   REPORT_AI_LINE,
   REPORT_ANSWER_CLAIM_KIND,
   REPORT_ANSWER_TEXT,
@@ -50,7 +51,7 @@ import {
   type StorySendResult,
   type UpcomingBooking,
 } from "./precall-story.ts";
-import { readFlowState, recordMessage, markReportAsked, claimStory as claimLeadStory } from "./wa-flow-state.ts";
+import { readFlowState, recordMessage, recordReportAnswer, markReportAsked, claimStory as claimLeadStory } from "./wa-flow-state.ts";
 import {
   BOOKING_V3_CONFIRM_BUTTON,
   BOOKING_V3_RESCHEDULE_BUTTON,
@@ -275,6 +276,7 @@ test("the replies, word for word", () => {
     reportAckText("Priya"),
     "Got it, thank you Priya 😊\n\n📄 I have your report now. I will go through it properly before our call, so we can spend our time on what matters for you.",
   );
+  assert.equal(PHOTO_CHECK_TEXT, "Got it, I will check this.");
   assert.deepEqual(
     REPORT_BUTTONS.map((b) => b.title),
     ["Yes, I will send it", "No report yet", "Only an old one"],
@@ -344,6 +346,7 @@ test("every reply follows the wording rules: no dashes, no banned words, no pric
     calDownText("Priya"),
     ...Object.values(REPORT_ANSWER_TEXT),
     reportAckText("Priya"),
+    PHOTO_CHECK_TEXT,
     ...REPORT_BUTTONS.map((b) => b.title),
   ];
   for (const t of all) {
@@ -826,14 +829,17 @@ const saved = (over: Partial<ReportSavedInput> = {}): ReportSavedInput => ({
   timestampS: Math.floor((NOW - MIN) / 1000),
   ...over,
 });
+/** The same file with her words on it, so it is surely her report. */
+const report = (over: Partial<ReportSavedInput> = {}): ReportSavedInput => saved({ caption: "My TSH report", ...over });
 const ACK = { mode: "on" as const, storyMode: "on" as const, trusted: true };
 
 test("report: 'Got it' once a day however many pages; the first report may bring the story", async (t) => {
   const opened = await openDb();
   if (!opened) return t.skip("node:sqlite unavailable");
   const h = ackHarness(opened.db);
-  const first = await runReportAck(saved(), ACK, h.deps);
+  const first = await runReportAck(report(), ACK, h.deps);
   assert.equal(first.result, "sent_ack");
+  assert.equal(first.kind, "report");
   assert.equal(first.received, "won");
   assert.equal(first.story, "sent_video");
   assert.deepEqual(h.sent.map((s) => s.kind), ["text", "video"], "the thank-you, then the story");
@@ -841,14 +847,14 @@ test("report: 'Got it' once a day however many pages; the first report may bring
   assert.match(h.sent[0].body, /^Got it, thank you Priya 😊\n\n📄 I have your report now\. I will go through it properly/);
   assert.match(h.mirrored[0], /^out\|919990000001\|\[report ack\] Got it, thank you Priya 😊\n/);
 
-  const page2 = await runReportAck(saved({ messageId: "wamid.img2", kind: "document" }), ACK, h.deps);
+  const page2 = await runReportAck(report({ messageId: "wamid.img2", kind: "document" }), ACK, h.deps);
   assert.equal(page2.result, "ack_taken");
   assert.equal(page2.received, "taken");
   assert.equal(page2.story, undefined);
   assert.equal(h.sent.length, 2);
 
   const tomorrow = ackHarness(opened.db, { now: () => NOW + 25 * HOUR });
-  const next = await runReportAck(saved({ messageId: "wamid.img3", timestampS: Math.floor((NOW + 25 * HOUR - MIN) / 1000) }), ACK, tomorrow.deps);
+  const next = await runReportAck(report({ messageId: "wamid.img3", timestampS: Math.floor((NOW + 25 * HOUR - MIN) / 1000) }), ACK, tomorrow.deps);
   assert.equal(next.result, "sent_ack");
   assert.deepEqual(tomorrow.sent.map((s) => s.kind), ["text"], "no second story");
   const state = await readFlowState(opened.db, HER);
@@ -860,14 +866,14 @@ test("report: the story never twice for a lead (already sent after B); no ledger
   if (!opened) return t.skip("node:sqlite unavailable");
   assert.equal(await claimLeadStory(opened.db, HER, NOW - HOUR), "won");
   const h = ackHarness(opened.db, { bookings: [booking({ uid: "bk_new" })] });
-  const r = await runReportAck(saved(), ACK, h.deps);
+  const r = await runReportAck(report(), ACK, h.deps);
   assert.equal(r.result, "sent_ack");
   assert.equal(r.story, "lead_already_sent");
   assert.deepEqual(h.sent.map((s) => s.kind), ["text"]);
   assert.deepEqual(opened.claims(STORY_CLAIM_KIND), [], "the booking marker is given back");
 
   const none = ackHarness(null);
-  const quiet = await runReportAck(saved(), ACK, none.deps);
+  const quiet = await runReportAck(report(), ACK, none.deps);
   assert.equal(quiet.result, "ack_unclaimed");
   assert.equal(none.sent.length, 0);
 });
@@ -884,6 +890,215 @@ test("report: off, untrusted, stale, opted out and a client in owner mode get no
   const out = ackHarness(opened.db, { isOptedOut: async () => true });
   assert.equal((await runReportAck(saved(), ACK, out.deps)).result, "opted_out");
   assert.equal(h.sent.length + out.sent.length, 0);
+});
+
+// What the file is (lib/photo-kind) decides the words.
+
+/** She tapped a report answer at `at`, for a booking made at `createdMs`. */
+async function answered(db: D1Database, at: number, answer: "yes" | "old" = "yes") {
+  assert.equal(await recordReportAnswer(db, HER, answer, at), "won");
+}
+const PAST_CALL = [booking({ startMs: NOW - 3 * HOUR, createdMs: NOW - 48 * HOUR })];
+const CALL_AHEAD = [booking({ createdMs: NOW - 2 * HOUR })];
+
+test("photo: a payment screenshot after the call gets only 'I will check this', and is not her report", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = ackHarness(opened.db, { bookings: PAST_CALL });
+  const r = await runReportAck(saved({ caption: "report ke 500 rupaye bhej diye" }), ACK, h.deps);
+  assert.deepEqual([r.result, r.kind, r.received, r.story], ["sent_ack", "payment", undefined, undefined]);
+  assert.deepEqual(h.sent.map((s) => [s.kind, s.to, s.body]), [["text", HER, PHOTO_CHECK_TEXT]]);
+  assert.deepEqual(h.mirrored, [`out|919990000001|[photo ack] ${PHOTO_CHECK_TEXT}`]);
+  assert.equal((await readFlowState(opened.db, HER))?.reportReceivedAt ?? null, null);
+});
+
+test("photo: a bare photo after the call gets only 'I will check this', and is not her report", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  await answered(opened.db, NOW - 24 * HOUR);
+  // Cal.com has no call of hers, a past one, or one that started 10 minutes ago.
+  for (const bookings of [[], PAST_CALL, [booking({ startMs: NOW - 10 * MIN, createdMs: NOW - 48 * HOUR })]]) {
+    opened.sqlite.exec("UPDATE wa_flow_state SET report_acked_at = NULL");
+    const h = ackHarness(opened.db, { bookings });
+    const r = await runReportAck(saved(), ACK, h.deps);
+    assert.deepEqual([r.result, r.kind, r.received, r.story], ["sent_ack", "unsure", undefined, undefined]);
+    assert.deepEqual(h.sent.map((s) => s.body), [PHOTO_CHECK_TEXT]);
+    assert.equal((await readFlowState(opened.db, HER))?.reportReceivedAt, null);
+  }
+});
+
+test("photo: Cal.com cannot be read: 'I will check this', and a photo we cannot place still counts as received; a payment does not", async (t) => {
+  for (const [caption, kind, received] of [[undefined, "unsure", "won"], ["payment done", "payment", undefined]] as const) {
+    for (const over of [{ bookings: null }, { readBookings: async () => { throw new Error("Cal.com down"); } }]) {
+      const opened = await openDb();
+      if (!opened) return t.skip("node:sqlite unavailable");
+      await answered(opened.db, NOW - HOUR);
+      const h = ackHarness(opened.db, over);
+      const r = await runReportAck(saved({ caption }), ACK, h.deps);
+      assert.deepEqual([r.result, r.kind, r.received, r.story], ["sent_ack", kind, received, undefined]);
+      assert.deepEqual(h.sent.map((s) => s.body), [PHOTO_CHECK_TEXT]);
+      assert.equal((await readFlowState(opened.db, HER))?.reportReceivedAt, received ? NOW : null);
+    }
+  }
+});
+
+test("photo: a caption about something else, or a report still to come, gets only 'I will check this' even after her yes, and she is still asked for her report", async (t) => {
+  for (const caption of ["aaj ka lunch", "report kal bhejungi", "thyroid ki goli", "Report nai hai, ye meri dawai hai"]) {
+    for (const bookings of [CALL_AHEAD, null]) {
+      const opened = await openDb();
+      if (!opened) return t.skip("node:sqlite unavailable");
+      await answered(opened.db, NOW - HOUR);
+      const h = ackHarness(opened.db, { bookings });
+      const r = await runReportAck(saved({ caption }), ACK, h.deps);
+      assert.deepEqual([r.result, r.kind, r.received, r.story], ["sent_ack", "unsure", undefined, undefined], caption);
+      assert.deepEqual(h.sent.map((s) => s.body), [PHOTO_CHECK_TEXT]);
+      assert.equal((await readFlowState(opened.db, HER))?.reportReceivedAt, null, caption);
+    }
+  }
+});
+
+test("photo: a bare first photo is noted; her report with words on it later still brings the story, once", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = ackHarness(opened.db, { bookings: CALL_AHEAD });
+  const bareOne = await runReportAck(saved(), ACK, h.deps);
+  assert.deepEqual([bareOne.result, bareOne.kind, bareOne.received, bareOne.story], ["sent_ack", "unsure", "won", undefined]);
+  const named = await runReportAck(report({ messageId: "wamid.img2" }), ACK, h.deps);
+  assert.deepEqual([named.result, named.kind, named.received, named.story], ["ack_taken", "report", "taken", "sent_video"]);
+  const again = await runReportAck(report({ messageId: "wamid.img3" }), ACK, h.deps);
+  assert.deepEqual([again.result, again.kind, again.received, again.story], ["ack_taken", "report", "taken", undefined]);
+  assert.deepEqual(h.sent.map((s) => s.kind), ["text", "video"], "one short line, one story");
+});
+
+test("photo: 'Please check sir' on it is the same as no caption", async (t) => {
+  for (const [yes, kind, text] of [[true, "report", reportAckText("Priya")], [false, "unsure", PHOTO_CHECK_TEXT]] as const) {
+    const opened = await openDb();
+    if (!opened) return t.skip("node:sqlite unavailable");
+    if (yes) await answered(opened.db, NOW - HOUR);
+    const h = ackHarness(opened.db, { bookings: CALL_AHEAD });
+    const r = await runReportAck(saved({ caption: "Please check sir 🙏" }), ACK, h.deps);
+    assert.deepEqual([r.kind, r.received], [kind, "won"]);
+    assert.equal(h.sent[0].body, text);
+  }
+});
+
+test("photo: a bare photo after she tapped yes, with her call ahead, is her report: the thank-you, then the story", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  await answered(opened.db, NOW - HOUR);
+  const h = ackHarness(opened.db, { bookings: CALL_AHEAD });
+  const r = await runReportAck(saved(), ACK, h.deps);
+  assert.deepEqual([r.result, r.kind, r.received, r.story], ["sent_ack", "report", "won", "sent_video"]);
+  assert.deepEqual(h.sent.map((s) => s.kind), ["text", "video"]);
+  assert.equal(h.sent[0].body, reportAckText("Priya"));
+
+  // A second bare photo the next day: a report is in already, so we cannot tell what this one is.
+  const at = NOW + 25 * HOUR;
+  const next = ackHarness(opened.db, { bookings: CALL_AHEAD, now: () => at });
+  const r2 = await runReportAck(saved({ messageId: "wamid.img2", timestampS: Math.floor((at - MIN) / 1000) }), ACK, next.deps);
+  assert.deepEqual([r2.result, r2.kind, r2.received, r2.story], ["sent_ack", "unsure", "taken", undefined]);
+  assert.deepEqual(next.sent.map((s) => s.body), [PHOTO_CHECK_TEXT]);
+  assert.equal((await readFlowState(opened.db, HER))?.reportReceivedAt, NOW, "the first report's stamp is kept");
+});
+
+test("photo: her yes is older than this booking: 'I will check this', no story, but it counts as received so she is not reminded", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  await answered(opened.db, NOW - 3 * HOUR);
+  const h = ackHarness(opened.db, { bookings: CALL_AHEAD });
+  const r = await runReportAck(saved(), ACK, h.deps);
+  assert.deepEqual([r.result, r.kind, r.received, r.story], ["sent_ack", "unsure", "won", undefined]);
+  assert.deepEqual(h.sent.map((s) => s.body), [PHOTO_CHECK_TEXT]);
+  assert.equal((await readFlowState(opened.db, HER))?.reportReceivedAt, NOW);
+});
+
+test("photo: a PDF named like a lab report is her report, whatever else we know", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = ackHarness(opened.db);
+  const r = await runReportAck(saved({ kind: "document", caption: "", filename: "TSH_report-2026.pdf" }), ACK, h.deps);
+  assert.deepEqual([r.result, r.kind, r.received], ["sent_ack", "report", "won"]);
+  assert.equal(h.sent[0].body, reportAckText("Priya"));
+});
+
+test("photo: a payment caption wins even when she tapped yes and her call is ahead; the report after it still counts", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  await answered(opened.db, NOW - HOUR);
+  const h = ackHarness(opened.db, { bookings: CALL_AHEAD });
+  const pay = await runReportAck(saved({ caption: "Rs 500 paid" }), ACK, h.deps);
+  assert.deepEqual([pay.result, pay.kind, pay.received, pay.story], ["sent_ack", "payment", undefined, undefined]);
+  assert.deepEqual(h.sent.map((s) => s.body), [PHOTO_CHECK_TEXT]);
+  assert.equal((await readFlowState(opened.db, HER))?.reportReceivedAt, null, "she is still asked for her report");
+
+  // One reply a day covers every kind of file; her report is still noted.
+  const rep = await runReportAck(report({ messageId: "wamid.img2" }), ACK, h.deps);
+  assert.deepEqual([rep.result, rep.kind, rep.received], ["ack_taken", "report", "won"]);
+  assert.deepEqual(h.sent.filter((s) => s.kind === "text").length, 1);
+});
+
+test("photo: one 'I will check this' a day, however many she sends; no ledger sends nothing", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const h = ackHarness(opened.db, { bookings: [] });
+  const run = (id: string, caption?: string) => runReportAck(saved({ messageId: id, caption }), ACK, h.deps);
+  assert.equal((await run("p1", "payment done")).result, "sent_ack");
+  assert.equal((await run("p2", "payment done")).result, "ack_taken");
+  assert.equal((await run("p3")).result, "ack_taken");
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.mirrored.length, 1);
+
+  const none = ackHarness(null, { bookings: CALL_AHEAD });
+  const quiet = await runReportAck(saved(), ACK, none.deps);
+  assert.deepEqual([quiet.result, quiet.kind], ["ack_unclaimed", "unsure"]);
+  assert.equal(none.sent.length, 0);
+});
+
+test("photo: her stored answers cannot be read: 'I will check this', and it still counts as received", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  await answered(opened.db, NOW - HOUR);
+  const unreadable = {
+    ...opened.db,
+    prepare: (sql: string) => {
+      if (/^SELECT \* FROM wa_flow_state/.test(sql)) throw new Error("D1 down");
+      return opened.db.prepare(sql);
+    },
+  } as D1Database;
+  const h = ackHarness(unreadable, { bookings: CALL_AHEAD });
+  const r = await runReportAck(saved(), ACK, h.deps);
+  assert.deepEqual([r.result, r.kind, r.received, r.story], ["sent_ack", "unsure", "won", undefined]);
+  assert.deepEqual(h.sent.map((s) => s.body), [PHOTO_CHECK_TEXT]);
+});
+
+test("photo: a woman who replied STOP, or is on his do-not-message list, gets nothing for any file", async (t) => {
+  for (const [why, off] of [
+    ["opted_out", { isOptedOut: async () => true }],
+    ["messages_off", { isMessagesOff: async () => true }],
+  ] as const) {
+    for (const caption of ["payment done", "My TSH report", undefined]) {
+      const opened = await openDb();
+      if (!opened) return t.skip("node:sqlite unavailable");
+      const h = ackHarness(opened.db, { bookings: CALL_AHEAD, ...off });
+      assert.equal((await runReportAck(saved({ caption }), ACK, h.deps)).result, why);
+      assert.deepEqual([h.sent, h.mirrored], [[], []]);
+      assert.equal((await readFlowState(opened.db, HER))?.reportAckedAt ?? null, null, "the day's reply is not used up");
+    }
+  }
+});
+
+test("photo: a log line may say the kind, never her caption or the file name", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const lines: string[] = [];
+  const h = ackHarness(opened.db, {
+    text: { sent: false, error: "131000" },
+    log: (l: string) => lines.push(l),
+    error: (l: string) => lines.push(l),
+  } as Partial<ReportAckDeps>);
+  await runReportAck(saved({ caption: "payment for Meera", filename: "Meera_upi.pdf" }), ACK, h.deps);
+  assert.ok(lines.includes("[report-ack] ***0001 send_failed kind=payment"), lines.join("\n"));
+  assert.doesNotMatch(lines.join("\n"), /Meera|upi|payment for/i);
 });
 
 test("the webhook hands a SAVED photo or document to afterReportSaved, in the same after(); nothing else", async () => {
@@ -906,14 +1121,14 @@ test("the webhook hands a SAVED photo or document to afterReportSaved, in the sa
   const run = async () => {
     for (const w of queue.splice(0)) await w();
   };
-  const image = { from: HER, id: "wamid.I", timestamp: "1796032800", type: "image", image: { id: "MEDIA1", mime_type: "image/jpeg" } };
+  const image = { from: HER, id: "wamid.I", timestamp: "1796032800", type: "image", image: { id: "MEDIA1", mime_type: "image/jpeg", caption: "payment done" } };
   const doc = { from: HER, id: "wamid.D", timestamp: "1796032800", type: "document", document: { id: "MEDIA2", filename: "tsh.pdf" } };
   const audio = { from: HER, id: "wamid.A", timestamp: "1796032800", type: "audio", audio: { id: "MEDIA3" } };
   await processWebhook(delivery([image, doc, audio] as WaInbound[]), deps(true), { trusted: true });
   await run();
   assert.deepEqual(seen, [
-    { phone: HER, name: "Meera Profile", messageId: "wamid.I", kind: "image", timestampS: 1796032800 },
-    { phone: HER, name: "Meera Profile", messageId: "wamid.D", kind: "document", timestampS: 1796032800 },
+    { phone: HER, name: "Meera Profile", messageId: "wamid.I", kind: "image", timestampS: 1796032800, caption: "payment done", filename: "" },
+    { phone: HER, name: "Meera Profile", messageId: "wamid.D", kind: "document", timestampS: 1796032800, caption: "", filename: "tsh.pdf" },
   ]);
   seen.length = 0;
   await processWebhook(delivery([image] as WaInbound[]), deps(false), { trusted: true });

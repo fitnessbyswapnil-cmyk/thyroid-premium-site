@@ -27,7 +27,7 @@
  *    what she said.
  *  - REPORTS: a photo or document is saved to her Drive folder, in after():
  *    a bare promise dies when the invocation freezes. Once the save says
- *    saved, deps.afterReportSaved (lib/confirm-reply runReportAck) may thank
+ *    saved, deps.afterReportSaved (lib/confirm-reply runReportAck) may answer
  *    her, in the same after(). Nothing about her report goes to Meta: the
  *    ReportReceived event was switched off (WA-06) and then removed (TRK-06),
  *    and this file holds no Meta sender. Never send one to make up for the
@@ -193,7 +193,7 @@ export type SaveReportInput = {
   ts: string;
 };
 
-/** Her saved report, as afterReportSaved receives it. */
+/** Her saved photo or document, as afterReportSaved receives it. */
 export type ReportSavedInput = {
   /** Digits as Meta sent them (91XXXXXXXXXX). */
   phone: string;
@@ -203,6 +203,9 @@ export type ReportSavedInput = {
   kind: "image" | "document";
   /** Meta's timestamp in seconds, or null. */
   timestampS: number | null;
+  /** Her words on the file, and the file's own name ("" when none). Never logged. */
+  caption?: string;
+  filename?: string;
 };
 
 export type WebhookDeps = {
@@ -396,6 +399,7 @@ export async function processWebhook(
                 phone, name, messageId: id,
                 kind: found.kind as "image" | "document",
                 timestampS: Number.isFinite(tsS) && tsS > 0 ? tsS : null,
+                caption: found.media.caption ?? "", filename: found.media.filename ?? "",
               })
               .catch((e: unknown) => error(`[wa-webhook] report reply threw (swallowed): ${errText(e)}`));
           }
