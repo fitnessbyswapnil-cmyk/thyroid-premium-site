@@ -33,22 +33,20 @@
  *  booked             a Cal.com booking created in the window, whatever became
  *                     of it later.
  *  cancelled          of those bookings, the ones cancelled or rejected.
- *  attended           a call whose slot is in the window and whose recording
- *                     shows her speaking (source: Fathom → Calls sheet).
- *  noShow             a slot in the window, not cancelled, past its grace
- *                     period, inside the dates the recording ingest covers,
- *                     with no attended recording.
- *  attendanceUnknown  the same, but OUTSIDE the stretch the recording ingest
- *                     covers — before its first recording, or more than a day
- *                     after its last. Nobody looked, so it is unknown. NEVER
- *                     counted as a no-show. (14-Sep: all three recordings ever
- *                     ingested were from 29-30 Aug, so every call after that
- *                     with no recording was being called a no-show. The calls
- *                     had not been missed; the recordings had stopped.)
+ *  attended           a call whose slot is in the window and whose Calls-sheet
+ *                     row says she joined (his tap, or a recording).
+ *  noShow             the same, but the row says she did NOT join.
+ *  attendanceUnknown  a slot in the window, not cancelled, past its grace
+ *                     period, with no recorded outcome. NEVER counted as a
+ *                     no-show, whatever other calls were recorded or marked
+ *                     around it (27-Dec-2026: he marks calls by hand, so a
+ *                     marked call says nothing about the others).
  *  showUpRate         attended ÷ (attended + noShow). Cancelled, upcoming and
  *                     unknown calls are in neither half: a cancellation is not
- *                     a no-show and an unsearched call is not a miss.
- *  won                distinct women with a programme payment dated in window.
+ *                     a no-show and an unmarked call is not a miss.
+ *  won                distinct women with a programme payment dated in window:
+ *                     decision 2. A payment or a marked sale of ₹299 or less
+ *                     is a fee or a test, never a win.
  *  revenue            programme money COLLECTED in the window. A sale marked in
  *                     Today on instalments (₹40,000 contracted, ₹20,000 paid
  *                     now) contributes ₹20,000 — "Programme Collected" — never
@@ -87,14 +85,8 @@ export const PROGRAMME_MIN_AMOUNT = 15000;
  * (lib/payment-row), so a fee never folds into programme money.
  */
 export const CONSULT_MAX_AMOUNT = 299;
-/** A slot this many minutes past its start, with no recording, may be judged. */
+/** A slot this many minutes past its start is over: with no outcome recorded, it is unknown. */
 export const NO_SHOW_GRACE_MIN = 90;
-/**
- * How long after the LAST ingested recording a call can still be judged.
- * Fathom delivers within hours; past this, a missing recording more likely
- * means ingest has stopped than that she did not come.
- */
-export const INGEST_GRACE_MS = 86_400_000;
 
 // His own test phone(s) live in lib/owner-filter (BUILT_IN_OWNER_PHONES, plus
 // OWNER_TEST_PHONES), shared with the Meta senders so both read one list.
@@ -409,9 +401,13 @@ export function paymentKind(amount: number | null): PaymentKind {
   return "other";
 }
 
+/** A sale he marked, at any amount above the fee line (CONSULT_MAX_AMOUNT). */
+const isMarkedSale = (r: { closedAmt: number | null; programmeValue?: number | null }): boolean =>
+  (r.closedAmt ?? 0) > CONSULT_MAX_AMOUNT || (r.programmeValue ?? 0) > CONSULT_MAX_AMOUNT;
+
 /** Is THIS row a won programme sale? The card-level twin of `won`. */
 export function isWonRow(r: { closedAmt: number | null; paidAmount: number | null; programmeValue?: number | null }): boolean {
-  return (r.closedAmt ?? 0) > 0 || (r.programmeValue ?? 0) > 0 || (r.paidAmount ?? 0) >= PROGRAMME_MIN_AMOUNT;
+  return isMarkedSale(r) || (r.paidAmount ?? 0) >= PROGRAMME_MIN_AMOUNT;
 }
 
 export type Payment = {
@@ -434,7 +430,7 @@ export function paymentsOf(leads: LeadRecord[]): Payment[] {
     if (isTestIdentity(r)) continue;
     const person = personKey(r) || `row:${r.row}`;
     let p: Payment | null = null;
-    if ((r.closedAmt ?? 0) > 0 || (r.programmeValue ?? 0) > 0) {
+    if (isMarkedSale(r)) {
       const contracted = r.programmeValue ?? r.closedAmt;
       p = {
         person, name: r.name, kind: "programme",
@@ -461,26 +457,27 @@ export function paymentsOf(leads: LeadRecord[]): Payment[] {
 
 export type AttendanceState = "attended" | "no_show" | "unknown" | "upcoming" | "cancelled";
 
-/** The stretch of dates the recording ingest actually covers. */
+/** The dates of the first and last call on the Calls sheet. */
 export type Coverage = { since: string | null; until: string | null };
 
+/**
+ * Did she come? Only the Calls sheet's recorded outcome says yes or no. A call
+ * that is over with none is "unknown", never "no_show". `_coverage` is not
+ * read: other calls on the sheet do not decide this one.
+ */
 export function attendanceOf(
   b: { cancelled: boolean; startAt: string },
   call: { attended: boolean | null } | undefined,
-  coverage: Coverage,
+  _coverage: Coverage | null,
   now: number,
 ): AttendanceState {
   if (b.cancelled) return "cancelled";
   if (call && call.attended !== null) return call.attended ? "attended" : "no_show";
   const start = Date.parse(b.startAt);
-  if (!Number.isFinite(start) || now - start <= NO_SHOW_GRACE_MIN * 60000) return "upcoming";
-  const since = coverage.since ? Date.parse(coverage.since) : NaN;
-  const until = coverage.until ? Date.parse(coverage.until) + INGEST_GRACE_MS : NaN;
-  const covered = Number.isFinite(since) && Number.isFinite(until) && start >= since && start <= until;
-  return covered ? "no_show" : "unknown";
+  return !Number.isFinite(start) || now - start <= NO_SHOW_GRACE_MIN * 60000 ? "upcoming" : "unknown";
 }
 
-/** First and last recording the ingest holds — the edges of "we looked". */
+/** The first and last call on the Calls sheet. Shown beside the numbers; decides none of them. */
 export function coverageOf(calls: CallRecord[]): Coverage {
   let min = Infinity;
   let max = -Infinity;
@@ -508,9 +505,7 @@ export type RowAttendance = "Y" | "N";
  * one. Nothing writes it any more and nothing here reads it.
  *
  * The same bookings summarize() counts: a cancelled booking is left out.
- * Only a RECORDED outcome counts. A call nobody marked gives no answer, even
- * where summarize() would guess a no-show from the recording coverage: that
- * guess is a number on a tile, never a word against one woman.
+ * Only a RECORDED outcome counts. A call nobody marked gives no answer.
  */
 function attendanceOfPeople(data: Pick<Dataset, "leads" | "bookings" | "calls">): { person: Person; outcome: RowAttendance }[] {
   const callByUid = new Map(data.calls.map((c) => [c.bookingUid, c]));
@@ -557,15 +552,13 @@ export const MARK_CATCHUP_MAX_DAYS = 120;
  * test identity, not cancelled, no Calls row that says she joined or did not.
  * All time, newest first. Today's line "Calls without an outcome" is the
  * length of this list, and its "calls to mark" list is a slice of it, so the
- * line and the list can never be two counts. A call the recording coverage
- * would guess as a no-show is still here: a guess is not a recorded outcome.
+ * line and the list can never be two counts.
  */
 export function callsWithoutOutcome(data: Pick<Dataset, "bookings" | "calls">, now: number): BookingRecord[] {
-  const coverage = coverageOf(data.calls);
   const judged = new Set(data.calls.filter((c) => c.attended !== null).map((c) => c.bookingUid));
   return data.bookings
     .filter((b) => !isTestIdentity(b) && !b.cancelled && !judged.has(b.uid))
-    .filter((b) => attendanceOf(b, undefined, coverage, now) !== "upcoming")
+    .filter((b) => attendanceOf(b, undefined, null, now) === "unknown")
     .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt));
 }
 
@@ -614,7 +607,7 @@ export type Summary = {
   consultFees: { count: number; amount: number };
   otherPayments: { count: number; amount: number };
   excludedTestRows: { leads: number; bookings: number };
-  /** Attendance is only judged inside this stretch. */
+  /** The first and last call on the Calls sheet. No number here depends on it. */
   coverage: Coverage;
 };
 
@@ -654,12 +647,11 @@ export function summarize(data: Dataset, w: Window, now: number = w.to): Summary
   const bookedPeople = new Set(made.map((b) => idOf(b, `b:${b.uid}`)));
 
   // Attendance for calls whose slot is in the window.
-  const coverage = coverageOf(data.calls);
   const callByUid = new Map(data.calls.map((c) => [c.bookingUid, c]));
   const att = { attended: 0, noShow: 0, unknown: 0, upcoming: 0 };
   for (const b of bookings) {
     if (b.cancelled || !inWindow(b.startAt, w)) continue;
-    const s = attendanceOf(b, callByUid.get(b.uid), coverage, now);
+    const s = attendanceOf(b, callByUid.get(b.uid), null, now);
     if (s === "attended") att.attended++;
     else if (s === "no_show") att.noShow++;
     else if (s === "unknown") att.unknown++;
@@ -694,7 +686,7 @@ export function summarize(data: Dataset, w: Window, now: number = w.to): Summary
     consultFees: { count: consult.length, amount: sum(consult) },
     otherPayments: { count: other.length, amount: sum(other) },
     excludedTestRows: { leads: testLeads, bookings: testBookings },
-    coverage,
+    coverage: coverageOf(data.calls),
   };
 }
 

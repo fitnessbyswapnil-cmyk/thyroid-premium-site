@@ -271,6 +271,7 @@ test("the sheet: one person per number, her latest past call, and the facts that
   assert.equal(paid[0].paid, true);
   assert.equal(peopleFromSheet({ header: HEADER, rows: [row({ paid: "299" })] }, NOW)[0].paid, false);
   assert.equal(peopleFromSheet({ header: HEADER, rows: [row({ closed: "₹25,000" })] }, NOW)[0].paid, true);
+  assert.equal(peopleFromSheet({ header: HEADER, rows: [row({ closed: "₹1" })] }, NOW)[0].paid, true, "a sale marked at any amount stops the messages");
   for (const [cell, partPaid] of [["299", false], ["1999", false], ["2000", true], ["₹12,000", true]] as const) {
     assert.equal(peopleFromSheet({ header: HEADER, rows: [row({ paid: cell })] }, NOW)[0].partPaid, partPaid, cell);
   }

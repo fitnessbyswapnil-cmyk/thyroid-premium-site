@@ -31,7 +31,7 @@ import { budgetAnswer, scoreBooking } from "@/lib/lead-score";
 import { writeCall, type CallFields } from "@/lib/crm-calls";
 import { nextAction, type Stage } from "@/lib/crm-stage";
 import { milestonesFor, missingCount, withinDays, type Milestone, type MsEvent } from "@/lib/crm-milestones";
-import { coverageOf } from "@/lib/metrics";
+import { callsWithoutOutcome } from "@/lib/metrics";
 import { loadJourneys } from "@/lib/journey-source";
 import type { ActionItem, FunnelStage, Reached } from "@/lib/journey";
 import { readMarks } from "@/lib/journey-marks";
@@ -142,30 +142,9 @@ export async function GET(req: NextRequest) {
   if (testBookings > 0) warnings.push(`${testBookings} test bookings hidden.`);
   if (!sources.messages) warnings.push("whatsapp history unavailable — milestones and the action list will be partial");
 
-  // How far back the ingest has actually reached — see lib/metrics attendanceOf.
-  const coverage = coverageOf(data.calls);
-  const realBookings = journeys.flatMap((j) => j.person.bookings);
-  if (!coverage.since && realBookings.length) {
-    warnings.push("No call recordings ingested yet — attendance, price and follow-up are unknown rather than missed.");
-  } else if (coverage.since && coverage.until) {
-    const since = Date.parse(coverage.since);
-    const until = Date.parse(coverage.until);
-    const older = realBookings.filter((b) => !b.cancelled && Date.parse(b.startAt) < since).length;
-    if (older) {
-      warnings.push(
-        `${older} bookings are older than the earliest ingested call (${new Date(since).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}) — their attendance is unknown, not missed.`,
-      );
-    }
-    const after = realBookings.filter((b) => {
-      const t0 = Date.parse(b.startAt);
-      return !b.cancelled && t0 > until + 86_400_000 && t0 < nowMs;
-    }).length;
-    if (after) {
-      warnings.push(
-        `${after} calls happened after the last ingested recording (${new Date(until).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}) — their attendance is unknown, not missed. Check the Fathom webhook, or mark them on Today.`,
-      );
-    }
-  }
+  // Calls that are over with nothing recorded: unknown, never missed (lib/metrics attendanceOf).
+  const unmarked = callsWithoutOutcome(data, nowMs).length;
+  if (unmarked) warnings.push(`${unmarked} past calls are not marked yet — whether she joined is unknown, not missed. Mark them on Today.`);
 
   // Her message history, grouped by phone, for the milestone board.
   const eventsByPhone = new Map<string, MsEvent[]>();
@@ -232,10 +211,9 @@ export async function GET(req: NextRequest) {
       call: c
         ? { attended: isY(c.attended), pricePitched: num(c.pricePitched), lowestPriceSaid: num(c.lowestPriceSaid), occurredAt: c.occurredAt || b?.startAt || "" }
         : null,
-      paid,
+      paid: j.won,
       paidAmount,
       events,
-      callDataSince: coverage.since ?? undefined,
       now,
     });
 

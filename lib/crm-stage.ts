@@ -27,9 +27,9 @@ import { attendanceOf, NO_SHOW_GRACE_MIN as GRACE } from "./metrics.ts";
 export type Stage =
   | "new" // qualified lead, no booking on the calendar
   | "booked" // call scheduled and still in the future
-  | "unknown" // slot passed outside the dates any recording was ingested for
+  | "unknown" // slot passed, no outcome recorded
   | "cancelled" // she cancelled and has not rebooked
-  | "no_show" // call time passed, she never joined
+  | "no_show" // recorded: she did not join
   | "attended" // call happened, no price was said
   | "pitched" // price said, decision outstanding
   | "won" // a programme sale — lib/metrics' definition, never a ₹299 fee
@@ -104,27 +104,6 @@ export type StageInput = {
   /** ISO start time of the Cal.com booking, if any. */
   sessionStart: string | null;
   call: CallFacts | null;
-  /**
-   * The EARLIEST call the ingest has produced, as an ISO timestamp — the point
-   * back to which recordings have actually been looked for. Absence of a
-   * recording only means "she did not join" for bookings at or after it.
-   *
-   * A plain boolean was not enough. Once three recent calls were ingested, the
-   * flag flipped true and 28 women with older bookings were immediately declared
-   * no-shows — including four whose transcripts had been read on this very
-   * account. Three calls covered does not mean thirty calls judged.
-   *
-   * Undefined or empty means nothing has been ingested at all, and no booking
-   * can be called a no-show.
-   */
-  callDataSince?: string;
-  /**
-   * The LATEST ingested call. A slot more than a day after it is unknown, not
-   * a no-show: on 14-Sep every recording ever ingested was from 29-30 Aug, and
-   * nine later calls were being called no-shows because nothing had been
-   * ingested since — not because anyone stayed away.
-   */
-  callDataUntil?: string;
   /** Any payment at all — the ₹299 fee included. Shown, never a win. */
   paid: boolean;
   /**
@@ -175,16 +154,10 @@ export function deriveStage(input: StageInput): Stage {
   const start = parse(input.sessionStart);
   if (!start) return "booked";
 
-  // Past its slot with no recording: lib/metrics decides, with the same rule the
-  // headline numbers use — a no-show only once Fathom has had time AND only
-  // inside the dates the ingest actually covers. Outside them it is unknown.
-  const state = attendanceOf(
-    { cancelled: false, startAt: start.toISOString() },
-    undefined,
-    { since: input.callDataSince || null, until: input.callDataUntil || null },
-    input.now.getTime(),
-  );
-  return state === "no_show" ? "no_show" : state === "unknown" ? "unknown" : "booked";
+  // No recorded outcome: lib/metrics decides, with the rule the headline numbers
+  // use. A slot that is over is unknown, never a no-show.
+  const state = attendanceOf({ cancelled: false, startAt: start.toISOString() }, undefined, null, input.now.getTime());
+  return state === "unknown" ? "unknown" : "booked";
 }
 
 export type Urgency = "now" | "today" | "soon" | "none";

@@ -1399,7 +1399,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
       insights = bands.map(([label, test]) => {
         const band = leads.filter((l) => l.score !== null && test(l.score) && (l.showed === "Y" || l.showed === "N"));
         const showedN = band.filter((l) => l.showed === "Y").length;
-        const closedN = band.filter((l) => (l.closedAmt ?? 0) > 0).length;
+        const closedN = band.filter((l) => l.won).length;
         return {
           label,
           value: band.length ? Math.round((showedN / band.length) * 100) : 0,
@@ -2362,7 +2362,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                       if (leadFilter === "Hot 75+") return (l.score ?? 0) >= 75;
                       // A cancelled lead has booked:false but is emphatically not
                       // "New" — she is further down the funnel than a fresh lead.
-                      if (leadFilter === "New") return !l.booked && !l.cancelled && l.showed === "" && (l.closedAmt ?? 0) <= 0;
+                      if (leadFilter === "New") return !l.booked && !l.cancelled && l.showed === "" && !l.won;
                       if (leadFilter === "Booked") return l.booked && l.showed === "";
                       if (leadFilter === "Cancelled") return l.cancelled;
                       if (leadFilter === "No-show") return l.showed === "N";
@@ -2478,7 +2478,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
                           )}
                         </td>
                         <td style={{ padding: "12px 10px", whiteSpace: "nowrap", fontSize: FS.sm }}>
-                          {(l.closedAmt ?? 0) > 0 ? (
+                          {l.won && (l.closedAmt ?? 0) > 0 ? (
                             <span style={{ color: t.won, fontWeight: 700 }}>✓ ₹{(l.closedAmt ?? 0).toLocaleString("en-IN")}</span>
                           ) : l.showed === "Y" ? (
                             // Attended is a step forward (teal); only a sale is won.

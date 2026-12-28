@@ -83,7 +83,7 @@ export const SYSTEM_TOOLS: readonly DeskTool[] = [
     name: "numbers",
     title: "Read the numbers",
     description:
-      "The last 7 and 30 days: leads to paid, ad cost per booked call and per client, which ads brought clients, who pays, the lead score check, and whether the system is healthy. Counts only.",
+      "The last 7 and 30 days: leads to paid, ad cost per booked call and per client, which ads brought clients, who pays, the lead score check, whether the system is healthy, and the counts of fit women and unmarked calls, also since the date he set. Counts only.",
     input: NO_INPUT,
     writes: false,
     to: () => ({ route: "numbers", method: "GET" }),

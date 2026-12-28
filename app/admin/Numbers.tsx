@@ -2,9 +2,14 @@
 
 /**
  * Numbers — the weekly look. One request, GET /api/admin/numbers, made the
- * first time the tab is opened.
+ * first time the tab is opened and again after he saves a date.
  *
- *   Funnel        Leads → Booked → Confirmed → Showed → Paid, 7 or 30 days.
+ *   Main figure   ad spend per fit woman who came, 7 or 30 days, shown once
+ *                 enough calls are marked.
+ *   Funnel        Finished → Fit → Booked → Confirmed → Came → Paid, 7 or 30
+ *                 days, with the calls that are not marked yet.
+ *   Since change  the same counts from a date he sets, beside the same number
+ *                 of women before it. Saving the date is the tab's one write.
  *   Ideal clients how many of the women who finished the quiz can pay, start now
  *                 and decide: the last 7 days and the 7 before.
  *   Money         ad spend, cost per booked call, cost per client, and the
@@ -27,8 +32,13 @@ import { DARK, FONT, FS, LIGHT, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { markOwnerDevice } from "./adminKey";
-import { CLIENTS_EXPORT_URL, NUMBERS_URL, clientsFileName, cutoffsLine, idealClientsLine, numbersReplyFrom, paidOfCame, tooFewToJudge, type NumbersReply, type Share, type WindowNumbers } from "./numbers-types";
-import type { NumbersResponse } from "@/lib/numbers";
+import { deskPost } from "./desk-post";
+import {
+  CLIENTS_EXPORT_URL, FIT_MEANS, NUMBERS_URL, beforeTitle, cameLine, changeDateLine, clientsFileName, cutoffsLine, fitCameCost, funnelStages,
+  idealClientsLine, numbersReplyFrom, paidOfCame, saveDateError, sinceRows, sinceTitle, spendFromLine, todayIst, tooFewToJudge,
+  type NumbersReply, type Share, type WindowNumbers,
+} from "./numbers-types";
+import type { NumbersResponse, SinceChange } from "@/lib/numbers";
 import { rupees } from "./aaj-model";
 
 type Win = "d7" | "d30";
@@ -79,7 +89,7 @@ export default function Numbers({ adminKey, dark = false }: { adminKey: string; 
             const on = win === k;
             return (
               <button key={k} type="button" aria-pressed={on} className="desk-tab" onClick={() => setWin(k)}
-                style={{ border: 0, borderRadius: RADIUS.chip, padding: "8px 18px", minHeight: 36, cursor: "pointer", fontFamily: FONT.sans, fontSize: FS.sm,
+                style={{ border: 0, borderRadius: RADIUS.chip, padding: "8px 18px", minHeight: 44, cursor: "pointer", fontFamily: FONT.sans, fontSize: FS.sm,
                   fontWeight: on ? 700 : 500, color: on ? t.ink1 : t.ink2, background: on ? t.card : "transparent",
                   boxShadow: on ? `0 1px 2px ${t.shadowSoft}, 0 6px 14px -8px ${t.shadow}` : "none" }}>
                 {label}
@@ -98,26 +108,29 @@ export default function Numbers({ adminKey, dark = false }: { adminKey: string; 
         <p style={{ margin: 0, fontSize: FS.base, color: t.ink2 }}>Loading the numbers…</p>
       ) : (
         <>
-          {w ? (
-            <Block t={t} title="Funnel" note={win === "d7" ? "Women whose first quiz is in the last 7 days." : "Women whose first quiz is in the last 30 days."}>
-              <Card t={t}>
-                <StageFunnel
-                  t={t}
-                  ariaLabel="Leads to paid"
-                  stages={[
-                    { key: "leads", label: "Leads", count: w.funnel.leads },
-                    { key: "booked", label: "Booked", count: w.funnel.booked },
-                    { key: "confirmed", label: "Confirmed", count: w.funnel.confirmed },
-                    { key: "showed", label: "Showed", count: w.funnel.showed },
-                    { key: "paid", label: "Paid", count: w.funnel.paid },
-                  ]}
-                />
-              </Card>
-            </Block>
+          {w?.counts ? (
+            <>
+              <Block t={t} title="Ad spend per fit woman who came" note={`Fit means ${FIT_MEANS}`}>
+                <Card t={t}>
+                  <FitCameCost cost={fitCameCost(w.counts, w.spend, w.costPerFitCame)} t={t} main />
+                </Card>
+              </Block>
+
+              <Block t={t} title="Funnel" note={win === "d7" ? "Women whose first quiz is in the last 7 days." : "Women whose first quiz is in the last 30 days."}>
+                <Card t={t}>
+                  <StageFunnel t={t} ariaLabel="Finished to paid" stages={funnelStages(w.counts)} />
+                  <p style={{ margin: "14px 0 0", padding: "14px 8px 0", borderTop: `1px solid ${t.hairline}`, fontSize: FS.base, fontWeight: 600, lineHeight: 1.5, fontVariantNumeric: "tabular-nums" }}>{cameLine(w.counts)}</p>
+                </Card>
+              </Block>
+            </>
+          ) : null}
+
+          {d.sinceChange !== undefined ? (
+            <Since t={t} dark={dark} adminKey={adminKey} s={d.sinceChange} today={todayIst(d.generatedAt)} onSaved={load} />
           ) : null}
 
           {d.weeklyFit ? (
-            <Block t={t} title="Ideal clients" note="Women who said they can pay, want to start this month, and decide alone or bring their partner to the call.">
+            <Block t={t} title="Ideal clients" note={FIT_MEANS.replace(/^w/, "W")}>
               <Card t={t}>
                 <p style={{ margin: 0, fontSize: FS.base, lineHeight: 1.5, fontVariantNumeric: "tabular-nums" }}>{idealClientsLine(d.weeklyFit)}</p>
               </Card>
@@ -203,6 +216,76 @@ function Fig({ t, label, value, bad = false, small = false, note }: { t: Tokens;
       </dd>
       {note ? <dd style={{ margin: "2px 0 0", fontSize: FS.sm, lineHeight: 1.4, color: t.ink2 }}>{note}</dd> : null}
     </div>
+  );
+}
+
+/** Ad spend per fit woman who came: the figure, or in its place the words that say why there is none. `main` is the one at the top of the tab. */
+function FitCameCost({ t, cost, main = false }: { t: Tokens; cost: ReturnType<typeof fitCameCost>; main?: boolean }) {
+  return (
+    <>
+      <p style={{ margin: 0, fontFamily: FONT.serif, fontSize: main && cost.known ? FS.x3 : main || cost.known ? FS.xl : FS.md, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.25, fontVariantNumeric: "tabular-nums" }}>{cost.value}</p>
+      <p style={{ margin: "4px 0 0", fontSize: FS.base, lineHeight: 1.5, color: t.ink2, fontVariantNumeric: "tabular-nums" }}>{cost.line}</p>
+    </>
+  );
+}
+
+/** The date he sets, and the women since then beside the same number before it. */
+function Since({ t, dark, adminKey, s, today, onSaved }: { t: Tokens; dark: boolean; adminKey: string; s: SinceChange | null; today: string; onSaved: () => Promise<void> }) {
+  const [date, setDate] = useState(s?.date ?? "");
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; words: string } | null>(null);
+  const save = async () => {
+    if (busy) return;
+    if (!date) return setSaid({ ok: false, words: "Pick a date first." });
+    setBusy(true);
+    setSaid(null);
+    const status = await deskPost(adminKey, NUMBERS_URL, { changeDate: date }).then((r) => (r.ok ? 200 : r.status), () => null);
+    if (status === 200) await onSaved();
+    setSaid(status === 200 ? { ok: true, words: "Saved." } : { ok: false, words: saveDateError(status) });
+    setBusy(false);
+  };
+  const head: React.CSSProperties = { ...th(t, true), paddingLeft: 8, verticalAlign: "bottom", lineHeight: 1.35 };
+  return (
+    <Block t={t} title="Since last change" note={changeDateLine(s)}>
+      <Card t={t}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
+          <label htmlFor="num-change-date" style={{ fontSize: FS.sm, fontWeight: 600, lineHeight: 1.4, color: t.ink2 }}>Date of the change</label>
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <input id="num-change-date" type="date" value={date} max={today} onChange={(e) => { setDate(e.target.value); setSaid(null); }}
+              aria-invalid={said?.ok === false || undefined} aria-describedby="num-change-said"
+              style={{ flex: "1 1 0", minWidth: 0, maxWidth: 240, boxSizing: "border-box", minHeight: 46, padding: "10px 14px", background: t.card, color: t.ink1, colorScheme: dark ? "dark" : "light",
+                border: `1px solid ${t.ink3}`, borderRadius: RADIUS.cell, fontFamily: FONT.sans, fontSize: FS.md, lineHeight: 1.4 }} />
+            <Button t={t} variant="secondary" busy={busy} onClick={() => void save()}>Save</Button>
+          </div>
+          <p id="num-change-said" role="status" style={{ margin: 0, fontSize: FS.sm, fontWeight: 600, lineHeight: 1.5, color: said?.ok ? t.won : t.clay }}>{said?.words}</p>
+        </div>
+        {s ? (
+          <>
+            <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 12 }}>
+              <thead>
+                <tr>
+                  <td style={th(t)} />
+                  <th scope="col" style={{ ...head, whiteSpace: "nowrap" }}>{sinceTitle(s.date)}</th>
+                  <th scope="col" style={head}>{beforeTitle(s.before.women)}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sinceRows(s).map(([label, since, before]) => (
+                  <tr key={label}>
+                    <th scope="row" style={{ ...td(t), fontWeight: 500, whiteSpace: "nowrap" }}>{label}</th>
+                    <td style={{ ...td(t, true), fontWeight: 700 }}>{since}</td>
+                    <td style={td(t, true)}>{before}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <h3 style={{ margin: "18px 0 4px", fontSize: FS.sm, fontWeight: 500, lineHeight: 1.4, color: t.ink2 }}>Ad spend per fit woman who came, {sinceTitle(s.date).replace(/^S/, "s")}</h3>
+            <FitCameCost t={t} cost={fitCameCost(s.counts, s.spend, s.costPerFitCame)} />
+            {s.spendFrom ? <p style={{ margin: "4px 0 0", fontSize: FS.sm, lineHeight: 1.5, color: t.ink2 }}>{spendFromLine(s.spendFrom)}</p> : null}
+          </>
+        ) : null}
+      </Card>
+    </Block>
   );
 }
 

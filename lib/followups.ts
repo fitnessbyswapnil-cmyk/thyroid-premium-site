@@ -186,7 +186,7 @@ export type FollowupPerson = {
   email: string;
   /** Start of her latest call that has begun, ms. */
   sessionAt: number;
-  /** A programme sale on any of her rows (lib/metrics isWonRow). */
+  /** A programme sale on any of her rows (lib/metrics isWonRow), or a sale marked at any amount. */
   paid: boolean;
   /** A payment of TOKEN_AMOUNT or more on any of her rows: a part of the fee when she is not `paid`. */
   partPaid: boolean;
@@ -237,7 +237,9 @@ export function peopleFromSheet(sheet: { header: string[]; rows: string[][] }, n
     if (!phone10) continue;
     const p = byPhone.get(phone10) ?? { phone10, name: "", email: "", sessionAt: 0, paid: false, partPaid: false, cancelled: false, bookedAgain: false };
     byPhone.set(phone10, p);
-    if (isWonRow({ closedAmt: amount(cell(row, C.closed)), paidAmount: amount(cell(row, C.paidAmount)), programmeValue: amount(cell(row, C.programmeValue)) })) {
+    const [closedAmt, programmeValue] = [amount(cell(row, C.closed)), amount(cell(row, C.programmeValue))];
+    // A sale marked at any amount stops the messages, though lib/metrics counts one only above the fee line.
+    if ((closedAmt ?? 0) > 0 || (programmeValue ?? 0) > 0 || isWonRow({ closedAmt, programmeValue, paidAmount: amount(cell(row, C.paidAmount)) })) {
       p.paid = true;
     }
     if ((amount(cell(row, C.paidAmount)) ?? 0) >= TOKEN_AMOUNT) p.partPaid = true;
