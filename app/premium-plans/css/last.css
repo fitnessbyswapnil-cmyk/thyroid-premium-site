@@ -104,11 +104,16 @@
 }
 .premium-plans.decode-premium.look-night .pp-last__plans {
   display: grid;
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   margin-top: 24px;
 }
 .premium-plans.decode-premium.look-night .pp-last__plan {
-  padding: 24px 16px 16px;
+  padding: 20px 10px 12px;
+}
+/* Pro stands on the right, under the flag, as in the plans section. */
+.premium-plans.decode-premium.look-night .pp-last__plan--pro {
+  order: 1;
 }
 .premium-plans.decode-premium.look-night .pp-last__name {
   margin: 0;
@@ -119,9 +124,10 @@
 }
 .premium-plans.decode-premium.look-night .pp-last__price {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: center;
-  gap: 14px;
+  gap: 4px 14px;
   margin: 12px 0 0;
 }
 .premium-plans.decode-premium.look-night .pp-last__price s {
@@ -143,7 +149,7 @@
   transition: transform 450ms var(--pp-ease) 350ms;
 }
 .premium-plans.decode-premium.look-night .pp-last__now {
-  font-size: 42px;
+  font-size: clamp(30px, 9vw, 42px);
   color: var(--n-ink);
   transition:
     opacity 550ms var(--pp-ease) 600ms,
@@ -176,7 +182,17 @@
 .premium-plans.theme-clinic.decode-premium.look-night .pp-last__button {
   width: 100%;
   max-width: none;
-  margin-top: 20px;
+  margin-top: 16px;
+  padding-inline: 4px;
+  font-size: 15px;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+@media (max-width: 389px) {
+  .premium-plans.theme-clinic.decode-premium.look-night .pp-last__button {
+    font-size: 14px;
+  }
 }
 .premium-plans.theme-clinic.decode-premium.look-night .pp-last__button--line {
   background: transparent;
@@ -226,13 +242,8 @@
 }
 @media (min-width: 768px) {
   .premium-plans.decode-premium.look-night .pp-last__plans {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
     margin-top: 32px;
-  }
-  /* Pro stands on the right, under the flag, as in the plans section. */
-  .premium-plans.decode-premium.look-night .pp-last__plan--pro {
-    order: 1;
   }
   .premium-plans.decode-premium.look-night .pp-last__plan {
     padding: 36px 28px 28px;
@@ -272,6 +283,8 @@
   }
   .premium-plans.theme-clinic.decode-premium.look-night .pp-last__button {
     padding-inline: 20px;
+    font-size: 17px;
+    text-transform: uppercase;
   }
   .premium-plans.decode-premium.look-night .pp-last__pay {
     max-width: none;

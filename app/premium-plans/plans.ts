@@ -50,7 +50,6 @@ export const LAUNCH_LINE = `${SALE_NAME} price till 31 January 2027`;
 /** False from the first moment of 1 February 2027 in India. */
 export const isLaunchOn = (now: number) => now <= Date.parse(`${launchEndsOn}T23:59:59.999+05:30`);
 
-/** Pro first: the order on a phone. Desktop puts Pro on the right in CSS. */
 export const PLANS: readonly Plan[] = [
   {
     id: "pro",
@@ -120,6 +119,8 @@ export const QUESTION_LINK = whatsapp("Hi Swapnil, I have a question about the 3
 /** A plan button opens the questions; the payment link comes after them. */
 export const planHref = (p: Plan) => `/premium-plans/start/${p.id}`;
 export const payHref = (p: Plan) => (p.live ? p.cashfree : whatsapp(`Hi Swapnil, I want ${p.name}`));
+/** For a button that stands under its own price. */
+export const pickButton = (p: Plan) => `Get ${p.name}`;
 export const planButton = (p: Plan) => `Get ${p.name} · ${rupees(p.launch)}`;
 export const payButton = (p: Plan) => (p.live ? `Pay ${rupees(p.launch)} on Cashfree` : "Get the payment link on WhatsApp");
 /** The line under a plan button. It says what comes next. */

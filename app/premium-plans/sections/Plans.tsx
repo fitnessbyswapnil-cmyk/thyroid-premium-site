@@ -1,17 +1,16 @@
-import { Arrow, Price, SectionHead } from "../ui";
-import { INSIDE, LAST, PLANS_HEAD } from "../copy";
+import { Price, SectionHead } from "../ui";
+import { GOAL_NOTE, GOALS, LAST, PLANS_HEAD } from "../copy";
 import {
   BASIC,
   EXTRA_FOR_PRO,
   FACILITIES,
   LAUNCH_LINE,
   MONTHS,
-  PLANS,
   PRO,
   QUESTION_LINK,
   SALE_NAME,
   perDay,
-  planButton,
+  pickButton,
   planLine,
   rupees,
   saving,
@@ -22,7 +21,8 @@ import LaunchOnly from "../LaunchOnly";
 import PlanLink from "../PlanLink";
 
 const valueIn = (plan: Plan, facility: PlanRow["facility"]) => plan.rows.find((r) => r.facility === facility)?.value ?? false;
-const isPlan = (row: PlanRow) => row.facility === "diet" || row.facility === "workout";
+/** Left to right. */
+const SIDE_BY_SIDE = [BASIC, PRO];
 
 /** The sale as a paper ticket: its name on the stub, its last day on the body. */
 function SaleTicket() {
@@ -39,153 +39,100 @@ function SaleTicket() {
   );
 }
 
-/** One facility the plan has: its name, how much of it, and what it means. The
- *  diet and workout plans also draw the 3 months, one bar for each new plan.
- *  On Pro their names say "new every month", and the count stands beside them. */
-function Row({ row, plan }: { row: PlanRow; plan: Plan }) {
-  const { label, what } = FACILITIES[row.facility];
-  const bars = isPlan(row) ? (plan.id === PRO.id ? MONTHS : 1) : 0;
-  const [when, count] = bars === MONTHS && row.value ? row.value.split(", ") : [];
-  const name = count ? `${label}, ${when.toLowerCase()}` : label;
-  const value = count ?? row.value;
+/** The plan's button. On a card its link covers the whole card, so a tap anywhere picks the plan. */
+function Pick({ plan, location }: { plan: Plan; location: string }) {
   return (
-    <li className="pp-fac">
-      <span aria-hidden="true" className="dp-mark dp-mark--tick" />
-      <div className="pp-fac__text">
-        <p className="pp-fac__top">
-          <span className="pp-fac__label">{name}</span>{" "}
-          {value === "Included" ? null : <span className="pp-fac__value">{value}</span>}
-        </p>
-        {bars ? (
-          <span aria-hidden="true" className="pp-months" data-bars={bars}>
-            {Array.from({ length: bars }, (_, i) => (
-              <i key={i} />
-            ))}
-          </span>
-        ) : null}
-        <p className="pp-fac__what">{what}</p>
-      </div>
-    </li>
+    <PlanLink plan={plan} location={location} className={`cta-button cta-pill pp-pick__button${plan.id === PRO.id ? "" : " pp-outline"}`}>
+      {pickButton(plan)}
+    </PlanLink>
   );
 }
 
-/** The facilities in three groups: what sets this plan apart, what both plans
- *  have, and what only the other one has. */
-function Facilities({ plan }: { plan: Plan }) {
-  const other = plan.id === PRO.id ? BASIC : PRO;
-  const has = plan.rows.filter((r) => r.value !== false);
-  const own = has.filter((r) => r.value !== valueIn(other, r.facility));
-  const both = has.filter((r) => r.value === valueIn(other, r.facility));
-  const missing = plan.rows.filter((r) => r.value === false);
-  const id = `pp-has-${plan.id}`;
-  return (
-    <div className="pp-plan__has">
-      <div className="pp-own" data-reveal="self">
-        {missing.length ? null : (
-          <p id={`${id}-own`} className="pp-group">
-            What Pro adds
-          </p>
-        )}
-        <ul className="pp-rows" aria-labelledby={missing.length ? undefined : `${id}-own`}>
-          {own.map((row) => (
-            <Row key={row.facility} row={row} plan={plan} />
-          ))}
-        </ul>
-      </div>
-      <div className="pp-both" data-reveal="self">
-        <p id={`${id}-both`} className="pp-group">
-          {INSIDE.both}
-        </p>
-        <ul className="pp-rows" aria-labelledby={`${id}-both`}>
-          {both.map((row) => (
-            <Row key={row.facility} row={row} plan={plan} />
-          ))}
-        </ul>
-      </div>
-      {missing.length ? (
-        <div className="pp-missing">
-          <p id={`${id}-not`} className="pp-group">
-            {INSIDE.pro}
-          </p>
-          <ul aria-labelledby={`${id}-not`}>
-            {missing.map(({ facility }) => (
-              <li key={facility}>
-                <span aria-hidden="true" className="dp-mark dp-mark--cross" />
-                <span>
-                  <span className="pp-sr">Not included: </span>
-                  {FACILITIES[facility].label}{" "}
-                  <span className="pp-missing__what">{FACILITIES[facility].what}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function Buy({ plan, location, note }: { plan: Plan; location: string; note?: string }) {
-  return (
-    <div className="pp-plan__buy">
-      <PlanLink plan={plan} location={location} className={`cta-button cta-pill${plan.id === PRO.id ? "" : " pp-outline"}`}>
-        {planButton(plan)}
-        <Arrow />
-      </PlanLink>
-      {note ? <p className="pp-plan__next">{note}</p> : null}
-    </div>
-  );
-}
-
+/** One plan in short: its goal, its price and its button. */
 function PlanCard({ plan }: { plan: Plan }) {
   const pro = plan.id === PRO.id;
   const nameId = `pp-plan-${plan.id}`;
+  // The figure is set large; its unit goes with the months.
+  const [figure, unit] = GOALS[plan.id].split(/ (?=kg$)/);
   return (
-    <article className={`decode-card pp-plan pp-plan--${plan.id}`} aria-labelledby={nameId} data-reveal="self">
-      {pro ? (
-        <svg className="pp-plan__edge" aria-hidden="true" focusable="false">
-          <rect width="100%" height="100%" rx="11" pathLength="1" />
-        </svg>
-      ) : null}
-      <header className="pp-plan__head">
-        <h3 id={nameId} className="pp-plan__name">
-          {plan.name}
-        </h3>
-        {pro ? <p className="pp-plan__flag">Recommended</p> : null}
-        <p className="pp-plan__what">{plan.what}</p>
-        <p className="pp-plan__who">{plan.forWho}</p>
-      </header>
-
-      <div className="pp-plan__money" data-reveal="self">
+    <article className={`decode-card pp-pick pp-pick--${plan.id}`} aria-labelledby={nameId}>
+      <h3 id={nameId} className="pp-pick__name">{plan.name}</h3>
+      {pro ? <p className="pp-pick__flag">Recommended</p> : null}
+      <p className="pp-pick__goal">
+        {PLANS_HEAD.goal} <b>{figure}</b> {unit} in {MONTHS} months
+      </p>
+      <div className="pp-pick__money">
         <LaunchOnly>
-          <p className="pp-plan__was">
+          <p className="pp-pick__was">
             <span className="pp-sr">Regular price </span>
             <s>
               <Price amount={plan.regular} />
             </s>
-            <span aria-hidden="true" className="pp-tag">
-              {SALE_NAME}
-            </span>
+            <span className="pp-sr"> {SALE_NAME} price </span>
           </p>
         </LaunchOnly>
-        <p className="pp-plan__now">
-          <LaunchOnly>
-            <span className="pp-sr">{SALE_NAME} price </span>
-          </LaunchOnly>
-          <Price amount={plan.launch} /> <span className="pp-plan__term">for {MONTHS} months</span>
+        <p className="pp-pick__now">
+          <Price amount={plan.launch} />
         </p>
-        <p className="pp-plan__facts">
+        <p className="pp-pick__facts">
           <LaunchOnly>
-            <span className="pp-plan__save">You save {rupees(saving(plan))}</span>{" "}
+            <b>You save {rupees(saving(plan))}</b>{" "}
           </LaunchOnly>
-          <span className="pp-plan__day">About {rupees(perDay(plan))} a day</span>
+          <span>About {rupees(perDay(plan))} a day</span>
         </p>
       </div>
-
-      <Buy plan={plan} location="plans_section" note={planLine} />
-      <Facilities plan={plan} />
-      <Buy plan={plan} location="plans_section_foot" />
+      <p className="pp-pick__who">{plan.forWho}</p>
+      <Pick plan={plan} location="plans_section" />
     </article>
+  );
+}
+
+/** What one plan gives for one facility: a tick, a cross, or how much. */
+function Cell({ plan, facility }: { plan: Plan; facility: PlanRow["facility"] }) {
+  const value = valueIn(plan, facility);
+  const mark = value === false ? "cross" : value === "Included" ? "tick" : null;
+  return (
+    <td className={`pp-table__${plan.id}`}>
+      {mark ? (
+        <>
+          <span aria-hidden="true" className={`dp-mark dp-mark--${mark}`} />
+          <span className="pp-sr">{value === false ? "Not included" : value}</span>
+        </>
+      ) : (
+        String(value).split(", ")[0]
+      )}
+    </td>
+  );
+}
+
+/** Every facility on its own row, both plans beside it. */
+function Compare() {
+  return (
+    <table className="pp-table">
+      <thead>
+        <tr>
+          <th scope="col">{PLANS_HEAD.compare}</th>
+          {SIDE_BY_SIDE.map((plan) => (
+            <th key={plan.id} scope="col" className={`pp-table__${plan.id}`}>
+              {plan.name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {BASIC.rows.map(({ facility }) => (
+          <tr key={facility}>
+            <th scope="row">
+              {FACILITIES[facility].label}
+              <span className="pp-table__what">{FACILITIES[facility].what}</span>
+            </th>
+            {SIDE_BY_SIDE.map((plan) => (
+              <Cell key={plan.id} plan={plan} facility={facility} />
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -202,17 +149,28 @@ function Between() {
   );
 }
 
-/** The two packages. Pro comes first in the HTML and on a phone; on a wide
- *  screen it sits on the right. */
+/** The two plans side by side at every width: a card each, one table that
+ *  compares them, and both buttons again under it. */
 export default function Plans() {
   return (
     <section id="plans" className="pp-plans px-4 md:px-6" aria-labelledby="pp-plans-heading">
       <SectionHead id="pp-plans-heading" label={PLANS_HEAD.label} title={PLANS_HEAD.title} sub={PLANS_HEAD.sub} />
       <SaleTicket />
-      <div className="pp-plans__grid">
-        <PlanCard plan={PLANS[0]} />
+      <div className="pp-plans__inner">
+        <div className="pp-pair">
+          {SIDE_BY_SIDE.map((plan) => (
+            <PlanCard key={plan.id} plan={plan} />
+          ))}
+        </div>
+        <p className="pp-plans__note">{GOAL_NOTE}</p>
+        <Compare />
         <Between />
-        <PlanCard plan={PLANS[1]} />
+        <div className="pp-pair pp-pair--foot">
+          {SIDE_BY_SIDE.map((plan) => (
+            <Pick key={plan.id} plan={plan} location="plans_section_foot" />
+          ))}
+        </div>
+        <p className="pp-plans__next">{planLine}</p>
       </div>
       <p className="pp-plans__ask">
         <a href={QUESTION_LINK}>{LAST.question}</a>

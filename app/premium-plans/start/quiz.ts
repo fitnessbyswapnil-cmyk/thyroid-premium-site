@@ -32,7 +32,7 @@ export const QUESTIONS = [
   { id: "sex", kind: "choice", ask: "Are you a man or a woman?", help: "It changes how much food you need.", options: ["Man", "Woman", "Prefer not to say"] },
   { id: "age", kind: "number", ask: "How old are you?", min: 10, max: 90, unit: "years" },
   { id: "height", kind: "height", ask: "How tall are you?", min: 120, max: 220 },
-  { id: "weight", kind: "number", ask: "What is your weight today?", min: 30, max: 250, unit: "kg" },
+  { id: "weight", kind: "number", ask: "What is your weight today?", help: "Slide the bar, or type your weight.", min: 30, max: 250, unit: "kg" },
   { id: "food", kind: "choice", ask: "What do you eat?", options: ["Veg", "Veg and eggs", "Veg and non-veg"] },
   { id: "avoid", kind: "text", ask: "Any food you avoid, or an allergy?", help: "Leave it empty if there is none.", max: 200, placeholder: "For example: peanuts, milk" },
   { id: "work", kind: "choice", ask: "What is your work day like?", options: ["Mostly sitting", "On my feet", "Heavy physical work", "Shifts or night work"] },

@@ -193,8 +193,8 @@ const faqPromises = (items: readonly { q: string; a: string }[]) =>
     .filter(({ q, a }) => contactIn(a.replace(PHOTO_SOURCE, "")) || (contactIn(q) && !/^No\b/.test(a)))
     .map(({ q }) => q);
 
-/** The goal figure in any spelling, or its top end with the 3 months. */
-const GOAL_FIGURE = /\b10\s*(?:to|-|–|—)\s*12\s*kgs?\b|\b1[0-2]\s*kgs?\s+in\s+(?:3|three)\s+months\b/i;
+/** A goal figure in any spelling, or Pro's top end with the 3 months. */
+const GOAL_FIGURE = /\b(?:10\s*(?:to|-|–|—)\s*12|5\s*(?:to|-|–|—)\s*6)\s*kgs?\b|\b1[0-2]\s*kgs?\s+in\s+(?:3|three)\s+months\b/i;
 const goalAlone = (text: string) => GOAL_FIGURE.test(text) && !text.includes(copy.GOAL_NOTE);
 
 /** Every string in a module's exports. A FAQ item is one text: its answer opens under its question. */
@@ -389,9 +389,11 @@ test("Pro has every facility; the Fat Loss Plan lacks the abs plan, muscle sched
 
   const page = await html("sections/Plans.tsx");
   for (const p of plans.PLANS) {
-    const card = visible(cardOf(page, p));
-    for (const row of p.rows.filter((r) => r.value !== false)) {
-      assert.ok(card.includes(plans.FACILITIES[row.facility].label), `${p.name}: ${row.facility} is not on its card`);
+    for (const row of p.rows) {
+      const line = page.split("<tr>").find((tr) => tr.includes(`>${plans.FACILITIES[row.facility].label}<`)) ?? "";
+      const cell = visible(line.match(new RegExp(`<td class="pp-table__${p.id}">[\\s\\S]*?</td>`))?.[0] ?? "");
+      const expected = row.value === false ? "Not included" : row.value.split(", ")[0];
+      assert.equal(cell, expected, `${p.name}: ${row.facility} in the table`);
     }
   }
 
@@ -488,25 +490,34 @@ test("no text of the page or the quiz promises a call or 1-to-1 coaching", async
 /* ── The goal line ────────────────────────────────────────────────────── */
 
 test("the goal figure never stands without its note", async () => {
-  assert.match(copy.GOAL_KG, /^10 to 12 kg$/);
+  assert.deepEqual(copy.GOALS, { pro: "10 to 12 kg", plan: "5 to 6 kg" });
+  assert.equal(copy.GOAL_KG, copy.GOALS.pro);
   assert.match(copy.GOAL_NOTE, /not a guarantee/);
-  // GOAL_KG is the bare figure by design; the components that use it are checked below.
-  const texts = [...allWords.filter(({ path }) => path !== "copy.GOAL_KG"), ...strings({ ...results }, "results")];
+  // These hold the bare figures by design; the components that use them are checked below.
+  const bare = /^copy\.(?:GOAL_KG|GOALS_LINE|GOALS\.\w+)$/;
+  const texts = [...allWords.filter(({ path }) => !bare.test(path)), ...strings({ ...results }, "results")];
   assert.ok(texts.length > 100);
   assert.deepEqual(texts.filter(({ text }) => goalAlone(text)).map(({ path }) => path), []);
 
   for (const { name, text } of files) {
     if (name.endsWith("premium-plans/copy.ts")) continue;
     assert.doesNotMatch(text, GOAL_FIGURE, `${name}: the figure comes from copy.ts`);
-    if (/\bGOAL_KG\b/.test(text)) assert.match(text, /\{GOAL_NOTE\}/, `${name} uses GOAL_KG without GOAL_NOTE`);
+    if (/\b(?:GOAL_KG|GOALS|GOALS_LINE)\b/.test(text)) assert.match(text, /\{GOAL_NOTE\}/, `${name} shows a goal without GOAL_NOTE`);
   }
+
+  const section = await html("sections/Plans.tsx");
+  for (const p of plans.PLANS) {
+    const card = visible(cardOf(section, p));
+    assert.ok(card.includes(`Goal: lose ${copy.GOALS[p.id]} in ${plans.MONTHS} months`), `${p.name}: its goal is not on its card`);
+  }
+  assert.equal(goalAlone(visible(section)), false, "the plans show the note");
 
   const hero = await html("sections/Hero.tsx");
   assert.ok(visible(hero).includes(copy.GOAL_KG), "the hero shows the goal");
   assert.equal(goalAlone(visible(hero)), false, "the hero shows the note");
   assert.match(visible(hero.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? ""), /\bgoal\b/i, "the headline calls it a goal");
 
-  for (const bad of ["Lose 10 to 12 kg", "10-12 kg down", "Lose 12 kg in 3 months"]) assert.ok(goalAlone(bad), bad);
+  for (const bad of ["Lose 10 to 12 kg", "Lose 5-6 kg", "10-12 kg down", "Lose 12 kg in 3 months"]) assert.ok(goalAlone(bad), bad);
   assert.equal(goalAlone(`Lose 10 to 12 kg. ${copy.GOAL_NOTE}`), false);
   const [asked] = strings([{ q: "Will I lose 10 to 12 kg?", a: "Yes." }], "faq");
   assert.ok(goalAlone(asked.text), "a question whose answer lacks the note");

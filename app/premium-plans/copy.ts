@@ -2,17 +2,20 @@
  * Every word on /premium-plans that is not a price (plans.ts) or a client
  * figure (results.ts). Simple English, short sentences.
  *
- * THE GOAL LINE: "10 to 12 kg in 3 months" is always worded as a goal, and
- * GOAL_NOTE stands next to it at reading size. lib/premium-plans.test.ts fails
- * if the figure shows without the note.
+ * THE GOALS: each plan has its own kilos, always worded as a goal, and GOAL_NOTE
+ * stands next to them at reading size. lib/premium-plans.test.ts fails if a
+ * figure shows without the note.
  */
-import { BASIC, EXTRA_FOR_PRO, FROM_PRICE, MONTHS, PRO, rupees } from "./plans";
+import { BASIC, EXTRA_FOR_PRO, FROM_PRICE, MONTHS, PRO, rupees, type PlanId } from "./plans";
 import { QUESTIONS } from "./start/quiz";
 
 export const COACH_LINE = "fat loss coach";
 export const CERT_LINE = "Certificates earned: ACE · INFS · BLS";
 
-export const GOAL_KG = "10 to 12 kg";
+export const GOALS: Record<PlanId, string> = { pro: "10 to 12 kg", plan: "5 to 6 kg" };
+/** The hero's figure. */
+export const GOAL_KG = GOALS.pro;
+export const GOALS_LINE = `${GOALS.pro} is the goal on ${PRO.name}. On ${BASIC.name} it is ${GOALS.plan}.`;
 export const GOAL_NOTE =
   "A goal, not a guarantee. It is for people who have that much to lose. Results differ from person to person.";
 
@@ -88,7 +91,9 @@ export const APP = {
 export const PLANS_HEAD = {
   label: "The plans",
   title: "Pick your plan",
-  sub: "Both run for 3 months. Both are made for you.",
+  sub: "Compare them side by side, then tap the one you want.",
+  goal: "Goal: lose",
+  compare: "What you get",
   between: `${rupees(EXTRA_FOR_PRO)} more gets you a new plan every month, the abs builder, the muscle schedule, my reviews and the recipe book.`,
 };
 
@@ -132,8 +137,8 @@ export const FAQ: { label: string; title: string; items: Faq[] } = {
   title: "Before you pay",
   items: [
     {
-      q: "Will I lose 10 to 12 kg in 3 months?",
-      a: `I cannot promise that. ${GOAL_NOTE} Your start weight, food, sleep and training all matter. The client photos here are from 1-to-1 coaching, not from these two plans.`,
+      q: `Will I lose ${GOAL_KG} in 3 months?`,
+      a: `${GOALS_LINE} I cannot promise it. ${GOAL_NOTE} Your start weight, food, sleep and training all matter. The client photos here are from 1-to-1 coaching, not from these two plans.`,
     },
     {
       q: "What if I do not lose weight?",

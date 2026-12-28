@@ -1,10 +1,10 @@
 "use client";
 
-import { useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { indianMobileDigits } from "@/lib/phone-check";
-import { Dial, Mark, Ruler, Week } from "./drawings";
+import { Mark, Ruler, Week } from "./drawings";
 import { CONSENT, type Answers, type Problem, type Question } from "./quiz";
-import { SEND } from "./words";
+import { SEND, WEIGHT } from "./words";
 
 type Kind<K extends Question["kind"]> = Extract<Question, { kind: K }>;
 export const errorId = (field: string) => `pp-q-err-${field}`;
@@ -101,6 +101,42 @@ function NumberBox({ unit, box, ...input }: BoxProps) {
   );
 }
 
+/** The part of the scale the weight bar covers. Any other weight can be typed. */
+const BAR = { min: 40, max: 140, rest: 70 };
+const MARKS = [40, 60, 80, 100, 120, 140];
+
+/** The bar rests in place with no answer until the visitor moves it, taps it, or uses a step button. */
+function WeightBar({ q, value, onPick }: { q: Kind<"number">; value?: number; onPick: (kg: number) => void }) {
+  const at = Math.min(BAR.max, Math.max(BAR.min, value ?? BAR.rest));
+  const step = (by: number) => onPick(Math.min(q.max, Math.max(q.min, Math.round((value ?? BAR.rest) + by))));
+  return (
+    <div className="pp-q__slide" data-on={value !== undefined} style={{ "--at": (at - BAR.min) / (BAR.max - BAR.min) } as CSSProperties}>
+      <button type="button" className="pp-q__step" aria-label={WEIGHT.less} onClick={() => step(-1)}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg>
+      </button>
+      <div className="pp-q__rail">
+        <input
+          type="range"
+          min={BAR.min}
+          max={BAR.max}
+          step={1}
+          value={at}
+          aria-label={WEIGHT.bar}
+          aria-valuetext={value === undefined ? WEIGHT.none : `${value} ${q.unit}`}
+          onChange={(e) => onPick(Number(e.target.value))}
+          onClick={(e) => { if (value === undefined) onPick(Number(e.currentTarget.value)); }}
+        />
+        <div className="pp-q__marks" aria-hidden="true">
+          {MARKS.map((kg) => <span key={kg}>{kg}</span>)}
+        </div>
+      </div>
+      <button type="button" className="pp-q__step" aria-label={WEIGHT.more} onClick={() => step(1)}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
+      </button>
+    </div>
+  );
+}
+
 export function NumberField({ q, value, problems, onChange }: {
   q: Kind<"number">;
   value?: number;
@@ -111,7 +147,6 @@ export function NumberField({ q, value, problems, onChange }: {
   const kilos = q.id === "weight";
   return (
     <div className={kilos ? "pp-q__scale" : "pp-q__one"}>
-      {kilos ? <Dial kg={value} /> : null}
       <NumberBox
         unit={q.unit}
         name={q.id}
@@ -126,6 +161,16 @@ export function NumberField({ q, value, problems, onChange }: {
           onChange(toNumber(next));
         }}
       />
+      {kilos ? (
+        <WeightBar
+          q={q}
+          value={value}
+          onPick={(kg) => {
+            setText(String(kg));
+            onChange(kg);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

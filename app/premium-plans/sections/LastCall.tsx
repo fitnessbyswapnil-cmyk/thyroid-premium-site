@@ -1,8 +1,8 @@
-import { Arrow, Price, SectionHead } from "../ui";
+import { Price, SectionHead } from "../ui";
 import { LAST } from "../copy";
 import LaunchOnly from "../LaunchOnly";
 import PlanLink from "../PlanLink";
-import { LAUNCH_LINE, MONTHS, PLANS, QUESTION_LINK, SALE_NAME, planButton, planLine } from "../plans";
+import { LAUNCH_LINE, MONTHS, PLANS, QUESTION_LINK, SALE_NAME, pickButton, planLine } from "../plans";
 
 const WEEKS = MONTHS * 4;
 /** The top step is two wide, to hold the flag. */
@@ -76,8 +76,7 @@ export default function LastCall() {
                 location="last_call"
                 className={`cta-button cta-pill pp-last__button${plan.id === "pro" ? "" : " pp-last__button--line"}`}
               >
-                {planButton(plan)}
-                <Arrow />
+                {pickButton(plan)}
               </PlanLink>
             </div>
           ))}
