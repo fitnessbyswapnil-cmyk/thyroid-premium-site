@@ -64,7 +64,7 @@
     margin-top: 28px;
   }
   .theme-clinic.decode-premium.look-night .h1-lead {
-    font-size: clamp(62px, 6.1vw, 86px);
+    font-size: clamp(42px, 3.9vw, 56px);
   }
   .theme-clinic.decode-premium.look-night .h1-rest {
     max-width: 24em;
