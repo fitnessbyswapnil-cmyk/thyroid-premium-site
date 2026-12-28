@@ -538,12 +538,11 @@ export default function DecodePage() {
           <p className="hero-line mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
             First I find what is blocking it. Then food, training and weekly <span className="whitespace-nowrap">check-ins</span>, built around your routine.
           </p>
-          {/* The range of kilos on the result cards goes in front of this
-              sentence once the owner has seen the cards and named the two
-              figures. The full sentence is pinned in lib/decode-landing.test.ts,
-              beside a todo. */}
+          {/* 28-Dec-2026 (owner): the smallest and the largest loss on the
+              before/after photo cards below. lib/decode-landing.test.ts reads
+              the cards and fails when these two figures no longer match. */}
           <p className="hero-results text-[length:var(--fs-base)] leading-[var(--lh-tight)]">
-            Results differ from woman to woman.
+            Clients in the photos on this page lost 5 to <span className="whitespace-nowrap">16 kg.</span> Results differ from woman to woman.
           </p>
 
           {/* 24-Dec-2026 (owner: minimal text on the first screen): the "Thyroid

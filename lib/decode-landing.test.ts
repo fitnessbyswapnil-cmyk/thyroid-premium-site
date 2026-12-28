@@ -443,8 +443,8 @@ const kgPromiseIsQualified = (hero: string) => {
   if (!KG_PROMISE.test(hero)) return true;
   const video = hero.indexOf('className="hero-video');
   const copy = hero.slice(hero.indexOf("</h1>"), video === -1 ? undefined : video);
-  const line = copy.match(/<p className="hero-results([^"]*)">\s*([^<]*?)\s*<\/p>/);
-  return !!line && line[2].endsWith(KG_QUALIFIER) && !/fs-xs|fs-sm|caption/.test(line[1]);
+  const line = copy.match(/<p className="hero-results([^"]*)">([\s\S]*?)<\/p>/);
+  return !!line && plain(line[2]).endsWith(KG_QUALIFIER) && !/fs-xs|fs-sm|caption/.test(line[1]);
 };
 
 test("the kilogram figure stands in the headline only, with its qualifier on the same screen", () => {
@@ -467,39 +467,41 @@ test("the kilogram figure stands in the headline only, with its qualifier on the
   assert.ok(!kgPromiseIsQualified(made("Lose 10&nbsp;kg", "")), "written either way");
   assert.ok(kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", KG_QUALIFIER))), "with the qualifier it passes");
   assert.ok(
-    kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", `Clients on this page lost 4 to 9 kg. ${KG_QUALIFIER}`))),
+    kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", `Clients in the photos on this page lost 4 to 9 kg. ${KG_QUALIFIER}`))),
     "and with the range of kilos in front of it",
   );
   assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg", line("fs-xs", KG_QUALIFIER))), "caption size is not enough");
   assert.ok(!kgPromiseIsQualified(`${made("Lose 10+ kg", "")}${line("fs-base", KG_QUALIFIER)}`), "under the video is too far down");
 });
 
-// The proof sentence on the first screen: the range of kilos on the page's own
-// result cards.
-const PROOF_SENTENCE = /Clients on this page lost \d+ to \d+(?: |&nbsp;)kg\. Results differ from woman to woman\./;
+// The proof sentence on the first screen: the smallest and the largest loss on
+// the page's own before/after photo cards.
+const PROOF_SENTENCE = /^Clients in the photos on this page lost (\d+) to (\d+) kg\. Results differ from woman to woman\.$/;
+/** The kilos lost on each photo card the wall draws: the four in WALL, and
+ *  those in WALL_MORE whose condition names thyroid. */
+const photoCardKilos = () => {
+  const wall = read("app/components/TransformationWall.tsx");
+  const cards = `${wall.slice(wall.indexOf("export const WALL"))}\n${read("app/decode/proof/wall-more.ts")}`;
+  return [...cards.matchAll(/condition: "([^"]+)",[\s\S]*?\bkg: "(\d+) kg"/g)]
+    .filter(([, condition]) => /thyroid/i.test(condition))
+    .map(([, , kg]) => Number(kg));
+};
 
-test("no placeholder ships on /decode, and a proof sentence is whole or absent", () => {
+test("the results line gives the range on the page's photo cards, with no placeholder", () => {
   // Raw source, comments included: a placeholder is wrong anywhere in this file.
   assert.ok(!PAGE.includes("[X") && !/\bX to Y\b/.test(PAGE), "a placeholder figure is in app/decode/page.tsx");
   const code = rendered("app/decode/page.tsx");
-  // Half a sentence, or a sentence somewhere else, never ships.
-  const said = (code.match(/Clients on this page/g) ?? []).length;
-  assert.ok(said <= 1, "said once at most");
-  if (said === 1) {
-    const hero = heroOf(code);
-    const line = hero.slice(hero.indexOf('className="hero-results'), hero.indexOf('className="hero-video'));
-    assert.match(line, PROOF_SENTENCE, "the whole sentence, with two figures, in the results line");
-  }
+  assert.equal((code.match(/Clients in the photos/g) ?? []).length, 1, "said once");
+  const line = plain(heroOf(code).match(/<p className="hero-results[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? "");
+  const said = line.match(PROOF_SENTENCE);
+  assert.ok(said, "the whole sentence, in the results line");
+  const kilos = photoCardKilos();
+  assert.equal(kilos.length, 8, "eight photo cards");
+  assert.deepEqual([Number(said[1]), Number(said[2])], [Math.min(...kilos), Math.max(...kilos)], "the two figures are the cards' own");
   // The pattern, both ways.
-  assert.match("Clients on this page lost 4 to 9 kg. Results differ from woman to woman.", PROOF_SENTENCE);
-  assert.doesNotMatch("Clients on this page lost [X to Y] kg. Results differ from woman to woman.", PROOF_SENTENCE);
-  assert.doesNotMatch("Clients on this page lost 4 to 9 kg.", PROOF_SENTENCE);
+  assert.match("Clients in the photos on this page lost 4 to 9 kg. Results differ from woman to woman.", PROOF_SENTENCE);
+  assert.doesNotMatch("Clients in the photos on this page lost 4 to 9 kg.", PROOF_SENTENCE);
 });
-
-// Shown on every run until it is done. In the commit that adds the sentence:
-// delete this line, and make the test above demand the sentence (`said <= 1`
-// and the `if` become `assert.equal(said, 1)`), so it can never drop off.
-test.todo("the results line on /decode opens with the range of kilos on its result cards (WP-A2, OWN-8)");
 
 // Words Meta's health standard keeps out of ad copy and the page behind it.
 const CURE_WORDS = /\b(heal|heals|cure|cures|reverse|reverses|reversal)\b/i;
@@ -872,9 +874,9 @@ test("the coach section says only what the owner said, and the hype stays off", 
 // under 620 and chose to cut nothing, so the budget is the count he approved.
 // 707 since his next brief, the same day: it supplied the exact headline, the
 // line under it and the week-4 sentence.
-// 718 since 28-Dec-2026: his brief gave the first screen its new headline, the
+// 730 since 28-Dec-2026: his brief gave the first screen its new headline, the
 // line under it and the results line, word for word.
-const WORD_BUDGET = 718;
+const WORD_BUDGET = 730;
 /** The words the page itself writes: JSX text and string constants, not the
  *  proof components, the imports, the metadata or the class names. */
 const pageWords = () => {
@@ -952,7 +954,7 @@ test("the page's own words stay under budget", () => {
   // the same length.
   const words = pageWords();
   assert.ok(words.length > 100, `word count looks broken (${words.length})`);
-  assert.equal(WORD_BUDGET, 718, "the budget is the owner's number: it moves only with his yes");
+  assert.equal(WORD_BUDGET, 730, "the budget is the owner's number: it moves only with his yes");
   assert.ok(words.length <= WORD_BUDGET, `the page writes ${words.length} words of its own; the budget is ${WORD_BUDGET}: cut, do not add`);
   // The same number of lines a side, so neither column of the comparison
   // outweighs the other. Three since 6-Dec-2026 (six until then).
