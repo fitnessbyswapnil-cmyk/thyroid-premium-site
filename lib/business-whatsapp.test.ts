@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import {
   CONFIRM_TEXT_MARKER,
   CONFIRM_TEXT_OPENING,
@@ -15,6 +16,7 @@ import {
   businessChatHref,
   businessWhatsAppNumber,
   confirmCallWhatsAppHref,
+  homeTalkHref,
   isConfirmSentence,
   openOnTap,
   reportsWhatsAppHref,
@@ -149,6 +151,46 @@ test("the invite she forwards: the slot and 15 minutes, no number, no price, no 
   );
   assert.match(text, /^[\x20-\x7e]*$/);
   assert.doesNotMatch(text, /₹|\brs\b|price|fee|pay|cost|free|thyroid|weight|\bfat\b|health|report|blood|medicine|doctor|coach|consult|swapnil|\b(he|him|husband)\b/i);
+});
+
+// 28-Dec-2026, changed on purpose (owner): the amount is the range she chose in
+// the quiz, where every message used to say ₹20,000.
+const HOME_HEALTH = /thyroid|weight|\bfat\b|\bkg\b|kilo|pcos|hormon|health|report|blood|\btsh\b|tablet|medicine|doctor|diagnos|disease|diet|\blose\b|\b(he|him|husband)\b|[\u2013\u2014]/i;
+
+test("the message she sends home from the score screen: her range, word for word, no number, no health word", () => {
+  const said = {
+    "₹20,000 to ₹30,000": "I am thinking of 3 months of coaching with Swapnil. I can invest ₹20,000 to ₹30,000. It can be paid in 2 parts. Can we talk about it today?",
+    "₹30,000 to ₹50,000": "I am thinking of 3 months of coaching with Swapnil. I can invest ₹30,000 to ₹50,000. It can be paid in 2 parts. Can we talk about it today?",
+    "₹50,000 or more": "I am thinking of 3 months of coaching with Swapnil. I can invest ₹50,000 or more. It can be paid in 2 parts. Can we talk about it today?",
+  };
+  assert.deepEqual(Object.keys(said), [...BUDGET_RANGES], "every range the quiz offers is read here");
+  for (const [range, message] of Object.entries(said)) {
+    const href = homeTalkHref(range);
+    assert.ok(href.startsWith("https://wa.me/?text="), "she picks the contact: no number in the link");
+    const text = decodeURIComponent(href.split("?text=")[1]);
+    assert.equal(text, message);
+    assert.equal(href.split("%E2%82%B9").length, range.split("₹").length, "each rupee sign as wa.me takes it");
+    assert.match(href, /^[\x21-\x7e]+$/, "nothing in the link is left unencoded");
+    assert.doesNotMatch(text, HOME_HEALTH);
+    assert.doesNotMatch(text, /\d{10}/, "no phone number");
+  }
+  assert.ok(homeTalkHref("₹20,000 to ₹30,000").includes("%E2%82%B920%2C000%20to%20%E2%82%B930%2C000"));
+});
+
+test("the message she sends home names no amount unless her answer is one of the ranges", () => {
+  const older = ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"];
+  const near = ["₹20,000", "₹20,000 to ₹30,000 ", "₹50,000 or more, Meera, 9876543210"];
+  for (const other of [undefined, null, "", BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, BUDGET_DISCUSS, ...older, ...near]) {
+    const href = homeTalkHref(other);
+    assert.ok(href.startsWith("https://wa.me/?text="));
+    const text = decodeURIComponent(href.split("?text=")[1]);
+    assert.equal(
+      text,
+      "I am thinking of 3 months of coaching with Swapnil. It can be paid in 2 parts. Can we talk about it today?",
+      String(other),
+    );
+    assert.doesNotMatch(text, HOME_HEALTH);
+  }
 });
 
 // ── The hrefs in the page hold no words (25-Dec-2026) ───────────────────────

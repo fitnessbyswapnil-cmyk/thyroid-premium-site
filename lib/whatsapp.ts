@@ -586,7 +586,7 @@ export type ResultReplyDeps = {
   isMessagesOff: (phone: string) => Promise<boolean | null>
   /** lib/precall-story claimKind on the ledger. */
   claim: (uid: string, kind: string, at: number) => Promise<'claimed' | 'duplicate' | 'unclaimed'>
-  /** Where "Book my call" sends her. May throw: FREE_CALL_BOOKING_URL then. */
+  /** Where "Book my call" sends her. May throw: DECODE_PAGE_URL then. */
   bookLink: (phone: string) => Promise<string>
   sendText: (to: string, text: string) => Promise<WhatsAppResult>
   /** Mirror of what we sent, for the Messages tab. */
@@ -639,7 +639,7 @@ export async function runResultButtonReplies(
         note(tap, claim === 'duplicate' ? 'already_handled' : 'no_ledger')
         continue
       }
-      const link = tap.button === 'book' ? await deps.bookLink(tap.phone).catch(() => FREE_CALL_BOOKING_URL) : ''
+      const link = tap.button === 'book' ? await deps.bookLink(tap.phone).catch(() => DECODE_PAGE_URL) : ''
       const text = resultButtonReply(tap.button, link)
       const r = await deps
         .sendText(tap.phone, text)
@@ -868,27 +868,31 @@ export async function sendBookingRescheduled(
 // button takes no parameter at send time, so the send carries the body only.
 //
 // Until Meta approves it the send is refused as a config error; she then gets
-// the same words as a free-form text, the link in the body. That arrives only
-// inside her 24-hour window and fails visibly in the log outside it. Never both.
+// the same words as a free-form text, with a link in the body: her own booking
+// page when her lead id is known, else /decode. That arrives only inside her
+// 24-hour window and fails visibly in the log outside it. Never both.
 export const BOOKING_CANCELLED_TEMPLATE = 'booking_cancelled_v2'
 /** The free-form fallback, as logged (not a template). */
 export const BOOKING_CANCELLED_TEXT = 'booking_cancelled_text'
 /** The template's static URL button, word for word as submitted. */
 export const BOOKING_CANCELLED_BUTTON = 'Pick a new time'
-/** Where that button (and the text fallback) sends her: the free call's booking page. */
+/** Where that button sends her, as registered at Meta: the free call's Cal.com page. No text we write uses it. */
 export const FREE_CALL_BOOKING_URL = 'https://cal.com/swapnilumbarkarfitness/60min'
+/** The booking link in our own texts when her lead id is not known (else lib/waiting-nudge newTimeLink). */
+export const DECODE_PAGE_URL = 'https://www.swapnilumbarkarfitness.in/decode'
 
 export type CancelledMessagePlan = { template: string; params: string[]; text: string }
 
 /**
  * PURE. What she is sent after a cancel: the template's two params (first
  * name, the cancelled slot with IST) and the same words as a free-form text
- * with the booking link in place of the button. Null when the slot is
- * unreadable: never "your call on  is cancelled".
+ * with `bookLink` (DECODE_PAGE_URL when omitted) in place of the button. Null
+ * when the slot is unreadable: never "your call on  is cancelled".
  */
 export function planCancelledMessage(input: {
   fullName?: string | null
   sessionWhen?: string | null
+  bookLink?: string
 }): CancelledMessagePlan | null {
   const when = v3SessionWhen(input.sessionWhen)
   if (!when) return null
@@ -898,7 +902,7 @@ export function planCancelledMessage(input: {
     params: [first, when],
     text:
       `Hi ${first}, our call on ${when} is cancelled.\n\n` +
-      `📅 Still want to talk? Pick a new time here:\n${FREE_CALL_BOOKING_URL}\n\n` +
+      `📅 Still want to talk? Pick a new time here:\n${input.bookLink || DECODE_PAGE_URL}\n\n` +
       'If you did not cancel this call, just reply here and I will fix it.',
   }
 }
@@ -907,7 +911,7 @@ export function planCancelledMessage(input: {
 export async function sendBookingCancelled(
   phone: string,
   fullName: string,
-  opts: { sessionWhen?: string | null } = {},
+  opts: { sessionWhen?: string | null; bookLink?: string } = {},
 ): Promise<WhatsAppResult & { template: string; reason: string }> {
   const plan = planCancelledMessage({ fullName, ...opts })
   if (!plan) return { sent: false, skipped: 'no_session_time', template: BOOKING_CANCELLED_TEMPLATE, reason: 'no_session_time' }

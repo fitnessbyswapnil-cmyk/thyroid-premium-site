@@ -7,8 +7,8 @@
  *                collected this month, calls not marked (a press opens the
  *                first one in Needs you), and one health dot.
  *   Calls        today's and tomorrow's calls: time, name, Lead score, what
- *                is ready (Confirmed · Report · Map · Partner joining), and
- *                one button that opens the call page.
+ *                she can invest, what is ready (Confirmed · Report · Map ·
+ *                Partner joining), and one button that opens the call page.
  *   Needs you    exceptions only, five in sight: a sale to confirm, a price
  *                to confirm, a priced plan to send by hand, a question she is
  *                waiting on, a call nobody can say she joined, a report to
@@ -262,6 +262,8 @@ function Calls({ t, calls, nowMs }: { t: Tokens; calls: AajCard[]; nowMs: number
                 <span style={{ fontFamily: FONT.serif, fontSize: FS.lg, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.25, overflowWrap: "anywhere" }}>{c.name || "No name"}</span>
                 <ScoreChip t={t} score={c.score} band={c.lead?.band} parts={c.lead?.parts} />
               </div>
+              {/* Her money answer from the quiz, in her words (owner, 28-Dec-2026). */}
+              {c.answers?.budget ? <div style={{ fontSize: FS.sm, lineHeight: 1.4, color: t.ink2 }}>Can invest: {c.answers.budget}</div> : null}
               <StepChips t={t} steps={callChips(c)} ariaLabel={`What is ready for the call with ${c.name || "her"}`} />
             </div>
             <div className="aaj-go">

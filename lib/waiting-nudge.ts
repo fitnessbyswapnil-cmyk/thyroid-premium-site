@@ -408,7 +408,7 @@ export type WaitingReplyDeps = {
   isMessagesOff: (phone: string) => Promise<boolean | null>;
   /** Her lead id from her Leads row, found by phone; "" when none. May throw. */
   leadIdFor: (phone: string) => Promise<string>;
-  /** lib/whatsapp FREE_CALL_BOOKING_URL: the link when no lead id is known. */
+  /** lib/whatsapp DECODE_PAGE_URL: the link when no lead id is known. */
   fallbackLink: string;
   sendText: (to: string, text: string) => Promise<SendOutcome>;
   /** Mirror of what we sent, for the Messages tab. */

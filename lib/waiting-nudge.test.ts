@@ -467,7 +467,7 @@ test("her tap, 'Joining in 5 minutes': he is alerted and nothing is sent to her"
   assert.deepEqual(w.seen.texts, []);
 });
 
-test("her tap: no lead id known, or the Sheets read fails, and she gets the plain booking link", async () => {
+test("her tap: no lead id known, or the Sheets read fails, and she gets the fallback link", async () => {
   for (const leadId of ["", new Error("made-up sheets failure")]) {
     const d = await openDb();
     const w = replyWorld({ db: d.db, leadId });
@@ -579,6 +579,8 @@ test("the webhook handles her tap after the response, and only for a verified de
   const after = hook.indexOf("after(async () => {", taps);
   const run = hook.indexOf("await runWaitingReplies(waitingTaps, { trusted: gate.trusted }, {", taps);
   assert.ok(taps > 0 && after > taps && run > after, "runWaitingReplies runs inside after()");
+  // No lead id: /decode, never the bare Cal.com page.
+  assert.match(hook.slice(run, hook.indexOf("});", run)), /fallbackLink: DECODE_PAGE_URL,/);
 });
 
 // ── Never automatic ──────────────────────────────────────────────────────────

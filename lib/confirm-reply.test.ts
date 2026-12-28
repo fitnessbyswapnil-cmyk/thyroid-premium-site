@@ -10,9 +10,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CAL_BOOKING_PAGE,
   CONFIRM_REPLY_CLAIM_KIND,
-  NO_BOOKING_TEXT,
+  LINK_LOOKUP_MS,
   REPORT_AI_LINE,
   REPORT_ANSWER_CLAIM_KIND,
   REPORT_ANSWER_TEXT,
@@ -24,6 +23,7 @@ import {
   isTypedConfirm,
   istClockTime,
   laterTapText,
+  noBookingText,
   partnerAnswerTapsOf,
   reportAckText,
   reportAnswerOf,
@@ -54,9 +54,11 @@ import { readFlowState, recordMessage, markReportAsked, claimStory as claimLeadS
 import {
   BOOKING_V3_CONFIRM_BUTTON,
   BOOKING_V3_RESCHEDULE_BUTTON,
+  DECODE_PAGE_URL,
   RESCHEDULED_NO_MEET_LINK,
   WHATSAPP_BUTTON_TITLE_MAX,
   WHATSAPP_INTERACTIVE_BODY_MAX,
+  planCancelledMessage,
   sendWhatsAppButtons,
   type ReplyButton,
 } from "./whatsapp.ts";
@@ -64,6 +66,9 @@ import { processWebhook, type WaInbound, type WaWebhook, type WebhookDeps, type 
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 import { CONFIRM_TEXT_MARKER, confirmCallWhatsAppHref } from "./business-whatsapp.ts";
 import { allModesOff, defaultModes, type Modes } from "./send-modes.ts";
+import { SESSION_BOOKED_BASE, leadIdByPhone, newTimeLink, newTimeReplyText } from "./waiting-nudge.ts";
+import { resultButtonReply } from "./welcome-plan.ts";
+import type { SheetsClient } from "./lead-sheet.ts";
 import {
   DECIDES_SHARED_KIND,
   PARTNER_ANSWER_CLAIM_KIND,
@@ -89,6 +94,8 @@ const WHEN_OLD = "Wednesday, 9 December 2026 at 07:00 pm IST";
 const WHEN_NEW = "Thursday, 10 December 2026 at 06:00 pm IST";
 const MEET = "https://meet.google.com/abc-defg-hij";
 const MEET2 = "https://meet.google.com/xyz-wxyz-xyz";
+/** Her own booking page, as the route finds it from her number. */
+const HER_LINK = `${SESSION_BOOKED_BASE}dq_test_1`;
 
 function booking(over: Partial<UpcomingBooking> = {}): UpcomingBooking {
   return {
@@ -181,7 +188,7 @@ function harness(
 ) {
   const sent: Sent[] = [];
   const mirrored: string[] = [];
-  const calls = { cal: 0, optout: 0 };
+  const calls = { cal: 0, optout: 0, link: 0 };
   const deps: ConfirmReplyDeps = {
     readBookings: async () => {
       calls.cal++;
@@ -204,6 +211,10 @@ function harness(
     sendVideo: async (to, link) => {
       sent.push({ kind: "video", to, body: link });
       return { sent: true, messageId: "wamid.video" };
+    },
+    bookLink: async () => {
+      calls.link++;
+      return HER_LINK;
     },
     appendMessage: async (m) => {
       mirrored.push(`${m.direction}|${m.phone}|${m.text}`);
@@ -249,10 +260,10 @@ test("the replies, word for word", () => {
       `📅 Thursday, 10 December 2026\n⏰ 6:00 pm IST\n🔗 Google Meet: ${MEET}\n\nSee you on the call 🙂`,
   );
   assert.equal(
-    NO_BOOKING_TEXT,
-    "I cannot see a booked call on this number right now.\n\n📅 You can pick a time that suits you here:\nhttps://cal.com/swapnilumbarkarfitness/60min",
+    noBookingText(HER_LINK),
+    "I cannot see a booked call on this number right now.\n\n📅 You can pick a time that suits you here:\nhttps://www.swapnilumbarkarfitness.in/session-booked?leadId=dq_test_1",
   );
-  assert.equal(CAL_BOOKING_PAGE, "https://cal.com/swapnilumbarkarfitness/60min");
+  assert.equal(DECODE_PAGE_URL, "https://www.swapnilumbarkarfitness.in/decode");
   assert.equal(soonText("7:00 pm IST", MEET), `⏰ Our call starts at 7:00 pm IST.\n\n🔗 Join here when it is time:\n${MEET}`);
   assert.equal(calDownText("Priya"), "Thank you, Priya 😊\n\n✅ Your call is confirmed.\n🔗 Your Google Meet link is in your Cal.com email.");
   assert.deepEqual(REPORT_ANSWER_TEXT, {
@@ -285,7 +296,7 @@ test("the report request says once that our software reads the values, and no ot
   // Only where the report is first asked for.
   const others = [
     laterTapText("Priya", WHEN_NEW, MEET, true),
-    NO_BOOKING_TEXT,
+    noBookingText(HER_LINK),
     soonText("6:00 pm IST", MEET),
     calDownText("Priya"),
     ...Object.values(REPORT_ANSWER_TEXT),
@@ -314,7 +325,7 @@ test("at most one smiley face in any reply", () => {
   const all = [
     firstTapText("Priya", WHEN_OLD, MEET),
     laterTapText("Priya", WHEN_NEW, MEET, true),
-    NO_BOOKING_TEXT,
+    noBookingText(HER_LINK),
     soonText("6:00 pm IST", MEET),
     calDownText("Priya"),
     ...Object.values(REPORT_ANSWER_TEXT),
@@ -328,7 +339,7 @@ test("every reply follows the wording rules: no dashes, no banned words, no pric
     firstTapText("Priya", WHEN_OLD, MEET),
     laterTapText("Priya", WHEN_NEW, MEET, true),
     laterTapText("Priya", WHEN_NEW, RESCHEDULED_NO_MEET_LINK, false),
-    NO_BOOKING_TEXT,
+    noBookingText(HER_LINK),
     soonText("6:00 pm IST", MEET),
     calDownText("Priya"),
     ...Object.values(REPORT_ANSWER_TEXT),
@@ -489,9 +500,120 @@ test("no live upcoming booking for her number: D, and the question is not spent"
     const h = harness(opened.db, { bookings });
     const out = await runConfirmReplies(tapsFrom(tapMsg({ id: `wamid.d${Math.random()}` })), ON, h.deps);
     assert.deepEqual(results(out), ["sent_no_booking"], JSON.stringify(bookings));
-    assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: NO_BOOKING_TEXT }]);
+    assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: noBookingText(HER_LINK) }]);
   }
   assert.equal((await readFlowState(opened.db, HER))?.reportAskedAt ?? null, null);
+});
+
+// ── D's link: her own booking page, or /decode ──────────────────────────────
+
+/** A Leads tab of two columns, header row included, as leadIdByPhone reads it. */
+const leadsTab = (ids: string[], phones: string[]) => async () => ({
+  sheets: {
+    spreadsheets: { values: { batchGet: async () => ({ data: { valueRanges: [{ values: [ids] }, { values: [phones] }] } }) } },
+  } as unknown as SheetsClient,
+  sheetId: "sheet-id",
+});
+/** The route's bookLink, over a made-up Leads tab. */
+const linkFrom = (open: Parameters<typeof leadIdByPhone>[0]) => async (phone: string) =>
+  newTimeLink(await leadIdByPhone(open, phone), DECODE_PAGE_URL);
+
+test("no live booking: her own booking page when her lead id is known, /decode when her number has none", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const phones = ["Phone", "9990000002", "9990000001"];
+  const cases: [string, string[], string][] = [
+    ["known", ["Lead ID", "dq_other", "dq_hers"], `${SESSION_BOOKED_BASE}dq_hers`],
+    ["her row has no id", ["Lead ID", "dq_other", ""], DECODE_PAGE_URL],
+  ];
+  for (const [name, ids, link] of cases) {
+    const h = harness(opened.db, { bookings: [], bookLink: linkFrom(leadsTab(ids, phones)) });
+    const out = await runConfirmReplies(tapsFrom(tapMsg({ id: `wamid.link.${name}` })), ON, h.deps);
+    assert.deepEqual(results(out), ["sent_no_booking"], name);
+    assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: noBookingText(link) }], name);
+    assert.deepEqual(h.mirrored, [`out|${HER}|[confirm reply] ${noBookingText(link)}`], name);
+  }
+});
+
+test("no live booking and the lookup throws, at once or later: the reply still goes, with /decode", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  const failures: [string, ConfirmReplyDeps["bookLink"]][] = [
+    ["rejects", linkFrom(async () => { throw new Error("Sheets down"); })],
+    ["throws", () => { throw new Error("not wired"); }],
+  ];
+  for (const [name, bookLink] of failures) {
+    const h = harness(opened.db, { bookings: [], bookLink });
+    const out = await runConfirmReplies(tapsFrom(tapMsg({ id: `wamid.fail.${name}` })), ON, h.deps);
+    assert.deepEqual(results(out), ["sent_no_booking"], name);
+    assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: noBookingText(DECODE_PAGE_URL) }], name);
+  }
+});
+
+test("no live booking and the lookup never answers: the reply goes after LINK_LOOKUP_MS, with /decode", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness(null, { bookings: [], bookLink: () => new Promise<string>(() => {}) });
+  const run = runConfirmReplies(tapsFrom(tapMsg()), ON, h.deps);
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  };
+  await settle();
+  t.mock.timers.tick(LINK_LOOKUP_MS - 1);
+  await settle();
+  assert.deepEqual(h.sent, [], "still waiting");
+  t.mock.timers.tick(1);
+  assert.deepEqual(results(await run), ["sent_no_booking"]);
+  assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: noBookingText(DECODE_PAGE_URL) }]);
+  assert.ok(LINK_LOOKUP_MS <= 5_000);
+});
+
+test("a woman with a live booking, or with Cal.com unreadable, never waits for a link lookup", async (t) => {
+  const opened = await openDb();
+  if (!opened) return t.skip("node:sqlite unavailable");
+  for (const bookings of [[booking()], [booking({ startMs: NOW + 10 * MIN })], null]) {
+    const h = harness(opened.db, { bookings });
+    await runConfirmReplies(tapsFrom(tapMsg({ id: `wamid.nolink${Math.random()}` })), ON, h.deps);
+    assert.equal(h.sent.length > 0, true);
+    assert.equal(h.calls.link, 0);
+  }
+});
+
+test("no text we write carries a Cal.com page to book on: the bare link lives in one constant, for the template's button", () => {
+  const cancelled = (bookLink?: string) => planCancelledMessage({ fullName: "Priya", sessionWhen: WHEN_OLD, bookLink })!.text;
+  const texts = [HER_LINK, DECODE_PAGE_URL].flatMap((link) => [
+    noBookingText(link),
+    cancelled(link),
+    newTimeReplyText(link),
+    resultButtonReply("book", link),
+  ]);
+  texts.push(
+    cancelled(),
+    resultButtonReply("question", ""),
+    firstTapText("Priya", WHEN_OLD, MEET),
+    laterTapText("Priya", WHEN_NEW, MEET, true),
+    soonText("6:00 pm IST", ""),
+    calDownText("Priya"),
+    ...Object.values(REPORT_ANSWER_TEXT),
+    reportAckText("Priya"),
+  );
+  for (const text of texts) {
+    assert.doesNotMatch(text, /cal\.com\//i, text);
+    assert.doesNotMatch(text, /[–—]/, text);
+  }
+  // Comments aside, the code names the page once: where the constant is set.
+  const code = [
+    "lib/confirm-reply.ts",
+    "lib/whatsapp.ts",
+    "lib/waiting-nudge.ts",
+    "lib/welcome-plan.ts",
+    "lib/booking-state.ts",
+    "lib/booking-state-sheet.ts",
+    "app/api/whatsapp-webhook/route.ts",
+  ]
+    .map((f) => src(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""))
+    .join("\n");
+  assert.equal(code.split("cal.com/swapnil").length - 1, 1);
+  assert.equal(code.split("FREE_CALL_BOOKING_URL").length - 1, 1);
 });
 
 test("her call starts within 30 minutes or started under 60 minutes ago: E with the time and the link", async (t) => {
@@ -912,6 +1034,11 @@ test("route: the Confirm reply and the report answers run only in after(), only 
   assert.match(ROUTE, /\.\.\.\(reportAckMode !== "off"\s*\?\s*\{ afterReportSaved: \(saved\) => runReportAck\(saved, reportAckCtx, reportAckDeps\) \}\s*:\s*\{\}\)/);
   assert.match(ROUTE, /storyMode: precallStoryMode\(process\.env\[PRECALL_STORY_ENV\]\),\n\s*trusted: gate\.trusted,/);
   assert.match(ROUTE, /sendButtons: sendWhatsAppButtons/);
+  // The Confirm reply and the result reply find her booking page the same way.
+  assert.equal(
+    ROUTE.split("bookLink: async (phone) => newTimeLink(await leadIdByPhone(getSheetsClient, phone), DECODE_PAGE_URL),").length - 1,
+    2,
+  );
   // Still one Cal.com read per request, shared by every path.
   assert.equal(ROUTE.split("readUpcomingCalBookings({").length - 1, 1);
   // Six reply paths and the owner's reply alert (lib/owner-alert) share it.
@@ -1076,7 +1203,7 @@ test("confirm_text ON, no live booking: the designed no-booking line, once", asy
   const ctx = withModes({ confirm_text: "on" });
   assert.deepEqual(results(await runConfirmReplies(tapsFrom(typedMsg()), ctx, h.deps)), ["sent_no_booking"]);
   assert.deepEqual(results(await runConfirmReplies(tapsFrom(typedMsg()), ctx, h.deps)), ["already_replied"]);
-  assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: NO_BOOKING_TEXT }]);
+  assert.deepEqual(h.sent, [{ kind: "text", to: HER, body: noBookingText(HER_LINK) }]);
 });
 
 test("confirm_text as shipped (only me): a client's typed sentence gets nothing; his own test number gets the reply", async (t) => {

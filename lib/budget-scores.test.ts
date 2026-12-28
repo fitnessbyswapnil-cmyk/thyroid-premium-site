@@ -1,14 +1,17 @@
 /**
  * The budget answer in every place that scores or ranks it. The /decode quiz
- * changed its answers on 24-Dec-2026 (lib/budget-answers). The new ones score
- * as the old ones they replace, and every old answer scores what it always
- * did, so earlier leads keep their numbers. Run: `npm test`.
+ * changed its answers on 24-Dec-2026, and again on 28-Dec-2026 to three ranges
+ * (lib/budget-answers). Each range scores as "Yes, in one payment" did, and
+ * every old answer scores what it always did, so earlier leads keep their
+ * numbers. Run: `npm test`.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import {
+  BUDGET_20_TO_30, BUDGET_30_TO_50, BUDGET_50_PLUS, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS,
+} from "./budget-answers.ts";
 import { idealClientVerdict } from "./ideal-client.ts";
 import { scoreInvestment, scoreLead } from "./lead-scoring.ts";
 import { budgetAnswer, scoreBooking } from "./lead-score.ts";
@@ -47,12 +50,22 @@ const OLD: Row[] = [
   { answer: "I'd want to see the plan first", ideal: [false, false], tier: 0, booking: 18, desk: 10, rank: 0, short: "Plan first" },
 ];
 const old = (answer: string) => OLD.find((r) => r.answer === answer)!;
-const NEW: Row[] = [
+// What the quiz offered from 24 to 28-Dec-2026, with the points it had then.
+const DEC_24: Row[] = [
   { ...old("I can invest ₹30,000"), answer: BUDGET_ONE_PAYMENT },
   { ...old("I can invest ₹30,000"), answer: BUDGET_TWO_PARTS },
   // ideal: no partner answer in this table, so it does not count here.
   { ...old("I can invest ₹15,000"), answer: BUDGET_DISCUSS, short: "Asks at home" },
 ];
+// What it offers now. "₹30,000 to ₹50,000" and "₹50,000 or more" hold the text
+// "50,000", which alone earns 26 as a booking; every range earns 24.
+const NOW: Row[] = [
+  { answer: BUDGET_20_TO_30, ideal: [true, true], tier: 30, booking: 24, desk: 25, rank: 3, short: "₹20–30k" },
+  { answer: BUDGET_30_TO_50, ideal: [true, true], tier: 30, booking: 24, desk: 25, rank: 3, short: "₹30–50k" },
+  { answer: BUDGET_50_PLUS, ideal: [true, true], tier: 30, booking: 24, desk: 25, rank: 3, short: "₹50k+" },
+];
+/** Every answer the quiz offers now or offered from 24-Dec-2026. */
+const QUIZ_ANSWERS = [...BUDGET_ANSWERS, ...DEC_24.map((r) => r.answer)];
 
 /** Answers that pass every other check, so only the budget decides. */
 const REST = { city: "Pune", decision: "Yes, I decide on my own" };
@@ -65,11 +78,11 @@ const bookingWith = (budget: string) =>
 const deskAnswers = (budget: string): LeadAnswers => ({ budget, timing: "This month", ...REST });
 
 test("the table covers every answer the quiz offers now", () => {
-  assert.deepEqual([...NEW.map((r) => r.answer), BUDGET_NOT_NOW].sort(), [...BUDGET_ANSWERS].sort());
+  assert.deepEqual([...NOW.map((r) => r.answer), BUDGET_NOT_NOW].sort(), [...BUDGET_ANSWERS].sort());
 });
 
 test("every old and new budget answer, in all four models and on the Leads list", () => {
-  for (const r of [...OLD, ...NEW]) {
+  for (const r of [...OLD, ...DEC_24, ...NOW]) {
     assert.deepEqual([idealWith(r.answer, "This week"), idealWith(r.answer, "This month")], r.ideal, `${r.answer}: ideal client`);
     assert.equal(scoreInvestment({ investment: r.answer }), r.tier, `${r.answer}: tier score`);
     const part = bookingWith(r.answer).breakdown.find((b) => b.id === "budget");
@@ -85,8 +98,35 @@ test("every old and new budget answer, in all four models and on the Leads list"
   }
 });
 
+test("every answer from before 28-Dec-2026 keeps its whole score in all three models", () => {
+  // Written out as numbers from the code before the ranges: [tier, booking, desk].
+  const before: Record<string, [number, number, number]> = {
+    [BUDGET_ONE_PAYMENT]: [55, 96, 74],
+    [BUDGET_TWO_PARTS]: [55, 96, 74],
+    [BUDGET_DISCUSS]: [40, 80, 54],
+    "Not right now": [25, 82, 36],
+    "I can invest ₹50,000": [55, 100, 74],
+    "I can invest ₹30,000": [55, 96, 74],
+    "I can invest ₹15,000": [40, 80, 54],
+    "I'll decide on the call": [40, 82, 51],
+    "₹20,000 or more": [25, 96, 51],
+    "₹10,000 to ₹20,000": [25, 82, 51],
+    "Under ₹10,000": [25, 82, 51],
+    "I'd want to see the plan first": [25, 82, 51],
+  };
+  assert.deepEqual(Object.keys(before).sort(), [...OLD, ...DEC_24].map((r) => r.answer).sort(), "no old answer is left out");
+  for (const [answer, scores] of Object.entries(before)) {
+    assert.deepEqual([
+      scoreLead({ investment: answer, timing: "This month", city: REST.city, profession: "Homemaker" }).score,
+      bookingWith(answer).score,
+      leadScore100(deskAnswers(answer), none)!.score,
+    ], scores, answer);
+  }
+});
+
 test("a new answer gives the same score, tier and band as the old one it replaces, whatever else she said", () => {
   const pairs = [
+    ...BUDGET_RANGES.map((range) => [range, BUDGET_ONE_PAYMENT] as const),
     [BUDGET_ONE_PAYMENT, "I can invest ₹30,000"],
     [BUDGET_TWO_PARTS, "I can invest ₹30,000"],
     [BUDGET_DISCUSS, "I can invest ₹15,000"],
@@ -122,7 +162,7 @@ test("a new answer gives the same score, tier and band as the old one it replace
 });
 
 test('an answer that begins with "Yes" is scored as budget only, never as a decision or as having paid before', () => {
-  for (const budget of BUDGET_ANSWERS) {
+  for (const budget of QUIZ_ANSWERS) {
     const answers = { "investment-level": budget, "decision-maker": "My partner / family decides", "previously-paid": "Only tried free advice", city: "Pune" };
     const by = Object.fromEntries(scoreBooking(answers).breakdown.map((b) => [b.id, b]));
     assert.equal(by.decision.earned, 7, budget);
@@ -138,8 +178,8 @@ test('an answer that begins with "Yes" is scored as budget only, never as a deci
 });
 
 test("the ₹20k ready filter holds the women who said yes to paying, new and old", () => {
-  const ready = [...OLD, ...NEW].map((r) => r.answer).filter((a) => budgetRank(a) === 3);
-  assert.deepEqual(ready, ["I can invest ₹50,000", "I can invest ₹30,000", "₹20,000 or more", BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS]);
+  const ready = [...OLD, ...DEC_24, ...NOW].map((r) => r.answer).filter((a) => budgetRank(a) === 3);
+  assert.deepEqual(ready, ["I can invest ₹50,000", "I can invest ₹30,000", "₹20,000 or more", BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, ...BUDGET_RANGES]);
   assert.equal(budgetRank(""), 0);
   const admin = readFileSync(join(import.meta.dirname, "..", "app/admin/AnalyticsDashboard.tsx"), "utf8");
   assert.match(admin, /import \{ budgetRank, budgetShort \} from "@\/lib\/budget-rank";/);
@@ -148,12 +188,12 @@ test("the ₹20k ready filter holds the women who said yes to paying, new and ol
 });
 
 test("the call list shows her answer in her own words", () => {
-  for (const budget of BUDGET_ANSWERS) assert.deepEqual(answerLinesOf({ budget }), [{ label: "Can invest", value: budget }]);
+  for (const budget of QUIZ_ANSWERS) assert.deepEqual(answerLinesOf({ budget }), [{ label: "Can invest", value: budget }]);
 });
 
 test("no Meta event carries a budget answer or her work", () => {
   const sent = JSON.stringify([scheduleCustomData(), quizCompleteCustomData()]);
-  for (const answer of [...BUDGET_ANSWERS, "Homemaker"]) assert.ok(!sent.includes(answer), answer);
+  for (const answer of [...QUIZ_ANSWERS, "Homemaker"]) assert.ok(!sent.includes(answer), answer);
   assert.doesNotMatch(sent, /budget|invest|profession/i);
   // Of the submission, the route's only uses of these two are the sheet write
   // (lib/quiz-lead-row): it never reads either by name.

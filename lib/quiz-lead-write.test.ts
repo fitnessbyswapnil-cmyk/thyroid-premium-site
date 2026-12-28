@@ -19,6 +19,7 @@ import { isTestIdentity, isWonRow, paymentsOf, personKey, phoneKey, type LeadRec
 import { normalizeSheetPhone } from "./meta-conversion.ts";
 import { parseAmountCell, planPaidRow, refCellValue, refsIn } from "./payment-row.ts";
 import { phoneLast4Of } from "./mark-identity.ts";
+import { BUDGET_ANSWERS } from "./budget-answers.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -105,6 +106,19 @@ test("a resubmit with a formula-looking value is RAW too", async () => {
     { range: "Leads!C9", values: [[FORMULA_NAME]] },
     { range: "Leads!F9", values: [["+35"]] },
   ]);
+});
+
+test("each budget answer is written word for word, on a new row and over an older answer", async () => {
+  // BD is index 55: where the Budget column happens to sit in this test.
+  for (const budget of BUDGET_ANSWERS) {
+    const s = fakeSheets();
+    await writeQuizLead({ sheets: s.sheets, ...SHEET, targetRow: 0, cells: cellsOf({ 1: "dq_test_budget", 55: budget }) });
+    await writeQuizLead({ sheets: s.sheets, ...SHEET, targetRow: 9, cells: cellsOf({ 55: budget }) });
+    const [append, update] = s.calls;
+    assert.ok(append.kind === "append" && append.option === "RAW" && append.values[0][55] === budget, budget);
+    assert.ok(update.kind === "batchUpdate" && update.option === "RAW", budget);
+    assert.deepEqual(update.data, [{ range: "Leads!BD9", values: [[budget]] }]);
+  }
 });
 
 // ── A resubmit writes cells, not the row ────────────────────────────────────

@@ -315,7 +315,7 @@ test("the calendar page hands the booking over in storage and opens a bare addre
   const page = code(CALENDAR);
   assert.match(page, /writeHandoff\(handoffStore\(\), \{ uid, name, date, time \}, Date\.now\(\)\);\s*window\.location\.href = "\/booking-confirmed";/);
   assert.doesNotMatch(page, /\/booking-confirmed\?/, "no query on the way to the booked page");
-  assert.equal([...page.matchAll(/window\.location\.(?:href|replace|assign)/g)].length, 1, "one way out of the page");
+  assert.equal([...page.matchAll(/window\.location\.(?:href|replace|assign)/g)].length, 2, "to the booked page, or back to her score when gated");
   assert.doesNotMatch(page, /params\.set\(/);
   assert.doesNotMatch(page, /fetch\("\/api\/booking"/, "the page posts nothing on a booking");
 });

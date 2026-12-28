@@ -49,6 +49,8 @@ import { parseIstSession } from "./unmarked-outcomes.ts";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 import type { UpcomingBooking } from "./precall-story.ts";
 import { DECIDES_SHARED_KIND, PARTNER_ASK_KIND, writePartnerOnCall } from "./partner-ask.ts";
+import { SESSION_BOOKED_BASE } from "./waiting-nudge.ts";
+import { DECODE_PAGE_URL } from "./whatsapp.ts";
 
 const root = join(import.meta.dirname, "..");
 const src = (rel: string) => readFileSync(join(root, rel), "utf8");
@@ -216,7 +218,7 @@ function calPayload(o: { uid?: string; start?: string; leadId?: string | null; p
 
 type Sent = { phone: string; name: string; partnerOnCall?: string | null; sessionWhen?: string | null };
 type Resched = { phone: string; name: string; sessionWhen: string; meetUrl: string };
-type Cancelled = { phone: string; name: string; sessionWhen: string };
+type Cancelled = { phone: string; name: string; sessionWhen: string; bookLink: string };
 
 function deps(
   sheet: ReturnType<typeof fakeLeads>,
@@ -916,13 +918,32 @@ test("CANCELLED, covered: one message with her name and the cancelled slot, afte
   const out = await runBookingState("BOOKING_CANCELLED", calPayload(), d);
   assert.equal(out.sheet, "updated");
   assert.equal(rowsOf(sheet)[0][S], CANCELLED);
-  assert.deepEqual(cancelled, [{ phone: PHONE, name: "Test Priya", sessionWhen: SLOT_WHEN_IST }]);
+  assert.deepEqual(cancelled, [{ phone: PHONE, name: "Test Priya", sessionWhen: SLOT_WHEN_IST, bookLink: `${SESSION_BOOKED_BASE}${LEAD}` }]);
   assert.deepEqual(liveReads, [{ phones: [PHONE], cancelledUid: "uid_test_1" }], "Cal.com asked once, the cancelled uid excluded");
   assert.deepEqual(sent, [], "never the booking confirmation");
   assert.deepEqual(resched, [], "never the reschedule message");
   assert.equal(out.cancelled?.claim, "unclaimed");
   assert.deepEqual(out.cancelled?.sent, [{ phone4: PHONE.slice(-4), template: "booking_cancelled_v1", sent: true }]);
   assert.deepEqual(mapped, [], "MessageKind has no 'cancelled': the cancel message is not mapped");
+});
+
+test("CANCELLED: the link is her own booking page, by her row's lead id, else the booking's; /decode with neither", async () => {
+  const linkOf = async (rows: string[][], payload: CalBookingPayload, sheetsThrow = false) => {
+    const sheet = fakeLeads(rows);
+    const { d, cancelled } = deps(sheet, { sheetsThrow });
+    await runBookingState("BOOKING_CANCELLED", payload, d);
+    assert.equal(cancelled.length, 1);
+    return cancelled[0].bookLink;
+  };
+  // Booked without a lead id: her row, found by her number, has one.
+  assert.equal(await linkOf([leadRow({ leadId: "dq_row 7" })], calPayload({ leadId: null })), `${SESSION_BOOKED_BASE}dq_row%207`);
+  // The sheet cannot be read, or holds no row of hers: the id the booking carries.
+  assert.equal(await linkOf([leadRow()], calPayload(), true), `${SESSION_BOOKED_BASE}${LEAD}`);
+  assert.equal(await linkOf([], calPayload()), `${SESSION_BOOKED_BASE}${LEAD}`);
+  // No lead id anywhere: the message still goes, with /decode.
+  assert.equal(await linkOf([], calPayload({ leadId: null })), DECODE_PAGE_URL);
+  assert.equal(await linkOf([leadRow()], calPayload({ leadId: null }), true), DECODE_PAGE_URL);
+  assert.equal(await linkOf([leadRow({ leadId: "" })], calPayload({ leadId: null })), DECODE_PAGE_URL);
 });
 
 test("CANCELLED, not covered by WA_TEMPLATES_V3: the row is still Cancelled, no message, no Cal.com read, no claim", async (t) => {

@@ -46,7 +46,9 @@ export function resumeFrom(questions: readonly Question[], saved: Answers): Resu
   }
   const partnerLabels: readonly string[] = PARTNER_ON_CALL_OPTIONS.map((o) => o.label);
   const askedAfter = partnerAskedAfter(a);
-  if (askedAfter && partnerLabels.includes(saved.partner)) a.partner = saved.partner;
+  // Kept only where it was asked, as withAnswer does on every tap.
+  const asked = askedAfter !== null && askedAfter === partnerAskedAfter(saved);
+  if (asked && partnerLabels.includes(saved.partner)) a.partner = saved.partner;
   if (Object.keys(a).length === 0) return null;
 
   for (let k = 0; k < questions.length; k++) {

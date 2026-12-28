@@ -15,14 +15,14 @@
  * everyone else, framed as no rush.
  *
  * "nurture_money" (7-Dec-2026, owner approved: the M of Aakash Varma's PUMA
- * filter). The budget question states the starting price, ₹20,000, and asks
- * whether she can invest it. "Not right now" (NURTURE_MONEY_ANSWER) means she cannot pay for
- * it at the moment. She still finishes the quiz, still gives her name and
- * number, is still saved as a lead and still sees her score. She is NOT offered
- * the booking: a sales call with a woman who has just said she cannot pay takes
- * an hour of both their time and ends in a no. She gets a kind thank-you, free
- * help (a client story and Instagram) and a way back to /decode for when she
- * is ready.
+ * filter). The budget question asks how much she can invest in her coaching.
+ * Since 28-Dec-2026 (owner) it offers three ranges and "Not right now"
+ * (NURTURE_MONEY_ANSWER), which means she cannot pay for it at the moment. She
+ * still finishes the quiz, still gives her name and number, is still saved as a
+ * lead and still sees her score. She is NOT offered the booking: a sales call
+ * with a woman who has just said she cannot pay takes an hour of both their
+ * time and ends in a no. She gets a kind thank-you, free help (a client story
+ * and Instagram) and a way back to /decode for when she is ready.
  *
  * WhatsApp says what the page says (offersBooking below). Neither gated woman
  * gets a booking nudge of any stage (lib/reminder-plan.ts), and her result
@@ -30,11 +30,12 @@
  * (sendQuizResult's resultOnly).
  *
  * Money outranks timing: a woman who says "Not right now" AND "Just exploring"
- * is money-gated. Every other budget answer, today's (lib/budget-answers.ts)
- * and the older ones past leads hold, leaves the decision to timing. "Yes,
- * after I discuss it at home" is one of them, and the decision-maker question
- * is never an input: a woman who needs to ask her husband is describing a
- * delay, not a refusal.
+ * is money-gated. Every other budget answer, the three ranges
+ * (lib/budget-answers.ts) and the older ones past leads hold, leaves the
+ * decision to timing. "Yes, after I discuss it at home" (offered 24 to
+ * 28-Dec-2026) is one of the older ones, and the decision-maker question is
+ * never an input: a woman who needs to ask her husband is describing a delay,
+ * not a refusal.
  *
  * The outcome is written to the sheet as "Gate Outcome", by header name, so the
  * cron (lib/reminder-plan.ts, lib/welcome-plan.ts) and the resume link

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerColumns, findBookingAnswers, findBookingLeadScore, scoreColumn } from "./booking-lead-score.ts";
+import { BUDGET_ONE_PAYMENT, BUDGET_RANGES } from "./budget-answers.ts";
 
 const COLS = { leadId: 1, phone: 3, email: 4, score: 52 };
 const HEADER: string[] = [];
@@ -96,6 +97,13 @@ test("answers by lead id, newest non-empty per column across her rows", () => {
     matchedBy: "leadId",
     rows: [2, 3, 4],
   });
+});
+
+test("a range is read back word for word, and a newer one replaces an older kind of answer", () => {
+  for (const range of BUDGET_RANGES) {
+    const all = [HEADER, arow({ 1: "dq_1", 55: BUDGET_ONE_PAYMENT }), arow({ 1: "dq_1", 55: range }), arow({ 1: "dq_1" })];
+    assert.deepEqual(findBookingAnswers(all, { leadId: "dq_1" }, ACOLS)?.answers, { budget: range }, range);
+  }
 });
 
 test("a known lead id never borrows another woman's answers on the same phone", () => {

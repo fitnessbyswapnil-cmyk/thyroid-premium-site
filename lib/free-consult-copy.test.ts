@@ -254,14 +254,26 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   assert.doesNotMatch(live, /payment is already received|session is already paid for|Nothing more to pay/i);
   assert.doesNotMatch(live, /cal\.com\//, "no direct cal.com links on the site (C6)");
   assert.doesNotMatch(live, /d\.paid/, "the resume screen does not read Paid");
-  // Since 24-Dec-2026 (the owner's ₹20,000 brief) both booking cards say why
-  // the call is free and what the coaching starts at, from the one shared
-  // object. The old half ("that is the whole price") is gone with it.
+  // Both booking cards say why the call is free and that the coaching is paid,
+  // from the one shared object. Since 28-Dec-2026 (owner) they name no amount:
+  // the fee depends on her plan, and he tells her on the call.
   const card = live.slice(live.indexOf("const BOOKING_CARD = {"), live.indexOf("} as const;", live.indexOf("const BOOKING_CARD = {")));
   assert.match(card, /\n  rationaleTitle: "Why it is free",\n/);
-  assert.ok(card.includes('"The first call is free so we can both see if I can help you. If we are a fit, the 3-month coaching starts at ₹20,000."'));
+  assert.ok(card.includes('"The first call is free so we can both see if I can help you. The 3-month coaching is paid. The fee depends on your plan. I tell you on the call."'));
   assert.doesNotMatch(live, /rationale(?:Title|Body)=/, "no card says it differently");
   assert.doesNotMatch(live, /that is the whole price|Only a few slots open/);
+});
+
+test("the quiz names no programme price", () => {
+  // The amounts typed in the quiz are what she has already paid other people
+  // (the "tried" options). The three ranges come from lib/budget-answers.
+  const live = code(read("app/decode/DecodeQuiz.tsx"));
+  assert.deepEqual(
+    live.match(/(?:₹|&#8377;|\bRs\.?|\bINR)\s*\d[\d,]*|\b\d+,\d{3}\b/g),
+    ["₹10,000", "₹10,000", "₹25,000", "₹25,000"],
+  );
+  assert.match(live, /options: \["No, never", "Yes, under ₹10,000", "Yes, ₹10,000 to ₹25,000", "Yes, more than ₹25,000"\],/);
+  assert.match(live, /options: \[\.\.\.BUDGET_ANSWERS\],/);
 });
 
 test("the shared CTA context carries no payment fallback", () => {

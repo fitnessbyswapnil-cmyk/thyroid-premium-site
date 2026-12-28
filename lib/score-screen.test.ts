@@ -18,11 +18,13 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { createElement, type FC, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { BUDGET_NOT_NOW, BUDGET_RANGES } from "./budget-answers.ts";
+import { homeTalkHref } from "./business-whatsapp.ts";
 import { SIGNS } from "./call-snapshot.ts";
 import { gateOutcome, NURTURE_INSTAGRAM_URL, NURTURE_MONEY_ANSWER, NURTURE_MONEY_RETURN_PATH, NURTURE_TIMING_ANSWERS } from "./decode-gate.ts";
 import { FREE_TIMES_SHOWN, timeLabel } from "./free-times.ts";
@@ -44,6 +46,7 @@ const between = (src: string, from: string, to: string): string => {
 
 const QUIZ = code(read("app/decode/DecodeQuiz.tsx"));
 const REPORT = code(read("app/decode/ScoreReport.tsx"));
+const TALK = code(read("app/decode/TalkFirst.tsx"));
 const SCALE = code(read("app/decode/score-scale.ts"));
 const CSS = read("app/decode/premium/score-scale.css").replace(/\/\*[\s\S]*?\*\//g, "");
 const CARD = code(read("app/schedule/ScheduleClient.tsx"));
@@ -58,30 +61,36 @@ type Marker = { label: string; hit: boolean };
 type Picture = { sign: number; landed: number; ended: boolean; sel: number; view: "score" | "goal" | "after" | "booked" };
 type Props = {
   score100: number; hits: number; total: number; markers: Marker[] | null; mode: Mode;
-  times: string[]; picked: string; onPick(iso: string): void; under?: ReactNode;
+  times: string[]; picked: string; onPick(iso: string): void; together?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
 };
 
 const slot = globalThis as { __scorePicture?: Picture };
 
-/** ScoreReport.tsx as a module node can load. Its one piece of state starts
- *  from __scorePicture when a test sets it, so any moment can be drawn. */
-async function loadReport(): Promise<{ default: FC<Props>; NextSteps: FC }> {
+/** A .tsx file as a module node can load, with the .tsx files it imports. */
+function asModule(file: string, change: (source: string) => string = (source) => source): string {
   const requireFromRoot = createRequire(join(root, "package.json"));
   const resolve = (spec: string): string => {
     if (!spec.startsWith(".") && !spec.startsWith("@/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
-    const base = spec.startsWith("@/") ? join(root, spec.slice(2)) : join(root, "app/decode", spec);
-    const file = [base, `${base}.ts`].find((f) => /\.ts$/.test(f) && existsSync(f));
-    assert.ok(file, `ScoreReport.tsx imports ${spec}, which this test cannot load`);
-    return pathToFileURL(file).href;
+    const base = spec.startsWith("@/") ? join(root, spec.slice(2)) : join(root, dirname(file), spec);
+    const found = [base, `${base}.ts`, `${base}.tsx`].find((f) => /\.tsx?$/.test(f) && existsSync(f));
+    assert.ok(found, `${file} imports ${spec}, which this test cannot load`);
+    return found.endsWith(".tsx") ? asModule(found.slice(root.length + 1)) : pathToFileURL(found).href;
   };
-  const source = read("app/decode/ScoreReport.tsx");
-  assert.equal(source.split("useState(START)").length, 2, "the picture's state was not found; rewrite loadReport, do not delete it");
   const js = ts
-    .transpileModule(source.replace("useState(START)", "useState(globalThis.__scorePicture ?? START)"), {
+    .transpileModule(change(read(file)), {
       compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     })
     .outputText.replace(/(from\s+|import\s+)(["'])([^"']+)\2/g, (_, kw, q, spec) => `${kw}${q}${resolve(spec)}${q}`);
-  return import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
+  return `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`;
+}
+
+/** ScoreReport.tsx, drawn at any moment: its picture's state starts from
+ *  __scorePicture when a test sets it. */
+async function loadReport(): Promise<{ default: FC<Props>; NextSteps: FC }> {
+  return import(asModule("app/decode/ScoreReport.tsx", (source) => {
+    assert.equal(source.split("useState(START)").length, 2, "the picture's state was not found; rewrite loadReport, do not delete it");
+    return source.replace("useState(START)", "useState(globalThis.__scorePicture ?? START)");
+  }));
 }
 const { default: ScoreReport, NextSteps } = await loadReport();
 
@@ -249,7 +258,7 @@ test("the question: which one comes first with two signs or more, what to do nex
       assert.equal(words(draw({ mode, found: [...found] }).match(/<h3>(.*?)<\/h3>/)?.[1] ?? ""), ask, `${mode}, ${found.length}`);
     }
   }
-  assert.match(words(draw({ mode: "book" })), /Your answers fit\. I tell you on the free call\./);
+  assert.match(words(draw({ mode: "book" })), /(?:comes first|do next)\? I answer this on the call\. If I can help you, I also show you the coaching and the fee\. /);
 });
 
 test("each sign has the brief's short name and one line: the PDF's own words, or this picture's three", () => {
@@ -351,7 +360,9 @@ test("no price, no promise, no fake urgency, on any screen at any moment", () =>
   for (const mode of MODES) for (const markers of [marked(LABELS), marked([]), null]) {
     const hits = markers ? markers.filter((m) => m.hit).length : 3;
     for (const at of [undefined, ...moments(hits)]) {
-      const text = words(draw({ mode, markers, hits, picked: mode === "book" ? TIMES[0] : "" }, at)).replace("@heal_thyroid_with_swapnil", "");
+      const text = words(draw({ mode, markers, hits, picked: mode === "book" ? TIMES[0] : "" }, at)).replace("@heal_thyroid_with_swapnil", "")
+        // The one line that names the fee (it gives no amount), said to a woman who can book.
+        .replace(mode === "book" ? "I also show you the coaching and the fee." : "", "");
       for (const banned of [MONEY, PROMISE, URGENCY, /—/, /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u]) assert.doesNotMatch(text, banned, `${mode}: ${text}`);
       // The one weight on the screen is a sign she tapped, by its name.
       assert.doesNotMatch(text.replaceAll("10 kg or more to lose", ""), /\bkg\b|kilo/i);
@@ -375,6 +386,103 @@ test("the heading over the booking form is where the button lands, with no rows 
   assert.match(draw(), /<a href="#next-step" class="scale-cta">/);
   assert.equal((QUIZ.match(/<NextSteps \/>/g) ?? []).length, 2, "one over each booking card");
   assert.ok(QUIZ.indexOf("<NextSteps") > QUIZ.indexOf(") : gatedOut ? ("), "after both not-now branches");
+});
+
+// ── "Talk at home first." ───────────────────────────────────────────────────
+
+const TOGETHER = "You decide together. Pick a time when they can join for 15 minutes.";
+const TALK_TITLE = "Talk at home first.";
+const TALK_TEXT = "You decide this together. Tell them the amount now, so the call can end with a clear answer.";
+const asked = { mode: "book", together: true, talkFirst: () => {} } as const;
+
+test("talk at home first: the block, word for word, in the place of the times and the booking button", () => {
+  for (const found of [[], [YEAR], [YEAR, EATING, KILOS], LABELS]) {
+    for (const at of [undefined, ...moments(found.length)]) {
+      const html = draw({ ...asked, found }, at);
+      assert.equal(words(html).split(`${TALK_TITLE} ${TALK_TEXT} Send it on WhatsApp We have talked. Show me the times`).length - 1, 1);
+      assert.doesNotMatch(html, BOOKING, `${found.length} signs: no time and no booking button beside it`);
+      assert.doesNotMatch(words(html), /You decide together|comes first\?|do next\?|I answer this/, "one heading, and the line is not said twice");
+      // Her score and the small print around it are the same as without it.
+      const plain = draw({ ...asked, talkFirst: undefined, found }, at);
+      const above = (h: string) => between(h, "<div", '<div class="scale-call');
+      assert.equal(above(html), above(plain));
+      assert.ok(words(html).endsWith(LEGAL));
+    }
+  }
+});
+
+test("talk at home first: only when she is asked, and only a woman who can book", () => {
+  const talk = new RegExp(`${TALK_TITLE}|Send it on WhatsApp|We have talked`);
+  assert.doesNotMatch(words(draw({ mode: "book", together: true })), talk, "not asked: today's screen");
+  for (const mode of ["later", "plain"] as const) {
+    assert.equal(draw({ mode, talkFirst: () => {} }), draw({ mode }), `${mode}: handed the prop, it draws nothing new`);
+  }
+  // Once she has talked, it is the screen of a woman who comes alone: the line, the times, the button.
+  const after = draw({ ...asked, talkFirst: undefined }, ENDED(3));
+  assert.ok(words(after).includes(TOGETHER));
+  assert.equal(timeChips(after).length, TIMES.length);
+  assert.match(words(after), /Book my free call/);
+});
+
+test("talk at home first: WhatsApp opens from her tap, and the page's own link holds no words", () => {
+  const html = draw(asked);
+  const link = html.match(/<a\b[^>]*>Send it on WhatsApp<\/a>/)?.[0] ?? "";
+  assert.match(link, /href="https:\/\/wa\.me\/"/, "no number and no words");
+  assert.match(link, /target="_blank"/);
+  assert.match(link, /rel="noopener noreferrer"/);
+  // globals.css resets every link, so colour and underline are inline.
+  assert.match(link, /style="color:[^"]*text-decoration:none/);
+  assert.equal((html.match(/<a\b/g) ?? []).length, 1);
+  // 28-Dec-2026: the message names the range she chose. The page is the same with it and without it.
+  for (const range of [undefined, ...BUDGET_RANGES, BUDGET_NOT_NOW]) {
+    const card = draw({ ...asked, range });
+    assert.equal(card, html, `${range}: her answer changes nothing on the page`);
+    assert.doesNotMatch(card, /wa\.me\/[^"]|\?text=|₹|%E2%82%B9|\d{2},\d{3}|2 parts|invest/, "the message is in no element of the page");
+    if (range) assert.ok(!card.includes(range));
+  }
+  assert.match(TALK, /onClick=\{\(e\) => openOnTap\(e, homeTalkHref\(range\)\)\}/);
+});
+
+test("talk at home first: her tap opens the message with the range she chose", async () => {
+  type Link = { props: { href?: string; onClick?(e: { preventDefault(): void }): void; children?: Link[] } };
+  const { default: TalkFirst } = (await import(asModule("app/decode/TalkFirst.tsx"))) as {
+    default(props: { range?: string; onTimes(): void }): Link;
+  };
+  const g = globalThis as { document?: unknown };
+  const had = g.document;
+  try {
+    for (const range of [...BUDGET_RANGES, undefined]) {
+      const opened: string[] = [];
+      g.document = { createElement: () => ({ href: "", click() { opened.push(this.href); } }) };
+      const link = TalkFirst({ range, onTimes: () => {} }).props.children?.find((c) => c.props.href);
+      let stopped = 0;
+      link?.props.onClick?.({ preventDefault: () => { stopped++; } });
+      assert.deepEqual(opened, [homeTalkHref(range)]);
+      assert.equal(stopped, 1, "the page's own wordless link stays shut");
+    }
+  } finally {
+    if (had === undefined) delete g.document; else g.document = had;
+  }
+});
+
+test("talk at home first: the second button is a real button, never disabled, and asks for the times", () => {
+  const button = draw(asked).match(/<button\b[^>]*>We have talked\. Show me the times<\/button>/)?.[0] ?? "";
+  assert.match(button, /^<button type="button"/);
+  assert.doesNotMatch(button, /disabled/);
+  assert.match(TALK, /<button type="button" className="[^"]*" onClick=\{onTimes\}>/);
+  assert.match(REPORT, /<TalkFirst range=\{range\} onTimes=\{talkFirst\} \/>/);
+  assert.match(CSS, /\.scale-talk \.scale-cta--quiet \{\s*min-height: 50px;/, "tall enough to tap");
+  // It keeps nothing about the first button, so it cannot wait for it.
+  assert.doesNotMatch(TALK, /useState|useRef|disabled|\bsent\b/);
+});
+
+test("when the times come back, her place on the page moves to them, gently, and only then", () => {
+  const move = between(REPORT, "const asking = ", "}, [asking, mode]);");
+  assert.match(move, /if \(asking\) \{ wasAsking\.current = true; return; \}/);
+  assert.match(move, /if \(!wasAsking\.current\) return;/, "a woman who was never asked is not moved");
+  assert.match(move, /if \(mode !== "book"\) return;/);
+  assert.match(move, /\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(move, /scrollIntoView\(\{ behavior: reducedMotion\(\) \? "auto" : "smooth", block: "center" \}\)/);
 });
 
 // ── Free times and the button ───────────────────────────────────────────────
@@ -693,7 +801,7 @@ test("every event is the one it was: same names, same data, same places", () => 
   assert.deepEqual(sent(CARD), ['pushDL({ event: "schedule_lead_captured" });', 'pushDL({ event: "schedule_free_booking_started" });']);
   assert.deepEqual(sent(BOOKED).map((c) => c.slice(0, 14)), ["trackPurchase("]);
   // The new files send, store and ask for nothing. (The route's one read is Cal.com's public list.)
-  for (const [name, src] of [["ScoreReport.tsx", REPORT], ["score-scale.ts", SCALE], ["free-times.ts", code(read("lib/free-times.ts"))]] as const) {
+  for (const [name, src] of [["ScoreReport.tsx", REPORT], ["TalkFirst.tsx", TALK], ["score-scale.ts", SCALE], ["free-times.ts", code(read("lib/free-times.ts"))]] as const) {
     assert.deepEqual(sent(src), [], name);
     assert.doesNotMatch(src, /\bfetch\(|sendBeacon|dataLayer|localStorage|sessionStorage|document\.cookie|window\.location|history\.|analytics|tracking/, name);
   }

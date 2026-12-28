@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FREE_TIMES_SHOWN, isSlot, openTimes, timeLabel, timeParts } from "./free-times.ts";
-import { CAL_BOOKING_PAGE } from "./confirm-reply.ts";
+import { FREE_CALL_BOOKING_URL } from "./whatsapp.ts";
 
 const NOW = Date.parse("2026-12-24T06:00:00.000Z"); // 11:30 am in India
 const reply = (data: unknown, status: unknown = "success") => ({ status, data });
@@ -246,7 +246,7 @@ test("Cal.com is asked for the same call the booking page books, with no key", a
   assert.equal(url.origin + url.pathname, "https://api.cal.com/v2/slots");
   assert.equal(
     `https://cal.com/${url.searchParams.get("username")}/${url.searchParams.get("eventTypeSlug")}`,
-    CAL_BOOKING_PAGE,
+    FREE_CALL_BOOKING_URL,
   );
   assert.deepEqual(init.headers, { "cal-api-version": "2024-09-04" });
   assert.ok(init.signal, "the read has a time limit");

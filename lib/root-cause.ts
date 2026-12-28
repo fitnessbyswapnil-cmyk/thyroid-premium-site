@@ -16,10 +16,12 @@
  *
  * WHAT IT NEVER SAYS: no diagnosis, no medicine or dose, no diet or
  * supplement, no price. The page shows what is wrong and why; the programme
- * is the how.
+ * is the how. Her own money answer is on the owner's call sheet and nowhere
+ * else in the flow (28-Dec-2026).
  *
  * Nothing here reads, sends or stores anything.
  */
+import { BUDGET_RANGES } from "./budget-answers.ts";
 import type { LeadAnswers } from "./lead-score-100.ts";
 
 export type RootId = "thyroid" | "energy" | "sugar" | "fats" | "inflam" | "hormone" | "other";
@@ -99,6 +101,17 @@ export const SYMPTOMS: ReadonlyArray<{ label: string; roots: RootId[] }> = [
   { label: "Irregular or heavy periods", roots: ["hormone", "energy", "thyroid"] },
   { label: "Breathless on stairs", roots: ["energy"] },
 ];
+
+// ── Her money answer ─────────────────────────────────────────────────────────
+
+/** Her answer to the quiz's money question, word for word, as one line for the
+ *  owner. Any answer that is not one of the three ranges is quoted; "" when
+ *  she has none. */
+export function moneyLine(a: LeadAnswers | null | undefined): string {
+  const said = String(a?.budget ?? "").trim();
+  if (!said) return "";
+  return BUDGET_RANGES.includes(said) ? `She said she can invest: ${said}.` : `Her money answer: “${said}”.`;
+}
 
 // ── The flow ─────────────────────────────────────────────────────────────────
 
@@ -229,6 +242,7 @@ export function buildFlow(input: {
     hormone: "“Have your periods or your sleep changed in the last year or two?”",
     fats: "“Has anyone in your family had high cholesterol or heart trouble?”",
   };
+  const money = moneyLine(a);
   const callSheet = [
     reportState === "read"
       ? "Open her original report in a second tab. If she asks about any number, show it on her report. Never answer a number from memory."
@@ -241,6 +255,7 @@ export function buildFlow(input: {
     "Step 3: point to each sign, then to the numbered box it comes from. End on the bar and read it in one breath.",
     "Then ask, “In your own words, why is your weight stuck?” Let her say it back.",
     "Before step 4, show nothing: ask, “What happens if this goes on for 3 more years?” and wait.",
+    ...(money ? [money] : []),
     "Stop sharing after step 5. Deliverables and the investment face to face.",
   ];
 

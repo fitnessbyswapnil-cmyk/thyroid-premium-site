@@ -22,7 +22,7 @@ import { allModesOff, MODE_DEFAULTS, type Modes, type SendMode } from "./send-mo
 import type { WaWebhook } from "./wa-webhook.ts";
 import { ASSESSMENT_RESULT_V2, ASSESSMENT_RESULT_V3, resultButtonReply } from "./welcome-plan.ts";
 import {
-  FREE_CALL_BOOKING_URL,
+  DECODE_PAGE_URL,
   RESULT_REPLY_KIND,
   resultButtonTapsOf,
   runResultButtonReplies,
@@ -389,11 +389,11 @@ test("'I have a question' gets its line, with no link and no lead lookup", async
   assert.equal(looked, 0);
 });
 
-test("'Book my call' with no lead found: the free call's booking page", async () => {
+test("'Book my call' and the lead lookup throws: the reply still goes, with /decode", async () => {
   const w = await world({ bookLink: async () => { throw new Error("Sheets down"); } });
   const out = await quietly(() => runResultButtonReplies([tap()], { trusted: true }, w.deps));
   assert.deepEqual(results(out), ["sent"]);
-  assert.deepEqual(w.sends.map((s) => s.text), [resultButtonReply("book", FREE_CALL_BOOKING_URL)]);
+  assert.deepEqual(w.sends.map((s) => s.text), [resultButtonReply("book", DECODE_PAGE_URL)]);
 });
 
 // ── Her taps in a delivery ───────────────────────────────────────────────────
@@ -440,7 +440,7 @@ test("the webhook answers her tap after the response, only for a verified delive
   assert.match(block, /readModes: sendModes,/);
   assert.match(block, /isOptedOut: \(phone\) => isOptedOut\(phone\),/);
   assert.match(block, /claim: async \(uid, kind, at\) => claimKind\(await getLedgerDb\(\), uid, kind, at\),/);
-  assert.match(block, /bookLink: async \(phone\) => newTimeLink\(await leadIdByPhone\(getSheetsClient, phone\), FREE_CALL_BOOKING_URL\),/);
+  assert.match(block, /bookLink: async \(phone\) => newTimeLink\(await leadIdByPhone\(getSheetsClient, phone\), DECODE_PAGE_URL\),/);
   assert.match(block, /sendText: sendWhatsAppText,/);
   assert.match(block, /appendMessage,/);
 });

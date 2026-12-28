@@ -77,11 +77,11 @@ test("no option label changed when the order did", () => {
     goal: ["Under 5 kg", "5 to 10 kg", "10 to 15 kg", "15 to 20 kg", "More than 20 kg"],
     report: ["Yes, from the last 6 months", "Yes, but it is older", "No, I have not done one"],
     tried: ["No, never", "Yes, under ₹10,000", "Yes, ₹10,000 to ₹25,000", "Yes, more than ₹25,000"],
-    // Reworded on purpose on 24-Dec-2026 (the owner's ₹20,000 brief): the
-    // question states the price and these answer it. The four older answers
-    // are still read for past leads. "Not right now", the one budget answer
-    // that gates (lib/decode-gate.ts), kept its text and its last place.
-    budget: ["Yes, in one payment", "Yes, in 2 parts", "Yes, after I discuss it at home", "Not right now"],
+    // Reworded on purpose on 28-Dec-2026 (owner): the question asks how much
+    // she can invest and these are the ranges. The older answers are still
+    // read for past leads. "Not right now", the one budget answer that gates
+    // (lib/decode-gate.ts), kept its text and its last place.
+    budget: ["₹20,000 to ₹30,000", "₹30,000 to ₹50,000", "₹50,000 or more", "Not right now"],
     decision: ["Yes, I decide on my own", "No, I need to discuss it with my spouse or family"],
     timing: ["This week", "This month", "In a month or two", "Just exploring for now"],
   };
@@ -92,8 +92,8 @@ test("no option label changed when the order did", () => {
   assert.equal(questions().length, 12);
 });
 
-test("the budget question says what the coaching starts at, in the tenth place", () => {
-  assert.ok(QUIZ.includes('q: "The 3-month coaching starts at ₹20,000. If the call shows I can help you, can you invest this?",'));
+test("the budget question asks how much she can invest, in the tenth place", () => {
+  assert.ok(QUIZ.includes('q: "If the call gives you a clear roadmap, how much can you invest in your coaching?",'));
   assert.equal(questions().findIndex((q) => q.id === "budget"), 9);
 });
 

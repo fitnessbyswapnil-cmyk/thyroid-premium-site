@@ -14,7 +14,7 @@ import {
   MONEY_DECISION_KEY, MONEY_DECISION_MAX_AGE_MS,
   decidesTogether, recallMoneyDecision, rememberMoneyDecision, showFamilyBlock,
 } from "./booked-page-family.ts";
-import { BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { partnerAskedAfter } from "./decode-commitment.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -136,17 +136,30 @@ test("saved answer round-trips; stale, future, garbage or missing reads as unkno
   assert.equal(showFamilyBlock(recallMoneyDecision(now, st)), true);
 });
 
-test("she will discuss it at home, then says she decides alone: the block is still shown", () => {
-  const a = { budget: BUDGET_DISCUSS, decision: YES };
+/** What the booked page reads for these answers, through the line the quiz runs
+ *  at the gate (held to these words in a test below). */
+function kept(a: { budget: string; decision: string }): string {
   const st = memStore(); const now = 1_800_000_000_000;
-  // The line the quiz runs at the gate (held to these words in the test below).
   rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision, now, st);
-  assert.equal(showFamilyBlock(recallMoneyDecision(now, st)), true);
-  // Any other budget answer leaves it to the decision answer, as before.
-  for (const budget of [BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, ""]) {
-    const b = { budget, decision: YES };
-    rememberMoneyDecision(partnerAskedAfter(b) === "budget" ? b.budget : b.decision, now, st);
-    assert.equal(showFamilyBlock(recallMoneyDecision(now, st)), false, budget);
+  return recallMoneyDecision(now, st);
+}
+
+test("whatever she can invest, the decision answer is what is kept and what decides the block", () => {
+  for (const budget of [...BUDGET_ANSWERS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, ""]) {
+    for (const decision of [YES, SPOUSE]) {
+      const answer = kept({ budget, decision });
+      assert.equal(answer, decision, `${budget} is not kept`);
+      assert.equal(showFamilyBlock(answer), decision === SPOUSE, budget);
+      assert.equal(decidesTogether(answer), decision === SPOUSE, budget);
+    }
+  }
+});
+
+test("saved before 28-Dec-2026: she will discuss it at home, then says she decides alone, and the block is still shown", () => {
+  for (const decision of [YES, SPOUSE]) {
+    const answer = kept({ budget: BUDGET_DISCUSS, decision });
+    assert.equal(showFamilyBlock(answer), true, decision);
+    assert.equal(decidesTogether(answer), true, decision);
   }
 });
 

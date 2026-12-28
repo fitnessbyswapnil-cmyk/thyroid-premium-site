@@ -5,14 +5,24 @@
  * Reads the answers of every quiz and form that has asked the question. The
  * /decode answers come from lib/budget-answers.
  */
-import { BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import {
+  BUDGET_20_TO_30, BUDGET_30_TO_50, BUDGET_50_PLUS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS,
+} from "./budget-answers.ts";
 
-/** She picks an answer, not a number, so rank by intent: 3 = can fund the
- *  ₹20,000, 2 = may need a gap closed first, 1 = under ₹10,000, 0 = undecided
- *  or not now. */
+/** The three ranges, short enough for the column. */
+const RANGE_SHORT: readonly (readonly [string, string])[] = [
+  [BUDGET_20_TO_30, "₹20–30k"],
+  [BUDGET_30_TO_50, "₹30–50k"],
+  [BUDGET_50_PLUS, "₹50k+"],
+];
+
+/** Rank by intent, not by amount: 3 = can pay ₹20,000 or more, 2 = may need a
+ *  gap closed first, 1 = under ₹10,000, 0 = undecided or not now. */
 export function budgetRank(b: string): number {
   const t = (b || "").trim().toLowerCase();
-  // The /decode quiz since 24-Dec-2026: the question itself states ₹20,000.
+  // The /decode quiz since 28-Dec-2026: she picks a range. All three rank the same.
+  if (BUDGET_RANGES.some((r) => t === r.toLowerCase())) return 3;
+  // The /decode quiz from 24 to 28-Dec-2026, whose question stated ₹20,000.
   if (t === BUDGET_ONE_PAYMENT.toLowerCase() || t === BUDGET_TWO_PARTS.toLowerCase()) return 3;
   if (t === BUDGET_DISCUSS.toLowerCase()) return 2;
   // Older quiz wording.
@@ -31,6 +41,8 @@ export function budgetRank(b: string): number {
 /** The label in the Budget column. */
 export function budgetShort(b: string): string {
   const t = (b || "").trim().toLowerCase();
+  const range = RANGE_SHORT.find(([answer]) => t === answer.toLowerCase());
+  if (range) return range[1];
   // Neither of these names an amount, so neither is shown as a bracket.
   if (t === BUDGET_DISCUSS.toLowerCase()) return "Asks at home";
   if (t === BUDGET_NOT_NOW.toLowerCase()) return "Not now";

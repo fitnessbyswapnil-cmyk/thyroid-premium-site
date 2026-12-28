@@ -340,10 +340,9 @@ function CalcomStep({
 
 export default function SessionBooked() {
   const [show, setShow] = useState(false);
-  // Entitlement to see the calendar, decided by the server. Anyone could open
-  // this URL and book a free consultation while the embed rendered
-  // unconditionally — the page even claimed "Payment received". "checking"
-  // holds the calendar back until /api/booking-access answers.
+  // Entitlement to see the calendar, decided by the server. "checking" holds
+  // the calendar back until /api/booking-access answers, and stays up while a
+  // gated woman is sent back to her score.
   const [access, setAccess] = useState<"checking" | "granted" | "denied">("checking");
   const [step1Data, setStep1Data] = useState<Step1Data | null>(null);
   // Her answer to the recording question ("yes" / "no"), read from the booking
@@ -422,9 +421,11 @@ export default function SessionBooked() {
   // ── Entitlement check ────────────────────────────────────────────────────────
   // Runs once on mount against every identifier we hold: the order id from her
   // link or the localStorage bridge, and the lead id. The server decides; this
-  // only renders the answer.
+  // only renders the answer. No answer in 5 seconds opens the calendar.
   useEffect(() => {
     let cancelled = false;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
     (async () => {
       const p = bookingLinkParams(handoffStore());
       let oid = p.get("order_id") || p.get("orderId") || "";
@@ -447,16 +448,29 @@ export default function SessionBooked() {
         const qs = new URLSearchParams();
         if (oid) qs.set("orderId", oid);
         if (lid) qs.set("leadId", lid);
-        const res = await fetch(`/api/booking-access?${qs.toString()}`, { cache: "no-store" });
-        const json = (await res.json()) as { allowed?: boolean };
-        if (!cancelled) setAccess(json.allowed ? "granted" : "denied");
+        const res = await fetch(`/api/booking-access?${qs.toString()}`, { cache: "no-store", signal: ctl.signal });
+        if (!res.ok) throw new Error(`booking-access ${res.status}`);
+        const json = (await res.json()) as { allowed?: boolean; gated?: boolean };
+        if (cancelled) return;
+        // Her saved answers offer no call: back to her own score, which shows
+        // no booking (app/decode/DecodeQuiz.tsx). replace, so Back does not
+        // bring her here again.
+        if (json.gated && lid) {
+          window.location.replace(`/decode/quiz?leadId=${encodeURIComponent(lid)}`);
+          return;
+        }
+        setAccess(json.allowed ? "granted" : "denied");
       } catch {
-        // The route itself is unreachable. She holds an order id, so she came
-        // through checkout — never strand a paying customer on a network blip.
-        if (!cancelled) setAccess(oid ? "granted" : "denied");
+        // No answer from the route. She holds an order id or a lead id, so the
+        // calendar opens, as it does when the server cannot read the sheet.
+        if (!cancelled) setAccess("granted");
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      ctl.abort();
+    };
   }, []);
 
   // ── The time she picked ──────────────────────────────────────────────────────

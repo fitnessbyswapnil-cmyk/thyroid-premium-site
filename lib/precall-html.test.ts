@@ -6,6 +6,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { BUDGET_ANSWERS, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
 import { buildPrecall, type MarkerRow, type PrecallModel, type QuizFacts } from "./precall.ts";
 import { PRECALL_COPY, precallHtml } from "./precall-html.ts";
 import { MARKER_LIBRARY } from "./precall-markers.ts";
@@ -165,6 +166,15 @@ test("her answers print as she gave them, and an unknown one is left out rather 
   assert.ok(!none.includes("What you told me"), "no answers, no section");
   assert.match(none, /What your report shows/);
   assert.ok(none.includes(PRECALL_COPY.leadNoAnswers));
+});
+
+test("her money answer is never on the page, even when it comes in with her answers", () => {
+  const html = precallHtml(model(TYPICAL));
+  for (const budget of [...BUDGET_ANSWERS, BUDGET_ONE_PAYMENT, "I can invest ₹50,000"]) {
+    const facts: Partial<QuizFacts> & { budget: string } = { ...FACTS, budget };
+    assert.equal(precallHtml(model(TYPICAL, facts)), html, budget);
+    assert.ok(!text(html).includes(budget), budget);
+  }
 });
 
 test("a marker the library does not know prints its value and no explanation", () => {
