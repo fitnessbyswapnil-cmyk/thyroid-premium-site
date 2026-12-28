@@ -1,0 +1,53 @@
+/* /premium-plans: shared rules. The ground, type, buttons and bands come from
+   the shared premium look; this file adds what every section here needs.
+
+   Every rule starts with .premium-plans. Section rules use the prefix
+   `.premium-plans.decode-premium.look-night`, which outranks the shared look
+   without !important. Section CSS lives in css/<section>.css. */
+
+.premium-plans.theme-clinic.decode-premium.look-night {
+  --pp-ease: var(--dp-ease-out);
+  --pp-line-light: rgba(20, 11, 13, 0.1);
+  --pp-line-dark: var(--n-line);
+}
+
+/* White cards on the light bands. */
+.premium-plans.theme-clinic.decode-premium.look-night .band-clinic {
+  --dp-white: #ffffff;
+  --t2: #5e524d;
+  --t3: #5e524d;
+}
+.premium-plans.theme-clinic.decode-premium.look-night .band-clinic .decode-card {
+  background: #ffffff;
+}
+
+/* The fixed bar never covers the start of the plans. */
+.premium-plans #plans {
+  scroll-margin-top: 0;
+}
+
+/* The display face has no rupee sign. Poppins' own is set beside the digits,
+   sized and weighted so the two read as one. */
+.premium-plans.decode-premium.look-night .pp-price {
+  font-family: var(--n-wide), sans-serif;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.premium-plans.decode-premium.look-night .pp-rs {
+  margin-right: 0.04em;
+  font-family: var(--font-dp-head), sans-serif;
+  font-size: 0.96em;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.premium-plans .pp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
