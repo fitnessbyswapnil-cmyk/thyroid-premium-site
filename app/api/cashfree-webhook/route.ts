@@ -440,7 +440,7 @@ export async function POST(req: NextRequest) {
         if (!owner || !paid || written === 'exists') return
         const sale = await sendPaymentSale({
           ...paid, sheetName: LEADS_SHEET_NAME, owner,
-          amount: payment.amount, currency: payment.currency, paidAtMs, nowMs,
+          ref: payment.refId, amount: payment.amount, currency: payment.currency, paidAtMs, nowMs,
         })
         console.log(`[cashfree-webhook] Purchase for ref=${refForLog(ledgerRow.orderRef)}: ${sale.status}`)
       })

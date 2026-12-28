@@ -235,6 +235,20 @@ test("₹10,000 counts and ₹9,999 does not", async () => {
   assert.equal(under.sheet.cell(2, "Paid Amount"), "9999", "still recorded");
 });
 
+test("a payment on a /premium-plans form is never a Purchase, whatever its size; one on a programme form is", async () => {
+  for (const form of ["CFPay_fat-loss-7900_ab12", "CFPay_fat_loss_7900_ab13", "CFPay_fat-loss-5900_ab14"]) {
+    const w = world([ASHA]);
+    await w.pay({ ref: form, amount: 10000 });
+    assert.deepEqual(w.meta, [], form);
+    assert.equal(w.sheet.cell(2, "Paid Amount"), "10000", "still recorded");
+  }
+  for (const form of ["CFPay_PersonalizThyroid_Fat_Lo_ab15", "CFPay_thyroid_ab16"]) {
+    const w = world([ASHA]);
+    await w.pay({ ref: form, amount: 10000 });
+    assert.deepEqual(w.meta.map((e) => e.event_id), ["program_dq_asha"], form);
+  }
+});
+
 // ── Never twice ─────────────────────────────────────────────────────────────
 
 test("two parts: one Purchase, on the first part", async () => {

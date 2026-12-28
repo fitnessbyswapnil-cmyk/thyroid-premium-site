@@ -1,7 +1,16 @@
 import Script from "next/script";
-import { inlineHostGuard } from "@/lib/tracking-host";
+import { inlineHostGuard, inlineNoMetaTest } from "@/lib/tracking-host";
 
 const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-P3S5BXQB";
+
+/**
+ * The container's Meta pixel template: every Meta tag built on it (PageView 75,
+ * Schedule 77, Lead 96, VSLWatch 201 and 202) and nothing else. Naming it in
+ * gtm.blocklist, in the dataLayer before GTM starts, keeps those tags from
+ * running and fbevents.js from loading on that page. A new Meta template in the
+ * container has another id: add it here.
+ */
+const META_TAG_TEMPLATE = "cvt_5RM3Q";
 
 /**
  * GTM, gated to the production host.
@@ -27,6 +36,9 @@ const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-P3S5BXQB";
  * page in the app would lose its static generation to fix a tracking bug.
  * Reading location.hostname at run time costs nothing and is exact.
  *
+ * On a page that sends nothing to Meta (NO_META_PATHS) the container still
+ * loads, with its Meta template blocked.
+ *
  * lib/operator-pages-untracked.test.ts runs this snippet as written.
  */
 export function GTMScript() {
@@ -35,7 +47,7 @@ export function GTMScript() {
       id="gtm-script"
       strategy="afterInteractive"
       dangerouslySetInnerHTML={{
-        __html: `(function(){${inlineHostGuard()}(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${GTM_ID}');})();`,
+        __html: `(function(){${inlineHostGuard()}(function(w,d,s,l,i){w[l]=w[l]||[];if(${inlineNoMetaTest()})w[l].push({'gtm.blocklist':['${META_TAG_TEMPLATE}']});w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${GTM_ID}');})();`,
       }}
     />
   );

@@ -1,6 +1,6 @@
 # Meta tracking: the current map
 
-Updated 25-Dec-2026. This is the one map of what the site sends to the Meta
+Updated 28-Dec-2026. This is the one map of what the site sends to the Meta
 dataset `1004294955172584`. Read it before changing any Meta tracking. It was
 checked against the code and against the live version (v529) of the web GTM
 container `GTM-P3S5BXQB`, which loads from `www.googletagmanager.com`. There is
@@ -37,11 +37,20 @@ sends in all. PageView is not in the ledger and is not retried.
 **Rules for every event**
 - Only `www.swapnilumbarkarfitness.in` sends (`lib/tracking-host.ts`).
   `/admin`, `/crm`, `/inbox`, `/map` and `/r` load no tracking.
+- `/premium-plans` and everything under it send nothing to Meta, from the
+  browser or the server (`NO_META_PATHS`). GA4 and Clarity run there. GTM loads
+  with its Meta tag template, `cvt_5RM3Q`, on `gtm.blocklist`. A payment on a
+  plan form is never a Purchase (`lib/payment-purchase.ts` `isPlanPayment`).
+- Only a booking of the 60-minute Cal.com event is a Schedule. Cal.com names the
+  event in `payload.type`; a booking that names none counts as that call.
 - An event older than 7 days is never sent, and never given a newer date.
-- The owner's own tests: server events go to Test Events when
+- The owner's own tests: server events carry the test code when
   `META_TEST_EVENT_CODE` is set and are not sent when it is not
-  (`lib/owner-filter.ts`). On his own devices the browser pushes `owner_test`
-  in place of `lead` and `schedule`.
+  (`lib/owner-filter.ts`). A test code does not keep an event out of the live
+  data: Meta says events sent with `test_event_code` are not dropped, and are
+  used for targeting and measurement. For a test that must stay out, unset the
+  code or use a separate test dataset. On his own devices the browser pushes
+  `owner_test` in place of `lead` and `schedule`.
 - `custom_data` never holds a quiz answer, a score or a city.
 - Her lead id is removed from the page address before tracking loads.
 
@@ -92,6 +101,20 @@ Events Manager adds up every copy it receives: browser, server, and Meta's own
 copy of the pixel event. Do not compare its total with the ledger. Ads Manager
 counts a pair once.
 
+**Meta's own copy** is the "Conversions API with Meta" setting of the dataset.
+Meta's pixel script (`OpenBridge` in its public config) posts every browser
+event a second time, with the same event id, to a server Meta runs. No code or
+GTM tag here sends it, and an event that has only a server leg has no such copy.
+
+**Two old URL rules** made in Meta's Event Setup Tool are still ACTIVE in the
+pixel's public config (read 28-Dec-2026): `https://swapnilumbarkarfitness.in/confirm-your-call/`
+makes a Purchase (rule 1401285394709463) and
+`https://swapnilumbarkarfitness.in/case-studies/#cta` a Lead (rule
+838007072059321). In a local run of Meta's own script they fire on those exact
+addresses and not on the `www` ones. The bare domain redirects to `www` before
+any page loads, so they send nothing today. The owner deletes them in Events
+Manager → Settings → Event setup tool.
+
 ### 1.3 Per event
 
 **PageView.** The inline `<head>` script sets `window._pageViewId` before GTM
@@ -118,8 +141,8 @@ booking from the hand-off `/session-booked` leaves in the tab's sessionStorage
 (`lib/booking-handoff.ts`), never from the page address, and pushes only when
 that hand-off is there and under 30 minutes old. Where sessionStorage is refused
 there is no browser leg, and the server leg still sends the same id. The server
-leg is `/api/cal-webhook` on BOOKING_CREATED only: a reschedule or a cancel
-sends nothing. There is no direct `fbq` call beside tag 77.
+leg is `/api/cal-webhook` on BOOKING_CREATED of the 60-minute event only: a
+reschedule, a cancel or a booking of another event sends nothing. There is no direct `fbq` call beside tag 77.
 
 **CallHeld** (custom). One sender, `sendCallHeld`, with action_source phone_call
 and event_time = the start of the call. Three callers, all passing the booking

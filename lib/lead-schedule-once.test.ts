@@ -308,10 +308,10 @@ function openBookedPage(tab = session) {
 }
 
 /** Cal.com telling the site about the booking. */
-async function calSays(process: string, uid = UID) {
+async function calSays(process: string, uid = UID, event?: { type: string; length: number }) {
   const body = JSON.stringify({
     triggerEvent: "BOOKING_CREATED",
-    payload: { uid, startTime: SLOT, attendees: [{ name: "Test", email: "test@example.test", phoneNumber: "+919000000001" }] },
+    payload: { uid, ...event, startTime: SLOT, attendees: [{ name: "Test", email: "test@example.test", phoneNumber: "+919000000001" }] },
   });
   const signature = createHmac("sha256", "test").update(body).digest("hex");
   const { POST } = await calWebhook(process);
@@ -340,6 +340,15 @@ test("Schedule: one booking, said twice by the calendar and twice by the webhook
   // Twice to one process, then to another whose memory is empty.
   await calSays("one"); await calSays("one"); await calSays("two");
   assert.deepEqual(meta, [{ name: "Schedule", id: pushed("schedule")[0].event_id }]);
+});
+
+test("Schedule: only the 60-minute call counts; a booking that names no event is that call", async () => {
+  await calSays("one", "bk_Test0011", { type: "15min", length: 15 });
+  await calSays("one", "bk_Test0012", { type: "strategy-call", length: 60 });
+  assert.deepEqual(meta, [], "another event on the account is not a Schedule");
+  await calSays("one", "bk_Test0013", { type: "60min", length: 60 });
+  await calSays("one", "bk_Test0014");
+  assert.deepEqual(meta, [{ name: "Schedule", id: "schedule_bk_Test0013" }, { name: "Schedule", id: "schedule_bk_Test0014" }]);
 });
 
 test("Schedule: each of the four budget answers, on her row, leaves it one Schedule with the id schedule_<uid>", async () => {

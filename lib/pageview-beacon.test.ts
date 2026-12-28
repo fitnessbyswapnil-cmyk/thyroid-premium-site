@@ -207,6 +207,15 @@ test("nothing is posted, and no id minted, on an operator page or off the produc
   }
 });
 
+test("nothing is posted, and no id minted, on the plans page and its questions; a look-alike address posts", () => {
+  for (const [pathname, posts] of [["/premium-plans", 0], ["/premium-plans/start/pro", 0], ["/premium-plans-old", 1]] as const) {
+    const page = fakePage({ pathname });
+    runSnippet(page);
+    assert.equal(page.sent.length, posts, pathname);
+    assert.equal(page.window._pageViewId === undefined, posts === 0, pathname);
+  }
+});
+
 test("when sendBeacon is missing, refuses or throws, a keepalive fetch posts the same body", () => {
   for (const beacon of ["missing", "refuses", "throws"] as const) {
     const page = fakePage({ beacon });
@@ -444,6 +453,6 @@ test("RouteTracker sends the route-change leg only after its host and operator-p
   const send = src.indexOf("sendRouteChangePageView(window);");
   assert.ok(leg > 0 && leg < host, "the landing is counted before any check");
   assert.ok(host < internal && internal < send, "never off-host or on an operator page");
-  assert.match(src, /if \(SERVER_LEG && leg === "route_change"\) \{\s*sendRouteChangePageView\(window\);/);
+  assert.match(src, /if \(SERVER_LEG && leg === "route_change" && !isNoMetaPath\(pathname\)\) \{\s*sendRouteChangePageView\(window\);/);
   assert.match(src, /const SERVER_LEG = !isFlagOn\(process\.env\.NEXT_PUBLIC_DIRECT_PIXEL\);/);
 });

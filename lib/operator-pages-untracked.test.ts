@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { INTERNAL_PATHS, PRODUCTION_HOST, inlineHostGuard, isInternalPath } from "./tracking-host.ts";
+import { INTERNAL_PATHS, NO_META_PATHS, PRODUCTION_HOST, inlineHostGuard, inlineNoMetaTest, isInternalPath, isNoMetaPath } from "./tracking-host.ts";
 
 // The operator pages (/admin, /crm, /inbox) show client names, numbers and
 // health conversations. GTM's container fires Clarity's session recorder and
@@ -75,12 +75,29 @@ test("/crm is still an operator path: on the list, and untracked with or without
   }
 });
 
+// The plans page and its questions send nothing to Meta. Everything else about
+// them is tracked as on any public page.
+const NO_META = ["/premium-plans", "/premium-plans/", "/premium-plans/start/pro", "/premium-plans/start/plan"];
+const NOT_PLANS = ["/premium-plans-old", "/premium", "/decode/premium-plans", ...FUNNEL];
+
+test("the pages that send nothing to Meta: the list, the inline test and a real page behind each", () => {
+  const inline = (pathname: string) => new Function("location", `return ${inlineNoMetaTest()};`)({ pathname }) as boolean;
+  for (const p of NO_META) assert.deepEqual([isNoMetaPath(p), inline(p)], [true, true], p);
+  for (const p of NOT_PLANS) assert.deepEqual([isNoMetaPath(p), inline(p)], [false, false], p);
+  assert.equal(isNoMetaPath(undefined), false);
+  for (const path of NO_META_PATHS) assert.ok(existsSync(join(root, "app", path, "page.tsx")), `app${path}/page.tsx`);
+});
+
 // The GTM snippets, read out of GTM.tsx and filled in the way React fills them.
-// Only the guard and the container id are substituted; the loader host is
+// Only the guard, the plans-page test and the container's own ids are substituted; the loader host is
 // whatever the file says, so the tests below run the URL that actually ships.
 const gtmTsx = readFileSync(join(root, "app/components/tracking/GTM.tsx"), "utf8");
 const fill = (template: string) =>
-  template.replaceAll("${inlineHostGuard()}", inlineHostGuard()).replaceAll("${GTM_ID}", "GTM-TEST");
+  template
+    .replaceAll("${inlineHostGuard()}", inlineHostGuard())
+    .replaceAll("${inlineNoMetaTest()}", inlineNoMetaTest())
+    .replaceAll("${META_TAG_TEMPLATE}", gtmTsx.match(/const META_TAG_TEMPLATE = "([^"]+)";/)?.[1] ?? "${missing}")
+    .replaceAll("${GTM_ID}", "GTM-TEST");
 const scriptTemplate = gtmTsx.match(/__html: `(\(function\(\)\{\$\{inlineHostGuard\(\)\}[\s\S]*?)`,/)?.[1];
 const noscriptTemplate = gtmTsx.match(/__html: `(<iframe[\s\S]*?)`,/)?.[1];
 
@@ -109,6 +126,20 @@ test("the GTM snippet as written loads the container on funnel pages and never o
   };
   for (const p of FUNNEL) assert.equal(loadsGtm(p), true, `GTM must still load on ${p}`);
   for (const p of OPERATOR) assert.equal(loadsGtm(p), false, `GTM must not load on ${p}`);
+});
+
+test("the plans pages load GTM with the Meta template blocked before GTM starts; no other page blocks anything", () => {
+  const pushed = (pathname: string) => {
+    const { inserted, dataLayer } = runGtmSnippet({ hostname: PRODUCTION_HOST, pathname });
+    assert.deepEqual(inserted, [GTM_LOADER], `GTM still loads on ${pathname}`);
+    return dataLayer as Record<string, unknown>[];
+  };
+  for (const p of NO_META) {
+    const dl = pushed(p);
+    assert.deepEqual(dl[0], { "gtm.blocklist": ["cvt_5RM3Q"] }, p);
+    assert.equal(dl[1].event, "gtm.js", p);
+  }
+  for (const p of NOT_PLANS) assert.deepEqual(pushed(p).map((x) => Object.keys(x).sort()), [["event", "gtm.start"]], p);
 });
 
 test("on the production host the container loads from googletagmanager.com, never the Stape host", () => {
@@ -186,5 +217,5 @@ test("the route tracker never pushes a page_view for an operator page", () => {
   const push = src.indexOf("trackPageView(pathname)");
   assert.ok(skip > 0, "RouteTracker checks isInternalPath");
   assert.ok(push > skip, "the operator-page check runs before the page_view push");
-  assert.match(src, /import \{ isInternalPath, isTrackingHost \} from "@\/lib\/tracking-host"/);
+  assert.match(src, /import \{ isInternalPath, isNoMetaPath, isTrackingHost \} from "@\/lib\/tracking-host"/);
 });

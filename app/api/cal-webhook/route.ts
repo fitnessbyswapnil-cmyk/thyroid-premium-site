@@ -50,6 +50,7 @@ import {
   sendCAPIEvent,
   buildUserData,
   getCookieFromReq,
+  type CAPIResult,
 } from '@/lib/server-tracking'
 import { scheduleCustomData } from '@/lib/meta-custom-data'
 import { metaRoutingFor } from '@/lib/owner-filter'
@@ -62,6 +63,7 @@ import { readBookingHint, describeHint, firstSignal } from '@/lib/booking-hints'
 import { getLedgerDb } from '@/lib/ledger'
 import { verifyCalSignature } from '@/lib/cal-signature'
 import { refusalStatus } from '@/lib/webhook-gate'
+import { isFreeCallEvent } from '@/lib/reminder-plan'
 
 // The real confirmation surface (the Cal.com embed is inline on /session-booked;
 // there is no /call-booked/ redirect).
@@ -77,6 +79,8 @@ type CalWebhook = {
   payload?: {
     uid?: string
     title?: string
+    /** The slug of the Cal.com event that was booked: "60min". */
+    type?: string
     startTime?: string
     attendees?: Array<{ name?: string; email?: string; phoneNumber?: string }>
     responses?: Record<string, { value?: unknown } | undefined>
@@ -299,7 +303,12 @@ export async function POST(req: NextRequest) {
       `[cal-webhook] BOOKING_CREATED — sending Schedule CAPI: trigger=${trigger} uid=${uid} event_id=${eventId} test_event_code=${testCode || '(unset)'}`,
     )
 
-    const result = await sendCAPIEvent('Schedule', {
+    // Only the 60-minute call is a Schedule. A booking of any other event on
+    // the account goes through the rest of this route like any booking, and
+    // nothing is sent to Meta for it.
+    const freeCall = isFreeCallEvent(payload.type)
+    if (!freeCall) console.log(`[cal-webhook] not the 60-minute call (event ${payload.type}): Schedule not sent uid=${uid}`)
+    const result: CAPIResult = !freeCall ? { success: true, events_received: 0 } : await sendCAPIEvent('Schedule', {
       eventId, // SAME id as the browser Pixel → Meta dedup
       sourceUrl: SOURCE_URL,
       userData,

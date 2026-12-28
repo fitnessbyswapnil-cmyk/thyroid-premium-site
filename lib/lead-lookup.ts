@@ -21,6 +21,8 @@ import { mergeLeadRows } from "./lead-row-merge.ts";
 import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "./decode-gate.ts";
 import { BLOCKERS_HEADER, THYROID_SCORE_HEADER } from "./leads-header.ts";
 import { storedMarkersHit, storedPatternScore } from "./decode-resume.ts";
+import { callEndOf } from "./next-action.ts";
+import { sessionInstant } from "./reminder-plan.ts";
 
 /**
  * Every lead id the funnel has ever minted fits this: dq_<ms>_<rand>,
@@ -80,7 +82,7 @@ const STRUGGLES_HEADER = "Weight Struggles";
  * shows, so the page she reopens from WhatsApp can show them again. They are
  * numbers only: never which signs, never an answer.
  */
-export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): LeadStatus {
+export function leadStatusFrom(all: (string[] | undefined)[], leadId: string, nowMs: number = Date.now()): LeadStatus {
   const header = (all[0] ?? []).map((h) => String(h ?? "").trim());
   const col = (title: string) => header.lastIndexOf(title);
 
@@ -92,9 +94,13 @@ export function leadStatusFrom(all: (string[] | undefined)[], leadId: string): L
   const sessionDate = cell(col("Session Date"));
   const bookingStatus = cell(col("Booking Status"));
   // A slot exists if a session date was stamped or the booking status says so.
-  // Cancellations must not read as booked.
+  // Cancellations must not read as booked, and neither must a call whose hour
+  // is over: a woman who missed hers picks a new time from the same link, with
+  // no second quiz. A date that cannot be read stays booked.
+  const start = sessionInstant(sessionDate, cell(col("Session Time")));
+  const over = start !== null && callEndOf(start) <= nowMs;
   const booked =
-    (!!sessionDate || /confirm|booked|scheduled/i.test(bookingStatus)) && !/cancel/i.test(bookingStatus);
+    (!!sessionDate || /confirm|booked|scheduled/i.test(bookingStatus)) && !/cancel/i.test(bookingStatus) && !over;
   const gate = normalizeGateOutcome(cell(col(GATE_OUTCOME_HEADER)));
 
   return {

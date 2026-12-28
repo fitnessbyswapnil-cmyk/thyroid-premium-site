@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { trackPageView } from "../../lib/analytics";
 import { isFlagOn } from "./pixel-core";
-import { isInternalPath, isTrackingHost } from "@/lib/tracking-host";
+import { isInternalPath, isNoMetaPath, isTrackingHost } from "@/lib/tracking-host";
 import { sendRouteChangePageView, serverLegForRoute } from "@/lib/pageview-beacon";
 
 // Build-time. While the direct pixel is on, its route-change PageViews are
@@ -42,7 +42,8 @@ export function RouteTracker() {
     // A client-side route change has no browser PageView (tag 75 fires once
     // per document; the pixel has disablePushState on), so its only Meta
     // PageView is this server one, with a fresh pv_ id (lib/pageview-beacon).
-    if (SERVER_LEG && leg === "route_change") {
+    // A page that sends nothing to Meta (NO_META_PATHS) gets none.
+    if (SERVER_LEG && leg === "route_change" && !isNoMetaPath(pathname)) {
       sendRouteChangePageView(window);
     }
   }, [pathname]);

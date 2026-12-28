@@ -183,7 +183,9 @@ export type MetaRouting =
  *    set. A forgotten code must never move a real conversion into Test Events
  *    (it did on 28-Aug: a client's Schedule vanished from ads reporting).
  *  - The owner, with a valid code: sent under that code, so it shows in Test
- *    Events and counts nowhere else.
+ *    Events. Meta does not drop an event for carrying a code: it also reaches
+ *    the dataset and its measurement. To send nothing of his, leave the code
+ *    unset.
  *  - The owner, with no code: not sent. His 28-Nov 11:20 test reached Meta as a
  *    counted Lead, Schedule and QuizComplete.
  *
@@ -225,8 +227,8 @@ export function isOwnerRouting(routing: MetaRouting): boolean {
  * PageView (PageView is anonymous; app/lib/analytics.ts). Its one owner signal
  * is the browser's own word that it is one of his devices, i.e. it holds the
  * dashboard key (lib/pageview-beacon owner_device). That word is not verified
- * and need not be: as the owner it can only go to Test Events or not at all,
- * so it can take that one request out of the real counts, never add to them.
+ * and need not be: as the owner it can only carry the test code or not be sent
+ * at all, so it can never add a visitor.
  * Without it the send is a real visitor's, with no test code, exactly as
  * metaRoutingFor({}) answers. Reads META_TEST_EVENT_CODE here for the same
  * reason metaRoutingFor does.

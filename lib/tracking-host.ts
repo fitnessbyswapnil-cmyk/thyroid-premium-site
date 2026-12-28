@@ -115,3 +115,24 @@ export function inlineHostGuard(): string {
     `if(/^\\/(?:${internal})(?:\\/|$)/.test(location.pathname))return;`
   );
 }
+
+/**
+ * Public pages that send nothing to Meta: the plans page and its questions
+ * (/premium-plans, /premium-plans/start/<plan>). GTM, GA4 and Clarity run there
+ * as everywhere. What is left out is every Meta send: the browser pixel
+ * (GTM.tsx blocks its tag template), the <head> server PageView
+ * (lib/pageview-beacon), the route-change one (RouteTracker) and the relay
+ * (lib/pageview-relay).
+ */
+export const NO_META_PATHS = ["/premium-plans"] as const;
+
+/** True for a page that sends nothing to Meta (see NO_META_PATHS). */
+export function isNoMetaPath(pathname?: string | null): boolean {
+  if (typeof pathname !== "string") return false;
+  return NO_META_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
+/** isNoMetaPath for the page being loaded, as a JavaScript expression for the inline snippets. */
+export function inlineNoMetaTest(): string {
+  return `/^\\/(?:${NO_META_PATHS.map((path) => path.slice(1)).join("|")})(?:\\/|$)/.test(location.pathname)`;
+}
