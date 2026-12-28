@@ -1,5 +1,5 @@
 /* /premium-plans: hero. One column on a phone; from 740px the words sit left
-   and the photo, flush with the top of the page, right. */
+   and the photos right. */
 .premium-plans.decode-premium.look-night .pp-hero__inner {
   width: 100%;
   max-width: 560px;
@@ -54,6 +54,9 @@
   color: var(--n-soft);
   text-wrap: balance;
 }
+.premium-plans.decode-premium.look-night .pp-hero__note b {
+  color: var(--n-ink);
+}
 .premium-plans.decode-premium.look-night .pp-hero__rest {
   margin: 14px 0 0;
   font-family: var(--n-body), sans-serif;
@@ -89,68 +92,44 @@
   color: var(--n-ink);
 }
 
-/* The photo frame. --p is the place of the line: 0 left, 1 right. */
+/* The two photos stand still, side by side, each with its weight under it. */
 .premium-plans.decode-premium.look-night .pp-hero__proof {
-  margin: 22px -16px 0;
+  margin: 26px 0 0;
 }
 .premium-plans.decode-premium.look-night .pp-hero__pair {
-  position: relative;
-  overflow: hidden;
-  aspect-ratio: 7 / 10;
-  background: var(--n-card);
-  cursor: ew-resize;
-  touch-action: pan-y;
-  user-select: none;
-  -webkit-user-select: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 .premium-plans.decode-premium.look-night .pp-hero__shot {
-  position: absolute;
-  inset: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--n-card);
 }
-.premium-plans.decode-premium.look-night .pp-hero__shot--before {
-  clip-path: inset(0 calc(100% - var(--p) * 100%) 0 0);
-}
-/* Both photos are placed so the two faces meet at the line. */
 .premium-plans.decode-premium.look-night .pp-hero__shot img {
-  position: absolute;
-  top: -4.4%;
-  left: 0;
+  display: block;
   width: 100%;
-  max-width: none;
   height: auto;
+  aspect-ratio: 501 / 725;
+  object-fit: cover;
+  object-position: 50% 0;
 }
 .premium-plans.decode-premium.look-night .pp-hero__shot--after img {
-  top: -9%;
-  left: -6%;
-  width: 112%;
-}
-/* The photo ends in the page ground, where the two weights stand. */
-.premium-plans.decode-premium.look-night .pp-hero__fade {
-  position: absolute;
-  inset: 66% 0 0;
-  background: linear-gradient(to bottom, rgba(11, 11, 12, 0), rgba(11, 11, 12, 0.82) 58%, #0b0b0c);
+  object-position: 50% 100%;
 }
 .premium-plans.decode-premium.look-night .pp-hero__kg {
-  position: absolute;
-  bottom: 4px;
   margin: 0;
+  padding: 10px 12px 12px;
   font-family: var(--n-wide), sans-serif;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
   color: var(--n-ink);
 }
-.premium-plans.decode-premium.look-night .pp-hero__kg--before {
-  left: 16px;
-  opacity: clamp(0.25, calc(var(--p) * 4), 1);
-}
-.premium-plans.decode-premium.look-night .pp-hero__kg--after {
-  right: 16px;
-  text-align: right;
+.premium-plans.decode-premium.look-night .pp-hero__shot--after .pp-hero__kg {
   color: var(--n-accent);
-  opacity: clamp(0, calc((1 - var(--p)) * 4), 1);
 }
-.premium-plans.decode-premium.look-night .pp-hero__kg > span:first-child {
+.premium-plans.decode-premium.look-night .pp-hero__kg > span {
   display: block;
   margin-bottom: 4px;
   font-family: var(--n-body), sans-serif;
@@ -160,82 +139,17 @@
   color: var(--n-ink);
 }
 .premium-plans.decode-premium.look-night .pp-hero__kg b {
-  font-size: clamp(50px, 15.4vw, 76px);
+  font-size: clamp(34px, 10vw, 54px);
   font-weight: inherit;
   letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
 }
 .premium-plans.decode-premium.look-night .pp-hero__kg i {
-  font-size: 20px;
+  font-size: 18px;
   font-style: normal;
 }
 
-/* The line and its handle. The line stops above the weights. The layer is as wide as the frame, so moving it by
-   its own width moves the line across the photo. */
-.premium-plans.decode-premium.look-night .pp-hero__wipe {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  transform: translateX(calc(var(--p) * 100%));
-}
-.premium-plans.decode-premium.look-night .pp-hero__wipe::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 20% -1px;
-  width: 2px;
-  background: var(--n-ink);
-}
-.premium-plans.decode-premium.look-night .pp-hero__knob {
-  position: absolute;
-  top: 60%;
-  left: -23px;
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: var(--n-ink);
-  transition: transform 200ms var(--pp-ease);
-}
-.premium-plans.decode-premium.look-night .pp-hero__knob svg {
-  stroke: var(--n-ground);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* The real control: keys and screen readers use it, the frame takes the drag. */
-.premium-plans.decode-premium.look-night .pp-hero__range {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-.premium-plans.decode-premium.look-night .pp-hero__range:focus-visible ~ .pp-hero__wipe .pp-hero__knob {
-  outline: 3px solid var(--n-accent);
-  outline-offset: 3px;
-}
-@media (scripting: none) {
-  .premium-plans.decode-premium.look-night .pp-hero__range,
-  .premium-plans.decode-premium.look-night .pp-hero__knob {
-    display: none;
-  }
-}
-@media (hover: hover) and (pointer: fine) {
-  .premium-plans.decode-premium.look-night .pp-hero__pair:hover .pp-hero__knob {
-    transform: scale(1.1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .premium-plans.decode-premium.look-night .pp-hero__knob {
-    transition: none;
-  }
-}
-
 .premium-plans.decode-premium.look-night .pp-hero__caption {
-  padding: 14px 16px 0;
+  padding: 14px 0 0;
   font-size: 16px;
   line-height: 1.45;
   color: var(--n-soft);
@@ -289,44 +203,13 @@
   color: var(--n-soft);
 }
 
-/* Phone: the weights stand in the top corners, beside the faces, on a soft
-   dark corner each. The line runs the full height. */
-@media (max-width: 739px) {
-  .premium-plans.decode-premium.look-night .pp-hero__fade {
-    inset: 0;
-    background:
-      radial-gradient(ellipse 48% 25% at 0 0, rgba(11, 11, 12, 0.78) 30%, rgba(11, 11, 12, 0)),
-      radial-gradient(ellipse 48% 25% at 100% 0, rgba(11, 11, 12, 0.78) 30%, rgba(11, 11, 12, 0)),
-      linear-gradient(to bottom, rgba(11, 11, 12, 0) 82%, #0b0b0c);
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__kg {
-    top: 11px;
-    bottom: auto;
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__kg > span:first-child {
-    margin-bottom: 0;
-    font-size: 14px;
-    line-height: 1.15;
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__kg b {
-    font-size: clamp(33px, 9.4vw, 54px);
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__kg i {
-    font-size: 16px;
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__wipe::before {
-    bottom: 0;
-  }
-}
-
-/* Two columns. --photo is the photo column: the after photo is drawn 1.12
-   times as wide, so it stays within its own 501px. --w is the word column; the
-   type is sized from it. */
+/* Two columns. --photo is the column with the two photos, --w the word column;
+   the type is sized from it. */
 @media (min-width: 740px) {
   .premium-plans.decode-premium.look-night .pp-hero__inner {
     --gap: clamp(28px, 5vw, 80px);
     --full: min(100vw - 2 * clamp(24px, 4vw, 64px), 1312px);
-    --photo: min((var(--full) - var(--gap)) * 0.46, 446px);
+    --photo: min((var(--full) - var(--gap)) * 0.48, 560px);
     --w: calc(var(--full) - var(--gap) - var(--photo));
     display: grid;
     grid-template-columns: var(--w) minmax(0, 1fr);
@@ -342,7 +225,7 @@
   .premium-plans.decode-premium.look-night .pp-hero__proof {
     grid-row: 1 / 3;
     grid-column: 2;
-    margin: 0;
+    margin: clamp(40px, 6.4vw, 92px) 0 0;
   }
   .premium-plans.decode-premium.look-night .pp-hero__caption {
     padding: 16px 0 0;
@@ -353,18 +236,12 @@
   .premium-plans.decode-premium.look-night .pp-hero__goal {
     font-size: calc(var(--w) * 0.142);
   }
-  .premium-plans.decode-premium.look-night .pp-hero__kg b {
-    font-size: clamp(50px, 7.4vw, 84px);
-  }
   .premium-plans.decode-premium.look-night .pp-hero__coach {
     align-self: end;
     margin-top: 32px;
   }
 }
 @media (min-width: 1024px) {
-  .premium-plans.decode-premium.look-night .pp-hero__pair {
-    aspect-ratio: 2 / 3;
-  }
   .premium-plans.decode-premium.look-night .pp-hero__label {
     font-size: 17px;
   }
@@ -388,17 +265,5 @@
   }
   .premium-plans.decode-premium.look-night .pp-hero__copy .book-block {
     margin-top: 28px;
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__kg {
-    bottom: 8px;
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__kg--before {
-    left: 24px;
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__kg--after {
-    right: 24px;
-  }
-  .premium-plans.decode-premium.look-night .pp-hero__kg i {
-    font-size: 28px;
   }
 }

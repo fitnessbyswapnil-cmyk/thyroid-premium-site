@@ -9,6 +9,8 @@ export const NAV = {
   now: "Price now",
 };
 
+export const WEIGHT = { bar: "Weight in kg", less: "1 kg less", more: "1 kg more", none: "Not set yet" };
+
 export const SEND = {
   button: "Save my answers",
   busy: "Saving",

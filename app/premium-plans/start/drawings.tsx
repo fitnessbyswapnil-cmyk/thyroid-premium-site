@@ -29,38 +29,6 @@ export function Week({ days }: { days: number }) {
   );
 }
 
-const DIAL = { from: 30, to: 250, step: 1.5, r: 270, cx: 160, cy: 286 };
-const at = (kg: number, r: number) => {
-  const t = ((kg - DIAL.from) * DIAL.step * Math.PI) / 180;
-  return [DIAL.cx + r * Math.sin(t), DIAL.cy - r * Math.cos(t)].map((n) => n.toFixed(1)).join(" ");
-};
-const KILOS = Array.from({ length: DIAL.to - DIAL.from + 1 }, (_, i) => DIAL.from + i);
-const ticks = (list: number[], length: number) => list.map((kg) => `M${at(kg, DIAL.r)}L${at(kg, DIAL.r - length)}`).join("");
-const SMALL = ticks(KILOS.filter((kg) => kg % 5), 10);
-const MIDDLE = ticks(KILOS.filter((kg) => kg % 10 === 5), 15);
-const TENS = KILOS.filter((kg) => kg % 10 === 0);
-const LARGE = ticks(TENS, 22);
-
-/** The window of a weighing scale: the ring turns until the weight stands under the needle. */
-export function Dial({ kg }: { kg?: number }) {
-  const shown = clamp(kg ?? 70, DIAL.from, DIAL.to);
-  return (
-    <svg className="pp-q__dial" viewBox="0 0 320 100" data-on={kg !== undefined} aria-hidden="true">
-      <g className="pp-q__ring" style={vars({ "--turn": `${-(shown - DIAL.from) * DIAL.step}deg` })}>
-        <path d={SMALL} />
-        <path d={MIDDLE} />
-        <path className="pp-q__tens" d={LARGE} />
-        {TENS.map((n) => (
-          <text key={n} transform={`translate(${at(n, DIAL.r - 47)}) rotate(${(n - DIAL.from) * DIAL.step})`}>
-            {n}
-          </text>
-        ))}
-      </g>
-      <path className="pp-q__needle" d="M160 5V43" />
-    </svg>
-  );
-}
-
 const TALLEST = 220;
 const y = (cm: number) => 244 - (cm / TALLEST) * 232;
 const FEET = [4, 5, 6, 7].map((f) => ({ cm: f * 30.48, text: `${f} ft` }));
