@@ -397,22 +397,23 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
   // works on 4 things: ..." became three sentences about how he works; the
   // four names stay in the method block, which has its own test below.
   //
-  // 28-Dec-2026 (owner): "I'll help you lose 10+ kg" is the big line and the
-  // one accent. The line under it says what he finds first, then the coaching.
+  // 28-Dec-2026 (owner): the headline is one bold sentence, "lose 10+ kg" its
+  // one accent, with the 90 days in a smaller line. The line under it says what
+  // he finds first, then the coaching.
   const code = rendered("app/decode/page.tsx");
   const hero = heroOf(code);
   assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
   assert.ok(
     hero.includes(
-      '<span className="h1-lead">I&rsquo;ll help you <span className="decode-gold">lose <span className="whitespace-nowrap">10+ kg</span></span></span> <span className="h1-rest">of stuck thyroid weight and get your energy back, with <span className="whitespace-nowrap">90 days</span> of <span className="whitespace-nowrap">1-to-1</span> coaching.</span>',
+      '<span className="h1-lead">I&rsquo;ll help you <span className="decode-gold whitespace-nowrap">lose 10+ kg</span> and get your energy back</span> <span className="h1-rest">with 90 days of 1-to-1 thyroid coaching</span>',
     ),
     "the headline, word for word; the accent is on lose 10+ kg",
   );
-  assert.equal((hero.match(/className="decode-gold"/g) ?? []).length, 1, "one red key phrase in the hero");
+  assert.equal((hero.match(/className="decode-gold[ "]/g) ?? []).length, 1, "one red key phrase in the hero");
   // The line under the headline, word for word (28-Dec-2026, owner's brief).
   // The week-4 promise stood here until then; its own test below says where it
   // is now.
-  assert.equal(plain(hero.match(/<p className="hero-line[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? ""), "First I find what is blocking it. Then food, training and weekly check-ins, built around your routine.");
+  assert.equal(plain(hero.match(/<p className="hero-line[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? ""), "First I find what is blocking it. Then food, training and weekly check-ins.");
   // The results line comes straight after it, above the video.
   assert.match(hero.slice(hero.indexOf('className="hero-line')), /^[^>]*>[\s\S]*?<\/p>\s*<p className="hero-results/);
   assert.ok(!/week 4|L\.E\.A\.N/.test(hero), "the promise is by the price, the method's name in the method block");

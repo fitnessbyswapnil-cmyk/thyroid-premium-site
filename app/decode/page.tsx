@@ -525,18 +525,17 @@ export default function DecodePage() {
                 ships: the old one is not kept as a variant. "90-day" was
                 kept on one line: a wide screen broke it after the hyphen.
 
-                28-Dec-2026 (owner): "I'll help you lose 10+ kg" is the big
-                line and the one accent; the rest of the sentence is smaller.
-                "10+ kg", "90 days" and "1-to-1" each stay on one line. The
-                results line further down goes with the figure:
-                lib/decode-landing.test.ts fails without it. */}
-            <span className="h1-lead">I&rsquo;ll help you <span className="decode-gold">lose <span className="whitespace-nowrap">10+ kg</span></span></span> <span className="h1-rest">of stuck thyroid weight and get your energy back, with <span className="whitespace-nowrap">90 days</span> of <span className="whitespace-nowrap">1-to-1</span> coaching.</span>
+                28-Dec-2026 (owner): one bold sentence, "lose 10+ kg" the one
+                accent and always on one line, and the 90 days in a smaller
+                line under it. The results line further down goes with the
+                figure: lib/decode-landing.test.ts fails without it. */}
+            <span className="h1-lead">I&rsquo;ll help you <span className="decode-gold whitespace-nowrap">lose 10+ kg</span> and get your energy back</span> <span className="h1-rest">with 90 days of 1-to-1 thyroid coaching</span>
           </h1>
 
           {/* 28-Dec-2026 (owner's brief): what he does first, then what the
               coaching is made of. */}
           <p className="hero-line mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
-            First I find what is blocking it. Then food, training and weekly <span className="whitespace-nowrap">check-ins</span>, built around your routine.
+            First I find what is blocking it. Then food, training and weekly <span className="whitespace-nowrap">check-ins.</span>
           </p>
           {/* 28-Dec-2026 (owner): the smallest and the largest loss on the
               before/after photo cards below. lib/decode-landing.test.ts reads

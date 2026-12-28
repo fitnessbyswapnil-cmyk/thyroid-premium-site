@@ -172,40 +172,22 @@
 }
 .theme-clinic.decode-premium.look-night .h1-lead {
   display: block;
-  font-family: var(--font-dp-wide), sans-serif;
-  font-size: clamp(41px, 9.4vw + 5px, 92px);
+  font-family: var(--font-dp-title), sans-serif;
+  font-size: clamp(30px, 9.2vw, 56px);
   font-weight: 800;
-  line-height: 0.98;
-  letter-spacing: -0.012em;
-  text-transform: uppercase;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 .theme-clinic.decode-premium.look-night .h1-rest {
   display: block;
-  max-width: 26ch;
-  margin-top: 18px;
+  margin-top: 12px;
   font-family: var(--font-dp-body), sans-serif;
-  font-size: clamp(21px, 1.6vw + 15px, 32px);
-  font-weight: 600;
-  line-height: 1.28;
+  font-size: clamp(16px, 4.6vw, 25px);
+  font-weight: 700;
+  line-height: 1.3;
   letter-spacing: -0.01em;
-  text-wrap: pretty;
-}
-.theme-clinic.decode-premium.look-night .h1-rest .decode-gold {
-  color: var(--n-accent);
-}
-/* On a phone: "I'll help you" and "lose 10+ kg" take a line each, and the rest
-   of the headline two, so the headline is four lines at 390 px. */
-@media (max-width: 767px) {
-  .theme-clinic.decode-premium.look-night .h1-lead {
-    font-size: clamp(32px, 10vw, 56px);
-  }
-  .theme-clinic.decode-premium.look-night .h1-rest {
-    max-width: none;
-    margin-top: 12px;
-    font-size: 17px;
-    line-height: 1.35;
-    text-wrap: initial;
-  }
+  color: var(--n-ink);
 }
 /* The one accent in the headline. */
 .theme-clinic.decode-premium.look-night .h1-lead .decode-gold {
@@ -734,10 +716,10 @@
 .theme-clinic.decode-premium.look-night :is(.h1-rest, .wall-c .wall-c-headline-quote) {
   font-family: var(--n-body), sans-serif;
 }
-.theme-clinic.decode-premium.look-night :is(.section-label, .dp-head .section-label, .one-tap-q) {
+.theme-clinic.decode-premium.look-night :is(.h1-lead, .section-label, .dp-head .section-label, .one-tap-q) {
   font-family: var(--n-title), sans-serif;
 }
-.theme-clinic.decode-premium.look-night :is(.h1-lead, .hero-stat__num, .coach-intro__num) {
+.theme-clinic.decode-premium.look-night :is(.hero-stat__num, .coach-intro__num) {
   font-family: var(--n-wide), sans-serif;
 }
 .theme-clinic.decode-premium.look-night .wall-c .wall-c-headline:not(.wall-c-headline-quote) .wall-c-loss {
@@ -757,14 +739,6 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--n-soft);
-}
-.theme-clinic.decode-premium.look-night .h1-rest {
-  font-weight: 500;
-  color: #ddd3cd;
-}
-.theme-clinic.decode-premium.look-night .h1-rest .decode-gold {
-  font-weight: 700;
-  color: var(--n-ink);
 }
 .theme-clinic.decode-premium.look-night .dp-mark--tick {
   color: var(--dp-ink);
