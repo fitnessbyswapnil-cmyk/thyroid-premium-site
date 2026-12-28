@@ -216,7 +216,7 @@ test("the coaching block says how the 3 months work, and where the fee is told, 
   // of the counted list.
   const months = code.match(/const MONTHS = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
   assert.deepEqual([...months.matchAll(/month: "([^"]+)", h: "([^"]+)", p: "([^"]+)"/g)].map((m) => m.slice(1).join(" ")), [
-    "Month 1: Find. We find what is holding the weight, from your reports, food, sleep and routine.",
+    "Month 1: Find. We find what is holding the weight, from your reports, food, sleep and routine. Your food and training start here.",
     "Month 2: Move. Every week we look at your weight, inches and energy, and change what is not working.",
     "Month 3: Keep. You learn to hold it through travel, festivals and busy weeks.",
   ]);

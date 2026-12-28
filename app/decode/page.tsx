@@ -269,7 +269,7 @@ const FAQ = [
 // of the counted list of calls, plans and check-ins. The counts are in the
 // Terms and the after-call roadmap (lib/roadmap-copy.ts).
 const MONTHS = [
-  { month: "Month 1:", h: "Find.", p: "We find what is holding the weight, from your reports, food, sleep and routine." },
+  { month: "Month 1:", h: "Find.", p: "We find what is holding the weight, from your reports, food, sleep and routine. Your food and training start here." },
   { month: "Month 2:", h: "Move.", p: "Every week we look at your weight, inches and energy, and change what is not working." },
   { month: "Month 3:", h: "Keep.", p: "You learn to hold it through travel, festivals and busy weeks." },
 ] as const;
