@@ -860,6 +860,16 @@ export type CalBookingForRecentScan = CalBookingPhoneFields & {
 export const CAL_FREE_CALL_EVENT_SLUG = "60min";
 
 /**
+ * Is a booking of this Cal.com event the free 60-minute call? Cal.com names the
+ * event by its slug (`payload.type` in a webhook). A booking that names none
+ * counts as the free call.
+ */
+export function isFreeCallEvent(slug: unknown): boolean {
+  const s = typeof slug === "string" ? slug.trim() : "";
+  return s === "" || s === CAL_FREE_CALL_EVENT_SLUG;
+}
+
+/**
  * What the cron's one date-bounded Cal.com read returned: every booking whose
  * slot starts after `now - FREE_NUDGE_RECENT_BOOKING_DAYS`, all statuses
  * (GET /v2/bookings?afterStart=…, no status filter; checked live on 30-Nov:

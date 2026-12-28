@@ -82,6 +82,15 @@ test("the relay refuses a PageView from an operator page, and still accepts look
   }
 });
 
+test("the relay refuses a PageView from the plans page and its questions, and nothing else", () => {
+  for (const path of ["/premium-plans", "/premium-plans/", "/premium-plans/start/pro", "/premium-plans?utm_source=ig"]) {
+    assert.equal(status({ sourceUrl: `https://www.swapnilumbarkarfitness.in${path}` }), 403, path);
+  }
+  for (const path of ["/premium-plans-old", "/decode?from=/premium-plans", "/"]) {
+    assert.equal(status({ sourceUrl: `https://www.swapnilumbarkarfitness.in${path}` }), 200, path);
+  }
+});
+
 // ── Since the site calls the relay on every page (lib/pageview-beacon) ───────
 
 test("the URL Meta receives keeps only fbclid and utm_*: her name and lead id never leave", () => {

@@ -82,7 +82,7 @@
  * Imports only tracking-host.ts (which imports nothing), with an explicit .ts
  * extension, so `node --test` can load it.
  */
-import { inlineHostGuard } from "./tracking-host.ts";
+import { inlineHostGuard, inlineNoMetaTest } from "./tracking-host.ts";
 
 /** Where both halves post. The route enforces the production host on both ends. */
 export const PAGEVIEW_BEACON_PATH = "/api/events";
@@ -277,8 +277,9 @@ const HEAD_BODY =
 
 /**
  * The inline <head> script: host and operator-page guard, then the landing id
- * (shared with GTM tag 75) and its one server beacon.
+ * (shared with GTM tag 75) and its one server beacon. Nothing on a page that
+ * sends nothing to Meta (lib/tracking-host NO_META_PATHS).
  */
 export function pageViewServerLegSnippet(): string {
-  return `(function(){${inlineHostGuard()}try{${HEAD_BODY}}catch(e){}})();`;
+  return `(function(){${inlineHostGuard()}if(${inlineNoMetaTest()})return;try{${HEAD_BODY}}catch(e){}})();`;
 }

@@ -47,7 +47,7 @@
  * imports), with explicit .ts extensions, so `node --test` can load it.
  */
 import { redactSourceUrl } from "./ledger.ts";
-import { isInternalPath, isTrackingHost, isTrackingUrl, PRODUCTION_HOST } from "./tracking-host.ts";
+import { isInternalPath, isNoMetaPath, isTrackingHost, isTrackingUrl, PRODUCTION_HOST } from "./tracking-host.ts";
 
 export const RELAYED_EVENTS: ReadonlySet<string> = new Set(["PageView"]);
 
@@ -114,8 +114,12 @@ export function checkPageViewRelay(req: RelayRequest): RelayVerdict {
   // snippets already skip them (lib/tracking-host inlineHostGuard); this keeps
   // the public relay from being the one way such a PageView could still reach
   // Meta. isTrackingUrl above guarantees the URL parses.
-  if (isInternalPath(new URL(sourceUrl).pathname)) {
+  const { pathname } = new URL(sourceUrl);
+  if (isInternalPath(pathname)) {
     return { ok: false, status: 403, error: "Forbidden page", reason: "source_url is an operator page" };
+  }
+  if (isNoMetaPath(pathname)) {
+    return { ok: false, status: 403, error: "Forbidden page", reason: "source_url is a page that sends nothing to Meta" };
   }
 
   return { ok: true, eventId, sourceUrl: redactSourceUrl(sourceUrl), ownerDevice: req.ownerDevice === true };

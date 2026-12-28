@@ -124,7 +124,7 @@ test("lead-status answers only what its callers read: no name, no phone, no emai
     rowFor({ "Lead ID": "dq_1764512345678_ab12cd", Name: "Priya Sharma", Phone: "9876543210", Email: "p@example.com", Paid: "Y", "Lead Score": "72", "Gate Outcome": "nurture_timing" }),
     rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Booking Status": "Booked", "Session Date": "2 Dec 2026, 11:00" }),
   ];
-  const s = leadStatusFrom(all, "dq_1764512345678_ab12cd");
+  const s = leadStatusFrom(all, "dq_1764512345678_ab12cd", Date.parse("2026-12-01T06:00:00Z"));
   assert.deepEqual(Object.keys(s).sort(), ["booked", "found", "gate", "markersHit", "patternScore", "score", "sessionDate"]);
   assert.deepEqual(s, { found: true, booked: true, sessionDate: "2 Dec 2026, 11:00", gate: "nurture_timing", score: 72, patternScore: null, markersHit: null });
   const flat = JSON.stringify(s);
@@ -148,6 +148,26 @@ test("lead-status: a cancelled slot is not booked, and an unknown lead is not fo
   const all = [WIDE, rowFor({ "Lead ID": "dq_1764512345678_ab12cd", "Booking Status": "Cancelled", "Session Date": "2 Dec" })];
   assert.deepEqual(leadStatusFrom(all, "dq_1764512345678_ab12cd"), { found: true, booked: false, sessionDate: "", gate: "", score: null, patternScore: null, markersHit: null });
   assert.deepEqual(leadStatusFrom(all, "dq_0000000000000_nobody"), { found: false, booked: false });
+});
+
+test("lead-status: once her call's hour is over she can pick a new time from the same link; until then she is booked", () => {
+  const id = "dq_1764512345678_ab12cd";
+  const wide = [...WIDE, "Session Time"];
+  const row = (cells: Record<string, string>) => wide.map((h) => ({ "Lead ID": id, "Booking Status": "Booked", ...cells })[h] ?? "");
+  const booked = (cells: Record<string, string>, now: string) => leadStatusFrom([wide, row(cells)], id, Date.parse(now)).booked;
+  // The two cells lib/booking-state writes, India time: 6:00 PM is 12:30 UTC.
+  const slot = { "Session Date": "15 Dec 2026 6:00 PM", "Session Time": "18:00" };
+  assert.equal(booked(slot, "2026-12-14T12:30:00Z"), true, "the day before");
+  assert.equal(booked(slot, "2026-12-15T13:29:00Z"), true, "the call is still on");
+  assert.equal(booked(slot, "2026-12-15T13:30:00Z"), false, "the hour is over");
+  assert.equal(booked({ "Session Date": "2026-12-15T12:30:00.000Z" }, "2026-12-16T00:00:00Z"), false, "the older ISO cell");
+  // Nothing readable to judge by: she stays booked, as before.
+  for (const date of ["", "soon", "15 Dec 2026"]) assert.equal(booked({ "Session Date": date }, "2027-02-01T00:00:00Z"), true, date);
+  // She missed one and booked again: the new date is the one that counts.
+  const again = [wide, row(slot), row({ "Session Date": "30 Dec 2026 6:00 PM", "Session Time": "18:00" })];
+  assert.equal(leadStatusFrom(again, id, Date.parse("2026-12-20T00:00:00Z")).booked, true);
+  // The date of a call that is over is not handed out.
+  assert.equal(leadStatusFrom([wide, row(slot)], id, Date.parse("2026-12-20T00:00:00Z")).sessionDate, "");
 });
 
 // The resume link carries her lead id and no score, so the page reads the
