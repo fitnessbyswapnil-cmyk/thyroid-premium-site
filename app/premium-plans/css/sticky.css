@@ -1,1 +1,74 @@
-/* /premium-plans: sticky */
+/* /premium-plans: sticky. The phone bar: price on the left, button on the right. */
+.premium-plans.decode-premium.look-night .pp-sticky {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--n-line);
+  background: var(--n-ground);
+  color: var(--n-ink);
+  visibility: hidden;
+  transform: translateY(100%);
+  transition:
+    transform 320ms var(--pp-ease),
+    visibility 0s 320ms;
+}
+.premium-plans.decode-premium.look-night .pp-sticky[data-up="true"] {
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+.premium-plans.decode-premium.look-night .pp-sticky__text {
+  margin: 0;
+  font-family: var(--n-body), sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--n-soft);
+}
+.premium-plans.decode-premium.look-night .pp-sticky__price {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+.premium-plans.decode-premium.look-night .pp-sticky__price .pp-price {
+  font-size: 22px;
+  color: var(--n-ink);
+}
+/* Two short lines beside the digits. */
+.premium-plans.decode-premium.look-night .pp-sticky__sale {
+  width: min-content;
+  min-width: 4.8em;
+  text-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--n-ink);
+}
+.premium-plans.theme-clinic.decode-premium.look-night .pp-sticky .pp-sticky__button {
+  --cta-bg: var(--n-accent);
+  --cta-fg: #140b0d;
+  --cta-bg-hover: #ffe184;
+  --cta-bg-active: #f2c741;
+  --focus-ring: var(--n-accent);
+  flex: none;
+  width: auto;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 22px;
+}
+@media (min-width: 768px) {
+  .premium-plans.decode-premium.look-night .pp-sticky {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .premium-plans.decode-premium.look-night .pp-sticky {
+    transition: none;
+  }
+}

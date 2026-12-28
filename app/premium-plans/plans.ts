@@ -3,22 +3,24 @@
  * comes from this file and is typed nowhere else. lib/premium-plans.test.ts
  * holds the page to that.
  *
- * To switch a button to Cashfree: open the link, check it shows the right
- * amount, then set `live: true`. While it is false the button opens WhatsApp
- * with the plan's name already typed.
+ * `live: true` sends the payment button to Cashfree. `live: false` sends it to
+ * WhatsApp with the plan's name already typed.
  */
 export type PlanId = "plan" | "pro";
 
-/** Every facility, named once and explained in one plain line. */
+/** Every facility, named once and explained in one short line. */
 export const FACILITIES = {
-  diet: { label: "Diet plan made for you", what: "What to eat at each meal, from food you cook at home." },
-  workout: { label: "Workout plan made for you", what: "Which exercises to do each day, for home or gym." },
-  review: { label: "I review your progress", what: "I go through your progress myself and tell you what to do next." },
-  abs: { label: "Six-pack abs guide", what: "Core training and the food side of visible abs." },
+  diet: { label: "Diet plan", what: "What to eat at each meal, from the food you already eat." },
+  workout: { label: "Workout plan", what: "Which exercises to do on each workout day, at home or in the gym." },
+  fatLoss: { label: "Fat loss schedule", what: "What to do each week to bring body fat down." },
+  grocery: { label: "Grocery list", what: "What to buy each week for your diet plan." },
+  tracker: { label: "Tracker and planner", what: "Plan your week. Log your food, weight and workouts." },
+  demos: { label: "Exercise demos", what: "Short demos that show how to do your exercises." },
+  app: { label: "App access", what: "Everything in one place, on your phone." },
+  abs: { label: "Abs builder plan", what: "Training for your abs. How much shows depends on your body fat." },
+  muscle: { label: "Muscle building schedule", what: "Which muscles to train on which day, and how to add weight." },
+  review: { label: "Progress review by Swapnil", what: "I check your progress and tell you what to change." },
   recipes: { label: "Recipe book", what: "Simple recipes that fit your plan." },
-  tracking: { label: "Progress tracking", what: "Log your weight and workouts in the app." },
-  guide: { label: "Workout guide with exercise demos", what: "See how to do each exercise the right way." },
-  app: { label: "App access", what: "Your plans and progress in one place, on your phone." },
 } as const;
 
 /** What one plan gives for one facility. `false` means it is not in this plan. */
@@ -40,9 +42,10 @@ export type Plan = {
 export const MONTHS = 3;
 const DAYS = 90;
 
-/** The last day of the launch price, India time. */
+/** The last day of the New Year sale price, India time. */
 export const launchEndsOn = "2027-01-31";
-export const LAUNCH_LINE = "Launch price till 31 January 2027";
+export const SALE_NAME = "New Year sale";
+export const LAUNCH_LINE = `${SALE_NAME} price till 31 January 2027`;
 
 /** False from the first moment of 1 February 2027 in India. */
 export const isLaunchOn = (now: number) => now <= Date.parse(`${launchEndsOn}T23:59:59.999+05:30`);
@@ -52,42 +55,48 @@ export const PLANS: readonly Plan[] = [
   {
     id: "pro",
     name: "Fat Loss Pro",
-    what: "A new diet and workout plan every month, with my review every 2 weeks.",
-    forWho: "You want your plan changed as your body changes.",
+    what: "Lose fat, build muscle and train your abs, with a new plan every month.",
+    forWho: "For you if you want your plan changed as your body changes.",
     regular: 10000,
     launch: 7900,
     rows: [
-      { facility: "diet", value: "A new one every month (3)" },
-      { facility: "workout", value: "A new one every month (3)" },
-      { facility: "review", value: "Every 2 weeks, in the app" },
+      { facility: "diet", value: "New every month, 3 in all" },
+      { facility: "workout", value: "New every month, 3 in all" },
       { facility: "abs", value: "Included" },
+      { facility: "muscle", value: "Included" },
+      { facility: "review", value: "Every 2 weeks, in the app" },
       { facility: "recipes", value: "Included" },
-      { facility: "tracking", value: "Included" },
-      { facility: "guide", value: "Included" },
+      { facility: "fatLoss", value: "Included" },
+      { facility: "grocery", value: "Included" },
+      { facility: "tracker", value: "Included" },
+      { facility: "demos", value: "Included" },
       { facility: "app", value: "3 months" },
     ],
     cashfree: "https://payments.cashfree.com/forms/fat-loss-7900",
-    live: false,
+    live: true,
   },
   {
     id: "plan",
     name: "Fat Loss Plan",
-    what: "One diet plan and one workout plan for the full 3 months.",
-    forWho: "You want a clear plan and can follow it yourself.",
+    what: "Lose fat with one diet plan and one workout plan for 3 months.",
+    forWho: "For you if you want a clear plan and can follow it yourself.",
     regular: 8000,
     launch: 5900,
     rows: [
       { facility: "diet", value: "1 plan" },
-      { facility: "workout", value: "1 plan, home or gym" },
-      { facility: "tracking", value: "Included" },
-      { facility: "guide", value: "Included" },
+      { facility: "workout", value: "1 plan" },
+      { facility: "fatLoss", value: "Included" },
+      { facility: "grocery", value: "Included" },
+      { facility: "tracker", value: "Included" },
+      { facility: "demos", value: "Included" },
       { facility: "app", value: "3 months" },
-      { facility: "review", value: false },
       { facility: "abs", value: false },
+      { facility: "muscle", value: false },
+      { facility: "review", value: false },
       { facility: "recipes", value: false },
     ],
     cashfree: "https://payments.cashfree.com/forms/fat-loss-5900",
-    live: false,
+    live: true,
   },
 ];
 
@@ -108,11 +117,16 @@ const WHATSAPP = "https://wa.me/919104393630";
 const whatsapp = (text: string) => `${WHATSAPP}?text=${encodeURIComponent(text)}`;
 export const QUESTION_LINK = whatsapp("Hi Swapnil, I have a question about the 3-month plans");
 
-export const planHref = (p: Plan) => (p.live ? p.cashfree : whatsapp(`Hi Swapnil, I want the ${p.name} plan`));
+/** A plan button opens the questions; the payment link comes after them. */
+export const planHref = (p: Plan) => `/premium-plans/start/${p.id}`;
+export const payHref = (p: Plan) => (p.live ? p.cashfree : whatsapp(`Hi Swapnil, I want ${p.name}`));
 export const planButton = (p: Plan) => `Get ${p.name} · ${rupees(p.launch)}`;
-/** The one line under a plan button. It says where the tap goes. */
+export const payButton = (p: Plan) => (p.live ? `Pay ${rupees(p.launch)} on Cashfree` : "Get the payment link on WhatsApp");
+/** The line under a plan button. It says what comes next. */
+export const planLine = `A few questions first, then one payment for ${MONTHS} months.`;
 export const payLine = (p: Plan) =>
   p.live
-    ? `One payment for ${MONTHS} months. UPI, card or net banking on Cashfree.`
-    : `One payment for ${MONTHS} months. Opens WhatsApp for the payment link.`;
-export const ALL_LIVE = PLANS.every((p) => p.live);
+    ? `One payment for ${MONTHS} months. UPI, card or net banking.`
+    : `One payment for ${MONTHS} months. I send the link on WhatsApp.`;
+/** For a visitor who should ask a doctor before starting. */
+export const DOCTOR_LINK = whatsapp("Hi Swapnil, I want to ask about the 3-month plans before I start");

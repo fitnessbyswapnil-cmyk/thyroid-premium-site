@@ -11,7 +11,7 @@
  * What it holds: the §2 notice word for word, every link's href, new-tab
  * links carrying rel="noopener" (mailto excepted), Email and year read from
  * LEGAL_DETAILS rather than typed, and no footer on the operator tools.
- * /decode and its quiz carry one short line of the same links instead of the
+ * /decode, its quiz and /premium-plans carry one short line of the same links instead of the
  * full footer; the full one is checked on "/" and "/privacy".
  */
 import { test } from "node:test";
@@ -81,13 +81,13 @@ const links = (html: string) =>
     label: attrs.match(/aria-label="([^"]*)"/)?.[1],
   }));
 
-const PUBLIC = ["/", "/decode", "/decode/quiz", "/privacy", "/terms-of-service", "/refund-policy",
+const PUBLIC = ["/", "/decode", "/decode/quiz", "/premium-plans", "/privacy", "/terms-of-service", "/refund-policy",
   "/session-booked", "/booking-confirmed", "/payment-success", "/administrator", "/crm-guide"];
 const INTERNAL = ["/admin", "/admin/today", "/crm", "/crm/x", "/inbox", "/inbox/thread",
   "/quiz-lab", "/quiz-lab/casefile", "/quiz-lab/consultation", "/quiz-lab/signature"];
 /** Pages the full footer's wording is checked on, and pages with the short line. */
 const FULL = ["/", "/privacy"];
-const SHORT = ["/decode", "/decode/quiz"];
+const SHORT = ["/decode", "/decode/quiz", "/premium-plans", "/premium-plans/x"];
 
 test("the notice reads exactly as §2 of the developer instructions", () => {
   for (const p of FULL) assert.equal(paragraph(render(p), "legal-footer__notice"), NOTICE, p);
@@ -130,7 +130,7 @@ test("the notice links to the two policies", () => {
 });
 
 test("every page link opens a new tab with rel=noopener; the mailto does not", () => {
-  for (const [p, count] of [["/", 6], ["/privacy", 6], ["/decode", 4], ["/decode/quiz", 4]] as const) {
+  for (const [p, count] of [["/", 6], ["/privacy", 6], ["/decode", 4], ["/decode/quiz", 4], ["/premium-plans", 4]] as const) {
     const all = links(render(p));
     assert.equal(all.length, count, p);
     for (const l of all) {
@@ -155,7 +155,7 @@ test("the copyright line takes its year from LEGAL_DETAILS", () => {
   }
 });
 
-test("/decode and its quiz get one short line: Terms · Refunds · Privacy · Contact", () => {
+test("/decode, its quiz and /premium-plans get one short line: Terms · Refunds · Privacy · Contact", () => {
   for (const p of SHORT) {
     const html = render(p);
     assert.equal(paragraph(html, "legal-footer__links"), "Terms · Refunds · Privacy · Contact", p);
@@ -185,8 +185,10 @@ test("the short line is all there is: no notice, no copyright line", () => {
 
 test("only whole path segments get the short line; look-alike paths keep the full footer", () => {
   const full = render("/");
-  for (const p of ["/decode-x", "/decode-x/quiz", "/decoder", "/x/decode"]) assert.equal(render(p), full, p);
+  for (const p of ["/decode-x", "/decode-x/quiz", "/decoder", "/x/decode",
+    "/premium-plans-x", "/premium-plans-x/y", "/premium-plansx", "/x/premium-plans"]) assert.equal(render(p), full, p);
   assert.equal(render("/decode/quiz/x"), render("/decode"));
+  assert.equal(render("/premium-plans/x"), render("/decode"));
 });
 
 test("email and year are never typed into the component", () => {

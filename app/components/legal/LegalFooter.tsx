@@ -18,7 +18,7 @@
  * not; nothing appears or vanishes after load. lib/legal/footer.test.ts
  * renders this file for real and checks both.
  *
- * /decode and everything below it (the quiz) get one short line of the same
+ * /decode, /premium-plans and all paths below them get one short line of the same
  * four links instead, with no notice and no copyright line. The path decides
  * that during prerendering too, so the full footer never flashes there.
  *
@@ -40,6 +40,7 @@ export default function LegalFooter() {
   const pathname = usePathname() ?? "";
   if (NO_FOOTER.some((p) => isUnder(pathname, p))) return null;
   if (isUnder(pathname, "/decode")) return <ShortFooter />;
+  if (isUnder(pathname, "/premium-plans")) return <ShortFooter />;
 
   return (
     <footer className="legal-footer">

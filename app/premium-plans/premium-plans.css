@@ -36,11 +36,15 @@
   white-space: nowrap;
 }
 .premium-plans.decode-premium.look-night .pp-rs {
-  margin-right: 0.04em;
+  display: inline-block;
+  margin-right: 0.12em;
   font-family: var(--font-dp-head), sans-serif;
-  font-size: 0.96em;
+  font-size: 0.955em;
   font-weight: 700;
   letter-spacing: 0;
+  -webkit-text-stroke: 0.018em currentColor;
+  transform: scaleX(1.14);
+  transform-origin: 0 50%;
 }
 
 .premium-plans .pp-sr {

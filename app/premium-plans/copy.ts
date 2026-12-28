@@ -6,14 +6,15 @@
  * GOAL_NOTE stands next to it at reading size. lib/premium-plans.test.ts fails
  * if the figure shows without the note.
  */
-import { ALL_LIVE, BASIC, EXTRA_FOR_PRO, FROM_PRICE, MONTHS, PRO, rupees } from "./plans";
+import { BASIC, EXTRA_FOR_PRO, FROM_PRICE, MONTHS, PRO, rupees } from "./plans";
+import { QUESTIONS } from "./start/quiz";
 
 export const COACH_LINE = "fat loss coach";
-export const CERT_LINE = "ACE · INFS · BLS certified";
+export const CERT_LINE = "Certificates: ACE · INFS · BLS";
 
 export const GOAL_KG = "10 to 12 kg";
 export const GOAL_NOTE =
-  "A goal, not a guarantee. It fits if you have that much to lose. Results differ from person to person.";
+  "A goal, not a guarantee. It is for people who have that much to lose. Results differ from person to person.";
 
 export const HERO = {
   label: "For busy men and women",
@@ -24,18 +25,18 @@ export const HERO = {
   under: `${MONTHS} months · from ${rupees(FROM_PRICE)}`,
 };
 
-export const WALL = { label: "Results", title: "Real clients. Real photos.", chats: "From their WhatsApp chats" };
+export const WALL = { label: "Results", title: "Real clients. Real photos.", chats: "WhatsApp chats from two more clients" };
 
 export const WORK_ON = {
   label: "More than weight",
   title: "What we work on",
   tiles: [
-    { h: "Less belly fat", p: "Food and training that bring body fat down." },
-    { h: "More muscle", p: "Enough protein, and workouts that build." },
+    { h: "Less belly fat", p: "Food and training aimed at lowering body fat." },
+    { h: "More muscle", p: "Enough protein, and workouts that build muscle." },
     { h: "More strength", p: "Lift a little more as the weeks go by." },
-    { h: "Better stamina", p: "Climb stairs without stopping for breath." },
+    { h: "Better stamina", p: "Workouts that get a little harder as you get fitter." },
     { h: "More energy in the day", p: "Meals planned around your work hours." },
-    { h: "Better food habits", p: "Eat well at home, at work and at weddings." },
+    { h: "Better food habits", p: "Regular meals, from food you already eat." },
   ],
 };
 
@@ -57,22 +58,23 @@ export const WHY = {
   },
 };
 
-export type InsideIcon = "diet" | "workout" | "progress" | "guide" | "abs" | "recipe";
-export const INSIDE: { label: string; title: string; cards: { icon: InsideIcon; h: string; p: string; pro?: true }[] } = {
+export type InsideIcon = "diet" | "workout" | "fatLoss" | "grocery" | "tracker" | "demos" | "abs" | "muscle" | "review" | "recipes";
+export const INSIDE: { label: string; title: string; both: string; pro: string; cards: { icon: InsideIcon; h: string; p: string; pro?: true }[] } = {
   label: "What is inside",
-  title: "Everything you need for 3 months",
+  title: "What you get for 3 months",
+  both: "In both plans",
+  pro: `Only in ${PRO.name}`,
   cards: [
-    { icon: "diet", h: "Diet plan", p: "Made for your body, with food you cook at home." },
+    { icon: "diet", h: "Diet plan", p: "Made for your body, from the home food you already eat." },
     { icon: "workout", h: "Workout plan", p: "For home or gym, at your level." },
-    { icon: "progress", h: "Progress tracking", p: "Your weight and workouts in one place." },
-    { icon: "guide", h: "Workout guide", p: "A demo for each exercise, so you do it right." },
-    {
-      icon: "abs",
-      h: "Six-pack abs guide",
-      p: "Core training and the food side of visible abs. How much shows depends on your body fat.",
-      pro: true,
-    },
-    { icon: "recipe", h: "Recipe book", p: "Simple recipes that fit your plan.", pro: true },
+    { icon: "fatLoss", h: "Fat loss schedule", p: "What to do each week to bring body fat down." },
+    { icon: "grocery", h: "Grocery list", p: "What to buy each week." },
+    { icon: "tracker", h: "Tracker and planner", p: "Your food, weight and workouts in one place." },
+    { icon: "demos", h: "Exercise demos", p: "See how to do your exercises." },
+    { icon: "abs", h: "Abs builder plan", p: "Training for your abs. How much shows depends on your body fat.", pro: true },
+    { icon: "muscle", h: "Muscle building schedule", p: "Which muscles to train on which day.", pro: true },
+    { icon: "review", h: "Progress review", p: "I check your progress every 2 weeks, in the app.", pro: true },
+    { icon: "recipes", h: "Recipe book", p: "Simple recipes that fit your plan.", pro: true },
   ],
 };
 
@@ -87,20 +89,16 @@ export const PLANS_HEAD = {
   label: "The plans",
   title: "Pick your plan",
   sub: "Both run for 3 months. Both are made for you.",
-  between: `${rupees(EXTRA_FOR_PRO)} more gets you 2 more diet plans, 2 more workout plans, a review every 2 weeks, the abs guide and the recipe book.`,
+  between: `${rupees(EXTRA_FOR_PRO)} more gets you a new plan every month, the abs builder, the muscle schedule, my reviews and the recipe book.`,
 };
-
-const PAY_STEP = ALL_LIVE
-  ? { h: "Pay on Cashfree.", p: "One payment for the full 3 months." }
-  : { h: "Message me and pay.", p: "I send the payment link on WhatsApp. One payment for the full 3 months." };
 
 export const START = {
   label: "How it starts",
   title: "Three steps to start",
   steps: [
-    PAY_STEP,
-    { h: "Fill a form.", p: "It asks about your body, food and routine." },
-    { h: "Get your plan.", p: "Your plan and app login come within 3 working days of the form." },
+    { h: `Answer ${QUESTIONS.length} questions.`, p: "About your body, food and routine. It takes about 2 minutes." },
+    { h: "Pay on Cashfree.", p: `One payment for the full ${MONTHS} months.` },
+    { h: "Get your plan.", p: "Your plan and app login come within 3 working days of payment." },
   ],
 };
 
@@ -109,7 +107,7 @@ export const COACH = {
   title: "Hi, I am Swapnil.",
   lines: [
     "I build your plan around your body, your food and your work hours.",
-    "I am certified in training, nutrition and basic life support.",
+    "My certificates: ACE for training, INFS for nutrition, BLS for basic life support.",
     "On Pro, I review your progress every 2 weeks.",
   ],
 };
@@ -135,17 +133,17 @@ export const FAQ: { label: string; title: string; items: Faq[] } = {
   items: [
     {
       q: "Will I lose 10 to 12 kg in 3 months?",
-      a: `${GOAL_NOTE} Your start weight, food, sleep and training all matter. The client photos here are from 1-to-1 coaching.`,
+      a: `I cannot promise that. ${GOAL_NOTE} Your start weight, food, sleep and training all matter. The client photos here are from 1-to-1 coaching, not from these two plans.`,
     },
     {
       q: "What happens after I pay?",
-      a: "You get a form about your body, food and routine. Fill it the same day if you can. Your plan and app login come within 3 working days of the form.",
+      a: "I make your plan from the answers you gave before paying. Your plan and app login come within 3 working days of payment.",
     },
     { q: "Will I have to stop roti and rice?", a: "No. Your plan is built on the food you already eat." },
-    { q: "Can I do this at home?", a: "Yes. Tell me what equipment you have. No equipment is fine too." },
+    { q: "Can I do this at home?", a: "Yes. Tell me in the questions what equipment you have." },
     {
       q: "Which plan should I take?",
-      a: `Take ${BASIC.name} if you can follow one plan on your own. Take ${PRO.name} if you want a new plan every month and my review every 2 weeks.`,
+      a: `Take ${BASIC.name} if you can follow one plan on your own. Take ${PRO.name} if you also want abs and muscle training, a new plan every month and my review every 2 weeks.`,
     },
     { q: "Do I get calls with you?", a: "No. These two plans run in the app. Pro has my review every 2 weeks." },
     {
@@ -161,6 +159,11 @@ export const FAQ: { label: string; title: string; items: Faq[] } = {
   ],
 };
 
-export const LAST = { label: "Start now", title: "Start your 3 months", question: "Have a question? WhatsApp me." };
+export const LAST = {
+  label: "Last step",
+  title: "Start your 3 months",
+  question: "Have a question? WhatsApp me.",
+  note: "Individual results vary. This is fitness coaching, not medical advice.",
+};
 
 export const STICKY = { text: `3-month plans from ${rupees(FROM_PRICE)}`, button: "See plans" };

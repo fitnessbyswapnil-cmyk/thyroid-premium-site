@@ -21,6 +21,7 @@ import "./css/who.css";
 import "./css/faq.css";
 import "./css/last.css";
 import "./css/sticky.css";
+import "./css/start-quiz.css";
 
 // The same five self-hosted faces and options as the other sales page, so the
 // build emits one copy of each file.

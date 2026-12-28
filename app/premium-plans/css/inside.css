@@ -1,1 +1,904 @@
-/* /premium-plans: inside */
+/* /premium-plans: inside. Ten small pictures in two groups.
+   Phone and tablet: two across, with the wide ones on their own row.
+   From 1024px: a 12-column bento, and one framed panel for Pro.
+   Each card has data-reveal="self": .reveal-wait is the start state, and the
+   card without it is the finished picture. */
+
+.premium-plans.decode-premium.look-night .pp-in-group {
+  max-width: 560px;
+  margin: 0 auto;
+}
+.premium-plans.decode-premium.look-night .pp-in-title {
+  margin: 0 0 16px;
+  font-family: var(--n-title), sans-serif;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-align: center;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night :is(.pp-in-grid, .pp-in-grid ol, .pp-in-grid ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.premium-plans.decode-premium.look-night .pp-in-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* ── One card ─────────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px 14px 18px;
+  border-radius: 12px;
+  background: var(--n-card);
+}
+.premium-plans.decode-premium.look-night .pp-in-art {
+  display: grid;
+  place-items: center;
+  height: 124px;
+}
+.premium-plans.decode-premium.look-night .pp-in-art svg {
+  display: block;
+}
+.premium-plans.decode-premium.look-night .pp-in-text h4 {
+  margin: 0;
+  font-family: var(--n-title), sans-serif;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night .pp-in-text p {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--n-soft);
+  text-wrap: balance;
+}
+/* Wide cards: picture left, words right. */
+.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs) {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+}
+.premium-plans.decode-premium.look-night .pp-in-card--muscle {
+  grid-column: 1 / -1;
+}
+.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs, .pp-in-card--muscle) h4 {
+  font-size: 19px;
+}
+.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs, .pp-in-card--muscle) .pp-in-text p {
+  font-size: 16px;
+}
+
+/* ── The Pro frame: one card, hairlines inside ────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-group--pro {
+  position: relative;
+  margin-top: 52px;
+  border-radius: 12px;
+  background: var(--n-card);
+  box-shadow: inset 0 0 0 2px var(--n-accent);
+}
+.premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-title {
+  position: absolute;
+  top: -17px;
+  left: 50%;
+  margin: 0;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--n-accent);
+  font-family: var(--n-body), sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 34px;
+  white-space: nowrap;
+  color: #140b0d;
+  transform: translateX(-50%);
+}
+.premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-grid {
+  gap: 0;
+  padding: 18px 2px 2px;
+}
+.premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card {
+  border-radius: 0;
+  background: none;
+}
+.premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card + .pp-in-card {
+  border-top: 1px solid var(--n-line);
+}
+.premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--recipes {
+  border-left: 1px solid var(--n-line);
+}
+
+/* ── Diet ─────────────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-card--diet .pp-in-art {
+  height: 136px;
+}
+.premium-plans.decode-premium.look-night .pp-in-diet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+}
+.premium-plans.decode-premium.look-night .pp-in-plate {
+  flex: none;
+  width: 136px;
+  height: 136px;
+}
+.premium-plans.decode-premium.look-night .pp-in-pop {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.premium-plans.decode-premium.look-night .pp-in-meals {
+  display: none;
+}
+
+/* ── Workout ──────────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-work {
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  width: 100%;
+}
+.premium-plans.decode-premium.look-night .pp-in-work > svg {
+  width: 100%;
+  max-width: 150px;
+}
+.premium-plans.decode-premium.look-night .pp-in-sets {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night .pp-in-sets span {
+  display: flex;
+  gap: 5px;
+}
+.premium-plans.decode-premium.look-night .pp-in-sets i {
+  position: relative;
+  width: 26px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(250, 246, 241, 0.16);
+}
+.premium-plans.decode-premium.look-night .pp-in-sets i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: var(--n-accent);
+  transform-origin: 0 50%;
+}
+
+/* ── Twelve weeks ─────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-weeks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+  max-width: 220px;
+  height: 100%;
+}
+.premium-plans.decode-premium.look-night .pp-in-weeks li {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(250, 246, 241, 0.2);
+  font-family: var(--n-wide), sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night .pp-in-weeks li::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: rgba(250, 246, 241, 0.17);
+}
+.premium-plans.decode-premium.look-night .pp-in-weeks li:last-child::before {
+  background: var(--n-accent);
+}
+.premium-plans.decode-premium.look-night .pp-in-weeks li:last-child {
+  color: #140b0d;
+}
+.premium-plans.decode-premium.look-night .pp-in-weeks span {
+  position: relative;
+}
+
+/* ── Paper: the shopping list and the review note ─────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-paper {
+  border-radius: 8px;
+  background: var(--n-paper);
+  color: #140b0d;
+}
+.premium-plans.decode-premium.look-night .pp-in-grid .pp-in-shop {
+  display: grid;
+  gap: 9px;
+  width: 100%;
+  max-width: 172px;
+  padding: 13px 14px;
+  transform: rotate(-2.5deg);
+}
+.premium-plans.decode-premium.look-night .pp-in-shop li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.premium-plans.decode-premium.look-night .pp-in-shop svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.premium-plans.decode-premium.look-night .pp-in-tick {
+  transform-origin: 10px 10px;
+}
+
+/* ── Tracker ──────────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-track {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 340px;
+}
+.premium-plans.decode-premium.look-night .pp-in-line {
+  position: relative;
+  height: 72px;
+  border-bottom: 1px solid var(--n-line);
+}
+.premium-plans.decode-premium.look-night .pp-in-line svg {
+  width: 100%;
+  height: 100%;
+}
+/* The last point of the line: 130/140 across, 47/60 down. */
+.premium-plans.decode-premium.look-night .pp-in-line i {
+  position: absolute;
+  top: 78.33%;
+  left: 92.86%;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  border-radius: 50%;
+  background: var(--n-accent);
+  box-shadow: 0 0 0 3px var(--n-card);
+}
+.premium-plans.decode-premium.look-night .pp-in-track ol {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.premium-plans.decode-premium.look-night .pp-in-track li {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--n-soft);
+}
+.premium-plans.decode-premium.look-night .pp-in-track li i {
+  position: relative;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(250, 246, 241, 0.26);
+}
+.premium-plans.decode-premium.look-night .pp-in-track li[data-on="true"] i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--n-ink);
+}
+
+/* ── Exercise demo ────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-video {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #332326;
+}
+.premium-plans.decode-premium.look-night .pp-in-video > svg {
+  height: 78%;
+  margin-top: 8px;
+}
+.premium-plans.decode-premium.look-night .pp-in-video p {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night .pp-in-video p svg {
+  width: 10px;
+  height: 10px;
+}
+.premium-plans.decode-premium.look-night .pp-in-video > i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: var(--n-accent);
+  transform: scaleX(0.7);
+  transform-origin: 0 50%;
+}
+/* Each part turns on its own joint: ankle, knee, hip, shoulder. */
+.premium-plans.decode-premium.look-night .pp-in-shin {
+  transform: rotate(27deg);
+  transform-origin: 80px 96px;
+}
+.premium-plans.decode-premium.look-night .pp-in-thigh {
+  transform: rotate(-100deg);
+  transform-origin: 80px 71px;
+}
+.premium-plans.decode-premium.look-night .pp-in-torso {
+  transform: rotate(108deg);
+  transform-origin: 80px 46px;
+}
+.premium-plans.decode-premium.look-night .pp-in-arm {
+  transform: rotate(-122deg);
+  transform-origin: 80px 23px;
+}
+
+/* ── Abs ──────────────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-card--abs .pp-in-art {
+  height: 190px;
+}
+.premium-plans.decode-premium.look-night .pp-in-abs {
+  height: 100%;
+  -webkit-mask-image: linear-gradient(transparent, #000 22%);
+  mask-image: linear-gradient(transparent, #000 22%);
+}
+
+/* ── Muscle days ──────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-card--muscle .pp-in-art {
+  height: auto;
+}
+.premium-plans.decode-premium.look-night .pp-in-split {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+.premium-plans.decode-premium.look-night .pp-in-split li {
+  display: grid;
+  justify-items: center;
+  line-height: 1.2;
+}
+.premium-plans.decode-premium.look-night .pp-in-split svg {
+  width: 100%;
+  max-width: 46px;
+}
+.premium-plans.decode-premium.look-night .pp-in-day {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night .pp-in-area {
+  display: none;
+  margin-top: 3px;
+  font-size: 14px;
+  color: var(--n-soft);
+}
+.premium-plans.decode-premium.look-night .pp-in-split li[data-rest="true"] .pp-in-day {
+  font-weight: 500;
+  color: var(--n-soft);
+}
+
+/* ── Review ───────────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-cal {
+  position: relative;
+  width: 100%;
+  max-width: 190px;
+  padding-bottom: 41px;
+}
+.premium-plans.decode-premium.look-night .pp-in-cal ol {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.premium-plans.decode-premium.look-night .pp-in-cal li {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 4px;
+  background: rgba(250, 246, 241, 0.13);
+}
+.premium-plans.decode-premium.look-night .pp-in-cal li[data-mark="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 5px;
+  background: var(--n-accent);
+}
+.premium-plans.decode-premium.look-night .pp-in-note {
+  position: absolute;
+  right: -2px;
+  bottom: 0;
+  margin: 0;
+  padding: 9px 11px;
+  border-top-right-radius: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* ── Recipe book ──────────────────────────────────────────────────────── */
+.premium-plans.decode-premium.look-night .pp-in-book {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  max-width: 200px;
+  aspect-ratio: 1.42;
+  perspective: 700px;
+}
+.premium-plans.decode-premium.look-night .pp-in-page {
+  border-radius: 6px 2px 2px 6px;
+  background: var(--n-paper);
+}
+.premium-plans.decode-premium.look-night .pp-in-recipe {
+  display: grid;
+  align-content: center;
+  gap: 9%;
+  padding: 0 14%;
+  border-left: 1px solid #cfc6ba;
+  border-radius: 2px 6px 6px 2px;
+}
+.premium-plans.decode-premium.look-night .pp-in-recipe > * {
+  height: 4px;
+  border-radius: 2px;
+  background: #cfc6ba;
+}
+.premium-plans.decode-premium.look-night .pp-in-recipe b {
+  width: 76%;
+  height: 7px;
+  background: #140b0d;
+}
+.premium-plans.decode-premium.look-night .pp-in-recipe i:last-child {
+  width: 58%;
+}
+/* The turning page: it opens from the fold, and the dish is on its back. */
+.premium-plans.decode-premium.look-night .pp-in-leaf {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 50%;
+  transform: rotateY(-180deg);
+  transform-origin: 0 50%;
+  transform-style: preserve-3d;
+}
+.premium-plans.decode-premium.look-night .pp-in-leaf .pp-in-page {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px 6px 6px 2px;
+  backface-visibility: hidden;
+}
+.premium-plans.decode-premium.look-night .pp-in-leaf .pp-in-dish {
+  display: grid;
+  place-items: center;
+  transform: rotateY(180deg);
+  border-radius: 6px 2px 2px 6px;
+}
+.premium-plans.decode-premium.look-night .pp-in-dish svg {
+  width: 78%;
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────── */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .premium-plans.decode-premium.look-night .pp-in-card {
+    --at: calc(var(--col, 0) * 80ms + 200ms);
+    transition:
+      opacity 550ms var(--pp-ease) calc(var(--col, 0) * 80ms),
+      transform 550ms var(--pp-ease) calc(var(--col, 0) * 80ms);
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card.reveal-wait {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: none;
+  }
+
+  .premium-plans.decode-premium.look-night :is(.pp-in-pop, .pp-in-slide, .pp-in-note) {
+    transition:
+      opacity 450ms var(--pp-ease) calc(var(--at) + var(--i, 0) * 90ms),
+      transform 550ms var(--pp-ease) calc(var(--at) + var(--i, 0) * 90ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-pop {
+    opacity: 0;
+    transform: scale(0.8);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-slide {
+    opacity: 0;
+    transform: translateX(-10px);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-note {
+    --i: 10;
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-note {
+    opacity: 0;
+    transform: translateY(12px);
+    transition: none;
+  }
+
+  .premium-plans.decode-premium.look-night .pp-in-load {
+    transition:
+      opacity 250ms linear calc(var(--at) + var(--i) * 130ms),
+      transform 600ms var(--pp-ease) calc(var(--at) + var(--i) * 130ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-load {
+    opacity: 0;
+    transform: translateX(26px);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-sets i::after {
+    transition: transform 350ms var(--pp-ease) calc(var(--at) + var(--i) * 140ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-sets i::after {
+    transform: scaleX(0);
+    transition: none;
+  }
+
+  .premium-plans.decode-premium.look-night .pp-in-weeks li::before {
+    transition:
+      opacity 300ms linear calc(var(--at) + var(--i) * 80ms),
+      transform 400ms var(--pp-ease) calc(var(--at) + var(--i) * 80ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-weeks li::before {
+    opacity: 0;
+    transform: scale(0.6);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-weeks li:last-child span {
+    transition: opacity 200ms linear calc(var(--at) + 940ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-weeks li:last-child span {
+    opacity: 0;
+    transition: none;
+  }
+
+  .premium-plans.decode-premium.look-night .pp-in-tick {
+    transition:
+      opacity 150ms linear calc(var(--at) + 150ms + var(--i) * 240ms),
+      transform 350ms var(--pp-ease) calc(var(--at) + 150ms + var(--i) * 240ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-tick {
+    opacity: 0;
+    transform: scale(0.5);
+    transition: none;
+  }
+
+  .premium-plans.decode-premium.look-night .pp-in-line svg {
+    clip-path: inset(-6px 0);
+    transition: clip-path 1100ms cubic-bezier(0.5, 0, 0.2, 1) var(--at);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-line svg {
+    clip-path: inset(-6px 100% -6px 0);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-line i {
+    transition:
+      opacity 200ms linear calc(var(--at) + 900ms),
+      transform 400ms var(--pp-ease) calc(var(--at) + 900ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-line i {
+    opacity: 0;
+    transform: scale(0.3);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-track li i::after {
+    transition: transform 350ms var(--pp-ease) calc(var(--at) + var(--i) * 140ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-track li i::after {
+    transform: scale(0);
+    transition: none;
+  }
+
+  /* Three squats of 1.5s. The last one stays down. */
+  .premium-plans.decode-premium.look-night .pp-in-video > i {
+    transition: transform 3750ms linear var(--at);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-video > i {
+    transform: scaleX(0);
+    transition: none;
+  }
+  .premium-plans.decode-premium.look-night :is(.pp-in-shin, .pp-in-thigh, .pp-in-torso, .pp-in-arm) {
+    animation: pp-in-stand 750ms cubic-bezier(0.45, 0, 0.55, 1) var(--at) 5 alternate both;
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait :is(.pp-in-shin, .pp-in-thigh, .pp-in-torso, .pp-in-arm) {
+    animation: none;
+    transform: none;
+  }
+
+  .premium-plans.decode-premium.look-night .pp-in-lit {
+    transition: opacity 400ms var(--pp-ease) calc(var(--at) + var(--i) * 130ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-lit {
+    opacity: 0;
+    transition: none;
+  }
+
+  .premium-plans.decode-premium.look-night .pp-in-cal li::after {
+    transition:
+      opacity 200ms linear calc(var(--at) + 150ms + var(--i) * 350ms),
+      transform 450ms var(--pp-ease) calc(var(--at) + 150ms + var(--i) * 350ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-cal li::after {
+    opacity: 0;
+    transform: scale(0.3);
+    transition: none;
+  }
+
+  .premium-plans.decode-premium.look-night .pp-in-leaf {
+    transition: transform 1200ms cubic-bezier(0.5, 0, 0.2, 1) calc(var(--at) + 150ms);
+  }
+  .premium-plans.decode-premium.look-night .reveal-wait .pp-in-leaf {
+    transform: rotateY(0deg);
+    transition: none;
+  }
+}
+@keyframes pp-in-stand {
+  from {
+    transform: none;
+  }
+}
+
+@media (min-width: 640px) {
+  .premium-plans.decode-premium.look-night .pp-in-group {
+    max-width: 720px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-title {
+    margin-bottom: 20px;
+    font-size: 26px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-grid {
+    gap: 16px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card {
+    gap: 24px;
+    padding: 28px 24px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-art {
+    height: 168px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card .pp-in-text h4 {
+    font-size: 22px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card .pp-in-text p {
+    margin-top: 8px;
+    font-size: 17px;
+    line-height: 1.45;
+  }
+  .premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs) {
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--diet .pp-in-art {
+    height: 200px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-plate {
+    width: 200px;
+    height: 200px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--abs .pp-in-art {
+    height: 260px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-work > svg {
+    max-width: 200px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-sets {
+    font-size: 15px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-sets i {
+    width: 36px;
+    height: 6px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-weeks {
+    gap: 7px;
+    max-width: 268px;
+    font-size: 15px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-weeks li {
+    font-size: 15px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-grid .pp-in-shop {
+    gap: 12px;
+    max-width: 200px;
+    padding: 18px 20px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-shop li {
+    font-size: 16px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-line {
+    height: 108px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-track li {
+    gap: 8px;
+    font-size: 14px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-track li i {
+    width: 18px;
+    height: 18px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-video p {
+    top: 14px;
+    left: 14px;
+    font-size: 14px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-split svg {
+    max-width: 62px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-day {
+    font-size: 15px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-area {
+    display: block;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-cal {
+    padding-bottom: 45px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-note {
+    font-size: 15px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-book {
+    max-width: 232px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group--pro {
+    margin-top: 72px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-title {
+    top: -20px;
+    font-size: 18px;
+    line-height: 40px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .premium-plans.decode-premium.look-night .pp-in-group {
+    max-width: 1104px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card {
+    padding: 28px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group:not(.pp-in-group--pro) .pp-in-art {
+    height: 216px;
+  }
+  .premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs) {
+    display: flex;
+    align-items: stretch;
+    gap: 24px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--diet {
+    grid-column: span 5;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--workout {
+    --col: 1;
+    grid-column: span 3;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--fatLoss {
+    --col: 2;
+    grid-column: span 4;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--grocery {
+    grid-column: span 3;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--tracker {
+    --col: 1;
+    grid-column: span 5;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--demos {
+    --col: 2;
+    grid-column: span 4;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-meals {
+    display: grid;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    color: var(--n-ink);
+  }
+  .premium-plans.decode-premium.look-night .pp-in-meals span {
+    display: block;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--n-soft);
+  }
+
+  /* Pro: the midsection stands two rows tall on the left. */
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card {
+    padding: 36px 32px 32px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-grid {
+    padding: 2px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--abs {
+    grid-row: 1 / 3;
+    grid-column: 1 / 5;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--abs .pp-in-art {
+    flex: 1;
+    height: auto;
+    min-height: 400px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-abs {
+    height: 400px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--muscle {
+    --col: 1;
+    grid-column: 5 / 13;
+    border-top: 0;
+    border-left: 1px solid var(--n-line);
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--review {
+    --col: 2;
+    grid-column: 5 / 9;
+    border-left: 1px solid var(--n-line);
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--recipes {
+    --col: 3;
+    grid-column: 9 / 13;
+  }
+}
+
+/* Narrow desktop: the plate and the midsection fit their columns. */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .premium-plans.decode-premium.look-night .pp-in-diet {
+    gap: 24px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-plate {
+    width: 160px;
+    height: 160px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-card--abs .pp-in-art {
+    min-height: 340px;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-abs {
+    height: 340px;
+  }
+}
+
+/* High contrast mode drops fills, so the cards get an edge. */
+@media (forced-colors: active) {
+  .premium-plans.decode-premium.look-night :is(.pp-in-card, .pp-in-group--pro) {
+    border: 1px solid CanvasText;
+  }
+}

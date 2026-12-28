@@ -37,9 +37,9 @@ export const HERO_RESULT = RESULTS[0];
 /** WhatsApp chats. The quote is what the client typed, word for word. */
 export type Chat = { name: string; quote: string; img: string; w: number; h: number };
 export const CHATS: readonly Chat[] = [
-  { name: "Jay", quote: "Till now 6.1 kgs bro", img: img("jay-chat"), w: 720, h: 1428 },
-  { name: "Gulshan", quote: "6kg bhaiya", img: img("gulshan-chat"), w: 720, h: 1328 },
+  { name: "Jay", quote: "Till now 6.1 kgs bro", img: img("jay-chat"), w: 720, h: 1446 },
+  { name: "Gulshan", quote: "6kg bhaiya", img: img("gulshan-chat"), w: 720, h: 1336 },
 ];
 
 export const NOT_TYPICAL = "Each card is one client's own result in 1-to-1 coaching, not a typical result.";
-export const HERO_NOT_TYPICAL = "His own result, not a typical result.";
+export const HERO_NOT_TYPICAL = "His own result in 1-to-1 coaching, not a typical result.";
