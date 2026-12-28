@@ -34,6 +34,8 @@ import {
 import { isTrackingUrl, PRODUCTION_HOST } from './tracking-host.ts'
 // Same rule again: meta-custom-data.ts imports only app/lib/pricing.ts.
 import { withoutHealthWords } from './meta-custom-data.ts'
+// And again: meta-city.ts imports nothing.
+import { metaCity } from './meta-city.ts'
 
 // Placeholder email Cashfree requires when the customer gave none. It must
 // NEVER be sent to Meta CAPI — a uniform fake email hash across all buyers
@@ -156,8 +158,9 @@ export function buildUserData(raw: {
   if (raw.phone)      ud.ph = hashPhone(raw.phone)
   if (raw.firstName)  ud.fn = hashValue(raw.firstName)
   if (raw.lastName)   ud.ln = hashValue(raw.lastName)
-  // Meta city normalization: lowercase + strip spaces/punctuation ("New Delhi" → "newdelhi").
-  if (raw.city)       ud.ct = hashValue(raw.city.replace(/[^a-z0-9]/gi, ''))
+  // lib/meta-city: "New Delhi" → "newdelhi"; '' when the answer is not a city, and then no ct.
+  const city = metaCity(raw.city)
+  if (city)           ud.ct = hashValue(city)
   if (raw.state)      ud.st = hashValue(raw.state)
   if (raw.zip)        ud.zp = hashValue(raw.zip)
   if (raw.country)    ud.country = hashValue(raw.country || 'in')

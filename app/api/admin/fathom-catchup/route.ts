@@ -22,6 +22,7 @@ import { checkAdminKey } from "../_lib";
 import { listAllMeetings, fetchTranscript } from "@/lib/fathom";
 import { fetchAllBookings } from "@/lib/cal-bookings";
 import { previewCallHeld, sendCallHeld } from "@/lib/call-held";
+import { storedSignals } from "@/lib/call-signals";
 import { readCalls, writeCall } from "@/lib/crm-calls";
 import { runFathomBackfill, type BackfillDeps } from "@/lib/fathom-backfill";
 
@@ -36,6 +37,7 @@ const deps: BackfillDeps = {
   writeCall: (fields, opts) => writeCall(fields, opts),
   sendCallHeld: (input) => sendCallHeld(input),
   previewCallHeld: (input) => previewCallHeld(input),
+  readSignals: storedSignals,
   now: Date.now,
 };
 

@@ -57,7 +57,7 @@ const FAKES: Record<string, string> = {
   "next/server": dataModule(`
 export class NextRequest extends Request {}
 export const NextResponse = { json: (body, init) => Response.json(body, init) };
-export const after = (job) => { globalThis.__private.jobs.push(job); };`),
+export const after = (job) => { globalThis.__private.jobs.push(typeof job === "function" ? job : () => job); };`),
   "../admin/_lib": ADMIN_LIB,
   "@/app/api/admin/_lib": ADMIN_LIB,
   // Two sheet writes of the webhook. The second answers "stamped", which is what sends the owner his alert.

@@ -117,16 +117,28 @@ export function previewCallHeld(input: CallHeldInput, nowMs: number = Date.now()
 
 /**
  * The signals as they may go to Meta: fbc and fbp only in Meta's own cookie
- * format, the visitor id only when it is there. A lookup that throws, or
- * answers nothing, gives {} and the event goes as it did before. Never throws.
+ * format, the visitor id only when it is there. A lookup that throws, answers
+ * nothing, or takes longer than `timeoutMs` gives {} and the event goes as it
+ * did before. Never throws.
  */
-async function usableSignals(given: CallHeldInput['signals']): Promise<{ fbc?: string; fbp?: string; externalId?: string }> {
+async function usableSignals(
+  given: CallHeldInput['signals'],
+  timeoutMs: number,
+): Promise<{ fbc?: string; fbp?: string; externalId?: string }> {
   let raw: CallHeldSignals | null | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    raw = typeof given === 'function' ? await given() : given
+    if (typeof given === 'function') {
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`no answer in ${timeoutMs} ms`)), timeoutMs)
+      })
+      raw = await Promise.race([given(), late])
+    } else raw = given
   } catch (e) {
     console.error('[call-held] signal lookup failed, sending without (swallowed):', e instanceof Error ? e.message : String(e))
     return {}
+  } finally {
+    clearTimeout(timer)
   }
   const out: { fbc?: string; fbp?: string; externalId?: string } = {}
   const fbc = cleanFbc(raw?.fbc)
@@ -138,8 +150,12 @@ async function usableSignals(given: CallHeldInput['signals']): Promise<{ fbc?: s
   return out
 }
 
+/** How long the lookup of her signals may take before the event goes without them. */
+const SIGNALS_TIMEOUT_MS = 5000
+
 type Deps = {
   send?: typeof sendCAPIEvent
+  signalsTimeoutMs?: number
   now?: () => number
   /** Defaults to the worker's META_TEST_EVENT_CODE. */
   testCodeEnv?: string
@@ -166,7 +182,7 @@ export async function sendCallHeld(input: CallHeldInput, deps: Deps = {}): Promi
   }
   try {
     const name = String(input.name ?? '').trim()
-    const signals = await usableSignals(input.signals)
+    const signals = await usableSignals(input.signals, deps.signalsTimeoutMs ?? SIGNALS_TIMEOUT_MS)
     const result = await send('CallHeld', {
       eventId: plan.eventId,
       userData: buildUserData({

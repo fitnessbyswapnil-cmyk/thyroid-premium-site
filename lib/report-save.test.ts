@@ -950,7 +950,7 @@ test("/api/cron/meta-retry runs the report retry job last, never on a dry run, a
   const route = src("app/api/cron/meta-retry/route.ts");
   // Since SEC-06 the calls the lead write just made (lib/lead-outbox-run.ts)
   // are counted against the same allowance.
-  const call = route.indexOf("await runReportRetry({ startedAt, externalUsed: run.due + outbox.externalCalls }, { db: async () => db })");
+  const call = route.indexOf("await runReportRetry({ startedAt, externalUsed: run.due + stampCalls + outbox.externalCalls }, { db: async () => db })");
   assert.ok(call > 0, "the job is called with the run's start, its Meta calls and the lead write's calls");
   assert.ok(call > route.indexOf("await runLeadOutbox("), "after the lead write");
   assert.ok(call > route.indexOf("await purgeBookingHints(db, Date.now())"), "after the Meta resends and the purge");

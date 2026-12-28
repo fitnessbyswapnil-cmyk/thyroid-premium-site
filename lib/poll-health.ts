@@ -244,11 +244,28 @@ export const POLL_FRESH_MS = 15 * 60_000;
 export const SPEND_FRESH_MS = 6 * 3_600_000;
 /** How far back a dead Meta event counts. */
 export const DEAD_EVENT_WINDOW_MS = 24 * 3_600_000;
+/**
+ * A real event still failing after this many tries counts too, about four
+ * hours after its first send. The retry job keeps trying it for days. The
+ * same number as lib/ledger MIN_ATTEMPTS (a test holds the two together).
+ */
+export const STUCK_EVENT_ATTEMPTS = 5;
+/**
+ * SQL, for meta_events: "given up within the time since ?1", as near as the
+ * table can tell. It has no column for that moment, only for when the row was
+ * created. An event given up within its first tries was created the same day;
+ * one tried for longer was created up to 2 days before (Lead and Schedule) or
+ * up to 6 (lib/ledger PAIRED_EVENTS, RETRY_WINDOW_S).
+ */
+export const GAVE_UP_SINCE_SQL = `(status = 'dead' AND created_at >= ?1 - CASE
+  WHEN attempts <= ${STUCK_EVENT_ATTEMPTS} THEN 0
+  WHEN event_name IN ('Lead', 'Schedule') THEN ${2 * 24 * 3_600_000}
+  ELSE ${6 * 24 * 3_600_000} END)`;
 
 export type HealthInputs = {
   /** The poll's last heartbeat; null when there is none or it cannot be read. */
   heartbeat: StoredHeartbeat | null;
-  /** Meta events that went dead inside the window; null when unreadable. */
+  /** Meta events that went dead inside the window, or are still failing after STUCK_EVENT_ATTEMPTS; null when unreadable. */
   deadMetaEvents: number | null;
   /** When ad spend was last fetched (epoch ms); null when never or unreadable. */
   spendFetchedAt: number | null;
@@ -296,9 +313,9 @@ export function healthVerdict(inputs: HealthInputs | null, now: number): HealthV
  * Everything the verdict needs, in ONE D1 batch of three reads. No Sheets,
  * Graph or Cal.com call. Null when there is no D1 or the batch failed.
  *
- * meta_events has no column for the moment a row went dead, so the read is
- * "dead, and created inside the window". An event that runs out of attempts
- * does so about four hours after it was created.
+ * The Meta count is the events given up inside the window (GAVE_UP_SINCE_SQL),
+ * plus every real event still failing after STUCK_EVENT_ATTEMPTS, whatever its
+ * age.
  */
 export async function readHealthInputs(
   db: D1Database | null,
@@ -310,7 +327,13 @@ export async function readHealthInputs(
     const res = await withTimeout(
       db.batch([
         db.prepare("SELECT value, updated_at FROM settings WHERE key = ?1").bind(POLL_HEARTBEAT_KEY),
-        db.prepare("SELECT COUNT(*) AS n FROM meta_events WHERE status = 'dead' AND created_at >= ?1").bind(now - DEAD_EVENT_WINDOW_MS),
+        db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM meta_events
+             WHERE ${GAVE_UP_SINCE_SQL}
+                OR (status = 'failed' AND test_code IS NULL AND attempts >= ${STUCK_EVENT_ATTEMPTS})`,
+          )
+          .bind(now - DEAD_EVENT_WINDOW_MS),
         // Newer of: the newest stored day, or a refresh that came back clean.
         // A quiet ad account returns no days, and that is still a good fetch.
         // Both halves are key lookups (date and kind are the primary keys), so

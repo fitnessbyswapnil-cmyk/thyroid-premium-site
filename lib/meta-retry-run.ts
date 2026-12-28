@@ -17,6 +17,10 @@
  *     before", like every other ledger call;
  *   - stale claims (older than a day) are purged, best-effort and never on a
  *     dry run, because claims are otherwise only removed after a failed send.
+ *
+ * The events this run delivered are handed to `onDelivered` after the last
+ * send: the route stamps a programme sale among them "Meta Sent" on her rows
+ * (lib/program-sent stampRetriedSales).
  */
 import type { CAPIEvent, CAPIResult } from './server-tracking.ts'
 import {
@@ -52,6 +56,8 @@ export async function runMetaRetry(opts: {
   db: D1Database
   send: (events: CAPIEvent[]) => Promise<CAPIResult>
   dryRun: boolean
+  /** Given what Meta accepted in this run, once, when that is anything. Never throws. */
+  onDelivered?: (events: CAPIEvent[]) => Promise<void>
   now?: () => number
   limit?: number
 }): Promise<RetryRun> {
@@ -60,6 +66,7 @@ export async function runMetaRetry(opts: {
   const rows = await listDueRetries(db, now(), opts.limit ?? RETRY_BATCH_SIZE)
   const tally = { sent: 0, failed: 0, dead: 0, skipped: 0, wouldRetry: 0 }
   const results: RetryOutcome[] = []
+  const delivered: CAPIEvent[] = []
 
   for (const row of rows) {
     const base = { event_name: row.event_name, event_id: row.event_id, attempts: row.attempts }
@@ -111,6 +118,7 @@ export async function runMetaRetry(opts: {
     const result = await send([event])
     const status = await recordRetry(db, { row, event, result })
     if (live === 'claimed') await releaseMetaSendClaim(db, row.event_id, 'live', claimedAt)
+    if (result.success) delivered.push(event)
     if (result.success) tally.sent++
     else if (status === 'dead') tally.dead++
     else tally.failed++
@@ -123,6 +131,7 @@ export async function runMetaRetry(opts: {
 
   // Best-effort housekeeping, after the sends so it can never delay one.
   const purgedClaims = dryRun ? null : await purgeMetaSendClaims(db, now())
+  if (delivered.length > 0) await opts.onDelivered?.(delivered)
 
   return { due: rows.length, ...tally, purgedClaims, results }
 }

@@ -51,7 +51,7 @@ test("each alert turns the dot red with its own reason", () => {
     [{ waFailureRate: 0.11 }, "whatsapp", /WhatsApp: 11% of messages failed in the last 24 hours/],
     [{ fathom: "ingest_stale" }, "fathom", /^Fathom: no recording has arrived in 7 days\.$/],
     [{ fathom: "silent_after_slot" }, "fathom", /^Fathom: a held call has no recording 24 hours after it ended\.$/],
-    [{ deadMetaEvents24h: 1 }, "meta", /Meta: 1 event failed for good/],
+    [{ deadMetaEvents24h: 1 }, "meta", /Meta: 1 event could not be delivered/],
     [{ pollLastRunAt: NOW - POLL_STALE_BANNER_MS - MIN }, "cron", /Timed messages have not run since/],
     [{ pollLastRunAt: null }, "cron", /never reported a run/],
   ];
@@ -101,7 +101,7 @@ test("Fathom's lines name the same spans lib/fathom-health judges by", () => {
 
 test("several alerts: reasons in check order", () => {
   const d = healthDot({ ...healthy, deadMetaEvents24h: 2, yesterdaySpend: 0 }, NOW);
-  assert.deepEqual(d.reasons, ["Ads spent ₹0 yesterday.", "Meta: 2 events failed for good in the last 24 hours."]);
+  assert.deepEqual(d.reasons, ["Ads spent ₹0 yesterday.", "Meta: 2 events could not be delivered after repeated tries."]);
 });
 
 // ── Yesterday's spend ───────────────────────────────────────────────────────

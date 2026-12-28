@@ -43,6 +43,13 @@
  * only into a cell that is empty. A cancel writes none. No message and no
  * Meta event reads them.
  *
+ * EMAIL. The quiz asks for none, so on CREATED and RESCHEDULED the address she
+ * gave Cal.com goes into her row's Email cell when that cell is empty: never
+ * over one that is there, never the shared placeholder or one of the owner's
+ * own addresses (a booking he makes for her), and only a value shaped like an
+ * email address. A cancel writes none. Payment matching
+ * (findLeadRowNumber, lib/payment-owner) reads the same column.
+ *
  * FORMATS. T is "dd Mon yyyy h:mm AM/PM" in IST, built from numeric parts and
  * a fixed English month table (Intl's en-IN/en-GB give "Sept" and lower-case
  * "pm" in Node, which the admin dashboard's parser rejects). U is "HH:mm".
@@ -70,9 +77,11 @@ import {
 import { columnPlacer, readHeaderRow } from "./leads-header.ts";
 import { headerIndex } from "./leads-columns.ts";
 import { CAL_UTM_MAX_LENGTH } from "./cal-metadata.ts";
-import { CAL_SAME_SLOT_TOLERANCE_MS, sessionInstant } from "./reminder-plan.ts";
+import { CAL_SAME_SLOT_TOLERANCE_MS, phoneKey, sessionInstant } from "./reminder-plan.ts";
 import { PARTNER_ON_CALL_HEADER } from "./decode-commitment.ts";
 import { PLACEHOLDER_EMAIL } from "./server-tracking.ts";
+import { looksLikeEmail } from "./thyrowell-invite-words.ts";
+import { isOwnerTest } from "./owner-filter.ts";
 import {
   DECODE_PAGE_URL,
   formatBookingWhen,
@@ -380,6 +389,22 @@ function utmCells(booker: Booker, cols: BookingStateColumns, row: string[]): Cel
   return out;
 }
 
+/**
+ * PURE. The Email cell one booking may write on her matched row: the address
+ * she gave Cal.com, only where the cell is empty. A row that holds another
+ * phone than the booking's is left alone: the booking may be someone else's.
+ */
+function emailCell(booker: Booker, row: string[]): Cell[] {
+  const index = MATCH_COLUMNS.email;
+  const value = booker.email.trim();
+  if (String(row[index] ?? "").trim() !== "") return [];
+  const herPhone = phoneKey(row[MATCH_COLUMNS.phone]);
+  if (herPhone && herPhone !== phoneKey(booker.phone)) return [];
+  // The owner's own addresses include the shared placeholder, which is on his domain.
+  if (!looksLikeEmail(value) || isOwnerTest({ email: value })) return [];
+  return [{ index, value }];
+}
+
 // ── The plan ────────────────────────────────────────────────────────────────
 
 export type Cell = { index: number; value: string };
@@ -444,10 +469,14 @@ export function planBookingState(opts: {
     return {
       action: "update",
       rowNumber,
-      // Her row's own UTM cells stay as they are; only empty ones are filled.
-      // A matched row that came back with no cells at all cannot show which
-      // are empty, so nothing is filled.
-      cells: guard([...slotCells, ...stampCells, ...(row.length > 0 ? utmCells(booker, cols, row) : [])]),
+      // Her row's own Email and UTM cells stay as they are; only empty ones
+      // are filled. A matched row that came back with no cells at all cannot
+      // show which are empty, so nothing is filled.
+      cells: guard([
+        ...slotCells,
+        ...stampCells,
+        ...(row.length > 0 ? [...emailCell(booker, row), ...utmCells(booker, cols, row)] : []),
+      ]),
       stampsCleared: clear && stampCells.length > 0,
     };
   }

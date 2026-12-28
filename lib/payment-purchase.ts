@@ -23,14 +23,14 @@
  * Whichever comes first, the other finds the stamp and sends nothing.
  *
  * "Meta Sent" is a cell of one row, and a woman who filled the quiz twice has
- * two. After a send the stamp is copied to her other rows, so a sale marked
- * later on any of them is not sent again.
+ * two. sendWinToMeta stamps all of them after a send, and so does the retry
+ * job when this send failed and it delivers the sale later (lib/program-sent).
  *
  * It writes no sale cell: the agreed price is the owner's to enter.
  */
 import { PLANS } from "../app/premium-plans/plans.ts";
 import { headerIndex } from "./leads-columns.ts";
-import { CLOSED_HEADER, IDENTITY_TITLES, META_SENT_HEADER, TOO_OLD_STATUS, openLeadsColumns, writeRowCells } from "./leads-mark.ts";
+import { CLOSED_HEADER, IDENTITY_TITLES, META_SENT_HEADER, TOO_OLD_STATUS, openLeadsColumns } from "./leads-mark.ts";
 import type { SheetsClient } from "./lead-sheet.ts";
 import { rowIdentity } from "./mark-identity.ts";
 import { isTestIdentity } from "./metrics.ts";
@@ -57,7 +57,7 @@ export type PaymentSale = {
   nowMs: number;
 };
 
-/** Why nothing was sent. Any other status is sendWinOnce's own (lib/leads-mark). */
+/** Why nothing was sent. Any other status is sendWinToMeta's own (lib/leads-mark, lib/program-sent). */
 export type PaymentSaleHold =
   | "below_minimum"
   | "plan_payment"
@@ -118,31 +118,9 @@ export async function sendPaymentSale(p: PaymentSale): Promise<{ status: string 
 
     const identity = rowIdentity(cell(saleRow, IDENTITY_TITLES.leadId), cell(saleRow, IDENTITY_TITLES.phone));
     const sent = await sendWinToMeta(sheets, spreadsheetId, sheetName, cols, saleRow, p.amount, p.paidAtMs, p.nowMs, identity);
-    if (sent.status === "sent" && sent.detail) await stampHerOtherRows(p, cols, saleRow, sent.detail);
     return { status: sent.status };
   } catch (err) {
     console.error("[payment-purchase] not sent:", err instanceof Error ? err.message : String(err));
     return hold("error");
-  }
-}
-
-/** Copies the "Meta Sent" stamp to every other row of hers, so none of them is sent a second time. Never throws: the sale is already sent. */
-async function stampHerOtherRows(
-  p: PaymentSale,
-  cols: Awaited<ReturnType<typeof openLeadsColumns>>,
-  saleRow: number,
-  detail: { eventName: string; eventId: string },
-): Promise<void> {
-  const others = p.owner.own.filter((row) => row !== saleRow);
-  if (others.length === 0) return;
-  try {
-    const at = await cols.resolve(META_SENT_HEADER);
-    if (!at.ok) return;
-    const value = `${new Date().toISOString()}|${detail.eventName}|${p.amount}|${detail.eventId}`;
-    for (const row of others) {
-      await writeRowCells({ sheets: p.sheets, spreadsheetId: p.spreadsheetId, sheetName: p.sheetName, row, cells: [{ index: at.index, value }] });
-    }
-  } catch (err) {
-    console.error("[payment-purchase] her other rows not stamped:", err instanceof Error ? err.message : String(err));
   }
 }

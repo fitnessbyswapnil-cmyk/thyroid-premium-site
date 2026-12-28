@@ -8,6 +8,7 @@
  * and id program_<seed>") and lib/leads-header.test.ts ("sendWinOnce returns
  * already_sent for a row stamped record_only").
  */
+import { GIVEN_UP_STATUS } from "./program-sent.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -200,6 +201,10 @@ test("each refusal has its status, its body and its words; each save says what h
   assert.equal(saleSavedText("already_sent"), "");
   assert.match(saleSavedText(TOO_OLD_STATUS), /Meta did not accept the sale \(too_old_not_sent\)/);
   assert.match(saleSavedText("capi_failed"), /Meta did not accept the sale \(capi_failed\)/);
+  // A sale still on its way is sent again by the retry job, so he is not asked to mark it again.
+  assert.match(saleSavedText("in_flight"), /^Saved\. .*sent again on its own/);
+  assert.doesNotMatch(saleSavedText("in_flight"), /mark it again/);
+  assert.match(saleSavedText(GIVEN_UP_STATUS), /^Saved\. .*will not be sent again\.$/);
 });
 
 // ── The route and the screens keep to it (source text) ───────────────────────

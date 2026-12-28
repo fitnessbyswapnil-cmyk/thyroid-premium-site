@@ -218,16 +218,26 @@ export type LeadSave<T> =
 
 /**
  * The order POST /api/quiz-lead follows: store, then try the sheet.
- * `write` is the sheet write and may throw. Never throws itself.
+ * `onStored` is called once her submission is in D1, before the sheet is
+ * tried; it is not called when nothing was stored (the result then has no
+ * outboxId). `write` is the sheet write and may throw. Never throws itself.
  */
 export async function saveQuizLead<T>(o: {
   db: D1Database | null;
   leadId: string;
   receivedAt: number;
   stored: StoredLead;
+  onStored?: () => void;
   write: () => Promise<T>;
 }): Promise<LeadSave<T>> {
   const outboxId = await parkLead(o.db, { leadId: o.leadId, receivedAt: o.receivedAt, stored: o.stored });
+  if (outboxId) {
+    try {
+      o.onStored?.();
+    } catch (err) {
+      console.error("[lead-outbox] onStored failed (the sheet write goes ahead):", errText(err));
+    }
+  }
   try {
     return { kind: "written", outboxId, result: await o.write() };
   } catch (err) {

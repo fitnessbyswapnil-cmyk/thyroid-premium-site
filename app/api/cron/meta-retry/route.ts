@@ -13,9 +13,15 @@
  * resend without the code would land in production as a real conversion.
  *
  * WHEN IT GIVES UP (status 'dead')
- *   - after 5 attempts in all, the live one included (waits: 15m, 30m, 1h, 2h);
- *   - when event_time is within an hour of Meta's 7-day limit. Meta rejects
- *     the whole request for an event older than 7 days, so it cannot land.
+ *   - when the next try would be more than 6 days after event_time. The waits
+ *     grow: 15m, 30m, 1h, 2h, 4h, 8h, then 12h each time;
+ *   - for Lead and Schedule, within 48 hours of event_time: her browser sends
+ *     them too, and Meta counts the two copies once only inside that time;
+ *   - an event already old when its first send failed gets 5 attempts in all,
+ *     the live one included, unless event_time comes within an hour of Meta's
+ *     7-day limit first. Meta rejects the whole request for an event older
+ *     than 7 days, so it cannot land;
+ *   - after 40 attempts, whatever the clock says (MAX_ATTEMPTS).
  *
  * AUTHORIZATION — one of (same as /api/cron/payment-reminder):
  *   Authorization: Bearer <CRON_SECRET>   (the worker cron)
@@ -27,6 +33,10 @@
  * on real SQLite. It also takes the live send claim before each resend (a live
  * resend of the same id and this run cannot both send) and purges send claims
  * older than a day. Batch size and its subrequest arithmetic: RETRY_BATCH_SIZE.
+ *
+ * A programme sale it delivers is stamped "Meta Sent" on every row of hers, as
+ * a live send stamps it (lib/program-sent stampRetriedSales). The Leads sheet
+ * is opened for that only in a run that delivered one.
  *
  * It also deletes booking hints older than 7 days (lib/booking-hints.ts), the
  * purge that keeps that privacy limit when no quiz comes in for a while.
@@ -48,6 +58,7 @@ import { checkAdminKey, getSheetsClient, SHEET_NAME } from "../../admin/_lib";
 import { sendToCAPI } from "@/lib/server-tracking";
 import { getLedgerDb } from "@/lib/ledger";
 import { runMetaRetry } from "@/lib/meta-retry-run";
+import { stampRetriedSales } from "@/lib/program-sent";
 import { purgeBookingHints } from "@/lib/booking-hints";
 import { runReportRetry } from "@/lib/report-save";
 import { runLeadOutbox } from "@/lib/lead-outbox-run";
@@ -78,7 +89,15 @@ export async function GET(req: NextRequest) {
   }
 
   // No test code, deliberately: test rows are never selected (see header).
-  const run = await runMetaRetry({ db, send: (events) => sendToCAPI(events), dryRun });
+  let stampCalls = 0;
+  const run = await runMetaRetry({
+    db,
+    send: (events) => sendToCAPI(events),
+    dryRun,
+    onDelivered: async (events) => {
+      stampCalls = await stampRetriedSales(events, { sheets: getSheetsClient, sheetName: SHEET_NAME });
+    },
+  });
 
   // PRIVACY: booking hints (her IP, user agent and Meta cookies, kept so the
   // server Schedule can carry them; lib/booking-hints.ts) live at most 7 days.
@@ -119,7 +138,7 @@ export async function GET(req: NextRequest) {
         `[lead-outbox] due=${outbox.due} written=${outbox.written} already=${outbox.already} failed=${outbox.failed} skipped=${outbox.skipped}`,
       );
     }
-    const reports = await runReportRetry({ startedAt, externalUsed: run.due + outbox.externalCalls }, { db: async () => db });
+    const reports = await runReportRetry({ startedAt, externalUsed: run.due + stampCalls + outbox.externalCalls }, { db: async () => db });
     console.log(
       `[report-retry] ${reports.ran ? `ran (${reports.why})` : reports.why} pending=${reports.pending}` +
         (reports.ran

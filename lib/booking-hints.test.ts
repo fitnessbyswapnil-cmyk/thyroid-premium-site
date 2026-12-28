@@ -343,7 +343,7 @@ const QUIZ = src("app/api/quiz-lead/route.ts");
 const CAL = src("app/api/cal-webhook/route.ts");
 
 test("quiz-lead saves the hint only inside the verified after() block, from her own request", () => {
-  const fence = QUIZ.indexOf("if (str(payload.phone) && !unverified) {");
+  const fence = QUIZ.lastIndexOf("if (str(payload.phone) && !unverified) {"); // the last: the first is sendToMeta's
   const afterAt = QUIZ.indexOf("after(async () => {", fence);
   const save = QUIZ.indexOf("await saveBookingHint(");
   assert.ok(fence > 0 && afterAt > fence && save > afterAt, "inside the bot-check fence and inside after()");
@@ -359,7 +359,7 @@ test("quiz-lead saves the hint only inside the verified after() block, from her 
 
 test("quiz-lead reads her cookies at the top of POST, guarded; nothing in after() touches the request for the hint", () => {
   const post = QUIZ.indexOf("export async function POST(req: NextRequest) {");
-  const fence = QUIZ.indexOf("if (str(payload.phone) && !unverified) {");
+  const fence = QUIZ.lastIndexOf("if (str(payload.phone) && !unverified) {"); // the last: the first is sendToMeta's
   const fbcRead = QUIZ.indexOf('cookieFbc = getCookieFromReq(req, "_fbc");');
   const fbpRead = QUIZ.indexOf('cookieFbp = getCookieFromReq(req, "_fbp");');
   assert.ok(post > 0 && fbcRead > post && fbpRead > post && fbcRead < fence && fbpRead < fence, "read before the response, not in after()");

@@ -102,13 +102,14 @@ type Seed = {
   status: "sent" | "failed" | "dead";
   /** Milliseconds before NOW the row was created. */
   ago?: number;
+  attempts?: number;
   testCode?: string;
 };
 function seed(sqlite: SqliteDb, rows: Seed[]) {
   const insert = sqlite.prepare(
     `INSERT INTO meta_events
        (event_id, event_name, status, attempts, last_error, payload_json, test_code, created_at, sent_at, next_retry_at)
-     VALUES (?1, ?2, ?3, 1, NULL, '{}', ?4, ?5, ?6, ?7)`,
+     VALUES (?1, ?2, ?3, ?8, NULL, '{}', ?4, ?5, ?6, ?7)`,
   );
   for (const r of rows) {
     const created = NOW - (r.ago ?? HOUR);
@@ -120,6 +121,7 @@ function seed(sqlite: SqliteDb, rows: Seed[]) {
       created,
       r.status === "sent" ? created : null,
       r.status === "failed" && !r.testCode ? created + 15 * MIN : null,
+      r.attempts ?? 1,
     );
   }
 }
@@ -160,6 +162,16 @@ test("Test Events rows are counted nowhere", async (t) => {
     { id: "schedule_test3", status: "dead", testCode: "TEST00000" },
   ]);
   assert.deepEqual(await metaSendHealth(o.db, NOW), { sent: 1, failed: 0, dead: 0, oldestFailedMinutes: null });
+});
+
+test("a sale given up after 6 days of tries is counted that night", async (t) => {
+  const o = await openDb();
+  if (!o) return t.skip("node:sqlite unavailable");
+  seed(o.sqlite, [
+    { id: "program_gaveup", name: "Purchase", status: "dead", attempts: 17, ago: 6 * HEALTH_WINDOW_MS },
+    { id: "program_gaveup_test", name: "Purchase", status: "dead", attempts: 17, ago: 6 * HEALTH_WINDOW_MS, testCode: "TEST00000" },
+  ]);
+  assert.equal((await metaSendHealth(o.db, NOW))?.dead, 1);
 });
 
 test("sent and given-up rows older than 24 hours are left out; the edge of the window is in", async (t) => {
@@ -398,7 +410,8 @@ test("the module reads the ledger and nothing else: no write, no send, no outsid
   assert.doesNotMatch(lib, /last_error|payload_json/, "no error text and no stored payload is read");
   assert.deepEqual(
     [...lib.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]).sort(),
-    ["./ledger.ts", "./owner-filter.ts"],
+    // poll-health: one line of SQL, from a file with no runtime import of its own.
+    ["./ledger.ts", "./owner-filter.ts", "./poll-health.ts"],
   );
 });
 

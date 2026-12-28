@@ -67,6 +67,7 @@ export function saleSavedText(status: string | undefined): string {
   if (status === "record_only") return SALE_WORDS.savedRecordOnly;
   if (status === "sent") return SALE_WORDS.savedSent;
   if (status === "already_sent") return "";
-  if (status === "in_flight") return "Saved. Meta is still receiving this sale from another request. If it does not show as sent in a minute, mark it again.";
+  if (status === "in_flight") return "Saved. Meta has not confirmed this sale yet. It is sent again on its own. There is nothing more to do.";
+  if (status === "given_up_on_other_row") return "Saved. This sale was tried earlier from her other row, Meta did not take it, and it will not be sent again.";
   return `Saved to the sheet, but Meta did not accept the sale (${status ?? "no answer"}).`;
 }

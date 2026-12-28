@@ -52,11 +52,15 @@ function event(o: Partial<CAPIEvent> = {}): CAPIEvent {
 
 // ── backoff ──────────────────────────────────────────────────────────────────
 
-test("backoff doubles from one cron tick: 15m, 30m, 1h, 2h", () => {
+test("backoff doubles from one cron tick: 15m, 30m, 1h, 2h, 4h, 8h, then 12h each time", () => {
   assert.equal(backoffMs(1), 15 * MIN);
   assert.equal(backoffMs(2), 30 * MIN);
   assert.equal(backoffMs(3), HOUR);
   assert.equal(backoffMs(4), 2 * HOUR);
+  assert.equal(backoffMs(5), 4 * HOUR);
+  assert.equal(backoffMs(6), 8 * HOUR);
+  assert.equal(backoffMs(7), 12 * HOUR);
+  assert.equal(backoffMs(8), 12 * HOUR);
 });
 
 test("backoff is capped, and junk attempt counts read as the first attempt", () => {
@@ -90,11 +94,25 @@ test("a first failure is retried one cron tick later", () => {
   });
 });
 
-test("the fifth failure is final", () => {
+test("the fifth failure is retried while the next try falls inside 6 days, and is final after that", () => {
+  const day = 24 * 3600;
+  assert.deepEqual(planAfterFailure({ attempts: 5, nowMs: NOW, eventTimeS: NOW_S }), { status: "failed", nextRetryAt: NOW + 4 * HOUR });
+  // The next wait is 4 h: exactly 6 days after event_time is still planned, a second more is not.
+  const edge = NOW_S + 4 * 3600 - 6 * day;
+  assert.equal(planAfterFailure({ attempts: 5, nowMs: NOW, eventTimeS: edge }).status, "failed");
+  const plan = planAfterFailure({ attempts: 5, nowMs: NOW, eventTimeS: edge - 1 });
+  assert.equal(plan.status, "dead");
+  assert.equal(plan.nextRetryAt, null);
+  assert.match(plan.reason ?? "", /5 attempts, 6 days after event_time/);
+  // The fourth failure of the same event is still retried.
+  assert.equal(planAfterFailure({ attempts: 4, nowMs: NOW, eventTimeS: edge - 1 }).status, "failed");
+});
+
+test("the last allowed attempt is final at any age", () => {
   const plan = planAfterFailure({ attempts: MAX_ATTEMPTS, nowMs: NOW, eventTimeS: NOW_S });
   assert.equal(plan.status, "dead");
   assert.equal(plan.nextRetryAt, null);
-  assert.match(plan.reason ?? "", /5 attempts/);
+  assert.match(plan.reason ?? "", new RegExp(`${MAX_ATTEMPTS} attempts`));
 });
 
 test("a failure whose next retry would miss Meta's window goes dead now", () => {
@@ -344,7 +362,7 @@ test("ledger SQL: a test send never overwrites a real row, and a real send repla
   assert.equal(r?.created_at, NOW + 2 * MIN);
 });
 
-test("ledger SQL: the cron picks due real failures only, claims each once, and retires the fifth failure", async (t) => {
+test("ledger SQL: the cron picks due real failures only, claims each once, and retires the last failure", async (t) => {
   const db = await openTestLedger();
   if (!db) return t.skip("node:sqlite unavailable");
 
@@ -365,13 +383,13 @@ test("ledger SQL: the cron picks due real failures only, claims each once, and r
   assert.equal(r?.attempts, 2);
   assert.equal(r?.next_retry_at, NOW + 30 * MIN);
 
-  await db.prepare("UPDATE meta_events SET attempts = 4 WHERE event_id = 'due'").run();
+  await db.prepare("UPDATE meta_events SET attempts = ?1 WHERE event_id = 'due'").bind(MAX_ATTEMPTS - 1).run();
   r = await row(db, "due");
   assert.equal(await recordRetry(db, { row: r!, event: e, result: fail, nowMs: NOW }), "dead");
   r = await row(db, "due");
   assert.equal(r?.status, "dead");
-  assert.equal(r?.attempts, 5);
-  assert.match(r?.last_error ?? "", /gave up after 5 attempts/);
+  assert.equal(r?.attempts, MAX_ATTEMPTS);
+  assert.match(r?.last_error ?? "", new RegExp(`gave up after ${MAX_ATTEMPTS} attempts`));
   assert.equal(JSON.parse(r!.payload_json).user_data.client_ip_address, undefined);
 });
 

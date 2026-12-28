@@ -15,6 +15,10 @@
  *   - Each try asks the bot check for its own token. A token is single-use,
  *     and the server has already spent the first one by the time it answers
  *     5xx.
+ *   - It is sent with keepalive, so the browser finishes it when she closes
+ *     the page. Browsers refuse keepalive bodies over 64 KB, added up over the
+ *     requests in flight, so a body over KEEPALIVE_MAX_BYTES, and any try
+ *     after one that got no answer, goes without it.
  *
  * THE ANSWER
  * leadCountedFrom says whether the browser may count this submission as a
@@ -24,6 +28,9 @@
 
 /** Waits before the second and third try, in order. Its length is the number of retries. */
 export const POST_RETRY_WAITS_MS: readonly number[] = [1000, 3000];
+
+/** The largest body sent with keepalive: the browser's 64 KB, less room for other requests in flight. */
+export const KEEPALIVE_MAX_BYTES = 48 * 1024;
 
 /**
  * Does a 5xx answer still count as a lead in the browser? false: it does not.
@@ -54,13 +61,16 @@ export async function postJsonWithBotCheck(
   const doFetch = io.fetchImpl ?? ((u: string, init: RequestInit) => fetch(u, init));
   const sleep = io.sleep ?? wait;
 
+  let keepalive = true;
   const send = async (): Promise<Response> => {
     const token = bot.enabled ? await bot.getToken() : null;
+    const text = JSON.stringify(token ? { ...body, turnstileToken: token } : body);
     try {
       return await doFetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(token ? { ...body, turnstileToken: token } : body),
+        body: text,
+        keepalive: keepalive && new TextEncoder().encode(text).length <= KEEPALIVE_MAX_BYTES,
       });
     } finally {
       if (token) bot.reset();
@@ -80,6 +90,7 @@ export async function postJsonWithBotCheck(
       if (res.status < 500 || pause === undefined) return res;
     } catch (err) {
       if (pause === undefined) throw err;
+      keepalive = false;
     }
     await sleep(pause);
   }

@@ -46,7 +46,7 @@ const FAKES: Record<string, string> = {
   "next/server": dataModule(`
 export class NextRequest extends Request {}
 export const NextResponse = { json: (body, init) => Response.json(body, init) };
-export const after = (job) => { globalThis.__once.jobs.push(job); };`),
+export const after = (job) => { globalThis.__once.jobs.push(typeof job === "function" ? job : () => job); };`),
   "../admin/_lib": dataModule(`
 export const getSheetsClient = async () => { throw new Error("no sheet in this test"); };
 export const SHEET_NAME = "Leads";`),
