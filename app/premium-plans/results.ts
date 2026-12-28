@@ -31,9 +31,6 @@ export const RESULTS: readonly Result[] = [
   { name: "Mamali", sex: "woman", before: 100, after: 85, lost: 15, days: 90, ...pair("mamali") },
 ];
 
-/** The hero's before/after. */
-export const HERO_RESULT = RESULTS[0];
-
 /** WhatsApp chats. The quote is what the client typed, word for word. */
 export type Chat = { name: string; quote: string; img: string; w: number; h: number };
 export const CHATS: readonly Chat[] = [
@@ -42,4 +39,3 @@ export const CHATS: readonly Chat[] = [
 ];
 
 export const NOT_TYPICAL = "Each card is one client's own result in 1-to-1 coaching, not a typical result.";
-export const HERO_NOT_TYPICAL = "His own result in 1-to-1 coaching, not a typical result.";

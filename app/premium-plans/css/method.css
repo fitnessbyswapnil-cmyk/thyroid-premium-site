@@ -1,0 +1,65 @@
+/* /premium-plans: method. One card per letter of the name, under the headline. */
+.premium-plans.decode-premium.look-night .pp-method__steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.premium-plans.decode-premium.look-night .pp-method__step {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 14px;
+  align-items: center;
+  padding: 20px 18px;
+  border-radius: 12px;
+  background: var(--n-card);
+}
+.premium-plans.decode-premium.look-night .pp-method__letter {
+  font-family: var(--n-title), sans-serif;
+  font-size: 68px;
+  font-weight: 800;
+  line-height: 0.9;
+  text-align: center;
+  color: #ff8a4c;
+}
+.premium-plans.decode-premium.look-night .pp-method__h {
+  margin: 0;
+  font-family: var(--n-title), sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--n-ink);
+}
+.premium-plans.decode-premium.look-night .pp-method__p {
+  margin: 6px 0 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--n-soft);
+  text-wrap: pretty;
+}
+@media (min-width: 700px) {
+  .premium-plans.decode-premium.look-night .pp-method__steps {
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+}
+@media (min-width: 1024px) {
+  .premium-plans.decode-premium.look-night .pp-method__steps {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .premium-plans.decode-premium.look-night .pp-method__step {
+    grid-template-columns: 1fr;
+    gap: 26px;
+    align-content: start;
+    padding: 28px 24px 30px;
+  }
+  .premium-plans.decode-premium.look-night .pp-method__letter {
+    margin-left: -0.05em;
+    font-size: 112px;
+    text-align: left;
+  }
+  .premium-plans.decode-premium.look-night .pp-method__h {
+    font-size: 22px;
+  }
+}

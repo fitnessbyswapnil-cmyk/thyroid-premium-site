@@ -443,7 +443,7 @@ export default function AppPreview() {
   return (
     <section className="pp-app px-4 md:px-6" aria-labelledby="pp-app-ap-heading">
       <SectionHead id="pp-app-ap-heading" label={APP.label} title={APP.title} sub={APP.line} />
-      <div className="pp-ap-phones" role="region" aria-labelledby="pp-app-ap-heading" tabIndex={0} data-reveal>
+      <div className="pp-ap-phones">
         <Phone label="Sample diet screen: four home-cooked meals for the day, with calories and protein." time="4:15" tab="Diet" title="Diet today" aside={DAY}>
           <DietScreen />
         </Phone>

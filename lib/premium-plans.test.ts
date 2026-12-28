@@ -356,7 +356,7 @@ function cardOf(page: string, p: Plan): string {
 
 /* ── What each plan holds ─────────────────────────────────────────────── */
 
-const ONLY_PRO = ["abs", "muscle", "recipes", "review"];
+const ONLY_PRO = ["abs", "demos", "fatLoss", "muscle", "recipes", "review"];
 /** Problems in the two plans' facility rows. */
 function wrongRows(list: readonly Plan[]): string[] {
   const all = Object.keys(plans.FACILITIES).sort();
@@ -370,18 +370,18 @@ function wrongRows(list: readonly Plan[]): string[] {
   });
 }
 
-test("Pro has every facility; the Fat Loss Plan lacks the abs plan, muscle schedule, review and recipe book", async () => {
+test("Pro has every facility; the Fat Loss Plan has four: diet, workout, grocery list and tracker", async () => {
   assert.deepEqual(Object.keys(plans.FACILITIES).sort(), [
-    "abs", "app", "demos", "diet", "fatLoss", "grocery", "muscle", "recipes", "review", "tracker", "workout",
+    "abs", "demos", "diet", "fatLoss", "grocery", "muscle", "recipes", "review", "tracker", "workout",
   ]);
   assert.deepEqual(plans.PLANS.map((p) => p.id), ["pro", "plan"]);
   assert.deepEqual(wrongRows(plans.PLANS), []);
-  const value = (p: Plan, facility: string) => p.rows.find((r) => r.facility === facility)?.value;
-  for (const facility of ["diet", "workout"]) {
-    assert.match(String(value(plans.PRO, facility)), /every month, 3\b/);
-    assert.match(String(value(plans.BASIC, facility)), /^1 plan$/);
+  assert.deepEqual(plans.BASIC.rows.filter((r) => r.value).map((r) => r.facility), ["diet", "workout", "grocery", "tracker"]);
+  // Both plans give one diet plan and one workout plan for each month.
+  for (const kind of ["diet", "workout"] as const) {
+    assert.equal(plans.FACILITIES[kind].label, `${plans.MONTHS} ${kind} plans for ${plans.MONTHS} months`);
+    for (const p of plans.PLANS) assert.equal(p.rows.find((r) => r.facility === kind)?.value, "Included", p.name);
   }
-  for (const p of plans.PLANS) assert.equal(value(p, "app"), `${plans.MONTHS} months`);
 
   // The page's own list marks the same facilities as Pro only.
   assert.deepEqual(copy.INSIDE.cards.filter((c) => c.pro).map((c) => c.icon as string).sort(), ONLY_PRO);
@@ -426,15 +426,19 @@ test("more men than women on the wall, and the men come first", async () => {
 
 /* ── 6. Not typical ───────────────────────────────────────────────────── */
 
-test("the 'not a typical result' line shows on the wall and in the hero", async () => {
-  for (const [file, name, line] of [
-    ["sections/ResultsWall.tsx", "NOT_TYPICAL", results.NOT_TYPICAL],
-    ["sections/Hero.tsx", "HERO_NOT_TYPICAL", results.HERO_NOT_TYPICAL],
-  ] as const) {
-    assert.match(line, /not a typical result/);
-    assert.ok(visible(await html(file)).includes(line), `${file} does not show ${name}`);
-  }
+test("the 'not a typical result' line shows on the wall", async () => {
+  assert.match(results.NOT_TYPICAL, /not a typical result/);
+  assert.ok(visible(await html("sections/ResultsWall.tsx")).includes(results.NOT_TYPICAL));
   assert.ok(!visible(await html("sections/WorkOn.tsx")).includes(results.NOT_TYPICAL), "the check must be able to fail");
+});
+
+/* ── The first screen ─────────────────────────────────────────────────── */
+
+test("the hero shows no client photo, no price and no mention of the two plans", async () => {
+  const hero = await html("sections/Hero.tsx");
+  assert.deepEqual(imagePaths(decode(hero)).filter((path) => path.startsWith("/premium-plans/")), []);
+  assert.doesNotMatch(visible(hero), /₹|2 plans|two plans/i);
+  assert.ok(visible(hero).includes(copy.HERO.whose), "the hero says whose goal it is");
 });
 
 /* ── 7. Images ────────────────────────────────────────────────────────── */
@@ -446,11 +450,11 @@ test("every image the page uses is on disk, in the same spelling", async () => {
     ...imagePaths(decode(await html("page.tsx"))),
     ...files.flatMap(({ text }) => imagePaths(text)),
   ]);
-  assert.ok(used.has(results.HERO_RESULT.beforeImg));
+  assert.ok(used.has(results.RESULTS[0].beforeImg));
   assert.deepEqual([...used].filter((path) => !onDisk(path)), [], "missing under public/");
 
-  assert.equal(onDisk(results.HERO_RESULT.beforeImg), true);
-  assert.equal(onDisk(results.HERO_RESULT.beforeImg.replace("nehamia", "Nehamia")), false);
+  assert.equal(onDisk(results.RESULTS[0].beforeImg), true);
+  assert.equal(onDisk(results.RESULTS[0].beforeImg.replace("nehamia", "Nehamia")), false);
   assert.equal(onDisk("/premium-plans/results/nobody.jpg"), false);
   assert.deepEqual(imagePaths(`url("/a/b.webp") src='/c d.jpeg' "/x.css"`), ["/a/b.webp", "/c d.jpeg"]);
 });
@@ -487,6 +491,13 @@ test("no text of the page or the quiz promises a call or 1-to-1 coaching", async
   }
 });
 
+test("the method has one step for each letter of its name", async () => {
+  assert.equal(copy.METHOD.steps.map(({ letter }) => letter).join(""), copy.HERO.method.split(" ")[0].replaceAll(".", ""));
+  for (const { letter, h } of copy.METHOD.steps) assert.ok(h.startsWith(letter), h);
+  const section = visible(await html("sections/Method.tsx"));
+  for (const { h, p } of copy.METHOD.steps) assert.ok(section.includes(h) && section.includes(p), h);
+});
+
 /* ── The goal line ────────────────────────────────────────────────────── */
 
 test("the goal figure never stands without its note", async () => {
@@ -515,7 +526,7 @@ test("the goal figure never stands without its note", async () => {
   const hero = await html("sections/Hero.tsx");
   assert.ok(visible(hero).includes(copy.GOAL_KG), "the hero shows the goal");
   assert.equal(goalAlone(visible(hero)), false, "the hero shows the note");
-  assert.match(visible(hero.match(/<h1[\s\S]*?<\/h1>/)?.[0] ?? ""), /\bgoal\b/i, "the headline calls it a goal");
+  assert.match(visible(hero), new RegExp(`${copy.HERO.method}\\s*${copy.GOAL_NOTE}`), "the note comes straight after the headline");
 
   for (const bad of ["Lose 10 to 12 kg", "Lose 5-6 kg", "10-12 kg down", "Lose 12 kg in 3 months"]) assert.ok(goalAlone(bad), bad);
   assert.equal(goalAlone(`Lose 10 to 12 kg. ${copy.GOAL_NOTE}`), false);

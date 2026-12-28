@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { HERO } from "./copy";
 import { digits } from "./plans";
 
 /** The opening of every section: a quiet label, a loud title, one short line. */
@@ -24,14 +25,13 @@ export function Arrow() {
 }
 
 /** Scrolls to the plans. A plain link, so it works without JavaScript. */
-export function SeePlans({ children = "See the 2 plans", note }: { children?: ReactNode; note?: ReactNode }) {
+export function SeePlans() {
   return (
     <div className="book-block">
       <a href="#plans" className="cta-button cta-pill" style={{ textDecoration: "none" }}>
-        {children}
+        {HERO.button}
         <Arrow />
       </a>
-      {note ? <p className="cta-cost"><span className="cta-sub">{note}</span></p> : null}
     </div>
   );
 }

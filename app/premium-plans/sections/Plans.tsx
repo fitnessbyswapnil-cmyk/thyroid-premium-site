@@ -164,6 +164,7 @@ export default function Plans() {
         </div>
         <p className="pp-plans__note">{GOAL_NOTE}</p>
         <Compare />
+        <p className="pp-plans__app">{PLANS_HEAD.app}</p>
         <Between />
         <div className="pp-pair pp-pair--foot">
           {SIDE_BY_SIDE.map((plan) => (

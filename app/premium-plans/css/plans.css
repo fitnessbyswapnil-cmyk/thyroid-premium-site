@@ -250,6 +250,7 @@
   width: 42%;
   padding-left: 0;
   text-align: left;
+  text-wrap: balance;
 }
 .premium-plans.decode-premium.look-night .pp-table thead th {
   font-family: var(--n-title), sans-serif;
@@ -291,6 +292,15 @@
   font-weight: 400;
   line-height: 1.4;
   color: var(--n-soft);
+}
+
+.premium-plans.decode-premium.look-night .pp-plans__app {
+  margin: 18px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--n-soft);
+  text-wrap: balance;
 }
 
 /* ── What the higher price adds ───────────────────────────────────────── */

@@ -1,31 +1,26 @@
 /* /premium-plans: app. Three phones drawn in HTML and CSS. */
 
-/* A swipe row on phones and tablets: one phone in front, the next one peeking. */
+/* One phone on a small screen, all three from a tablet up. */
 .premium-plans.decode-premium.look-night .pp-ap-phones {
   display: flex;
-  gap: 18px;
-  margin-inline: -16px;
-  padding-inline: 16px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scroll-padding-inline: 16px;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
+  justify-content: center;
 }
-.premium-plans.decode-premium.look-night .pp-ap-phones::-webkit-scrollbar {
-  display: none;
+@media (max-width: 699px) {
+  .premium-plans.decode-premium.look-night .pp-ap-phone:not(:first-child) {
+    display: none;
+  }
 }
-.premium-plans.decode-premium.look-night .pp-ap-phones:focus-visible {
-  outline: 3px solid var(--dp-ink);
-  outline-offset: -3px;
+@media (min-width: 700px) and (max-width: 991px) {
+  .premium-plans.decode-premium.look-night .pp-ap-phones {
+    gap: 20px;
+    zoom: 0.7;
+  }
 }
 .premium-plans.decode-premium.look-night .pp-ap-phone {
   position: relative;
   flex: none;
   width: 296px;
   margin: 0;
-  scroll-snap-align: start;
 }
 
 /* Starts the phone's own drawing once half of it is on screen. */
@@ -532,14 +527,7 @@
 /* ── Three side by side, the middle one raised ────────────────────────── */
 @media (min-width: 992px) {
   .premium-plans.decode-premium.look-night .pp-ap-phones {
-    justify-content: center;
     gap: clamp(20px, 3.4vw, 52px);
-    margin-inline: 0;
-    padding-inline: 0;
-    overflow: visible;
-  }
-  .premium-plans.decode-premium.look-night .pp-ap-phones:focus-visible {
-    outline-offset: 12px;
   }
   .premium-plans.decode-premium.look-night .pp-ap-phone:not(:nth-child(2)) {
     padding-top: 44px;
@@ -793,22 +781,8 @@
   }
 }
 
-/* Side by side, the phones rise from two depths and play in turn. */
+/* Side by side, the phones play in turn. */
 @media screen and (min-width: 992px) and (prefers-reduced-motion: no-preference) {
-  .premium-plans.decode-premium.look-night .pp-ap-phones.reveal-stagger > .pp-ap-phone {
-    transition-duration: 800ms;
-    transition-delay: 90ms;
-  }
-  .premium-plans.decode-premium.look-night .pp-ap-phones.reveal-stagger > .pp-ap-phone:nth-child(2) {
-    transition-delay: 0ms;
-  }
-  .premium-plans.decode-premium.look-night .pp-ap-phones.reveal-stagger.reveal-wait > .pp-ap-phone {
-    transform: translateY(110px) scale(0.95);
-    transition: none;
-  }
-  .premium-plans.decode-premium.look-night .pp-ap-phones.reveal-stagger.reveal-wait > .pp-ap-phone:nth-child(2) {
-    transform: translateY(48px);
-  }
   .premium-plans.decode-premium.look-night .pp-ap-phone:nth-child(2) {
     --d: 450ms;
   }

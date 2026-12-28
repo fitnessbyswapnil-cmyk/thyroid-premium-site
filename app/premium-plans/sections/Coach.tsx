@@ -16,7 +16,7 @@ export default function Coach() {
       <div className="pp-coach-grid">
         <SectionHead id="pp-coach-heading" label={COACH.label} title={COACH.title} />
         <div className="pp-coach-portrait">
-          <div className="pp-coach-photo" data-reveal="self">
+          <div className="pp-coach-photo">
             <Image
               src={COACH_IMAGE}
               alt={COACH_NAME}
@@ -26,14 +26,10 @@ export default function Coach() {
               loading="lazy"
             />
           </div>
-          <p className="pp-coach-who" data-reveal="self">
+          <p className="pp-coach-who">
             <span className="pp-coach-name">
-              <span className="pp-coach-word">
-                <span>{FIRST}</span>
-              </span>{" "}
-              <span className="pp-coach-word">
-                <span>{LAST}</span>
-              </span>
+              <span className="pp-coach-word">{FIRST}</span>{" "}
+              <span className="pp-coach-word">{LAST}</span>
             </span>{" "}
             <span className="pp-coach-role">{COACH_LINE}</span>
           </p>
@@ -46,7 +42,7 @@ export default function Coach() {
               </li>
             ))}
           </ul>
-          <div className="pp-coach-certs" data-reveal="self">
+          <div className="pp-coach-certs">
             <Certificates certs={CERTS} />
           </div>
         </div>

@@ -64,7 +64,7 @@
   text-wrap: balance;
 }
 /* Wide cards: picture left, words right. */
-.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs) {
+.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--workout, .pp-in-card--abs) {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: 136px minmax(0, 1fr);
@@ -74,10 +74,10 @@
 .premium-plans.decode-premium.look-night .pp-in-card--muscle {
   grid-column: 1 / -1;
 }
-.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs, .pp-in-card--muscle) h4 {
+.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--workout, .pp-in-card--abs, .pp-in-card--muscle) h4 {
   font-size: 19px;
 }
-.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs, .pp-in-card--muscle) .pp-in-text p {
+.premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--workout, .pp-in-card--abs, .pp-in-card--muscle) .pp-in-text p {
   font-size: 16px;
 }
 
@@ -116,7 +116,7 @@
 .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card + .pp-in-card {
   border-top: 1px solid var(--n-line);
 }
-.premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--recipes {
+.premium-plans.decode-premium.look-night .pp-in-group--pro :is(.pp-in-card--demos, .pp-in-card--recipes) {
   border-left: 1px solid var(--n-line);
 }
 
@@ -703,7 +703,7 @@
     font-size: 17px;
     line-height: 1.45;
   }
-  .premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs) {
+  .premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--workout, .pp-in-card--abs) {
     grid-template-columns: 1fr 1fr;
     gap: 32px;
   }
@@ -801,32 +801,24 @@
   .premium-plans.decode-premium.look-night .pp-in-group:not(.pp-in-group--pro) .pp-in-art {
     height: 216px;
   }
-  .premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--demos, .pp-in-card--abs) {
+  .premium-plans.decode-premium.look-night :is(.pp-in-card--diet, .pp-in-card--workout, .pp-in-card--abs) {
     display: flex;
     align-items: stretch;
     gap: 24px;
   }
   .premium-plans.decode-premium.look-night .pp-in-card--diet {
-    grid-column: span 5;
+    grid-column: span 7;
   }
   .premium-plans.decode-premium.look-night .pp-in-card--workout {
     --col: 1;
-    grid-column: span 3;
-  }
-  .premium-plans.decode-premium.look-night .pp-in-card--fatLoss {
-    --col: 2;
-    grid-column: span 4;
+    grid-column: span 5;
   }
   .premium-plans.decode-premium.look-night .pp-in-card--grocery {
-    grid-column: span 3;
+    grid-column: span 5;
   }
   .premium-plans.decode-premium.look-night .pp-in-card--tracker {
     --col: 1;
-    grid-column: span 5;
-  }
-  .premium-plans.decode-premium.look-night .pp-in-card--demos {
-    --col: 2;
-    grid-column: span 4;
+    grid-column: span 7;
   }
   .premium-plans.decode-premium.look-night .pp-in-meals {
     display: grid;
@@ -844,7 +836,7 @@
     color: var(--n-soft);
   }
 
-  /* Pro: the midsection stands two rows tall on the left. */
+  /* Pro: the midsection stands two rows tall on the left, two cards close the frame. */
   .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card {
     padding: 36px 32px 32px;
   }
@@ -869,14 +861,21 @@
     border-top: 0;
     border-left: 1px solid var(--n-line);
   }
-  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--review {
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--fatLoss {
     --col: 2;
     grid-column: 5 / 9;
     border-left: 1px solid var(--n-line);
   }
-  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--recipes {
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--demos {
     --col: 3;
     grid-column: 9 / 13;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--review {
+    grid-column: 1 / 7;
+  }
+  .premium-plans.decode-premium.look-night .pp-in-group--pro .pp-in-card--recipes {
+    --col: 1;
+    grid-column: 7 / 13;
   }
 }
 
