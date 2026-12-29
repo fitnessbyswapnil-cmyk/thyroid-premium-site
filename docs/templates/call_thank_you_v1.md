@@ -31,7 +31,7 @@ Hi {{1}}, Swapnil here. Thank you for your time on the consultation call you boo
 
 ## When it is sent
 
-After a woman attends her free consultation call:
+After a woman attends her 60-minute consultation call:
 
 - **His tap** on Today (`POST /api/admin/thank-you`), or
 - **automatically**, only while the switch `thank_you_auto` is on (default

@@ -81,7 +81,7 @@ test("an old link's query is still stripped in the first render, and the booking
   assert.ok(!PAGE.includes("captureAndScrubParams"), "the address is no longer read");
 });
 
-test("the Schedule-on-load block is byte-identical", () => {
+test("the Schedule block is byte-identical", () => {
   const FROZEN = [
     "    // Keep identity hydrated for the Schedule advanced-matching signals.",
     "    try {",
@@ -91,20 +91,25 @@ test("the Schedule-on-load block is byte-identical", () => {
     "    // Clarity session tag: she booked (stage only; app/lib/clarity).",
     '    if (uid) clarityTag("funnel_stage", "booked");',
     "",
-    "    // ── Schedule on load ──────────────────────────────────────────────────────",
+    "    // ── Schedule, when the server says it is due ──────────────────────────────",
     "    // Only for a booking the calendar page handed over (uid is empty without",
     "    // a hand-off), and only once per booking: the claim is durable across tabs",
-    "    // and restarts. The id is schedule_<uid>, built by scheduleDecision",
+    "    // and restarts, and it is made only when the event fires, so a reload while",
+    "    // the page still asks loses nothing. The id is schedule_<uid>, built by",
+    "    // scheduleDecision once scheduleIsDue has the server's answer",
     "    // (lib/booking-handoff).",
     "    if (!scheduleFiredRef.current && uid) {",
     "      scheduleFiredRef.current = true;",
-    "      const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });",
-    "      if (decision.fire) {",
-    "        trackSchedule(",
-    "          decision.eventId,",
-    '          name ? { first_name: name.split(" ")[0] } : undefined,',
-    "        );",
-    "      }",
+    "      void scheduleIsDue(uid).then((due) => {",
+    "        if (!due) return;",
+    "        const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });",
+    "        if (decision.fire) {",
+    "          trackSchedule(",
+    "            decision.eventId,",
+    '            name ? { first_name: name.split(" ")[0] } : undefined,',
+    "          );",
+    "        }",
+    "      });",
     "    }",
   ].join("\n");
   assert.ok(PAGE.includes(FROZEN), "the Schedule effect was edited");

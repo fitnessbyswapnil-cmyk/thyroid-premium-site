@@ -16,7 +16,7 @@ import { STORIES } from "../components/VideoTestimonial";
 import { OFFER_VIDEO, STUCK_VIDEO, withVideo, type CallVideo } from "@/lib/call-videos";
 import { decidesTogether, recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
-import { handoffStore, readHandoff, scheduleDecision, type BookingHandoff } from "@/lib/booking-handoff";
+import { handoffStore, readHandoff, scheduleDecision, scheduleIsDue, type BookingHandoff } from "@/lib/booking-handoff";
 
 // ── Show-up commitment page ──────────────────────────────────────────────────
 // Reached after a confirmed Cal.com booking. /session-booked stores the booking
@@ -60,9 +60,11 @@ import { handoffStore, readHandoff, scheduleDecision, type BookingHandoff } from
 // the page shows its plain heading without her name and slot, and pushes
 // nothing.
 //
-// SCHEDULE fires on page load — guarded so it fires AT MOST once per booking,
-// even on refresh / back-forward navigation:
-//   • scheduleFiredRef  → once per mount
+// SCHEDULE fires once the server says that this booking's Schedule is due
+// (scheduleIsDue asks /api/call-fee/schedule; one call fee has one Schedule).
+// Nothing else on the page waits for that answer. It fires AT MOST once per
+// booking, even on refresh / back-forward navigation:
+//   • scheduleFiredRef  → asked once per mount
 //   • claimScheduleOnce → once per uid, across tabs and restarts
 // event_id = schedule_<uid> (shared with the Cal.com BOOKING_CREATED webhook
 // CAPI) so Meta deduplicates the browser Pixel and server Schedule into one.
@@ -277,20 +279,25 @@ function BookingConfirmedInner() {
     // Clarity session tag: she booked (stage only; app/lib/clarity).
     if (uid) clarityTag("funnel_stage", "booked");
 
-    // ── Schedule on load ──────────────────────────────────────────────────────
+    // ── Schedule, when the server says it is due ──────────────────────────────
     // Only for a booking the calendar page handed over (uid is empty without
     // a hand-off), and only once per booking: the claim is durable across tabs
-    // and restarts. The id is schedule_<uid>, built by scheduleDecision
+    // and restarts, and it is made only when the event fires, so a reload while
+    // the page still asks loses nothing. The id is schedule_<uid>, built by
+    // scheduleDecision once scheduleIsDue has the server's answer
     // (lib/booking-handoff).
     if (!scheduleFiredRef.current && uid) {
       scheduleFiredRef.current = true;
-      const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });
-      if (decision.fire) {
-        trackSchedule(
-          decision.eventId,
-          name ? { first_name: name.split(" ")[0] } : undefined,
-        );
-      }
+      void scheduleIsDue(uid).then((due) => {
+        if (!due) return;
+        const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });
+        if (decision.fire) {
+          trackSchedule(
+            decision.eventId,
+            name ? { first_name: name.split(" ")[0] } : undefined,
+          );
+        }
+      });
     }
 
     return () => clearTimeout(t);

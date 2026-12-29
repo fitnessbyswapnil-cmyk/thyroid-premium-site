@@ -31,6 +31,7 @@
  *   CAP       A bounded number per run. If a rule is ever wrong, the blast
  *             radius is one batch, not the whole list.
  */
+import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { isMoneyGated, offersBooking } from "./decode-gate.ts";
 import { RESUME_BASE } from "./draft-message.ts";
 import type { FlowClaim, FlowState } from "./wa-flow-state.ts";
@@ -698,23 +699,19 @@ export function planBookingNudges(opts: {
   return { candidates, skipped, scanned: rows.length };
 }
 
-// ── Free-funnel booking nudges: quiz done, slot never picked ────────────────
+// ── Booking nudges: quiz done, slot never picked ────────────────────────────
 //
-// The consultation went free on 23-Sep-2026, and the four paid jobs above were
-// switched off the same day because every one of them asks for money. Nothing
-// replaced them, which left the funnel's LARGEST group — she answered the
-// quiz, saw her score, and never picked a slot — hearing from us exactly once,
-// ever, in the welcome message.
+// For the funnel's LARGEST group — she answered the quiz, saw her score, and
+// never picked a slot — who otherwise hear from us exactly once, in the
+// welcome message. Two messages at most, and both name the price of the call.
 //
-// This is that replacement, and it is deliberately a different shape from
-// planBookingNudges: there is no payment to anchor to any more, so the anchor
-// is her quiz Timestamp, and "did she pay" stops being a gate at all.
+// It is deliberately a different shape from planBookingNudges: the anchor is
+// her quiz Timestamp, not a payment.
 //
-// One thing it does NOT do: nudge a woman who has paid. A ₹299 payer from the
-// old funnel who never booked is a real and stranded case, but telling her the
-// call is free reads as an insult to the money she already sent. She is worth
-// a personal message from the CRM, not a broadcast, so Paid = Y is skipped
-// here and surfaced in the dry run instead.
+// One thing it does NOT do: nudge a woman who has paid. Paid = Y on the sheet
+// is skipped here and surfaced in the dry run instead. A woman with a call fee
+// (lib/call-fee-store) is taken out by withoutFeePayers below: the fee is not
+// on the sheet.
 
 export type FreeBookingNudgeColumns = {
   name: number;
@@ -799,9 +796,10 @@ export const FREE_NUDGE_LIMIT = 25;
 
 // Who the stages are for: women the page offered the booking to
 // (offersBooking, lib/decode-gate.ts). A woman who answered "Not right now" to
-// the budget question, or "In a month or two" or "Just exploring for now" to
-// the timing one, saw no booking, so she gets neither stage. (Until
-// 24-Dec-2026 the timing "not now" saw the booking and got the day-3 nudge.)
+// the budget question or "Just exploring for now" to the timing one saw no
+// booking, so she gets neither stage. "In a month or two" sees the booking
+// and gets both; a row whose Gate Outcome cell says nurture_timing from
+// before that change stays shut.
 // That is not a stage rule: the planner skips her whatever the window, so no
 // stage, present or future, can reach her by setting a flag.
 //
@@ -812,13 +810,13 @@ export type FreeNudgeStageRules = {
   maxAgeDays: number;
 };
 
-/** free_booking_nudge_v2, the next morning. */
+/** call_nudge_day1_v1, the next morning. */
 export const FREE_NUDGE_STAGE1: FreeNudgeStageRules = {
   minAgeHours: FREE_NUDGE_STAGE1_MIN_HOURS,
   maxAgeDays: FREE_NUDGE_STAGE1_MAX_DAYS,
 };
 
-/** free_booking_nudge_day3_v2, day 3 to day 10. */
+/** call_nudge_day3_v1, day 3 to day 10. */
 export const FREE_NUDGE_STAGE2: FreeNudgeStageRules = {
   minAgeHours: FREE_NUDGE_STAGE2_MIN_HOURS,
   maxAgeDays: FREE_NUDGE_MAX_AGE_DAYS,
@@ -1176,10 +1174,10 @@ export function planFreeBookingNudges(opts: {
 // ── The flag both nudges wait for (29-Dec-2026) ─────────────────────────────
 
 /**
- * Which due women the two free nudges may go to this run. `approved` is the
- * flag nudge_templates_approved (lib/automation-flags), which the owner turns
- * on once Meta has approved free_booking_nudge_v2 and
- * free_booking_nudge_day3_v2. Only `true` lets them go. Off, unreadable or not
+ * Which due women the two nudges may go to this run. `approved` is the flag
+ * call_nudge_templates_approved (lib/automation-flags), which the owner turns
+ * on once Meta has approved call_nudge_day1_v1 and
+ * call_nudge_day3_v1. Only `true` lets them go. Off, unreadable or not
  * read: both lists are empty, so neither nudge goes as a template or as text,
  * and `held` says how many were due. A woman on both lists gets the first only.
  */
@@ -1194,9 +1192,50 @@ export function gateFreeNudges(
   return { stage1: [], stage2: [], held: { stage1: due.stage1.length, stage2: due.stage2.length } };
 }
 
-// ── The free nudges inside her open window (12-Dec-2026) ────────────────────
+// ── A woman with a call fee gets neither nudge ──────────────────────────────
+
+/**
+ * The two lists without the women who paid the call fee or were let in without
+ * it (lib/call-fee-store readPayers), known by lead id or by phone. The payers
+ * are read only when somebody is due. Not readable (an error, or null off
+ * Cloudflare): both lists are empty this run and `held` counts them. Nothing
+ * is stamped, so a later run finds them again.
+ */
+export async function withoutFeePayers(
+  due: { stage1: ReminderCandidate[]; stage2: ReminderCandidate[] },
+  readPayers: () => Promise<{ leadIds: ReadonlySet<string>; phoneKeys: ReadonlySet<string> } | null>,
+  keyOf: (phone: string) => Promise<string>,
+): Promise<{
+  stage1: ReminderCandidate[];
+  stage2: ReminderCandidate[];
+  paid: { stage1: number; stage2: number };
+  held: { stage1: number; stage2: number };
+}> {
+  const none = { stage1: 0, stage2: 0 };
+  if (!due.stage1.length && !due.stage2.length) return { ...due, paid: none, held: none };
+  try {
+    const payers = await readPayers();
+    if (payers) {
+      const notPaid = async (list: ReminderCandidate[]) => {
+        const keep: ReminderCandidate[] = [];
+        for (const c of list) {
+          if (!payers.leadIds.has(c.leadId ?? "") && !payers.phoneKeys.has(await keyOf(c.phone))) keep.push(c);
+        }
+        return keep;
+      };
+      const stage1 = await notPaid(due.stage1);
+      const stage2 = await notPaid(due.stage2);
+      return { stage1, stage2, paid: { stage1: due.stage1.length - stage1.length, stage2: due.stage2.length - stage2.length }, held: none };
+    }
+  } catch (err) {
+    console.error("[call-nudges] call fees unreadable:", err instanceof Error ? err.message : String(err));
+  }
+  return { stage1: [], stage2: [], paid: none, held: { stage1: due.stage1.length, stage2: due.stage2.length } };
+}
+
+// ── The nudges inside her open window (12-Dec-2026) ─────────────────────────
 //
-// Both free nudges are MARKETING templates, so Meta's per-person marketing
+// Both nudges are MARKETING templates, so Meta's per-person marketing
 // limit (#131049) drops many of them after accepting them. A woman who wrote
 // to us in the last 24 hours has an open window: a free-form text reaches her
 // with no template, no cap and no charge. So the poll splits each nudge list
@@ -1205,22 +1244,23 @@ export function gateFreeNudges(
 // #131049 (lib/wa-cap).
 
 /**
- * The bodies of the two templates, the owner's words of 29-Dec-2026, the same
- * as in docs/templates, {{1}} her first name. A body changed in WhatsApp
- * Manager is changed here too, in the same commit, or the text and the
- * template say different things.
+ * The bodies of the two templates, the owner's words, the same as in
+ * docs/templates, {{1}} her first name. A body changed in WhatsApp Manager is
+ * changed here too, in the same commit, or the text and the template say
+ * different things. The price is CALL_FEE_TEXT: a new price needs new
+ * templates, and the tests on the documents fail until they are written.
  */
 export const FREE_NUDGE_TEXT: Readonly<Record<string, string>> = {
-  free_booking_nudge_v2:
-    "Hi {{1}}, you finished the thyroid quiz but did not pick a call time. It is 60 minutes, one to one with me, and we go through your latest blood report. The first call is free. The 3-month coaching is paid. Pick a time only if you can join on time.",
-  free_booking_nudge_day3_v2:
-    "Hi {{1}}, many women ask me: my reports are normal, so why is my weight not moving? On the call we look at your report, food and routine together, and I say honestly if I can help. The first call is free. The 3-month coaching is paid.",
+  call_nudge_day1_v1:
+    `Hi {{1}}, you finished the thyroid quiz but did not pick a call time. It is 60 minutes, one to one with me, and we go through your latest blood report. The call is ${CALL_FEE_TEXT}. Book only if you can join on time.`,
+  call_nudge_day3_v1:
+    `Hi {{1}}, many women ask me: my reports are normal, so why is my weight not moving? On the call we look at your report, food and routine together, and I say honestly if I can help. The call is ${CALL_FEE_TEXT}.`,
 };
 
 /**
  * The free-form text for a nudge template, or "" when it has none (then only
  * the template can go). Its last line is the page the template's button opens:
- * her own result page, with her score and the free call times.
+ * her own result page, with her score and the way to book.
  */
 export function freeNudgeText(template: string, name: string, leadId: string): string {
   const body = FREE_NUDGE_TEXT[template];
@@ -1234,13 +1274,13 @@ export function freeNudgeText(template: string, name: string, leadId: string): s
  * it out of "typed by a person" (lib/metrics-source `manual`), as the report
  * reminder's "[report reminder]" does.
  */
-export const FREE_NUDGE_MIRROR_PREFIX = "[free nudge] ";
+export const FREE_NUDGE_MIRROR_PREFIX = "[call nudge] ";
 
 /** Meta's answer to a free-form text outside her window: the same rule as lib/thank-you isWindowClosedError. */
 const WINDOW_CLOSED = /131047|reply window has closed/i;
 
 /**
- * Sends one free nudge by the channel the poll chose. Never throws.
+ * Sends one nudge by the channel the poll chose. Never throws.
  *
  *   text      her window was open: the words of freeNudgeText, then the inbox
  *             mirror under FREE_NUDGE_MIRROR_PREFIX (a template mirrors

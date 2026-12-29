@@ -188,7 +188,10 @@ export function confirmationWhen(startTime: unknown): string {
 
 export type CalBookingPayload = {
   uid?: string;
+  /** The slug of the Cal.com event that was booked: "60min". */
+  type?: string;
   startTime?: string;
+  organizer?: { email?: string };
   attendees?: Array<{ name?: string; email?: string; phoneNumber?: string }>;
   responses?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
@@ -202,8 +205,11 @@ export type CalBookingPayload = {
   requestReschedule?: boolean;
   cancellationReason?: string | null;
   rescheduled?: boolean;
+  /** On BOOKING_RESCHEDULED: the booking she had before. */
   rescheduleUid?: string;
   rescheduledToUid?: string;
+  /** BOOKING_CANCELLED: the email of whoever cancelled. */
+  cancelledBy?: string | null;
 };
 
 /**
@@ -254,7 +260,7 @@ export function payloadMeetUrl(payload: CalBookingPayload | undefined): string {
 }
 
 /** A booking-field value, which Cal.com sends either bare or as {value}. */
-function fieldText(v: unknown): string {
+export function fieldText(v: unknown): string {
   if (typeof v === "string") return v.trim();
   if (v && typeof v === "object" && "value" in (v as Record<string, unknown>)) {
     const inner = (v as { value?: unknown }).value;

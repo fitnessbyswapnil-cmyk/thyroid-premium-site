@@ -62,4 +62,6 @@ test("a call ahead on the sheet is seen; a cancelled or finished one is not", ()
   assert.equal(feeLeadFrom(read(row({ ...ahead, "Booking Status": "Cancelled" })), HER, NOW)?.callAhead, false);
   assert.equal(feeLeadFrom(read(row({ ...ahead, "Session Date": "2026-12-20" })), HER, NOW)?.callAhead, false);
   assert.equal(feeLeadFrom(read(row()), HER, NOW)?.callAhead, false);
+  const over = [{ ...ahead, "Session Date": "2026-12-20" }, { ...ahead, "Session Date": "2026-12-20", "Booking Status": "Cancelled" }, ahead, {}];
+  assert.deepEqual(over.map((c) => feeLeadFrom(read(row(c)), HER, NOW)?.callOver), [true, false, false, false]);
 });

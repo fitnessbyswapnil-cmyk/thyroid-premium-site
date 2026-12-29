@@ -88,8 +88,8 @@
 }
 
 /* ── Phone: the first screen ──────────────────────────────────────────────
-   The headline is taller than the old one, so the gaps and the video give the
-   room back and her play button stays on the first screen. */
+   The headline is taller than the old one, so the gaps give the room back and
+   his face stays on the first screen. */
 @media (max-width: 767px) {
   .theme-clinic.decode-premium.look-night .decode-hero__inner {
     padding-top: 18px;
@@ -104,16 +104,6 @@
     margin-top: 6px;
     font-size: 16px;
     line-height: 1.4;
-  }
-  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-video {
-    margin-top: 16px;
-  }
-}
-/* A short screen, as inside Instagram: the play button sits at the top of the
-   video, clear of the sticky Book button. */
-@media (max-width: 767px) and (max-height: 780px) {
-  .theme-clinic.decode-premium.look-night .hero-video__frame:has(.hero-video__poster) .hero-video__play {
-    padding-top: 10px;
   }
 }
 
@@ -255,6 +245,17 @@
     font-size: 15px;
   }
 }
+/* The sticky bar on a phone: the cost line stays on one line. */
+@media (min-width: 360px) and (max-width: 411px) {
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-cost .cta-sub {
+    font-size: 14px;
+  }
+}
+@media (min-width: 360px) and (max-width: 389px) {
+  .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-cost .cta-sub {
+    font-size: 13px;
+  }
+}
 /* On the narrowest phones the button's label stays as big as the line under it. */
 @media (min-width: 360px) and (max-width: 374px) {
   .theme-clinic.decode-premium.look-night .cta-pill {
@@ -333,13 +334,6 @@
     justify-self: end;
     margin: 0;
     font-size: calc(var(--full) * 0.0405);
-  }
-  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-video {
-    grid-row: 3 / 7;
-    margin-top: 16px;
-  }
-  .theme-clinic.decode-premium.look-night .hero-video__frame:has(.hero-video__poster) > div {
-    aspect-ratio: 1 / 0.88;
   }
   .theme-clinic.decode-premium.look-night .hero-line {
     margin-top: 40px;

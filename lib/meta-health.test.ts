@@ -328,7 +328,7 @@ test("a long day is looked up in parts and still counted whole", async (t) => {
 
 test("the Schedule id is the one the sender mints", () => {
   assert.equal(scheduleEventId("abc123"), "schedule_abc123");
-  assert.match(src("app/api/cal-webhook/route.ts"), /const eventId = `schedule_\$\{uid\}`/);
+  assert.match(src("lib/fee-schedule.ts"), /const eventId = `schedule_\$\{uid\}`/);
 });
 
 // ═════════════════════════════════════════════════════════════════════════════

@@ -1,13 +1,15 @@
 # Meta tracking: the current map
 
-Updated 28-Dec-2026. This is the one map of what the site sends to the Meta
+Updated 29-Dec-2026. This is the one map of what the site sends to the Meta
 dataset `1004294955172584`. Read it before changing any Meta tracking. It was
 checked against the code and against the live version (v529) of the web GTM
 container `GTM-P3S5BXQB`, which loads from `www.googletagmanager.com`. There is
 no server container. The site's own server sends go through
 `lib/server-tracking.ts`.
 
-Parts marked "History" say how it got here. They do not describe today.
+Parts marked "History" say how it got here. They do not describe today. Lines
+marked "call fee" are valid once the ₹199 call fee is live. Until then every new
+booking of the 60-minute call is a Schedule.
 
 Nothing in this file contains a secret. Console changes are done by the owner:
 code cannot reach GTM or Meta.
@@ -21,10 +23,10 @@ code cannot reach GTM or Meta.
 | **PageView**, page load | GTM tag 75; `PageViewServerLeg.tsx` → `/api/events` | Browser + server | `pv_<ms>_<rand>`, the same on both | none | One per page load on each side; the shared id pairs them |
 | **PageView**, move inside the site | `RouteTracker.tsx` → `/api/events` | Server only | a new `pv_…` each time | none | One per move; there is no browser copy to pair with |
 | **QuizStart** | GTM tag 210, on `decode_quiz_start` from `DecodeQuiz.tsx` | Browser only | none | none | Once per page load; not pushed when a result link is opened |
-| **VSLWatch50**, **VSLWatch75** | GTM tags 201 and 202, on `video_progress_50` / `_75` from `HeroVideo.tsx` | Browser only | none | none | Once per page load |
+| **VSLWatch50**, **VSLWatch75** | GTM tags 201 and 202, on `video_progress_50` / `_75` from `HeroVideo.tsx` | Browser only | none | none | Once per page load. Call fee: `/decode` no longer carries this video, so they come from `/` only |
 | **Lead** | GTM tag 96, on `lead` from `DecodeQuiz.tsx`; `/api/quiz-lead` | Browser + server | `lead_<unix>_<rand4>`, made in the browser and posted to the server | ₹0 | A resubmit reuses the id and pushes nothing; tag 96 fires once per tab; claim + ledger |
 | **QuizComplete** | `/api/quiz-lead` | Server only | `quiz_<leadId>` | ₹0 | Claim + ledger |
-| **Schedule** | GTM tag 77, on `schedule` from `/booking-confirmed`; `/api/cal-webhook` | Browser + server | `schedule_<Cal.com uid>` | ₹0 | `claimScheduleOnce`, one per booking per browser; claim + ledger |
+| **Schedule** | GTM tag 77, on `schedule` from `/booking-confirmed`; `/api/cal-webhook` | Browser + server | `schedule_<Cal.com uid>` | ₹0 | Call fee: one per paid fee (§1.3); `claimScheduleOnce`, one per booking per browser; claim + ledger |
 | **CallHeld** | `lib/call-held.ts` | Server only | `call_<Cal.com uid>` | none | Claim + ledger |
 | **Purchase** | `lib/meta-conversion.ts` | Server only | `program_<Lead ID>` | the amount she paid, INR | "Meta Sent" on any of her rows; claim + ledger |
 
@@ -46,6 +48,8 @@ counts the two copies once only when both arrive in that time (§1.2). The desk'
   `/api/cashfree-webhook` before any write (`lib/plan-payment.ts`).
 - Only a booking of the 60-minute Cal.com event is a Schedule. Cal.com names the
   event in `payload.type`; a booking that names none counts as that call.
+- Call fee: only the first booking of a paid fee is a Schedule. The ₹199 itself
+  sends nothing: no event, no value, and it is never a Purchase.
 - An event older than 7 days is never sent, and never given a newer date.
 - The owner's own tests: server events carry the test code when
   `META_TEST_EVENT_CODE` is set and are not sent when it is not
@@ -73,17 +77,19 @@ the Numbers tab.
 ### 1.1 The live funnel
 
 ```
-Meta ad → /decode                PageView, VSLWatch50, VSLWatch75
+Meta ad → /decode                PageView
   → /decode/quiz                 QuizStart
       gate: name + WhatsApp      Lead (browser + server), QuizComplete (server)
+  → pays the ₹199 call fee       nothing
   → /session-booked              she picks a time (Cal.com)
-  → /booking-confirmed           Schedule (browser)
-      /api/cal-webhook           Schedule (server)
-  → the free call                CallHeld (server)
+  → /booking-confirmed           Schedule (browser), first booking of a paid fee
+      /api/cal-webhook           Schedule (server), the same booking
+  → the 60-minute call           CallHeld (server)
   → programme payment            Purchase (server)
 ```
 
-The 60-minute call is free. `next.config.ts` redirects the older pages
+Call fee: the 60-minute call costs ₹199, paid on Cashfree before she picks a
+time. `next.config.ts` redirects the older pages
 (`/assessment`, `/schedule`, `/book`, `/book-session`, `/confirm-session`,
 `/complete-payment`, `/payment`, `/how-it-works`, `/webinar`). `/payment-success`
 stays for older Cashfree links: it checks the order and opens `/session-booked`,
@@ -154,6 +160,15 @@ there is no browser leg, and the server leg still sends the same id. The server
 leg is `/api/cal-webhook` on BOOKING_CREATED of the 60-minute event only: a
 reschedule, a cancel or a booking of another event sends nothing. external_id is
 the visitor id in the booking; a booking without one sends none. There is no direct `fbq` call beside tag 77.
+
+Call fee: which bookings send Schedule. The server decides once per booking and
+keeps the answer in D1 (`call_fee_bookings.schedule`), and both legs follow it.
+- The first booking on a paid fee sends it. A second booking on the same fee, a
+  moved call, a booking without a fee and a waived fee send nothing.
+- When the fee cannot be read as the booking arrives, the event is kept and
+  decided later, inside Meta's 7 days. It is never guessed.
+- The browser asks `GET /api/call-fee/schedule?uid=` before it pushes `schedule`.
+  The answer is `send`, `no` or `later`, and only `send` pushes.
 
 **CallHeld** (custom). One sender, `sendCallHeld`, with action_source phone_call
 and event_time = the start of the call. Three callers, all passing the booking
@@ -418,3 +433,6 @@ Dated notes. None of this describes today.
   Schedule's external_id is the visitor id only. Retries run for days, and the
   programme Purchase is held to one per woman across her rows. The two quiz
   pushes for "not now" became one, `decode_gate_nurture`.
+- **29-Dec-2026, call fee.** The call, free since 23-Sep on `/decode`, costs ₹199
+  again from the day the call fee goes live, and Schedule then means a paid
+  booking. Event names and ids are unchanged. The fee is not an event.

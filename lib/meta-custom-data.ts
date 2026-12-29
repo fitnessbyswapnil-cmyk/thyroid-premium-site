@@ -33,7 +33,7 @@ export function quizCompleteCustomData(): ValueOnlyCustomData {
 // It never names a condition. These three values are the only content labels
 // in the system; app/lib/analytics.ts carries the same two for the browser.
 
-/** content_name on Schedule: the free call. Same word in the dataLayer. */
+/** content_name on Schedule: the 60-minute call. Same word in the dataLayer. */
 export const CALL_CONTENT_NAME = "strategy_call";
 /** content_name on the programme Purchase. */
 export const PROGRAM_CONTENT_NAME = "coaching_program_3m";
@@ -44,7 +44,7 @@ export type ScheduleCustomData = { content_name: string; value: number; currency
 
 /**
  * Schedule (schedule_<uid>): /api/cal-webhook.
- * The call is free, so value is zero; see FREE_CALL_VALUE in app/lib/pricing.
+ * The value is zero, whatever she paid for the call; see FREE_CALL_VALUE in app/lib/pricing.
  */
 export function scheduleCustomData(): ScheduleCustomData {
   return { content_name: CALL_CONTENT_NAME, value: FREE_CALL_VALUE, currency: CURRENCY };

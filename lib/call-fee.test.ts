@@ -136,6 +136,14 @@ test("each case that needs him makes one card, and a card he has answered goes a
   assert.deepEqual(kinds([], [booking({ acked: "fee_not_paid" })]), []);
 });
 
+test("a card he has answered does not hide the next one on the same fee", () => {
+  const kinds = (f: FeeRow, now: number) => feeCards([f], [], now).map((c) => c.kind);
+  const kept = fee({ refund_why: "he_missed", acked: "refund_offer" });
+  assert.deepEqual([kinds(kept, NOW), kinds(kept, NOW + FEE_VALID_MS)], [[], ["expired"]]);
+  const added = fee({ no_time_at: NOW, acked: "no_time_suits" });
+  assert.deepEqual([kinds(added, NOW), kinds(added, NOW + FEE_VALID_MS)], [[], ["expired"]]);
+});
+
 test("a refunded fee makes no card and opens nothing", () => {
   const f = fee({ status: "refunded", refund_why: "twice", no_time_at: NOW });
   assert.deepEqual(feeCards([f], [], NOW), []);

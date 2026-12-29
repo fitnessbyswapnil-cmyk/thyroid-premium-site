@@ -694,6 +694,22 @@ test("factsOf reads a real journey: her action item, marks, report, window and p
   assert.equal(f.action?.kind, na.items[0]?.kind ?? undefined);
 });
 
+test("the card carries the lead id of her newest row that has one; without any, no field at all", () => {
+  const data: Dataset = {
+    leads: [
+      lead({ phone: "9000000001", leadId: "dq_1766900000000_aaaaaa", createdAt: iso(NOW - 5 * DAY) }),
+      lead({ phone: "9000000001", leadId: "dq_1766900000001_bbbbbb", createdAt: iso(NOW - 3 * DAY) }),
+      lead({ phone: "9000000001", createdAt: iso(NOW - 2 * DAY) }),
+      lead({ phone: "9000000002" }),
+    ],
+    bookings: [],
+    calls: [],
+  };
+  const byPhone = new Map(journeysOf(data, { now: NOW }).map((j) => [j.phone.slice(-10), buildCard(factsOf(j, { now: NOW }), NOW)]));
+  assert.equal(byPhone.get("9000000001")!.leadId, "dq_1766900000001_bbbbbb");
+  assert.ok(!("leadId" in byPhone.get("9000000002")!));
+});
+
 test("the card carries her newest quiz score, and a report still waiting for Drive only when none is saved", () => {
   const data: Dataset = {
     leads: [
@@ -907,4 +923,10 @@ test("ideal_hello sits after an unconfirmed-call reminder and before Notes today
   assert.equal(buildCard(facts(today), NOW).primary?.id, "reminder");
   // Confirmed, call today: the hello wins over Open notes.
   assert.equal(buildCard(facts({ ...today, inbox: inbox({ lastIn: NOW - DAY }) }), NOW).primary?.id, "ideal_hello");
+});
+
+test("the call reminder he can send names her call, never as free", () => {
+  const send = buildCard(facts({ stage: "booked", booking: booking(NOW + 3 * HOUR) }), NOW).primary?.send;
+  assert.match(send?.text ?? "", /^Hi \w+, a reminder of your call with me on .+\. Please reply here to confirm, and send your blood report if you have one\.$/);
+  assert.doesNotMatch(send?.text ?? "", /\bfree\b/i);
 });

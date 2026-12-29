@@ -34,6 +34,7 @@ export const LINK_STATE_KEY = "leadLink";
 export const BOOKING_LEAD_KEY = "booking_lead_id";
 
 type LinkWindow = { location: { search: string }; history: { state: unknown } };
+type LinkPage = LinkWindow & { history: { replaceState(state: unknown, title: string): void } };
 type LeadStore = Pick<Storage, "getItem" | "setItem">;
 
 /** The inline script. ES5, like the head snippets: it runs before any polyfill. */
@@ -58,6 +59,23 @@ export function linkParams(w: LinkWindow = window): URLSearchParams {
     for (const [key, value] of new URLSearchParams(kept)) if (!params.has(key)) params.set(key, value);
   }
   return params;
+}
+
+/**
+ * Keeps the lead id of a quiz she did on this page in this history entry, as if
+ * the page had been opened with it. Called before she leaves to pay: when Back
+ * loads the page again, it shows her result. The address does not change.
+ * Never throws.
+ */
+export function keepLeadInPage(leadId: string, w: LinkPage = window): void {
+  try {
+    if (!leadId || linkParams(w).get("leadId")) return;
+    const state = (w.history.state ?? {}) as Record<string, unknown>;
+    const kept = typeof state[LINK_STATE_KEY] === "string" ? `${state[LINK_STATE_KEY]}&` : "";
+    w.history.replaceState({ ...state, [LINK_STATE_KEY]: `${kept}leadId=${encodeURIComponent(leadId)}` }, "");
+  } catch {
+    // She can still open her link from WhatsApp.
+  }
 }
 
 /**

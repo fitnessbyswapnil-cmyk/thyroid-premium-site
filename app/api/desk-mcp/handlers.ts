@@ -38,6 +38,7 @@ export const HANDLERS: Record<RouteName, () => Promise<RouteModule>> = {
   "precall": () => import("../admin/precall/route"),
   "summary": () => import("../admin/summary/route"),
   "report-markers": () => import("../admin/report-markers/route"),
+  "call-fee": () => import("../admin/call-fee/route"),
   "onboarding/prefill": () => import("../admin/onboarding/prefill/route"),
   "onboarding/cashfree": () => import("../admin/onboarding/cashfree/route"),
   "onboarding/pdf": () => import("../admin/onboarding/pdf/route"),

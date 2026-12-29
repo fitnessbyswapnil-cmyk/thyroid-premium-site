@@ -7,11 +7,12 @@
  *                collected this month, calls not marked (a press opens the
  *                first one in Needs you), and one health dot.
  *   Calls        today's and tomorrow's calls: time, name, Lead score, what
- *                she can invest, what is ready (Confirmed · Report · Map ·
- *                Partner joining), and one button that opens the call page.
+ *                she can invest, the call fee, her quiz score and answers,
+ *                what is ready (Confirmed · Report · Map · Partner joining),
+ *                and one button that opens the call page.
  *   Needs you    exceptions only, five in sight: a sale to confirm, a price
- *                to confirm, a priced plan to send by hand, a question she is
- *                waiting on, a call nobody can say she joined, a report to
+ *                to confirm, a priced plan to send by hand, a call fee that
+ *                needs him (./CallFee), a question she is waiting on, a call nobody can say she joined, a report to
  *                check.
  *   Leads        everyone whose first quiz row is in the last 7 days, with
  *                where she has got to. Read-only.
@@ -31,6 +32,7 @@ import { ScoreChip } from "./ui/LeadExtras";
 import { StepChips } from "./ui/JourneySteps";
 import { ConfirmSales, SalesNotInMeta } from "./ConfirmSaleCard";
 import { PaidControl, type CardHooks } from "./JourneyCard";
+import { CallPrep, FeeItem, FeeTap } from "./CallFee";
 import { markOwnerDevice } from "./adminKey";
 import { useOnce } from "./RowTools";
 import { callOutcomeBody, deskPost } from "./desk-post";
@@ -131,6 +133,7 @@ export default function Aaj({ adminKey, dark = false }: { adminKey: string; dark
         </div>
         {err ? <Line t={t} tone="bad">{err}</Line> : null}
         {status ? <Status t={t} s={status} onNotMarked={openNotMarked} /> : busy ? <Line t={t}>Loading today…</Line> : null}
+        {feed?.feeNotice ? <Line t={t} tone="bad">{feed.feeNotice}</Line> : null}
         {notice ? (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", borderRadius: RADIUS.cell, background: t.sunk, fontSize: FS.base, lineHeight: 1.5 }}>
             <span style={{ flex: 1 }}>{notice}</span>
@@ -264,6 +267,7 @@ function Calls({ t, calls, nowMs }: { t: Tokens; calls: AajCard[]; nowMs: number
               </div>
               {/* Her money answer from the quiz, in her words (owner, 28-Dec-2026). */}
               {c.answers?.budget ? <div style={{ fontSize: FS.sm, lineHeight: 1.4, color: t.ink2 }}>Can invest: {c.answers.budget}</div> : null}
+              <CallPrep t={t} card={c} />
               <StepChips t={t} steps={callChips(c)} ariaLabel={`What is ready for the call with ${c.name || "her"}`} />
             </div>
             <div className="aaj-go">
@@ -306,6 +310,8 @@ function Needs({ t, needs, all, setAll, onAnswered, hooks, nowMs }: {
                 <PriceItem t={t} need={n} hooks={hooks} onAnswered={() => onAnswered(n.key)} />
               ) : n.kind === "send" ? (
                 <SendItem t={t} need={n} hooks={hooks} onAnswered={() => onAnswered(n.key)} />
+              ) : n.kind === "fee" ? (
+                <FeeItem t={t} fee={n.fee} hooks={hooks} onAnswered={() => onAnswered(n.key)} />
               ) : n.kind === "question" ? (
                 <AskItem t={t} title={`${n.name || "She"} asked something only you can answer`} why={n.why} links={[{ label: "Open chat", href: sameSite(n.chat) ?? "/inbox" }]} />
               ) : n.kind === "report" ? (
@@ -368,6 +374,9 @@ function OutcomeItem({ t, card, hooks, nowMs, onAnswered }: { t: Tokens; card: A
       <div style={buttonRow}>
         <Button t={t} variant="secondary" size="sm" busy={busy === "yes"} disabled={busy === "no"} onClick={() => void save(true)}>Joined</Button>
         <Button t={t} variant="secondary" size="sm" busy={busy === "no"} disabled={busy === "yes"} onClick={() => void save(false)}>No-show</Button>
+        {card.fee?.missedOrderId ? (
+          <FeeTap t={t} label="I missed this call" body={{ action: "he_missed", orderId: card.fee.missedOrderId }} name={card.name} hooks={hooks} variant="secondary" />
+        ) : null}
         {card.paidAsk ? (
           <Button t={t} variant="quiet" size="sm" ariaExpanded={paidOpen} onClick={() => setPaidOpen((x) => !x)}>
             {paidOpen ? "Close" : "She paid? Record it"}

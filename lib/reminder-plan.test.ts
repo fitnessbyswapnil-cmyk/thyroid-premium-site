@@ -1031,8 +1031,8 @@ import {
   type SendOutcome,
 } from "./reminder-plan.ts";
 
-const NUDGE1 = "free_booking_nudge_v2";
-const NUDGE3 = "free_booking_nudge_day3_v2";
+const NUDGE1 = "call_nudge_day1_v1";
+const NUDGE3 = "call_nudge_day3_v1";
 const HER_ID = "dq_test_1";
 const HER_PAGE = `https://www.swapnilumbarkarfitness.in/decode/quiz?leadId=${HER_ID}`;
 

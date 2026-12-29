@@ -50,6 +50,8 @@ import ConnectDrive from "./ConnectDrive";
 import JourneyCard, { type CardHooks } from "./JourneyCard";
 import { ConfirmSales, SalesNotInMeta } from "./ConfirmSaleCard";
 import type { ConfirmSale, SaleNotInMeta } from "@/lib/confirm-sale";
+import { FeeCards } from "./CallFee";
+import type { FeeDeskCard } from "@/lib/fee-desk";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { AutomationToggles } from "./AutomationToggles";
@@ -108,6 +110,9 @@ type Data = {
   /** Cashfree payments of a programme amount waiting for his answer (lib/pay-asks). */
   confirmSales?: ConfirmSale[];
   salesNotInMeta?: SaleNotInMeta[];
+  /** What needs him about the call fee (lib/fee-desk), and one line when the fees could not be read. */
+  feeCards?: FeeDeskCard[];
+  feeNotice?: string;
 };
 
 /** "14:07" today, "13 Sep 14:07" otherwise — IST, the coach's clock. */
@@ -407,7 +412,7 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
   // plus each payment waiting to be confirmed. Do now items older than a week
   // are left out.
   const needsYou = active.filter((c) => hasAction(c) && (!!c.primary?.danger || isIdealFresh(c) || !isOlder(c))).length
-    + (d?.confirmSales?.length ?? 0);
+    + (d?.confirmSales?.length ?? 0) + (d?.feeCards?.length ?? 0);
   // The bar counts the same things as Done today and the to-do list: done out of done + still to do.
   const progress = d ? { done: doneToday.length, total: doneToday.length + needsYou } : null;
   const allClear = !!d && needsYou === 0;
@@ -504,6 +509,9 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         <SalesNotInMeta t={t} sales={d?.salesNotInMeta ?? []} />
         {/* Money that arrived and is not yet a recorded sale: one card per payment. */}
         <ConfirmSales t={t} hooks={hooks} nowMs={nowMs} sales={d?.confirmSales ?? []} />
+        {/* The call fee: one card for each case that needs him. */}
+        {d?.feeNotice ? <div role="status" style={{ ...box, ...caution, marginTop: 16, fontSize: FS.base, lineHeight: 1.5 }}>{d.feeNotice}</div> : null}
+        <FeeCards t={t} hooks={hooks} cards={d?.feeCards ?? []} />
 
         {/* 0 — Overdue: impossible to miss, and the button is right there. */}
         {overdue.length > 0 && (

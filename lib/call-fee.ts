@@ -36,6 +36,8 @@ const IST_OFFSET_MS = 330 * MINUTE_MS;
 
 export type FeeStatus = "created" | "paid" | "waived" | "used" | "refunded" | "extra";
 export type RefundWhy = "he_cancelled" | "he_missed";
+/** Which of her cancels used the fee: one inside the 12 hours, or a second one on the same fee. */
+export type UsedWhy = "late_cancel" | "cancelled_again";
 
 /** One row of call_fees, column for column. Times are epoch milliseconds. */
 export type FeeRow = {
@@ -58,7 +60,7 @@ export type FeeRow = {
   bookings: number;
   /** Times the present booking was moved. */
   moves: number;
-  used_why: string | null;
+  used_why: UsedWhy | null;
   /** The booking whose Schedule this fee stands for. Set once, never changed. */
   schedule_uid: string | null;
   nudge1_at: number | null;
@@ -66,7 +68,7 @@ export type FeeRow = {
   /** When she said that no open time suits her. */
   no_time_at: number | null;
   refund_why: string | null;
-  /** Card kinds he has answered, comma separated. */
+  /** Card kinds he has answered since her last booking, comma separated. */
   acked: string;
   updated_at: number;
 };
@@ -84,7 +86,8 @@ export type FeeBookingRow = {
   /** Whether this booking's Schedule event goes to Meta. */
   schedule: "send" | "no";
   start_ms: number;
-  status: "booked" | "moved" | "cancelled";
+  /** "missed": he missed or could not hold this call, and said so. */
+  status: "booked" | "moved" | "cancelled" | "missed";
   acked: string;
   at: number;
   updated_at: number;
@@ -112,7 +115,7 @@ export const isFeeOrderId = (orderId: string | null | undefined): boolean => par
 
 // ── Where she stands ─────────────────────────────────────────────────────────
 
-export type NoFeeWhy = "call_time" | "late_cancel" | null;
+export type NoFeeWhy = "call_time" | UsedWhy | null;
 
 export type FeePosition =
   /** The fee opens the calendar. */
@@ -139,7 +142,7 @@ export function feePosition(fees: readonly FeeRow[], now: number): FeePosition {
     .filter((f) => counts(f) || f.status === "used")
     .sort((a, b) => b.updated_at - a.updated_at)[0];
   if (!last) return { kind: "none", why: null };
-  return { kind: "none", why: last.status === "used" ? "late_cancel" : "call_time" };
+  return { kind: "none", why: last.status === "used" ? (last.used_why ?? "late_cancel") : "call_time" };
 }
 
 /** Who cancelled, as Cal.com or his desk told us. */
@@ -149,8 +152,12 @@ export type CancelEffect = "keep" | "keep_and_offer_refund" | "used";
 /** What a cancelled call does to its fee. An unknown canceller is read as her. */
 export function cancelEffect(fee: FeeRow, by: CancelledBy, now: number): CancelEffect {
   if (by === "him") return fee.status === "paid" ? "keep_and_offer_refund" : "keep";
-  const early = fee.booking_at !== null && fee.booking_at - now >= FREE_CHANGE_MS;
-  return early && fee.bookings < BOOKINGS_PER_FEE ? "keep" : "used";
+  return usedWhy(fee, now) === "cancelled_again" && fee.bookings < BOOKINGS_PER_FEE ? "keep" : "used";
+}
+
+/** Why a cancel at `now` uses the fee, when it does. */
+export function usedWhy(fee: Pick<FeeRow, "booking_at">, now: number): UsedWhy {
+  return fee.booking_at !== null && fee.booking_at - now >= FREE_CHANGE_MS ? "cancelled_again" : "late_cancel";
 }
 
 // ── Messages ─────────────────────────────────────────────────────────────────
@@ -218,10 +225,12 @@ export type FeeCard = {
 /** A late cancel stays on the desk this long, in case he wants to waive the fee. */
 const LATE_CANCEL_CARD_MS = 7 * DAY_MS;
 
+const answered = (acked: string, kind: FeeCardKind) => acked.split(",").includes(kind);
+
 function feeCardKind(f: FeeRow, now: number): { kind: FeeCardKind; at: number } | null {
   if (f.status === "extra") return { kind: "paid_twice", at: f.paid_at ?? f.updated_at };
   if (f.status === "used") {
-    return f.used_why === "late_cancel" && now - f.updated_at < LATE_CANCEL_CARD_MS
+    return now - f.updated_at < LATE_CANCEL_CARD_MS
       ? { kind: "late_cancel", at: f.updated_at }
       : null;
   }
@@ -229,8 +238,9 @@ function feeCardKind(f: FeeRow, now: number): { kind: FeeCardKind; at: number } 
   if (f.booking_uid) {
     return f.moves >= 2 && f.booking_at !== null && f.booking_at > now ? { kind: "moved_twice", at: f.updated_at } : null;
   }
-  if (f.refund_why && f.status === "paid") return { kind: "refund_offer", at: f.updated_at };
-  if (f.no_time_at !== null) return { kind: "no_time_suits", at: f.no_time_at };
+  // Answered with "keep it" or "I added a time", these two give way to the 30-day card.
+  if (f.refund_why && f.status === "paid" && !answered(f.acked, "refund_offer")) return { kind: "refund_offer", at: f.updated_at };
+  if (f.no_time_at !== null && !answered(f.acked, "no_time_suits")) return { kind: "no_time_suits", at: f.no_time_at };
   if ((f.valid_until ?? 0) <= now) return { kind: "expired", at: f.valid_until ?? f.updated_at };
   if (waitingForTime(f, now)) {
     const told = f.nudge2_at !== null;
@@ -240,8 +250,6 @@ function feeCardKind(f: FeeRow, now: number): { kind: FeeCardKind; at: number } 
   }
   return null;
 }
-
-const answered = (acked: string, kind: FeeCardKind) => acked.split(",").includes(kind);
 
 /** What needs him, oldest first: at most one card for each fee and each booking. */
 export function feeCards(fees: readonly FeeRow[], bookings: readonly FeeBookingRow[], now: number): FeeCard[] {

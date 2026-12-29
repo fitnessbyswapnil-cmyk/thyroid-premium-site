@@ -14,11 +14,12 @@
  * two CTAs on the page. It used to read "Schedule my…  12 quick questions
  * first" — a different verb AND no price, which meant the last thing a
  * visitor saw before deciding disagreed with the creative that brought her.
- * The line under it says the first call is free and the coaching is paid, in
- * the same words as every other button: it qualifies the click.
+ * The line under it says what the call costs and that the coaching is separate,
+ * in the same words as every other button (CostLine): it qualifies the click.
  */
 
 import { useEffect, useRef, useState } from "react";
+import CostLine from "./CostLine";
 
 /** `fromTop`: up from page load, as on the reference page the redesign
  *  follows (docs/decode-redesign-feeldvibes-style.md), EXCEPT while an inline
@@ -160,9 +161,7 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
             <polyline points="5,1 9,5 5,9" />
           </svg>
         </a>
-        <p className="cta-cost">
-          <span className="cta-sub">First call free &middot; 3-month coaching is paid</span>
-        </p>
+        <CostLine />
       </div>
     </div>
   );

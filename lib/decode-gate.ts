@@ -116,19 +116,6 @@ export function normalizeGateOutcome(v: string | null | undefined): GateOutcome 
 }
 
 /**
- * The more restrictive of several outcomes for the same woman: money, then
- * timing, then eligible. The quiz uses it to combine what her device, the sheet
- * and her live answers say, so nothing can turn a gated woman back into an
- * eligible one. Blank and unknown values count for nothing.
- */
-export function strictestGateOutcome(...outcomes: (string | null | undefined)[]): GateOutcome {
-  const seen = new Set(outcomes.map((o) => normalizeGateOutcome(o)));
-  if (seen.has("nurture_money")) return "nurture_money";
-  if (seen.has("nurture_timing")) return "nurture_timing";
-  return "eligible";
-}
-
-/**
  * True only for a row positively stamped nurture_timing (the timing "not now").
  * A blank cell is a lead from before the column existed, and must keep
  * behaving exactly as it did, which is what stops the cron from treating the

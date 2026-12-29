@@ -1,0 +1,548 @@
+/**
+ * The call fee on the server, run end to end on fakes: the real routes
+ * GET /api/booking-access, POST /api/call-fee/order, POST /api/call-fee/no-time
+ * and POST /api/cashfree-webhook, with the real lib/fee-state-live, lib/fee-state,
+ * lib/call-fee-store, lib/fee-cashfree, lib/legal/acceptance, lib/owner-alert
+ * and lib/ledger. Replaced: Google Sheets (an in-memory Leads tab), D1
+ * (node:sqlite), Cashfree and WhatsApp (behind a fake fetch that refuses every
+ * other address, Meta's events included), after() and the clock.
+ * Fake women only.
+ */
+import { mock, test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { createRequire } from "node:module";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { CALL_FEE, CALL_FEE_TEXT } from "../app/lib/pricing.ts";
+import { DAY_MS, FEE_VALID_MS, HOUR_MS, MINUTE_MS } from "./call-fee.ts";
+import { actOnFee, bookFee, cancelFee, feePhoneKey, moveFee, settlePaid, waiveFee } from "./call-fee-store.ts";
+import { LEGAL_VERSION } from "./legal/details.ts";
+import type { D1Database } from "./ledger.ts";
+import { brokenDb, testDb } from "./test-support/d1.ts";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+type ResolveResult = { url: string; shortCircuit?: boolean };
+type ResolveFn = (specifier: string, context: { parentURL?: string }) => ResolveResult;
+const nodeModule = createRequire(import.meta.url)("node:module") as {
+  registerHooks: (hooks: { resolve: (specifier: string, context: { parentURL?: string }, next: ResolveFn) => ResolveResult }) => void;
+};
+const dataModule = (source: string) => `data:text/javascript,${encodeURIComponent(source)}`;
+const FAKES: Record<string, string> = {
+  "@opennextjs/cloudflare": dataModule(`export function getCloudflareContext() { return { env: { LEDGER: globalThis.__feeFakes.db } }; }`),
+  "@/lib/google": dataModule(`export const google = { auth: { GoogleAuth: class {} }, sheets: () => globalThis.__feeFakes.sheets };`),
+  "next/server": dataModule(`
+export class NextRequest extends Request {}
+export class NextResponse extends Response { static json(body, init) { return Response.json(body, init); } }
+export function after(fn) { globalThis.__feeFakes.after.push(fn); }
+`),
+};
+nodeModule.registerHooks({
+  resolve(specifier, context, next) {
+    if (FAKES[specifier]) return { url: FAKES[specifier], shortCircuit: true };
+    if (specifier.startsWith("@/")) {
+      const base = join(ROOT, specifier.slice(2));
+      const file = [base, `${base}.ts`].find((f) => existsSync(f) && statSync(f).isFile());
+      if (file) return { url: pathToFileURL(file).href, shortCircuit: true };
+    }
+    return next(specifier, context);
+  },
+});
+
+declare global {
+  var __feeFakes: { sheets: unknown; db: D1Database | null; after: (() => unknown)[] };
+}
+
+Object.assign(process.env, {
+  CASHFREE_WEBHOOK_SECRET: "kkkk", CASHFREE_APP_ID: "aaaa", CASHFREE_SECRET_KEY: "ssss",
+  GOOGLE_SERVICE_ACCOUNT_EMAIL: "bot@sheets.invalid", GOOGLE_PRIVATE_KEY: "none", GOOGLE_SHEETS_ID: "sheet-one",
+  OWNER_ALERT_PHONE: "9000000009", WHATSAPP_TOKEN: "tttt", WHATSAPP_PHONE_NUMBER_ID: "1",
+});
+for (const k of ["CASHFREE_LINK_WEBHOOK_SECRET", "META_PIXEL_ID", "OWNER_TEST_PHONES", "OWNER_TEST_EMAILS"]) delete process.env[k];
+
+// ── The world ───────────────────────────────────────────────────────────────
+
+const NOW = Date.parse("2026-12-30T06:00:00.000Z");
+const LEAD = "dq_1766900000000_aaaaaa";
+const OTHER = "dq_1766900000001_bbbbbb";
+const PHONE = "9000000001";
+const orderId = (lead = LEAD, at = NOW) => `fee_${lead}_${at}`;
+
+const HEADER: string[] = [
+  "Timestamp", "Lead ID", "Name", "Phone", "Email", "City", "Age", "Goal", "Diagnosis", "Timing",
+  "Budget", "Gate Outcome", "Q12", "Q13", "Q14", "Q15", "Status", "Payment Date", "Booking Status", "Session Date",
+  "Session Time", "Paid", "Paid Amount", "Paid At", "Payment Ref",
+];
+while (HEADER.length < 96) HEADER.push(`Col ${HEADER.length + 1}`);
+
+type Cells = Record<string, string>;
+const HER: Cells = {
+  Timestamp: "2026-12-29T06:00:00.000Z", "Lead ID": LEAD, Name: "Test Woman", Phone: PHONE, Email: "test@mail.invalid",
+  Diagnosis: "Yes, hypothyroid and on medication", Timing: "Right away", Budget: "₹20,000 to ₹30,000", "Gate Outcome": "eligible",
+};
+
+const colIndex = (letters: string) => [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+
+function fakeSheet(rows: Cells[]) {
+  const grid = [[...HEADER], ...rows.map((r) => HEADER.map((h) => r[h] ?? ""))];
+  const at = { down: false };
+  const read = (range: string): string[][] => {
+    if (at.down) throw new Error("503");
+    const row = /^Leads!(\d+):(\d+)$/.exec(range);
+    if (row) return [[...(grid[Number(row[1]) - 1] ?? [])]];
+    const col = /^Leads!([A-Z]+):([A-Z]+)$/.exec(range);
+    assert.ok(col, `unexpected range ${range}`);
+    return [grid.map((r) => r[colIndex(col[1])] ?? "")];
+  };
+  const values = {
+    async get(o: { range: string }) { return { data: { values: read(o.range) } }; },
+    async batchGet(o: { ranges: string[] }) { return { data: { valueRanges: o.ranges.map((r) => ({ values: read(r) })) } }; },
+    async batchUpdate(o: { requestBody: { data: { range: string; values: string[][] }[] } }) {
+      for (const d of o.requestBody.data) {
+        const cell = /^Leads!([A-Z]+)(\d+)$/.exec(d.range);
+        assert.ok(cell, `unexpected write ${d.range}`);
+        grid[Number(cell[2]) - 1][colIndex(cell[1])] = d.values[0][0];
+      }
+      return { data: {} };
+    },
+    async append(o: { requestBody: { values: string[][] } }) { grid.push(o.requestBody.values[0]); return { data: {} }; },
+  };
+  return { sheets: { spreadsheets: { values } }, at, all: () => structuredClone(grid), cell: (row: number, title: string) => grid[row - 1]?.[HEADER.indexOf(title)] };
+}
+
+type CashfreeOrder = { status: string; amount: number; payment?: string };
+
+async function world(...rows: Cells[]) {
+  const sheet = fakeSheet(rows.length ? rows : [HER]);
+  const t = await testDb();
+  for (const m of ["0001_init.sql", "0004_settings.sql"]) t.sqlite.exec(readFileSync(join(ROOT, "migrations", m), "utf8"));
+  t.sqlite.exec(`INSERT INTO settings (key, value, updated_at) VALUES ('mode:owner_alerts', 'on', 0)`);
+  const at = { now: NOW, db: t.db as D1Database | null, cashfreeDown: false };
+  const orders: Record<string, CashfreeOrder> = {};
+  /** Every order the server asked Cashfree to make, as sent. */
+  const made: { order_id: string; order_amount: number }[] = [];
+  /** The texts of the alerts to his own number. */
+  const alerts: string[] = [];
+
+  const fakeFetch = async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (/^https:\/\/graph\.facebook\.com\/[^/]+\/1\/messages$/.test(url)) {
+      const m = JSON.parse(String(init?.body));
+      assert.equal(m.to, "919000000009", "only his own number is ever written to");
+      alerts.push(m.template.components[0].parameters[0].text);
+      return Response.json({ messages: [{ id: "wamid.t" }] });
+    }
+    assert.ok(url.startsWith("https://api.cashfree.com/pg/orders"), `called ${url}`);
+    if (at.cashfreeDown) throw new DOMException("timed out", "TimeoutError");
+    if (init?.method === "POST") {
+      const o = JSON.parse(String(init.body));
+      made.push(o);
+      orders[o.order_id] = { status: "ACTIVE", amount: o.order_amount };
+      return Response.json({ payment_session_id: `session_${made.length}` });
+    }
+    const [id, payments] = url.slice("https://api.cashfree.com/pg/orders/".length).split("/");
+    const o = orders[id];
+    if (!o) return Response.json({}, { status: 404 });
+    if (payments) return Response.json(o.payment ? [{ payment_status: o.payment }] : []);
+    return Response.json({ order_status: o.status, order_amount: o.amount });
+  };
+
+  /** Runs one request, then what it left for after the answer. */
+  async function call(run: () => Promise<Response>) {
+    globalThis.__feeFakes = { sheets: sheet.sheets, db: at.db, after: [] };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fakeFetch as typeof fetch;
+    mock.timers.enable({ apis: ["Date"], now: at.now });
+    const logs: string[] = [];
+    const consoles = (["log", "warn", "error", "info"] as const).map((m) => mock.method(console, m, (...a: unknown[]) => void logs.push(a.map(String).join(" "))));
+    try {
+      const res = await run();
+      const reply = await res.json();
+      const later = globalThis.__feeFakes.after.length;
+      for (const job of globalThis.__feeFakes.after) await job();
+      return { status: res.status, reply, logs, later, headers: res.headers };
+    } finally {
+      for (const c of consoles) c.mock.restore();
+      mock.timers.reset();
+      globalThis.fetch = realFetch;
+    }
+  }
+
+  const get = async (query: Record<string, string>) => {
+    const { GET } = (await import("../app/api/booking-access/route.ts")) as unknown as { GET: (r: Request) => Promise<Response> };
+    return GET(new Request(`https://site.invalid/api/booking-access?${new URLSearchParams(query)}`));
+  };
+  const post = async (handler: (r: Request) => Promise<Response>, path: string, body: unknown, headers: Record<string, string> = {}) =>
+    handler(new Request(`https://site.invalid${path}`, { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }));
+  const hook = async (event: object, key = "kkkk") => {
+    const { POST } = (await import("../app/api/cashfree-webhook/route.ts")) as unknown as { POST: (r: Request) => Promise<Response> };
+    const body = JSON.stringify(event);
+    return post(POST, "/api/cashfree-webhook", body, {
+      "x-webhook-timestamp": "1", "x-webhook-signature": createHmac("sha256", key).update(`1${body}`).digest("base64"),
+    });
+  };
+
+  return {
+    t, sheet, at, orders, made, alerts, call, get, hook,
+    access: (query: Record<string, string>) => call(() => get(query)),
+    state: async (query: Record<string, string> = { leadId: LEAD }) => (await call(() => get(query))).reply.state as string,
+    order: (body: unknown, headers?: Record<string, string>) =>
+      call(async () => post((await import("../app/api/call-fee/order/route.ts")).POST as never, "/api/call-fee/order", body, headers)),
+    noTime: (body: unknown) =>
+      call(async () => post((await import("../app/api/call-fee/no-time/route.ts")).POST as never, "/api/call-fee/no-time", body)),
+    webhook: (event: object, key?: string) => call(() => hook(event, key)),
+    fees: () => t.rows("SELECT * FROM call_fees ORDER BY created_at, order_id") as { order_id: string; status: string; phone_key: string; no_time_at: number | null }[],
+    statuses: () => t.rows("SELECT status FROM call_fees ORDER BY created_at, order_id").map((r) => r.status),
+    payments: () => t.rows("SELECT order_ref, amount FROM payments"),
+  };
+}
+
+const TAP = { leadId: LEAD, termsAccepted: true };
+const payment = (id: string, o: { amount?: number; paid?: number; status?: string; phone?: string } = {}) => ({
+  type: "PAYMENT_SUCCESS_WEBHOOK",
+  data: {
+    order: { order_id: id, order_amount: o.amount ?? CALL_FEE, order_currency: "INR" },
+    payment: { payment_status: o.status ?? "SUCCESS", payment_amount: o.paid ?? o.amount ?? CALL_FEE, payment_time: "2026-12-30T11:20:00+05:30" },
+    customer_details: { customer_name: HER.Name, customer_phone: `+91${o.phone ?? PHONE}`, customer_email: HER.Email },
+  },
+});
+
+// ── What opens the calendar ─────────────────────────────────────────────────
+
+test("she pays, comes back and the calendar opens, in this browser or in another one that holds only the order id", async () => {
+  const w = await world();
+  const { reply } = await w.order(TAP);
+  assert.deepEqual(reply, { state: "ready", orderId: orderId(), sessionId: "session_1" });
+  w.orders[orderId()].status = "PAID";
+  const back = await w.access({ leadId: LEAD, orderId: orderId() });
+  assert.deepEqual(back.reply, { state: "open", firstName: "Test", allowed: true });
+  assert.equal(back.status, 200);
+  assert.equal(back.headers.get("cache-control"), "no-store");
+  assert.deepEqual((await w.access({ order_id: orderId() })).reply, { state: "open", firstName: "Test", leadId: LEAD, allowed: true });
+  assert.deepEqual(w.statuses(), ["paid"]);
+});
+
+test("an old order id, Paid, an old session date, an old booking status and an unreadable sheet open nothing", async () => {
+  for (const [query, cells] of [
+    [{ orderId: `thyroid_${LEAD}_${NOW}` }, {}],
+    [{ leadId: LEAD, orderId: "CFPay_thyroid_ab12" }, {}],
+    [{ leadId: LEAD }, { Paid: "Y", "Paid Amount": "20000" }],
+    [{ leadId: LEAD }, { "Session Date": "15 Sep 2026 9:00 PM", "Session Time": "21:00", "Booking Status": "Booked" }],
+    [{ leadId: LEAD }, { "Booking Status": "Cancelled" }],
+    [{}, {}],
+  ] as [Record<string, string>, Cells][]) {
+    const w = await world({ ...HER, ...cells });
+    const { reply } = await w.access(query);
+    assert.equal(reply.allowed, false, JSON.stringify([query, cells]));
+    assert.notEqual(reply.state, "open");
+  }
+  const w = await world();
+  w.sheet.at.down = true;
+  assert.deepEqual((await w.access({ leadId: LEAD })).reply, { state: "try_again", allowed: false });
+});
+
+test("an order that is unpaid, another woman's or for Rs 1 opens nothing", async () => {
+  const w = await world();
+  w.orders[orderId()] = { status: "ACTIVE", amount: CALL_FEE };
+  w.orders[orderId(OTHER)] = { status: "PAID", amount: CALL_FEE };
+  w.orders[orderId(LEAD, NOW + 1)] = { status: "PAID", amount: 1 };
+  assert.equal(await w.state({ leadId: LEAD, orderId: orderId() }), "not_paid");
+  for (const id of [orderId(OTHER), orderId(LEAD, NOW + 1)]) {
+    assert.equal((await w.access({ leadId: LEAD, orderId: id })).reply.allowed, false, id);
+  }
+});
+
+test("the answer holds her first name and nothing else of hers, in every state", async () => {
+  const w = await world();
+  const seen = [await w.access({ leadId: LEAD }), await w.order(TAP), await w.webhook(payment(orderId())), await w.access({ orderId: orderId() })];
+  for (const { reply } of seen) assert.doesNotMatch(JSON.stringify(reply), /Woman|900000000[12]|mail\.invalid|hypothyroid|20,000|Right away/);
+});
+
+test("fee for a call: moved, cancelled early, cancelled late, missed, missed by him, waived, unused for 30 days", async () => {
+  const her = { leadId: LEAD, phoneKey: await feePhoneKey(PHONE) };
+  const booked = async (startsIn: number) => {
+    const w = await world();
+    await settlePaid(w.t.db, { orderId: orderId(), amount: CALL_FEE, paidAt: NOW, now: NOW, phoneKey: her.phoneKey });
+    await bookFee(w.t.db, { ...her, uid: "bk_1", startMs: NOW + startsIn, now: NOW });
+    return w;
+  };
+  const moved = await booked(HOUR_MS);
+  await moveFee(moved.t.db, { ...her, fromUid: "bk_1", uid: "bk_2", startMs: NOW + DAY_MS, now: NOW });
+  assert.equal(await moved.state(), "booked");
+
+  const early = await booked(DAY_MS);
+  await cancelFee(early.t.db, { uid: "bk_1", by: "her", now: NOW });
+  assert.equal(await early.state(), "open");
+
+  const late = await booked(HOUR_MS);
+  await cancelFee(late.t.db, { uid: "bk_1", by: "her", now: NOW });
+  assert.deepEqual((await late.access({ leadId: LEAD })).reply, { state: "pay", askThyroid: false, why: "late_cancel", firstName: "Test", allowed: false });
+
+  const missed = await booked(HOUR_MS);
+  missed.at.now = NOW + 3 * HOUR_MS;
+  assert.equal((await missed.access({ leadId: LEAD })).reply.why, "call_time");
+  await actOnFee(missed.t.db, { orderId: orderId(), action: "he_missed", now: missed.at.now });
+  assert.equal(await missed.state(), "open");
+
+  const waived = await world();
+  await waiveFee(waived.t.db, { ...her, now: NOW });
+  assert.equal(await waived.state(), "open");
+  waived.at.now = NOW + FEE_VALID_MS;
+  assert.equal(await waived.state(), "expired");
+  assert.equal((await waived.order(TAP)).reply.state, "expired");
+});
+
+test("she fills the quiz again on the same phone and says 'Not right now': the unused fee still opens the calendar", async () => {
+  const w = await world(HER, { ...HER, "Lead ID": OTHER, Budget: "Not right now", "Gate Outcome": "nurture_money" });
+  await w.webhook(payment(orderId()));
+  assert.equal(await w.state({ leadId: OTHER }), "open");
+});
+
+test("the database is down: her paid order still opens the calendar; without one she waits a minute", async () => {
+  const w = await world();
+  w.at.db = brokenDb();
+  w.orders[orderId()] = { status: "PAID", amount: CALL_FEE };
+  assert.equal(await w.state({ leadId: LEAD, orderId: orderId() }), "open");
+  for (const query of [{ leadId: LEAD }, { leadId: LEAD, orderId: orderId(LEAD, NOW + 1) }] as Record<string, string>[]) assert.equal(await w.state(query), "try_again");
+  assert.equal((await w.order(TAP)).reply.state, "try_again");
+  assert.deepEqual(w.made, []);
+});
+
+test("the sheet does not answer: she waits a minute, and he gets one alert in an hour, without her in it", async () => {
+  const w = await world();
+  w.sheet.at.down = true;
+  assert.equal(await w.state(), "try_again");
+  assert.equal((await w.order(TAP)).reply.state, "try_again");
+  assert.deepEqual(w.alerts, [`The ${CALL_FEE_TEXT} fee could not be read. She was asked to try again`]);
+  w.at.now += HOUR_MS;
+  await w.access({ leadId: LEAD });
+  assert.equal(w.alerts.length, 2);
+});
+
+test("a sheet that hangs is given up after 4 seconds", async () => {
+  const { feeStateDeps } = await import("./fee-state-live.ts");
+  const never = () => new Promise(() => {});
+  globalThis.__feeFakes = { sheets: { spreadsheets: { values: { get: never } } }, db: null, after: [] };
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let failed = false;
+    const read = feeStateDeps().readSheet().catch(() => { failed = true; });
+    mock.timers.tick(3999);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(failed, false);
+    mock.timers.tick(1);
+    await read;
+    assert.equal(failed, true);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// ── Her tap on the pay button ───────────────────────────────────────────────
+
+test("no terms, no lead id, a malformed or a very large body: 400, and nothing is made or read", async () => {
+  const w = await world();
+  w.sheet.at.down = true;
+  for (const body of [
+    "", "not json", "[]", "null", { leadId: LEAD }, { ...TAP, termsAccepted: "true" }, { ...TAP, termsAccepted: false },
+    { termsAccepted: true }, { ...TAP, leadId: "a b" }, { ...TAP, leadId: 7 }, { ...TAP, pageUrl: "x".repeat(5000) },
+  ]) {
+    const r = await w.order(body);
+    assert.deepEqual([r.status, r.later], [400, 0], JSON.stringify(body).slice(0, 80));
+  }
+  assert.deepEqual([w.made, w.alerts], [[], []]);
+});
+
+test("an amount in the request changes nothing: the order is for the call fee", async () => {
+  const w = await world();
+  await w.order({ ...TAP, amount: 1, order_amount: 1 });
+  assert.deepEqual(w.made.map((o) => [o.order_id, o.order_amount]), [[orderId(), CALL_FEE]]);
+});
+
+test("her yes to the Terms is kept with the version, the time and the page, each time an order is ready", async () => {
+  const w = await world();
+  const page = "https://www.swapnilumbarkarfitness.in/session-booked";
+  await w.order({ ...TAP, pageUrl: `${page}?leadId=${LEAD}` }, { "cf-connecting-ip": "203.0.113.7", referer: "https://x.invalid/" });
+  await w.order(TAP, { referer: `${page}?leadId=${LEAD}` });
+  const kept = w.t.rows("SELECT lead_id, terms_version, terms_accepted, page_url, ip_address, source, at FROM terms_acceptances ORDER BY id");
+  const row = { lead_id: LEAD, terms_version: LEGAL_VERSION, terms_accepted: 1, page_url: page, source: "call_fee", at: NOW };
+  assert.deepEqual(kept, [{ ...row, ip_address: "203.0.113.7" }, { ...row, ip_address: null }]);
+});
+
+test("the two filters hold on a direct call to the server; 'In a month or two' may pay", async () => {
+  for (const [cells, state] of [
+    [{ Budget: "Not right now", "Gate Outcome": "nurture_money" }, "not_now"],
+    [{ Timing: "Just exploring for now", "Gate Outcome": "nurture_timing" }, "not_now"],
+    [{ Timing: "In a month or two", "Gate Outcome": "nurture_timing" }, "ready"],
+  ] as [Cells, string][]) {
+    const w = await world({ ...HER, ...cells });
+    const r = await w.order(TAP);
+    assert.equal(r.reply.state, state, JSON.stringify(cells));
+    assert.deepEqual([w.made.length, r.later], state === "ready" ? [1, 1] : [0, 0]);
+  }
+});
+
+test("two taps are one order; two payments are one fee and one to give back; then no third order", async () => {
+  const w = await world();
+  const first = (await w.order(TAP)).reply;
+  assert.deepEqual((await w.order(TAP)).reply, first);
+  w.at.now += 16 * MINUTE_MS;
+  const second = (await w.order(TAP)).reply;
+  assert.notEqual(second.orderId, first.orderId);
+  await w.webhook(payment(first.orderId));
+  await w.webhook(payment(second.orderId));
+  assert.deepEqual(w.statuses(), ["paid", "extra"]);
+  assert.equal((await w.order(TAP)).reply.state, "open");
+  assert.equal(w.made.length, 2);
+});
+
+test("Cashfree makes no order: she waits a minute and he is told", async () => {
+  const w = await world();
+  w.at.cashfreeDown = true;
+  const r = await w.order(TAP);
+  assert.equal(r.reply.state, "try_again");
+  assert.deepEqual(w.alerts, [`A ${CALL_FEE_TEXT} order could not be made. She was asked to try again`]);
+  assert.deepEqual(w.t.rows("SELECT name FROM sqlite_master WHERE name = 'terms_acceptances'"), []);
+});
+
+// ── "None of these times suit me" ───────────────────────────────────────────
+
+test("no time suits her: it is on her fee for the desk, and he gets one alert a day with her first name only", async () => {
+  const w = await world();
+  await w.webhook(payment(orderId()));
+  for (let i = 0; i < 2; i++) assert.deepEqual((await w.noTime({ leadId: LEAD })).reply, { ok: true });
+  assert.equal(w.fees()[0].no_time_at, NOW);
+  assert.deepEqual(w.alerts, ["No time suits her (Test)"]);
+});
+
+test("no time suits her, with the fee on her older quiz: found by the phone in the sheet", async () => {
+  const w = await world(HER, { ...HER, "Lead ID": OTHER });
+  await w.webhook(payment(orderId()));
+  assert.deepEqual((await w.noTime({ leadId: OTHER })).reply, { ok: true });
+  assert.equal(w.fees()[0].no_time_at, NOW);
+});
+
+test("no time suits her, with no fee, no lead id or no database: nothing is noted and no alert goes", async () => {
+  const w = await world();
+  const none = await w.noTime({ leadId: LEAD });
+  assert.deepEqual([none.status, none.reply, none.later], [200, { ok: false }, 0]);
+  for (const body of ["", {}, { leadId: "a b" }, { leadId: LEAD, more: "x".repeat(5000) }]) {
+    const r = await w.noTime(body);
+    assert.deepEqual([r.status, r.reply.ok], [400, false]);
+  }
+  for (const db of [null, brokenDb()]) {
+    w.at.db = db;
+    assert.deepEqual((await w.noTime({ leadId: LEAD })).reply, { ok: false });
+  }
+  assert.deepEqual(w.alerts, []);
+});
+
+// ── Cashfree's own message ──────────────────────────────────────────────────
+
+test("a paid fee is one fee row and nothing else: no sheet, no payment, no sale, no event, no alert, no personal detail in the log", async () => {
+  const w = await world();
+  await w.order(TAP);
+  const before = w.sheet.all();
+  w.sheet.at.down = true;
+  const r = await w.webhook(payment(orderId()));
+  assert.deepEqual([r.status, r.later, r.logs.length], [200, 0, 1]);
+  assert.doesNotMatch(r.logs[0], /Test|Woman|900000000[12]|mail\.invalid/);
+  assert.deepEqual(w.statuses(), ["paid"]);
+  assert.equal(w.fees()[0].phone_key, await feePhoneKey(PHONE));
+  assert.deepEqual(w.sheet.all(), before);
+  assert.deepEqual([w.payments(), w.alerts], [[], []]);
+});
+
+test("the page and Cashfree's message report one payment at the same moment, then again: one fee", async () => {
+  const w = await world();
+  await w.order(TAP);
+  w.orders[orderId()].status = "PAID";
+  const both = await w.call(async () => {
+    const [page, message] = await Promise.all([w.get({ leadId: LEAD, orderId: orderId() }), w.hook(payment(orderId()))]);
+    return Response.json([(await page.json()).state, message.status]);
+  });
+  assert.deepEqual(both.reply, ["open", 200]);
+  assert.equal((await w.webhook(payment(orderId()))).status, 200);
+  assert.deepEqual(w.statuses(), ["paid"]);
+});
+
+test("she closes the page before coming back, or pays from her husband's phone: the message alone opens the calendar on her lead id", async () => {
+  const w = await world();
+  await w.webhook(payment(orderId(), { phone: "9000000002" }));
+  assert.equal(await w.state(), "open");
+});
+
+test("a payment on its way for five minutes, then paid: no second order meanwhile, one fee", async () => {
+  const w = await world();
+  await w.order(TAP);
+  w.orders[orderId()].payment = "PENDING";
+  for (const minutes of [0, 5]) {
+    w.at.now = NOW + minutes * MINUTE_MS;
+    assert.equal(await w.state({ leadId: LEAD, orderId: orderId() }), "checking");
+    assert.equal((await w.order(TAP)).reply.state, "checking");
+  }
+  await w.webhook(payment(orderId()));
+  assert.equal(await w.state(), "open");
+  assert.deepEqual([w.made.length, w.statuses()], [1, ["paid"]]);
+});
+
+test("a payment that failed or was dropped changes nothing, and may still be paid later", async () => {
+  const w = await world();
+  await w.order(TAP);
+  const before = w.fees();
+  for (const status of ["FAILED", "USER_DROPPED"]) {
+    const r = await w.webhook(payment(orderId(), { status }));
+    assert.deepEqual([r.status, r.later], [200, 0], status);
+  }
+  assert.deepEqual(w.fees(), before);
+  assert.equal(await w.state({ leadId: LEAD, orderId: orderId() }), "not_paid");
+  await w.webhook(payment(orderId()));
+  assert.equal(await w.state(), "open");
+});
+
+test("a wrong amount is no fee; Cashfree's own charge on top of the order is not a wrong amount", async () => {
+  const w = await world();
+  const r = await w.webhook(payment(orderId(), { amount: 1 }));
+  assert.deepEqual([r.status, r.logs.length], [200, 1]);
+  assert.equal(await w.state(), "pay");
+  await w.webhook(payment(orderId(), { paid: CALL_FEE + 4.7 }));
+  assert.equal(await w.state(), "open");
+});
+
+test("the fee cannot be written: 500, so Cashfree sends it again, and the next time it counts", async () => {
+  const w = await world();
+  const real = w.at.db;
+  for (const db of [null, brokenDb()]) {
+    w.at.db = db;
+    const r = await w.webhook(payment(orderId()));
+    assert.equal(r.status, 500);
+    assert.doesNotMatch(r.logs.join(" "), /Test|Woman|900000000[12]|mail\.invalid/);
+  }
+  w.at.db = real;
+  assert.equal((await w.webhook(payment(orderId()))).status, 200);
+  assert.deepEqual(w.statuses(), ["paid"]);
+});
+
+test("a call-fee message with a wrong signature is a 401 and writes nothing", async () => {
+  const w = await world();
+  assert.equal((await w.webhook(payment(orderId()), "wrong")).status, 401);
+  assert.equal(await w.state(), "pay");
+});
+
+test("every other order id is recorded as before; a /premium-plans payment still changes nothing", async () => {
+  for (const [i, id] of [`prog_${LEAD}_${NOW}`, `thyroid_${LEAD}_${NOW}`, "CFPay_thyroid_ab12", `fee_${NOW}`].entries()) {
+    const w = await world();
+    const r = await w.webhook(payment(id, { amount: 5000 + i }));
+    assert.equal(r.reply.sheet, "updated", id);
+    assert.deepEqual([w.sheet.cell(2, "Paid"), w.sheet.cell(2, "Paid Amount"), w.sheet.cell(2, "Payment Ref")], ["Y", String(5000 + i), id]);
+    assert.deepEqual(w.payments(), [{ order_ref: id, amount: 5000 + i }]);
+    assert.equal(await w.state(), "pay", "coaching money opens no calendar");
+  }
+  const w = await world();
+  const before = w.sheet.all();
+  assert.deepEqual((await w.webhook(payment("CFPay_fat-loss-5900_ab12", { amount: 5900 }))).reply, { ok: true, ignored: "plan_form" });
+  assert.deepEqual([w.sheet.all(), w.payments()], [before, []]);
+  assert.equal(await w.state(), "pay");
+});

@@ -49,11 +49,15 @@ test("the switches offered are the ones his Settings screen shows", () => {
   const keys = tool("automation_set").input.properties!.key.enum!;
   assert.equal(keys.length, FLAG_KEYS.length - COMING_LATER.size);
   for (const k of COMING_LATER) assert.ok(!keys.includes(k), k);
-  for (const k of ["nudge_templates_approved", "cancel_page_template_approved"]) assert.ok(keys.includes(k), k);
+  for (const k of ["fee_received_template_approved", "call_nudge_templates_approved", "cancel_page_template_approved"]) assert.ok(keys.includes(k), k);
 });
 
-test("automation_set says the booking reminders go to real women once their switch is on", () => {
-  assert.match(tool("automation_set").description, /nudge_templates_approved set to on lets the two booking reminders go to real women by themselves/);
+test("automation_set says which messages go to real women once their switch is on", () => {
+  const { description } = tool("automation_set");
+  assert.match(description, /call_nudge_templates_approved set to on lets the two booking reminders go to real women by themselves/);
+  assert.match(description, /fee_received_template_approved set to on lets the call fee message go to a woman who paid and picked no time/);
+  // Every switch the description names is one that exists.
+  for (const k of description.match(/\w+_approved/g) ?? []) assert.ok((FLAG_KEYS as readonly string[]).includes(k), k);
 });
 
 test("a payment link is sent as typed, and an empty one removes it", () => {

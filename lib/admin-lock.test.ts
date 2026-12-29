@@ -216,7 +216,7 @@ test("BEHAVIOUR + SOURCE: /api/health is outside the sign-in and takes no creden
 // ── The funnel's own APIs and the routine ────────────────────────────────────
 
 test("BEHAVIOUR: the funnel's public APIs are outside the sign-in", () => {
-  for (const a of ["/api/quiz-lead", "/api/events", "/api/lead-status", "/api/booking-access"]) {
+  for (const a of ["/api/quiz-lead", "/api/events", "/api/lead-status", "/api/booking-access", "/api/call-fee/order", "/api/call-fee/no-time"]) {
     assert.ok(existsSync(join(root, routeFile(a))), `${a} has a route`);
     assert.equal(behindDeskSignIn(a), false, a);
   }

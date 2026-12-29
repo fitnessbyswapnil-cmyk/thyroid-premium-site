@@ -24,11 +24,11 @@ const REACHES = ["send_message", "send_template", "send_thank_you", "send_waitin
 /** The tools that only read. */
 const READS = [
   "desk_status", "no_message_list", "get_tags", "media_pass", "automation_get", "payment_links_get", "numbers", "retention", "send_health",
-  "whatsapp_status", "drive_status", "open_cards", "her_story", "call_reviews", "report_markers", "letter_prefill", "letter_payment", "letter_status", "thyrowell_status", "thyrowell_find",
+  "whatsapp_status", "drive_status", "open_cards", "her_story", "call_reviews", "report_markers", "list_call_fees", "letter_prefill", "letter_payment", "letter_status", "thyrowell_status", "thyrowell_find",
 ];
 const WRITES = [
   "set_no_message", "sync_no_message", "mark_read", "set_tags", "save_report", "journey_mark", "automation_set", "payment_links_set", "mark_call", "record_sale",
-  "mark_lead", "answer_sale_card", "record_old_sale", "roadmap_sent", "call_notes", "client_folder", "make_precall_pdf", "make_summary_pdf", "letter_pdf", "thyrowell_cancel",
+  "mark_lead", "answer_sale_card", "record_old_sale", "roadmap_sent", "call_fee_action", "waive_call_fee", "call_notes", "client_folder", "make_precall_pdf", "make_summary_pdf", "letter_pdf", "thyrowell_cancel",
 ];
 
 test("the tools are exactly the agreed ones, each name once", () => {
@@ -39,8 +39,8 @@ test("the tools are exactly the agreed ones, each name once", () => {
 });
 
 test("the version desk_status reports is the one agreed with this list", () => {
-  // 1.2.0 adds report_markers. Raise DESK_VERSION in tools-core.ts and here together when the list above changes.
-  assert.equal(DESK_VERSION, "1.3.0");
+  // 1.2.0 adds report_markers, 1.4.0 the three call fee tools. Raise DESK_VERSION in tools-core.ts and here together when the list above changes.
+  assert.equal(DESK_VERSION, "1.4.0");
 });
 
 test("exactly the tools that contact a woman say whom they reach", () => {

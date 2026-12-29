@@ -18,6 +18,8 @@
  *                     report to check), the calls to ask
  *                     about now while Fathom is down, the calls not marked in
  *                     the last 7 days, and each card's map.
+ *   7. call fee     — what needs him about the call fee, and the fee behind
+ *                     each call (lib/fee-desk). It is in no figure above.
  *
  * WHY THE SECOND COST NUMBER EXISTS
  * The consultation is free (D1, 28-Nov-2026), and a booked call is what the ads
@@ -79,6 +81,7 @@ import { reportsNeedingCheck } from "@/lib/report-markers";
 import { callOutcomesFrom, noShowCasesForOwner } from "@/lib/show-up";
 import { PRICE_TIERS } from "@/lib/payment-links";
 import { bandCutoffsFrom, bandOf } from "@/lib/lead-score-100";
+import { FEES_NOT_READ, feeDesk, readDeskFees, withCallFee } from "@/lib/fee-desk";
 import { aajHealthOf, aajLeadOf, mapMarksOf, phonesOf, planMayGo, priceAskOf, reportAsksOf, sendAskOf, showUpBookingsOf } from "@/lib/aaj-feed";
 
 export const dynamic = "force-dynamic";
@@ -513,7 +516,7 @@ export async function GET(req: NextRequest) {
       [...new Set([...phones, ...booked.map((j) => digits10(j.phone))])].filter((p) => p.length === 10).map(async (p) => [p, await phoneKeyOf(p)] as const),
     ),
   );
-  const [marks, reports, unsavedReports, flags, links, confirmSales, notInMeta, mapChips, roadmapHolds, reportChecks] = await Promise.all([
+  const [marks, reports, unsavedReports, flags, links, confirmSales, notInMeta, mapChips, roadmapHolds, reportChecks, feeRows] = await Promise.all([
     readMarks(phones),
     savedReportsForPhones(phones).catch((e) => {
       console.error("[today] saved reports lookup failed (swallowed):", e instanceof Error ? e.message : String(e));
@@ -546,6 +549,8 @@ export async function GET(req: NextRequest) {
     getLedgerDb().then((db) => listRoadmapHolds(db, now)).catch(() => []),
     // Reports the reader would not pass (lib/report-markers): one D1 read, [] when unreadable.
     reportsNeedingCheck({ limit: 50 }).catch(() => []),
+    // The call fees (lib/fee-desk): three D1 reads. Null when unreadable: one line says so, and nothing else changes.
+    getLedgerDb().then((db) => readDeskFees(db, now)).catch(() => null),
   ]);
   const msgRows = await messagesP;
   const inbox = inboxStats(
@@ -609,7 +614,25 @@ export async function GET(req: NextRequest) {
   const bandCutoffs = bandCutoffsFrom([...bookedScores.values()]);
   const reband = (c: ClientCard): ClientCard =>
     c.lead && c.score !== null ? { ...c, lead: { ...c.lead, band: bandOf(c.score, c.answers, bandCutoffs) } } : c;
-  const cards = sortCards(built.map(reband)).map((c) => ({ ...c, map: mapOf(c.phone) }));
+  // The call fee (lib/fee-desk): what needs him, and the fee behind each call.
+  // Names come from the Leads rows already in memory, else from her booking.
+  const fees = feeRows
+    ? await feeDesk(feeRows, {
+        rows: () => [
+          ...J.journeys.map((j) => ({ leadId: "", name: j.name, phone: j.phone })),
+          ...rows.map((r) => ({ leadId: cell(r, C.leadId), name: cell(r, C.name), phone: cell(r, C.phone) })),
+        ],
+        keyOf: async (phone) => keyOfPhone.get(phone) ?? "",
+        now,
+      })
+    : null;
+  const feeByUid = new Map((fees?.calls ?? []).map((c) => [c.bookingUid, c]));
+  const cards = sortCards(built.map(reband)).map((c) =>
+    withCallFee(
+      { ...c, map: mapOf(c.phone) },
+      { calls: feeByUid, since: feeRows?.since ?? 0, bookedAt: byUid.get(c.bookingUid)?.booking?.createdAt ?? "" },
+    ),
+  );
   const cardOf = new Map(cards.map((c) => [c.key, c]));
   const dropBars = dropOffFunnel(cohort.map((j) => ({ drop: dropStepOf(factsOf(j, ctx)), firstLeadAt: j.firstLeadAt })), week);
   // Aaj's "Leads, last 7 days": the same cohort, each as a short row. A woman
@@ -733,6 +756,9 @@ export async function GET(req: NextRequest) {
     asks,
     noShowUids,
     unmarkedUids,
+    // The call fee (lib/fee-desk): one card for each case that needs him, and the line for when the fees cannot be read.
+    feeCards: fees?.cards ?? [],
+    feeNotice: fees ? "" : FEES_NOT_READ,
     caveats: [
       spend === null ? "No ad spend cached yet (the hourly refresh fills it), so no cost-per figures." : null,
       heuristicUsed

@@ -543,8 +543,8 @@ test("the later senders only ever use a stored value: CallHeld, the sale and the
   assert.doesNotMatch(CALL, /fbclid/i, "CallHeld never sees a bare click id");
   const CONVERSION = read("lib/meta-conversion.ts");
   assert.match(CONVERSION, /const fbc = cleanFbc\(input\.fbc\) \?\? deriveFbc\(input\.fbclid \?\? '', input\.leadCreatedAtMs \?\? 0\)/, "the sale: the stored FBC first");
-  const CAL = read("app/api/cal-webhook/route.ts");
-  assert.doesNotMatch(CAL, /fbclid/i, "the booking webhook never sees a bare click id");
+  const CAL = read("lib/fee-schedule.ts");
+  assert.doesNotMatch(CAL + read("app/api/cal-webhook/route.ts"), /fbclid/i, "the booking webhook never sees a bare click id");
   assert.match(CAL, /\['hint', hint\?\.fbc\]/, "it reads what her browser held, or the hint saved at the quiz");
   // And every value cleanFbc lets through is one fbcForSend returns unchanged.
   assert.equal(cleanFbc(STORED), fbcForSend({ storedFbc: STORED }));

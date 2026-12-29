@@ -1,0 +1,560 @@
+/**
+ * The pay step (app/schedule/PayStep.tsx) and the booking card that holds it
+ * (app/schedule/ScheduleClient.tsx).
+ *
+ * Both files are RUN here: TypeScript turns them into JavaScript, their hooks
+ * come from the small runtime below, and their lib/ imports are the real files
+ * (as in lib/decode-quiz-walk.test.ts). The browser, the server and Cashfree
+ * are stand-ins that record what they were asked.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import ts from "typescript";
+import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
+import { WHATSAPP_BUSINESS_NUMBER } from "./business-whatsapp.ts";
+import { chromeIntent } from "./in-app-browser.ts";
+import { payLink, payLinkAsk } from "./pay-link.ts";
+
+const root = join(import.meta.dirname, "..");
+const read = (p: string) => readFileSync(join(root, p), "utf8");
+/** Code and copy only: comments may explain what is missing. */
+const code = (src: string) =>
+  src.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+
+type Obj = Record<string, unknown>;
+type El = { type: unknown; props: Obj };
+
+const LEAD = "dq_1766900000000_aaaaaa";
+const ANDROID_IG = "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36 Instagram 361.0.0.46.88 Android";
+const IPHONE_IG = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/22B83 Instagram 361.0.0.35.82";
+const CHROME = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36";
+const PAY = `Pay ${CALL_FEE_TEXT} and pick your time`;
+const TRY_AGAIN = "Please try again in a minute";
+const READY = { state: "ready", orderId: `fee_${LEAD}_1766900000000`, sessionId: "session_test" };
+
+// ── The two files as modules node can load ──────────────────────────────────
+
+const HOOKS = ["useEffect", "useRef", "useState", "useSyncExternalStore"];
+const STUBS: Record<string, string> = {
+  react: HOOKS.map((h) => `export const ${h} = (...x) => globalThis.__screen.${h}(...x);`).join("\n"),
+  "@/app/lib/analytics": "export const pushDL = (e) => globalThis.__screen.did.push(`event ${e.event}`);",
+  "@/app/components/tracking/UserIdentityTracker": "export const persistUserIdentity = () => globalThis.__screen.did.push('identity');",
+  "@/lib/tracking": 'export const getUtmParams = () => ({}); export const getFbclid = () => ""; export const getVisitorId = () => "";',
+  "./PayStep": "export default function PayStep() {}",
+};
+let loads = 0;
+
+/** A fresh copy each time, so one test's loaded Cashfree script is not there in the next. */
+async function load(file: string): Promise<(p: Obj) => unknown> {
+  const requireFromRoot = createRequire(join(root, "package.json"));
+  const n = ++loads;
+  const resolve = (spec: string): string => {
+    if (spec in STUBS) return `data:text/javascript,${encodeURIComponent(STUBS[spec])}`;
+    if (!spec.startsWith("@/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
+    const path = join(root, `${spec.slice(2)}.ts`);
+    assert.ok(existsSync(path), `${file} imports ${spec}, which this test cannot load`);
+    return `${pathToFileURL(path).href}?n=${n}`;
+  };
+  const js = ts
+    .transpileModule(read(file), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
+    .outputText.replace(/(from\s+|import\s+)(["'])([^"'\n]+)\2;/g, (_, kw, q, spec) => `${kw}${q}${resolve(spec)}${q};`);
+  return (await import(`data:text/javascript;base64,${Buffer.from(`${js}\n//${n}`).toString("base64")}`)).default;
+}
+
+// ── One screen ──────────────────────────────────────────────────────────────
+
+type Answer = { status?: number; body?: unknown } | "offline";
+type Phone = {
+  ua?: string;
+  /** What GET /api/free-times says. */
+  times?: Answer;
+  /** What POST /api/call-fee/order says, one a tap; the last one stays. */
+  order?: Answer[];
+  /** Whether cashfree.js loads, one a try; the last one stays. */
+  sdk?: boolean[];
+  /** What checkout() gives back. */
+  checkout?: unknown;
+  clipboard?: boolean;
+  /** Holds /api/free-times open until this settles. */
+  timesWait?: Promise<void>;
+};
+
+const memory = () => {
+  const m = new Map<string, string>();
+  return { map: m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+};
+
+class Screen {
+  /** Everything that left the page, in order. */
+  did: string[] = [];
+  posts: { url: string; body: Obj }[] = [];
+  scripts: string[] = [];
+  checkouts: unknown[] = [];
+  opened: string[] = [];
+  copied: string[] = [];
+  states: Obj[] = [];
+  local = memory();
+  session = memory();
+  location = { origin: "https://www.swapnilumbarkarfitness.in", pathname: "/decode/quiz", href: "" };
+  private listeners: Record<string, ((e: Obj) => void)[]> = {};
+  private cells: unknown[] = []; private at = 0; private dirty = false;
+  private due: { fn: () => unknown }[] = [];
+  private tree: unknown = null;
+  private component: (p: Obj) => unknown;
+  private props: Obj;
+
+  constructor(component: (p: Obj) => unknown, props: Obj, phone: Phone) {
+    this.component = component; this.props = props;
+    const g = globalThis as Obj;
+    g.__screen = this;
+    const set = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    const win: Obj = {
+      location: this.location,
+      addEventListener: (name: string, fn: (e: Obj) => void) => { (this.listeners[name] ??= []).push(fn); },
+      removeEventListener() {},
+    };
+    set("window", win); set("location", this.location);
+    set("localStorage", this.local); set("sessionStorage", this.session);
+    win.localStorage = this.local; win.sessionStorage = this.session;
+    set("navigator", { userAgent: phone.ua ?? CHROME, clipboard: phone.clipboard === false ? undefined : { writeText: async (t: string) => { this.copied.push(t); } } });
+    const order = [...(phone.order ?? [{ body: READY }])];
+    const sdk = [...(phone.sdk ?? [true])];
+    set("document", {
+      createElement: (tag: string) => {
+        const el: Obj = { tag, remove() {} };
+        // The second link openOnTap() makes, which is never added to the page.
+        if (tag === "a") el.click = () => { this.opened.push(String(el.href)); };
+        return el;
+      },
+      head: {
+        appendChild: (el: Obj) => {
+          this.scripts.push(String(el.src));
+          const ok = sdk.length > 1 ? sdk.shift() : sdk[0];
+          setImmediate(() => {
+            if (!ok) return (el.onerror as () => void)();
+            win.Cashfree = (o: Obj) => ({ checkout: async (c: Obj) => { this.checkouts.push({ ...o, ...c }); return phone.checkout; } });
+            (el.onload as () => void)();
+          });
+        },
+      },
+    });
+    const reply = (a: Answer) => {
+      if (a === "offline") throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(a.body ?? {}), { status: a.status ?? 200 });
+    };
+    set("fetch", async (url: string, init?: { method?: string; body?: string }) => {
+      this.did.push(`${init?.method ?? "GET"} ${url}`);
+      if (init?.body) this.posts.push({ url, body: JSON.parse(init.body) as Obj });
+      if (url === "/api/free-times") {
+        await phone.timesWait;
+        return reply(phone.times ?? { body: { times: ["2026-12-30T05:30:00.000Z"] } });
+      }
+      if (url === "/api/call-fee/order") return reply((order.length > 1 ? order.shift() : order[0])!);
+      return reply({ body: { ok: true } });
+    });
+    this.render();
+  }
+
+  // Hooks: cells by call order, like React's.
+  private cell<T>(make: () => T): [number, T] {
+    const k = this.at++;
+    if (!(k in this.cells)) this.cells[k] = make();
+    return [k, this.cells[k] as T];
+  }
+  useState(init: unknown) {
+    const [k, v] = this.cell(() => (typeof init === "function" ? init() : init));
+    return [v, (next: unknown) => {
+      const now = typeof next === "function" ? next(this.cells[k]) : next;
+      if (Object.is(now, this.cells[k])) return;
+      this.cells[k] = now; this.dirty = true;
+    }];
+  }
+  useRef(v: unknown) { return this.cell(() => ({ current: v }))[1]; }
+  useEffect(fn: () => unknown, deps?: unknown[]) {
+    const [k, was] = this.cell<{ deps?: unknown[] }>(() => ({}));
+    if (was.deps && deps && was.deps.length === deps.length && was.deps.every((d, n) => Object.is(d, deps[n]))) return;
+    this.cells[k] = { deps }; this.due.push({ fn });
+  }
+  useSyncExternalStore(_: unknown, get: () => unknown) { return get(); }
+
+  render() {
+    let rounds = 0;
+    do {
+      assert.ok(++rounds < 50, "the screen never settles");
+      this.dirty = false; this.at = 0;
+      this.tree = this.component(this.props);
+      for (const el of this.all()) if (el.props.ref) (el.props.ref as { current: unknown }).current = { focus() {} };
+      for (const e of this.due.splice(0)) e.fn();
+    } while (this.dirty);
+  }
+  async settle() {
+    for (let n = 0; n < 12; n++) await new Promise((r) => setImmediate(r));
+    this.render();
+  }
+
+  // Reading the screen.
+  all(): El[] { return this.under(this.tree); }
+  private under(at: unknown): El[] {
+    if (Array.isArray(at)) return at.flatMap((x) => this.under(x));
+    if (!at || typeof at !== "object" || !("props" in at)) return [];
+    return [at as El, ...this.under((at as El).props.children)];
+  }
+  /** The words of one element, or of the whole screen. */
+  text(el?: El): string { return this.words(el ?? this.tree); }
+  private words(at: unknown): string {
+    if (Array.isArray(at)) return at.map((x) => this.words(x)).join("");
+    if (typeof at === "string" || typeof at === "number") return String(at);
+    return at && typeof at === "object" && "props" in at ? this.words((at as El).props.children) : "";
+  }
+  /** Every button and every link that looks like one, top to bottom. */
+  get buttons(): string[] {
+    return this.all().filter((el) => el.type === "button" || (el.type === "a" && el.props.onClick)).map((el) => this.text(el));
+  }
+  find(ok: (el: El) => boolean, what: string): El {
+    const el = this.all().find(ok);
+    assert.ok(el, `not on the screen: ${what}. It says: ${this.text()}`);
+    return el;
+  }
+  button(words: string): El { return this.find((el) => (el.type === "button" || el.type === "a") && this.text(el) === words, `"${words}"`); }
+  id(id: string): El { return this.find((el) => el.props.id === id, `#${id}`); }
+
+  // Her hands.
+  /** Returns whether the page's own link was stopped. */
+  press(words: string): boolean {
+    let stopped = false;
+    (this.button(words).props.onClick as (e: Obj) => void)({ preventDefault() { stopped = true; } });
+    this.render();
+    return stopped;
+  }
+  async tap(words: string) { const stopped = this.press(words); await this.settle(); return stopped; }
+  /** The browser shows the page again as she left it, when she comes Back to it. */
+  comeBack() { for (const fn of this.listeners.pageshow ?? []) fn({ persisted: true }); this.render(); }
+  get orders() { return this.posts.filter((p) => p.url === "/api/call-fee/order"); }
+}
+
+async function payStep(phone: Phone = {}, props: Obj = {}): Promise<Screen> {
+  const component = await load("app/schedule/PayStep.tsx");
+  const states: Obj[] = [];
+  const screen = new Screen(component, { leadId: LEAD, onState: (s: Obj) => states.push(s), ...props }, phone);
+  screen.states = states;
+  await screen.settle();
+  return screen;
+}
+
+// ── The words and the button ────────────────────────────────────────────────
+
+test("the button and the line beside it, word for word, with the Terms and the refund policy linked", async () => {
+  const v = await payStep();
+  assert.deepEqual(v.buttons, [PAY]);
+  assert.ok(v.text().includes(`${CALL_FEE_TEXT}, one time. You can change your time up to 12 hours before. It is not returned if you do not join.`));
+  assert.ok(v.text().includes("By paying you accept the Terms and the refund policy."));
+  for (const [words, href] of [["Terms", "/terms-of-service"], ["refund policy", "/refund-policy"]]) {
+    const a = v.button(words).props;
+    assert.equal(a.href, href);
+    // globals.css resets every link, so its colour and underline have to be inline.
+    assert.ok((a.style as Obj).color && (a.style as Obj).textDecoration === "underline", words);
+  }
+  assert.doesNotMatch(v.text(), /\bfree\b|UPI ID|[\u2013\u2014\u2018\u2019\u201c\u201d]/i);
+});
+
+test("a tap makes one order and opens Cashfree in the same window", async () => {
+  const v = await payStep();
+  assert.deepEqual(v.scripts, [], "Cashfree is not loaded before she taps");
+  await v.tap(PAY);
+  assert.deepEqual(v.orders.map((p) => p.body), [
+    { leadId: LEAD, termsAccepted: true, pageUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz" },
+  ]);
+  assert.deepEqual(v.scripts, ["https://sdk.cashfree.com/js/v3/cashfree.js"]);
+  assert.deepEqual(v.checkouts, [{ mode: "production", paymentSessionId: "session_test", redirectTarget: "_self" }]);
+  assert.deepEqual(v.states, []);
+});
+
+test("the browser neither sends nor holds an amount of its own", () => {
+  for (const f of ["app/schedule/PayStep.tsx", "lib/pay-step.ts", "app/schedule/ScheduleClient.tsx"]) {
+    assert.doesNotMatch(code(read(f)), /\b199\b|₹|amount:/, f);
+  }
+});
+
+test("a double tap makes one request, and the button says it is busy", async () => {
+  const v = await payStep();
+  v.press(PAY);
+  const busy = v.find((el) => el.type === "button" && el.props["aria-busy"] === true, "a busy button");
+  assert.notEqual(v.text(busy), PAY);
+  (busy.props.onClick as (e: Obj) => void)({ preventDefault() {} });
+  await v.settle();
+  assert.equal(v.orders.length, 1);
+  assert.equal(v.checkouts.length, 1);
+});
+
+test("Back from Cashfree: the button works again", async () => {
+  const v = await payStep();
+  await v.tap(PAY);
+  assert.ok(!v.buttons.includes(PAY), "busy while the payment page opens");
+  v.comeBack();
+  await v.tap(PAY);
+  assert.equal(v.orders.length, 2);
+  assert.equal(v.scripts.length, 1, "Cashfree is loaded once");
+});
+
+test("beforePay runs first, and false stops the tap", async () => {
+  for (const [answer, orders] of [[false, 0], [Promise.resolve(false), 0], [true, 1], [Promise.resolve(true), 1]] as const) {
+    let asked = 0;
+    const v = await payStep({}, { beforePay: () => { asked++; assert.equal(v.orders.length, 0); return answer; } });
+    await v.tap(PAY);
+    assert.deepEqual([asked, v.orders.length], [1, orders]);
+    if (!orders) assert.deepEqual(v.buttons, [PAY], "and she can tap again");
+  }
+});
+
+test("every answer that is not an order goes to onState as it came, and nothing is opened", async () => {
+  for (const state of [
+    { state: "open", firstName: "Test" }, { state: "booked" }, { state: "checking" }, { state: "not_paid", askThyroid: false },
+    { state: "not_now", gate: "nurture_money" }, { state: "expired" }, { state: "no_quiz" }, { state: "try_again" },
+  ]) {
+    const v = await payStep({ order: [{ body: state }] });
+    await v.tap(PAY);
+    assert.deepEqual(v.states, [state]);
+    assert.deepEqual([v.scripts, v.checkouts], [[], []]);
+    assert.deepEqual(v.buttons, [PAY]);
+  }
+});
+
+test("a request that fails or a Cashfree that does not open says so, and the next tap works", async () => {
+  const cases: Phone[] = [
+    { order: ["offline", { body: READY }] },
+    { order: [{ status: 500 }, { body: READY }] },
+    { order: [{ body: {} }, { body: READY }] },
+    { sdk: [false, true] },
+  ];
+  for (const phone of cases) {
+    const v = await payStep(phone);
+    assert.ok(!v.text().includes(TRY_AGAIN));
+    await v.tap(PAY);
+    assert.ok(v.text().includes(TRY_AGAIN), JSON.stringify(phone));
+    assert.deepEqual([v.states, v.checkouts], [[], []]);
+    await v.tap(PAY);
+    assert.equal(v.checkouts.length, 1, JSON.stringify(phone));
+    assert.ok(!v.text().includes(TRY_AGAIN), "the line is gone");
+  }
+  const refused = await payStep({ checkout: { error: { message: "x" } } });
+  await refused.tap(PAY);
+  assert.ok(refused.text().includes(TRY_AGAIN));
+  assert.deepEqual(refused.buttons, [PAY]);
+});
+
+// ── No open time ────────────────────────────────────────────────────────────
+
+test("no open time: no pay button and no way out; a calendar that could not be read keeps the button", async () => {
+  for (const ua of [CHROME, ANDROID_IG, IPHONE_IG]) {
+    const none = await payStep({ ua, times: { body: { times: [] } } }, { askThyroid: true });
+    assert.deepEqual(none.buttons, []);
+    assert.equal(none.text(), "New times open soon");
+  }
+  for (const times of [{ body: { times: [], failed: true } }, { status: 500 }, { body: {} }, "offline"] as Answer[]) {
+    const v = await payStep({ times });
+    assert.deepEqual(v.buttons, [PAY], JSON.stringify(times));
+    assert.equal(v.did.filter((d) => d === "GET /api/free-times").length, 1, "read once");
+  }
+});
+
+test("a tap before the calendar has answered waits for it: no order when no time is open", async () => {
+  let answer = () => {};
+  const v = await payStep({ times: { body: { times: [] } }, timesWait: new Promise<void>((r) => { answer = r; }) });
+  await v.tap(PAY);
+  assert.equal(v.orders.length, 0);
+  answer();
+  await v.settle();
+  assert.equal(v.orders.length, 0);
+  assert.equal(v.text(), "New times open soon");
+});
+
+// ── The thyroid line ────────────────────────────────────────────────────────
+
+const THYROID = "This coaching is for women with a thyroid problem. You said no doctor has told you that.";
+
+test("the thyroid line comes before the pay button: Continue shows it, Not for me never does", async () => {
+  const goes = await payStep({}, { askThyroid: true });
+  assert.ok(goes.text().startsWith(THYROID));
+  assert.deepEqual(goes.buttons, ["Continue", "Not for me"]);
+  assert.doesNotMatch(goes.text(), /Pay/);
+  await goes.tap("Continue");
+  assert.deepEqual(goes.buttons, [PAY]);
+
+  const stops = await payStep({}, { askThyroid: true });
+  await stops.tap("Not for me");
+  assert.deepEqual(stops.buttons, []);
+  assert.ok(stops.text().length > 0 && !stops.text().includes(THYROID));
+  for (const v of [goes, stops]) {
+    assert.deepEqual(v.did, ["GET /api/free-times"], "neither tap is sent anywhere");
+    assert.deepEqual([v.local.map.size, v.session.map.size], [0, 0], "or kept");
+  }
+});
+
+// ── Inside Instagram and Facebook ───────────────────────────────────────────
+
+const CHROME_OUT = "Open in Chrome to pay";
+const WHATSAPP_OUT = "Get my payment link on WhatsApp";
+
+test("inside Instagram the way out comes first and is the main button; the pay button is last and quieter", async () => {
+  const look = (v: Screen, words: string) => { const o = v.button(words).props.style as Obj; return `${o.background} ${o.color} ${o.minHeight}`; };
+  const main = look(await payStep(), PAY);
+  for (const [ua, buttons] of [[ANDROID_IG, [CHROME_OUT, WHATSAPP_OUT, PAY]], [IPHONE_IG, [WHATSAPP_OUT, "Copy link", PAY]]] as const) {
+    const v = await payStep({ ua });
+    assert.deepEqual(v.buttons, buttons);
+    assert.equal(look(v, buttons[0]), main);
+    assert.notEqual(look(v, PAY), main);
+    await v.tap(PAY);
+    assert.equal(v.checkouts.length, 1, "it still pays");
+  }
+});
+
+test("Android: Chrome opens her own payment link", async () => {
+  const v = await payStep({ ua: ANDROID_IG });
+  await v.tap(CHROME_OUT);
+  assert.equal(v.location.href, chromeIntent(payLink(LEAD)));
+  assert.equal(v.orders.length, 0);
+});
+
+test("WhatsApp opens our chat with the ready sentence, which no element of the page holds", async () => {
+  for (const ua of [ANDROID_IG, IPHONE_IG]) {
+    const v = await payStep({ ua });
+    const link = v.button(WHATSAPP_OUT);
+    assert.equal(link.props.href, `https://wa.me/${WHATSAPP_BUSINESS_NUMBER}`);
+    assert.equal(await v.tap(WHATSAPP_OUT), true, "the page's own link is stopped");
+    assert.deepEqual(v.opened, [`https://wa.me/${WHATSAPP_BUSINESS_NUMBER}?text=${encodeURIComponent(payLinkAsk(LEAD))}`]);
+    for (const el of v.all()) if (typeof el.props.href === "string") assert.ok(!el.props.href.includes(LEAD), "her lead id is in no link of the page");
+  }
+});
+
+test("iPhone: Copy link copies her payment link and says so, also when it cannot", async () => {
+  const v = await payStep({ ua: IPHONE_IG });
+  assert.doesNotMatch(v.text(), /copied/i);
+  await v.tap("Copy link");
+  assert.deepEqual(v.copied, [payLink(LEAD)]);
+  assert.match(v.text(), /Link copied/);
+  const old = await payStep({ ua: IPHONE_IG, clipboard: false });
+  await old.tap("Copy link");
+  assert.match(old.text(), /did not work/);
+});
+
+test("her details are saved before a way out too, and a refused form stops it", async () => {
+  for (const [ua, outs] of [[ANDROID_IG, [CHROME_OUT, WHATSAPP_OUT]], [IPHONE_IG, [WHATSAPP_OUT, "Copy link"]]] as const) {
+    for (const words of outs) for (const later of [false, true]) for (const ok of [false, true]) {
+      let asked = 0;
+      const v = await payStep({ ua }, { beforePay: () => { asked++; return later ? Promise.resolve(ok) : ok; } });
+      const stopped = await v.tap(words);
+      assert.equal(asked, 1);
+      const left = v.opened.length + v.copied.length + (v.location.href ? 1 : 0);
+      assert.equal(left, ok ? 1 : 0, `${words}, saved: ${ok}`);
+      if (words === WHATSAPP_OUT) assert.equal(stopped, true);
+    }
+  }
+});
+
+// ── The booking card around it ──────────────────────────────────────────────
+
+const KEY = "thyroid_native_booking";
+const EMAIL = "test@example.test";
+
+async function card(props: Obj = {}, phone: Phone = {}): Promise<Screen & { step(): Obj; type(id: string, v: string): void }> {
+  const component = await load("app/schedule/ScheduleClient.tsx");
+  const screen = new Screen(component, {
+    wrapper: "div", eyebrow: "", existingLeadId: LEAD, presetThyroid: "Yes, hypothyroid and on medication",
+    initial: { name: "Test Woman", phone: "9000000001" }, ...props,
+  }, phone);
+  return Object.assign(screen, {
+    /** What the card hands to the pay step. */
+    step: () => screen.find((el) => typeof el.type === "function" && el.type.name === "PayStep", "the pay step").props,
+    type: (id: string, value: string) => { (screen.id(id).props.onChange as (e: Obj) => void)({ target: { value } }); screen.render(); },
+  });
+}
+const before = (v: { step(): Obj; render(): void }) => { const ok = (v.step().beforePay as () => unknown)(); v.render(); return ok; };
+const answer = (v: { step(): Obj; render(): void }, s: Obj) => { (v.step().onState as (s: Obj) => void)(s); v.render(); };
+
+test("the card's last step is the pay step, with her lead id; a wrong email stops it and nothing is sent", async () => {
+  const v = await card();
+  assert.equal(v.step().leadId, LEAD);
+  assert.equal(before(v), false);
+  assert.ok(v.text().includes("Please enter a valid email"));
+  assert.deepEqual(v.did, []);
+  assert.equal(v.local.map.size, 0);
+  assert.equal(v.location.href, "");
+});
+
+test("before she pays the card saves what it always saved, in the same order, and opens nothing", async () => {
+  const v = await card({ slot: "2026-12-30T05:30:00.000Z" });
+  v.type("sch-email", ` ${EMAIL.toUpperCase()} `);
+  assert.equal(before(v), true);
+  assert.deepEqual(v.did, ["identity", "event schedule_lead_captured", "POST /api/consent", "event schedule_free_booking_started"]);
+  assert.deepEqual(v.posts, [{ url: "/api/consent", body: { leadId: LEAD, kind: "call_recording", granted: false, phone: "9000000001" } }]);
+  const kept = JSON.parse(v.local.map.get(KEY)!) as Obj;
+  assert.deepEqual(kept.step1, { name: "Test Woman", phone: "9000000001", email: EMAIL });
+  assert.deepEqual([kept.leadId, kept.slot, kept.recordingOk], [LEAD, "2026-12-30T05:30:00.000Z", false]);
+  assert.equal(v.session.map.get("booking_lead_id"), LEAD);
+  assert.equal(v.location.href, "", "the calendar opens only on the server's answer");
+});
+
+test("a second tap with the same details sends nothing twice; a changed one is saved again", async () => {
+  const v = await card();
+  v.type("sch-email", EMAIL);
+  before(v);
+  const once = v.did.length;
+  assert.equal(before(v), true);
+  assert.equal(v.did.length, once);
+  v.type("sch-email", "other@example.test");
+  assert.equal(before(v), true);
+  assert.equal((JSON.parse(v.local.map.get(KEY)!) as { step1: Obj }).step1.email, "other@example.test");
+});
+
+test("without a lead id the card posts her row, and the order waits for it", async () => {
+  const v = await card({ existingLeadId: undefined });
+  v.type("sch-email", EMAIL);
+  const ok = before(v);
+  assert.ok(ok instanceof Promise);
+  assert.equal(await ok, true);
+  const row = v.posts.find((p) => p.url === "/api/quiz-lead")!.body;
+  assert.equal(row.email, EMAIL);
+  assert.equal(row.leadId, v.step().leadId, "one lead id for the row and the order");
+  assert.match(String(row.leadId), /^sched_\d{13}_[a-z0-9]{1,6}$/);
+});
+
+test("the server's answer decides where she goes", async () => {
+  for (const state of ["open", "booked", "checking", "not_paid", "expired", "no_quiz"]) {
+    const v = await card();
+    answer(v, { state });
+    assert.equal(v.location.href, "/session-booked", state);
+    assert.ok(v.text().includes("Opening your calendar"));
+  }
+  const soon = await card();
+  answer(soon, { state: "try_again" });
+  assert.equal(soon.location.href, "");
+  assert.ok(soon.text().includes(TRY_AGAIN));
+  soon.step();
+
+  for (const gate of ["nurture_money", "nurture_timing"]) {
+    const v = await card();
+    answer(v, { state: "not_now", gate });
+    assert.equal(v.location.href, "");
+    assert.throws(() => v.step(), /the pay step/, "no pay button");
+    assert.match(v.text(), gate === "nurture_money" ? /Thank you for being honest\./ : /Come back when you are ready\./);
+  }
+});
+
+test("only the answer No brings the thyroid line, and the card holds no free call", async () => {
+  for (const [said, asks] of [["No", true], ["Not tested, but I think so", false], ["Yes, hypothyroid and on medication", false]] as const) {
+    assert.equal((await card({ presetThyroid: said })).step().askThyroid, asks, said);
+  }
+  for (const slot of [undefined, "2026-12-30T05:30:00.000Z"]) {
+    assert.doesNotMatch((await card({ slot })).text(), /\bfree\b/i);
+  }
+});
+
+test("neither file sends an event of its own about the payment", () => {
+  for (const f of ["app/schedule/PayStep.tsx", "lib/pay-step.ts", "lib/in-app-browser.ts"]) {
+    assert.doesNotMatch(code(read(f)), /pushDL|dataLayer|fbq|track[A-Z]|analytics|\/api\/events|sendBeacon/, f);
+  }
+});

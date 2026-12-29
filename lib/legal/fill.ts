@@ -6,7 +6,7 @@
  * can reach across from one bracket to the next.
  *
  * The distinct brackets in the two v1.0 texts (6-Dec-2026), and what fills
- * each. The v1.1 texts carry the same brackets and no new one:
+ * each. The v1.1 and v1.2 texts carry the same brackets and no new one:
  *   [DD Month YYYY]                     effectiveDate (Effective Date, Last
  *                                       Updated and "v1.0 dated ..."). Each
  *                                       version has its own date: a page

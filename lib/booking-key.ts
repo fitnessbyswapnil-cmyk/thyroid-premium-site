@@ -1,6 +1,6 @@
 /**
  * The localStorage key and shape that carry her details from the booking card
- * (ScheduleClient) to /session-booked and /payment-success.
+ * (ScheduleClient) to /session-booked.
  *
  * These two lines used to live in app/book/components/BookingFlow.tsx, the old
  * /book Rs 299 checkout. That component was retired (retired/2026-11/), and

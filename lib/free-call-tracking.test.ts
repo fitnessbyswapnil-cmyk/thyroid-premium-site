@@ -1,13 +1,10 @@
 /**
- * The call went free on 23-Sep. Nothing charges on the cold /decode path any
- * more, so nothing on that path may report revenue to Meta either: no
- * Purchase, no MicroPurchase, no InitiateCheckout.
+ * The 60-minute call costs a small fee since 29-Dec-2026, and Meta is told
+ * nothing about it: no Purchase, no MicroPurchase, no InitiateCheckout, no
+ * amount. The booking events and their names are the ones of the free call.
  *
- * These are source-shape assertions, not behaviour tests. That is deliberate:
- * the failure they guard against is a future edit quietly reconnecting the
- * paid branch, and the only evidence of that in a real event is a Purchase
- * arriving for a booking nobody paid for — which is exactly the number that
- * must not be wrong.
+ * These are source-shape assertions. What the pay step and the card do when she
+ * taps is run in lib/pay-step.test.ts.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -17,67 +14,60 @@ const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "u
 const exists = (p: string) => existsSync(new URL(`../${p}`, import.meta.url));
 
 const SCHEDULE = read("app/schedule/ScheduleClient.tsx");
+/** The pay step and what it calls. */
+const PAY = ["app/schedule/PayStep.tsx", "lib/pay-step.ts", "lib/in-app-browser.ts"].map(read).join("\n");
 const SESSION_BOOKED = read("app/session-booked/page.tsx");
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
 
-test("the /decode quiz books through the scheduler on both eligible result screens, with nothing to pay", () => {
+test("the /decode quiz books through the scheduler on both eligible result screens", () => {
   // Two screens: with a report, and without one. "Not now" was a third from
   // D7 until 24-Dec-2026; it offers no booking since (lib/decode-not-now.test.ts).
   const uses = QUIZ.match(/<ScheduleClient\b/g) ?? [];
   assert.equal(uses.length, 2, `expected the two eligible result screens to book (found ${uses.length})`);
-  assert.ok(!/Pay ₹?299|Pay Rs ?299/i.test(QUIZ), "no pay-first CTA survives on the quiz");
-  // Until 30-Nov each use passed a `free` flag that skipped a paid leg. The
-  // paid leg is gone, so the flag is too: a stray one would no longer
-  // type-check, and its return would mean the paid leg came back with it.
-  assert.doesNotMatch(QUIZ, /\n\s+free\n/, "no `free` prop: there is no paid leg left to skip");
+  assert.ok(!/Pay ₹?299|Pay Rs ?299/i.test(QUIZ), "the old price is not on the quiz");
 });
 
-test("the scheduler has no paid leg: no checkout event, no order, no payment SDK, no hosted form", () => {
-  // Since #216 the order route is not routed, so this leg could only fail and
-  // fall through to the hosted Rs 299 form. None of it may come back.
-  assert.doesNotMatch(SCHEDULE, /trackInitiateCheckout/, "no InitiateCheckout");
-  assert.doesNotMatch(SCHEDULE, /create-cashfree-order/, "no Cashfree order");
-  assert.doesNotMatch(SCHEDULE, /cashfree-js/, "no Cashfree JS SDK");
-  assert.doesNotMatch(SCHEDULE, /CONSULTATION_FORM_URL|payments\.cashfree\.com/, "no hosted payment form");
-  assert.doesNotMatch(SCHEDULE, /checkoutRedirectTarget|SESSION_PRICE/, "no checkout target, no session price");
-  assert.doesNotMatch(SCHEDULE, /₹/, "no rupee amount anywhere in the booking card, defaults included");
-  assert.doesNotMatch(SCHEDULE, /\bfree\?: boolean|free = false/, "no `free` prop");
-  // And the only way out of submit is the calendar, with her leadId: kept for
-  // this tab, or in the address where storage is refused (lib/lead-link.ts).
+test("the card's one way to pay is the pay step: no checkout event, no old order route, no hosted form", () => {
+  assert.equal((SCHEDULE.match(/<PayStep\b/g) ?? []).length, 1);
+  for (const [name, src] of [["ScheduleClient", SCHEDULE], ["the pay step", PAY]] as const) {
+    assert.doesNotMatch(src, /trackInitiateCheckout|InitiateCheckout/, `${name}: no InitiateCheckout`);
+    assert.doesNotMatch(src, /trackPurchase|Purchase/, `${name}: no Purchase`);
+    assert.doesNotMatch(src, /create-cashfree-order/, `${name}: not the retired order route`);
+    assert.doesNotMatch(src, /CONSULTATION_FORM_URL|payments\.cashfree\.com/, `${name}: no hosted payment form`);
+    assert.doesNotMatch(src, /SESSION_PRICE|₹/, `${name}: no amount typed here`);
+  }
+  assert.doesNotMatch(PAY, /pushDL|dataLayer|fbq\(|\/api\/events|sendBeacon/, "the pay step sends no event");
+  assert.match(PAY, /"\/api\/call-fee\/order"/);
+  // Her details are kept before she pays; the calendar page opens on the server's answer.
   assert.match(
     SCHEDULE,
-    /const kept = keepBookingLead\(handoffStore\(\), leadId\);\n\s+pushDL\(\{ event: "schedule_free_booking_started" \}\);\n\s+window\.location\.href = `\/session-booked\$\{kept \? "" : `\?leadId=\$\{encodeURIComponent\(leadId\)\}`\}`;\n\s+\}, \[f, busy, recordingOk, slot\]\);/,
-    "submit ends by opening /session-booked with her leadId",
+    /keepBookingLead\(handoffStore\(\), leadId\);\n\s+pushDL\(\{ event: "schedule_free_booking_started" \}\);\n\s+return row \? row\.then\(\(\) => true\) : true;/,
+  );
+  assert.match(
+    SCHEDULE,
+    /const kept = keepBookingLead\(handoffStore\(\), leadId\);\n\s+window\.location\.href = `\/session-booked\$\{kept \? "" : `\?leadId=\$\{encodeURIComponent\(leadId\)\}`\}`;/,
+    "opens /session-booked with her leadId: kept for this tab, or in the address (lib/lead-link.ts)",
   );
 });
 
 test("a booking cannot inherit an order id from an earlier paid attempt", () => {
-  // /session-booked reads the order id from her link, then from this key. A
-  // stale one would mint a Purchase for a booking that was never charged.
-  // Every booking is free, so the clean-up is unconditional.
+  // /session-booked asks the server about the order id in her link, then the
+  // one in this key. An old one belongs to another payment.
   assert.match(
     SCHEDULE,
     /\n\s+delete \(prev as \{ orderId\?: string \}\)\.orderId; delete \(prev as \{ amount\?: number \}\)\.amount;\n/,
     "orderId and amount are always cleared before the booking key is written",
   );
-  assert.doesNotMatch(SCHEDULE, /if \(free\) \{ delete/, "and not behind a switch");
 });
 
-test("/session-booked never mints a Purchase without an order id", () => {
-  assert.ok(
-    /\/\/ No order id → never mint a fake Purchase\.\s*\n\s*if \(!oid\) return;/.test(SESSION_BOOKED),
-    "the no-order-id bail is still the line before trackPurchase can run",
-  );
-  assert.ok(
-    SESSION_BOOKED.indexOf("if (!oid) return;") < SESSION_BOOKED.indexOf("trackPurchase("),
-    "and it comes first",
-  );
+test("/session-booked sends no Purchase, with an order id or without one", () => {
+  // The call fee is never a Purchase (lib/session-booked-view.test.ts runs the page).
+  assert.doesNotMatch(SESSION_BOOKED, /trackPurchase|Purchase_|SESSION_PRICE/);
 });
 
-test("the ₹299 order route is retired: the site cannot create a Cashfree order", () => {
-  // The consultation is free (D1), and the pages that charged for it are
-  // retired. The route is set aside, not deleted, so `git revert` brings it
-  // back; it just is not routed any more, so nothing can charge ₹299 or ₹1.
+test("the ₹299 order route is retired", () => {
+  // The call's order is made by app/api/call-fee/order. The old route is set
+  // aside, not deleted, and is not routed.
   assert.ok(!exists("app/api/create-cashfree-order/route.ts"), "the order route is no longer routed");
   assert.ok(exists("retired/2026-11/app/api/create-cashfree-order/route.ts"), "and its code is kept in retired/");
 });

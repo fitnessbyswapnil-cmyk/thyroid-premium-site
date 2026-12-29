@@ -327,7 +327,7 @@ test("the card shows the question from CONSENT_WORDING, unticked, optional", () 
   assert.doesNotMatch(input, /\brequired\b/, "never required");
   assert.doesNotMatch(CARD, /defaultChecked/, "never pre-ticked");
   // Above the button, inside the card.
-  assert.ok(at < CARD.indexOf("onClick={submit}"), "the question sits above the submit button");
+  assert.ok(at < CARD.indexOf("<PayStep"), "the question sits above the pay step");
   // Its own name. The per-button consent lines were removed on purpose and
   // must not come back under this change.
   assert.match(CARD, /className="recording-ok"/);
@@ -336,7 +336,7 @@ test("the card shows the question from CONSENT_WORDING, unticked, optional", () 
 
 test("an unticked box does not stop the booking", () => {
   const from = CARD.indexOf("const e: Partial<Record<keyof Form, string>> = {};");
-  const to = CARD.indexOf("setBusy(true);", from);
+  const to = CARD.indexOf('setFormErr("");', from);
   assert.ok(from > 0 && to > from);
   assert.doesNotMatch(CARD.slice(from, to), /recordingOk/, "the answer is not part of validation");
   assert.doesNotMatch(code(CARD), /if \(!recordingOk\)/);
@@ -353,8 +353,8 @@ test("the card posts her answer both ways, before the calendar opens, and does n
   assert.match(call, /leadId\b/);
   assert.doesNotMatch(CARD.slice(CARD.lastIndexOf("\n", at), at), /await|if \(/, "not awaited, not conditional");
   assert.ok(at < CARD.indexOf("window.location.href = `/session-booked"), "sent before the navigation");
-  // The submit callback sees the current tick, not the first render's.
-  assert.match(CARD, /\}, \[f, busy, recordingOk, slot\]\);/);
+  // A tick changed after the first tap is posted again.
+  assert.match(CARD, /const now = JSON\.stringify\(\[f, recordingOk, slot, leadId\]\);/);
 });
 
 // ── The route ───────────────────────────────────────────────────────────────

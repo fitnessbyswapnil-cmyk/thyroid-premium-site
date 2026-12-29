@@ -1,7 +1,7 @@
 /**
  * lib/desk-mcp/tools-calls.ts — the desk connection's call and sale tools:
- * did she join, did she pay, the marks on her row, a roadmap's price, and the
- * two reads behind them.
+ * did she join, did she pay, the marks on her row, a roadmap's price, the call
+ * fee, and the reads behind them.
  *
  * A tap here posts what the same tap on /admin posts: the bodies are built by
  * the desk's own builders (app/admin/desk-post callOutcomeBody,
@@ -42,8 +42,22 @@
  *                          discounted, blocker, sheSaid, outcome }   newest first, one per woman, at most MAX_CALLS
  *                        came null: the feed cannot say. outcome: lib/crm-stage Stage.
  *    practice            { scoredCalls, avgMissed, checks: [{ key, label, missed, total }], pitched: { calls, avgPrice, discounted } }
+ *
+ *  list_call_fees        { ok, asOf, cards, calls }   as GET /api/admin/call-fee answers it (lib/fee-desk)
+ *    cards               { key, kind, name, phone, leadId, orderId, title, why, note, wa, at,
+ *                          buttons: [{ label, body, main? }] }   oldest first. main: the red one. A button's
+ *                        body is the arguments of call_fee_action, except { action: "waive", leadId }, which
+ *                        is waive_call_fee { leadId }. wa: open her chat, or "".
+ *    calls               { bookingUid, leadId, startAt, kind: "paid" | "waived" | "none" | "before", text, missedOrderId?, missed? }
+ *                        text: the fee line of that call. missedOrderId: the call is over; "I missed this call"
+ *                        is call_fee_action { action: "he_missed", orderId: missedOrderId }, not offered on a
+ *                        woman who joined. missed: he said so, and "Did she join?" is not asked about it.
+ *    The error fees_not_read carries the one line to show; the rest of the desk is right.
+ *  call_fee_action, waive_call_fee   { ok }
  */
 import { callOutcomeBody } from "../../app/admin/desk-post.ts";
+import { FEE_CARD_KINDS } from "../call-fee.ts";
+import { parseFeeTap } from "../fee-desk.ts";
 import { CONFIRM_SALE_ANSWERS, confirmSaleIsOld, confirmSaleLateLine, saleNotInMetaLine, type ConfirmSale, type SaleNotInMeta } from "../confirm-sale.ts";
 import { markRequestBody } from "../mark-identity.ts";
 import { checklistSummary, type CallRecord } from "../metrics.ts";
@@ -52,7 +66,7 @@ import { PRICE_TIERS } from "../payment-links.ts";
 import { SALE_WORDS } from "../sale-words.ts";
 import { SCORECARD_KEYS, SCORECARD_LABEL, type ScorecardKey } from "../scorecard.ts";
 import { tenDigits } from "./guard.ts";
-import type { Args, DeskTool, Refusal, Schema } from "./types.ts";
+import type { Args, DeskTool, Refusal, RouteCall, Schema } from "./types.ts";
 
 export const MAX_EVENTS = 400;
 export const MAX_CALLS = 300;
@@ -101,6 +115,14 @@ const hasUid = (a: Args, body: Args, route: "roadmap/confirm" | "roadmap/sent") 
   str(a.bookingUid)
     ? { route, method: "POST" as const, body: { bookingUid: str(a.bookingUid), ...body } }
     : refuse("booking_uid_required", "This call has no booking number. Open it on your website.");
+
+/** One tap about the call fee, as the route reads it. */
+function feeTap(a: Args): RouteCall | Refusal {
+  const body = parseFeeTap(a);
+  return body
+    ? { route: "call-fee", method: "POST", body }
+    : refuse("bad_request", "The order or the card this is about is missing. Refresh the desk and try again.");
+}
 
 // ── Answers ─────────────────────────────────────────────────────────────────
 
@@ -439,6 +461,41 @@ const TOOLS: readonly DeskTool[] = [
     writes: false,
     to: () => ({ route: "crm", method: "GET" }),
     shape: callReviews,
+  },
+  {
+    name: "list_call_fees",
+    title: "The call fee: what needs him",
+    description:
+      "One card for each case of the call fee that needs him (paid twice, a refund to make, no time suits her, 30 days without a call, paid with no time picked, cancelled late, moved again, booked without the fee), with its words, its order id and its buttons; and the fee behind every call from a week ago on, by booking uid. The fee is in no sale or revenue figure.",
+    input: input({}),
+    writes: false,
+    to: () => ({ route: "call-fee", method: "GET" }),
+  },
+  {
+    name: "call_fee_action",
+    title: "Answer a call fee card",
+    description:
+      "Writes down one answer about a call fee. With orderId: he_missed (he missed or cancelled the call, so her fee is good for a new time), extend (30 more days from today), refunded (he has made the refund in Cashfree himself). ack with table, id and kind hides one card. Moves no money and sends nothing.",
+    input: input(
+      {
+        action: { type: "string", enum: ["he_missed", "extend", "refunded", "ack"] },
+        orderId: { type: "string", description: "The fee's order id, for every action but ack", maxLength: 120 },
+        table: { type: "string", description: "For ack: what the card is about", enum: ["fee", "booking"] },
+        id: { type: "string", description: "For ack: the order id, or the booking uid", maxLength: 120 },
+        kind: { type: "string", description: "For ack: the card's kind", enum: FEE_CARD_KINDS },
+      },
+      ["action"],
+    ),
+    writes: true,
+    to: feeTap,
+  },
+  {
+    name: "waive_call_fee",
+    title: "Let her book without the fee",
+    description: "Lets one woman he chooses book a call without paying the fee. leadId is her Lead ID in the Leads sheet. Sends nothing to her.",
+    input: input({ leadId: { type: "string", description: "Her Lead ID", minLength: 6, maxLength: 64 } }, ["leadId"]),
+    writes: true,
+    to: (a) => feeTap({ action: "waive", leadId: str(a.leadId) }),
   },
 ];
 

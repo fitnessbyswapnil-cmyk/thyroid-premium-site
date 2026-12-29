@@ -188,6 +188,7 @@ const root = (p: string) => join(import.meta.dirname, "..", p);
 const read = (p: string) => readFileSync(root(p), "utf8");
 const QUIZ = read("app/api/quiz-lead/route.ts");
 const CAL = read("app/api/cal-webhook/route.ts");
+const FEE_SCHEDULE = read("lib/fee-schedule.ts");
 const EVENTS = read("app/api/events/route.ts");
 const MARK = read("app/api/admin/mark/route.ts");
 /** The mark route's sale path, which it hands every sale to. */
@@ -195,7 +196,7 @@ const SALE = read("lib/record-sale-core.ts");
 const CONVERSION = read("lib/meta-conversion.ts");
 
 test("no sender reads META_TEST_EVENT_CODE directly any more", () => {
-  for (const [f, src] of Object.entries({ QUIZ, CAL, EVENTS, MARK, SALE, CONVERSION })) {
+  for (const [f, src] of Object.entries({ QUIZ, CAL, FEE_SCHEDULE, EVENTS, MARK, SALE, CONVERSION })) {
     assert.doesNotMatch(src, /process\.env\.META_TEST_EVENT_CODE/, `${f} must ask metaRoutingFor, not read the env`);
   }
 });
@@ -216,11 +217,15 @@ test("/api/quiz-lead decides once, before after(), and applies it to QuizComplet
 test("/api/cal-webhook returns 200 for the owner without sending, and routes its Schedule", () => {
   const decide = CAL.indexOf("const routing = metaRoutingFor({ name, email, phone })");
   const skip = CAL.indexOf("if (!routing.send) {", decide);
-  const schedule = CAL.indexOf("sendCAPIEvent('Schedule'");
+  const schedule = CAL.indexOf("await sendSchedule(payload");
   assert.ok(decide > 0 && skip > decide && skip < schedule, "owner check happens before the Schedule send");
   assert.match(CAL.slice(skip, schedule), /return NextResponse\.json\(\{ received: true,/, "still a 200 for Cal.com");
   assert.doesNotMatch(CAL, /\/swapnil\/i\.test\(email\)/, "the email substring rule is gone");
-  assert.match(CAL.slice(schedule, CAL.indexOf("})", schedule)), /\n\s*testCode,\n/);
+  // The sender asks again, so the five-minute job cannot send his either.
+  const asked = FEE_SCHEDULE.indexOf("const routing = metaRoutingFor({ name, email, phone })");
+  const send = FEE_SCHEDULE.indexOf("sendCAPIEvent('Schedule'");
+  assert.ok(asked > 0 && FEE_SCHEDULE.indexOf("if (!routing.send) {", asked) < send);
+  assert.match(FEE_SCHEDULE.slice(send, FEE_SCHEDULE.indexOf("})", send)), /\n\s*testCode,\n/);
 });
 
 // Integration of #218 with #220: /api/events is the PageView-only relay and

@@ -153,7 +153,7 @@
   border-radius: 12px !important;
   background: var(--n-paper-card) !important;
 }
-/* Why it is free, under the form. */
+/* What it costs, under the form. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) + div {
   margin-top: 12px !important;
   padding: 18px 16px !important;
@@ -172,7 +172,7 @@
   outline: 2px solid #0e0d0c !important;
   outline-offset: 2px;
 }
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz .recording-ok + button {
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz .recording-ok + div > div > button[aria-busy] {
   min-height: 60px;
   font-size: 15px !important;
   text-transform: uppercase;

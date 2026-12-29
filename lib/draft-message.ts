@@ -12,7 +12,7 @@
  *
  * WHAT THE MESSAGE DELIBERATELY DOES NOT DO
  *   - no payment link
- *   - no price
+ *   - no price, except the call fee in the draft that asks her to book
  *   - no calendar link
  *   - no "book now"
  * A first message that asks for money is answering a question she has not
@@ -36,6 +36,7 @@
  * the same action.
  */
 
+import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { offersBooking } from "./decode-gate.ts";
 
 /**
@@ -173,8 +174,9 @@ function hookFor(segment: Segment): string {
 }
 
 /**
- * The full first-touch message. Plain text, WhatsApp-shaped, and carrying no
- * price and no payment link — the only URL is the free guide.
+ * The full first-touch message. Plain text, WhatsApp-shaped, with one URL. A
+ * woman who may book gets her own quiz link and the call fee; everyone else
+ * gets the free guide and no price.
  */
 export function draftMessage(lead: DraftLead): string {
   const name = firstName(lead.name);
@@ -215,7 +217,7 @@ export function draftMessage(lead: DraftLead): string {
           ? `I read your answers properly — ${detail}.${goalLine}`
           : `I read your answers properly.${goalLine}`,
       hookFor(segmentOf(lead)),
-      `The next step is your 1-1 Thyroid Fat Loss Consultation — 60 minutes, one to one with me. I read your blood report line by line and tell you which of those blockers is actually holding your weight.\n\nIt is free. No card, no payment \u2014 just bring your latest report and turn up on time.\n\nYour slot is still open here:\n${resume}`,
+      `The next step is your 1-1 Thyroid Fat Loss Consultation — 60 minutes, one to one with me. I read your blood report line by line and tell you which of those blockers is actually holding your weight.\n\nThe call is ${CALL_FEE_TEXT}. Bring your latest report and turn up on time.\n\nYour slot is still open here:\n${resume}`,
       `Any question before you book, just reply here.`,
     ].join("\n\n");
   }

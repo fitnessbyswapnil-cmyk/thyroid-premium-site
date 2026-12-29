@@ -30,6 +30,8 @@ export type FeeLead = {
   askThyroid: boolean;
   /** The sheet holds a call of hers that is not over and not cancelled. */
   callAhead: boolean;
+  /** The sheet holds a call of hers that is over and was not cancelled. */
+  callOver: boolean;
 };
 
 const tenDigits = (v: string): string => {
@@ -61,10 +63,11 @@ export function feeLeadFrom({ index, rows }: LeadsColumnsRead, leadId: string, n
     if (t >= quizAt) { quiz = r; quizAt = t; }
   }
 
-  const callAhead = hers.some((r) => {
-    const start = sessionInstant(cell(r, "Session Date"), cell(r, "Session Time"));
-    return start !== null && callEndOf(start) > now && !/cancel/i.test(cell(r, "Booking Status"));
-  });
+  const callEnds = hers
+    .filter((r) => !/cancel/i.test(cell(r, "Booking Status")))
+    .map((r) => sessionInstant(cell(r, "Session Date"), cell(r, "Session Time")))
+    .filter((start) => start !== null)
+    .map(callEndOf);
 
   return {
     name: newest("Name"),
@@ -72,6 +75,7 @@ export function feeLeadFrom({ index, rows }: LeadsColumnsRead, leadId: string, n
     email: newest("Email"),
     gate: quiz ? savedGate({ timing: cell(quiz, "Timing"), budget: cell(quiz, "Budget"), outcome: cell(quiz, GATE_OUTCOME_HEADER) }) : "eligible",
     askThyroid: (quiz ? cell(quiz, "Diagnosis") : "").toLowerCase() === NO_THYROID_ANSWER,
-    callAhead,
+    callAhead: callEnds.some((end) => end > now),
+    callOver: callEnds.some((end) => end <= now),
   };
 }

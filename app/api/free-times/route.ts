@@ -2,15 +2,18 @@
  * GET /api/free-times            { times }  the next open call times, UTC ISO
  * GET /api/free-times?at=<ISO>   { open }   whether that exact time is open now
  *
- * Read from Cal.com's public list for the free call. The list needs no key, so
- * this route reads no secret. It is told nothing about who is asking.
+ * Read from Cal.com's public list for the 60-minute call. The list needs no
+ * key, so this route reads no secret. It is told nothing about who is asking.
  *
  * `times` may come from a read up to 30 seconds old, held in the memory of one
- * worker isolate. `open` is always a new read. When Cal.com is slow or fails
- * the answer is an empty list, or false, with a 200: the page hides the times
- * and the normal calendar still works.
+ * worker isolate. `open` is always a new read.
+ *
+ * { times: [] } means that no time is free: the page then offers no payment.
+ * When Cal.com is slow, fails or sends something else, the answer is
+ * { times: [], failed: true }, or { open: false }, with a 200: the page hides
+ * the times, keeps its button, and the normal calendar still works.
  */
-import { FREE_TIMES_SHOWN, isSlot, openTimes } from "../../../lib/free-times.ts";
+import { FREE_TIMES_SHOWN, isSlot, noneOpen, openTimes } from "../../../lib/free-times.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +37,10 @@ async function readOpenTimes(): Promise<string[]> {
     signal: AbortSignal.timeout(CAL_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`cal ${res.status}`);
-  return openTimes(await res.json(), Date.now());
+  const list: unknown = await res.json();
+  const times = openTimes(list, Date.now());
+  if (!times.length && !noneOpen(list)) throw new Error("cal reply not understood");
+  return times;
 }
 
 /**
@@ -51,12 +57,12 @@ async function nextTimes(): Promise<string[]> {
   return held.times.filter((t) => Date.parse(t) > now).slice(0, FREE_TIMES_SHOWN);
 }
 
-const reply = (body: { times: string[] } | { open: boolean }) =>
+const reply = (body: { times: string[]; failed?: true } | { open: boolean }) =>
   Response.json(body, { headers: { "Cache-Control": "no-store" } });
 
 export async function GET(req: Request) {
   const at = new URL(req.url).searchParams.get("at");
-  if (at === null) return reply({ times: await nextTimes().catch(() => []) });
+  if (at === null) return reply(await nextTimes().then((times) => ({ times }), () => ({ times: [], failed: true as const })));
   // Not a time, or already past: answered without asking Cal.com.
   if (!isSlot(at) || Date.parse(at) <= Date.now()) return reply({ open: false });
   return reply({ open: (await readOpenTimes().catch((): string[] => [])).includes(at) });

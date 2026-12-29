@@ -20,8 +20,8 @@
  */
 import { CALL_FEE } from "../app/lib/pricing.ts";
 import {
-  DAY_MS, FEE_VALID_MS, MINUTE_MS, ORDER_REUSE_MS, cancelEffect, parseFeeOrderId,
-  type BookingKind, type CancelEffect, type CancelledBy, type FeeBookingRow, type FeeRow,
+  DAY_MS, FEE_VALID_MS, HOUR_MS, MINUTE_MS, ORDER_REUSE_MS, cancelEffect, parseFeeOrderId, usedWhy,
+  type BookingKind, type CancelEffect, type CancelledBy, type FeeBookingRow, type FeeRow, type RefundWhy,
 } from "./call-fee.ts";
 import { SETTINGS_TABLE_SQL } from "./bridge-settings.ts";
 import { hashKey } from "./journey-store.ts";
@@ -101,6 +101,13 @@ const run = async (db: D1Database, sql: string, ...args: unknown[]): Promise<num
   const r = await within(db.prepare(sql).bind(...args).run());
   return Number((r as { meta?: { changes?: number } }).meta?.changes ?? 0);
 };
+/** Both statements or neither. Returns how many rows the second one changed. */
+const runBoth = async (db: D1Database, ...both: [Stmt, Stmt]): Promise<number> => {
+  await within(ensureTables(db));
+  const r = await within(db.batch(both.map((s) => db.prepare(s.sql).bind(...s.args))));
+  return Number((r[1] as { meta?: { changes?: number } }).meta?.changes ?? 0);
+};
+type Stmt = { sql: string; args: unknown[] };
 const all = async <T>(db: D1Database, sql: string, ...args: unknown[]): Promise<T[]> => {
   await within(ensureTables(db));
   return (await within(db.prepare(sql).bind(...args).all<T>())).results ?? [];
@@ -155,7 +162,11 @@ export async function settlePaid(
   if (!id) return "not_a_fee";
   const known = await first<FeeRow>(db, `SELECT * FROM call_fees WHERE order_id = ?1`, p.orderId);
   if (p.amount !== (known?.amount ?? CALL_FEE)) return "wrong_amount";
-  if (known && known.status !== "created") return "already";
+  if (known && known.status !== "created") {
+    // An earlier report may have counted the payment and stopped before this.
+    await coverUnpaidCall(db, p.orderId, p.now);
+    return "already";
+  }
   if (!known) await recordOrder(db, { orderId: p.orderId, leadId: id.leadId, phoneKey: p.phoneKey ?? "", amount: p.amount, now: id.at });
 
   const phoneKey = known?.phone_key || p.phoneKey || "";
@@ -175,24 +186,38 @@ export async function settlePaid(
   if (changed === 0) return "already";
   const row = await first<FeeRow>(db, `SELECT * FROM call_fees WHERE order_id = ?1`, p.orderId);
   if (row?.status !== "paid") return "extra";
-  await tieToUnpaidCall(db, { leadId: id.leadId, phoneKey }, p.orderId, "paid", p.now);
+  await coverUnpaidCall(db, p.orderId, p.now);
   return "paid";
 }
 
-/** A call she booked without a fee is covered by the fee that came after it. */
-async function tieToUnpaidCall(db: D1Database, her: Her, orderId: string, kind: "paid" | "waived", now: number): Promise<void> {
+/** A fee that is free covers the call she has already booked without one. Any other fee changes nothing. */
+async function coverUnpaidCall(db: D1Database, orderId: string, now: number): Promise<void> {
+  const fee = await first<FeeRow>(
+    db,
+    `SELECT * FROM call_fees WHERE order_id = ?1 AND status IN ('paid', 'waived') AND booking_uid IS NULL AND valid_until > ?2`,
+    orderId, now,
+  );
+  if (!fee) return;
   const call = await first<FeeBookingRow>(
     db,
     `SELECT * FROM call_fee_bookings WHERE ${HERS} AND kind = 'none' AND status = 'booked' AND start_ms > ?3 ORDER BY start_ms LIMIT 1`,
-    her.leadId, her.phoneKey, now,
+    fee.lead_id, fee.phone_key, now,
   );
   if (!call) return;
-  await run(
+  await runBoth(
     db,
-    `UPDATE call_fees SET booking_uid = ?2, booking_at = ?3, bookings = bookings + 1, updated_at = ?4 WHERE order_id = ?1 AND booking_uid IS NULL`,
-    orderId, call.uid, call.start_ms, now,
+    {
+      sql: `UPDATE call_fees SET booking_uid = ?2, booking_at = ?3, bookings = bookings + 1, moves = 0,
+              no_time_at = NULL, refund_why = NULL, acked = '', updated_at = ?4
+            WHERE order_id = ?1 AND booking_uid IS NULL AND NOT EXISTS (SELECT 1 FROM call_fees WHERE booking_uid = ?2)`,
+      args: [orderId, call.uid, call.start_ms, now],
+    },
+    {
+      sql: `UPDATE call_fee_bookings SET kind = ?2, order_id = ?3, updated_at = ?4
+            WHERE uid = ?1 AND EXISTS (SELECT 1 FROM call_fees WHERE order_id = ?3 AND booking_uid = ?1)`,
+      args: [call.uid, fee.status, orderId, now],
+    },
   );
-  await run(db, `UPDATE call_fee_bookings SET kind = ?2, order_id = ?3, updated_at = ?4 WHERE uid = ?1`, call.uid, kind, orderId, now);
 }
 
 /** Every fee row found for her, newest first. */
@@ -209,7 +234,15 @@ export function openOrder(fees: readonly FeeRow[], now: number): FeeRow | null {
 
 export type BookedOn = { schedule: "send" | "no"; kind: BookingKind };
 
-/** A new booking takes her fee. The answer for one booking never changes, however often it is asked. */
+/** A booking waits this long for the payment of an order she has just made. */
+const PAYMENT_WAIT_MS = HOUR_MS;
+
+/**
+ * A new booking takes her fee. The answer for one booking never changes,
+ * however often it is asked. An expired fee is not taken: he extends or refunds
+ * it. Rejects while an order of the last hour may still turn out to be paid, so
+ * the booking is decided once that is known.
+ */
 export async function bookFee(db: D1Database, b: Her & { uid: string; startMs: number; now: number }): Promise<BookedOn> {
   const read = () => first<BookedOn>(db, `SELECT schedule, kind FROM call_fee_bookings WHERE uid = ?1`, b.uid);
   const known = await read();
@@ -219,14 +252,22 @@ export async function bookFee(db: D1Database, b: Her & { uid: string; startMs: n
     db,
     `UPDATE call_fees SET booking_uid = ?3, booking_at = ?4, bookings = bookings + 1, moves = 0,
        schedule_uid = CASE WHEN status = 'paid' THEN COALESCE(schedule_uid, ?3) ELSE schedule_uid END,
-       no_time_at = NULL, refund_why = NULL, updated_at = ?5
+       no_time_at = NULL, refund_why = NULL, acked = '', updated_at = ?5
      WHERE order_id = (
-       SELECT order_id FROM call_fees WHERE ${HERS} AND status IN ('paid', 'waived') AND booking_uid IS NULL
+       SELECT order_id FROM call_fees WHERE ${HERS} AND status IN ('paid', 'waived') AND booking_uid IS NULL AND valid_until > ?5
        ORDER BY status = 'paid' DESC, paid_at LIMIT 1
      ) AND NOT EXISTS (SELECT 1 FROM call_fees WHERE booking_uid = ?3)`,
     b.leadId, b.phoneKey, b.uid, b.startMs, b.now,
   );
   const fee = await first<FeeRow>(db, `SELECT * FROM call_fees WHERE booking_uid = ?1`, b.uid);
+  if (!fee) {
+    const order = await first(
+      db,
+      `SELECT order_id FROM call_fees WHERE ${HERS} AND status = 'created' AND created_at > ?3 LIMIT 1`,
+      b.leadId, b.phoneKey, b.now - PAYMENT_WAIT_MS,
+    );
+    if (order) throw new Error("her payment may still be on its way");
+  }
   const kind: BookingKind = fee ? (fee.status === "waived" ? "waived" : "paid") : "none";
   const schedule = kind === "paid" && fee?.schedule_uid === b.uid ? "send" : "no";
   await insertBooking(db, { ...b, orderId: fee?.order_id ?? null, kind, schedule });
@@ -267,30 +308,43 @@ export async function moveFee(
   await run(db, `UPDATE call_fee_bookings SET status = 'moved', updated_at = ?2 WHERE uid = ?1 AND status = 'booked'`, m.fromUid, m.now);
 }
 
-/** Her booking was cancelled. "not_ours": no fee stands behind this booking now. */
+/**
+ * Her booking was cancelled. "not_ours": no fee stands behind this booking now,
+ * or the call had already started. For a call he missed there is his own tap.
+ */
 export async function cancelFee(db: D1Database, c: { uid: string; by: CancelledBy; now: number }): Promise<CancelEffect | "not_ours"> {
-  await run(db, `UPDATE call_fee_bookings SET status = 'cancelled', updated_at = ?2 WHERE uid = ?1 AND status = 'booked'`, c.uid, c.now);
-  const fee = await first<FeeRow>(db, `SELECT * FROM call_fees WHERE booking_uid = ?1 AND status IN ('paid', 'waived')`, c.uid);
+  await run(db, `UPDATE call_fee_bookings SET status = 'cancelled', updated_at = ?2 WHERE uid = ?1 AND status = 'booked' AND start_ms > ?2`, c.uid, c.now);
+  const fee = await first<FeeRow>(db, `SELECT * FROM call_fees WHERE booking_uid = ?1 AND booking_at > ?2 AND status IN ('paid', 'waived')`, c.uid, c.now);
   if (!fee) return "not_ours";
   const effect = cancelEffect(fee, c.by, c.now);
   const changed =
     effect === "used"
-      ? await run(db, `UPDATE call_fees SET status = 'used', used_why = 'late_cancel', updated_at = ?2 WHERE booking_uid = ?1 AND status IN ('paid', 'waived')`, c.uid, c.now)
+      ? await run(db, `UPDATE call_fees SET status = 'used', used_why = ?3, updated_at = ?2 WHERE booking_uid = ?1 AND status IN ('paid', 'waived')`, c.uid, c.now, usedWhy(fee, c.now))
       : c.by === "him"
         ? await freeFee(db, fee.order_id, "he_cancelled", c.now)
         : await run(db, `UPDATE call_fees SET booking_uid = NULL, booking_at = NULL, moves = 0, updated_at = ?2 WHERE booking_uid = ?1`, c.uid, c.now);
-  return changed ? effect : "not_ours";
+  if (!changed) return "not_ours";
+  // She may have booked the new time before she cancelled this one.
+  if (effect !== "used") await coverUnpaidCall(db, fee.order_id, c.now);
+  return effect;
 }
 
-/** The fee opens the calendar again because he cancelled or missed the call. */
-function freeFee(db: D1Database, orderId: string, why: "he_cancelled" | "he_missed", now: number): Promise<number> {
-  return run(
+/** The fee opens the calendar again because he cancelled or missed the call. A call that is over is marked as missed by him. */
+function freeFee(db: D1Database, orderId: string, why: RefundWhy, now: number): Promise<number> {
+  return runBoth(
     db,
-    `UPDATE call_fees SET status = CASE WHEN amount > 0 THEN 'paid' ELSE 'waived' END,
-       booking_uid = NULL, booking_at = NULL, bookings = MAX(0, bookings - 1), moves = 0, used_why = NULL, refund_why = ?2,
-       valid_until = MAX(valid_until, ?3 + ${FEE_VALID_MS}), updated_at = ?3
-     WHERE order_id = ?1 AND booking_uid IS NOT NULL AND status IN ('paid', 'waived', 'used')`,
-    orderId, why, now,
+    {
+      sql: `UPDATE call_fee_bookings SET status = 'missed', updated_at = ?2
+            WHERE status = 'booked' AND start_ms <= ?2 AND uid = (SELECT booking_uid FROM call_fees WHERE order_id = ?1 AND status IN ('paid', 'waived', 'used'))`,
+      args: [orderId, now],
+    },
+    {
+      sql: `UPDATE call_fees SET status = CASE WHEN amount > 0 THEN 'paid' ELSE 'waived' END,
+              booking_uid = NULL, booking_at = NULL, bookings = MAX(0, bookings - 1), moves = 0, used_why = NULL, refund_why = ?2,
+              valid_until = MAX(valid_until, ?3 + ${FEE_VALID_MS}), updated_at = ?3
+            WHERE order_id = ?1 AND booking_uid IS NOT NULL AND status IN ('paid', 'waived', 'used')`,
+      args: [orderId, why, now],
+    },
   );
 }
 
@@ -314,7 +368,7 @@ export async function waiveFee(db: D1Database, w: Her & { now: number }): Promis
      )`,
     w.leadId, w.phoneKey, orderId, w.now,
   );
-  if (made) await tieToUnpaidCall(db, w, orderId, "waived", w.now);
+  if (made) await coverUnpaidCall(db, orderId, w.now);
   return made > 0;
 }
 
@@ -322,15 +376,17 @@ export type FeeAction = "he_missed" | "extend" | "refunded";
 
 /** One of his answers to a fee. False when it does not apply to that fee. */
 export async function actOnFee(db: D1Database, a: { orderId: string; action: FeeAction; now: number }): Promise<boolean> {
-  if (a.action === "he_missed") return (await freeFee(db, a.orderId, "he_missed", a.now)) > 0;
   const changed =
-    a.action === "extend"
-      ? await run(
-          db,
-          `UPDATE call_fees SET valid_until = ?2 + ${FEE_VALID_MS}, updated_at = ?2 WHERE order_id = ?1 AND status IN ('paid', 'waived') AND booking_uid IS NULL`,
-          a.orderId, a.now,
-        )
-      : await run(db, `UPDATE call_fees SET status = 'refunded', updated_at = ?2 WHERE order_id = ?1 AND status IN ('paid', 'used', 'extra')`, a.orderId, a.now);
+    a.action === "he_missed"
+      ? await freeFee(db, a.orderId, "he_missed", a.now)
+      : a.action === "extend"
+        ? await run(
+            db,
+            `UPDATE call_fees SET valid_until = ?2 + ${FEE_VALID_MS}, updated_at = ?2 WHERE order_id = ?1 AND status IN ('paid', 'waived') AND booking_uid IS NULL`,
+            a.orderId, a.now,
+          )
+        : await run(db, `UPDATE call_fees SET status = 'refunded', updated_at = ?2 WHERE order_id = ?1 AND status IN ('paid', 'used', 'extra')`, a.orderId, a.now);
+  if (changed && a.action !== "refunded") await coverUnpaidCall(db, a.orderId, a.now);
   return changed > 0;
 }
 
@@ -346,12 +402,12 @@ export async function ackCard(db: D1Database, a: { table: "fee" | "booking"; id:
   );
 }
 
-/** She told him that no open time suits her. False when she has no fee waiting for a time. */
+/** She told him that no open time suits her, again too when he has answered it before. False when she has no fee waiting for a time. */
 export async function markNoTime(db: D1Database, m: Her & { now: number }): Promise<boolean> {
   return (
     (await run(
       db,
-      `UPDATE call_fees SET no_time_at = ?3, updated_at = ?3 WHERE ${HERS} AND status IN ('paid', 'waived') AND booking_uid IS NULL`,
+      `UPDATE call_fees SET no_time_at = ?3, acked = TRIM(REPLACE(',' || acked || ',', ',no_time_suits,', ','), ','), updated_at = ?3 WHERE ${HERS} AND status IN ('paid', 'waived') AND booking_uid IS NULL`,
       m.leadId, m.phoneKey, m.now,
     )) > 0
   );
@@ -386,7 +442,7 @@ export async function readLive(db: D1Database, now: number): Promise<{ fees: Fee
   );
   const bookings = await all<FeeBookingRow>(
     db,
-    `SELECT * FROM call_fee_bookings WHERE status = 'booked' AND start_ms > ?1 - ${DAY_MS} ORDER BY uid LIMIT 500`,
+    `SELECT * FROM call_fee_bookings WHERE status IN ('booked', 'missed') AND start_ms > ?1 - ${7 * DAY_MS} ORDER BY uid LIMIT 500`,
     now,
   );
   return { fees, bookings };

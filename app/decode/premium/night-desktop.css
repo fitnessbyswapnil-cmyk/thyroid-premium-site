@@ -40,12 +40,12 @@
     padding-inline: 20px;
   }
   .theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-cost .cta-sub {
-    font-size: 14px;
+    font-size: 13px;
   }
 }
 
 @media (min-width: 1024px) {
-  /* ── Hero: copy and button left, his video right ─────────────────────── */
+  /* ── Hero: copy and button left, his photo right ─────────────────────── */
   .theme-clinic.decode-premium.look-night .decode-hero__inner {
     display: grid;
     grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
@@ -65,38 +65,6 @@
   }
   .theme-clinic.decode-premium.look-night .hero-line {
     max-width: 34em;
-  }
-  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-video {
-    grid-column: 2;
-    grid-row: 1 / 6;
-    align-self: center;
-    margin: 0;
-  }
-  .theme-clinic.decode-premium.look-night .decode-hero__inner .hero-video__label {
-    margin-bottom: 0;
-  }
-  /* Until she taps play: a tall crop of the poster, soft on all four sides,
-     so he stands in the ground instead of in a box. The mask is on the
-     wrapper, not the poster: the player under it shows the same picture. */
-  .theme-clinic.decode-premium.look-night .hero-video__frame:has(.hero-video__poster) > div {
-    aspect-ratio: 1 / 1.08;
-    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 16%, #000 70%, transparent 100%);
-    -webkit-mask-composite: source-in;
-    mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 16%, #000 70%, transparent 100%);
-    mask-composite: intersect;
-  }
-  .theme-clinic.decode-premium.look-night .hero-video__poster {
-    object-position: 92% 50%;
-  }
-  .theme-clinic.decode-premium.look-night .hero-video__play {
-    align-items: flex-start;
-    justify-content: flex-start;
-    padding: 34% 0 0 19%;
-    background: none;
-  }
-  .theme-clinic.decode-premium.look-night .hero-video__disc svg {
-    width: 24px;
-    height: 24px;
   }
 
   /* One-tap start: one strip, the question left, the four answers in a row. */

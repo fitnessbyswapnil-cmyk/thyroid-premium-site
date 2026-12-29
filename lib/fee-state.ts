@@ -6,7 +6,9 @@
  * The order of the questions matters:
  *   1. a fee that counts opens the calendar, whatever else is true;
  *   2. an order she has made is looked up at Cashfree before she is asked to
- *      pay, so a payment on its way is never followed by a second one;
+ *      pay, so a payment on its way is never followed by a second one. The one
+ *      in her address is looked up before the sheet is read: her page asks
+ *      every few seconds while she waits;
  *   3. a call ahead, an expired fee, then the two filters of her newest quiz;
  *   4. only then the pay button.
  *
@@ -89,13 +91,15 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
   };
   if (!isLeadIdShape(leadId)) return out;
 
-  const sheet = deps.readSheet().then(
+  const readHer = () => deps.readSheet().then(
     (read) => ({ ok: true as const, lead: feeLeadFrom(read, leadId, now) }),
     (err) => {
       console.error("[call-fee] Leads not read:", err instanceof Error ? err.message : String(err));
       return { ok: false as const, lead: null };
     },
   );
+
+  const early = orderId ? null : readHer();
 
   // 1. Her fees, by lead id first: that needs no sheet.
   let readable = true;
@@ -112,7 +116,21 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
     readable = false;
     console.error("[call-fee] fees not read:", err instanceof Error ? err.message : String(err));
   }
-  const got = await sheet;
+  const answers = new Map<string, FeeOrderAnswer>();
+  const askCashfree = async (id: string): Promise<FeeOrderAnswer> => {
+    const a = answers.get(id) ?? (await deps.readOrder(id));
+    answers.set(id, a);
+    return a;
+  };
+  const waiting = (a: FeeOrderAnswer) => a.status === "pending" || a.status === "unknown";
+  const checking = () => {
+    if (!readable) deps.alert("fee_db_unreadable");
+    return answer({ state: "checking" });
+  };
+  const mayBeUnpaid = (id: string) => (out.fees.find((f) => f.order_id === id)?.status ?? "created") === "created";
+  if (orderId && pos.kind !== "open" && pos.kind !== "booked" && mayBeUnpaid(orderId) && waiting(await askCashfree(orderId))) return checking();
+
+  const got = await (early ?? readHer());
   out.lead = got.lead;
   out.phoneKey = await feePhoneKey(got.lead?.phone);
   if (readable && out.phoneKey && pos.kind !== "open" && pos.kind !== "booked") {
@@ -127,14 +145,13 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
 
   // 2. Her orders that we do not know to be paid: the one in the address, and the newest she made.
   const unpaid = out.fees.filter((f) => f.status === "created" && now - f.created_at < LOOK_BACK_MS).map((f) => f.order_id);
-  const known = out.fees.find((f) => f.order_id === orderId);
-  const ask = [...new Set([...(orderId && (!known || known.status === "created") ? [orderId] : []), ...unpaid.slice(0, 2)])];
+  const ask = [...new Set([...(orderId && mayBeUnpaid(orderId) ? [orderId] : []), ...unpaid.slice(0, 2)])];
   let returned: FeeOrderAnswer["status"] | null = null;
   let onItsWay = false;
   for (const id of ask) {
-    const a = await deps.readOrder(id);
+    const a = await askCashfree(id);
     if (id === orderId) returned = a.status;
-    if (a.status === "pending" || a.status === "unknown") onItsWay = true;
+    if (waiting(a)) onItsWay = true;
     if (a.status !== "paid" || a.amount !== (out.fees.find((f) => f.order_id === id)?.amount ?? CALL_FEE)) continue;
     if (!out.db || !readable) return answer({ state: "open" });
     try {
@@ -147,7 +164,7 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
       return answer({ state: "open" });
     }
   }
-  if (onItsWay) return answer({ state: "checking" });
+  if (onItsWay) return checking();
 
   // 3. What else stands before the pay button.
   if (!readable) {
@@ -168,7 +185,9 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
 
   // 4. The pay button.
   if (returned === "not_paid") return answer({ state: "not_paid", askThyroid: got.lead.askThyroid });
-  return answer({ state: "pay", askThyroid: got.lead.askThyroid, why: pos.kind === "none" ? pos.why : null });
+  // A call from before the fee has no row among her fees: the sheet knows it.
+  const why = (pos.kind === "none" ? pos.why : null) ?? (got.lead.callOver ? "call_time" : null);
+  return answer({ state: "pay", askThyroid: got.lead.askThyroid, why });
 }
 
 /** What she sees now. Writes only a payment that Cashfree confirms. */

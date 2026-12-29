@@ -1,16 +1,21 @@
 /**
  * app/api/cashfree-webhook/route.ts
  *
- * Records Cashfree payments. Every payment is a PROGRAMME payment, except one
- * on the two /premium-plans forms: a signed event about those
- * (lib/plan-payment) is answered 200 and logged as one line with no details,
- * before anything is written or sent. It is not in the Leads sheet, not in D1
- * and not on the desk, and causes no alert, no WhatsApp and no Meta event.
+ * Records Cashfree payments. Every payment is a PROGRAMME payment, except two
+ * kinds:
+ *   - one on the two /premium-plans forms: a signed event about those
+ *     (lib/plan-payment) is answered 200 and logged as one line with no
+ *     details, before anything is written or sent. It is not in the Leads
+ *     sheet, not in D1 and not on the desk, and causes no alert, no WhatsApp
+ *     and no Meta event.
+ *   - the call fee, told by its order id (lib/call-fee isFeeOrderId). It is
+ *     written to call_fees (lib/call-fee-store settlePaid) and nowhere else:
+ *     not the Leads sheet, not the payments ledger, no Purchase. When it
+ *     cannot be written the answer is a 500, so Cashfree sends it again.
  *
- * The 60-minute consultation is free (owner decision, 28-Nov-2026), so there
- * is no consultation fee for a payment to be. Whatever else reaches this
- * route — a hosted payment form (`thyroid` ₹5,000, `PersonalizThyroid_Fat_Loss_Blueprint`
- * ₹15,000), one of his payment links, or an API order — is written to:
+ * Whatever else reaches this route — a hosted payment form (`thyroid` ₹5,000,
+ * `PersonalizThyroid_Fat_Loss_Blueprint` ₹15,000), one of his payment links,
+ * or an API order — is written to:
  *   - her Leads row: Status, Paid, Paid Amount, Paid At, Payment Ref;
  *   - the D1 payments ledger (lib/ledger recordPayment), with the lead id of
  *     the row it was matched to (lib/payment-owner).
@@ -54,6 +59,8 @@
  *     when the link/form tab issues its own)
  */
 import { NextRequest, NextResponse, after } from 'next/server'
+import { isFeeOrderId } from '@/lib/call-fee'
+import { feePhoneKey, settlePaid } from '@/lib/call-fee-store'
 import { getLedgerDb, recordPayment } from '@/lib/ledger'
 import { PLACEHOLDER_EMAIL } from '@/lib/server-tracking'
 import { normalize, parseLeadId, paymentTimeMs, type Json } from '@/lib/cashfree-payload'
@@ -319,10 +326,11 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  // EVERY path below returns 200 except a genuine signature failure (401) and
-  // a worker with no Cashfree webhook secret set (503). A 500 here
-  // makes Cashfree retry indefinitely AND blocks endpoint registration outright
-  // — its "Test & Add" button refuses to save an endpoint that errors.
+  // EVERY path below returns 200 except a genuine signature failure (401), a
+  // worker with no Cashfree webhook secret set (503) and a call fee that could
+  // not be written (500). A 500 makes Cashfree retry, and on any other event it
+  // blocks endpoint registration outright — its "Test & Add" button refuses to
+  // save an endpoint that errors.
   try {
     const rawBody = await req.text()
     const signature = req.headers.get('x-webhook-signature') || ''
@@ -381,6 +389,24 @@ export async function POST(req: NextRequest) {
     if (!payment.refId) {
       console.error(`[cashfree-webhook] ${source} success with no reference id — cannot process`)
       return NextResponse.json({ ok: true, ignored: 'no_ref' })
+    }
+
+    // The call fee. Ahead of the in-memory guard below, so a repeat after a 500
+    // is not taken for a duplicate; settlePaid counts one payment once.
+    if (isFeeOrderId(payment.refId)) {
+      try {
+        const db = await getLedgerDb()
+        if (!db) throw new Error('no database')
+        const now = Date.now()
+        // The order's own amount, as lib/fee-cashfree reads it: Cashfree can add its charge to the payment.
+        const amount = Number((body as { data?: { order?: { order_amount?: unknown } } }).data?.order?.order_amount ?? payment.amount)
+        const fee = await settlePaid(db, { orderId: payment.refId, amount, paidAt: now, now, phoneKey: await feePhoneKey(payment.phone) })
+        console.log(`[cashfree-webhook] call fee ref=${refForLog(payment.refId)}: ${fee}`)
+        return NextResponse.json({ received: true, fee })
+      } catch (err) {
+        console.error('[cashfree-webhook] call fee not written, asking Cashfree to send it again:', err instanceof Error ? err.message : String(err))
+        return NextResponse.json({ error: 'Not recorded' }, { status: 500 })
+      }
     }
 
     // Idempotency — return 200 so Cashfree stops retrying

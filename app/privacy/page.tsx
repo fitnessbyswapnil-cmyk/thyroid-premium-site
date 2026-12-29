@@ -73,7 +73,7 @@ const COLLECTED: { what: string; detail: string; why: string; where: string }[] 
   },
   {
     what: "Payment details",
-    detail: "What you enter when you pay for the coaching programme.",
+    detail: "What you enter when you pay the call fee or for the coaching programme.",
     why: "To take your payment and confirm it.",
     where:
       "Cashfree Payments holds them. I never see or store your card number, UPI PIN or banking credentials. Cashfree tells me the amount, the status and a payment reference, which I keep in my Google Sheet and my Cloudflare database.",
@@ -173,8 +173,8 @@ export default function PrivacyPolicyPage() {
             scheduling.
           </li>
           <li className={LI}>
-            <strong className={STRONG}>Cashfree Payments</strong>: coaching
-            programme payments.
+            <strong className={STRONG}>Cashfree Payments</strong>: the call fee and
+            coaching programme payments.
           </li>
           <li className={LI}>
             <strong className={STRONG}>Fathom</strong>: call recording and

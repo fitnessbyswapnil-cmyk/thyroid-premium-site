@@ -10,7 +10,8 @@
  *                             switches: the mode of the two message switches set in
  *                             Cloudflare (lib/env-switches), read-only: mode words
  *                             only, never a value. Also on the 503 read_failed answer.
- *                             jobsOn: whether the five-minute poll runs its jobs.
+ *                             jobsOn: whether the five-minute poll runs all its jobs
+ *                             (the call fee's job runs either way).
  *   POST { key, on }       -> 200 { flags, stored: true, modes, ownerAlertPhone }
  *   POST { mode, value }   -> 200 { flags, stored: true, modes, ownerAlertPhone }
  *

@@ -4,9 +4,8 @@
    1. The proof strip (HeroProofStrip, `premium`): the container and the
       small row of faces above the stat tiles. The tiles themselves are in
       stats.css.
-   2. The video (HeroVideo, cut="decode"): a real poster image instead of a
-      black box, an 18px frame with no glow or outline, a cream play disc on a
-      flat neutral scrim, a solid control bar (no glass) once she has started.
+   2. His photo: it melts into the dark ground, edge to edge on a phone and a
+      tablet, beside the copy on a laptop.
 
    Avatar sizes are the photo; the 2px cream ring sits outside them
    (content-box). */
@@ -101,135 +100,56 @@
   }
 }
 
-/* ── 2. Video (cut="decode") ──────────────────────────────────────────── */
+/* ── 2. His photo ─────────────────────────────────────────────────────── */
 
-/* 18px like every card on the page; a tone step against the cream, no
-   outline, no glow shadow. */
-.theme-clinic.decode-premium .hero-video__frame {
-  border: 0;
-  border-radius: var(--dp-radius);
-  background: var(--dp-ink);
-  box-shadow: none;
+/* The picture is 16:9 with him in its right half. Each frame is a crop that
+   keeps the picture's right edge and puts him in the middle: the height sets
+   how close he stands. */
+.theme-clinic.decode-premium .hero-photo {
+  position: relative;
+  aspect-ratio: 1 / 0.8;
+  margin: 16px calc(50% - 50vw) 0;
+  overflow: hidden;
 }
-
-/* The poster as a real image (see HeroVideo): fills the 16:9 window exactly
-   like the video's own object-fit. */
-.theme-clinic.decode-premium .hero-video__poster {
+.theme-clinic.decode-premium .hero-photo img {
   position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
+  top: 0;
+  right: 0;
+  width: auto;
   max-width: none;
-  height: 100%;
-  object-fit: cover;
-  pointer-events: none;
-  user-select: none;
+  height: 130%;
 }
-
-/* The whole frame is the play target; a flat neutral scrim (no gradient)
-   calms the frame and keeps the cream disc reading. */
-.theme-clinic.decode-premium .hero-video__play {
+/* The top and the bottom fade into the ground; 1px past the edge, so no light
+   line shows under it. */
+.theme-clinic.decode-premium .hero-photo::after {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: rgba(34, 9, 15, 0.16);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  inset: 0 0 -1px;
+  background: linear-gradient(to bottom, var(--n-ground) 0, rgba(11, 11, 12, 0) 22%, rgba(11, 11, 12, 0) 62%, var(--n-ground) 100%);
+  content: "";
 }
-
-.theme-clinic.decode-premium .hero-video__disc {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 64px;
-  height: 64px;
-  border-radius: 999px;
-  background: var(--dp-cream);
-  color: var(--dp-ink);
-  box-shadow: none;
-  transition:
-    transform 160ms var(--dp-ease-out),
-    background-color 160ms var(--dp-ease-out);
-}
-/* The triangle's visual centre sits left of its box. */
-.theme-clinic.decode-premium .hero-video__disc svg {
-  transform: translateX(2px);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .theme-clinic.decode-premium .hero-video__play:hover .hero-video__disc {
-    background: var(--dp-white);
+@media (min-width: 768px) {
+  .theme-clinic.decode-premium .hero-photo {
+    aspect-ratio: 1 / 0.6;
+    margin-top: 28px;
   }
 }
-
-.theme-clinic.decode-premium .hero-video__play:active .hero-video__disc {
-  transform: scale(0.97);
-}
-
-.theme-clinic.decode-premium .hero-video__play:focus-visible {
-  outline: none;
-}
-.theme-clinic.decode-premium .hero-video__play:focus-visible .hero-video__disc {
-  outline: 2px solid var(--dp-cream);
-  outline-offset: 4px;
-}
-
-@media (min-width: 640px) {
-  .theme-clinic.decode-premium .hero-video__disc {
-    width: 72px;
-    height: 72px;
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium .hero-photo {
+    grid-row: 3 / 7;
+    grid-column: 2;
+    align-self: center;
+    aspect-ratio: 1 / 0.88;
+    margin: 16px 0 0;
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 16%, #000 70%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 16%, #000 70%, transparent 100%);
+    mask-composite: intersect;
   }
-}
-
-/* Control bar: solid, no glass blur, no hairline on top. Focus rings in
-   cream, which reads on the dark bar (the red ring did not). */
-.theme-clinic.decode-premium .hero-video__bar {
-  border: 0;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-.theme-clinic.decode-premium .hero-video__bar button {
-  color: rgba(251, 247, 240, 0.86);
-}
-.theme-clinic.decode-premium .hero-video__bar button:focus-visible {
-  outline: 2px solid var(--dp-cream);
-  outline-offset: 2px;
-}
-
-.theme-clinic.decode-premium .hero-video__time {
-  font-family: var(--font-body), system-ui, sans-serif;
-  font-size: var(--fs-3xs);
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: var(--ls-body);
-  color: rgba(251, 247, 240, 0.78);
-  font-variant-numeric: tabular-nums;
-}
-
-.theme-clinic.decode-premium .hero-video .vsl-seek {
-  accent-color: var(--dp-cream);
-}
-.theme-clinic.decode-premium .hero-video .vsl-seek::-webkit-slider-thumb {
-  background: var(--dp-cream);
-}
-.theme-clinic.decode-premium .hero-video .vsl-seek::-moz-range-thumb {
-  background: var(--dp-cream);
-}
-.theme-clinic.decode-premium .hero-video .vsl-seek:focus-visible {
-  outline-color: var(--dp-cream);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .theme-clinic.decode-premium .hero-video__disc {
-    transition: none;
+  .theme-clinic.decode-premium .hero-photo img {
+    right: -5%;
+    height: 100%;
   }
-  .theme-clinic.decode-premium .hero-video__play:active .hero-video__disc {
-    transform: none;
+  .theme-clinic.decode-premium .hero-photo::after {
+    content: none;
   }
 }

@@ -23,6 +23,7 @@ import { dayWord, sameIstDay, type ClientCard, type JourneyStep } from "../../li
 import { pollBannerText, type PollStatus } from "../../lib/poll-health.ts";
 import { MIN_BAND_SAMPLE } from "../../lib/lead-score-100.ts";
 import type { ConfirmSale, SaleNotInMeta } from "../../lib/confirm-sale.ts";
+import type { FeeDeskCard } from "../../lib/fee-desk.ts";
 
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -87,6 +88,10 @@ export type AajFeed = {
   noShowUids?: string[];
   /** Booking uids of calls 2 hours to 7 days old with no recorded outcome, newest first (lib/metrics callsWithoutOutcome). */
   unmarkedUids?: string[];
+  /** What needs him about the call fee, oldest first (lib/fee-desk). */
+  feeCards?: FeeDeskCard[];
+  /** One line when the call fees could not be read, else "". */
+  feeNotice?: string;
   /** The Hot / Warm cutoffs the bands were read against (lib/lead-score-100 bandCutoffsFrom). */
   bandCutoffs?: { hot: number; warm: number; from: number; fixed: boolean };
 };
@@ -105,6 +110,7 @@ export function bandLine(c: AajFeed["bandCutoffs"]): string {
 export type Need =
   | { kind: "sale"; key: string; sale: ConfirmSale }
   | { kind: "outcome"; key: string; card: AajCard }
+  | { kind: "fee"; key: string; fee: FeeDeskCard }
   | ServerAsk;
 
 export type StatusLine = {
@@ -181,7 +187,7 @@ export const asksOutcome = (c: ClientCard) => [c.primary, ...c.secondary].some((
 /**
  * The exceptions, in the order he takes them: money waiting (a sale to
  * confirm, a roadmap waiting for its price, a priced roadmap to send by
- * hand), then a question she is waiting
+ * hand, a call fee that needs him), then a question she is waiting
  * on, then calls nobody can say she joined (newest first: CallHeld reaches
  * Meta only inside its 7 days), then reports to check. A call is asked about
  * a day after it, or at once when the feed lists it in noShowUids or
@@ -196,7 +202,8 @@ export function needsOf(f: AajFeed, now: number): Need[] {
     .filter((c) => asksOutcome(c) && !!c.bookingUid && (now - at(c.callAt) >= OUTCOME_UNKNOWN_AFTER_MS || early.has(c.bookingUid)))
     .sort(newestCallFirst)
     .map((card) => ({ kind: "outcome", key: outcomeKey(card), card }));
-  return [...sales, ...of("price"), ...of("send"), ...of("question"), ...outcomes, ...of("report")];
+  const fees: Need[] = (f.feeCards ?? []).map((fee) => ({ kind: "fee", key: fee.key, fee }));
+  return [...sales, ...of("price"), ...of("send"), ...fees, ...of("question"), ...outcomes, ...of("report")];
 }
 
 /** Women whose first quiz row is in the last 7 days, newest first. */

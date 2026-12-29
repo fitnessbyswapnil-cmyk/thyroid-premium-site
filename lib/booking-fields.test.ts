@@ -113,7 +113,7 @@ test("an input shows only when its field is asked, or after Change", () => {
 
 test("a number the card did not ask for is not an error, and a number it holds is still checked", () => {
   const from = CARD.indexOf("const e: Partial<Record<keyof Form, string>> = {};");
-  const to = CARD.indexOf("setBusy(true);", from);
+  const to = CARD.indexOf('setFormErr("");', from);
   assert.ok(from > -1 && to > from, "the validation block was not found");
   const checks = CARD.slice(from, to);
   // Checked whenever the card holds a number (shown back, or asked for);

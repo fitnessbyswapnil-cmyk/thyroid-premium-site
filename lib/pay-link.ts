@@ -10,7 +10,8 @@
 import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 
 const SITE = "https://www.swapnilumbarkarfitness.in";
-const REF = /\bref:\s*([A-Za-z0-9_-]{6,64})\b/i;
+/** A lead id as this site makes them: dq_<ms>_<random>, sched_<ms>_<random>. A bank's own "Ref:" is not one. */
+const REF = /\bref:\s*([a-z]{2,8}_\d{13}_[a-z0-9]{4,12})\b/i;
 
 export const payLink = (leadId: string): string => `${SITE}/session-booked?leadId=${encodeURIComponent(leadId)}`;
 
@@ -18,10 +19,10 @@ export const payLink = (leadId: string): string => `${SITE}/session-booked?leadI
 export const payLinkAsk = (leadId: string): string =>
   `Please send me my payment link for the 60-minute call (${CALL_FEE_TEXT}). Ref: ${leadId}`;
 
-/** Her message asks for the payment link. */
+/** Her message asks for the link of the 60-minute call. Words about any other payment are not this ask. */
 export function isPayLinkAsk(text: string | null | undefined): boolean {
   const t = String(text ?? "");
-  return /\bpayment link\b/i.test(t) || payLinkAskRef(t) !== "";
+  return (/\bpayment link\b/i.test(t) && /\b60[- ]min(ute)?s? call\b/i.test(t)) || payLinkAskRef(t) !== "";
 }
 
 /** The lead id in that message, or "". */

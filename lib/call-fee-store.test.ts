@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CALL_FEE } from "../app/lib/pricing.ts";
-import { DAY_MS, FEE_VALID_MS, HOUR_MS, feePosition } from "./call-fee.ts";
+import { DAY_MS, FEE_VALID_MS, HOUR_MS, MINUTE_MS, feeCards, feePosition } from "./call-fee.ts";
 import {
   CALL_FEE_DDL, ackCard, actOnFee, bookFee, cancelFee, claimNudge, markNoTime, moveFee, openOrder, readFees, readSchedule,
   feeLiveSince, readLive, readPayers, recordOrder, releaseNudge, settlePaid, takeOrdersToCheck, unseenBookings, waiveFee,
@@ -115,6 +115,60 @@ test("paying for a call booked without a fee ties the fee to that call", async (
   assert.equal(t.rows("SELECT kind FROM call_fee_bookings")[0].kind, "paid");
 });
 
+test("an expired fee is his to decide: no booking takes it, and a waiver he gave her is what her booking uses", async () => {
+  const t = await paid();
+  const late = NOW + FEE_VALID_MS + DAY_MS;
+  assert.deepEqual(await bookFee(t.db, { uid: "bk_1", ...her, startMs: late + DAY_MS, now: late }), { schedule: "no", kind: "none" });
+  assert.equal(await actOnFee(t.db, { orderId: order(), action: "extend", now: late }), true);
+  assert.equal(await pos(t, late), "booked", "more time covers the call she has already booked");
+  const w = await paid();
+  await waiveFee(w.db, { ...her, now: late });
+  assert.deepEqual(await bookFee(w.db, { uid: "bk_1", ...her, startMs: late + DAY_MS, now: late }), { schedule: "no", kind: "waived" });
+  assert.equal(await pos(w, late + 2 * DAY_MS), "expired", "the waiver is used, and does not open the calendar again");
+});
+
+test("a booking that comes while her payment is not written yet is not decided, so its Schedule is not lost", async () => {
+  const t = await testDb();
+  await recordOrder(t.db, { orderId: order(), ...her, amount: CALL_FEE, now: NOW });
+  const b = { uid: "bk_1", ...her, startMs: NOW + DAY_MS };
+  await assert.rejects(bookFee(t.db, { ...b, now: NOW + 10 * MINUTE_MS }));
+  assert.equal(await readSchedule(t.db, "bk_1"), null);
+  await settlePaid(t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW + 15 * MINUTE_MS });
+  assert.deepEqual(await bookFee(t.db, { ...b, now: NOW + 20 * MINUTE_MS }), { schedule: "send", kind: "paid" });
+  // An order she left unpaid holds a booking back for an hour, not longer.
+  const left = await testDb();
+  await recordOrder(left.db, { orderId: order(), ...her, amount: CALL_FEE, now: NOW });
+  assert.equal((await bookFee(left.db, { ...b, now: NOW + HOUR_MS })).kind, "none");
+});
+
+test("a payment that was counted but not tied to her call is tied when it is reported again", async () => {
+  const t = await paid();
+  t.sqlite.exec(`INSERT INTO call_fee_bookings (uid, lead_id, phone_key, kind, schedule, start_ms, status, at, updated_at) VALUES ('bk_1', '${LEAD}', '${PK}', 'none', 'no', ${NOW + DAY_MS}, 'booked', ${NOW}, ${NOW})`);
+  assert.equal(await settlePaid(t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW }), "already");
+  assert.equal(await pos(t), "booked");
+  assert.equal(t.rows("SELECT kind FROM call_fee_bookings")[0].kind, "paid");
+});
+
+test("she books the new time first and then cancels the old one: the fee goes to the new call", async () => {
+  const t = await paid();
+  await bookFee(t.db, { uid: "bk_1", ...her, startMs: NOW + 3 * DAY_MS, now: NOW });
+  await bookFee(t.db, { uid: "bk_2", ...her, startMs: NOW + 4 * DAY_MS, now: NOW });
+  assert.equal(await cancelFee(t.db, { uid: "bk_1", by: "her", now: NOW }), "keep");
+  const [f] = await readFees(t.db, her);
+  assert.deepEqual([await pos(t), f.booking_uid, f.bookings], ["booked", "bk_2", 2]);
+  assert.equal(t.rows("SELECT kind FROM call_fee_bookings WHERE uid = 'bk_2'")[0].kind, "paid");
+});
+
+test("a cancel after the call has started changes nothing", async () => {
+  const t = await paid();
+  await bookFee(t.db, { uid: "bk_1", ...her, startMs: NOW + HOUR_MS, now: NOW });
+  const over = NOW + 3 * HOUR_MS;
+  for (const by of ["him", "her"] as const) assert.equal(await cancelFee(t.db, { uid: "bk_1", by, now: over }), "not_ours");
+  const [f] = await readFees(t.db, her);
+  assert.deepEqual([await pos(t, over), f.status, f.refund_why], ["none", "paid", null]);
+  assert.equal((await readLive(t.db, over)).bookings.length, 1, "he can still say that he missed it");
+});
+
 test("moving her call keeps the fee, sends nothing, and the second move is counted once", async () => {
   const t = await paid();
   await bookFee(t.db, { uid: "bk_1", ...her, startMs: NOW + DAY_MS, now: NOW });
@@ -198,6 +252,23 @@ test("she says no time suits her: her fee says so, until she books", async () =>
   assert.equal((await readFees(t.db, her))[0].no_time_at, null);
 });
 
+test("the same thing happening again on one fee is a new card, though he answered the first", async () => {
+  const kinds = async (t: Awaited<ReturnType<typeof testDb>>, now: number) => feeCards(await readFees(t.db, her), [], now).map((c) => c.kind);
+  const t = await paid();
+  await markNoTime(t.db, { ...her, now: NOW });
+  await ackCard(t.db, { table: "fee", id: order(), kind: "no_time_suits", now: NOW });
+  assert.deepEqual(await kinds(t, NOW), []);
+  await markNoTime(t.db, { ...her, now: NOW + HOUR_MS });
+  assert.deepEqual(await kinds(t, NOW + HOUR_MS), ["no_time_suits"]);
+  for (const uid of ["bk_1", "bk_2"]) {
+    await bookFee(t.db, { uid, ...her, startMs: NOW + DAY_MS, now: NOW });
+    await actOnFee(t.db, { orderId: order(), action: "he_missed", now: NOW + 2 * DAY_MS });
+    assert.deepEqual(await kinds(t, NOW + 2 * DAY_MS), ["refund_offer"], uid);
+    await ackCard(t.db, { table: "fee", id: order(), kind: "refund_offer", now: NOW + 2 * DAY_MS });
+    assert.deepEqual(await kinds(t, NOW + 2 * DAY_MS), [], uid);
+  }
+});
+
 test("a database that is down is an error the caller sees, never an empty answer", async () => {
   await assert.rejects(readFees(brokenDb(), her));
   await assert.rejects(settlePaid(brokenDb(), { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW }));
@@ -210,8 +281,10 @@ test("what the desk and the timed job read: live fees and unpaid bookings, not f
   await bookFee(t.db, { uid: "bk_x", leadId: OTHER, phoneKey: "k2", startMs: NOW + HOUR_MS, now: NOW });
   const live = await readLive(t.db, NOW);
   assert.deepEqual([live.fees.map((f) => f.order_id), live.bookings.map((b) => b.uid)], [[order()], ["bk_x", "bk_1"].sort()]);
-  const later = await readLive(t.db, NOW + 2 * DAY_MS);
-  assert.deepEqual([later.fees.length, later.bookings.length], [0, 0]);
+  // A call stays in the list for a week, so he can still say that he missed it.
+  const later = await readLive(t.db, NOW + 6 * DAY_MS);
+  assert.deepEqual([later.fees.length, later.bookings.length], [0, 2]);
+  assert.equal((await readLive(t.db, NOW + 8 * DAY_MS)).bookings.length, 0);
 });
 
 test("everyone who ever paid or was let in is known, by lead id and by phone", async () => {

@@ -1,0 +1,179 @@
+import type { CSSProperties, ReactNode } from "react";
+import PayStep from "@/app/schedule/PayStep";
+import { businessChatHref, openOnTap } from "@/lib/business-whatsapp";
+import type { FeeState } from "@/lib/fee-state";
+import { FEE_DAYS, expiredText, payReason, type View } from "@/lib/session-booked-view";
+
+/**
+ * Every screen of /session-booked except the calendar: one for each answer of
+ * GET /api/booking-access (lib/session-booked-view.ts). Only "pay" holds the pay
+ * step. Link and button styles are inline: globals.css resets both.
+ */
+
+/** The business chat. The address in the page has no words; they are added on her tap. */
+const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
+
+export const chatWith = (words: string): string => `${CHAT_HREF}?text=${encodeURIComponent(words)}`;
+
+const GOLD = "linear-gradient(135deg, #96661a, #8a5d12)";
+const button: CSSProperties = {
+  display: "block",
+  width: "100%",
+  borderRadius: 16,
+  padding: "16px 20px",
+  fontSize: "var(--fs-xs)",
+  fontWeight: 700,
+  textAlign: "center",
+  color: "#ffffff",
+  background: GOLD,
+  boxShadow: "0 12px 36px rgba(163, 114, 32,0.35)",
+};
+
+/** A link to his WhatsApp. With `words`, the chat opens with them typed in. */
+export function ChatLink({ words, style, onTap, children }: { words?: string; style: CSSProperties; onTap?: () => void; children: ReactNode }) {
+  return (
+    <a
+      href={CHAT_HREF}
+      target="_blank"
+      rel="noopener noreferrer"
+      style={style}
+      onClick={(e) => {
+        onTap?.();
+        if (words) openOnTap(e, chatWith(words));
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** The spinner, with one line under it. */
+export function Waiting({ children }: { children: ReactNode }) {
+  return (
+    <div className="py-20 text-center" role="status">
+      <div
+        className="mx-auto mb-4 h-10 w-10 rounded-full border-2"
+        style={{
+          borderColor: "#ddd4c6",
+          borderTopColor: "rgba(163, 114, 32,0.85)",
+          animation: "sb-spin 0.9s linear infinite",
+        }}
+      />
+      <p className="text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>{children}</p>
+      <style>{`@keyframes sb-spin { to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
+
+function Card({ title, line, note, children }: { title: string; line?: string; note?: string; children?: ReactNode }) {
+  return (
+    <div
+      className="mx-auto max-w-[520px] rounded-2xl border p-6 text-center sm:p-7"
+      style={{ borderColor: "rgba(160,124,51,0.45)", background: "rgba(160,124,51,0.08)" }}
+    >
+      <h2 className="text-[length:var(--fs-base)] font-bold" style={{ color: "var(--t1)" }}>{title}</h2>
+      {line && (
+        <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{line}</p>
+      )}
+      {children && <div className="mt-6">{children}</div>}
+      {note && (
+        <p className="mt-4 text-[length:var(--fs-3xs)] leading-[var(--lh-body)]" style={{ color: "#6b6157" }}>{note}</p>
+      )}
+    </div>
+  );
+}
+
+export default function FeeScreen({ view, leadId, onState, onPay, onAskAgain }: {
+  view: View;
+  leadId: string;
+  /** What the pay step hears from the server. */
+  onState: (s: FeeState) => void;
+  /** "Try again" after a payment that did not go through. */
+  onPay: () => void;
+  /** "Check again" when the server gave no answer. */
+  onAskAgain: () => void;
+}) {
+  const { screen, answer } = view;
+
+  if (screen === "pay") {
+    const reason = answer?.state === "pay" ? payReason(answer.why) : "";
+    return (
+      <div className="mx-auto max-w-[520px]" style={{ "--pay-bg": GOLD } as CSSProperties}>
+        <h2
+          className="mb-4 text-center text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
+          style={{ fontFamily: "var(--font-display), Georgia, serif" }}
+        >
+          Your 60-minute call with Swapnil
+        </h2>
+        {reason && (
+          <p className="mb-5 text-center text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{reason}</p>
+        )}
+        <PayStep
+          leadId={leadId}
+          askThyroid={(answer?.state === "pay" || answer?.state === "not_paid") && answer.askThyroid}
+          onState={onState}
+        />
+      </div>
+    );
+  }
+
+  if (screen === "checking") return <Waiting>We are checking your payment. This can take a minute.</Waiting>;
+
+  if (screen === "still_checking") {
+    return (
+      <Card
+        title="Your payment is still being checked."
+        line="You will get a WhatsApp when it is through. Please do not pay again. You can close this page."
+      />
+    );
+  }
+
+  if (screen === "not_paid") {
+    return (
+      <Card title="Payment not complete. No time is booked yet.">
+        <button type="button" onClick={onPay} style={button}>Try again</button>
+      </Card>
+    );
+  }
+
+  if (screen === "booked") {
+    return (
+      <Card title="You already have a call booked." line="To change the time, use the link in your Cal.com confirmation email.">
+        <ChatLink style={button}>Message me on WhatsApp</ChatLink>
+      </Card>
+    );
+  }
+
+  if (screen === "expired") {
+    return (
+      <Card
+        title={`Your call was not used within ${FEE_DAYS} days.`}
+        line="Please do not pay again. Message me on WhatsApp and I will sort it out."
+      >
+        <ChatLink words={expiredText(leadId)} style={button}>Message me on WhatsApp</ChatLink>
+      </Card>
+    );
+  }
+
+  if (screen === "no_quiz") {
+    return (
+      <Card
+        title="We could not match this link to your answers."
+        line="Please take the short quiz first. You can pick your call time after it."
+        note="Already booked? Open the link in your booking message, or reply there and I will sort it out."
+      >
+        <a href="/decode/quiz" style={button}>Take the quiz →</a>
+      </Card>
+    );
+  }
+
+  if (screen === "try_again") {
+    return (
+      <Card title="Please try again in a minute">
+        <button type="button" onClick={onAskAgain} style={button}>Check again</button>
+      </Card>
+    );
+  }
+
+  return null;
+}

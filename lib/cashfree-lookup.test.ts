@@ -193,6 +193,17 @@ test("bad refs are refused before any request", async () => {
   assert.equal(isValidRef("a.b-c_1"), true);
 });
 
+test("a paid call fee is never offered as coaching money: not found, before any request", async () => {
+  const id = "fee_dq_1766900000000_aaaaaa_1767074400000";
+  const { impl, calls } = fakeFetch({
+    [`/pg/orders/${id}`]: [200, { order_status: "PAID", order_amount: 199, customer_details: customer }],
+  });
+  assert.deepEqual(await lookupCashfreeRef(` ${id} `, deps(impl)), {
+    ok: false, ref: id, code: "not_found", detail: "This is the fee for the call, not a coaching payment.",
+  });
+  assert.equal(calls.length, 0);
+});
+
 test("missing keys → not_configured, before any request", async () => {
   const { impl, calls } = fakeFetch({});
   const a = await lookupCashfreeRef("CFPay_x_3", { fetchImpl: impl, appId: "", secret: "sec-aaaa" });

@@ -17,6 +17,7 @@ import { parsePaidAt } from "../record-only-sale.ts";
 import { callOutcomeBody } from "../../app/admin/desk-post.ts";
 import type { RoadmapHold } from "../roadmap.ts";
 import { SCORECARD_KEYS } from "../scorecard.ts";
+import { FEE_TAP_REFUSALS, parseFeeTap, type FeeTap } from "../fee-desk.ts";
 import { CALL_HINTS, CALL_TOOLS, MAX_CALLS, MAX_EVENTS, callReviews, herStory, openCards } from "./tools-calls.ts";
 import type { Args, RouteCall, Refusal } from "./types.ts";
 import { problemWith } from "./validate.ts";
@@ -42,13 +43,13 @@ const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 const PHONE = "9999900001";
 const WHO = { row: 12, leadId: "dq_test_1", phoneLast4: "0001" };
 
-test("the ten tools, and only confirm_roadmap_price reaches her", () => {
+test("the thirteen tools, and only confirm_roadmap_price reaches her", () => {
   assert.deepEqual(CALL_TOOLS.map((t) => t.name), [
     "mark_call", "record_sale", "mark_lead", "open_cards", "answer_sale_card", "record_old_sale",
-    "confirm_roadmap_price", "roadmap_sent", "her_story", "call_reviews",
+    "confirm_roadmap_price", "roadmap_sent", "her_story", "call_reviews", "list_call_fees", "call_fee_action", "waive_call_fee",
   ]);
   assert.deepEqual(CALL_TOOLS.filter((t) => t.reaches).map((t) => t.name), ["confirm_roadmap_price"]);
-  assert.deepEqual(CALL_TOOLS.filter((t) => !t.writes).map((t) => t.name), ["open_cards", "her_story", "call_reviews"]);
+  assert.deepEqual(CALL_TOOLS.filter((t) => !t.writes).map((t) => t.name), ["open_cards", "her_story", "call_reviews", "list_call_fees"]);
   assert.equal(tool("confirm_roadmap_price").reaches!({ phone: "+91 99999 00001" }), "+91 99999 00001");
 });
 
@@ -62,6 +63,8 @@ test("SOURCE: each tool calls a method its route has", () => {
     confirm_roadmap_price: { bookingUid: "uid_test_1", tier: 15000, phone: PHONE },
     roadmap_sent: { bookingUid: "uid_test_1" },
     her_story: { phone: PHONE },
+    call_fee_action: { action: "extend", orderId: "fee_test_1" },
+    waive_call_fee: { leadId: "dq_1766900000000_aaaaaa" },
   };
   for (const t of CALL_TOOLS) {
     const c = go(t.name, args[t.name] ?? {});
@@ -303,4 +306,28 @@ test("the biggest answers stay well under the connection's limit", () => {
 
 test("every hint is one plain sentence or two", () => {
   for (const [error, hint] of Object.entries(CALL_HINTS)) assert.ok(hint.length > 10 && hint.length < 140, error);
+});
+
+test("the call fee tools post what the buttons on /admin post, and the route reads it", () => {
+  assert.deepEqual(go("list_call_fees", {}), { route: "call-fee", method: "GET" });
+  const taps: [string, Args, FeeTap][] = [
+    ...(["he_missed", "extend", "refunded"] as const).map((action): [string, Args, FeeTap] => ["call_fee_action", { action, orderId: "fee_test_1" }, { action, orderId: "fee_test_1" }]),
+    ["call_fee_action", { action: "ack", table: "booking", id: "uid_test_1", kind: "fee_not_paid" }, { action: "ack", table: "booking", id: "uid_test_1", kind: "fee_not_paid" }],
+    ["waive_call_fee", { leadId: "dq_1766900000000_aaaaaa" }, { action: "waive", leadId: "dq_1766900000000_aaaaaa" }],
+  ];
+  for (const [name, args, body] of taps) {
+    assert.deepEqual(go(name, args), { route: "call-fee", method: "POST", body });
+    assert.deepEqual(parseFeeTap(body), body);
+  }
+});
+
+test("a call fee tap with a part missing is refused with words, and a waive is only waive_call_fee", () => {
+  for (const args of [{ action: "refunded" }, { action: "ack", id: "uid_test_1" }, { action: "ack", table: "fee", id: "fee_test_1" }]) {
+    assert.equal(refused("call_fee_action", args), "bad_request");
+  }
+  assert.equal(refused("waive_call_fee", { leadId: "a b" }), "bad_request");
+  assert.notEqual(problemWith(tool("call_fee_action").input, { action: "waive", leadId: "dq_1766900000000_aaaaaa" }), null);
+  // The route's own words reach him: no hint here stands in front of them.
+  for (const code of [...Object.keys(FEE_TAP_REFUSALS), "fees_not_read"]) assert.ok(!Object.hasOwn(CALL_HINTS, code), code);
+  assert.match(tool("call_fee_action").description, /Moves no money/);
 });

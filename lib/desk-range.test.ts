@@ -7,6 +7,9 @@
  * does, from a card lib/next-action builds. The line is her own answer, word
  * for word, whichever quiz she took; a woman who gave none has no line.
  *
+ * The call fee is drawn here too: its cards, and on a call the fee behind it
+ * with her quiz score and answers.
+ *
  * Every name and number here is made up. Run: `npm test`
  */
 import { test } from "node:test";
@@ -22,6 +25,7 @@ import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDG
 import { ANSWER_LABELS } from "./duet-desk.ts";
 import type { LeadAnswers } from "./lead-score-100.ts";
 import { buildCard, type CardFacts, type ClientCard } from "./next-action.ts";
+import type { FeeDeskCard } from "./fee-desk.ts";
 import { LIGHT } from "../app/admin/tokens.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -48,12 +52,14 @@ function asModule(file: string, change: (source: string) => string = (source) =>
 }
 
 const { default: JourneyCard } = (await import(asModule("app/admin/JourneyCard.tsx"))) as { default: FC<Record<string, unknown>> };
-const { Calls } = (await import(
+const { Calls, Needs } = (await import(
   asModule("app/admin/Aaj.tsx", (source) => {
     assert.match(source, /\nfunction Calls\(/, "Aaj's Calls list was not found; rewrite this, do not delete it");
-    return `${source}\nexport { Calls };\n`;
+    assert.match(source, /\nfunction Needs\(/, "Aaj's Needs list was not found; rewrite this, do not delete it");
+    return `${source}\nexport { Calls, Needs };\n`;
   })
-)) as { Calls: FC<Record<string, unknown>> };
+)) as { Calls: FC<Record<string, unknown>>; Needs: FC<Record<string, unknown>> };
+const { FeeCards } = (await import(asModule("app/admin/CallFee.tsx"))) as { FeeCards: FC<Record<string, unknown>> };
 
 // Mon 28 Dec 2026, 14:00 IST; her call is at 6 pm.
 const NOW = Date.parse("2026-12-28T08:30:00Z");
@@ -107,4 +113,77 @@ for (const [where, draw] of SCREENS) {
 
 test("the desk and the Duet page use the same words for it", () => {
   assert.equal(new Map(ANSWER_LABELS).get("budget"), "Can invest");
+});
+
+// ── The call fee ────────────────────────────────────────────────────────────
+
+const HOOKS = { adminKey: "test-key", onChanged() {} };
+const drawCard = (card: ClientCard, nowMs = NOW) => renderToStaticMarkup(createElement(JourneyCard, { t: LIGHT, ink: LIGHT, card, hooks: HOOKS, nowMs }));
+const buttons = (html: string) => [...html.matchAll(/<(button|a)\b[\s\S]*?<\/\1>/g)].map((m) => texts(m[0]).join(" "));
+const PAID = { kind: "paid", text: "Call fee: paid \u20b9199" } as const;
+
+for (const [where, draw] of SCREENS) {
+  test(`${where}: before the call it shows the fee, her quiz score and her answers`, () => {
+    const html = draw({ ...cardWith({ timing: "This week", city: "Pune", budget: BUDGET_TWO_PARTS }), thyroidScore: 72, fee: PAID });
+    const seen = texts(html);
+    for (const line of [PAID.text, "Quiz score: 72 of 100", "Her quiz answers", "This week", "Pune"]) assert.ok(seen.includes(line), `${line} in ${seen.join(" | ")}`);
+  });
+
+  test(`${where}: with none of them on record, no line and no box`, () => {
+    const html = draw(cardWith(null));
+    assert.doesNotMatch(html, /Call fee|Quiz score|Her quiz answers|<details/);
+  });
+}
+
+/** One card as lib/fee-desk makes it. */
+const FEE_CARD: FeeDeskCard = {
+  key: "fee:fee_test_1:no_time_suits", kind: "no_time_suits", name: "Test Woman", phone: "9000000001", leadId: "dq_1766900000000_aaaaaa",
+  orderId: "fee_test_1", title: "No open time suits her", why: "She paid and no time suits her.", note: "Make the refund in Cashfree, order fee_test_1.",
+  wa: "https://wa.me/919000000001", at: "2026-12-28T08:00:00.000Z",
+  buttons: [
+    { label: "I refunded it", body: { action: "refunded", orderId: "fee_test_1" }, main: true },
+    { label: "Done (I added a time)", body: { action: "ack", table: "fee", id: "fee_test_1", kind: "no_time_suits" } },
+  ],
+};
+
+const FEE_LISTS: [string, (cards: FeeDeskCard[]) => string][] = [
+  ["Aaj's Needs you", (cards) => renderToStaticMarkup(createElement(Needs, { t: LIGHT, needs: cards.map((fee) => ({ kind: "fee", key: fee.key, fee })), all: true, setAll() {}, onAnswered() {}, hooks: HOOKS, nowMs: NOW }))],
+  ["Today", (cards) => renderToStaticMarkup(createElement(FeeCards, { t: LIGHT, cards, hooks: HOOKS }))],
+];
+for (const [where, draw] of FEE_LISTS) {
+  test(`${where}: a fee card has her name, what happened, the order and its buttons`, () => {
+    const html = draw([FEE_CARD]);
+    const seen = texts(html);
+    for (const line of ["Test Woman: No open time suits her", FEE_CARD.why, FEE_CARD.note]) assert.ok(seen.includes(line), line);
+    assert.deepEqual(buttons(html), ["Open WhatsApp", "I refunded it", "Done (I added a time)"]);
+    assert.ok(html.includes(`href="${FEE_CARD.wa}"`));
+    // No row of hers was found: the card still stands, with no name and no chat.
+    const nobody = draw([{ ...FEE_CARD, name: "", phone: "", wa: "" }]);
+    assert.ok(texts(nobody).includes("No open time suits her"));
+    assert.deepEqual(buttons(nobody), ["I refunded it", "Done (I added a time)"]);
+  });
+}
+test("Today draws nothing when no fee needs him", () => {
+  assert.equal(renderToStaticMarkup(createElement(FeeCards, { t: LIGHT, cards: [], hooks: HOOKS })), "");
+});
+
+test("her card: Let her book without the fee, for a woman with a lead id and no fee behind a coming call", () => {
+  const LABEL = "Let her book without the fee";
+  const her = { ...cardWith(null), leadId: "dq_1766900000000_aaaaaa" };
+  const has = (card: ClientCard, nowMs?: number) => buttons(drawCard(card, nowMs)).includes(LABEL);
+  assert.equal(has(her), true);
+  assert.equal(has({ ...her, fee: { kind: "none", text: "Call fee: not paid" } }), true);
+  assert.equal(has(cardWith(null)), false, "no lead id");
+  assert.equal(has({ ...her, fee: PAID }), false, "her fee covers the call");
+  assert.equal(has({ ...her, fee: PAID }, Date.parse(CALL_AT) + 86_400_000), true, "the call is over: her next one can be let in");
+});
+
+test("I missed this call: only on a call that is over and has used its fee, on her card and in Needs you", () => {
+  const LABEL = "I missed this call";
+  const card = { ...cardWith(null), fee: { ...PAID, missedOrderId: "fee_test_1" } };
+  const needs = (c: ClientCard) => buttons(renderToStaticMarkup(createElement(Needs, { t: LIGHT, needs: [{ kind: "outcome", key: "outcome:1", card: c }], all: true, setAll() {}, onAnswered() {}, hooks: HOOKS, nowMs: NOW })));
+  assert.ok(buttons(drawCard(card)).includes(LABEL));
+  assert.deepEqual(needs(card), ["Joined", "No-show", LABEL]);
+  assert.ok(!buttons(drawCard({ ...card, fee: PAID })).includes(LABEL));
+  assert.deepEqual(needs({ ...card, fee: PAID }), ["Joined", "No-show"]);
 });

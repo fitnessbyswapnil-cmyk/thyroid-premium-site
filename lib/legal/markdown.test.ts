@@ -217,9 +217,11 @@ async function loadPolicy(moduleFile: string, exportName: string, downloadsFile:
 const POLICIES = [
   { name: "Terms of Service", module: "terms-v1-0.ts", exportName: "TERMS_V1_0_MD", downloads: "terms-of-service_1.md" },
   { name: "No-Refund Policy", module: "refund-v1-0.ts", exportName: "REFUND_V1_0_MD", downloads: "refund-policy_1.md" },
-  // Version 1.1 (WP-A11) lives in the repo only; there is no owner's file to fall back to.
+  // Versions 1.1 and 1.2 live in the repo only; there is no owner's file to fall back to.
   { name: "Terms of Service v1.1", module: "terms-v1-1.ts", exportName: "TERMS_V1_1_MD", downloads: "terms-of-service_v1-1.md" },
   { name: "No-Refund Policy v1.1", module: "refund-v1-1.ts", exportName: "REFUND_V1_1_MD", downloads: "refund-policy_v1-1.md" },
+  { name: "Terms of Service v1.2", module: "terms-v1-2.ts", exportName: "TERMS_V1_2_MD", downloads: "terms-of-service_v1-2.md" },
+  { name: "No-Refund Policy v1.2", module: "refund-v1-2.ts", exportName: "REFUND_V1_2_MD", downloads: "refund-policy_v1-2.md" },
 ];
 
 for (const policy of POLICIES) {

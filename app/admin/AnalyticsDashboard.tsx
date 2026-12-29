@@ -37,6 +37,7 @@ import { waitLabel, type AgeTone, type ActionItem } from "@/lib/journey";
 import { readAdminKey, saveAdminKey, clearAdminKey, markOwnerDevice, ADMIN_KEY_EVENT } from "./adminKey";
 import { canSaveToDrive } from "@/lib/admin-actions";
 import { SITE, rebookUrl, isProgrammePayer } from "@/lib/admin-drafts";
+import { CALL_FEE } from "@/app/lib/pricing";
 import { ROW_CHANGED_ERROR, ROW_CHANGED_WORDS, markRequestBody } from "@/lib/mark-identity";
 import { judgeAd, namesAd } from "@/lib/ad-outcomes";
 import { budgetRank, budgetShort } from "@/lib/budget-rank";
@@ -286,10 +287,11 @@ const dayMs = 86400000;
 // only. Symbols/emoji are fine in the dashboard's own UI (buttons, badges)
 // — they just never go into a wa.me-prefilled message again.
 //
-// THE CONSULTATION IS FREE (D1, 28-Nov-2026). No draft here names a price or
-// links a payment form. Where she picks a slot is rebookUrl (lib/admin-drafts):
-// her own /session-booked link, carrying her lead id, because that page opens
-// its free calendar only for one.
+// THE CALL FEE. A draft that asks her to pick a time names the fee of the
+// 60-minute call and links no payment form. Where she picks a slot is rebookUrl
+// (lib/admin-drafts): her own /session-booked link, carrying her lead id. That
+// page asks for the fee, or opens the calendar when she has one.
+const FEE_NOTE = `The 60-minute call is Rs ${CALL_FEE}. If you have a paid call left, the page opens the calendar straight away.`;
 const SIGN = "\n\n— Swapnil Umbarkar\nACE & INFS Certified Thyroid Fat-Loss Coach";
 const MANUAL_OFFER =
   "If it's easier, just reply with a day and time that works for you — I'll schedule it myself from my end.";
@@ -396,7 +398,7 @@ function buildMessage(l: Lead): { kind: string; text: string } | null {
   // above the old ₹299 fee (lib/admin-drafts) — means she is a client or
   // about to be one: no automated message. Since D6 every Cashfree payment is
   // a programme payment, so a ₹5,000 part payment on its own must not get
-  // "pick a time for your free call" either.
+  // "pick a time for your call" either.
   if (isProgrammePayer(l)) return null;
 
   // AN UNPAID WOMAN GETS THE SERVER'S FIRST-TOUCH DRAFT (lib/draft-message),
@@ -427,21 +429,21 @@ function buildMessage(l: Lead): { kind: string; text: string } | null {
   if (l.showed === "N")
     return {
       kind: "Rebook",
-      text: `Hi ${first}, missed you at our call — no worries at all, life happens.\n\nYour free call is still yours. ${pick("Pick a new time in one tap")}${SIGN}`,
+      text: `Hi ${first}, missed you at our call — no worries at all, life happens.\n\n${pick("You can pick a new time here")}\n\n${FEE_NOTE}${SIGN}`,
     };
   // Cancelled ≠ no-show: she actively called it off, so the message has to
   // remove any sense that she has lost her place.
   if (l.cancelled)
     return {
       kind: "Rebook",
-      text: `Hi ${first}, I see your consultation call got cancelled — completely fine, things come up.\n\nYour free call is still open for you, nothing is lost. ${pick("Pick whichever new time suits you")}${SIGN}`,
+      text: `Hi ${first}, I see your consultation call got cancelled — completely fine, things come up.\n\n${pick("Pick whichever new time suits you")}\n\n${FEE_NOTE}${SIGN}`,
     };
   if (l.booked) return null; // handled by the 3-step sequence below instead
   // Fallback only, for rows the server could not draft for, so there is
   // nothing personal to open with beyond her form's challenge line.
   return {
     kind: "Nudge",
-    text: `Hi ${first}! This is Swapnil — I received your thyroid form and read your answers personally.\n\n${painLine(l)}\n\nThe next step is your free 60-min consultation call, where I decode exactly what's blocking you. ${pick("Pick a time here")}\n\nI take only a few calls a week, so grab a slot while there's space.${SIGN}`,
+    text: `Hi ${first}! This is Swapnil — I received your thyroid form and read your answers personally.\n\n${painLine(l)}\n\nThe next step is your 60-min consultation call, where I decode exactly what's blocking you. ${pick("Pick a time here")}\n\n${FEE_NOTE}\n\nI take only a few calls a week, so grab a slot while there's space.${SIGN}`,
   };
 }
 
@@ -1357,7 +1359,7 @@ export default function AnalyticsDashboard({ dark = false }: { dark?: boolean })
     // Booked calls are what the ads optimise for (Schedule), so the first cost
     // tile is spend per booked call — lib/metrics' `booked`, the same count as
     // the Booked figure. It used to divide by ₹299 payers, which reads "–" and
-    // "0 booked" now that the call is free, however many calls were booked.
+    // "0 booked" for the calls that were free, however many were booked.
     const bookedCalls = m?.booked ?? 0;
 
     const roas = spendInRange > 0 ? revenue / spendInRange : null;

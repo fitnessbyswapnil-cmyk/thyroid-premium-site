@@ -39,7 +39,11 @@ export async function testDb(): Promise<TestDb> {
     prepare,
     async batch(statements: D1PreparedStatement[]) {
       const out = [];
-      for (const s of statements) out.push(await s.all());
+      for (const s of statements) {
+        const { results } = await s.all();
+        const { n } = sqlite.prepare("SELECT changes() AS n").get() as { n: number };
+        out.push({ results, meta: { changes: Number(n) } });
+      }
       return out;
     },
   } as unknown as D1Database;

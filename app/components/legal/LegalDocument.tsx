@@ -5,9 +5,11 @@ import { fillLegal } from "@/lib/legal/fill";
 import { legalDetailsFor, type LegalVersion } from "@/lib/legal/details";
 import "./legal-document.css";
 
+type OtherVersion = { lead: string; href: string; label: string };
+
 /**
  * One published policy as a reading page: /terms-of-service, /refund-policy
- * and their per-version copies, /v1-0 and /v1-1 (developer instructions §1,
+ * and their per-version copies, /v1-0, /v1-1 and /v1-2 (developer instructions §1,
  * 6-Dec-2026).
  *
  * The policy text is published EXACTLY as supplied. Only its [square-bracket]
@@ -44,12 +46,12 @@ export default function LegalDocument({
   /** Shown in a small line above the text on an archived version's page. */
   archivedNote?: string;
   /**
-   * One more small line with a link to another version of the same policy:
-   * the earlier version from the current page, the current page from an
-   * earlier version. A client who accepted an earlier version must be able
+   * A small line with a link to another version of the same policy, or a list
+   * of them: the earlier versions from the current page, the current page from
+   * an earlier version. A client who accepted an earlier version must be able
    * to find it from the page the footer links to.
    */
-  otherVersion?: { lead: string; href: string; label: string };
+  otherVersion?: OtherVersion | OtherVersion[];
 }) {
   const html = wrapTables(markdownToHtml(fillLegal(md, legalDetailsFor(version))));
 
@@ -66,11 +68,11 @@ export default function LegalDocument({
           <p className="legal-doc__see-also">
             See also: <a href={seeAlso.href}>{seeAlso.label}</a>
           </p>
-          {otherVersion ? (
-            <p className="legal-doc__see-also">
-              {otherVersion.lead} <a href={otherVersion.href}>{otherVersion.label}</a>
+          {[otherVersion ?? []].flat().map((v) => (
+            <p key={v.href} className="legal-doc__see-also">
+              {v.lead} <a href={v.href}>{v.label}</a>
             </p>
-          ) : null}
+          ))}
           <div className="legal-doc__body" dangerouslySetInnerHTML={{ __html: html }} />
         </article>
       </main>
@@ -94,10 +96,10 @@ function wrapTables(html: string): string {
 
 /**
  * Metadata shared by a policy's main page and its per-version copies. While a
- * version is current, its copy (/v1-1 today) is the same text as the main
+ * version is current, its copy (/v1-2 today) is the same text as the main
  * page, so its canonical is the main URL and search lists the main page only.
- * A copy of an earlier version (/v1-0) is a different text: its canonical is
- * its own path.
+ * A copy of an earlier version (/v1-0, /v1-1) is a different text: its
+ * canonical is its own path.
  */
 export function legalMetadata({
   title,

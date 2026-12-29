@@ -38,11 +38,10 @@
  * HER BOOKING LINK (noshow_rebook_v1): the button ends in her lead id, read
  * here from the Leads tab by her number. With no lead id nothing is sent: 409
  * no_booking_link. Its language is found as the poll finds it. The same for
- * free_booking_nudge_v2, free_booking_nudge_day3_v2 and booking_cancelled_v3,
- * whose lead id must also have the shape of one (isLeadIdShape).
+ * call_nudge_day1_v1, call_nudge_day3_v1, call_fee_received_v1 and
+ * booking_cancelled_v3, whose lead id must also have the shape of one (isLeadIdShape).
  *
- * RETIRED: free_booking_nudge_v1 and free_booking_nudge_day3_v1 are refused
- * with 409 retired_template and the name that replaced them.
+ * RETIRED: the four free_booking_nudge names are refused with 409 retired_template and the name that replaced them.
  *
  * 409 messages_off: she is on his do-not-message list (lib/messages-off, asked by
  * the sender), so nothing went and the claim is freed.
@@ -56,6 +55,7 @@ import { isOptedOut, isMarketingTemplate } from "@/lib/wa-optout";
 import { CAP_HOLD_ERROR, CAP_HOLD_HINT, isCappedNow } from "@/lib/wa-cap";
 import { claimKind, releaseKind } from "@/lib/precall-story";
 import { NOSHOW_REBOOK_KIND, NOSHOW_REBOOK_TEMPLATE, sendDidNotGo } from "@/lib/show-up";
+import { CALL_FEE_RECEIVED_TEMPLATE } from "@/lib/jobs/call-fee";
 import { CONFIRM_REMINDER_KIND, CONFIRM_REMINDER_TEMPLATE } from "@/lib/jobs/confirm-reminder";
 import { getLedgerDb } from "@/lib/ledger";
 import { MESSAGES_OFF, MESSAGES_OFF_HINT } from "@/lib/messages-off";
@@ -72,12 +72,14 @@ const ONCE_PER_BOOKING = new Map([
 
 /** Names that are never sent again, each with the one that replaced it. */
 const RETIRED = new Map([
-  ["free_booking_nudge_v1", "free_booking_nudge_v2"],
-  ["free_booking_nudge_day3_v1", "free_booking_nudge_day3_v2"],
+  ["free_booking_nudge_v1", "call_nudge_day1_v1"],
+  ["free_booking_nudge_v2", "call_nudge_day1_v1"],
+  ["free_booking_nudge_day3_v1", "call_nudge_day3_v1"],
+  ["free_booking_nudge_day3_v2", "call_nudge_day3_v1"],
 ]);
 
 /** Besides noshow_rebook_v1, the templates whose URL button ends in her lead id. */
-const LEAD_ID_BUTTON: ReadonlySet<string> = new Set([...RETIRED.values(), BOOKING_CANCELLED_V3_TEMPLATE]);
+const LEAD_ID_BUTTON: ReadonlySet<string> = new Set([...RETIRED.values(), CALL_FEE_RECEIVED_TEMPLATE, BOOKING_CANCELLED_V3_TEMPLATE]);
 
 export async function POST(req: NextRequest) {
   if (!checkAdminKey(req)) {

@@ -5,21 +5,25 @@
  * and the single owner of booking state on her Leads row (intended-flow §6).
  * Sole booking webhook (the legacy predecessor route was removed).
  *
- *  BOOKING_CREATED      Schedule (below), and in after():
+ *  BOOKING_CREATED      her call fee is tied to the booking, and Schedule goes
+ *                       to Meta when this booking is the one that fee stands
+ *                       for (lib/fee-schedule). And in after():
  *                       Booking Status = Booked, Session Date/time on HER row,
  *                       and the WhatsApp confirmation once per booking uid;
  *                       for an ideal client (lib/ideal-client), the badge on
  *                       her row and the owner's own alert.
  *  BOOKING_RESCHEDULED  after(): the new slot on her row, call-reminder stamps
  *                       reset, and (WA_TEMPLATES_V3) booking_rescheduled_v1
- *                       once per new booking uid. No Schedule: a reschedule
- *                       is not a new booking.
+ *                       once per new booking uid. Her fee goes along to the
+ *                       new booking (lib/fee-schedule followFee). A moved call
+ *                       has no Schedule of its own.
  *  BOOKING_CANCELLED    after(): Booking Status = Cancelled, and
  *                       (WA_TEMPLATES_V3) booking_cancelled_v2 or _v3 once per
  *                       cancelled uid, skipped when the cancel is part of a
  *                       reschedule (requestReschedule), the slot has started,
- *                       or she still has another live booking. No Meta event:
- *                       a cancel never sends Schedule or anything else to CAPI.
+ *                       or she still has another live booking. Her fee is
+ *                       freed or spent (followFee). No Meta event: a cancel
+ *                       never sends Schedule or anything else to CAPI.
  * Nothing here runs without a valid signature (lib/cal-signature): a post
  * that is not signed with CAL_WEBHOOK_SECRET is answered 401, and while the
  * secret is not set on the Cloudflare worker every post is answered 503
@@ -46,64 +50,24 @@
  *    Meta CAPI call. A Meta outage must never make Cal.com mark delivery failed.
  */
 import { NextRequest, NextResponse, after } from 'next/server'
-import {
-  sendCAPIEvent,
-  buildUserData,
-  getCookieFromReq,
-  type CAPIResult,
-} from '@/lib/server-tracking'
-import { scheduleCustomData } from '@/lib/meta-custom-data'
+import { getCookieFromReq, type CAPIResult } from '@/lib/server-tracking'
+import { feeForBooking, followFee, sendSchedule } from '@/lib/fee-schedule'
 import { metaRoutingFor } from '@/lib/owner-filter'
 import { lookupSheetAnswers } from '@/lib/booking-lead-score-sheet'
 import { idealClientVerdict } from '@/lib/ideal-client'
 import { stampIdealClientOnSheet } from '@/lib/ideal-client-stamp-sheet'
 import { applyBookingState } from '@/lib/booking-state-sheet'
+import { bookerFrom, type CalBookingPayload } from '@/lib/booking-state'
 import { bookingAlertKey, sendOwnerAlert } from '@/lib/owner-alert'
-import { readBookingHint, describeHint, firstSignal } from '@/lib/booking-hints'
-import { getLedgerDb } from '@/lib/ledger'
 import { verifyCalSignature } from '@/lib/cal-signature'
 import { refusalStatus } from '@/lib/webhook-gate'
-import { isFreeCallEvent } from '@/lib/reminder-plan'
-
-// The real confirmation surface (the Cal.com embed is inline on /session-booked;
-// there is no /call-booked/ redirect).
-const SOURCE_URL = 'https://www.swapnilumbarkarfitness.in/session-booked'
 
 // Best-effort in-memory idempotency. Serverless instances are ephemeral, so the
 // real dedup guarantee is Meta's event_id matching — this just avoids obvious
 // same-instance double-sends (e.g. Cal.com webhook retries).
 const processedUids = new Set<string>()
 
-type CalWebhook = {
-  triggerEvent?: string
-  payload?: {
-    uid?: string
-    title?: string
-    /** The slug of the Cal.com event that was booked: "60min". */
-    type?: string
-    startTime?: string
-    attendees?: Array<{ name?: string; email?: string; phoneNumber?: string }>
-    responses?: Record<string, { value?: unknown } | undefined>
-    // Set by the /book Cal embed (CalendarStep) — carries first-party signals the
-    // server leg can't read from cookies (Cal.com → here is machine-to-machine):
-    // visitor_id (external_id), city, _fbc, _fbp.
-    metadata?: Record<string, unknown>
-  }
-}
-
-function responseValue(
-  responses: Record<string, { value?: unknown } | undefined> | undefined,
-  key: string,
-): string {
-  const v = responses?.[key]?.value
-  return typeof v === 'string' ? v : ''
-}
-
-function metaValue(metadata: Record<string, unknown> | undefined, key: string): string {
-  const v = metadata?.[key]
-  return typeof v === 'string' ? v : ''
-}
-
+type CalWebhook = { triggerEvent?: string; payload?: CalBookingPayload }
 
 export async function POST(req: NextRequest) {
   // ── 1. Read the raw body ONCE — required to HMAC the exact signed bytes ──
@@ -157,6 +121,7 @@ export async function POST(req: NextRequest) {
     }
     const statePayload = body.payload
     after(() => applyBookingState(trigger, statePayload))
+    after(() => followFee(trigger, statePayload))
     console.log(`[cal-webhook] 200 — ${trigger} uid=${body.payload?.uid || 'none'} queued for the sheet`)
     return NextResponse.json({ ok: true, queued: trigger })
   }
@@ -192,136 +157,26 @@ export async function POST(req: NextRequest) {
   //        bubble a 500 back to Cal.com (sendCAPIEvent already returns instead
   //        of throwing, but the try/catch guarantees it for any future change) ──
   try {
-    const attendee = payload.attendees?.[0] || {}
-    const name = attendee.name || responseValue(payload.responses, 'name') || ''
-    const email = attendee.email || responseValue(payload.responses, 'email') || ''
-    const phone =
-      attendee.phoneNumber ||
-      responseValue(payload.responses, 'phone') ||
-      responseValue(payload.responses, 'attendeePhoneNumber') ||
-      responseValue(payload.responses, 'smsReminderNumber') ||
-      ''
-    const firstName = name.split(' ')[0] || ''
-    const lastName = name.split(' ').slice(1).join(' ') || ''
+    const { name, email, phone, leadId } = bookerFrom(payload)
 
-    // Cal.com → here is machine-to-machine, so there are no browser cookies on
-    // this request. The /book Cal embed forwards the visitor's first-party
-    // signals in booking metadata; we read them here (for fbc and fbp, falling
-    // back to any cookie that happens to ride along).
-    const metadata = payload.metadata
-    // The live Cal form's city question uses the slug "which-city"; the plain
-    // "city" key belongs to the old /book flow's metadata. Read both, so the
-    // ct match key stops silently dropping off every live booking.
-    const city =
-      responseValue(payload.responses, 'city') ||
-      responseValue(payload.responses, 'which-city') ||
-      metaValue(metadata, 'city')
-    // SAME external_id the browser Schedule sends (visitor_id) so they match.
-    // With no visitor id in the booking, Schedule carries no external_id. The
-    // event_id (schedule_<uid>) is the same either way.
-    const externalId = metaValue(metadata, 'visitor_id')
-    // Device and click signals saved from HER request at the quiz
-    // (lib/booking-hints.ts), found by the lead id /session-booked passes to
-    // Cal.com. See the user-data comment below for why. Fail-open: no hint, no
-    // binding, an error or a 2 s timeout → null, and everything below is
-    // exactly as before.
-    const hint = await readBookingHint(await getLedgerDb(), metaValue(metadata, 'leadId'), Date.now())
-    // Booking metadata first, then a cookie riding on this request, and the
-    // hint ONLY when both are empty: it fills a gap, it never replaces what the
-    // booking carried. 2-Dec-2026 ledger: the server Schedule had fbc on 77% of
-    // real bookings (Lead 92%) and fbp on 95%.
-    const fbcPick = firstSignal(['metadata', metaValue(metadata, 'fbc')], ['cookie', getCookieFromReq(req, '_fbc')], ['hint', hint?.fbc])
-    const fbpPick = firstSignal(['metadata', metaValue(metadata, 'fbp')], ['cookie', getCookieFromReq(req, '_fbp')], ['hint', hint?.fbp])
-    const fbc = fbcPick.value
-    const fbp = fbpPick.value
-    console.log(`[cal-webhook] device hint uid=${uid}: ${describeHint(hint)} fbc_from=${fbcPick.source} fbp_from=${fbpPick.source}`)
+    // Her fee is tied to this booking first, so the booked page, which asks for
+    // the same answer, finds it as soon as it can. Without a fee behind it the
+    // booking is handled like any other, and no Schedule goes to Meta.
+    const schedule = await feeForBooking(payload)
 
-    // This request's own IP and user agent are NEVER used: it is Cal.com's
-    // server calling ours, so getClientIp/getUserAgent would report Cal's
-    // datacenter egress IP and Cal's HTTP client as if they were the woman who
-    // booked — actively wrong signals that pollute matching. Her real browser
-    // identifiers arrive via metadata (fbc/fbp/visitor_id) when she booked
-    // through the site embed, and via the browser Schedule leg's own request.
-    //
-    // Her real IP and user agent come from the hint /api/quiz-lead saved from
-    // HER request when she submitted the quiz (lib/booking-hints.ts), found by
-    // the lead id /session-booked passes to Cal.com. Until 2-Dec-2026 the
-    // server Schedule carried no device signals at all (client_user_agent on 0%
-    // of real Schedules in the ledger, 100% of Leads), though Meta requires the
-    // user agent for website events and Schedule is what the ads optimise for.
-    // Fail-open: no hint → sent without them, exactly as before. Logged as
-    // presence only (above), never the values.
-    const userData = buildUserData({
-      email,
-      phone,
-      firstName,
-      lastName,
-      city,
-      externalId,
-      fbc,
-      fbp,
-      clientIp: hint?.ip || undefined,
-      userAgent: hint?.ua || undefined,
-      country: 'in',
-    })
-
-    const eventId = `schedule_${uid}`
-    // META_TEST_EVENT_CODE applies ONLY to the owner's own test bookings.
-    //
-    // On 28 Aug a real client booked at 22:03 while a deployment built with
-    // TEST9290 was still live (deleting the env var does not touch the running
-    // deployment — only the next build picks it up). Her Schedule was routed to
-    // Test Events and permanently excluded from ads reporting: Events Manager
-    // showed it received at ~22:10 while the counted total never moved. This
-    // fence makes that class of accident impossible — a forgotten test code can
-    // only ever swallow the coach's own bookings, never a client's.
-    //
-    // Since 30-Nov the owner's booking is also held back when there is NO code:
-    // before, it simply counted as a real Schedule, which is what happened at
-    // 11:20 on 28-Nov. Who counts as him is
-    // lib/owner-filter's metaRoutingFor: his email or domain (never the shared
-    // placeholder), his test phone, or a name whose first word is his. It used
-    // to be /swapnil/ anywhere in the name or email, which would also have
-    // caught a woman whose husband's name is her middle name.
+    // The owner's own test booking: with a Test Events code everything below
+    // runs, without one it ends here (lib/owner-filter).
     const routing = metaRoutingFor({ name, email, phone })
     const testCode = routing.send ? routing.testCode : undefined
     if (!routing.send) {
-      console.log(`[cal-webhook] 200 — owner test, not sent: Schedule uid=${uid} event_id=${eventId}`)
+      console.log(`[cal-webhook] 200 — owner test, not sent: Schedule uid=${uid}`)
       return NextResponse.json({ received: true, capi: { success: true, events_received: 0, skipped: 'owner_test' } })
     }
-    // (A real booking never carries a test code, whether or not the env var is
-    // set, so the old "the code is set but this is a real booking" warning has
-    // nothing left to warn about. Leaving the code set is now how his own test
-    // bookings reach Test Events.)
 
-    // Names only, never values — confirms which match signals actually arrived
-    // (esp. whether ct/fbc/fbp/external_id rode in via Cal booking metadata).
-    const matchKeys = Object.keys(userData).filter((k) => userData[k as keyof typeof userData])
-    console.log(
-      `[cal-webhook] Schedule match keys present: [${matchKeys.join(',')}] metadataPresent=${!!metadata} external_id_source=${externalId ? 'visitor_id' : 'none'}`,
-    )
-    console.log(
-      `[cal-webhook] BOOKING_CREATED — sending Schedule CAPI: trigger=${trigger} uid=${uid} event_id=${eventId} test_event_code=${testCode || '(unset)'}`,
-    )
-
-    // Only the 60-minute call is a Schedule. A booking of any other event on
-    // the account goes through the rest of this route like any booking, and
-    // nothing is sent to Meta for it.
-    const freeCall = isFreeCallEvent(payload.type)
-    if (!freeCall) console.log(`[cal-webhook] not the 60-minute call (event ${payload.type}): Schedule not sent uid=${uid}`)
-    const result: CAPIResult = !freeCall ? { success: true, events_received: 0 } : await sendCAPIEvent('Schedule', {
-      eventId, // SAME id as the browser Pixel → Meta dedup
-      sourceUrl: SOURCE_URL,
-      userData,
-      // value/currency are still sent so Meta does not flag "Schedule events
-      // have formatting issues or missing values". But the call is FREE, so the
-      // honest figure is zero. Reporting SESSION_PRICE here told Meta every
-      // booking earned Rs 299 that never existed — on the one event the ads
-      // optimise for. Mirrors the browser leg's PRODUCT.value exactly, so both
-      // legs of the dedup pair agree.
-      customData: scheduleCustomData(),
-      testCode,
-    })
+    if (schedule !== 'send') console.log(`[cal-webhook] Schedule not sent uid=${uid} event=${payload.type || '(none)'} answer=${schedule}`)
+    const result: CAPIResult = schedule === 'send'
+      ? await sendSchedule(payload, { cookie: (cookieName) => getCookieFromReq(req, cookieName) })
+      : { success: true, events_received: 0 }
 
     // ── Is she the owner's ideal client? (never affects the Schedule above) ──
     //
@@ -344,7 +199,7 @@ export async function POST(req: NextRequest) {
       try {
         let found: Awaited<ReturnType<typeof lookupSheetAnswers>> = null
         try {
-          found = await lookupSheetAnswers({ leadId: metaValue(metadata, 'leadId'), phone, email })
+          found = await lookupSheetAnswers({ leadId, phone, email })
         } catch (lookupErr) {
           console.error('[cal-webhook] Ideal client not checked: answers could not be read:', lookupErr instanceof Error ? lookupErr.message : String(lookupErr))
           return
@@ -387,13 +242,6 @@ export async function POST(req: NextRequest) {
     }
     after(qualifyBooking)
 
-    // Full Meta CAPI response (status implied by success + the raw body), so the
-    // Vercel logs show whether the Schedule was accepted by Meta.
-    console.log(
-      `[cal-webhook] 200 — Schedule CAPI result uid=${uid} event_id=${eventId} success=${result.success} events_received=${result.events_received ?? 0}` +
-        (result.error ? ` error=${result.error}` : '') +
-        ` response=${JSON.stringify(result.raw ?? null)}`,
-    )
     return NextResponse.json({ received: true, capi: result })
   } catch (err) {
     // Schedule send failed unexpectedly — log, but still 200 so Cal.com is happy.

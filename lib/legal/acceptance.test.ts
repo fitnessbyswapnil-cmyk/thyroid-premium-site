@@ -112,7 +112,7 @@ test("source is kept only as a plain slug", () => {
   assert.equal(cleanSource("x".repeat(41)), null);
 });
 
-test("the row: version 1.1 from lib/legal/details, accepted, IST time, page, IP", async () => {
+test("the row: version 1.2 from lib/legal/details, accepted, IST time, page, IP", async () => {
   const row = await acceptanceRow({ leadId: LEAD, phone: PHONE, source: "decode_quiz", pageUrl: `${PAGE}?leadId=${LEAD}`, ip: "203.0.113.7", at: NOW });
   assert.deepEqual(row, {
     lead_id: LEAD,
@@ -126,10 +126,10 @@ test("the row: version 1.1 from lib/legal/details, accepted, IST time, page, IP"
     source: "decode_quiz",
     at: NOW,
   });
-  // "1.0" until WP-A11: an acceptance written from now on is of version 1.1,
-  // and the row says so because it reads LEGAL_VERSION, never a typed string.
-  assert.equal(LEGAL_VERSION, "1.1");
-  assert.equal(row?.terms_version, "1.1");
+  // An acceptance written from now on is of version 1.2, and the row says so
+  // because it reads LEGAL_VERSION, never a typed string.
+  assert.equal(LEGAL_VERSION, "1.2");
+  assert.equal(row?.terms_version, "1.2");
   assert.match(src("lib/legal/acceptance.ts"), /terms_version: LEGAL_VERSION,/);
 });
 
@@ -182,7 +182,7 @@ test("a submission is stored, with the table created on first use (no migration 
   );
   const [r] = h.rows();
   assert.equal(r.lead_id, LEAD);
-  assert.equal(r.terms_version, "1.1");
+  assert.equal(r.terms_version, "1.2");
   assert.equal(r.terms_accepted, 1);
   assert.equal(r.lifestyle_ack, null);
   assert.equal(r.accepted_at, "2026-12-10T14:32:05+05:30");
@@ -203,7 +203,7 @@ test("every submission is its own row: a resubmission never overwrites the first
   assert.equal(rows[1].ip_address, null);
 });
 
-test("a row written under version 1.0 keeps saying 1.0 after the current version moved to 1.1", async (t) => {
+test("a row written under version 1.0 keeps saying 1.0 after the current version moved on", async (t) => {
   // WP-A11. Clients are bound by the version they accepted, and the record
   // is what proves which one that was. Rows are only ever added: nothing
   // here rewrites an earlier row's version when LEGAL_VERSION changes.
@@ -218,7 +218,7 @@ test("a row written under version 1.0 keeps saying 1.0 after the current version
     .run(LEAD, await hashKey(`p:${PHONE}`), "1.0", 1, "2026-12-07T10:00:00+05:30", PAGE, NOW - 3 * 86_400_000);
   assert.equal(await recordAcceptance(h.db, { leadId: LEAD, phone: PHONE, pageUrl: PAGE, at: NOW }), true);
   const rows = h.rows();
-  assert.deepEqual(rows.map((r) => r.terms_version), ["1.0", "1.1"], "the old row is untouched; the new one names the new version");
+  assert.deepEqual(rows.map((r) => r.terms_version), ["1.0", LEGAL_VERSION], "the old row is untouched; the new one names the new version");
   assert.equal(rows[0].accepted_at, "2026-12-07T10:00:00+05:30");
   // And no statement in the module can change a stored row.
   assert.doesNotMatch(src("lib/legal/acceptance.ts"), /\bUPDATE\s+terms_acceptances|\bDELETE\s+FROM\s+terms_acceptances/i);

@@ -103,7 +103,7 @@ test("lib/metrics still files historic ₹299 payments as before (labels only ch
 
 // ── Analytics tab: the drafts and the money tiles ───────────────────────────
 
-test("Analytics drafts never name a price or link a payment form", () => {
+test("Analytics drafts name no price but the call fee, and link no payment form", () => {
   const src = read(ANALYTICS);
   assert.ok(!/PAY_URL/.test(src), "PAY_URL is gone");
   assert.ok(!/thyroid-session/.test(src), "no link to the ₹299 thyroid-session form");
@@ -111,6 +111,10 @@ test("Analytics drafts never name a price or link a payment form", () => {
 
   const body = code(fnBody(src, "function buildMessage("));
   assert.ok(!/299/.test(body), "no Rs 299 in any draft");
+  // The call has a fee: no draft calls it free, and each one that asks her to pick a time names the fee.
+  assert.ok(!/\bfree\b/i.test(body), "no draft says the call is free");
+  assert.equal(body.match(/\$\{pick\([^`]*FEE_NOTE/g)?.length, 3, "missed, cancelled and not booked yet");
+  assert.match(code(src), /const FEE_NOTE = `[^`]*Rs \$\{CALL_FEE\}[^`]*`;/, "the amount comes from app/lib/pricing");
   assert.ok(!/already paid|still paid|to reserve the slot|adjusted against your plan/i.test(body),
     "no draft says her call is paid for or costs money");
   // C10: no written summary is promised after a call.

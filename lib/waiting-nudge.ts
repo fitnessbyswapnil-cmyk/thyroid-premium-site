@@ -37,6 +37,7 @@
  * The message text carries a first name and a link. Nothing about her health.
  * Logs carry the last four digits and an outcome.
  */
+import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { MATCH_COLUMNS, SHEET_NAME, colLetter, type SheetsClient } from "./lead-sheet.ts";
 import type { D1Database } from "./ledger.ts";
 import { isOwnerTestIdentity } from "./owner-filter.ts";
@@ -85,9 +86,9 @@ export function newTimeLink(leadId: string | null | undefined, fallback: string)
   return id ? `${SESSION_BOOKED_BASE}${encodeURIComponent(id)}` : fallback;
 }
 
-/** The one line she gets back for "I need a new time". */
+/** The one line she gets back for "I need a new time". The page asks for the call fee when she has none. */
 export function newTimeReplyText(link: string): string {
-  return `No problem. Pick a new time here: ${link}`;
+  return `No problem. Pick a new time here, and if the page asks for ${CALL_FEE_TEXT} first, pay that and then pick: ${link}`;
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));

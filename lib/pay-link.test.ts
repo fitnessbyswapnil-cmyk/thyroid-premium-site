@@ -12,11 +12,13 @@ test("her link is on the www site, carries only her lead id, and works with noth
 test("the ready sentence is recognised, with her lead id, also when she edits it", () => {
   assert.equal(isPayLinkAsk(payLinkAsk(LEAD)), true);
   assert.equal(payLinkAskRef(payLinkAsk(LEAD)), LEAD);
-  assert.equal(isPayLinkAsk("please send my payment link"), true);
-  assert.equal(payLinkAskRef("please send my payment link"), "");
+  assert.equal(isPayLinkAsk("payment link for the 60 minute call please"), true);
+  assert.equal(payLinkAskRef("payment link for the 60 minute call please"), "");
   assert.equal(payLinkAskRef(`Ref: ${LEAD}`), LEAD);
 });
 
 test("other messages are not read as that ask", () => {
-  for (const t of ["", "Hi", "I made the payment", "How much is it?", "link", "Ref: x"]) assert.equal(isPayLinkAsk(t), false, t);
+  const coaching = ["please send the payment link", "Yes, send me the payment link for the coaching", "On the call you said you will send the payment link"];
+  const refs = ["Paid 10,000 by UPI. UPI Ref: 512345678901", "Lab Ref: 2214587 report attached", "Ref: CFPay_fat-loss-5900"];
+  for (const t of [...refs, "", "Hi", "I made the payment", "How much is it?", "link", "Ref: x", ...coaching]) assert.equal(isPayLinkAsk(t), false, t);
 });

@@ -19,18 +19,28 @@ test("every job runs once, in order, and one that throws does not stop the rest"
   for (const r of results) assert.equal(r.sent, 0, `${r.job} sent nothing in a dry run`);
 });
 
+test("the call fee is looked at before every job that sends to a lead", () => {
+  assert.deepEqual(JOBS.slice(0, 2).map(([j]) => j), ["fathom-heartbeat", "call-fee"]);
+});
+
+test("with the automatic jobs off, the call fee is still looked after, and nothing else runs", async () => {
+  assert.deepEqual((await runAllJobs(ctx(), { all: false })).map((r) => r.job), ["call-fee"]);
+  assert.deepEqual((await runAllJobs(ctx(), { all: true })).map((r) => r.job), JOBS.map(([j]) => j));
+});
+
 test("a phone is never printed whole", () => {
   assert.equal(maskPhone("+91 99999 00001"), "…0001");
   assert.equal(maskPhone(""), "…");
 });
 
-test("the poll runs the jobs: live only with AUTOMATION_JOBS on, every dry run, and after the owner's alert and the heartbeat", async () => {
+test("the poll runs the jobs: the call fee's always, the others live only with AUTOMATION_JOBS on, all in a dry run, and after the owner's alert and the heartbeat", async () => {
   const { readFileSync } = await import("node:fs");
   const route = readFileSync(new URL("../../app/api/cron/payment-reminder/route.ts", import.meta.url), "utf8");
   assert.match(route, /import \{ runAllJobs, type JobResult \} from "@\/lib\/jobs";/);
-  assert.match(route, /if \(!dryRun && process\.env\.AUTOMATION_JOBS !== "on"\) return null;/);
+  assert.match(route, /\}, \{ all: dryRun \|\| process\.env\.AUTOMATION_JOBS === "on" \}\);/);
   assert.match(route, /optedOut: \(phones\) => optedOutSet\(\[\.\.\.phones\]\)/, "each job reads the STOP list for its own numbers");
   assert.match(route, /calBookings: callGate\?\.activeStarts \?\? null,/, "Cal.com's live bookings from the run's own read, null when it failed");
+  assert.match(route, /pollBookings: cal\?\.state\.pollBookings \?\? null,\n\s*hasRoom:/, "and the same bookings as Cal.com sent them, for the call fee");
   assert.equal(route.match(/fetchCalBookingState\(/g)?.length, 1, "no extra Cal.com read for the jobs");
   assert.match(route, /jobs: await runJobs\(\(\) => false\),/, "a dry run plans them with no budget");
 

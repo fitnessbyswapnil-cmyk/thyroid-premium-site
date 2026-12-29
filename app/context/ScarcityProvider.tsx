@@ -13,10 +13,9 @@ type ScarcityContextValue = {
 
 const ScarcityContext = createContext<ScarcityContextValue | null>(null);
 
-// Every CTA on the site goes to the free /decode/quiz. The 60-minute
-// consultation is free (D1 in audit/intended-flow.md): the quiz asks her
-// questions, then the free booking card on the result screen opens the
-// calendar. There is no payment step anywhere in front of the call.
+// Every CTA on the site goes to the free /decode/quiz. The quiz asks her
+// questions, then the booking card on the result screen takes the call fee
+// (app/lib/pricing.ts) and opens the calendar.
 //
 // Until 30-Nov-2026 this file also exported the hosted Rs 299 Cashfree form as
 // a last-resort payment fallback, described the old pay-at-end funnel, and

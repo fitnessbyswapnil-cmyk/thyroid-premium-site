@@ -5,8 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import Cal, { getCalApi } from "@calcom/embed-react";
 import { CAL_UI_CONFIG } from "@/lib/cal-theme";
 import { getFbc as getFbcCookie, getFbp, getVisitorId, getUtmParams } from "@/lib/tracking";
-import { trackPurchase, getFbc as getFbcCached } from "../lib/analytics";
-import { SESSION_PRICE } from "../lib/pricing";
+import { getFbc as getFbcCached } from "../lib/analytics";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
@@ -15,6 +14,11 @@ import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
 import { bookingHeading, bookingLinkParams, leadLinkSnippet, openedFromLink } from "@/lib/lead-link";
 import { recordingOkLabel } from "@/lib/consent-wording";
 import { isSlot, timeLabel } from "@/lib/free-times";
+import type { FeeState } from "@/lib/fee-state";
+import {
+  CHECK_EVERY_MS, LOADING, askAccess, idsToAsk, nextView, noTimeText, savedDetailsAreHers, type Ids, type View,
+} from "@/lib/session-booked-view";
+import FeeScreen, { ChatLink, Waiting } from "./FeeScreen";
 
 // ── Progress Stepper ──────────────────────────────────────────────────────────
 
@@ -340,141 +344,87 @@ function CalcomStep({
 
 export default function SessionBooked() {
   const [show, setShow] = useState(false);
-  // Entitlement to see the calendar, decided by the server. "checking" holds
-  // the calendar back until /api/booking-access answers, and stays up while a
-  // gated woman is sent back to her score.
-  const [access, setAccess] = useState<"checking" | "granted" | "denied">("checking");
+  // What the server says about her call fee, and the screen for it
+  // (lib/session-booked-view.ts). Only "open" shows the calendar.
+  const [view, setView] = useState<View>(LOADING);
+  // The ids she is asked about by. They also thread into the Cal.com embed as
+  // metadata, so the BOOKING_CREATED webhook can tie a booking back to her.
+  const [ids, setIds] = useState<Ids>({ leadId: "", orderId: "" });
   const [step1Data, setStep1Data] = useState<Step1Data | null>(null);
   // Her answer to the recording question ("yes" / "no"), read from the booking
   // card's stored state. "" when this device holds none.
   const [recordingOk, setRecordingOk] = useState("");
-  // leadId + orderId thread into the Cal.com embed as metadata so the
-  // BOOKING_CREATED webhook can tie a booking back to the right lead/payment.
-  const [leadId, setLeadId] = useState("");
-  const [orderId, setOrderId] = useState("");
   // The time she picked under her score, once the calendar says it is still
   // open. "" when there is none to pass, null while that is being asked.
   const [slot, setSlot] = useState<string | null>(null);
   // She came on a link with her lead id (WhatsApp), not from the booking card.
   const [fromLink, setFromLink] = useState(false);
   const submittedRef = useRef(false);     // guards the booking redirect (once)
-  const purchaseFiredRef = useRef(false); // guards the page-load Purchase (once)
+  const namedRef = useRef(false);         // her name is known on this page
+
+  // One answer from the server, asked for here or heard by the pay step.
+  const take = useCallback((answer: FeeState | null) => {
+    if (answer?.leadId) {
+      const { leadId } = answer;
+      setIds((was) => ({ ...was, leadId }));
+    }
+    if (answer?.firstName && !namedRef.current) {
+      namedRef.current = true;
+      setStep1Data({ name: answer.firstName, phone: "", email: "", thyroidCondition: "", thyroidDuration: "", mainGoal: "" });
+      persistUserIdentity({ first_name: answer.firstName });
+    }
+    const now = Date.now();
+    setView((was) => nextView(was, answer, now));
+  }, []);
+  const ask = useCallback(async (who: Ids) => take(await askAccess(who)), [take]);
 
   // Entrance animation + detect native flow
   useEffect(() => {
     const t = setTimeout(() => setShow(true), 80);
 
-    const p = bookingLinkParams(handoffStore());
-    const urlLeadId = p.get("leadId") || "";
-    setFromLink(openedFromLink());
-    const urlOrderId = p.get("order_id") || p.get("orderId") || "";
-    if (urlLeadId) setLeadId(urlLeadId);
-    if (urlOrderId) setOrderId(urlOrderId);
-
-    // Primary: localStorage has the full step1 payload
-    let foundInStorage = false;
+    let stored: { step1?: Step1Data; leadId?: string; orderId?: string } = {};
     try {
-      const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
-      if (raw) {
-        const stored = JSON.parse(raw) as { step1: Step1Data; startedAt: string; leadId?: string; orderId?: string };
-        if (stored.leadId) setLeadId(stored.leadId);
-        setRecordingOk(recordingOkLabel((stored as { recordingOk?: unknown }).recordingOk));
-        if (stored.orderId) setOrderId(stored.orderId);
-        if (stored.step1) {
-          setStep1Data(stored.step1);
-          foundInStorage = true;
-          // Her number only when the booking card stored one. A woman who
-          // came back on her link is not asked for it again (9-Dec-2026,
-          // WP-A14), and an empty value here would overwrite a number this
-          // device already holds from her quiz.
-          persistUserIdentity({ first_name: stored.step1.name, ...(stored.step1.phone && { phone: stored.step1.phone }) });
-        }
-      }
-    } catch { /* non-critical */ }
+      stored = JSON.parse(localStorage.getItem(NATIVE_BOOKING_KEY) || "{}") || {};
+    } catch { /* blocked storage: her link says who she is */ }
 
-    // Fallback: localStorage empty but her link carried a leadId (different browser/device).
-    // Fetch her first name so the greeting still works. That is all the route
-    // returns: a lead id in a link must not unlock her number or email. Phone
-    // and email stay empty here, and the Cal.com form asks for both.
-    if (!foundInStorage && urlLeadId) {
-      fetch(`/api/leads/${encodeURIComponent(urlLeadId)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data: { firstName?: string } | null) => {
-          if (data?.firstName) {
-            setStep1Data({
-              name: data.firstName,
-              phone: "",
-              email: "",
-              thyroidCondition: "",
-              thyroidDuration: "",
-              mainGoal: "",
-            });
-            persistUserIdentity({ first_name: data.firstName });
-          }
-        })
-        .catch(() => { /* non-critical */ });
+    setFromLink(openedFromLink());
+    const asked = idsToAsk(bookingLinkParams(handoffStore()), stored);
+    setIds(asked);
+
+    // What this device holds about her prefills the calendar. Details saved for
+    // another lead id do not. With none, Cal.com asks for them, and her first
+    // name comes with the server's answer (take, above).
+    if (savedDetailsAreHers(asked, stored.leadId)) {
+      setRecordingOk(recordingOkLabel((stored as { recordingOk?: unknown }).recordingOk));
+      if (stored.step1) {
+        namedRef.current = true;
+        setStep1Data(stored.step1);
+        // Her number only when the booking card stored one. A woman who
+        // came back on her link is not asked for it again (9-Dec-2026,
+        // WP-A14), and an empty value here would overwrite a number this
+        // device already holds from her quiz.
+        persistUserIdentity({ first_name: stored.step1.name, ...(stored.step1.phone && { phone: stored.step1.phone }) });
+      }
     }
+    void ask(asked);
 
     // Her identity comes from what the quiz stored on this device (above),
     // never from the page address (TRK-02).
 
     return () => clearTimeout(t);
-  }, []);
+  }, [ask]);
 
-  // ── Entitlement check ────────────────────────────────────────────────────────
-  // Runs once on mount against every identifier we hold: the order id from her
-  // link or the localStorage bridge, and the lead id. The server decides; this
-  // only renders the answer. No answer in 5 seconds opens the calendar.
+  // ── After the answer ─────────────────────────────────────────────────────────
+  // A payment on its way is asked about again until it is settled or two
+  // minutes are over. Her saved answers offer no call: back to her own score,
+  // which shows no booking (app/decode/DecodeQuiz.tsx). replace, so Back does
+  // not bring her here again.
   useEffect(() => {
-    let cancelled = false;
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 5000);
-    (async () => {
-      const p = bookingLinkParams(handoffStore());
-      let oid = p.get("order_id") || p.get("orderId") || "";
-      let lid = p.get("leadId") || "";
-      try {
-        const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
-        if (raw) {
-          const stored = JSON.parse(raw) as { orderId?: string; leadId?: string };
-          if (!oid && stored.orderId) oid = stored.orderId;
-          if (!lid && stored.leadId) lid = stored.leadId;
-        }
-      } catch { /* non-critical */ }
-
-      if (!oid && !lid) {
-        if (!cancelled) setAccess("denied");
-        return;
-      }
-
-      try {
-        const qs = new URLSearchParams();
-        if (oid) qs.set("orderId", oid);
-        if (lid) qs.set("leadId", lid);
-        const res = await fetch(`/api/booking-access?${qs.toString()}`, { cache: "no-store", signal: ctl.signal });
-        if (!res.ok) throw new Error(`booking-access ${res.status}`);
-        const json = (await res.json()) as { allowed?: boolean; gated?: boolean };
-        if (cancelled) return;
-        // Her saved answers offer no call: back to her own score, which shows
-        // no booking (app/decode/DecodeQuiz.tsx). replace, so Back does not
-        // bring her here again.
-        if (json.gated && lid) {
-          window.location.replace(`/decode/quiz?leadId=${encodeURIComponent(lid)}`);
-          return;
-        }
-        setAccess(json.allowed ? "granted" : "denied");
-      } catch {
-        // No answer from the route. She holds an order id or a lead id, so the
-        // calendar opens, as it does when the server cannot read the sheet.
-        if (!cancelled) setAccess("granted");
-      }
-    })();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      ctl.abort();
-    };
-  }, []);
+    if (view.screen === "not_now") window.location.replace(`/decode/quiz?leadId=${encodeURIComponent(ids.leadId)}`);
+    if (view.screen !== "checking") return;
+    const t = setTimeout(() => void ask(ids), CHECK_EVERY_MS);
+    return () => clearTimeout(t);
+  }, [view, ids, ask]);
 
   // ── The time she picked ──────────────────────────────────────────────────────
   // Cal.com does not say on opening that a time is taken, so a stored one is
@@ -503,87 +453,6 @@ export default function SessionBooked() {
     };
   }, []);
 
-  // ── A browser Purchase on page load, fired ONLY when an order id is present ──
-  // The order id comes from her link (?order_id / ?orderId) or the stored
-  // booking. The free booking arrives with a lead id and no order id, so it
-  // never fires this. The Rs 299 checkout that used to supply one is retired
-  // (30-Nov-2026). The only known source left is /payment-success, and only IF
-  // a kept Cashfree programme form or payment link returns there, which has
-  // NOT been checked (owner check, audit INVENTORY #810). If one does, this
-  // pushes `purchase`, which no live GTM tag listens for (v529).
-  // What happens to this block waits on that check.
-  //
-  // NOT TOUCHED BY THE BOOKING HAND-OFF CHANGE (9-Dec-2026, BK-04 step 7): this
-  // block, every order-id read on this page, trackPurchase in
-  // app/lib/analytics.ts, app/payment-success/page.tsx and
-  // app/api/verify-payment/route.ts are all exactly as they were. Retiring
-  // them is one later commit of its own, made only after the owner has read
-  // the return URL of every Cashfree payment link and form (OWN-21).
-  //
-  // As built: guarded so
-  // Purchase fires AT MOST once per order, even on refresh / back-forward
-  // navigation:
-  //   • purchaseFiredRef       → once per mount
-  //   • sessionStorage key     → once per order id, across remounts in this tab
-  // event_id = Purchase_<orderId> (shared with /api/events AND the Cashfree
-  // webhook) so Meta deduplicates the browser Pixel, direct CAPI, and the
-  // payment-webhook CAPI into a SINGLE Purchase. value = the REAL charged amount
-  // (read dynamically from storage; never hardcoded), falling back to SESSION_PRICE.
-  useEffect(() => {
-    if (purchaseFiredRef.current) return;
-
-    // Resolve the order id from her link first, then from stored booking.
-    const p = bookingLinkParams(handoffStore());
-    let oid = p.get("order_id") || p.get("orderId") || "";
-    let amount: number | undefined;
-    let lead: Step1Data | null = step1Data;
-
-    try {
-      const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
-      if (raw) {
-        const stored = JSON.parse(raw) as { step1?: Step1Data; orderId?: string; amount?: number };
-        if (!oid && stored.orderId) oid = stored.orderId;
-        if (typeof stored.amount === "number") amount = stored.amount;
-        if (!lead && stored.step1) lead = stored.step1;
-      }
-    } catch { /* non-critical */ }
-
-    // No order id → never mint a fake Purchase.
-    if (!oid) return;
-
-    // Once-per-order guard across remounts in this tab.
-    const sessionKey = `purchase_fired_${oid}`;
-    try {
-      if (sessionStorage.getItem(sessionKey)) {
-        purchaseFiredRef.current = true;
-        return;
-      }
-    } catch { /* sessionStorage unavailable — fall through, ref still guards mount */ }
-
-    purchaseFiredRef.current = true;
-    try { sessionStorage.setItem(sessionKey, "1"); } catch { /* non-critical */ }
-
-    const value = amount ?? SESSION_PRICE;
-
-    // Browser Pixel Purchase — event_id Purchase_<orderId>, real charged amount.
-    // The returned id is not bound: nothing downstream reads it any more.
-    trackPurchase(
-      lead
-        ? { first_name: lead.name.split(" ")[0], phone: lead.phone, ...(lead.email && { email: lead.email }) }
-        : undefined,
-      `Purchase_${oid}`,
-      oid,
-      value,
-    );
-
-    // There is deliberately NO /api/events leg here. It used to POST
-    // event_name "Purchase", which is not in that endpoint's ALLOWED_EVENTS, so
-    // every call 400'd — it had never sent anything. Nothing is lost by its
-    // removal: the `purchase` push above has no live GTM tag, and the paid event that
-    // reaches Meta is the programme sale, sent from the server under
-    // program_<leadId> (lib/meta-conversion).
-  }, [step1Data]);
-
   // On a confirmed Cal.com booking: store the booking for the booked page
   // (this tab's sessionStorage, lib/booking-handoff), then open
   // /booking-confirmed with a bare address. Schedule fires there on load, keyed
@@ -603,7 +472,7 @@ export default function SessionBooked() {
     // Clear localStorage now that the booking is captured.
     try { localStorage.removeItem(NATIVE_BOOKING_KEY); } catch { /* non-critical */ }
 
-    const name = (stored?.step1?.name || step1Data?.name || "");
+    const name = (step1Data?.name || stored?.step1?.name || "");
     writeHandoff(handoffStore(), { uid, name, date, time }, Date.now());
 
     window.location.href = "/booking-confirmed";
@@ -637,65 +506,23 @@ export default function SessionBooked() {
       >
         <ProgressStepper activeStep={1} />
 
-        {(access === "checking" || (access === "granted" && slot === null)) && (
-          <div className="py-20 text-center">
-            <div
-              className="mx-auto mb-4 h-10 w-10 rounded-full border-2"
-              style={{
-                borderColor: "#ddd4c6",
-                borderTopColor: "rgba(163, 114, 32,0.85)",
-                animation: "sb-spin 0.9s linear infinite",
-              }}
-            />
-            <p className="text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>
-              Opening your calendar…
-            </p>
-            <style>{`@keyframes sb-spin { to { transform: rotate(360deg); } }`}</style>
-          </div>
+        {(view.screen === "loading" || view.screen === "not_now" || (view.screen === "open" && slot === null)) && (
+          <Waiting>Opening your calendar…</Waiting>
         )}
 
-        {/* No payment on record — the calendar is never rendered, so the URL
-            alone cannot buy a consultation. She still gets a way forward
-            rather than a dead end. */}
-        {access === "denied" && (
-          <div
-            className="mx-auto max-w-[520px] rounded-2xl border p-7 text-center"
-            style={{ borderColor: "rgba(245,158,11,0.30)", background: "rgba(245,158,11,0.06)" }}
-          >
-            <p className="mb-3 text-[length:var(--fs-xl)]">🔒</p>
-            <h2 className="mb-3 text-[length:var(--fs-base)] font-bold" style={{ color: "var(--t1)" }}>
-              Your slot isn&apos;t confirmed yet
-            </h2>
-            {/* This screen used to say the slot was held only after the ₹299
-                was paid, and sent her to checkout. The consultation is free
-                since 23-Sep, so there is nothing to pay and nothing to refund.
-                It is now only reached when we cannot tell WHO she is (no
-                leadId), so the way forward is the intake form, not a payment. */}
-            <p className="mb-6 text-[length:var(--fs-3xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>
-              We could not match this link to your answers, so there is no slot held
-              against your name yet. Nothing to pay either way. Take the short intake
-              again and your calendar opens at the end.
-            </p>
-            <a
-              href="/decode/quiz"
-              className="block rounded-2xl px-5 py-4 text-[length:var(--fs-xs)] font-bold no-underline"
-              style={{
-                color: "#ffffff",
-                background: "linear-gradient(135deg, #96661a, #8a5d12)",
-                boxShadow: "0 12px 36px rgba(163, 114, 32,0.35)",
-              }}
-            >
-              Take the intake &amp; pick my time →
-            </a>
-            <p className="mt-4 text-[length:var(--fs-3xs)]" style={{ color: "#857c6d" }}>
-              Already booked? Open the link from your WhatsApp confirmation, or reply
-              there and we&apos;ll sort it out immediately.
-            </p>
-          </div>
-        )}
+        <FeeScreen
+          view={view}
+          leadId={ids.leadId}
+          onState={take}
+          onPay={() => setView((was) => ({ ...was, screen: "pay" }))}
+          onAskAgain={() => {
+            setView(LOADING);
+            void ask(ids);
+          }}
+        />
 
         <AnimatePresence mode="wait">
-          {access === "granted" && slot !== null && (
+          {view.screen === "open" && slot !== null && (
           <motion.div
             key="booking"
             initial={{ opacity: 0, y: 16 }}
@@ -718,9 +545,6 @@ export default function SessionBooked() {
                   </svg>
                 </div>
                 <p className="text-[length:var(--fs-3xs)] font-bold" style={{ color: "var(--t1)" }}>
-                  {/* Was "Payment received". Nobody pays for this call since
-                      23-Sep, so that line told her a transaction happened that
-                      did not. */}
                   {bookingHeading(step1Data?.name, { fromLink, slot })}
                 </p>
               </div>
@@ -738,10 +562,28 @@ export default function SessionBooked() {
               prefillEmail={step1Data?.email || ""}
               prefillPhone={step1Data?.phone || ""}
               recordingOk={recordingOk}
-              leadId={leadId}
-              orderId={orderId}
+              leadId={ids.leadId}
+              orderId={ids.orderId}
               slot={slot}
             />
+
+            {/* He gets a card on his desk and her message in WhatsApp. */}
+            <p className="mt-4 text-center text-[length:var(--fs-2xs)]">
+              <ChatLink
+                words={noTimeText(ids.leadId)}
+                style={{ display: "inline-block", padding: "12px 8px", color: "#6b6157", textDecoration: "underline", textUnderlineOffset: 3 }}
+                onTap={() => {
+                  fetch("/api/call-fee/no-time", {
+                    method: "POST",
+                    keepalive: true,
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ leadId: ids.leadId }),
+                  }).catch(() => { /* her message in WhatsApp still says it */ });
+                }}
+              >
+                None of these times suit me
+              </ChatLink>
+            </p>
           </motion.div>
           )}
         </AnimatePresence>

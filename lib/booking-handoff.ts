@@ -15,6 +15,9 @@
  * pushes nothing. The server Schedule from /api/cal-webhook is unaffected, and
  * carries the same id, so the booking is still counted once.
  *
+ * The browser `schedule` push also waits for the server's answer: only a
+ * booking whose Schedule the server sends gets one here (scheduleIsDue).
+ *
  * The event id is unchanged: `schedule_<uid>`, the id /api/cal-webhook sends.
  *
  * Pure functions, no imports, so `node --test` can load this file directly.
@@ -27,6 +30,7 @@ export const BOOKING_HANDOFF_MAX_AGE_MS = 30 * 60 * 1000;
 
 /** What a Cal.com booking uid looks like. Anything else is not a booking. */
 const UID_SHAPE = /^[A-Za-z0-9_-]{6,64}$/;
+export const isBookingUid = (uid: string): boolean => UID_SHAPE.test(uid);
 
 /** Longest name, date or time kept from a hand-off; anything longer is cut. */
 const TEXT_MAX = 120;
@@ -92,6 +96,35 @@ export function readHandoff(storage: HandoffStore | null | undefined, nowMs: num
     return { uid: v.uid, name: text(v.name), date: text(v.date), time: text(v.time) };
   } catch {
     return null;
+  }
+}
+
+/** How often the booked page asks about its Schedule, and for how long. */
+const ASK_EVERY_MS = 2_500;
+const ASK_FOR_MS = 45_000;
+
+/**
+ * Asks the server whether this booking's Schedule is due. It says "later"
+ * until Cal.com has told it about the booking, so the question is asked again
+ * for up to 45 seconds. An error counts as "later". Never throws.
+ */
+export async function scheduleIsDue(
+  uid: string,
+  clock: { now: () => number; wait: (ms: number) => Promise<unknown> } = {
+    now: Date.now,
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  },
+): Promise<boolean> {
+  const until = clock.now() + ASK_FOR_MS;
+  for (;;) {
+    let schedule: unknown;
+    try {
+      const res = await fetch(`/api/call-fee/schedule?uid=${encodeURIComponent(uid)}`, { cache: "no-store" });
+      schedule = res.ok ? ((await res.json()) as { schedule?: unknown }).schedule : "later";
+    } catch { /* asked again below */ }
+    if (schedule === "send") return true;
+    if (schedule === "no" || clock.now() + ASK_EVERY_MS > until) return false;
+    await clock.wait(ASK_EVERY_MS);
   }
 }
 

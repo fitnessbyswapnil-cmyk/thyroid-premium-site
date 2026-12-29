@@ -192,11 +192,11 @@ const ROWS: Record<FlagKey, Row> = {
     help: "Lets her quiz result go with the Book my call and I have a question buttons.",
     template: "assessment_result_v3",
   },
-  nudge_templates_approved: {
+  call_nudge_templates_approved: {
     kind: "approval",
     label: "Booking reminder templates",
-    help: "Lets the two reminders go to a woman who finished the quiz and did not book: the next day, and once more between day 3 and day 10. Off: neither goes. When you turn it on, women from the last 10 days who have not booked get theirs.",
-    template: "free_booking_nudge_v2 and free_booking_nudge_day3_v2",
+    help: "Lets the two reminders go to a woman who finished the quiz and did not book: the next day, and once more between day 3 and day 10. A woman who paid the call fee never gets them. Off: neither goes. When you turn it on, women from the last 10 days who have not booked get theirs.",
+    template: "call_nudge_day1_v1 and call_nudge_day3_v1",
     until: "Until it is, neither reminder goes.",
   },
   cancel_page_template_approved: {
@@ -205,6 +205,13 @@ const ROWS: Record<FlagKey, Row> = {
     help: "Her Pick a new time button opens your own booking page instead of Cal.com.",
     template: "booking_cancelled_v3",
     until: "Until it is, the cancel message goes as it does today.",
+  },
+  fee_received_template_approved: {
+    kind: "approval",
+    label: "Call fee received",
+    help: "Lets the message go to a woman who paid the call fee and did not pick a time: 10 minutes after the payment, and once more the next morning at 10.",
+    template: "call_fee_received_v1",
+    until: "Until it is, this message does not go.",
   },
   followups_enabled: { kind: "later", label: "Automatic follow-ups", help: "Follow-ups stay one tap each, sent by you." },
   onboarding_enabled: { kind: "later", label: "Onboarding messages", help: "Onboarding stays a button you press." },

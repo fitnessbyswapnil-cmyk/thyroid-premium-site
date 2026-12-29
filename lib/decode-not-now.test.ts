@@ -1,14 +1,13 @@
 /**
  * "Not now" on /decode.
  *
- * A woman who answers "In a month or two" or "Just exploring for now" sees her
+ * A woman who answers "Just exploring for now" sees her
  * score with the way back to /decode and an Instagram follow link in it
  * (ScoreReport's "later" mode; lib/score-screen.test.ts draws it). On a return
  * visit with no stored score there is no picture, so a card says it: "Come back
- * when you are ready." No booking, and no WhatsApp nudge (24-Dec-2026, the
- * owner's ₹20,000 brief). From 28-Nov-2026 (D7) until then she saw the same
- * free booking as everyone else, framed as no rush, and got the day-3 nudge.
- * Before that she was sent to /webinar, which is retired.
+ * when you are ready." No booking, and no WhatsApp nudge (24-Dec-2026). "In a
+ * month or two" was held back with her until 29-Dec-2026; she may book now
+ * (lib/decode-gate.test.ts).
  *
  * The nudge rules themselves are tested in lib/free-booking-nudge.test.ts.
  * This file holds the two places those rules could be undone without a
@@ -37,7 +36,7 @@ const between = (src: string, from: string, to: string): string => {
   return end < 0 ? "" : src.slice(start, end);
 };
 
-const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : askTalk ? (");
+const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : askTalk || noTimes ? (");
 const NOT_NOW_WITH_SCORE = between(QUIZ, ") : gatedOut && !noScore ? (", ") : gatedOut ? (");
 const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut && !noScore ? (");
 
@@ -56,7 +55,7 @@ test("the not-now screen offers no booking at all", () => {
   const live = code(NOT_NOW_SCREEN);
   assert.doesNotMatch(live, /<ScheduleClient\b/);
   assert.doesNotMatch(live, /<NextSteps\b/);
-  assert.doesNotMatch(live, /Book my free session|#next-step|cal\.com/i);
+  assert.doesNotMatch(live, /CALL_FEE|pick your time|#next-step|cal\.com/i);
   // Nothing around it sells the call either: the old no-rush framing is gone
   // from the quiz and from the steps list.
   assert.doesNotMatch(code(QUIZ), /notNow|noRush|No rush|Not starting yet\?|Not booking today\?/);
@@ -100,7 +99,7 @@ test("a retake is a new lead: what this device remembers belongs to one lead id 
   assert.match(QUIZ, /const \[leadId, setLeadId\] = useState\(""\);/);
   assert.match(QUIZ, /const id = leadId \|\| `dq_\$\{Date\.now\(\)\}_/);
   assert.match(QUIZ, /if \(!v \|\| v\.leadId !== leadId\) return "";/);
-  assert.deepEqual([...QUIZ.matchAll(/recallGateOutcome\((\w+)\)/g)].map((m) => m[1]), ["id", "id"], "read only for the lead id in her link");
+  assert.deepEqual([...QUIZ.matchAll(/recallGateOutcome\((\w+)\)/g)].map((m) => m[1]), ["id"], "read only for the lead id in her link");
 });
 
 test("the not-now copy keeps the copy rules: no fee, no em dash, no banned words", () => {
@@ -132,8 +131,8 @@ test("the next-morning nudge is stage 1 rules, the day-3 nudge is stage 2 rules"
     assert.doesNotMatch(code(call), /minAgeHours|maxAgeDays|includeNurture/, `${name}: no override`);
   }
   // And each plan goes out under the template it was written for.
-  assert.match(ROUTE, /const FREE_NUDGE_TEMPLATE = "free_booking_nudge_v2";/);
-  assert.match(ROUTE, /const FREE_NUDGE_TEMPLATE2 = "free_booking_nudge_day3_v2";/);
+  assert.match(ROUTE, /const FREE_NUDGE_TEMPLATE = "call_nudge_day1_v1";/);
+  assert.match(ROUTE, /const FREE_NUDGE_TEMPLATE2 = "call_nudge_day3_v1";/);
   assert.match(ROUTE, /template: FREE_NUDGE_TEMPLATE, candidates: freeNudgePlan\.candidates/);
   assert.match(ROUTE, /template: FREE_NUDGE_TEMPLATE2, candidates: freeNudge2Plan\.candidates/);
 });
@@ -161,7 +160,7 @@ test("the money screen offers no booking at all", () => {
   const live = code(MONEY_SCREEN);
   assert.doesNotMatch(live, /<ScheduleClient\b/);
   assert.doesNotMatch(live, /<NextSteps\b/);
-  assert.doesNotMatch(live, /Book my free session|#next-step|cal\.com/i);
+  assert.doesNotMatch(live, /CALL_FEE|pick your time|#next-step|cal\.com/i);
   // The score picture's own times and button: only "book" mode draws them
   // (lib/score-screen.test.ts), and only a woman who can book is in it.
   assert.match(QUIZ, /const booking = done && !already && !gatedOut && !moneyGated;/);
@@ -197,20 +196,17 @@ test("the money copy keeps the copy rules: no price, no em dash, no banned words
 test("the money gate is decided from her answers by id, remembered, and announced to the dataLayer only", () => {
   assert.match(QUIZ, /const outcome = gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\);\s*rememberGateOutcome\(id, outcome\);/);
   assert.match(QUIZ, /gateOutcome: outcome,/, "the outcome rides to /api/quiz-lead for the Gate Outcome column");
-  assert.match(QUIZ, /strictestGateOutcome\(remembered, gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\)\)/);
+  assert.match(QUIZ, /: gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\);\s*const moneyGated = /, "the answers she just gave decide");
   // One event for both gates (lib/decode-gate-event.test.ts runs it).
   assert.match(QUIZ, /const nurtured = gatedOut \|\| moneyGated;/);
   assert.match(QUIZ, /if \(nurtured && !already\) pushDL\(\{ event: "decode_gate_nurture" \}\);/);
-  // The resume link (and her WhatsApp "View my result" button) must show the
-  // same screen: the sheet's verdict is read, and can only make it stricter.
-  assert.match(QUIZ, /const fromSheet = normalizeGateOutcome\(d\?\.gate\);/);
-  assert.match(QUIZ, /setRemembered\(\(prev\) => strictestGateOutcome\(prev, fromSheet\)\);/);
+  // What the resume link shows is run in lib/decode-quiz-walk.test.ts.
 });
 
 test("the money gate sends no Meta event of its own", () => {
   // QuizComplete and Lead stay exactly as they are for every outcome; the gate
   // only changes what she is shown and which WhatsApp follows.
-  const block = between(QUIZ, "const shownGate: GateOutcome = done", "const hasReport");
+  const block = between(QUIZ, "const shownGate: GateOutcome =", "const hasReport");
   assert.ok(block.length > 0);
   assert.doesNotMatch(block, /trackLead|fbq|sendServerEvent|QualifiedSchedule|Schedule\b/);
 });

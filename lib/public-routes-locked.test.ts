@@ -11,8 +11,8 @@
  *  - GET /api/leads/[leadId]: her first name only.
  *  - GET /api/lead-status: found, booked, sessionDate, gate, score, and the two
  *    numbers on her own result screen (patternScore, markersHit). No name, no Paid.
- *  - GET /api/booking-access: allowed, and gated when her saved gate turned her
- *    away. No Cashfree call; one read of six Leads columns.
+ *  - GET /api/booking-access: the state of her call fee, and allowed. The rules
+ *    and the answers are run end to end in lib/fee-state-live.test.ts.
  *
  * The pure rules are called directly. The wiring (what a route reads, what a
  * page reads back) is checked in the source, because the risk is a page or
@@ -23,7 +23,6 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isLeadIdShape, leadFirstName, leadStatusFrom } from "./lead-lookup.ts";
-import { bookingAccessVerdict } from "./booking-access.ts";
 import { BUDGET_30_TO_50 } from "./budget-answers.ts";
 
 const root = (p: string) => join(import.meta.dirname, "..", p);
@@ -247,28 +246,27 @@ test("the /decode resume link reads only firstName and booked", () => {
   assert.doesNotMatch(quiz, /Your payment is already received|already paid for/, "the paid-only branch is gone (D1)");
 });
 
-test("/session-booked reads only firstName from the lead lookup", () => {
+test("/session-booked takes only her first name and lead id from the access answer, and asks for no lead", () => {
   const page = code("app/session-booked/page.tsx");
-  const at = page.indexOf("fetch(`/api/leads/");
-  assert.ok(at > 0);
-  const block = page.slice(at, page.indexOf(".catch", at));
-  assert.match(block, /data\?\.firstName/);
-  assert.doesNotMatch(block, /data\.(name|phone|email)\b|data\?\.(name|phone|email)\b/);
+  assert.doesNotMatch(page, /\/api\/leads\/|\/api\/lead-status/);
+  assert.match(page, /answer\?\.firstName/);
+  assert.doesNotMatch(page, /answer\??\.(name|phone|email)\b/);
 });
 
-// ── GET /api/booking-access: no Cashfree, allowed or gated only ─────────────
+// ── GET /api/booking-access: the state of her call fee and nothing else ──────
 
-test("booking access: a lead id or an order id opens the calendar, neither keeps it shut", () => {
-  assert.deepEqual(bookingAccessVerdict({ leadId: "dq_1764512345678_ab12cd" }), { allowed: true, via: "free_consultation" });
-  assert.deepEqual(bookingAccessVerdict({ leadId: "dq_1", orderId: "thyroid_x" }), { allowed: true, via: "free_consultation" });
-  assert.deepEqual(bookingAccessVerdict({ orderId: "thyroid_dq_1_1700000000000" }), { allowed: true, via: "order_id" });
-  assert.deepEqual(bookingAccessVerdict({}), { allowed: false, via: "none" });
-  assert.deepEqual(bookingAccessVerdict({ leadId: "  ", orderId: "" }), { allowed: false, via: "none" });
-});
-
-test("/api/booking-access calls no Cashfree and answers only allowed or gated", () => {
+test("/api/booking-access answers only the fee's state and allowed, and only an open state allows", () => {
   const src = code("app/api/booking-access/route.ts");
-  assert.doesNotMatch(src, /fetch\(|cashfree|CASHFREE_|googleapis|spreadsheets/i);
-  assert.match(src, /bookingAccessVerdict\(/);
-  assert.deepEqual([...src.matchAll(/NextResponse\.json\((\{[^}]*\})/g)].map((m) => m[1]), ["{ allowed: false, gated: true }", "{ allowed }"]);
+  assert.deepEqual([...src.matchAll(/NextResponse\.json\((\{[^}]*\})/g)].map((m) => m[1]), ['{ ...state, allowed: state.state === "open" }']);
+  assert.match(src, /const state = await feeState\(/);
+  assert.doesNotMatch(src, /Paid|Session Date|Booking Status|Gate Outcome|fetch\(|catch/, "no older rule and no read of its own");
+});
+
+test("the two call-fee POST routes take a lead id and her yes to the Terms, never an amount", () => {
+  for (const f of ["app/api/call-fee/order/route.ts", "app/api/call-fee/no-time/route.ts"]) {
+    const src = code(f);
+    assert.match(src, /await feeRequestBody\(req\)/, f);
+    assert.doesNotMatch(src, /amount|req\.json\(/i, f);
+    assert.deepEqual([...src.matchAll(/body\.(\w+)/g)].map((m) => m[1]).filter((k) => !["leadId", "termsAccepted", "pageUrl"].includes(k)), [], f);
+  }
 });
