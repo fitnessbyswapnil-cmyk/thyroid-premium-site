@@ -627,23 +627,8 @@ test("the page, the quiz and the result say what a coach does, in these words", 
     "the line under the method heading; the highlighted phrase is unchanged",
   );
 
-  // The result: what the score means, in the quiz.
+  // The result.
   const quiz = rendered("app/decode/DecodeQuiz.tsx");
-  assert.ok(
-    quiz.includes(
-      "Most women who score this high have a report they were told is &ldquo;normal&rdquo; and a weight that still will not move. In 60 minutes I go through yours with you, in plain words, and tell you <strong>what to change first</strong>.",
-    ),
-  );
-  assert.ok(
-    quiz.includes(
-      "You do not have a blood report yet, and that is fine. In the session I tell you <strong>which tests are worth asking your doctor about</strong>, and we work from your answers until the results are in.",
-    ),
-  );
-  // Said once, above the booking card, on each of the two screens that offer
-  // one. It sat inside the score card until 24-Dec-2026.
-  assert.match(quiz, /const meaningNote = meaning \? \(\s*<p className="[^"]*">\s*\{meaning\}\s*<\/p>\s*\) : null;/);
-  assert.equal((quiz.match(/<NextSteps \/>\s*\{meaningNote\}/g) ?? []).length, 2, "directly under the next-step heading");
-  assert.equal((quiz.match(/\{meaningNote\}/g) ?? []).length, 2);
 
   // The standing line. The score screen says it in the owner's shorter words
   // (24-Dec-2026, his brief), typed once and drawn for every woman with a

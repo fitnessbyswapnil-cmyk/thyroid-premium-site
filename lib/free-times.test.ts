@@ -7,7 +7,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { FREE_TIMES_SHOWN, isSlot, noneOpen, openTimes, timeLabel, timeParts } from "./free-times.ts";
+import { calendarWeeks, isSlot, noneOpen, openTimes, timeLabel, timeParts } from "./free-times.ts";
 import { FREE_CALL_BOOKING_URL } from "./whatsapp.ts";
 
 const NOW = Date.parse("2026-12-24T06:00:00.000Z"); // 11:30 am in India
@@ -166,6 +166,36 @@ test("the arithmetic agrees with the platform's own India clock for every hour o
   }
 });
 
+// ── The calendar ────────────────────────────────────────────────────────────
+
+test("the calendar: whole weeks from Monday, each time once under its own day in India", () => {
+  const times = [
+    "2026-12-30T07:30:00.000Z", // Wed 30 Dec, 1 pm
+    "2026-12-31T18:29:00.000Z", // Thu 31 Dec, 11:59 pm
+    "2026-12-31T18:30:00.000Z", // Fri 1 Jan, midnight
+    "2027-01-05T04:30:00.000Z", // Tue 5 Jan
+  ];
+  const weeks = calendarWeeks(times);
+  assert.deepEqual(weeks.map((w) => w.map((d) => d.date)), [[28, 29, 30, 31, 1, 2, 3], [4, 5, 6, 7, 8, 9, 10]]);
+  assert.deepEqual(weeks.map((w) => [w[0].label, w[6].label]), [["Mon, 28 Dec", "Sun, 3 Jan"], ["Mon, 4 Jan", "Sun, 10 Jan"]]);
+  const open = weeks.flat().filter((d) => d.times.length);
+  assert.deepEqual(open.map((d) => [d.label, d.times]), [
+    ["Wed, 30 Dec", [times[0]]], ["Thu, 31 Dec", [times[1]]], ["Fri, 1 Jan", [times[2]]], ["Tue, 5 Jan", [times[3]]],
+  ]);
+  assert.deepEqual(calendarWeeks([]), []);
+});
+
+test("the calendar agrees with timeParts for every hour of a year, whatever the first day is", () => {
+  for (let d = 0; d < 366; d++) {
+    const times = [0, 5, 11, 18, 19, 23, 40, 24 * 9].map((h) => new Date(NOW + d * 86_400_000 + h * 3_600_000).toISOString());
+    const weeks = calendarWeeks(times);
+    assert.ok(weeks.length <= 3 && weeks.every((w) => w.length === 7 && w[0].label.startsWith("Mon") && w[6].label.startsWith("Sun")));
+    assert.ok(weeks[0].some((x) => x.times.length) && weeks.at(-1)!.some((x) => x.times.length), "no empty week at either end");
+    assert.deepEqual(weeks.flat().flatMap((x) => x.times), times);
+    for (const x of weeks.flat()) for (const t of x.times) assert.equal(timeParts(t).day, x.label);
+  }
+});
+
 // ── GET /api/free-times ─────────────────────────────────────────────────────
 
 const ROUTE = "app/api/free-times/route.ts";
@@ -202,10 +232,11 @@ async function route(answer: () => Response | Promise<Response>) {
   };
 }
 
-test("the route gives the next open times, and no more than the screen shows", async () => {
+test("the route gives every open time, earliest first", async () => {
   const r = await route(calReply([4, 1, 3, 2, 5].map(inHours)));
-  assert.deepEqual(await r.get(), { times: [1, 2, 3].map(inHours) });
-  assert.equal(FREE_TIMES_SHOWN, 3);
+  assert.deepEqual(await r.get(), { times: [1, 2, 3, 4, 5].map(inHours) });
+  const many = Array.from({ length: 200 }, (_, n) => inHours(n + 1));
+  assert.deepEqual(await (await route(calReply(many))).get(), { times: many });
 });
 
 test("with fewer open it gives only those", async () => {

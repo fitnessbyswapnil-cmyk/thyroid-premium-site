@@ -390,20 +390,18 @@ export default function ScheduleClient({
           </p>
         ) : null}
 
-        <h1 style={{
+        {/* Her picked time is masked in session recordings, like her name. */}
+        <h1 data-clarity-mask={pickedTime ? "true" : undefined} style={{
           fontFamily: "var(--font-display), Georgia, serif", fontSize: "clamp(27px,6.6vw,38px)",
           lineHeight: 1.16, color: INK1, textAlign: "center", margin: "0 0 14px", fontWeight: 600,
         }}>
-          {pickedTime ? "Confirm your time" : heading}
+          {pickedTime || heading}
         </h1>
 
-        {/* Her picked time is masked in session recordings, like her name. */}
-        <p data-clarity-mask={pickedTime ? "true" : undefined} style={{
+        <p style={{
           fontSize: 16, lineHeight: 1.55, color: INK2, textAlign: "center", margin: "0 0 26px",
         }}>
-          {pickedTime
-            ? `${pickedTime}. Check your name and number, then pay and confirm this time.`
-            : subheading}
+          {pickedTime ? "60 minutes, one to one with Swapnil" : subheading}
         </p>
 
         <div style={{
@@ -458,9 +456,6 @@ export default function ScheduleClient({
               placeholder="you@example.com" inputMode="email" autoComplete="email"
             />
             {errs.email && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.email}</p>}
-            <p style={{ fontSize: 12.5, color: INK2, marginTop: 6 }}>
-              So you only type your details once. The calendar is filled in for you.
-            </p>
           </div>
 
           {showPhone ? (
@@ -525,6 +520,7 @@ export default function ScheduleClient({
             <PayStep
               leadId={leadId}
               askThyroid={presetThyroid === NO_THYROID_ANSWER}
+              timePicked={!!pickedTime}
               beforePay={beforePay}
               onState={onState}
             />

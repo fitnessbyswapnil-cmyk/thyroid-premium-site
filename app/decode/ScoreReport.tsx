@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { NURTURE_INSTAGRAM_URL, NURTURE_MONEY_RETURN_PATH } from "../../lib/decode-gate";
 import { OFFER_VIDEO } from "../../lib/call-videos";
-import { timeLabel, timeParts } from "../../lib/free-times";
+import { calendarWeeks, timeParts } from "../../lib/free-times";
 import { CALL_FEE_TEXT } from "../lib/pricing";
 import TalkFirst from "./TalkFirst";
 import { startScale, type ScaleHandle } from "./score-scale";
@@ -15,10 +15,11 @@ import { startScale, type ScaleHandle } from "./score-scale";
  * answers shows its name, pushes the pointer to the right and shrinks the
  * flame. The pointer stops at her score. Holding the flame shows the goal.
  * Under the picture come the signs as chips with one line each, then, when she
- * can book, three open call times and the button to the booking form, where she
- * pays. Where the quiz asks for it, "Talk at home first." (TalkFirst.tsx) stands
- * there until she asks for the times. With no free time in the calendar there is
- * no button: "New times open soon".
+ * can book, a calendar of the open call times. One tap on a time takes her to
+ * the booking form, where she pays. Only when the times could not be read is
+ * there a button to that form instead. Where the quiz asks for it, "Talk at home
+ * first." (TalkFirst.tsx) stands there until she asks for the times. With no free
+ * time in the calendar there is neither: "New times open soon".
  *
  * The canvas is drawn by score-scale.ts. This file holds the words and what
  * she can tap. The look is in premium/score-scale.css.
@@ -72,6 +73,14 @@ const START: Picture = { sign: -1, landed: 0, ended: false, sel: -1, view: "scor
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** To the booking form (BookingPlace), with the keyboard's place in it. False when it is not on the page. */
+function goToForm(): boolean {
+  const el = document.getElementById("next-step");
+  el?.focus({ preventScroll: true });
+  el?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  return !!el;
+}
+
 function Face({ className, fill, mouth, ref }: { className: string; fill: string; mouth: string; ref: Ref<SVGSVGElement> }) {
   return (
     <svg ref={ref} viewBox="0 0 100 100" aria-hidden="true" className={className}>
@@ -90,21 +99,22 @@ type Props = {
   total: number;
   /** null when she came back from the WhatsApp link: the score survives, her taps do not. */
   markers: Marker[] | null;
-  /** "book": times and the booking button. "later": the way back for when she
+  /** "book": the calendar. "later": the way back for when she
    *  can start. "plain": the picture only. */
   mode: "book" | "later" | "plain";
-  /** The next open call times, UTC ISO. */
+  /** The open call times, UTC ISO, earliest first. */
   times: string[];
-  /** The calendar holds no free time: one line in place of the times and the button. */
+  /** The calendar holds no free time: one line in place of it. */
   noTimes?: boolean;
+  /** The times could not be read: a button to the booking form in place of the calendar. */
+  unread?: boolean;
   /** The time she picked, or "". */
   picked: string;
   onPick(iso: string): void;
   /** She said someone at home decides with her: one line above the times. */
   together?: boolean;
   /** Set while she is asked to talk at home first ("book" only): that block
-   *  stands in place of the question, the times and the booking button. Called
-   *  when she asks for the times. */
+   *  stands in place of the calendar. Called when she asks for the times. */
   talkFirst?: () => void;
   /** Her budget answer, for the message that block opens. Not shown here. */
   range?: string;
@@ -117,14 +127,21 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, together, talkFirst, range, under }: Props) {
+function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, onPick, together, talkFirst, range, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<HTMLDivElement>(null);
+  const byArrow = useRef(false);
   const handleRef = useRef<ScaleHandle | null>(null);
   const [pic, setPic] = useState(START);
+  // The calendar day she tapped, and how often a tap has asked for the form.
+  const [tappedDay, setTappedDay] = useState("");
+  const [goes, setGoes] = useState(0);
+  // Set when she taps a time that has passed since the page was opened: only
+  // later times are shown from then on.
+  const [after, setAfter] = useState(0);
 
   // The signs found, in the order the picture reveals them: last in the list first.
   const found = markers ? markers.filter((m) => m.hit).reverse() : null;
@@ -182,8 +199,8 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
   }, [pic.sel]);
 
   // The times take the place of "Talk at home first." when she asks for them:
-  // the first time (or, with none, the booking button) gets the focus, and the
-  // page glides until the question and the times are in the middle.
+  // the chosen day (or, with none, the booking button) gets the focus, and the
+  // page glides until the calendar is at the top.
   const asking = mode === "book" && !!talkFirst;
   const wasAsking = useRef(false);
   useEffect(() => {
@@ -192,10 +209,15 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
     wasAsking.current = false;
     if (mode !== "book") return;
     const call = callRef.current;
-    const first = call?.querySelector("input") ?? call?.nextElementSibling?.querySelector("a");
+    const first = call?.querySelector<HTMLElement>(".scale-day input:checked") ?? call?.nextElementSibling?.querySelector("a");
     first?.focus({ preventScroll: true });
-    call?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
+    call?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }, [asking, mode]);
+
+  // A tapped time: the page glides to the booking form, which now shows it.
+  useEffect(() => {
+    if (goes) goToForm();
+  }, [goes]);
 
   const hold = (on: boolean) => {
     if (!pic.ended || !signs || on === (pic.view === "goal")) return;
@@ -203,16 +225,22 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
     setPic((x) => ({ ...x, view: on ? "goal" : "after" }));
   };
 
+  const stillOpen = (iso: string) => Date.parse(iso) > Date.now();
   const pickTime = (iso: string) => {
+    if (!stillOpen(iso)) { setAfter(Date.now()); return; }
     onPick(iso);
     handleRef.current?.booked();
     setPic((x) => ({ ...x, view: "booked" }));
   };
 
+  const weeks = calendarWeeks(times.filter((t) => Date.parse(t) > after));
+  const openDays = weeks.flat().filter((d) => d.times.length > 0);
+  const day = openDays.find((d) => d.label === tappedDay) ?? openDays.find((d) => d.times.includes(picked)) ?? openDays[0];
+
   const count = pic.sign + 1;
   const head =
     pic.view === "goal" ? "This is the goal."
-    : pic.view === "booked" ? "Good. Now book it."
+    : pic.view === "booked" ? "Your time is picked."
     : pic.ended ? (signs === 0 ? "No signs found." : signs === 1 ? "1 sign slows fat loss." : `${signs} signs slow fat loss.`)
     : pic.sign < 0 ? "Full fat burning."
     : names ? names[pic.sign]
@@ -311,44 +339,63 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
       {!asking && mode !== "plain" && (
         <>
           <div ref={callRef} className="scale-call">
-            <h3>{signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
-            <p>
-              {mode === "book"
-                ? "I answer this on the call. If I can help you, I also show you the coaching and the fee."
-                : "I answer that on the call, when you can start within 30 days."}
-            </p>
-            {mode === "book" && noTimes && <p className="scale-together">New times open soon</p>}
+            <h3>{mode === "book" ? (noTimes ? "New times open soon" : "Pick your call time") : signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
+            {mode === "later" && <p>I answer that on the call, when you can start within 30 days.</p>}
+            {mode === "book" && !noTimes && <p>60 minutes, {CALL_FEE_TEXT}</p>}
             {!noTimes && mode === "book" && together && (
               <p className="scale-together">You decide together. Pick a time when they can join for 15 minutes.</p>
             )}
-            {mode === "book" && times.length > 0 && (
-              <div className="scale-times" role="radiogroup" aria-label="Open call times" data-clarity-mask="true">
-                {times.map((iso, n) => {
-                  const { day, time } = timeParts(iso);
-                  return (
-                    <label key={iso} className="scale-time">
-                      <input type="radio" name="scale-time" value={n} checked={picked === iso} onChange={() => pickTime(iso)} />
-                      <span>{day} <b>{time}</b></span>
+            {mode === "book" && day && (
+              <div className="scale-cal" data-clarity-mask="true">
+                <div className="scale-week" aria-hidden="true">
+                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <span key={d}>{d}</span>)}
+                </div>
+                <div className="scale-days" role="radiogroup" aria-label="Days">
+                  {weeks.flat().map((d, n) => (
+                    <label key={d.label} className="scale-day">
+                      <input
+                        type="radio"
+                        name="scale-day"
+                        value={n}
+                        aria-label={d.label}
+                        disabled={!d.times.length}
+                        checked={d === day}
+                        onChange={() => setTappedDay(d.label)}
+                      />
+                      <span>{(n === 0 || d.date === 1) && <small>{d.month}</small>}{d.date}</span>
                     </label>
-                  );
-                })}
+                  ))}
+                </div>
+                <div className="scale-times" role="radiogroup" aria-label={`Open call times, ${day.label}`}>
+                  {day.times.map((iso, n) => (
+                    <label key={iso} className="scale-time">
+                      {/* A tap goes to the form. The arrow keys only move the choice; Enter or Space goes. */}
+                      <input
+                        type="radio"
+                        name="scale-time"
+                        value={n}
+                        checked={picked === iso}
+                        onChange={() => pickTime(iso)}
+                        onKeyDown={(e) => {
+                          byArrow.current = e.key.startsWith("Arrow");
+                          if (e.key !== "Enter") return;
+                          pickTime(iso);
+                          if (stillOpen(iso)) setGoes((x) => x + 1);
+                        }}
+                        onKeyUp={() => { byArrow.current = false; }}
+                        onClick={() => { if (!byArrow.current && stillOpen(iso)) setGoes((x) => x + 1); }}
+                      />
+                      <span>{timeParts(iso).time}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
             )}
           </div>
-          {!(mode === "book" && noTimes) && <div className="scale-go">
+          {(mode === "later" || (!noTimes && !day && (unread || after > 0))) && <div className="scale-go">
             {mode === "book" ? (
-              <a
-                href="#next-step"
-                className="scale-cta"
-                onClick={(e) => {
-                  const el = document.getElementById("next-step");
-                  if (!el) return;
-                  e.preventDefault();
-                  el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
-                }}
-              >
-                {/* The picked time is drawn by CSS from data-when, so it is not in the link's text. */}
-                {picked ? <span data-when={timeLabel(picked)} data-clarity-mask="true">Pay {CALL_FEE_TEXT} and book</span> : <span>Pay {CALL_FEE_TEXT} and pick your time</span>}
+              <a href="#next-step" className="scale-cta" onClick={(e) => { if (goToForm()) e.preventDefault(); }}>
+                <span>Pay {CALL_FEE_TEXT} and pick your time</span>
               </a>
             ) : (
               <a href={NURTURE_MONEY_RETURN_PATH} className="scale-cta scale-cta--quiet">
@@ -378,13 +425,12 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
   );
 }
 
-/** The heading over the booking form, and where the score screen's button lands.
- *  Shown only above a booking: a gated woman (lib/decode-gate.ts) sees none. */
-export function NextSteps() {
+/** Around the booking form: where a tapped time and the score screen's button land.
+ *  Drawn only for a booking: a gated woman (lib/decode-gate.ts) sees none. */
+export function BookingPlace({ children }: { children: ReactNode }) {
   return (
-    <div id="next-step" className="mx-auto mt-12 w-full max-w-[560px] text-left" style={{ scrollMarginTop: 16 }}>
-      <p className="next-steps__label">Your next step</p>
-      <h2 className="section-title mx-auto mt-2 text-balance text-center">Book your Thyroid Root Cause Session</h2>
+    <div id="next-step" tabIndex={-1} role="group" aria-label="Book your call" className="mt-6 text-left" style={{ scrollMarginTop: 12, outline: "none" }}>
+      {children}
     </div>
   );
 }

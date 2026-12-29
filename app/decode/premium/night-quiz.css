@@ -204,11 +204,6 @@
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz > div[class~="p-6"] a {
   font-weight: 600 !important;
 }
-/* The title over the booking card sits in a 560px column, so it stops growing sooner. */
-.theme-clinic.decode-premium.look-night.decode-quiz-page #next-step .section-title {
-  max-width: 16ch;
-  font-size: clamp(33px, 1.4vw + 28px, 46px);
-}
 /* The dash for a sign that was not found: 4:1 on the card. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz li:not([data-hit]) > span[aria-hidden="true"] > span:last-child:not(:first-child) {
   background: rgba(247, 243, 234, 0.5);

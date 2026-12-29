@@ -43,7 +43,7 @@ const STUBS: Record<string, string> = {
     "export const useTurnstile = () => globalThis.__gate.bot; export const TurnstileBox = () => null; export const loadTurnstile = async () => null;" +
     "export const postWithBotCheck = async () => Response.json({ ok: true }); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
-  "./ScoreReport": 'export default function ScoreReport() {} export function NextSteps() {} export const COACHING_LINE = "";',
+  "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
   "./DecodeQuiz.module.css": "export default new Proxy({}, { get: (_, k) => String(k) });",
 };
@@ -223,7 +223,7 @@ test("a woman who can book gives no gate event", async () => {
   for (const start of [CAN_START, "In a month or two"]) {
     const v = new Visit();
     await v.toScore([start]);
-    assert.ok(v.shows("ScheduleClient") && v.shows("NextSteps"), "she is offered the call");
+    assert.ok(v.shows("ScheduleClient") && v.shows("BookingPlace"), "she is offered the call");
     assert.deepEqual(gateEvents(v), [], start);
   }
 });
