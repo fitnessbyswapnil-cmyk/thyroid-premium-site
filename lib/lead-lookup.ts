@@ -35,6 +35,11 @@ export function isLeadIdShape(id: unknown): id is string {
   return typeof id === "string" && LEAD_ID_SHAPE.test(id);
 }
 
+/** "Test" from "Test Woman". "" when there is no name. */
+export function leadFirstNameOf(name: string | null | undefined): string {
+  return String(name ?? "").trim().split(/\s+/)[0] ?? "";
+}
+
 /**
  * Her first name, from rows read as Leads!B:C (index 0 = Lead ID, 1 = Name).
  * Row 0 is the header. null = no row carries this id.
@@ -45,7 +50,7 @@ export function leadFirstName(rows: (string[] | undefined)[], leadId: string): s
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
     if (!row || String(row[0] ?? "").trim() !== wanted) continue;
-    return String(row[1] ?? "").trim().split(/\s+/)[0] ?? "";
+    return leadFirstNameOf(row[1]);
   }
   return null;
 }

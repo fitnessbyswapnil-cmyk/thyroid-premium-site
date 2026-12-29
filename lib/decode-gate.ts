@@ -4,15 +4,16 @@
  * The /decode gate: what a woman is offered after her score, decided from her
  * answers. Three outcomes.
  *
- * "eligible": her score, then the free booking.
+ * "eligible": her score, then the call fee and the calendar.
  *
  * "nurture_timing" ("not now", D7, 28-Nov-2026). The timing question asks
- * when she would want to start. "In a month or two" and "Just exploring for
- * now" see exactly the same score, and since 24-Dec-2026 (owner) no booking:
- * the calls are kept for women who can start within 30 days. She gets "Come
- * back when you are ready.", an Instagram follow (NURTURE_INSTAGRAM_URL below)
- * and the way back to /decode. Until then she saw the same free booking as
- * everyone else, framed as no rush.
+ * when she would want to start. "Just exploring for now" sees exactly the same
+ * score and no booking. She gets "Come back when you are ready.", an Instagram
+ * follow (NURTURE_INSTAGRAM_URL below) and the way back to /decode. "In a
+ * month or two" was held back too from 24-Dec-2026 until the call fee
+ * (29-Dec-2026, owner): now she may pay and book, because the fee shows that
+ * she means it. Her older rows still say nurture_timing, so savedGate() below
+ * reads her answers before the saved outcome.
  *
  * "nurture_money" (7-Dec-2026, owner approved: the M of Aakash Varma's PUMA
  * filter). The budget question asks how much she can invest in her coaching.
@@ -63,11 +64,8 @@ export const NURTURE_MONEY_RETURN_PATH = "/decode";
 
 export type GateOutcome = "eligible" | "nurture_timing" | "nurture_money";
 
-/** The two timing answers that mean "not now". Verbatim from the quiz. */
-export const NURTURE_TIMING_ANSWERS: readonly string[] = [
-  "In a month or two",
-  "Just exploring for now",
-];
+/** The timing answer that means "not now". Verbatim from the quiz. */
+export const NURTURE_TIMING_ANSWERS: readonly string[] = ["Just exploring for now"];
 
 /**
  * The budget answer that means "I cannot pay for coaching now": the same
@@ -97,6 +95,15 @@ export function gateOutcome(answers: GateAnswers | null | undefined): GateOutcom
   const t = norm(answers?.timing);
   if (t && NURTURE_TIMING_ANSWERS.some((a) => norm(a) === t)) return "nurture_timing";
   return "eligible";
+}
+
+/**
+ * The gate of a saved quiz: her answers under today's rule, and the saved
+ * outcome only when the row holds neither answer.
+ */
+export function savedGate(saved: GateAnswers & { outcome?: string | null }): GateOutcome {
+  if (norm(saved.timing) || norm(saved.budget)) return gateOutcome(saved);
+  return normalizeGateOutcome(saved.outcome) || "eligible";
 }
 
 /** Parse a Gate Outcome cell. "" for a legacy row that predates the column. */

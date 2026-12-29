@@ -8,6 +8,15 @@
 export const SESSION_PRICE = 299;
 
 /**
+ * The fee for the 60-minute consultation call, in rupees. The server charges
+ * this amount and every page, message and term reads it from here.
+ */
+export const CALL_FEE = 199;
+
+/** The fee as a visitor reads it: "₹199". */
+export const CALL_FEE_TEXT = `₹${CALL_FEE}`;
+
+/**
  * What a booked consultation is worth in REPORTED revenue.
  *
  * The 1-1 thyroid fat loss call is free, so every Schedule must report zero.
