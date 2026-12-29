@@ -469,8 +469,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // The open call times (UTC ISO) from /api/free-times, and the one she
   // tapped under her score. `picked` goes to the booking card and nowhere else.
   // `noTimes`: the calendar was read and holds no free time.
+  // `unread`: it was asked for and gave no answer she can use.
   const [times, setTimes] = useState<string[]>([]);
   const [noTimes, setNoTimes] = useState(false);
+  const [unread, setUnread] = useState(false);
   const [picked, setPicked] = useState("");
   // She has asked for the times under "Talk at home first."
   // (talksAtHomeFirst). A fresh quiz starts without it.
@@ -711,14 +713,21 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     timesAsked.current = true;
     const stop = new AbortController();
     const limit = window.setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
+    let answered = false;
     fetch("/api/free-times", { signal: stop.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { times?: unknown; failed?: boolean } | null) => {
-        if (Array.isArray(d?.times)) setTimes(d.times.filter(isSlot));
-        setNoTimes(Array.isArray(d?.times) && d.times.length === 0 && !d.failed);
+        const open = Array.isArray(d?.times) ? d.times.filter(isSlot) : [];
+        const full = Array.isArray(d?.times) && d.times.length === 0 && !d.failed;
+        answered = open.length > 0 || full;
+        setTimes(open);
+        setNoTimes(full);
       })
       .catch(() => {})
-      .finally(() => window.clearTimeout(limit));
+      .finally(() => {
+        window.clearTimeout(limit);
+        setUnread(!answered);
+      });
   }, [wantTimes]);
   // Someone at home decides with her: the score screen asks her to pick a time
   // they can join. A return visit has no taps, so it reads the answer this
@@ -1176,7 +1185,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // On a return visit her taps are gone, so the page cannot know whether she
     // has a report. One line that fits both sits above the booking instead.
     const resumeNote = resumed ? (
-      <p className="mx-auto mt-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+      <p className="mx-auto mb-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
         {RESUME_NOTE}
       </p>
     ) : null;
@@ -1222,6 +1231,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             mode={mode}
             times={times}
             noTimes={noTimes}
+            unread={unread}
             picked={picked}
             onPick={setPicked}
             together={together}
@@ -1362,38 +1372,33 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             </p>
           </div>
         ) : askTalk || noTimes ? (
-          // ScoreReport is asking her to talk at home first: the heading and
-          // the booking card come when she asks for the times. Or it is telling
+          // ScoreReport is asking her to talk at home first: the booking
+          // card comes when she asks for the times. Or it is telling
           // her that new times open soon: there is no booking until then.
           null
         ) : hasReport ? (
-          <>
-            <BookingPlace>
-              <ScheduleClient
-                {...BOOKING_CARD}
-                presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
-                existingLeadId={leadId || undefined}
-                initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
-                extraAnswers={bookingAnswers}
-                slot={picked || undefined}
-              />
-            </BookingPlace>
-          </>
+          <BookingPlace>
+            <ScheduleClient
+              {...BOOKING_CARD}
+              presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
+              existingLeadId={leadId || undefined}
+              initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
+              extraAnswers={bookingAnswers}
+              slot={picked || undefined}
+            />
+          </BookingPlace>
         ) : (
-          <>
+          <BookingPlace>
             {resumeNote}
-            <BookingPlace>
-              <ScheduleClient
-                {...BOOKING_CARD}
-                presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
-                existingLeadId={leadId || undefined}
-                initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
-                extraAnswers={bookingAnswers}
-                slot={picked || undefined}
-              />
-            </BookingPlace>
-
-          </>
+            <ScheduleClient
+              {...BOOKING_CARD}
+              presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
+              existingLeadId={leadId || undefined}
+              initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
+              extraAnswers={bookingAnswers}
+              slot={picked || undefined}
+            />
+          </BookingPlace>
         )}
       </Shell>
     );

@@ -447,7 +447,7 @@
     padding-top: 6px;
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
   }
-  /* When she can book, the card's line takes two rows: the rest sits closer. */
+  /* When she can book: the calendar sits closer. */
   .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-call {
     padding-top: 8px;
   }
@@ -530,5 +530,9 @@
   }
   .theme-clinic.decode-premium.look-night :is(.scale-chip, .scale-day, .scale-time):has(input:checked) {
     border: 3px solid Highlight;
+  }
+  .theme-clinic.decode-premium.look-night .scale-day:has(input:disabled) {
+    border-color: transparent;
+    color: GrayText;
   }
 }

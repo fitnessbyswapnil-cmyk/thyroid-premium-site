@@ -663,6 +663,8 @@ test("a calendar that could not be read, or holds a time, leaves the booking whe
     const v = new Visit({ calendar: calendar as Obj | "down" });
     await v.toScore([ALONE]);
     assert.equal(v.card("ScoreReport")!.noTimes, false, JSON.stringify(calendar));
+    const read = typeof calendar === "object" && "times" in calendar && calendar.times?.[0] === OPEN_TIME;
+    assert.equal(v.card("ScoreReport")!.unread, !read, JSON.stringify(calendar));
     assert.deepEqual(bookingShown(v), [true, true], JSON.stringify(calendar));
   }
 });

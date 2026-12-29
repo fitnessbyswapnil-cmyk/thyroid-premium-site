@@ -60,7 +60,7 @@ type Marker = { label: string; hit: boolean };
 type Picture = { sign: number; landed: number; ended: boolean; sel: number; view: "score" | "goal" | "after" | "booked" };
 type Props = {
   score100: number; hits: number; total: number; markers: Marker[] | null; mode: Mode;
-  times: string[]; noTimes?: boolean; picked: string; onPick(iso: string): void; together?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
+  times: string[]; noTimes?: boolean; unread?: boolean; picked: string; onPick(iso: string): void; together?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
 };
 
 const slot = globalThis as { __scorePicture?: Picture };
@@ -168,7 +168,7 @@ test("the two not-now groups get no times and no booking button, at any moment, 
   }
   // The pattern itself: it does match a woman who can book.
   assert.match(draw({ mode: "book" }), BOOKING);
-  assert.match(draw({ mode: "book", times: [] }), BOOKING);
+  assert.match(draw({ mode: "book", times: [], unread: true }), BOOKING);
 });
 
 test("'not right now' and 'already booked' see the picture only: no question, no link, no talk of the call", () => {
@@ -389,8 +389,8 @@ test("the booking form is where a tapped time and the button land, with no headi
   const html = renderToStaticMarkup(createElement(BookingPlace, null, "the form"));
   assert.match(html, /^<div id="next-step" tabindex="-1" role="group" aria-label="Book your call"/);
   assert.equal(words(html), "the form");
-  assert.match(draw({ times: [] }), /<a href="#next-step" class="scale-cta">/);
-  assert.equal((QUIZ.match(/<BookingPlace>\s*<ScheduleClient\b/g) ?? []).length, 2, "around each booking card");
+  assert.match(draw({ times: [], unread: true }), /<a href="#next-step" class="scale-cta">/);
+  assert.equal((QUIZ.match(/<BookingPlace>\s*(?:\{resumeNote\}\s*)?<ScheduleClient\b/g) ?? []).length, 2, "around each booking card");
   assert.ok(QUIZ.indexOf("<BookingPlace") > QUIZ.indexOf(") : gatedOut ? ("), "after both not-now branches");
 });
 
@@ -400,7 +400,11 @@ test("one tap on a time goes to the form: nothing to confirm on the way", () => 
   assert.doesNotMatch(draw(), /scale-cta|"scale-go"|<a\b/);
   const input = between(REPORT, 'name="scale-time"', "/>");
   assert.match(input, /onChange=\{\(\) => pickTime\(iso\)\}/);
-  assert.match(input, /onClick=\{\(\) => \{ if \(!byArrow\.current\) setGoes\(\(x\) => x \+ 1\); \}\}/, "also on the time already chosen");
+  assert.match(input, /onClick=\{\(\) => \{ if \(!byArrow\.current && stillOpen\(iso\)\) setGoes\(\(x\) => x \+ 1\); \}\}/, "also on the time already chosen");
+  // A time that has passed since the page was opened is taken away, not picked.
+  assert.match(REPORT, /const stillOpen = \(iso: string\) => Date\.parse\(iso\) > Date\.now\(\);/);
+  assert.match(REPORT, /if \(!stillOpen\(iso\)\) \{ setAfter\(Date\.now\(\)\); return; \}\s*onPick\(iso\);/);
+  assert.match(REPORT, /calendarWeeks\(times\.filter\(\(t\) => Date\.parse\(t\) > after\)\)/);
   // The arrow keys move between the times without leaving them.
   assert.match(input, /byArrow\.current = e\.key\.startsWith\("Arrow"\);/);
   assert.match(input, /onKeyUp=\{\(\) => \{ byArrow\.current = false; \}\}/);
@@ -525,7 +529,8 @@ test("the calendar shows the days and times handed over, none is made up", () =>
   const long = Array.from({ length: 12 }, (_, h) => new Date(Date.parse("2026-12-25T02:30:00.000Z") + h * 3_600_000).toISOString());
   assert.equal(timeChips(draw({ times: long })).length, 12);
   assert.equal(dayBoxes(draw({ times: [TIMES[0], "2027-01-20T05:30:00.000Z"] })).length, 35);
-  assert.match(QUIZ, /if \(Array\.isArray\(d\?\.times\)\) setTimes\(d\.times\.filter\(isSlot\)\);/);
+  assert.match(QUIZ, /const open = Array\.isArray\(d\?\.times\) \? d\.times\.filter\(isSlot\) : \[\];/);
+  assert.match(QUIZ, /setTimes\(open\);/);
   assert.match(between(QUIZ, "<ScoreReport", "/>"), /noTimes=\{noTimes\}/);
   assert.match(QUIZ, /const \[times, setTimes\] = useState<string\[\]>\(\[\]\);/, "none until the calendar has answered");
   // No time is written into the page, the route or the quiz.
@@ -533,7 +538,9 @@ test("the calendar shows the days and times handed over, none is made up", () =>
 });
 
 test("times that could not be read: no calendar, and the button to the form", () => {
-  const html = draw({ times: [] }, ENDED(3));
+  // Not while they are still on their way.
+  assert.doesNotMatch(draw({ times: [] }, ENDED(3)), /scale-cta|scale-cal"/);
+  const html = draw({ times: [], unread: true }, ENDED(3));
   assert.deepEqual([dayBoxes(html), timeChips(html)], [[], []]);
   assert.equal(words(html).split(PAY).length - 1, 1);
 });

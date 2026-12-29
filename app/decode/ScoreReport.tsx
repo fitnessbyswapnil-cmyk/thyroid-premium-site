@@ -17,9 +17,9 @@ import { startScale, type ScaleHandle } from "./score-scale";
  * Under the picture come the signs as chips with one line each, then, when she
  * can book, a calendar of the open call times. One tap on a time takes her to
  * the booking form, where she pays. Only when the times could not be read is
- * there a button to that form instead. Where the quiz asks for it, "Talk at home first." (TalkFirst.tsx) stands
- * there until she asks for the times. With no free time in the calendar there is
- * neither: "New times open soon".
+ * there a button to that form instead. Where the quiz asks for it, "Talk at home
+ * first." (TalkFirst.tsx) stands there until she asks for the times. With no free
+ * time in the calendar there is neither: "New times open soon".
  *
  * The canvas is drawn by score-scale.ts. This file holds the words and what
  * she can tap. The look is in premium/score-scale.css.
@@ -106,14 +106,15 @@ type Props = {
   times: string[];
   /** The calendar holds no free time: one line in place of it. */
   noTimes?: boolean;
+  /** The times could not be read: a button to the booking form in place of the calendar. */
+  unread?: boolean;
   /** The time she picked, or "". */
   picked: string;
   onPick(iso: string): void;
   /** She said someone at home decides with her: one line above the times. */
   together?: boolean;
   /** Set while she is asked to talk at home first ("book" only): that block
-   *  stands in place of the question, the times and the booking button. Called
-   *  when she asks for the times. */
+   *  stands in place of the calendar. Called when she asks for the times. */
   talkFirst?: () => void;
   /** Her budget answer, for the message that block opens. Not shown here. */
   range?: string;
@@ -126,7 +127,7 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, together, talkFirst, range, under }: Props) {
+function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, onPick, together, talkFirst, range, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
@@ -138,6 +139,9 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
   // The calendar day she tapped, and how often a tap has asked for the form.
   const [tappedDay, setTappedDay] = useState("");
   const [goes, setGoes] = useState(0);
+  // Set when she taps a time that has passed since the page was opened: only
+  // later times are shown from then on.
+  const [after, setAfter] = useState(0);
 
   // The signs found, in the order the picture reveals them: last in the list first.
   const found = markers ? markers.filter((m) => m.hit).reverse() : null;
@@ -195,7 +199,7 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
   }, [pic.sel]);
 
   // The times take the place of "Talk at home first." when she asks for them:
-  // the first time (or, with none, the booking button) gets the focus, and the
+  // the chosen day (or, with none, the booking button) gets the focus, and the
   // page glides until the calendar is at the top.
   const asking = mode === "book" && !!talkFirst;
   const wasAsking = useRef(false);
@@ -205,7 +209,7 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
     wasAsking.current = false;
     if (mode !== "book") return;
     const call = callRef.current;
-    const first = call?.querySelector("input") ?? call?.nextElementSibling?.querySelector("a");
+    const first = call?.querySelector<HTMLElement>(".scale-day input:checked") ?? call?.nextElementSibling?.querySelector("a");
     first?.focus({ preventScroll: true });
     call?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }, [asking, mode]);
@@ -221,13 +225,15 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
     setPic((x) => ({ ...x, view: on ? "goal" : "after" }));
   };
 
+  const stillOpen = (iso: string) => Date.parse(iso) > Date.now();
   const pickTime = (iso: string) => {
+    if (!stillOpen(iso)) { setAfter(Date.now()); return; }
     onPick(iso);
     handleRef.current?.booked();
     setPic((x) => ({ ...x, view: "booked" }));
   };
 
-  const weeks = calendarWeeks(times);
+  const weeks = calendarWeeks(times.filter((t) => Date.parse(t) > after));
   const openDays = weeks.flat().filter((d) => d.times.length > 0);
   const day = openDays.find((d) => d.label === tappedDay) ?? openDays.find((d) => d.times.includes(picked)) ?? openDays[0];
 
@@ -333,9 +339,8 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
       {!asking && mode !== "plain" && (
         <>
           <div ref={callRef} className="scale-call">
-            <h3>{mode === "book" ? "Pick your call time" : signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
+            <h3>{mode === "book" ? (noTimes ? "New times open soon" : "Pick your call time") : signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
             {mode === "later" && <p>I answer that on the call, when you can start within 30 days.</p>}
-            {mode === "book" && noTimes && <p className="scale-together">New times open soon</p>}
             {mode === "book" && !noTimes && <p>60 minutes, {CALL_FEE_TEXT}</p>}
             {!noTimes && mode === "book" && together && (
               <p className="scale-together">You decide together. Pick a time when they can join for 15 minutes.</p>
@@ -375,10 +380,10 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
                           byArrow.current = e.key.startsWith("Arrow");
                           if (e.key !== "Enter") return;
                           pickTime(iso);
-                          setGoes((x) => x + 1);
+                          if (stillOpen(iso)) setGoes((x) => x + 1);
                         }}
                         onKeyUp={() => { byArrow.current = false; }}
-                        onClick={() => { if (!byArrow.current) setGoes((x) => x + 1); }}
+                        onClick={() => { if (!byArrow.current && stillOpen(iso)) setGoes((x) => x + 1); }}
                       />
                       <span>{timeParts(iso).time}</span>
                     </label>
@@ -387,7 +392,7 @@ function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, 
               </div>
             )}
           </div>
-          {(mode === "later" || (!noTimes && !day)) && <div className="scale-go">
+          {(mode === "later" || (!noTimes && !day && (unread || after > 0))) && <div className="scale-go">
             {mode === "book" ? (
               <a href="#next-step" className="scale-cta" onClick={(e) => { if (goToForm()) e.preventDefault(); }}>
                 <span>Pay {CALL_FEE_TEXT} and pick your time</span>
