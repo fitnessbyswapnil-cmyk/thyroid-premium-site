@@ -6,7 +6,6 @@
  * Cashfree and stored the payment. It sends only when every one of these
  * holds; otherwise the payment stays a card on the desk (lib/pay-asks):
  *   - the payment is SALE_PAYMENT_MIN rupees or more;
- *   - it was not made on a /premium-plans form (isPlanPayment);
  *   - Cashfree's own message says when she paid, and that is inside Meta's 7
  *     days. The time sent is always that time, never the time of arrival;
  *   - the payment belongs to exactly one woman (lib/payment-owner), and one
@@ -28,7 +27,6 @@
  *
  * It writes no sale cell: the agreed price is the owner's to enter.
  */
-import { PLANS } from "../app/premium-plans/plans.ts";
 import { headerIndex } from "./leads-columns.ts";
 import { CLOSED_HEADER, IDENTITY_TITLES, META_SENT_HEADER, TOO_OLD_STATUS, openLeadsColumns } from "./leads-mark.ts";
 import type { SheetsClient } from "./lead-sheet.ts";
@@ -60,7 +58,6 @@ export type PaymentSale = {
 /** Why nothing was sent. Any other status is sendWinToMeta's own (lib/leads-mark, lib/program-sent). */
 export type PaymentSaleHold =
   | "below_minimum"
-  | "plan_payment"
   | "not_inr"
   | "no_payment_time"
   | typeof TOO_OLD_STATUS
@@ -71,21 +68,10 @@ export type PaymentSaleHold =
   | "test_data"
   | "error";
 
-const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-const PLAN_FORMS = PLANS.map((p) => plain(`CFPay_${p.cashfree.split("/").pop() ?? ""}`));
-
-/**
- * Was this paid on one of the /premium-plans forms? Cashfree's reference for a
- * hosted form is "CFPay_<form name>_<random>", and the form name is the last
- * part of the plan's payment link.
- */
-export const isPlanPayment = (ref: string): boolean => PLAN_FORMS.some((form) => plain(ref).startsWith(form));
-
 /** Send the sale behind this payment, once, or say why not. Never throws. */
 export async function sendPaymentSale(p: PaymentSale): Promise<{ status: string }> {
   const hold = (status: PaymentSaleHold) => ({ status });
   if (!(p.amount >= SALE_PAYMENT_MIN)) return hold("below_minimum");
-  if (isPlanPayment(p.ref)) return hold("plan_payment");
   if (p.currency.toUpperCase() !== "INR") return hold("not_inr");
   if (p.paidAtMs === null) return hold("no_payment_time");
   if (isStaleForMeta(p.paidAtMs, p.nowMs)) return hold(TOO_OLD_STATUS);

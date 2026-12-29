@@ -445,14 +445,14 @@ test("the root layout puts the server-leg snippet in <head> before GTM", () => {
   assert.doesNotMatch(component, /next\/script/, "a plain <script>, so it runs during HTML parsing");
 });
 
-test("RouteTracker sends the route-change leg only after its host and operator-page checks, never on the landing", () => {
+test("RouteTracker sends the route-change leg only after its host and untracked-page checks, never on the landing", () => {
   const src = code("app/components/tracking/RouteTracker.tsx");
   const leg = src.indexOf("const leg = serverLegForRoute(routeLeg);");
   const host = src.indexOf("if (!isTrackingHost(window.location.hostname)) return;");
-  const internal = src.indexOf("if (isInternalPath(pathname)) return;");
+  const untracked = src.indexOf("if (isUntrackedPath(pathname)) return;");
   const send = src.indexOf("sendRouteChangePageView(window);");
   assert.ok(leg > 0 && leg < host, "the landing is counted before any check");
-  assert.ok(host < internal && internal < send, "never off-host or on an operator page");
-  assert.match(src, /if \(SERVER_LEG && leg === "route_change" && !isNoMetaPath\(pathname\)\) \{\s*sendRouteChangePageView\(window\);/);
+  assert.ok(host < untracked && untracked < send, "never off-host or on an operator or plans page");
+  assert.match(src, /if \(SERVER_LEG && leg === "route_change"\) \{\s*sendRouteChangePageView\(window\);/);
   assert.match(src, /const SERVER_LEG = !isFlagOn\(process\.env\.NEXT_PUBLIC_DIRECT_PIXEL\);/);
 });

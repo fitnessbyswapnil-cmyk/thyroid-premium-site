@@ -5,7 +5,8 @@ import "./globals.css";
 // so their link colour and underline actually apply (see the file's header).
 import "./legal.css";
 import { ScarcityProvider } from "./context/ScarcityProvider";
-import { GTMScript, GTMNoScript } from "./components/tracking/GTM";
+import { GTMScript } from "./components/tracking/GTM";
+import { GTMNoScript } from "./components/tracking/GTMNoScript";
 import { MetaPixelHead } from "./components/tracking/MetaPixel";
 import { PageViewServerLeg } from "./components/tracking/PageViewServerLeg";
 import { RouteTracker } from "./components/tracking/RouteTracker";

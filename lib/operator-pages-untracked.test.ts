@@ -2,25 +2,34 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { INTERNAL_PATHS, NO_META_PATHS, PRODUCTION_HOST, inlineHostGuard, inlineNoMetaTest, isInternalPath, isNoMetaPath } from "./tracking-host.ts";
+import { pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+import ts from "typescript";
+import { createElement, type FC } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createClarityTagger } from "../app/lib/clarity.ts";
+import { INTERNAL_PATHS, PRODUCTION_HOST, UNTRACKED_PATHS, inlineHostGuard, isInternalPath, isPlansPath, isUntrackedPath } from "./tracking-host.ts";
 
 // The operator pages (/admin, /crm, /inbox) show client names, numbers and
 // health conversations. GTM's container fires Clarity's session recorder and
 // the Meta pixel on every page it loads on, so no tracking snippet may run
-// there. Everything else on the production host keeps tracking exactly as
+// there. The plans page and its questions (/premium-plans) are untracked in the
+// same way. Everything else on the production host keeps tracking exactly as
 // before. Both directions are checked by RUNNING the code, not by reading it.
 
 const root = join(import.meta.dirname, "..");
 const FUNNEL = ["/", "/decode", "/decode/quiz", "/webinar", "/webinar/confirmed", "/privacy", "/payment", "/booking-confirmed"];
 const OPERATOR = ["/admin", "/admin/", "/admin/today", "/crm", "/crm/x", "/inbox", "/inbox/thread", "/map/AAAA", "/r/AAAA", "/r"];
-const LOOKALIKES = ["/administrator", "/admins", "/crm-guide", "/inboxes", "/decode/admin", "/maps", "/refund-policy", "/robots.txt", "/decode/r/AAAA"];
+const PLANS = ["/premium-plans", "/premium-plans/", "/premium-plans/start/pro", "/premium-plans/start/plan", "/premium-plans/no-such-page"];
+const UNTRACKED = [...OPERATOR, ...PLANS];
+const LOOKALIKES = ["/premium-plans-old", "/premium", "/decode/premium-plans", "/administrator", "/admins", "/crm-guide", "/inboxes", "/decode/admin", "/maps", "/refund-policy", "/robots.txt", "/decode/r/AAAA"];
 
 type Loc = { hostname: string; pathname?: string };
 const passes = (loc: Loc) =>
   (new Function("location", `${inlineHostGuard()} return true;`) as (l: Loc) => boolean | undefined)(loc) === true;
 
-test("the guard stops every tracking snippet on the operator pages", () => {
-  for (const pathname of OPERATOR) assert.equal(passes({ hostname: PRODUCTION_HOST, pathname }), false, pathname);
+test("the guard stops every tracking snippet on the operator pages and the plans pages", () => {
+  for (const pathname of UNTRACKED) assert.equal(passes({ hostname: PRODUCTION_HOST, pathname }), false, pathname);
 });
 
 test("the guard still lets the funnel pages, and look-alike paths, track", () => {
@@ -28,17 +37,26 @@ test("the guard still lets the funnel pages, and look-alike paths, track", () =>
 });
 
 test("off the production host nothing tracks, operator page or not", () => {
-  for (const pathname of ["/decode", "/admin"]) {
+  for (const pathname of ["/decode", "/admin", "/premium-plans"]) {
     assert.equal(passes({ hostname: "localhost", pathname }), false);
     assert.equal(passes({ hostname: "thyroid-funnel.workers.dev", pathname }), false);
   }
 });
 
-test("isInternalPath and the inline guard agree on every path", () => {
-  for (const pathname of [...FUNNEL, ...OPERATOR, ...LOOKALIKES]) {
-    assert.equal(isInternalPath(pathname), !passes({ hostname: PRODUCTION_HOST, pathname }), pathname);
+test("isUntrackedPath and the inline guard agree on every path", () => {
+  for (const pathname of [...FUNNEL, ...UNTRACKED, ...LOOKALIKES]) {
+    assert.equal(isUntrackedPath(pathname), !passes({ hostname: PRODUCTION_HOST, pathname }), pathname);
   }
-  assert.equal(isInternalPath(undefined), false);
+  assert.equal(isUntrackedPath(undefined), false);
+});
+
+test("untracked is the operator list plus the plans page, and the plans page is not an operator page", () => {
+  assert.deepEqual([...UNTRACKED_PATHS], [...INTERNAL_PATHS, "/premium-plans"]);
+  for (const p of PLANS) assert.deepEqual([isPlansPath(p), isInternalPath(p)], [true, false], p);
+  for (const p of OPERATOR) assert.deepEqual([isPlansPath(p), isInternalPath(p)], [false, true], p);
+  for (const p of [...FUNNEL, ...LOOKALIKES]) assert.deepEqual([isPlansPath(p), isInternalPath(p)], [false, false], p);
+  assert.deepEqual([isPlansPath(undefined), isInternalPath(undefined)], [false, false]);
+  assert.ok(existsSync(join(root, "app/premium-plans/page.tsx")), "a rename would leave the page tracked");
 });
 
 // /crm has no page of its own since OPS-03: next.config.ts sends it to the
@@ -75,36 +93,19 @@ test("/crm is still an operator path: on the list, and untracked with or without
   }
 });
 
-// The plans page and its questions send nothing to Meta. Everything else about
-// them is tracked as on any public page.
-const NO_META = ["/premium-plans", "/premium-plans/", "/premium-plans/start/pro", "/premium-plans/start/plan"];
-const NOT_PLANS = ["/premium-plans-old", "/premium", "/decode/premium-plans", ...FUNNEL];
-
-test("the pages that send nothing to Meta: the list, the inline test and a real page behind each", () => {
-  const inline = (pathname: string) => new Function("location", `return ${inlineNoMetaTest()};`)({ pathname }) as boolean;
-  for (const p of NO_META) assert.deepEqual([isNoMetaPath(p), inline(p)], [true, true], p);
-  for (const p of NOT_PLANS) assert.deepEqual([isNoMetaPath(p), inline(p)], [false, false], p);
-  assert.equal(isNoMetaPath(undefined), false);
-  for (const path of NO_META_PATHS) assert.ok(existsSync(join(root, "app", path, "page.tsx")), `app${path}/page.tsx`);
-});
-
 // The GTM snippets, read out of GTM.tsx and filled in the way React fills them.
-// Only the guard, the plans-page test and the container's own ids are substituted; the loader host is
+// Only the guard and the container's own id are substituted; the loader host is
 // whatever the file says, so the tests below run the URL that actually ships.
 const gtmTsx = readFileSync(join(root, "app/components/tracking/GTM.tsx"), "utf8");
 const fill = (template: string) =>
   template
     .replaceAll("${inlineHostGuard()}", inlineHostGuard())
-    .replaceAll("${inlineNoMetaTest()}", inlineNoMetaTest())
-    .replaceAll("${META_TAG_TEMPLATE}", gtmTsx.match(/const META_TAG_TEMPLATE = "([^"]+)";/)?.[1] ?? "${missing}")
     .replaceAll("${GTM_ID}", "GTM-TEST");
 const scriptTemplate = gtmTsx.match(/__html: `(\(function\(\)\{\$\{inlineHostGuard\(\)\}[\s\S]*?)`,/)?.[1];
-const noscriptTemplate = gtmTsx.match(/__html: `(<iframe[\s\S]*?)`,/)?.[1];
 
 // Google's own host. The Stape host (lime.) the container used to load from was
 // cancelled and now answers 404 behind a self-signed certificate.
 const GTM_LOADER = "https://www.googletagmanager.com/gtm.js?id=GTM-TEST";
-const GTM_NOSCRIPT = "https://www.googletagmanager.com/ns.html?id=GTM-TEST";
 
 /** Runs the real snippet; returns the src of every script it inserted, and the dataLayer. */
 function runGtmSnippet(loc: Loc) {
@@ -119,27 +120,13 @@ function runGtmSnippet(loc: Loc) {
   return { inserted, dataLayer: window.dataLayer };
 }
 
-test("the GTM snippet as written loads the container on funnel pages and never on operator pages", () => {
+test("the GTM snippet as written loads the container on funnel pages and never on operator or plans pages", () => {
   const loadsGtm = (pathname: string) => {
     const { inserted } = runGtmSnippet({ hostname: PRODUCTION_HOST, pathname });
     return inserted.length === 1 && inserted[0] === GTM_LOADER;
   };
   for (const p of FUNNEL) assert.equal(loadsGtm(p), true, `GTM must still load on ${p}`);
-  for (const p of OPERATOR) assert.equal(loadsGtm(p), false, `GTM must not load on ${p}`);
-});
-
-test("the plans pages load GTM with the Meta template blocked before GTM starts; no other page blocks anything", () => {
-  const pushed = (pathname: string) => {
-    const { inserted, dataLayer } = runGtmSnippet({ hostname: PRODUCTION_HOST, pathname });
-    assert.deepEqual(inserted, [GTM_LOADER], `GTM still loads on ${pathname}`);
-    return dataLayer as Record<string, unknown>[];
-  };
-  for (const p of NO_META) {
-    const dl = pushed(p);
-    assert.deepEqual(dl[0], { "gtm.blocklist": ["cvt_5RM3Q"] }, p);
-    assert.equal(dl[1].event, "gtm.js", p);
-  }
-  for (const p of NOT_PLANS) assert.deepEqual(pushed(p).map((x) => Object.keys(x).sort()), [["event", "gtm.start"]], p);
+  for (const p of UNTRACKED) assert.equal(loadsGtm(p), false, `GTM must not load on ${p}`);
 });
 
 test("on the production host the container loads from googletagmanager.com, never the Stape host", () => {
@@ -151,7 +138,7 @@ test("on the production host the container loads from googletagmanager.com, neve
   assert.ok(Array.isArray(dataLayer) && dataLayer.length === 1, "gtm.start is pushed once before the loader");
 });
 
-test("off the production host, and on operator pages, the snippet loads nothing and leaves no dataLayer", () => {
+test("off the production host, and on operator and plans pages, the snippet loads nothing and leaves no dataLayer", () => {
   const blocked: Loc[] = [
     { hostname: "localhost", pathname: "/decode" },
     { hostname: "thyroid-funnel.workers.dev", pathname: "/decode" },
@@ -160,6 +147,8 @@ test("off the production host, and on operator pages, the snippet loads nothing 
     { hostname: PRODUCTION_HOST, pathname: "/admin" },
     { hostname: PRODUCTION_HOST, pathname: "/crm/x" },
     { hostname: PRODUCTION_HOST, pathname: "/inbox" },
+    { hostname: PRODUCTION_HOST, pathname: "/premium-plans" },
+    { hostname: PRODUCTION_HOST, pathname: "/premium-plans/start/pro" },
   ];
   for (const loc of blocked) {
     const { inserted, dataLayer } = runGtmSnippet(loc);
@@ -168,12 +157,46 @@ test("off the production host, and on operator pages, the snippet loads nothing 
   }
 });
 
-test("the no-JS iframe points at googletagmanager.com too", () => {
-  assert.ok(noscriptTemplate, "GTM.tsx no longer renders the noscript iframe");
-  const html = fill(noscriptTemplate);
-  assert.doesNotMatch(html, /\$\{/, "an unfilled placeholder is left in the noscript iframe");
-  assert.equal(html.match(/src="([^"]+)"/)?.[1], GTM_NOSCRIPT);
-  assert.ok(!html.includes("lime."), "the noscript iframe still names the cancelled Stape host");
+// The no-JS iframe, rendered for real: usePathname answers during prerendering,
+// so what this returns for a path is what that page's HTML carries.
+async function loadNoScript(): Promise<FC> {
+  const stub = "data:text/javascript,export const usePathname = () => globalThis.__noScriptPath;";
+  const fromRoot = createRequire(join(root, "package.json"));
+  const url = (spec: string) =>
+    spec === "next/navigation" ? stub
+    : spec.startsWith("@/") ? pathToFileURL(join(root, `${spec.slice(2)}.ts`)).href
+    : pathToFileURL(fromRoot.resolve(spec)).href;
+  const js = ts
+    .transpileModule(readFileSync(join(root, "app/components/tracking/GTMNoScript.tsx"), "utf8"), {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    })
+    .outputText.replace(/(from\s+)(["'])([^"']+)\2/g, (_, kw, q, spec) => `${kw}${q}${url(spec)}${q}`);
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
+  return mod.GTMNoScript;
+}
+
+test("the no-JS iframe is in the HTML of funnel pages, from googletagmanager.com, and of no operator or plans page", async () => {
+  const NoScript = await loadNoScript();
+  const html = (pathname: string) => {
+    (globalThis as { __noScriptPath?: string }).__noScriptPath = pathname;
+    return renderToStaticMarkup(createElement(NoScript));
+  };
+  for (const p of [...FUNNEL, ...LOOKALIKES]) {
+    assert.match(html(p), /^<noscript><iframe src="https:\/\/www\.googletagmanager\.com\/ns\.html\?id=GTM-[A-Z0-9]+" /, p);
+  }
+  for (const p of UNTRACKED) assert.equal(html(p), "", p);
+  assert.match(readFileSync(join(root, "app/layout.tsx"), "utf8"), /<GTMNoScript \/>/);
+});
+
+test("the Clarity stage tag is set on a funnel page and never on an operator or plans page", () => {
+  const tagged = (pathname: string) => {
+    const calls: unknown[][] = [];
+    const win = { clarity: (...a: unknown[]) => calls.push(a), location: { hostname: PRODUCTION_HOST, pathname } };
+    createClarityTagger({ win: () => win, setTimer: () => undefined, now: () => 0 })("funnel_stage", "quiz_started");
+    return calls.length;
+  };
+  for (const p of FUNNEL) assert.equal(tagged(p), 1, p);
+  for (const p of UNTRACKED) assert.equal(tagged(p), 0, p);
 });
 
 test("no code reads NEXT_PUBLIC_SGTM_URL or loads from the Stape host, so a stale build variable cannot bring it back", () => {
@@ -207,15 +230,15 @@ test("no code reads NEXT_PUBLIC_SGTM_URL or loads from the Stape host, so a stal
 });
 
 // RouteTracker pushes page_view on every client-side route change. A hard load
-// of an operator page loads no GTM, but navigating INTO one from a public page
+// of an untracked page loads no GTM, but navigating INTO one from a public page
 // keeps the GTM that page loaded, so the tracker itself must skip them.
-test("the route tracker never pushes a page_view for an operator page", () => {
+test("the route tracker never pushes a page_view for an operator or plans page", () => {
   const src = readFileSync(join(root, "app/components/tracking/RouteTracker.tsx"), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-  const skip = src.indexOf("if (isInternalPath(pathname)) return;");
+  const skip = src.indexOf("if (isUntrackedPath(pathname)) return;");
   const push = src.indexOf("trackPageView(pathname)");
-  assert.ok(skip > 0, "RouteTracker checks isInternalPath");
-  assert.ok(push > skip, "the operator-page check runs before the page_view push");
-  assert.match(src, /import \{ isInternalPath, isNoMetaPath, isTrackingHost \} from "@\/lib\/tracking-host"/);
+  assert.ok(skip > 0, "RouteTracker checks isUntrackedPath");
+  assert.ok(push > skip, "the check runs before the page_view push");
+  assert.match(src, /import \{ isTrackingHost, isUntrackedPath \} from "@\/lib\/tracking-host"/);
 });

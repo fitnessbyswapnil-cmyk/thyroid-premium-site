@@ -106,16 +106,11 @@ const walk = (dir: string): string[] =>
   existsSync(dir)
     ? readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
     : [];
-const files = walk(PAGE)
-  .filter((f) => /\.(tsx?|css|json|md|svg|txt)$/.test(f))
-  .map((path) => ({ name: relative(ROOT, path), text: readFileSync(path, "utf8") }));
-
-/** Takes out the module path of each import, and only that: the imported names and the rest of the line stay. */
-const withoutImportPaths = (text: string) =>
-  text
-    .replace(/^(\s*(?:import|export)\b[^"'`;=]*?\bfrom\s*)(["'])[^"'\n]*\2/gm, "$1$2$2")
-    .replace(/^(\s*@?import\s*)(["'])[^"'\n]*\2/gm, "$1$2$2")
-    .replace(/(\bimport\(\s*)(["'])[^"'\n]*\2/g, "$1$2$2");
+const textsIn = (folder: string) =>
+  walk(join(ROOT, folder))
+    .filter((f) => /\.(tsx?|css|json|md|svg|txt)$/.test(f))
+    .map((path) => ({ name: relative(ROOT, path), text: readFileSync(path, "utf8") }));
+const files = textsIn("app/premium-plans");
 
 /** The .css files a page file imports from outside the page's folder. */
 const cssFromOutside = (name: string, text: string) =>
@@ -125,6 +120,31 @@ const cssFromOutside = (name: string, text: string) =>
       const full = path.startsWith("@/") ? join(ROOT, path.slice(2)) : path.startsWith(".") ? join(ROOT, dirname(name), path) : null;
       return !full || relative(PAGE, full).startsWith("..");
     });
+
+/** The import paths of a file that lead into one folder of the repo, type imports included. */
+const importsFrom = (name: string, text: string, folder: string) =>
+  [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*)["']([^"'\n]+)["']|\burl\(\s*["']?([^"')\s]+)/g)]
+    .map((m) => m[1] ?? m[2])
+    .filter((path) => {
+      const full = path.startsWith("@/") ? path.slice(2) : path.startsWith(".") ? join(dirname(name), path) : path;
+      return `${full}/`.startsWith(`${folder}/`);
+    });
+
+/** A file without its comments. */
+const codeOf = (name: string, text: string) =>
+  /\.tsx?$/.test(name)
+    ? ts.transpileModule(text, {
+        fileName: name,
+        compilerOptions: { removeComments: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext },
+      }).outputText
+    : text.replace(/\/\*[\s\S]*?\*\//g, "");
+
+/** True when a file's code, not its comments, holds a path that starts with this page's address. */
+const linksTo = (name: string, text: string, address: string) => new RegExp(`${address}(?![\\w-])`).test(codeOf(name, text));
+
+/** The visitor tracking or lasting storage that a file's code uses. data-clarity-mask only hides what was typed, so it may stay. */
+const measuresIn = (name: string, text: string): string[] =>
+  codeOf(name, text).match(/dataLayer|gtag|fbq|\bclarity\b(?!-mask)|sendBeacon|document\.cookie|localStorage/g) ?? [];
 
 /* ── The rules ────────────────────────────────────────────────────────── */
 
@@ -223,7 +243,7 @@ const PRESSURE = /only today|today only|hurry|last chance|count\s?down|(?:seats?
 
 test("no banned word in any file of the page, its file names or its image names", () => {
   assert.ok(files.length > 20, "the page's files were not found");
-  for (const { name, text } of files) assert.deepEqual(bannedIn(withoutImportPaths(text)), [], name);
+  for (const { name, text } of files) assert.deepEqual(bannedIn(text), [], name);
   for (const path of [...walk(PAGE), ...walk(join(PUBLIC, "premium-plans"))]) {
     const name = relative(ROOT, path);
     assert.deepEqual(bannedIn(name), [], name);
@@ -239,7 +259,7 @@ test("no banned word in the rendered quiz page, or in any text of the page and t
   for (const { path, text } of allWords) assert.deepEqual(bannedIn(text), [], path);
 });
 
-test("the word check catches each banned word, and exempts only an import's path", () => {
+test("the word check catches each banned word, import lines included", () => {
   for (const bad of [
     "Thyroid", "hypothyroid", "THYROID", "Heal Thyroid", "@heal_thyroid_x", "Hashimoto's", "PCOD", "pcos", "hormones", "hormonal",
     "L.E.A.N.", 'href="/decode"', "/decode/quiz", "TSH", "tsh-level", "my_tsh", "T3", "T3/T4", "t4.", "pp--t3", ".pp-t4",
@@ -247,13 +267,10 @@ test("the word check catches each banned word, and exempts only an import's path
   for (const fine of ["tshirt", "part3", "T30", "theme-decode", "decode-card", "color: var(--t3);", "--t3: #5e524d;"]) {
     assert.deepEqual(bannedIn(fine), [], fine);
   }
-  const left = (line: string) => bannedIn(withoutImportPaths(line));
-  for (const exempt of ['import "../decode/premium/base.css";', 'import {\n  A,\n} from "@/app/decode/A";', '@import "../decode/x.css";']) {
-    assert.deepEqual(left(exempt), [], exempt);
-  }
   for (const caught of [
+    'import "../decode/premium/base.css";', 'import {\n  A,\n} from "@/app/decode/A";', '@import "../decode/x.css";',
     'import Thyroid from "./x";', 'import A from "./x"; // thyroid', 'export const TITLE = "Thyroid plans";', 'const href = "/decode";',
-  ]) assert.notDeepEqual(left(caught), [], caught);
+  ]) assert.notDeepEqual(bannedIn(caught), [], caught);
 });
 
 test("the page imports no .css file from outside its own folder", () => {
@@ -270,6 +287,76 @@ test("the page imports no .css file from outside its own folder", () => {
   for (const fine of ['import "./css/look/base.css";', 'import "@/app/premium-plans/premium-plans.css";', 'import A from "../decode/A";']) {
     assert.deepEqual(cssFromOutside(layout, fine), [], fine);
   }
+});
+
+/* ── Apart from /decode ───────────────────────────────────────────────── */
+
+test("no file of the page imports from app/decode", () => {
+  const found = files.flatMap(({ name, text }) => importsFrom(name, text, "app/decode").map((path) => `${name}: ${path}`));
+
+  const page = "app/premium-plans/page.tsx";
+  for (const bad of [
+    'import A from "@/app/decode/A";', "import '../decode/a.css';", 'import type { T } from "../decode/t";', 'export { A } from "../decode/A";',
+    'import {\n  A,\n} from "../decode/A";', 'const A = await import("../decode/A");', 'require("../decode/A");', "@import url(../decode/a.css);",
+  ]) assert.equal(importsFrom(page, bad, "app/decode").length, 1, bad);
+  assert.equal(importsFrom("app/premium-plans/sections/Coach.tsx", 'import { C } from "../../decode/c";', "app/decode").length, 1);
+  for (const fine of ['import A from "./decode/A";', 'import A from "@/app/decoder/A";', 'import React from "react";', "// from app/decode"]) {
+    assert.deepEqual(importsFrom(page, fine, "app/decode"), [], fine);
+  }
+
+  assert.deepEqual(found, []);
+});
+
+test("/decode, the booking pages and this page neither import nor link to each other", () => {
+  const others = ["app/decode", "app/session-booked", "app/booking-confirmed", "app/assessment"].flatMap(textsIn);
+  for (const folder of ["app/decode/", "app/session-booked/", "app/booking-confirmed/"]) {
+    assert.ok(others.some(({ name }) => name.startsWith(folder)), `${folder} was not found`);
+  }
+  for (const { name, text } of others) {
+    assert.deepEqual(importsFrom(name, text, "app/premium-plans"), [], name);
+    assert.equal(linksTo(name, text, "/premium-plans"), false, `${name} links to /premium-plans`);
+  }
+  for (const { name, text } of files) assert.equal(linksTo(name, text, "/decode"), false, `${name} links to /decode`);
+
+  const other = "app/decode/page.tsx";
+  assert.equal(importsFrom(other, 'import { PLANS } from "../premium-plans/plans";', "app/premium-plans").length, 1);
+  for (const bad of [
+    'const a = <a href="/premium-plans">Plans</a>;', 'const to = "/premium-plans/start/pro";', "const to = `${SITE}/premium-plans?x=1`;",
+    'const to = "https://www.swapnilumbarkarfitness.in/premium-plans#plans"; // a link',
+  ]) assert.equal(linksTo(other, bad, "/premium-plans"), true, bad);
+  assert.equal(linksTo("app/decode/a.css", '.a { background: url("/premium-plans/a.jpg"); }', "/premium-plans"), true);
+  for (const fine of [
+    "// the look of /premium-plans\nconst a = 1;", "const a = <p>{/* as on /premium-plans */}Hi</p>;", 'const to = "/premium-plans-old";',
+  ]) assert.equal(linksTo(other, fine, "/premium-plans"), false, fine);
+  assert.equal(linksTo("app/decode/a.css", "/* the look of\n   /premium-plans */ .a { color: red; }", "/premium-plans"), false);
+});
+
+test("no file of the page measures a visitor or keeps anything after the visit", () => {
+  const found = files.flatMap(({ name, text }) => measuresIn(name, text).map((what) => `${name}: ${what}`));
+
+  const page = "app/premium-plans/page.tsx";
+  for (const bad of [
+    "(w.dataLayer ??= []).push({});", 'window["dataLayer"];', 'gtag("event", "x");', 'window.fbq?.("track", "Lead");', 'window.clarity("set", "a", "b");',
+    'navigator.sendBeacon("/x");', 'document.cookie = "a=1";', 'localStorage.setItem("a", "1");', 'const a = <p data-clarity-unmask="true" />;',
+  ]) assert.equal(measuresIn(page, bad).length, 1, bad);
+  for (const fine of ['const a = <p data-clarity-mask="true" />;', 'sessionStorage.setItem("a", "1");', "// no dataLayer here\nconst a = 1;"]) {
+    assert.deepEqual(measuresIn(page, fine), [], fine);
+  }
+
+  assert.deepEqual(found, []);
+});
+
+test("a plan button is a plain link and nothing more", async () => {
+  const { default: PlanLink } = (await import(pathToFileURL(join(PAGE, "PlanLink.tsx")).href)) as {
+    default: FC<{ plan: Plan; className: string; children?: string }>;
+  };
+  for (const plan of plans.PLANS) {
+    assert.equal(
+      renderToStaticMarkup(createElement(PlanLink, { plan, className: "cta-button" }, "Pick")),
+      `<a href="${plans.planHref(plan)}" class="cta-button" data-plan-button="${plan.id}" style="text-decoration:none">Pick</a>`,
+    );
+  }
+  assert.doesNotMatch(readFileSync(join(PAGE, "PlanLink.tsx"), "utf8"), /use client|onClick|location/);
 });
 
 /* ── 2. Prices and links ──────────────────────────────────────────────── */

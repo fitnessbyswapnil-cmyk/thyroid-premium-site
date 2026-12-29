@@ -34,7 +34,9 @@ export type Plan = {
   regular: number;
   launch: number;
   rows: readonly PlanRow[];
+  /** The Cashfree form's link and its number there. A new form needs both. */
   cashfree: string;
+  cashfreeFormId: number;
   live: boolean;
 };
 
@@ -70,6 +72,7 @@ export const PLANS: readonly Plan[] = [
       { facility: "recipes", value: "Included" },
     ],
     cashfree: "https://payments.cashfree.com/forms/fat-loss-7900",
+    cashfreeFormId: 427825971,
     live: true,
   },
   {
@@ -92,6 +95,7 @@ export const PLANS: readonly Plan[] = [
       { facility: "recipes", value: false },
     ],
     cashfree: "https://payments.cashfree.com/forms/fat-loss-5900",
+    cashfreeFormId: 427825742,
     live: true,
   },
 ];

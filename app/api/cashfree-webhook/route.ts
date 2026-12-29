@@ -1,11 +1,15 @@
 /**
  * app/api/cashfree-webhook/route.ts
  *
- * Records Cashfree payments. Every payment is a PROGRAMME payment.
+ * Records Cashfree payments. Every payment is a PROGRAMME payment, except one
+ * on the two /premium-plans forms: a signed event about those
+ * (lib/plan-payment) is answered 200 and logged as one line with no details,
+ * before anything is written or sent. It is not in the Leads sheet, not in D1
+ * and not on the desk, and causes no alert, no WhatsApp and no Meta event.
  *
  * The 60-minute consultation is free (owner decision, 28-Nov-2026), so there
- * is no consultation fee for a payment to be. Whatever reaches this route — a
- * hosted payment form (`thyroid` ₹5,000, `PersonalizThyroid_Fat_Loss_Blueprint`
+ * is no consultation fee for a payment to be. Whatever else reaches this
+ * route — a hosted payment form (`thyroid` ₹5,000, `PersonalizThyroid_Fat_Loss_Blueprint`
  * ₹15,000), one of his payment links, or an API order — is written to:
  *   - her Leads row: Status, Paid, Paid Amount, Paid At, Payment Ref;
  *   - the D1 payments ledger (lib/ledger recordPayment), with the lead id of
@@ -65,6 +69,7 @@ import { headerAppendRefusal, headerCellWrites, LEADS_MIN_WIDTH } from '@/lib/he
 import { parseAmountCell, planPaidRow, refCellValue } from '@/lib/payment-row'
 import { whoPaid, type PaymentOwner } from '@/lib/payment-owner'
 import { sendPaymentSale, type PaymentSale } from '@/lib/payment-purchase'
+import { isPlanEvent } from '@/lib/plan-payment'
 import { maskText, redactForLog, refForLog } from '@/lib/cashfree-log'
 import { google } from '@/lib/google'
 import { googleClientOptions } from '@/lib/google-fetch'
@@ -346,6 +351,11 @@ export async function POST(req: NextRequest) {
     } catch {
       console.error(`[cashfree-webhook] Unparseable body (${rawBody.length} chars):`, maskText(rawBody.slice(0, 1000)))
       return NextResponse.json({ ok: true, ignored: 'unparseable' })
+    }
+
+    if (isPlanEvent(body)) {
+      console.log('[cashfree-webhook] event of a /premium-plans form, ignored')
+      return NextResponse.json({ ok: true, ignored: 'plan_form' })
     }
 
     const { source, status, payment } = normalize(body)
