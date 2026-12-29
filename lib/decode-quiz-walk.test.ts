@@ -5,7 +5,7 @@
  * JavaScript (as lib/score-screen.test.ts does), its hooks come from the small
  * runtime below, and its lib/ imports are the real files. What it would send
  * (the post, Lead, the dataLayer) and the three cards it hands over to
- * (ScoreReport, NextSteps, ScheduleClient) are stand-ins that record.
+ * (ScoreReport, BookingPlace, ScheduleClient) are stand-ins that record.
  *
  * What it holds:
  *  - the gate sends nothing at all without her tick, and says so by the box;
@@ -52,7 +52,7 @@ const STUBS: Record<string, string> = {
     "export const useTurnstile = () => globalThis.__walk.bot; export const TurnstileBox = () => null; export const loadTurnstile = async () => null;" +
     "export const postWithBotCheck = (...x) => globalThis.__walk.post(...x); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
-  "./ScoreReport": 'export default function ScoreReport() {} export function NextSteps() {} export const COACHING_LINE = "";',
+  "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
   "./DecodeQuiz.module.css": "export default new Proxy({}, { get: (_, k) => String(k) });",
 };
@@ -440,7 +440,7 @@ test("a sent quiz leaves no taps on the phone to reopen; a fresh quiz is allowed
 
 const talkFirst = (v: Visit) => typeof v.card("ScoreReport")!.talkFirst === "function";
 /** Everything under the score that belongs to the booking. */
-const bookingShown = (v: Visit) => [!!v.card("NextSteps"), !!v.card("ScheduleClient")];
+const bookingShown = (v: Visit) => [!!v.card("BookingPlace"), !!v.card("ScheduleClient")];
 
 // ── What she can invest (28-Dec-2026: three ranges and "Not right now") ─────
 

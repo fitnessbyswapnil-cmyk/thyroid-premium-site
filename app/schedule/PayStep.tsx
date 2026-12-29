@@ -59,12 +59,14 @@ export type PayStepProps = {
   leadId: string;
   /** She answered "No" to the thyroid question. */
   askThyroid?: boolean;
+  /** She has picked an open time already: the button does not ask her to pick one. */
+  timePicked?: boolean;
   /** Checks and saves what the parent holds. false stops the tap. */
   beforePay?: () => boolean | Promise<boolean>;
   onState: (s: FeeState) => void;
 };
 
-export default function PayStep({ leadId, askThyroid = false, beforePay, onState }: PayStepProps) {
+export default function PayStep({ leadId, askThyroid = false, timePicked = false, beforePay, onState }: PayStepProps) {
   const inApp = useSyncExternalStore(never, readBrowser, noBrowser);
   const [thyroid, setThyroid] = useState<"ask" | "yes" | "no">("ask");
   const [noTime, setNoTime] = useState(false);
@@ -191,7 +193,7 @@ export default function PayStep({ leadId, askThyroid = false, beforePay, onState
         type="button" aria-busy={busy} onClick={pay}
         style={{ ...(inApp ? QUIET : MAIN), opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}
       >
-        {busy ? "Opening the payment page…" : `Pay ${CALL_FEE_TEXT} and pick your time`}
+        {busy ? "Opening the payment page…" : `Pay ${CALL_FEE_TEXT} and ${timePicked ? "book" : "pick your time"}`}
       </button>
       {note ? <p role="status" style={{ ...LINE, color: INK1, fontWeight: 600 }}>{note}</p> : null}
       <p style={LINE}>

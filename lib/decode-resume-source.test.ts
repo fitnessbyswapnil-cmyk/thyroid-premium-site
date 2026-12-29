@@ -114,6 +114,4 @@ test("the words a returning woman reads", () => {
     QUIZ.includes('"I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp."'),
   );
   assert.equal((QUIZ.match(/\{resumeNote\}/g) ?? []).length, 1, "above the booking on the one screen that offers one on a return visit");
-  // And nothing tells her she has, or has not, a report.
-  assert.match(QUIZ, /const meaning = !booking \? undefined : resumed \? undefined : hasReport \? \(/);
 });

@@ -54,7 +54,7 @@ test("the not-now screen offers no booking at all", () => {
   // Its comment may say what is missing; only its code and copy are checked.
   const live = code(NOT_NOW_SCREEN);
   assert.doesNotMatch(live, /<ScheduleClient\b/);
-  assert.doesNotMatch(live, /<NextSteps\b/);
+  assert.doesNotMatch(live, /<BookingPlace\b/);
   assert.doesNotMatch(live, /CALL_FEE|pick your time|#next-step|cal\.com/i);
   // Nothing around it sells the call either: the old no-rush framing is gone
   // from the quiz and from the steps list.
@@ -63,8 +63,7 @@ test("the not-now screen offers no booking at all", () => {
   // With a score, nothing is drawn under the picture: its "later" mode holds
   // the way back and Instagram.
   assert.equal(code(NOT_NOW_WITH_SCORE).replace(") : gatedOut && !noScore ? (", "").trim(), "null");
-  // The meaning line and the welcome-back line speak of booking only when one follows.
-  assert.match(QUIZ, /const meaning = !booking \? undefined :/);
+  // The welcome-back line speaks of booking only when one follows.
   assert.match(QUIZ, /welcomeBackLine\(resumeInit\?\.name \?\? "", booking\)/);
 });
 
@@ -159,7 +158,7 @@ test("the money screen offers no booking at all", () => {
   // Its comment may say what is missing; only its code and copy are checked.
   const live = code(MONEY_SCREEN);
   assert.doesNotMatch(live, /<ScheduleClient\b/);
-  assert.doesNotMatch(live, /<NextSteps\b/);
+  assert.doesNotMatch(live, /<BookingPlace\b/);
   assert.doesNotMatch(live, /CALL_FEE|pick your time|#next-step|cal\.com/i);
   // The score picture's own times and button: only "book" mode draws them
   // (lib/score-screen.test.ts), and only a woman who can book is in it.

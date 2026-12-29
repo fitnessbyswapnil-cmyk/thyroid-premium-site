@@ -4,9 +4,6 @@
  * the tests all use this one file.
  */
 
-/** How many open times the score screen offers. */
-export const FREE_TIMES_SHOWN = 3;
-
 const INDIA_OFFSET_MS = 330 * 60_000;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -70,4 +67,38 @@ export function timeParts(iso: string): { day: string; time: string } {
 export function timeLabel(iso: string): string {
   const { day, time } = timeParts(iso);
   return `${day}, ${time}`;
+}
+
+/** One box of the calendar: a day in India, and its open times (none on a day she cannot pick). */
+export type CalendarDay = { label: string; date: number; month: string; times: string[] };
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * The open times laid out as a calendar: whole weeks, Monday first, from the
+ * week of the first open time to the week of the last. `times` are isSlot()
+ * values, earliest first. No times gives no weeks.
+ */
+export function calendarWeeks(times: string[]): CalendarDay[][] {
+  if (!times.length) return [];
+  const dayOf = (iso: string) => Math.floor((Date.parse(iso) + INDIA_OFFSET_MS) / DAY_MS);
+  const byDay = new Map<number, string[]>();
+  for (const iso of times) byDay.set(dayOf(iso), [...(byDay.get(dayOf(iso)) ?? []), iso]);
+  const last = Math.max(...byDay.keys());
+  const first = Math.min(...byDay.keys());
+  const weeks: CalendarDay[][] = [];
+  // Day 0, 1 January 1970, was a Thursday: three days after a Monday.
+  for (let monday = first - ((first + 3) % 7); monday <= last; monday += 7) {
+    weeks.push(Array.from({ length: 7 }, (_, n) => {
+      const d = new Date((monday + n) * DAY_MS);
+      const month = MONTHS[d.getUTCMonth()];
+      return {
+        label: `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${month}`,
+        date: d.getUTCDate(),
+        month,
+        times: byDay.get(monday + n) ?? [],
+      };
+    }));
+  }
+  return weeks;
 }

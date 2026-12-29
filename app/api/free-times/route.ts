@@ -1,5 +1,5 @@
 /**
- * GET /api/free-times            { times }  the next open call times, UTC ISO
+ * GET /api/free-times            { times }  the open call times, UTC ISO
  * GET /api/free-times?at=<ISO>   { open }   whether that exact time is open now
  *
  * Read from Cal.com's public list for the 60-minute call. The list needs no
@@ -13,7 +13,7 @@
  * { times: [], failed: true }, or { open: false }, with a 200: the page hides
  * the times, keeps its button, and the normal calendar still works.
  */
-import { FREE_TIMES_SHOWN, isSlot, noneOpen, openTimes } from "../../../lib/free-times.ts";
+import { isSlot, noneOpen, openTimes } from "../../../lib/free-times.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +54,7 @@ async function nextTimes(): Promise<string[]> {
   const now = Date.now();
   if (!held || now - held.at >= HOLD_MS) held = { times: await readOpenTimes(), at: Date.now() };
   // A held time may have started since it was read.
-  return held.times.filter((t) => Date.parse(t) > now).slice(0, FREE_TIMES_SHOWN);
+  return held.times.filter((t) => Date.parse(t) > now);
 }
 
 const reply = (body: { times: string[]; failed?: true } | { open: boolean }) =>

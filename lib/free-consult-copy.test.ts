@@ -173,17 +173,14 @@ test("the calendar page formats the slot in India time", () => {
 });
 
 test("one step model from the score to the calendar", () => {
-  // The heading above the booking card. Its three numbered rows went with the
-  // new score screen (24-Dec-2026, the owner's brief): the free times under her
-  // score do that job, so nothing here counts steps any more.
+  // The place of the booking card. The calendar under her score leads to it,
+  // so it has no heading and counts no steps.
   const score = code(read("app/decode/ScoreReport.tsx"));
-  const at = score.indexOf("export function NextSteps()");
-  assert.ok(at > -1, "NextSteps was not found; rewrite this test, do not delete it");
+  const at = score.indexOf("export function BookingPlace(");
+  assert.ok(at > -1, "BookingPlace was not found; rewrite this test, do not delete it");
   // Read to the end of the function: its closing brace is the first one in column 0.
   const next = score.slice(at, score.indexOf("\n}", at));
-  assert.match(next, /id="next-step"/, "the button under her score lands here");
-  assert.match(next, />\s*Your next step\s*</);
-  assert.match(next, />\s*Book your Thyroid Root Cause Session\s*</);
+  assert.match(next, /id="next-step"/, "a tapped time lands here");
   assert.doesNotMatch(next, /<ol|<ul|<li|\.map\(|You are here|Send your report|Get your answer/);
 
   // The booking card on every result screen: the same words on each, and no

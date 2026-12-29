@@ -1,24 +1,12 @@
-/* ── /decode premium: the booking heading and the sticky bottom button ──────
+/* ── /decode premium: the sticky bottom button ──────────────────────────────
    6-Dec-2026, docs/decode-premium-plan-2026-12-06.md. Every rule is scoped to
    `.theme-clinic.decode-premium` (see base.css), so the doubled class outranks
    the older `.theme-clinic .decode-sticky-bar` rules in globals.css.
    !important appears only where globals.css itself forces the property (the
    sticky bar's background and vertical padding).
 
-   Files: NextSteps in app/decode/ScoreReport.tsx (the heading on /decode/quiz)
-   and app/decode/DecodeStickyCta.tsx (the bar on /decode). Presentation only:
-   no word, handler or show/hide rule lives here. The score screen itself is in
-   score-scale.css. */
-
-/* ── The booking heading's label ("Your next step") ─────────────────────── */
-.theme-clinic.decode-premium .next-steps__label {
-  margin: 0;
-  text-align: center;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  line-height: var(--lh-tight);
-  color: var(--dp-muted);
-}
+   File: app/decode/DecodeStickyCta.tsx (the bar on /decode). Presentation
+   only: no word, handler or show/hide rule lives here. */
 
 /* ── Sticky bottom button: a cream bar that floats, the page's red pill ── */
 .theme-clinic.decode-premium .decode-sticky-bar {
