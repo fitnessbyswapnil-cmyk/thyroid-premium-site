@@ -44,6 +44,7 @@ const STUBS: Record<string, string> = {
     "export const postWithBotCheck = async () => Response.json({ ok: true }); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
   "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
+  "@/app/components/CallOffer": "export default function CallOffer() {}",
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
   "./DecodeQuiz.module.css": "export default new Proxy({}, { get: (_, k) => String(k) });",
 };

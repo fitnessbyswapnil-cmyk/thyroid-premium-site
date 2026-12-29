@@ -10,7 +10,10 @@
  * Version 1.1 (WP-A11) is a copy of 1.0 with a short, listed set of changes;
  * test (e) rebuilds it from 1.0 so nothing else can differ.
  * Version 1.2 is a copy of 1.1 with the call fee; test (h) rebuilds it from
- * 1.1 and holds its amount, hours and days to the code.
+ * 1.1.
+ * Version 1.3, the current one, is a copy of 1.2 with the line about the four
+ * PDF books; test (j) rebuilds it from 1.2, and test (i) holds its amount,
+ * hours and days to the code.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -25,6 +28,8 @@ import { TERMS_V1_1_MD, meta as termsMeta11 } from "./terms-v1-1.ts";
 import { REFUND_V1_1_MD, meta as refundMeta11 } from "./refund-v1-1.ts";
 import { TERMS_V1_2_MD, meta as termsMeta12 } from "./terms-v1-2.ts";
 import { REFUND_V1_2_MD, meta as refundMeta12 } from "./refund-v1-2.ts";
+import { TERMS_V1_3_MD, meta as termsMeta13 } from "./terms-v1-3.ts";
+import { REFUND_V1_3_MD, meta as refundMeta13 } from "./refund-v1-3.ts";
 import { CALL_FEE, CALL_FEE_TEXT } from "../../app/lib/pricing.ts";
 import { BOOKINGS_PER_FEE, DAY_MS, FEE_VALID_MS, FREE_CHANGE_MS, HOUR_MS } from "../call-fee.ts";
 
@@ -33,6 +38,7 @@ const VERSIONS: Record<string, { terms: string; refund: string; termsMeta: { ver
   "1.0": { terms: TERMS_V1_0_MD, refund: REFUND_V1_0_MD, termsMeta, refundMeta },
   "1.1": { terms: TERMS_V1_1_MD, refund: REFUND_V1_1_MD, termsMeta: termsMeta11, refundMeta: refundMeta11 },
   "1.2": { terms: TERMS_V1_2_MD, refund: REFUND_V1_2_MD, termsMeta: termsMeta12, refundMeta: refundMeta12 },
+  "1.3": { terms: TERMS_V1_3_MD, refund: REFUND_V1_3_MD, termsMeta: termsMeta13, refundMeta: refundMeta13 },
 };
 
 const DOCS = [
@@ -42,6 +48,8 @@ const DOCS = [
   ["No-Refund Policy v1.1", REFUND_V1_1_MD],
   ["Terms of Service v1.2", TERMS_V1_2_MD],
   ["No-Refund Policy v1.2", REFUND_V1_2_MD],
+  ["Terms of Service v1.3", TERMS_V1_3_MD],
+  ["No-Refund Policy v1.3", REFUND_V1_3_MD],
 ] as const;
 
 const root = join(import.meta.dirname, "..", "..");
@@ -250,8 +258,8 @@ test("(d) versions, paths and the frozen v1.0 texts", () => {
     assert.equal(v.refundMeta.path, "/refund-policy");
   }
   // The current version is one of them, so the pages and the acceptance
-  // record name a text that exists. 1.2 since the call fee.
-  assert.equal(LEGAL_VERSION, "1.2");
+  // record name a text that exists. 1.3 since the four PDF books.
+  assert.equal(LEGAL_VERSION, "1.3");
   assert.ok(VERSIONS[LEGAL_VERSION], `LEGAL_VERSION ${LEGAL_VERSION} has no text`);
   assert.equal(LEGAL_DETAILS.effectiveDate, LEGAL_EFFECTIVE_DATES[LEGAL_VERSION as LegalVersion], "LEGAL_DETAILS carries the current version's date");
   // Each text links the other at the path its page is served on.
@@ -269,6 +277,9 @@ test("(d) versions, paths and the frozen v1.0 texts", () => {
   // two values never change again.
   assert.equal(sha(TERMS_V1_1_MD), "3355f3de99aaa820abecbbc065b53ef6ed8d83dc18c163ceab8f82f79b9c3c97", "Terms v1.1 text changed");
   assert.equal(sha(REFUND_V1_1_MD), "3f26c1b2b777fc1418b941c8c47cf6d9b1fa995b1512fa00ab63b08bbc0a7b32", "Refund v1.1 text changed");
+  // Version 1.2 (the call fee), the text women accepted from 29 December 2026.
+  assert.equal(sha(TERMS_V1_2_MD), "1164cc3ff7ce38ada2b9463bf73861427786d86a1736e5dac5f49d326cd23c94", "Terms v1.2 text changed");
+  assert.equal(sha(REFUND_V1_2_MD), "924cf5967dcb1a001b23196d56df8898cd41d91b745a39a612abf83d0da81db5", "Refund v1.2 text changed");
 });
 
 test("(e) version 1.1 is version 1.0 with a listed set of changes, and nothing else", () => {
@@ -329,7 +340,7 @@ test("(e) version 1.1 is version 1.0 with a listed set of changes, and nothing e
   // the Client Program Agreement or on the payment page. The call fee is the
   // only figure, from version 1.2 on.
   for (const [name, md] of DOCS) {
-    const text = name.endsWith("v1.2") ? md.split(CALL_FEE_TEXT).join("") : md;
+    const text = /v1\.[23]$/.test(name) ? md.split(FEE_IN_TEXT).join("") : md;
     assert.doesNotMatch(text.replace("₹[Amount]", ""), /₹|Rs\.?\s?\d|\d{2},\d{3}/, `${name}: no rupee figure in the text`);
   }
 });
@@ -367,7 +378,7 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
   assert.match(doc, /fillLegal\(md, legalDetailsFor\(version\)\)/);
   assert.doesNotMatch(doc, /fillLegal\(md\)/, "never the default (current) date");
   const current = slugOf(LEGAL_VERSION);
-  assert.equal(current, "v1-2");
+  assert.equal(current, "v1-3");
   const pages: [string, "terms" | "refund", string][] = [
     ["app/terms-of-service/page.tsx", "terms", current],
     ["app/refund-policy/page.tsx", "refund", current],
@@ -377,6 +388,8 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
     ["app/refund-policy/v1-1/page.tsx", "refund", "v1-1"],
     ["app/terms-of-service/v1-2/page.tsx", "terms", "v1-2"],
     ["app/refund-policy/v1-2/page.tsx", "refund", "v1-2"],
+    ["app/terms-of-service/v1-3/page.tsx", "terms", "v1-3"],
+    ["app/refund-policy/v1-3/page.tsx", "refund", "v1-3"],
   ];
   for (const [file, kind, slug] of pages) {
     const src = readSource(file);
@@ -392,18 +405,18 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
 });
 
 test("(g) earlier versions stay readable: their own address, their own date, linked from the current page", () => {
-  // Clients who accepted v1.0 or v1.1 are bound by it. Each text stays at its
+  // Clients who accepted v1.0, v1.1 or v1.2 are bound by it. Each text stays at its
   // own address, and the page the footer links to shows the way there.
   for (const [main, other, title, otherTitle] of [
     ["terms-of-service", "refund-policy", "Terms of Service", "No-Refund Policy"],
     ["refund-policy", "terms-of-service", "No-Refund Policy", "Terms of Service"],
   ] as const) {
     const cur = readSource(`app/${main}/page.tsx`);
-    const copy = readSource(`app/${main}/v1-2/page.tsx`);
+    const copy = readSource(`app/${main}/v1-3/page.tsx`);
 
-    // The current page: canonical is itself, and it links both earlier versions.
+    // The current page: canonical is itself, and it links every earlier version.
     assert.match(cur, /canonicalPath: meta\.path,/, `${main}: canonical is the main URL`);
-    for (const [slug, version] of [["v1-1", "1.1"], ["v1-0", "1.0"]]) {
+    for (const [slug, version] of [["v1-2", "1.2"], ["v1-1", "1.1"], ["v1-0", "1.0"]]) {
       assert.ok(
         cur.includes(`{ lead: "Earlier version:", href: \`\${meta.path}/${slug}\`, label: "Version ${version} (archived copy)" }`),
         `${main}: links its v${version} copy`,
@@ -414,7 +427,7 @@ test("(g) earlier versions stay readable: their own address, their own date, lin
     // Each earlier copy: a different text from the main URL, so its canonical
     // is its own path; it points to the same version of the other policy,
     // and back to the current page.
-    const earlier = ["1.0", "1.1"].map((version) => {
+    const earlier = ["1.0", "1.1", "1.2"].map((version) => {
       const slug = slugOf(version);
       const old = readSource(`app/${main}/${slug}/page.tsx`);
       const code = old.replace(/^\s*\/\/.*$/gm, "");
@@ -433,11 +446,11 @@ test("(g) earlier versions stay readable: their own address, their own date, lin
       return old;
     });
 
-    // The v1.2 copy: the same text as the main page while v1.2 is current,
+    // The v1.3 copy: the same text as the main page while v1.3 is current,
     // so its canonical is the main URL.
-    assert.match(copy, /canonicalPath: meta\.path,/, `${main}/v1-2: canonical is the main URL while current`);
-    assert.match(copy, /seeAlso=\{\{ href: `\$\{(?:terms|refund)Meta\.path\}\/v1-2`,/, `${main}/v1-2: see also the v1.2 ${otherTitle}`);
-    assert.deepEqual([...new Set(copy.replace(/^\s*\/\/.*$/gm, "").match(/v1-\d/g))], ["v1-2"], `${main}/v1-2: nothing of another version in it`);
+    assert.match(copy, /canonicalPath: meta\.path,/, `${main}/v1-3: canonical is the main URL while current`);
+    assert.match(copy, /seeAlso=\{\{ href: `\$\{(?:terms|refund)Meta\.path\}\/v1-3`,/, `${main}/v1-3: see also the v1.3 ${otherTitle}`);
+    assert.deepEqual([...new Set(copy.replace(/^\s*\/\/.*$/gm, "").match(/v1-\d/g))], ["v1-3"], `${main}/v1-3: nothing of another version in it`);
 
     // All static: the text never changes per request.
     for (const src of [cur, ...earlier, copy]) {
@@ -464,10 +477,12 @@ test("the v1.1 Effective Date is 9 December 2026, and v1.0 keeps its own (LEG-08
   assert.equal(LEGAL_EFFECTIVE_DATES["1.0"], "1 January 2025");
 });
 
-/** The call fee, the same words in both texts. */
+/** The call fee as versions 1.2 and 1.3 state it, typed out: a published text keeps its figures when the code's change. */
+const FEE_IN_TEXT = "₹199";
+/** The rules of the call fee, the same words in both texts. */
 const FEE_RULES =
-  `(a) covers one Consultation and stays valid for thirty (${FEE_VALID_MS / DAY_MS}) days from payment, until that Consultation has been held;\n` +
-  `(b) allows the User to change the time, or to cancel and book once more, up to twelve (${FREE_CHANGE_MS / HOUR_MS}) hours before the Consultation;\n` +
+  "(a) covers one Consultation and stays valid for thirty (30) days from payment, until that Consultation has been held;\n" +
+  "(b) allows the User to change the time, or to cancel and book once more, up to twelve (12) hours before the Consultation;\n" +
   "(c) is not returned if the User cancels later than that, cancels a second time, or does not attend; and\n" +
   "(d) is returned in full if the Company cancels or misses the Consultation, or if no available time suits the User.\n";
 
@@ -489,7 +504,7 @@ test("(h) version 1.2 is version 1.1 with the call fee, and nothing else", () =>
   terms = swapOnce(
     terms,
     "5.1 The Consultation is offered free of charge and without obligation to purchase the Program.\n",
-    `5.1 The Consultation costs ${CALL_FEE_TEXT} (the "**Call Fee**"), paid once before the User picks a time, and is without obligation to purchase the Program. ` +
+    `5.1 The Consultation costs ${FEE_IN_TEXT} (the "**Call Fee**"), paid once before the User picks a time, and is without obligation to purchase the Program. ` +
       "The Call Fee is separate from the Fee for the Program, and Clause 13 does not apply to it.\n",
   );
   terms = swapOnce(terms, clause55, `${clause55}\n5.6 The Call Fee:\n${FEE_RULES}`);
@@ -503,22 +518,53 @@ test("(h) version 1.2 is version 1.1 with the call fee, and nothing else", () =>
     refund,
     clause14,
     `${clause14}\n---\n\n## 15. Call Fee for the Consultation\n\n` +
-      `15.1 The Call Fee of ${CALL_FEE_TEXT} for the 60-minute Consultation is separate from the Fee for the Program. Clauses 3 to 11 concern the Program and do not apply to the Call Fee.\n\n` +
+      `15.1 The Call Fee of ${FEE_IN_TEXT} for the 60-minute Consultation is separate from the Fee for the Program. Clauses 3 to 11 concern the Program and do not apply to the Call Fee.\n\n` +
       `15.2 The Call Fee:\n${FEE_RULES}`,
   );
   assert.equal(REFUND_V1_2_MD, refund, "Refund v1.2 differs from v1.1 somewhere else");
 });
 
-test("(i) version 1.2 states today's call fee, says free nowhere, and keeps the Program's no-refund rule", () => {
-  // The amount is typed in the two texts. When CALL_FEE changes, the Terms
-  // need a new version.
-  for (const [name, md] of [["Terms", TERMS_V1_2_MD], ["Refund", REFUND_V1_2_MD]] as const) {
+test("(i) the current version states today's call fee, says free nowhere, and keeps the Program's no-refund rule", () => {
+  // The amount, the days and the hours are typed in the two texts. When one
+  // of them changes in the code, both texts need a new version.
+  assert.equal(CALL_FEE_TEXT, FEE_IN_TEXT);
+  assert.equal(FEE_VALID_MS / DAY_MS, 30);
+  assert.equal(FREE_CHANGE_MS / HOUR_MS, 12);
+  assert.equal(BOOKINGS_PER_FEE, 2, "the first booking, and once more after an early cancel");
+  const { terms, refund } = VERSIONS[LEGAL_VERSION];
+  for (const [name, md] of [["Terms", terms], ["Refund", refund]] as const) {
     assert.deepEqual(md.match(/₹\d[\d,]*/g), [`₹${CALL_FEE}`], `${name}: the call fee, once`);
     assert.doesNotMatch(md, /\bfree\b/i, `${name}: nothing is called free`);
+    assert.ok(md.includes(FEE_RULES), `${name}: the rules of the call fee`);
   }
-  assert.equal(BOOKINGS_PER_FEE, 2, "the first booking, and once more after an early cancel");
   const clause3 = (md: string) => md.slice(md.indexOf("## 3. No-Refund Policy"), md.indexOf("## 4. "));
   assert.ok(clause3(REFUND_V1_1_MD).length > 500);
-  assert.equal(clause3(REFUND_V1_2_MD), clause3(REFUND_V1_1_MD));
+  assert.equal(clause3(refund), clause3(REFUND_V1_1_MD));
   assert.equal(LEGAL_EFFECTIVE_DATES["1.2"], "29 December 2026");
+});
+
+test("(j) version 1.3 is version 1.2 with the line about the four PDF books, and nothing else", () => {
+  const swapOnce = (text: string, from: string, to: string) => {
+    assert.equal(text.split(from).length - 1, 1, `expected exactly once in v1.2: ${from.slice(0, 60)}`);
+    return text.replace(from, () => to);
+  };
+  // Terms: the version number in its two places. The declaration names one
+  // version for both texts, so the Terms move with the No-Refund Policy.
+  let terms = TERMS_V1_2_MD;
+  terms = swapOnce(terms, "**Version:** 1.2\n", "**Version:** 1.3\n");
+  terms = swapOnce(terms, "(v1.2 dated [DD Month YYYY])", "(v1.3 dated [DD Month YYYY])");
+  assert.equal(TERMS_V1_3_MD, terms, "Terms v1.3 differs from v1.2 somewhere else");
+
+  // No-Refund Policy: the version number, and clause 15.3 at the end of
+  // section 15. "When" keeps the line true with the books switch on or off.
+  const clause153 =
+    "15.3 When the four PDF books are part of the Call Fee, they come with it once it is paid, and they stay with the User if the Call Fee is returned.\n";
+  let refund = REFUND_V1_2_MD;
+  refund = swapOnce(refund, "**Version:** 1.2\n", "**Version:** 1.3\n");
+  refund = swapOnce(refund, FEE_RULES, `${FEE_RULES}\n${clause153}`);
+  assert.equal(REFUND_V1_3_MD, refund, "Refund v1.3 differs from v1.2 somewhere else");
+
+  // A later version takes effect later.
+  const day = (d: string) => Date.parse(`${d} UTC`);
+  assert.ok(day(LEGAL_EFFECTIVE_DATES["1.3"]) > day(LEGAL_EFFECTIVE_DATES["1.2"]), "v1.3 takes effect after v1.2");
 });

@@ -1,5 +1,7 @@
-import type { CSSProperties, ReactNode } from "react";
-import PayStep from "@/app/schedule/PayStep";
+import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
+import CallOffer from "@/app/components/CallOffer";
+import PayStep, { type PayStepProps } from "@/app/schedule/PayStep";
+import { recallNoReport } from "@/lib/booked-page-family";
 import { businessChatHref, openOnTap } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
 import { FEE_DAYS, expiredText, payReason, type View } from "@/lib/session-booked-view";
@@ -7,7 +9,8 @@ import { FEE_DAYS, expiredText, payReason, type View } from "@/lib/session-booke
 /**
  * Every screen of /session-booked except the calendar: one for each answer of
  * GET /api/booking-access (lib/session-booked-view.ts). Only "pay" holds the pay
- * step. Link and button styles are inline: globals.css resets both.
+ * step, inside the offer with the 4 books when those are offered and not hers
+ * yet. Link and button styles are inline: globals.css resets both.
  */
 
 /** The business chat. The address in the page has no words; they are added on her tap. */
@@ -83,9 +86,22 @@ function Card({ title, line, note, children }: { title: string; line?: string; n
   );
 }
 
-export default function FeeScreen({ view, leadId, onState, onPay, onAskAgain }: {
+/**
+ * The pay step inside the offer with the 4 books. Once no pay button is left (no
+ * open time, or "Not for me") only what the pay step says stays.
+ */
+function PayOffer({ why, ...pay }: { why: ReactNode } & PayStepProps) {
+  const [over, setOver] = useState(false);
+  const [noReport] = useState(() => recallNoReport());
+  const noPay = useCallback(() => setOver(true), []);
+  return <>{!over && why}<CallOffer light noReport={noReport} over={over}><PayStep {...pay} onNoPay={noPay} /></CallOffer></>;
+}
+
+export default function FeeScreen({ view, leadId, books, onState, onPay, onAskAgain }: {
   view: View;
   leadId: string;
+  /** Whether the 4 books are offered. null while the server is asked: the pay screen waits for it. */
+  books: boolean | null;
   /** What the pay step hears from the server. */
   onState: (s: FeeState) => void;
   /** "Try again" after a payment that did not go through. */
@@ -96,7 +112,18 @@ export default function FeeScreen({ view, leadId, onState, onPay, onAskAgain }: 
   const { screen, answer } = view;
 
   if (screen === "pay") {
+    if (books === null) return null;
     const reason = answer?.state === "pay" ? payReason(answer.why) : "";
+    const why = reason && (
+      <p className="mb-5 text-center text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{reason}</p>
+    );
+    const pay: PayStepProps = {
+      leadId,
+      askThyroid: (answer?.state === "pay" || answer?.state === "not_paid") && answer.askThyroid,
+      onState,
+    };
+    // Books that a fee of hers opens already are not offered again: they stand below (page.tsx).
+    if (books && !answer?.books) return <PayOffer why={why} {...pay} />;
     return (
       <div className="mx-auto max-w-[520px]" style={{ "--pay-bg": GOLD } as CSSProperties}>
         <h2
@@ -105,14 +132,8 @@ export default function FeeScreen({ view, leadId, onState, onPay, onAskAgain }: 
         >
           Your 60-minute call with Swapnil
         </h2>
-        {reason && (
-          <p className="mb-5 text-center text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{reason}</p>
-        )}
-        <PayStep
-          leadId={leadId}
-          askThyroid={(answer?.state === "pay" || answer?.state === "not_paid") && answer.askThyroid}
-          onState={onState}
-        />
+        {why}
+        <PayStep {...pay} />
       </div>
     );
   }

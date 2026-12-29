@@ -7,6 +7,9 @@ import { CAL_UI_CONFIG } from "@/lib/cal-theme";
 import { getFbc as getFbcCookie, getFbp, getVisitorId, getUtmParams } from "@/lib/tracking";
 import { getFbc as getFbcCached } from "../lib/analytics";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
+import BookShelf from "../components/BookShelf";
+import { CALL_FEE_TEXT } from "../lib/pricing";
+import { BOOKS_WAIT_MS, booksOn, keepBooksLead } from "@/lib/book-shelf";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig, calUtmEntries } from "@/lib/cal-metadata";
@@ -16,7 +19,8 @@ import { recordingOkLabel } from "@/lib/consent-wording";
 import { isSlot, timeLabel } from "@/lib/free-times";
 import type { FeeState } from "@/lib/fee-state";
 import {
-  CHECK_EVERY_MS, LOADING, askAccess, idsToAsk, nextView, noTimeText, savedDetailsAreHers, type Ids, type View,
+  CHECK_EVERY_MS, LOADING, askAccess, booksUnder, idsToAsk, nextView, noTimeText, pickTimeHeading, savedDetailsAreHers, saysPaid,
+  type Ids, type View,
 } from "@/lib/session-booked-view";
 import FeeScreen, { ChatLink, Waiting } from "./FeeScreen";
 
@@ -104,6 +108,7 @@ function CalcomStep({
   leadId = "",
   orderId = "",
   slot = "",
+  headed = true,
 }: {
   onBooked: (date: string, time: string, uid: string) => void;
   /** Her answer to the recording question on the booking card: "yes", "no", or "" when unknown. */
@@ -115,6 +120,8 @@ function CalcomStep({
   orderId?: string;
   /** The open time she picked under her score, as UTC ISO, or "" for none. */
   slot?: string;
+  /** Whether it draws its own heading. */
+  headed?: boolean;
 }) {
   // Idempotency: redirect fires AT MOST once per mount, even if Cal.com emits
   // bookingSuccessful more than once.
@@ -233,7 +240,7 @@ function CalcomStep({
   return (
     <div className="mx-auto w-full">
       {/* Heading — Fraunces display (site --font-display), Inter subline */}
-      <div className="mb-3.5 text-center">
+      {headed && <div className="mb-3.5 text-center">
         <h2
           className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
           style={{ fontFamily: "var(--font-display), Georgia, serif" }}
@@ -243,7 +250,7 @@ function CalcomStep({
         <p className="mx-auto mt-2.5 max-w-[var(--measure-caption)] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[#6b6157]">
           Swapnil personally reviews your intake before the call. {slot ? "Confirm it below." : "Pick any open slot below."}
         </p>
-      </div>
+      </div>}
 
       {/* The most common reason a good call ends in "let me talk to my husband"
           is that the person she shares the decision with was never on it. The
@@ -359,6 +366,9 @@ export default function SessionBooked() {
   const [slot, setSlot] = useState<string | null>(null);
   // She came on a link with her lead id (WhatsApp), not from the booking card.
   const [fromLink, setFromLink] = useState(false);
+  // Whether the 4 books are offered. null until the server says so or
+  // BOOKS_WAIT_MS are over; after that it does not change on this page.
+  const [books, setBooks] = useState<boolean | null>(null);
   const submittedRef = useRef(false);     // guards the booking redirect (once)
   const namedRef = useRef(false);         // her name is known on this page
 
@@ -426,6 +436,17 @@ export default function SessionBooked() {
     return () => clearTimeout(t);
   }, [view, ids, ask]);
 
+  // ── The 4 books ──────────────────────────────────────────────────────────────
+  // Asked beside her fee, so the pay screen and the calendar are drawn once,
+  // with the books or as they are without them.
+  useEffect(() => {
+    void booksOn(BOOKS_WAIT_MS).then(setBooks);
+  }, []);
+  // Her fee has opened the calendar: the booked page shows her books too.
+  useEffect(() => {
+    if (view.screen === "open") keepBooksLead(handoffStore(), ids.leadId);
+  }, [view.screen, ids.leadId]);
+
   // ── The time she picked ──────────────────────────────────────────────────────
   // Cal.com does not say on opening that a time is taken, so a stored one is
   // checked first. Taken, past, malformed or no answer in 5 seconds: no time is
@@ -478,6 +499,11 @@ export default function SessionBooked() {
     window.location.href = "/booking-confirmed";
   }, [step1Data]);
 
+  const paid = saysPaid(view.answer);
+  const shelf = booksUnder(view);
+  const waiting = view.screen === "loading" || view.screen === "not_now" ||
+    (view.screen === "pay" && books === null) || (view.screen === "open" && (books === null || slot === null));
+
   return (
     <main
       className="relative min-h-screen overflow-hidden"
@@ -506,13 +532,12 @@ export default function SessionBooked() {
       >
         <ProgressStepper activeStep={1} />
 
-        {(view.screen === "loading" || view.screen === "not_now" || (view.screen === "open" && slot === null)) && (
-          <Waiting>Opening your calendar…</Waiting>
-        )}
+        {waiting && <Waiting>Opening your calendar…</Waiting>}
 
         <FeeScreen
           view={view}
           leadId={ids.leadId}
+          books={books}
           onState={take}
           onPay={() => setView((was) => ({ ...was, screen: "pay" }))}
           onAskAgain={() => {
@@ -522,7 +547,7 @@ export default function SessionBooked() {
         />
 
         <AnimatePresence mode="wait">
-          {view.screen === "open" && slot !== null && (
+          {view.screen === "open" && books !== null && slot !== null && (
           <motion.div
             key="booking"
             initial={{ opacity: 0, y: 16 }}
@@ -530,7 +555,20 @@ export default function SessionBooked() {
             exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
           >
-            {/* Place-held confirmation — unmistakable, then the calendar. */}
+            {/* With the books offered: one heading, then the calendar. */}
+            {books ? (
+              <div className="mb-5 text-center">
+                <h2
+                  className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
+                  style={{ fontFamily: "var(--font-display), Georgia, serif" }}
+                >
+                  {pickTimeHeading({ paid, slot })}
+                </h2>
+                {paid && <p className="mt-2 text-[length:var(--fs-base)] text-[#5d544a]">Your {CALL_FEE_TEXT} is received.</p>}
+                {slot && <p data-clarity-mask="true" className="mt-2 text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{timeLabel(slot)}</p>}
+              </div>
+            ) : (
+            /* Place-held confirmation — unmistakable, then the calendar. */
             <div
               className="mb-6 rounded-2xl border p-4 text-center"
               style={{ borderColor: "rgba(160,124,51,0.45)", background: "rgba(160,124,51,0.08)" }}
@@ -555,6 +593,7 @@ export default function SessionBooked() {
                 After booking, send your latest thyroid reports (TSH, T3, T4) on WhatsApp — Swapnil reviews them personally before your call.
               </p>
             </div>
+            )}
 
             <CalcomStep
               onBooked={handleBooked}
@@ -565,6 +604,7 @@ export default function SessionBooked() {
               leadId={ids.leadId}
               orderId={ids.orderId}
               slot={slot}
+              headed={!books}
             />
 
             {/* He gets a card on his desk and her message in WhatsApp. */}
@@ -587,6 +627,8 @@ export default function SessionBooked() {
           </motion.div>
           )}
         </AnimatePresence>
+
+        {shelf && !waiting && <BookShelf leadId={ids.leadId} />}
       </div>
     </main>
   );

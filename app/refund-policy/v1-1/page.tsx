@@ -7,7 +7,7 @@ import { meta as termsMeta } from "@/lib/legal/terms-v1-1";
 // or delete: clients who accepted v1.1 are bound by this text, and this
 // address keeps showing it after /refund-policy moved on.
 //
-// Since version 1.2 is current, this page is a different text from the main
+// Since a newer version is current, this page is a different text from the main
 // URL, so its canonical is its own path, and its "See also" goes to the
 // Terms of Service of the same version.
 

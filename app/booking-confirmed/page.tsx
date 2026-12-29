@@ -12,9 +12,11 @@ import {
   WHATSAPP_HREF, businessChatHref, confirmCallWhatsAppHref, openOnTap, partnerInviteHref, reportsWhatsAppHref,
 } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
+import BookShelf from "../components/BookShelf";
 import { STORIES } from "../components/VideoTestimonial";
 import { OFFER_VIDEO, STUCK_VIDEO, withVideo, type CallVideo } from "@/lib/call-videos";
 import { decidesTogether, recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
+import { booksLead } from "@/lib/book-shelf";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { handoffStore, readHandoff, scheduleDecision, scheduleIsDue, type BookingHandoff } from "@/lib/booking-handoff";
 
@@ -257,6 +259,9 @@ function BookingConfirmedInner() {
   const leaf = leafOf(dispDate);
   const scheduleFiredRef = useRef(false);
 
+  // Her 4 books, for the lead id whose fee opened the calendar in this tab.
+  const [booksFor] = useState(() => booksLead(handoffStore()));
+
   // "Bring your family" only when someone decides the money with her: her
   // /decode quiz answer, kept on this device (lib/booked-page-family). Unknown
   // shows it. Display only; read after mount, before the 80 ms reveal.
@@ -422,7 +427,10 @@ function BookingConfirmedInner() {
             </ul>
           </section>
 
-          {/* ── 3. The videos that exist ── */}
+          {/* ── 3. Her 4 books, when they are offered ── */}
+          <BookShelf leadId={booksFor} />
+
+          {/* ── 4. The videos that exist ── */}
           {WATCH.length > 0 && (
             <section className="bk-story" aria-labelledby="bk-story">
               <h2 id="bk-story" className="bk-h2">Watch before our call</h2>
@@ -431,7 +439,7 @@ function BookingConfirmedInner() {
           )}
         </div>
 
-        {/* ── 4. Where to move the slot, and who he is ── */}
+        {/* ── 5. Where to move the slot, and who he is ── */}
         <div className="bk-end">
           <p className="bk-foot">Can&rsquo;t make it? Reschedule from your confirmation email.</p>
           <p className="bk-foot">{["100+ thyroid women coached", "ACE & INFS qualified"].join(" · ")}</p>

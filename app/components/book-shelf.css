@@ -1,0 +1,83 @@
+/* ── Her 4 books on the light pages ──────────────────────────────────────────
+   For app/components/BookShelf.tsx on /session-booked and /booking-confirmed.
+   The covers come from call-offer.css. Every rule starts from .shelf; the
+   doubled class outranks the heading rules of either page. */
+.shelf {
+  margin-top: 44px;
+  container-type: inline-size;
+  color: #241f1a;
+  text-align: center;
+}
+.shelf.shelf .shelf-title {
+  margin: 0;
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: inherit;
+}
+.shelf.shelf .shelf-line {
+  margin: 6px 0 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #5d544a;
+}
+.shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 26px 14px;
+  max-width: 400px;
+  margin: 22px auto 0;
+  padding: 0;
+  list-style: none;
+}
+.shelf-grid li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.shelf .cvr {
+  --w: 118px;
+  z-index: 0;
+  filter: drop-shadow(0 1px 2px rgba(60, 40, 10, 0.35));
+}
+.shelf-open {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 18px;
+  padding: 11px 0;
+  border: 1.5px solid #241f1a;
+  border-radius: 999px;
+  background: none;
+  color: #241f1a;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.shelf-open:active {
+  background: rgba(36, 31, 26, 0.1);
+}
+.shelf-open:focus-visible {
+  outline: 2px solid #241f1a;
+  outline-offset: 3px;
+}
+.shelf.shelf .shelf-note {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #5d544a;
+}
+@media (hover: hover) and (pointer: fine) {
+  .shelf-open:hover {
+    background: rgba(36, 31, 26, 0.06);
+  }
+}
+@container (min-width: 640px) {
+  .shelf-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 26px 24px;
+    max-width: 760px;
+  }
+}

@@ -390,8 +390,14 @@ test("the booking form is where a tapped time and the button land, with no headi
   assert.match(html, /^<div id="next-step" tabindex="-1" role="group" aria-label="Book your call"/);
   assert.equal(words(html), "the form");
   assert.match(draw({ times: [], unread: true }), /<a href="#next-step" class="scale-cta">/);
-  assert.equal((QUIZ.match(/<BookingPlace>\s*(?:\{resumeNote\}\s*)?<ScheduleClient\b/g) ?? []).length, 2, "around each booking card");
+  assert.equal((QUIZ.match(/<BookingPlace onReach=\{reachForm\}>\s*(?:\{resumeNote\}\s*)?\{inOffer\(<ScheduleClient\b/g) ?? []).length, 2, "around each booking card");
   assert.ok(QUIZ.indexOf("<BookingPlace") > QUIZ.indexOf(") : gatedOut ? ("), "after both not-now branches");
+});
+
+test("the last open time went after she picked one: her score stops saying it is picked", () => {
+  const html = draw({ times: [], picked: TIMES[0], noTimes: true }, { ...ENDED(3), view: "booked" });
+  assert.ok(words(html).includes("New times open soon"));
+  assert.doesNotMatch(words(html), /Your time is picked/);
 });
 
 test("one tap on a time goes to the form: nothing to confirm on the way", () => {
@@ -877,12 +883,14 @@ test("every event is the one it was: same names, same data, same places", () => 
   assert.doesNotMatch(FREE_TIMES_ROUTE, /console\.|process\.env|cookies|headers\(\)|sendServerEvent|graph\.facebook/);
 });
 
-test("the quiz passes the picked time to the picture and the booking card, and nowhere else", () => {
+test("the quiz passes the picked time to the picture, the offer and the booking card, and nowhere else", () => {
   const rest = QUIZ
     .replace("Your slot: <strong>", "") // the booked card's own words, about the call she already has
     .replace('const [picked, setPicked] = useState("");', "")
     .replace("picked={picked}", "")
     .replace("onPick={setPicked}", "")
+    .replace("time={picked && timeLabel(picked)}", "") // the offer's line, masked (lib/call-offer.test.ts)
+    .replace("const cardWaits = resumed && !booksHeard && !picked && !unread;", "")
     .replaceAll("slot={picked || undefined}", "");
   assert.doesNotMatch(rest, /\bpicked\b|\bsetPicked\b|\bslot\b/);
   assert.equal(QUIZ.split("slot={picked || undefined}").length - 1, 2, "both booking cards");
@@ -924,8 +932,8 @@ test("the calendar page asks again before it uses the picked time, and falls bac
   assert.match(BOOKED, /let open = "";/);
   assert.match(BOOKED, /if \(!cancelled\) setSlot\(open\);/);
   // Held until the answer, and the calendar is still behind the server's answer about her fee.
-  assert.match(BOOKED, /\(view\.screen === "open" && slot === null\)\) && \(/);
-  assert.match(BOOKED, /\{view\.screen === "open" && slot !== null && \(/);
+  assert.match(BOOKED, /const waiting = [^;]*\(view\.screen === "open" && \(books === null \|\| slot === null\)\);/);
+  assert.match(BOOKED, /\{view\.screen === "open" && books !== null && slot !== null && \(/);
   // Two lines change with a time; without one they are today's.
   assert.match(BOOKED, /\{slot \? "Confirm your time" : "Choose a time that works for you"\}/);
   assert.match(BOOKED, /\{slot \? `Confirm your time below: \$\{timeLabel\(slot\)\}\.` : "Pick your call time below\."\}/);

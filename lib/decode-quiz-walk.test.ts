@@ -5,7 +5,8 @@
  * JavaScript (as lib/score-screen.test.ts does), its hooks come from the small
  * runtime below, and its lib/ imports are the real files. What it would send
  * (the post, Lead, the dataLayer) and the three cards it hands over to
- * (ScoreReport, BookingPlace, ScheduleClient) are stand-ins that record.
+ * (ScoreReport, BookingPlace, ScheduleClient) are stand-ins that record, and so
+ * is the offer with the 4 books around the last one (CallOffer).
  *
  * What it holds:
  *  - the gate sends nothing at all without her tick, and says so by the box;
@@ -18,7 +19,10 @@
  *    her phone kept only while the server has no answer;
  *  - with no free time in the calendar there is nothing to pay for;
  *  - "Talk at home first." is asked only of a woman who can book and said she
- *    will come alone, and hides the booking until she asks for the times.
+ *    will come alone, and hides the booking until she asks for the times;
+ *  - the offer with the 4 books stands around the booking card only on a clear
+ *    yes, never where there is no pay button, and never appears under her once
+ *    she has reached the card.
  *
  * Every number here is made up. Run: `npm test`
  */
@@ -31,6 +35,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { PROGRESS_KEY } from "./decode-quiz-progress.ts";
 import { recallMoneyDecision, rememberMoneyDecision } from "./booked-page-family.ts";
+import { timeLabel } from "./free-times.ts";
 import { BUDGET_30_TO_50, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { PARTNER_ON_CALL_QUESTION as BRING_THEM } from "./decode-commitment.ts";
 
@@ -53,6 +58,7 @@ const STUBS: Record<string, string> = {
     "export const postWithBotCheck = (...x) => globalThis.__walk.post(...x); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
   "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
+  "@/app/components/CallOffer": "export default function CallOffer() {}",
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
   "./DecodeQuiz.module.css": "export default new Proxy({}, { get: (_, k) => String(k) });",
 };
@@ -94,8 +100,10 @@ const same = (x?: unknown[], y?: unknown[]) => !!x && !!y && x.length === y.leng
  *  `link` and `row`: she came back on her link, and what her row says.
  *  `samePhone`: the storage of the visit before is still there.
  *  `calendar`: what /api/free-times answers, one open time unless it says
- *  otherwise. For it and for `row`, "down" is a request that fails. */
-type VisitOptions = { bot?: boolean; reduced?: boolean; link?: string; row?: Obj | "down"; samePhone?: boolean; calendar?: Obj | "down" };
+ *  otherwise. For it and for `row`, "down" is a request that fails.
+ *  `books`: what /api/books answers, not on unless it says otherwise. A promise
+ *  is an answer that is still on its way. */
+type VisitOptions = { bot?: boolean; reduced?: boolean; link?: string; row?: Obj | "down"; samePhone?: boolean; calendar?: Obj | "down"; books?: unknown };
 const OPEN_TIME = "2027-01-02T05:30:00.000Z";
 
 class Visit {
@@ -129,6 +137,11 @@ class Visit {
     };
     g.fetch = async (url: string) => {
       this.fetched.push(url);
+      if (url === "/api/books") {
+        const books = await (o.books ?? { on: false });
+        if (books === "down") throw new TypeError("Failed to fetch");
+        return { ok: books !== 500, json: async () => books };
+      }
       const got = url === "/api/free-times" ? (o.calendar ?? { times: [OPEN_TIME] }) : url.startsWith("/api/lead-status") ? (o.row ?? {}) : {};
       if (got === "down") throw new TypeError("Failed to fetch");
       return { ok: true, json: async () => got };
@@ -308,7 +321,7 @@ test("without her tick the button can be tapped, nothing is sent, and the line b
     await v.submit();
     assert.deepEqual([v.posts, v.leads, v.identities], [[], [], []], "no post, no Lead, no identity");
     assert.equal(v.layer.length, before, "no event");
-    assert.deepEqual(v.fetched, ["/api/free-times"], "the public call times are the only read");
+    assert.deepEqual(v.fetched, ["/api/free-times", "/api/books"], "the public call times and the books switch are the only reads");
     assert.equal(device.getItem("decode_gate_outcome"), null);
     assert.equal(v.ask, "Where should I send your score?", "she is still at the gate");
     // The words, their place, and what a screen reader is told.
@@ -741,4 +754,167 @@ test("back on her link: \"You decide together\" follows the answer her phone kep
     assert.equal(v.card("ScoreReport")!.together, together, kept);
     assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true], kept);
   }
+});
+
+// ── The offer with the 4 books ──────────────────────────────────────────────
+
+const ON = { on: true };
+const NO_REPORT = "No, I have not done one";
+const count = (v: Visit, name: string) => v.all().filter((el) => typeof el.type === "function" && el.type.name === name).length;
+
+test("books not offered, or no clear yes: the booking card alone, told nothing about an offer", async () => {
+  for (const books of [{ on: false }, { on: "true" }, { on: 1 }, {}, null, 500, "down", new Promise(() => {})]) {
+    const v = new Visit({ books });
+    await v.toScore([]);
+    assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 0, 1]);
+    const card = v.card("ScheduleClient")!;
+    assert.deepEqual([card.bare, card.onNoPay, card.heading, card.rationaleTitle], [false, undefined, "Pick your time", "What does it cost?"]);
+    assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1);
+  }
+});
+
+test("books offered: the offer once, inside the one place a tapped time lands, with the bare form in it", async () => {
+  for (const [report, noReport] of [["Yes, from the last 6 months", false], ["Yes, but it is older", false], [NO_REPORT, true]] as const) {
+    const v = new Visit({ books: ON });
+    await v.toScore([report]);
+    assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 1, 1], report);
+    const offer = v.card("CallOffer")!;
+    assert.deepEqual([offer.noReport, offer.over, offer.id], [noReport, false, undefined], report);
+    assert.equal((offer.children as El).props, v.card("ScheduleClient"));
+    assert.equal(v.card("ScheduleClient")!.bare, true);
+    (v.card("ScoreReport")!.onPick as (iso: string) => void)(OPEN_TIME);
+    await v.settle();
+    assert.equal(v.card("ScheduleClient")!.slot, OPEN_TIME);
+    assert.equal(count(v, "CallOffer"), 1);
+    assert.deepEqual([offer.heading, offer.time, v.card("CallOffer")!.time], ["h1", "", timeLabel(OPEN_TIME)]);
+  }
+  const back = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON });
+  await back.settle();
+  await back.settle();
+  assert.deepEqual([count(back, "CallOffer"), back.card("CallOffer")!.noReport], [1, false], "on her link, with nothing kept on this device");
+  for (const [report, noReport] of [[NO_REPORT, true], ["Yes, but it is older", false]] as const) {
+    await new Visit({ books: ON }).toScore([report]);
+    const samePhone = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON, samePhone: true });
+    await samePhone.settle();
+    await samePhone.settle();
+    assert.equal(samePhone.card("CallOffer")!.noReport, noReport, `${report}: kept on this device at the gate`);
+  }
+});
+
+test("no pay button, no offer: both not-nows, talk at home first, no free time, already booked", async () => {
+  for (const her of [[BUDGET_NOT_NOW], ["Just exploring for now"], [SHARED, COMES_ALONE]]) {
+    const v = new Visit({ books: ON });
+    await v.toScore(her);
+    assert.equal(count(v, "CallOffer"), 0, her.join());
+    assert.equal(v.fetched.includes("/api/books"), v.fetched.includes("/api/free-times"), "asked exactly when the times are");
+    if (!talkFirst(v)) continue;
+    (v.card("ScoreReport")!.talkFirst as () => void)();
+    await v.settle();
+    assert.equal(count(v, "CallOffer"), 1, "once she has asked for the times");
+  }
+  const full = new Visit({ books: ON, calendar: { times: [] } });
+  await full.toScore([]);
+  assert.equal(count(full, "CallOffer"), 0);
+  for (const row of [{ booked: true }, { gate: "nurture_money" }, { gate: "nurture_timing" }]) {
+    const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43, ...row }, books: ON });
+    await v.settle();
+    await v.settle();
+    assert.equal(count(v, "CallOffer"), 0, JSON.stringify(row));
+  }
+});
+
+test("the pay step loses its button: the offer stops selling, and with no open time the whole page says so", async () => {
+  for (const why of ["not_for_me", "not_now", "no_times"]) {
+    const v = new Visit({ books: ON });
+    await v.toScore([]);
+    (v.card("ScheduleClient")!.onNoPay as (why: string) => void)(why);
+    await v.settle();
+    if (why === "no_times") {
+      assert.deepEqual(bookingShown(v), [false, false]);
+      const score = v.card("ScoreReport")!;
+      assert.deepEqual([score.noTimes, score.times], [true, []]);
+      assert.equal(v.card("Shell")!.announce, "New times open soon");
+    } else {
+      assert.equal(v.card("CallOffer")!.over, true, why);
+      assert.equal(count(v, "ScheduleClient"), 1, "what the card says stays");
+    }
+  }
+});
+
+test("a late yes: the offer comes only while she has not reached the booking card", async () => {
+  for (const reached of [false, true]) {
+    let say: (x: unknown) => void = () => {};
+    const v = new Visit({ books: new Promise((r) => { say = r; }) });
+    await v.toScore([]);
+    assert.equal(count(v, "CallOffer"), 0, "today's screen until the answer");
+    if (reached) (v.card("BookingPlace")!.onReach as () => void)();
+    say(ON);
+    await v.settle();
+    assert.equal(count(v, "CallOffer"), reached ? 0 : 1);
+  }
+});
+
+test("back on her link: the booking card waits for the books answer, with or without a stored score", async () => {
+  for (const row of [{ found: true, patternScore: 43 }, { found: true, patternScore: null }, "down"] as const) {
+    for (const [answer, offered] of [[ON, 1], [{ on: false }, 0], ["down", 0]] as const) {
+      let say: (x: unknown) => void = () => {};
+      const v = new Visit({ link: "dq_1_test", row, books: new Promise((r) => { say = r; }) });
+      assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1, "asked as the link opens");
+      await v.settle();
+      await v.settle();
+      assert.deepEqual(bookingShown(v), [false, false], "not drawn before the answer");
+      say(answer);
+      await v.settle();
+      assert.deepEqual([count(v, "BookingPlace"), count(v, "ScheduleClient"), count(v, "CallOffer")], [1, 1, offered], JSON.stringify([row, answer]));
+      assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1);
+    }
+  }
+});
+
+test("back on her link: a picked time, or no calendar to pick from, does not wait for the books answer", async () => {
+  const link = { link: "dq_1_test", row: { found: true, patternScore: 43 }, books: new Promise(() => {}) };
+  const v = new Visit(link);
+  await v.settle();
+  await v.settle();
+  assert.deepEqual(bookingShown(v), [false, false]);
+  (v.card("ScoreReport")!.onPick as (iso: string) => void)(OPEN_TIME);
+  await v.settle();
+  assert.deepEqual(bookingShown(v), [true, true]);
+  const unread = new Visit({ ...link, calendar: "down" });
+  await unread.settle();
+  await unread.settle();
+  assert.deepEqual(bookingShown(unread), [true, true]);
+});
+
+test("back on her link with no stored score: with no open time the card stays, to say so", async () => {
+  const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: null }, books: ON });
+  await v.settle();
+  await v.settle();
+  (v.card("ScheduleClient")!.onNoPay as (why: string) => void)("no_times");
+  await v.settle();
+  assert.deepEqual([v.card("CallOffer")!.over, count(v, "ScheduleClient")], [true, 1]);
+});
+
+test("Change it after the offer stopped selling: it is back with the pay step", async () => {
+  for (const why of ["not_for_me", "not_now"]) {
+    const v = new Visit({ books: ON });
+    await v.toScore([]);
+    (v.card("ScheduleClient")!.onNoPay as (why: string) => void)(why);
+    await v.settle();
+    v.press(v.button("Change it"));
+    v.type("gate-phone", "9000000002");
+    await v.submit();
+    assert.deepEqual([count(v, "CallOffer"), v.card("CallOffer")!.over], [1, false], why);
+  }
+});
+
+test("the offer sends nothing: the same events, Lead and post with it as without it", async () => {
+  const sent = [];
+  for (const books of [ON, { on: false }]) {
+    const v = new Visit({ books });
+    await v.toScore([]);
+    assert.doesNotMatch(JSON.stringify([v.layer, v.leads, v.posts]), /book_|books|offer/i);
+    sent.push([v.layer.map((e) => e.event), v.leads.length, Object.keys(v.posts[0])]);
+  }
+  assert.deepEqual(sent[0], sent[1]);
 });

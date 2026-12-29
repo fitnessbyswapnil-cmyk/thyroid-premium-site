@@ -112,7 +112,7 @@ test("source is kept only as a plain slug", () => {
   assert.equal(cleanSource("x".repeat(41)), null);
 });
 
-test("the row: version 1.2 from lib/legal/details, accepted, IST time, page, IP", async () => {
+test("the row: version 1.3 from lib/legal/details, accepted, IST time, page, IP", async () => {
   const row = await acceptanceRow({ leadId: LEAD, phone: PHONE, source: "decode_quiz", pageUrl: `${PAGE}?leadId=${LEAD}`, ip: "203.0.113.7", at: NOW });
   assert.deepEqual(row, {
     lead_id: LEAD,
@@ -126,10 +126,10 @@ test("the row: version 1.2 from lib/legal/details, accepted, IST time, page, IP"
     source: "decode_quiz",
     at: NOW,
   });
-  // An acceptance written from now on is of version 1.2, and the row says so
+  // An acceptance written from now on is of version 1.3, and the row says so
   // because it reads LEGAL_VERSION, never a typed string.
-  assert.equal(LEGAL_VERSION, "1.2");
-  assert.equal(row?.terms_version, "1.2");
+  assert.equal(LEGAL_VERSION, "1.3");
+  assert.equal(row?.terms_version, "1.3");
   assert.match(src("lib/legal/acceptance.ts"), /terms_version: LEGAL_VERSION,/);
 });
 
@@ -182,7 +182,7 @@ test("a submission is stored, with the table created on first use (no migration 
   );
   const [r] = h.rows();
   assert.equal(r.lead_id, LEAD);
-  assert.equal(r.terms_version, "1.2");
+  assert.equal(r.terms_version, "1.3");
   assert.equal(r.terms_accepted, 1);
   assert.equal(r.lifestyle_ack, null);
   assert.equal(r.accepted_at, "2026-12-10T14:32:05+05:30");

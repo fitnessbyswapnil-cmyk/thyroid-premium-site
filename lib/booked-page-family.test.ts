@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  MONEY_DECISION_KEY, MONEY_DECISION_MAX_AGE_MS,
-  decidesTogether, recallMoneyDecision, rememberMoneyDecision, showFamilyBlock,
+  HAS_REPORT_KEY, MONEY_DECISION_KEY, MONEY_DECISION_MAX_AGE_MS,
+  decidesTogether, recallMoneyDecision, recallNoReport, rememberMoneyDecision, rememberReport, showFamilyBlock,
 } from "./booked-page-family.ts";
 import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { partnerAskedAfter } from "./decode-commitment.ts";
@@ -166,6 +166,18 @@ test("saved before 28-Dec-2026: she will discuss it at home, then says she decid
     assert.equal(showFamilyBlock(answer), true, decision);
     assert.equal(decidesTogether(answer), true, decision);
   }
+});
+
+test("the report answer is kept as yes or no, and only a kept no changes the offer", () => {
+  const st = memStore(); const now = 1_800_000_000_000;
+  assert.equal(recallNoReport(now, st), false, "nothing kept");
+  rememberReport(false, now, st);
+  assert.deepEqual([...st.m], [[HAS_REPORT_KEY, JSON.stringify({ answer: "no", at: now })]]);
+  assert.equal(recallNoReport(now, st), true);
+  assert.equal(recallNoReport(now + MONEY_DECISION_MAX_AGE_MS + 1, st), false, "stale");
+  rememberReport(true, now, st);
+  assert.equal(recallNoReport(now, st), false);
+  assert.equal(recallNoReport(now, null), false);
 });
 
 test("a throwing store (private mode) costs nothing", () => {

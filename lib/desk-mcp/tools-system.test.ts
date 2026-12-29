@@ -49,7 +49,7 @@ test("the switches offered are the ones his Settings screen shows", () => {
   const keys = tool("automation_set").input.properties!.key.enum!;
   assert.equal(keys.length, FLAG_KEYS.length - COMING_LATER.size);
   for (const k of COMING_LATER) assert.ok(!keys.includes(k), k);
-  for (const k of ["fee_received_template_approved", "call_nudge_templates_approved", "cancel_page_template_approved"]) assert.ok(keys.includes(k), k);
+  for (const k of ["fee_received_template_approved", "call_nudge_templates_approved", "cancel_page_template_approved", "books_offer"]) assert.ok(keys.includes(k), k);
 });
 
 test("automation_set says which messages go to real women once their switch is on", () => {

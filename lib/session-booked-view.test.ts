@@ -17,6 +17,9 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import ts from "typescript";
+import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
+import { HAS_REPORT_KEY } from "./booked-page-family.ts";
+import { BOOKS_LEAD_KEY, BOOKS_WAIT_MS } from "./book-shelf.ts";
 import { NATIVE_BOOKING_KEY } from "./booking-key.ts";
 import { isConfirmSentence } from "./business-whatsapp.ts";
 import type { FeeState } from "./fee-state.ts";
@@ -123,11 +126,13 @@ const STUBS: Record<string, string> = {
   "../lib/analytics": 'export const getFbc = () => "";',
   "../components/tracking/UserIdentityTracker": "export const persistUserIdentity = (x) => globalThis.__page.identities.push(x);",
   "@/app/schedule/PayStep": "export default function PayStep() { return null; }",
+  "next/font/local": 'export default () => ({ variable: "face", className: "face" });',
 };
 
 function asModule(file: string): string {
   const requireFromRoot = createRequire(join(root, "package.json"));
   const resolve = (spec: string): string => {
+    if (spec.endsWith(".css")) return "data:text/javascript,";
     if (spec in STUBS) return `data:text/javascript,${encodeURIComponent(STUBS[spec])}`;
     if (!spec.startsWith(".") && !spec.startsWith("@/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
     const base = spec.startsWith("@/") ? join(root, spec.slice(2)) : join(root, dirname(file), spec);
@@ -159,13 +164,18 @@ const same = (x?: unknown[], y?: unknown[]) => !!x && !!y && x.length === y.leng
 
 /** What the site's server says when it is asked. "silent" never answers. */
 type Answer = FeeState | "silent" | "down" | 500 | Obj;
-type VisitOptions = { query?: string; device?: Obj | null; tab?: Record<string, string>; blocked?: boolean; answers?: Answer[]; page?: Component; history?: number };
+/** What GET /api/books says: on, off, or nothing until it is given up. */
+type Books = boolean | "silent" | "down";
+type VisitOptions = { books?: Books; /** She said in the quiz on this device that she has no report. */ noReport?: boolean; phone?: string; query?: string; device?: Obj | null; tab?: Record<string, string>; blocked?: boolean; answers?: Answer[]; page?: Component; history?: number };
 
 class Visit {
-  asked: string[] = []; posts: { url: string; body: Obj }[] = []; identities: Obj[] = []; went: string[] = []; opened: string[] = []; backs = 0;
+  asked: string[] = []; askedBooks: string[] = []; drawn: string[] = []; posts: { url: string; body: Obj }[] = []; identities: Obj[] = []; went: string[] = []; opened: string[] = []; backs = 0;
   private els: El[] = []; private words: string[] = [];
   private instances = new Map<string, Instance>(); private now: Instance = { cells: [] }; private at = 0; private dirty = false; private due: Effect[] = [];
   private page: Component;
+  tab!: { getItem(k: string): string | null };
+  /** Windows the page tried to open and was refused. */
+  tried: string[] = [];
 
   constructor(o: VisitOptions) {
     this.page = o.page ?? CALENDAR_PAGE;
@@ -173,6 +183,7 @@ class Visit {
     put("__page", this);
     const went = this.went;
     const location = {
+      get href() { return "https://example.test/session-booked"; },
       pathname: "/session-booked", search: o.query ? `?${o.query}` : "", hash: "",
       replace: (to: string) => void went.push(to), set href(to: string) { went.push(to); }, reload: () => void went.push("reload"),
     };
@@ -184,21 +195,36 @@ class Visit {
     if (this.page === CALENDAR_PAGE) vm.runInNewContext(leadLinkSnippet(), { location, history });
     const refuses = () => { throw new Error("SecurityError"); };
     const store = (kept: Record<string, string>) => (o.blocked ? { getItem: refuses, setItem: refuses, removeItem: refuses } : memory(kept));
-    const localStorage = store(o.device ? { [NATIVE_BOOKING_KEY]: JSON.stringify(o.device) } : {});
+    const localStorage = store({
+      ...(o.device ? { [NATIVE_BOOKING_KEY]: JSON.stringify(o.device) } : {}),
+      ...(o.noReport === undefined ? {} : { [HAS_REPORT_KEY]: JSON.stringify({ answer: o.noReport ? "no" : "yes", at: Date.now() }) }),
+    });
     const sessionStorage = store(o.tab ?? {});
     put("localStorage", localStorage); put("sessionStorage", sessionStorage);
-    put("window", { location, history, localStorage, sessionStorage, addEventListener() {}, removeEventListener() {} });
+    this.tab = sessionStorage;
+    put("window", {
+      location, history, localStorage, sessionStorage, addEventListener() {}, removeEventListener() {},
+      open: (to: string) => { this.tried.push(to); return null; },
+    });
+    put("navigator", { userAgent: o.phone ?? "Mozilla/5.0 (Linux; Android 14) Chrome/130" });
     put("document", {
       hidden: false, addEventListener() {}, removeEventListener() {},
       createElement: () => { const link = { href: "", click: () => void this.opened.push(link.href) }; return link; },
     });
-    put("fetch", async (url: string, init: { body?: string; signal?: AbortSignal } = {}) => {
+    const never = (signal?: AbortSignal) => new Promise((_, no) => signal?.addEventListener("abort", () => no(new Error("aborted"))));
+    put("fetch", async (url: string, init: { method?: string; body?: string; signal?: AbortSignal } = {}) => {
+      if (url.startsWith("/api/books")) {
+        this.askedBooks.push(url);
+        if (o.books === "silent") return never(init.signal);
+        if (o.books === "down") throw new TypeError("Failed to fetch");
+        return Response.json({ on: o.books ?? false });
+      }
       if (init.body) { this.posts.push({ url, body: JSON.parse(init.body) }); return Response.json({ ok: true }); }
       if (url.startsWith("/api/free-times")) return Response.json({ open: true });
       this.asked.push(url);
       const a = answers.length > 1 ? answers.shift() : answers[0];
       if (a === "down") throw new TypeError("Failed to fetch");
-      if (a === "silent") return new Promise((_, no) => init.signal?.addEventListener("abort", () => no(new Error("aborted"))));
+      if (a === "silent") return never(init.signal);
       return typeof a === "number" ? Response.json({ state: "open", allowed: true }, { status: a }) : Response.json(a);
     });
     this.render();
@@ -255,11 +281,14 @@ class Visit {
         e.stop = e.fn();
       }
     } while (this.dirty);
+    if (this.drawn.at(-1) !== this.text) this.drawn.push(this.text);
   }
-  /** Lets every answer that has come in reach the page. */
+  /** Lets every answer that has come in reach the page, and the answers to what it asks then. */
   async settle() {
-    for (let n = 0; n < 10; n++) await new Promise((r) => setImmediate(r));
-    this.render();
+    for (let round = 0; round < 2; round++) {
+      for (let n = 0; n < 10; n++) await new Promise((r) => setImmediate(r));
+      this.render();
+    }
     return this;
   }
   /** Time goes by on the page. */
@@ -270,9 +299,14 @@ class Visit {
 
   // Reading the screen.
   get text() { return this.words.join("").replace(/[^\S\n]+/g, " ").replace(/\s*\n\s*/g, "\n").trim(); }
+  /** The page's own elements inside one component. */
+  elements(name: string) {
+    const at = this.els.findIndex((el) => typeof el.type === "function" && el.type.name === name);
+    return this.els.slice(at + 1).filter((el) => typeof el.type === "string").map((el) => ({ type: el.type, ...el.props, children: undefined }));
+  }
   named(name: string): Obj | null { return this.els.find((el) => typeof el.type === "function" && el.type.name === name)?.props ?? null; }
   get calendar() { return this.named("Cal") as { config: Record<string, string> } | null; }
-  get pay() { return this.named("PayStep") as { leadId: string; askThyroid?: boolean; onState(s: FeeState): void } | null; }
+  get pay() { return this.named("PayStep") as { leadId: string; askThyroid?: boolean; onState(s: FeeState): void; onNoPay?(why: string): void } | null; }
   private inner(at: unknown): string {
     if (Array.isArray(at)) return at.map((x) => this.inner(x)).join("");
     if (typeof at === "string" || typeof at === "number") return String(at);
@@ -473,8 +507,151 @@ test("a woman her answers offer no call goes back to her score", async () => {
 });
 
 test("the page sends no Purchase, and reads no other event", () => {
-  const files = ["app/session-booked/page.tsx", "app/session-booked/FeeScreen.tsx", "app/payment-success/page.tsx", "lib/session-booked-view.ts"];
+  const files = ["app/session-booked/page.tsx", "app/session-booked/FeeScreen.tsx", "app/payment-success/page.tsx", "lib/session-booked-view.ts", "app/components/BookShelf.tsx", "lib/book-shelf.ts"];
   for (const f of files) assert.doesNotMatch(read(f), /trackPurchase|purchase_fired|SESSION_PRICE|dataLayer|pushDL|fbq/, f);
+});
+
+// ── The 4 books ─────────────────────────────────────────────────────────────
+
+const OLD_PAY = "Your 60-minute call with Swapnil";
+const OFFER = `${CALL_FEE_TEXT} gets you the 60-minute call and 4 books`;
+const SHELF = "Your 4 books";
+const openButtons = (v: Visit) => v.ways.filter((w) => w === "Open").length;
+
+test("pay with the books offered: the offer with the pay step in it, in place of the old heading, and drawn once", async () => {
+  const v = await visit({ query: FROM_LINK, books: true, answers: [{ state: "pay", askThyroid: true, why: "call_time" }] });
+  assert.ok(v.named("CallOffer"));
+  assert.deepEqual([v.pay!.leadId, v.pay!.askThyroid], [LEAD, true]);
+  assert.ok(v.text.replace(/\s+/g, " ").includes(OFFER), v.text);
+  assert.ok(v.text.includes(payReason("call_time")));
+  for (const text of v.drawn) assert.ok(!text.includes(OLD_PAY), "the old heading was drawn first");
+});
+
+test("pay with the books offered: what she said in the quiz about her report picks the first point of the call", async () => {
+  for (const noReport of [true, false, undefined]) {
+    const v = await visit({ query: FROM_LINK, books: true, noReport, answers: [PAY] });
+    assert.equal(v.text.includes("I tell you which tests to ask your doctor about"), noReport === true);
+    assert.equal(v.text.includes("I read your report with you"), noReport !== true);
+  }
+});
+
+test("pay with the books offered, and hers already: the call alone is sold, and her books stand below", async () => {
+  for (const answer of [{ ...PAY, books: true }, { state: "pay", askThyroid: false, why: "call_time", books: true }] as FeeState[]) {
+    const v = await visit({ query: FROM_LINK, books: true, answers: [answer] });
+    assert.equal(v.named("CallOffer"), null);
+    assert.ok(v.text.includes(OLD_PAY) && v.pay);
+    assert.doesNotMatch(v.text, /4 books[^\n]*yours|and 4 books|4 PDF books/);
+    assert.equal(openButtons(v), 4);
+    assert.ok(v.text.indexOf(OLD_PAY) < v.text.indexOf(SHELF));
+  }
+  // The same after a payment that did not go through.
+  const again = await visit({ query: FROM_LINK, books: true, answers: [{ state: "not_paid", askThyroid: false, books: true }] });
+  assert.equal(openButtons(again), 0);
+  await again.tap("Try again");
+  await again.settle();
+  assert.deepEqual([again.named("CallOffer"), openButtons(again)], [null, 4]);
+});
+
+test("pay with the books offered, and no pay button left: nothing is sold any more", async () => {
+  for (const why of ["no_times", "not_for_me"]) {
+    const v = await visit({ query: FROM_LINK, books: true, answers: [{ state: "pay", askThyroid: true, why: "call_time" }] });
+    v.pay!.onNoPay!(why);
+    await v.settle();
+    assert.deepEqual([v.named("CallOffer")!.over, v.named("CallOffer")!.light], [true, true]);
+    assert.ok(v.pay, "the pay step stays: it says why");
+    assert.ok(!v.text.includes(CALL_FEE_TEXT) && !v.text.includes("1-to-1 call with me"), v.text);
+  }
+});
+
+test("pay with the books not offered, or no answer about them: the screen as it was", async () => {
+  for (const books of [false, "down", "silent"] as Books[]) {
+    const v = await visit({ query: FROM_LINK, books, answers: [PAY] });
+    if (books === "silent") {
+      assert.match(v.text, /Opening your calendar…/);
+      assert.equal(v.pay, null, "nothing to pay with before the screen is known");
+      await v.wait(BOOKS_WAIT_MS);
+    }
+    assert.ok(v.text.includes(OLD_PAY), String(books));
+    assert.equal(v.named("CallOffer"), null);
+    assert.ok(v.pay);
+    assert.equal(v.pay.onNoPay, undefined, "no offer to take away");
+    await v.wait(ANSWER_MS);
+    assert.equal(v.named("CallOffer"), null, "it does not change under her");
+    assert.ok(!v.text.includes(SHELF));
+  }
+});
+
+test("open with the books offered: one heading, the calendar, then her 4 books", async () => {
+  const says = async (answer: Obj, more: VisitOptions = {}) => {
+    const v = await visit({ query: FROM_LINK, books: true, answers: [answer], ...more });
+    assert.ok(v.calendar);
+    assert.equal(openButtons(v), 4);
+    assert.ok(v.text.indexOf(NO_TIME) < v.text.indexOf(SHELF), "the books stand under the calendar");
+    assert.match(v.text, /Read this first[\s\S]*Bring this to the call/);
+    assert.doesNotMatch(v.text, /Your place is held|your calendar is open|Choose a time that works for you/);
+    assert.equal(v.tab.getItem(BOOKS_LEAD_KEY), LEAD, "the booked page shows them too");
+    return v.text;
+  };
+  const paid = await says({ state: "open", paid: true });
+  assert.match(paid, /Paid\. Now pick your time\./);
+  assert.ok(paid.includes(`Your ${CALL_FEE_TEXT} is received.`));
+  // Waived, or not said: nothing about a payment.
+  for (const answer of [{ state: "open" }, { state: "open", paid: false }, { state: "open", paid: "yes" }]) {
+    const text = await says(answer);
+    assert.match(text, /^Now pick your time\.$/m);
+    assert.doesNotMatch(text, /\bPaid\b|received/);
+  }
+  const device = { leadId: LEAD, slot: "2026-12-30T05:30:00.000Z" };
+  assert.match(await says({ state: "open", paid: true }, { device }), /Paid\. Now confirm your time\./);
+});
+
+test("open with the books not offered: the page as it was, also when her fee is paid", async () => {
+  for (const books of [false, "down", "silent"] as Books[]) {
+    const v = await visit({ query: FROM_LINK, books, answers: [{ state: "open", paid: true, firstName: "Test" }] });
+    await v.wait(BOOKS_WAIT_MS);
+    assert.ok(v.calendar);
+    assert.match(v.text, /Hi Test, your calendar is open\./);
+    assert.match(v.text, /Choose a time that works for you/);
+    assert.doesNotMatch(v.text, /\bPaid\b|received|Your 4 books/);
+  }
+});
+
+test("booked and pay: her books only when the server says that a fee of hers opens them", async () => {
+  for (const state of [{ state: "booked" }, PAY, { state: "pay", askThyroid: false, why: "call_time" }] as FeeState[]) {
+    for (const hers of [true, false]) {
+      const v = await visit({ query: FROM_LINK, books: true, answers: [hers ? { ...state, books: true } : state] });
+      assert.deepEqual([...new Set(v.askedBooks)], ["/api/books"], "no book is asked for before her tap");
+      assert.equal(openButtons(v), hers ? 4 : 0, `${state.state} ${hers}`);
+      assert.equal(v.tab.getItem(BOOKS_LEAD_KEY), null);
+    }
+  }
+  const off = await visit({ query: FROM_LINK, books: false, answers: [{ state: "booked", books: true }] });
+  assert.ok(!off.text.includes(SHELF));
+});
+
+test("an expired fee still opens the books; the other screens never show them", async () => {
+  assert.equal(openButtons(await visit({ query: FROM_LINK, books: true, answers: [{ state: "expired" }] })), 4);
+  for (const state of ["checking", "not_paid", "no_quiz", "try_again"]) {
+    const v = await visit({ query: FROM_LINK, books: true, answers: [{ state, askThyroid: false, books: true }] });
+    assert.ok(!v.text.includes(SHELF), state);
+  }
+});
+
+test("Open: her lead id is in the address only on her tap, and in no element of the page", async () => {
+  const shelf = async (phone?: string) => {
+    const v = await visit({ query: FROM_LINK, books: true, phone, answers: [{ state: "open" }] });
+    const html = JSON.stringify(v.elements("BookShelf"), (k, value) => (k === "leadId" || typeof value === "function" ? undefined : value));
+    assert.ok(html.length > 500 && !html.includes(LEAD), "her id is in an element");
+    return v.tap("Open");
+  };
+  const address = `/api/books/report?leadId=${LEAD}`;
+  const browser = await shelf();
+  assert.deepEqual([browser.opened, browser.went], [[address], []], "a new tab");
+  const android = await shelf("Mozilla/5.0 (Linux; Android 14) Instagram 350.0");
+  assert.deepEqual(android.opened, []);
+  assert.match(android.went[0], new RegExp(`^intent://example\\.test/api/books/report\\?leadId=${LEAD}#Intent;scheme=https;package=com\\.android\\.chrome;`));
+  const iphone = await shelf("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Instagram 350.0");
+  assert.deepEqual([iphone.tried, iphone.went], [[address], [address]], "no new tab there: the same window");
 });
 
 // ── /payment-success, run ───────────────────────────────────────────────────

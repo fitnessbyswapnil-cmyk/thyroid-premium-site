@@ -85,7 +85,29 @@ export function nextView(was: View, answer: FeeState | null, now: number): View 
   return { screen: answer?.state ?? "try_again", answer, since: null };
 }
 
+// ── Her 4 books ──────────────────────────────────────────────────────────────
+
+/**
+ * Whether her books stand under this screen, when the books are offered. Only a
+ * paid or waived fee leads to "open" and "expired". On "booked" and "pay" the
+ * server's answer says whether a fee of hers opens them: a call booked before
+ * the fee has none, and a fee that was used or returned still does.
+ */
+export function booksUnder({ screen, answer }: View): boolean {
+  if (screen === "open" || screen === "expired") return true;
+  return (screen === "booked" || screen === "pay") && answer?.books === true;
+}
+
+/** Whether the server said that the fee behind this answer is paid, not waived. */
+export const saysPaid = (answer: FeeState | null): boolean => answer?.state === "open" && answer.paid === true;
+
 // ── Words ────────────────────────────────────────────────────────────────────
+
+/** The first line above the calendar when the books are offered. A waived fee is not called paid. */
+export function pickTimeHeading({ paid, slot }: { paid: boolean; slot: string }): string {
+  if (slot) return paid ? "Paid. Now confirm your time." : "Now confirm your time.";
+  return paid ? "Paid. Now pick your time." : "Now pick your time.";
+}
 
 /** How her last fee ended, above the pay step. "" when she had none. */
 export function payReason(why: NoFeeWhy): string {
