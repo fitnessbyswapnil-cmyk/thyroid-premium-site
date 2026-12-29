@@ -1,4 +1,4 @@
-import RevealOnScroll from "@/app/decode/RevealOnScroll";
+import RevealOnScroll from "./RevealOnScroll";
 import SaleSwitch from "./SaleSwitch";
 import AppPreview from "./sections/AppPreview";
 import Coach from "./sections/Coach";

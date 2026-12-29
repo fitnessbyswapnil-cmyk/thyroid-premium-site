@@ -87,16 +87,34 @@ export function isTrackingUrl(url?: string | null): boolean {
  */
 export const INTERNAL_PATHS = ["/admin", "/crm", "/inbox", "/map", "/r"] as const;
 
+/** Whole path segments: "/admin" holds /admin and /admin/x, never /administrator. */
+const under = (paths: readonly string[], pathname?: string | null): boolean =>
+  typeof pathname === "string" && paths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+
 /** True for an operator page's path (see INTERNAL_PATHS). */
-export function isInternalPath(pathname?: string | null): boolean {
-  if (typeof pathname !== "string") return false;
-  return INTERNAL_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
-}
+export const isInternalPath = (pathname?: string | null): boolean => under(INTERNAL_PATHS, pathname);
+
+/**
+ * The plans page and its questions (/premium-plans, /premium-plans/start/<plan>).
+ * A public page, with its own footer, that nothing measures: no GTM (so no GA4,
+ * Clarity or Meta pixel), no server PageView, no route tracker, and no cookie
+ * from middleware.ts.
+ */
+const PLANS_PATHS = ["/premium-plans"] as const;
+
+/** True for the plans page and everything under it. */
+export const isPlansPath = (pathname?: string | null): boolean => under(PLANS_PATHS, pathname);
+
+/** Every path no tracking snippet runs on. */
+export const UNTRACKED_PATHS = [...INTERNAL_PATHS, ...PLANS_PATHS] as const;
+
+/** True for a path no tracking snippet runs on (see UNTRACKED_PATHS). */
+export const isUntrackedPath = (pathname?: string | null): boolean => under(UNTRACKED_PATHS, pathname);
 
 /**
  * A JavaScript statement, for embedding in the inline tracking snippets, that
  * returns early unless the browser is on the production host AND on a page
- * that is not an operator page (see INTERNAL_PATHS).
+ * that is tracked (see UNTRACKED_PATHS).
  *
  * The snippets are injected as raw strings, so they cannot import this module.
  * Generating the literal here keeps PRODUCTION_HOST as the single definition
@@ -108,31 +126,10 @@ export function isInternalPath(pathname?: string | null): boolean {
  * generation to fix a tracking bug.
  */
 export function inlineHostGuard(): string {
-  const internal = INTERNAL_PATHS.map((path) => path.slice(1)).join("|");
+  const untracked = UNTRACKED_PATHS.map((path) => path.slice(1)).join("|");
   return (
     `if(location.hostname!==${JSON.stringify(PRODUCTION_HOST)})return;` +
     // pathname, never href: a query string cannot switch tracking back on.
-    `if(/^\\/(?:${internal})(?:\\/|$)/.test(location.pathname))return;`
+    `if(/^\\/(?:${untracked})(?:\\/|$)/.test(location.pathname))return;`
   );
-}
-
-/**
- * Public pages that send nothing to Meta: the plans page and its questions
- * (/premium-plans, /premium-plans/start/<plan>). GTM, GA4 and Clarity run there
- * as everywhere. What is left out is every Meta send: the browser pixel
- * (GTM.tsx blocks its tag template), the <head> server PageView
- * (lib/pageview-beacon), the route-change one (RouteTracker) and the relay
- * (lib/pageview-relay).
- */
-export const NO_META_PATHS = ["/premium-plans"] as const;
-
-/** True for a page that sends nothing to Meta (see NO_META_PATHS). */
-export function isNoMetaPath(pathname?: string | null): boolean {
-  if (typeof pathname !== "string") return false;
-  return NO_META_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
-}
-
-/** isNoMetaPath for the page being loaded, as a JavaScript expression for the inline snippets. */
-export function inlineNoMetaTest(): string {
-  return `/^\\/(?:${NO_META_PATHS.map((path) => path.slice(1)).join("|")})(?:\\/|$)/.test(location.pathname)`;
 }

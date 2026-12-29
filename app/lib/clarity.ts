@@ -15,14 +15,14 @@
  * Clarity is loaded by GTM, so it may not exist yet when the quiz starts. A
  * tag set before it loads is queued and flushed once `window.clarity` appears
  * (polled every CLARITY_POLL_MS, given up after CLARITY_WAIT_MS). Off the
- * production host and on operator pages (/admin, /crm, /inbox) it does
- * nothing, the same fence as every other tracker (lib/tracking-host). It never
- * throws.
+ * production host and on untracked pages (/admin, /crm, /inbox,
+ * /premium-plans) it does nothing, the same fence as every other tracker
+ * (lib/tracking-host UNTRACKED_PATHS). It never throws.
  *
  * Imports only lib/tracking-host.ts (which imports nothing), with an explicit
  * .ts extension, so `node --test` can load it.
  */
-import { isInternalPath, isTrackingHost } from "../../lib/tracking-host.ts";
+import { isTrackingHost, isUntrackedPath } from "../../lib/tracking-host.ts";
 
 export const FUNNEL_STAGES = ["quiz_started", "quiz_completed", "booked"] as const;
 export type FunnelStage = (typeof FUNNEL_STAGES)[number];
@@ -76,7 +76,7 @@ export function createClarityTagger(env: ClarityEnv) {
     try {
       if (!ALLOWED[key]?.includes(value)) return;
       const w = env.win();
-      if (!w || !isTrackingHost(w.location?.hostname) || isInternalPath(w.location?.pathname)) return;
+      if (!w || !isTrackingHost(w.location?.hostname) || isUntrackedPath(w.location?.pathname)) return;
       const c = loaded();
       if (c) {
         flush(c);

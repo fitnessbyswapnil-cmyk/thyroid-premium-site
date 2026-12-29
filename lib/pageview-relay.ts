@@ -47,7 +47,7 @@
  * imports), with explicit .ts extensions, so `node --test` can load it.
  */
 import { redactSourceUrl } from "./ledger.ts";
-import { isInternalPath, isNoMetaPath, isTrackingHost, isTrackingUrl, PRODUCTION_HOST } from "./tracking-host.ts";
+import { isTrackingHost, isTrackingUrl, isUntrackedPath, PRODUCTION_HOST } from "./tracking-host.ts";
 
 export const RELAYED_EVENTS: ReadonlySet<string> = new Set(["PageView"]);
 
@@ -110,16 +110,14 @@ export function checkPageViewRelay(req: RelayRequest): RelayVerdict {
   if (!isTrackingUrl(sourceUrl)) {
     return { ok: false, status: 403, error: "Forbidden host", reason: `source_url is not on ${PRODUCTION_HOST}` };
   }
-  // An operator page (/admin, /crm, /inbox) is never a site visit. The browser
+  // An operator page (/admin, /crm, /inbox) is never a site visit, and nothing
+  // measures the plans page (/premium-plans). The browser
   // snippets already skip them (lib/tracking-host inlineHostGuard); this keeps
   // the public relay from being the one way such a PageView could still reach
   // Meta. isTrackingUrl above guarantees the URL parses.
   const { pathname } = new URL(sourceUrl);
-  if (isInternalPath(pathname)) {
-    return { ok: false, status: 403, error: "Forbidden page", reason: "source_url is an operator page" };
-  }
-  if (isNoMetaPath(pathname)) {
-    return { ok: false, status: 403, error: "Forbidden page", reason: "source_url is a page that sends nothing to Meta" };
+  if (isUntrackedPath(pathname)) {
+    return { ok: false, status: 403, error: "Forbidden page", reason: "source_url is a page nothing measures" };
   }
 
   return { ok: true, eventId, sourceUrl: redactSourceUrl(sourceUrl), ownerDevice: req.ownerDevice === true };

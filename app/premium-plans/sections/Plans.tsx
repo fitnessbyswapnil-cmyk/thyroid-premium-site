@@ -40,9 +40,9 @@ function SaleTicket() {
 }
 
 /** The plan's button. On a card its link covers the whole card, so a tap anywhere picks the plan. */
-function Pick({ plan, location }: { plan: Plan; location: string }) {
+function Pick({ plan }: { plan: Plan }) {
   return (
-    <PlanLink plan={plan} location={location} className={`cta-button cta-pill pp-pick__button${plan.id === PRO.id ? "" : " pp-outline"}`}>
+    <PlanLink plan={plan} className={`cta-button cta-pill pp-pick__button${plan.id === PRO.id ? "" : " pp-outline"}`}>
       {pickButton(plan)}
     </PlanLink>
   );
@@ -82,7 +82,7 @@ function PlanCard({ plan }: { plan: Plan }) {
         </p>
       </div>
       <p className="pp-pick__who">{plan.forWho}</p>
-      <Pick plan={plan} location="plans_section" />
+      <Pick plan={plan} />
     </article>
   );
 }
@@ -168,7 +168,7 @@ export default function Plans() {
         <Between />
         <div className="pp-pair pp-pair--foot">
           {SIDE_BY_SIDE.map((plan) => (
-            <Pick key={plan.id} plan={plan} location="plans_section_foot" />
+            <Pick key={plan.id} plan={plan} />
           ))}
         </div>
         <p className="pp-plans__next">{planLine}</p>

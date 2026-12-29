@@ -7,6 +7,7 @@
  *  2. Capture UTM params → persist as cookies (30-day)
  *  3. Generate/refresh session_id (30-min rolling)
  *  4. Generate/persist visitor_id (180-day first-party identity)
+ * On /premium-plans and every page under it, none of these: no cookie is set.
  *
  * WHY MIDDLEWARE NOT useEffect:
  *  - Middleware runs on the Edge before hydration, so cookies are set
@@ -15,7 +16,7 @@
  *  - server-side rendering can read these cookies for CAPI enrichment.
  */
 import { NextRequest, NextResponse } from 'next/server'
-import { isTrackingHost } from '@/lib/tracking-host'
+import { isPlansPath, isTrackingHost } from '@/lib/tracking-host'
 import { fbcCookieStep } from '@/lib/fbc'
 
 const COOKIE_OPTS_SESSION = {
@@ -54,6 +55,7 @@ export function middleware(req: NextRequest) {
   if (!isTrackingHost(req.headers.get('host') ?? req.nextUrl.hostname)) {
     return res
   }
+  if (isPlansPath(req.nextUrl.pathname)) return res
 
   const { searchParams } = req.nextUrl
 

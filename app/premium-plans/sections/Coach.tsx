@@ -1,12 +1,11 @@
 import Image from "next/image";
-import { DECODE_CERTS } from "@/app/decode/certificates";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
+import { CERTIFICATES } from "../certificates";
 import { COACH, COACH_LINE } from "../copy";
 import { SectionHead } from "../ui";
 import Certificates from "./Certificates";
 
 const [FIRST, LAST] = COACH_NAME.split(" ");
-const CERTS = DECODE_CERTS.filter(({ id }) => id === "ace" || id === "infs" || id === "aha-bls");
 
 /** A portrait page: his photo with his name set large across it, a hello,
  *  three lines, and three certificates that open full size. */
@@ -43,7 +42,7 @@ export default function Coach() {
             ))}
           </ul>
           <div className="pp-coach-certs">
-            <Certificates certs={CERTS} />
+            <Certificates certs={CERTIFICATES} />
           </div>
         </div>
       </div>

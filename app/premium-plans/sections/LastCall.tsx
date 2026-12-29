@@ -73,7 +73,6 @@ export default function LastCall() {
               </p>
               <PlanLink
                 plan={plan}
-                location="last_call"
                 className={`cta-button cta-pill pp-last__button${plan.id === "pro" ? "" : " pp-last__button--line"}`}
               >
                 {pickButton(plan)}

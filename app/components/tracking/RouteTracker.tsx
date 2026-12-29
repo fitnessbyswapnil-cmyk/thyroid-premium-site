@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { trackPageView } from "../../lib/analytics";
 import { isFlagOn } from "./pixel-core";
-import { isInternalPath, isNoMetaPath, isTrackingHost } from "@/lib/tracking-host";
+import { isTrackingHost, isUntrackedPath } from "@/lib/tracking-host";
 import { sendRouteChangePageView, serverLegForRoute } from "@/lib/pageview-beacon";
 
 // Build-time. While the direct pixel is on, its route-change PageViews are
@@ -30,20 +30,19 @@ export function RouteTracker() {
     // URLs ended up feeding the live dataset. Checked here rather than at
     // render time so static generation is untouched.
     if (!isTrackingHost(window.location.hostname)) return;
-    // Operator pages (/admin, /crm, /inbox) are never tracked. A hard load of
-    // one already loads no GTM (inlineHostGuard in GTM.tsx), but a client-side
-    // navigation INTO one from a public page keeps the GTM that page loaded,
-    // so this page_view would still reach the Meta pixel and GA4 as the
-    // owner's own visit. Same list as the inline guard (lib/tracking-host).
-    if (isInternalPath(pathname)) return;
+    // Operator pages (/admin, /crm, /inbox) and the plans page are never
+    // tracked. A hard load of one already loads no GTM (inlineHostGuard in
+    // GTM.tsx), but a client-side navigation INTO one from a public page keeps
+    // the GTM that page loaded, so this page_view would still reach the Meta
+    // pixel and GA4. Same list as the inline guard (lib/tracking-host).
+    if (isUntrackedPath(pathname)) return;
     // Anonymous: external_id, fbc and fbp only. Her email and phone ride on
     // the conversion pushes, never on page_view (see app/lib/analytics.ts).
     trackPageView(pathname);
     // A client-side route change has no browser PageView (tag 75 fires once
     // per document; the pixel has disablePushState on), so its only Meta
     // PageView is this server one, with a fresh pv_ id (lib/pageview-beacon).
-    // A page that sends nothing to Meta (NO_META_PATHS) gets none.
-    if (SERVER_LEG && leg === "route_change" && !isNoMetaPath(pathname)) {
+    if (SERVER_LEG && leg === "route_change") {
       sendRouteChangePageView(window);
     }
   }, [pathname]);

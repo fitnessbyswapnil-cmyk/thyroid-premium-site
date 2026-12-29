@@ -42,8 +42,9 @@
  *
  * GUARDS
  *  - inlineHostGuard() (head) and RouteTracker's own checks: nothing off the
- *    production host or on /admin, /crm, /inbox. The head snippet then mints no
- *    id either. /api/events refuses an operator page again on the server.
+ *    production host or on an untracked page (/admin, /crm, /inbox,
+ *    /premium-plans). The head snippet then mints no id either. /api/events
+ *    refuses those pages again on the server.
  *  - window.__pvServerLeg: one landing beacon per document, even if the
  *    snippet were included twice.
  *  - document.prerendering: a speculatively rendered page waits for
@@ -82,7 +83,7 @@
  * Imports only tracking-host.ts (which imports nothing), with an explicit .ts
  * extension, so `node --test` can load it.
  */
-import { inlineHostGuard, inlineNoMetaTest } from "./tracking-host.ts";
+import { inlineHostGuard } from "./tracking-host.ts";
 
 /** Where both halves post. The route enforces the production host on both ends. */
 export const PAGEVIEW_BEACON_PATH = "/api/events";
@@ -276,10 +277,9 @@ const HEAD_BODY =
   "if(d.prerendering&&d.addEventListener){d.addEventListener('prerenderingchange',send,{once:true});}else{send();}";
 
 /**
- * The inline <head> script: host and operator-page guard, then the landing id
- * (shared with GTM tag 75) and its one server beacon. Nothing on a page that
- * sends nothing to Meta (lib/tracking-host NO_META_PATHS).
+ * The inline <head> script: host and untracked-page guard, then the landing id
+ * (shared with GTM tag 75) and its one server beacon.
  */
 export function pageViewServerLegSnippet(): string {
-  return `(function(){${inlineHostGuard()}if(${inlineNoMetaTest()})return;try{${HEAD_BODY}}catch(e){}})();`;
+  return `(function(){${inlineHostGuard()}try{${HEAD_BODY}}catch(e){}})();`;
 }

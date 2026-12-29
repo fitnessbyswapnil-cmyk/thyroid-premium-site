@@ -29,7 +29,7 @@ const nodeModule = createRequire(import.meta.url)("node:module") as {
 const dataModule = (source: string) => `data:text/javascript,${encodeURIComponent(source)}`;
 const FAKES: Record<string, string> = {
   "@opennextjs/cloudflare": dataModule(`export function getCloudflareContext() { return { env: { LEDGER: globalThis.__payFakes.ledger } }; }`),
-  "@/lib/google": dataModule(`export const google = { auth: { GoogleAuth: class {} }, sheets: () => globalThis.__payFakes.sheets };`),
+  "@/lib/google": dataModule(`export const google = { auth: { GoogleAuth: class {} }, sheets: () => { globalThis.__payFakes.opened++; return globalThis.__payFakes.sheets; } };`),
   // The admin library, as the retry route imports it.
   "../../admin/_lib": dataModule(`
 export const SHEET_NAME = "Leads";
@@ -111,6 +111,7 @@ function fakeSheet(rows: Cells[]) {
   const sheets = { spreadsheets: { values, async get() { return { data: { sheets: [{ properties: { title: "Leads", sheetId: 0, gridProperties: { columnCount: 200 } } }] } }; } } };
   return {
     sheets,
+    all: () => structuredClone(grid),
     cell: (row: number, title: string) => grid[row - 1]?.[HEADER.indexOf(title)] ?? "",
     set: (row: number, title: string, value: string) => { grid[row - 1][HEADER.indexOf(title)] = value; },
   };
@@ -160,6 +161,8 @@ delete process.env.AUTOMATION_JOBS;
 
 type MetaEvent = { event_name: string; event_id: string; event_time: number; custom_data: { value: number; currency: string } };
 
+const customer = (who: Cells) => ({ customer_name: who.Name, customer_phone: `+91${who.Phone}`, customer_email: who.Email });
+
 function world(rows: Cells[]) {
   const sheet = fakeSheet(rows);
   const ledger = fakeLedger();
@@ -167,12 +170,15 @@ function world(rows: Cells[]) {
   const meta: MetaEvent[] = [];
   /** The event id of every request, answered or not. */
   const asked: string[] = [];
+  /** Every address called. */
+  const called: string[] = [];
   const at = { now: NOW, metaDown: false, noLedger: false };
   const realFetch = globalThis.fetch;
 
   async function inWorld<T>(fn: () => Promise<T>): Promise<T> {
     globalThis.__payFakes = { sheets: sheet.sheets, ledger: at.noLedger ? undefined : ledger.db, after: [], opened: 0 };
     globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      called.push(String(input));
       assert.ok(String(input).startsWith("https://graph.facebook.com/"), `called ${String(input)}`);
       const { data } = JSON.parse(String(init?.body)) as { data: MetaEvent[] };
       asked.push(...data.map((e) => e.event_id));
@@ -191,27 +197,40 @@ function world(rows: Cells[]) {
     }
   }
 
-  const pay = (o: { ref: string; amount: number; by?: Cells; paidAt?: string | null; currency?: string }) =>
+  /** One webhook from Cashfree, signed with `key`, and what the route did with it. */
+  const send = (event: object, key = "kkkk") =>
     inWorld(async () => {
       const { POST } = (await import("../app/api/cashfree-webhook/route.ts")) as unknown as { POST: (req: Request) => Promise<Response> };
-      const by = o.by ?? ASHA;
-      const paidAt = o.paidAt === undefined ? new Date(at.now - HOUR).toISOString() : o.paidAt;
-      const body = JSON.stringify({
-        type: "PAYMENT_SUCCESS_WEBHOOK",
-        data: {
-          order: { order_id: o.ref, order_amount: o.amount, order_currency: o.currency ?? "INR" },
-          payment: { payment_status: "SUCCESS", payment_amount: o.amount, ...(paidAt ? { payment_time: paidAt } : {}) },
-          customer_details: { customer_name: by.Name, customer_phone: `+91${by.Phone}`, customer_email: by.Email },
-        },
-      });
-      const res = await POST(new Request("https://site.invalid/api/cashfree-webhook", {
-        method: "POST",
-        headers: { "x-webhook-timestamp": "1", "x-webhook-signature": createHmac("sha256", "kkkk").update(`1${body}`).digest("base64") },
-        body,
-      }));
-      assert.equal(res.status, 200);
-      return res.json();
+      const body = JSON.stringify(event);
+      const logs: string[] = [];
+      const consoles = (["log", "warn", "error", "info"] as const).map((m) => mock.method(console, m, (...a: unknown[]) => void logs.push(a.map(String).join(" "))));
+      try {
+        const res = await POST(new Request("https://site.invalid/api/cashfree-webhook", {
+          method: "POST",
+          headers: { "x-webhook-timestamp": "1", "x-webhook-signature": createHmac("sha256", key).update(`1${body}`).digest("base64") },
+          body,
+        }));
+        const { opened, after } = globalThis.__payFakes;
+        return { status: res.status, reply: await res.json(), logs, opened, later: after.length };
+      } finally {
+        for (const c of consoles) c.mock.restore();
+      }
     });
+
+  const pay = async (o: { ref: string; amount: number; by?: Cells; paidAt?: string | null; currency?: string }) => {
+    const by = o.by ?? ASHA;
+    const paidAt = o.paidAt === undefined ? new Date(at.now - HOUR).toISOString() : o.paidAt;
+    const { status, reply } = await send({
+      type: "PAYMENT_SUCCESS_WEBHOOK",
+      data: {
+        order: { order_id: o.ref, order_amount: o.amount, order_currency: o.currency ?? "INR" },
+        payment: { payment_status: "SUCCESS", payment_amount: o.amount, ...(paidAt ? { payment_time: paidAt } : {}) },
+        customer_details: customer(by),
+      },
+    });
+    assert.equal(status, 200);
+    return reply;
+  };
 
   /** His tap on the desk, through the recorder /api/admin/mark uses. */
   const mark = (row: number, who: Cells, amount: number, collected = 0) =>
@@ -238,7 +257,7 @@ function world(rows: Cells[]) {
       return { sent, failed, dead, opened: globalThis.__payFakes.opened };
     });
   };
-  return { sheet, ledger, meta, asked, at, pay, mark, retry };
+  return { sheet, ledger, meta, asked, called, at, send, pay, mark, retry };
 }
 
 let n = 0;
@@ -272,17 +291,78 @@ test("₹10,000 counts and ₹9,999 does not", async () => {
   assert.equal(under.sheet.cell(2, "Paid Amount"), "9999", "still recorded");
 });
 
-test("a payment on a /premium-plans form is never a Purchase, whatever its size; one on a programme form is", async () => {
-  for (const form of ["CFPay_fat-loss-7900_ab12", "CFPay_fat_loss_7900_ab13", "CFPay_fat-loss-5900_ab14"]) {
-    const w = world([ASHA]);
-    await w.pay({ ref: form, amount: 10000 });
-    assert.deepEqual(w.meta, [], form);
-    assert.equal(w.sheet.cell(2, "Paid Amount"), "10000", "still recorded");
+// ── The two /premium-plans forms: nothing at all ────────────────────────────
+
+/** Every way Cashfree tells of a payment on a plan form, from a woman who is in the Leads tab. */
+const planEvents = (form: string, number: number, amount: number): [string, object][] => {
+  const paid = (order: object, status = "SUCCESS") => ({
+    type: `PAYMENT_${status}_WEBHOOK`,
+    data: {
+      order: { order_amount: amount, order_currency: "INR", order_tags: null, ...order },
+      payment: { cf_payment_id: "5114910", payment_status: status, payment_amount: amount, payment_time: new Date(NOW - HOUR).toISOString() },
+      customer_details: customer(ASHA),
+    },
+  });
+  return [
+    ["by its order id", paid({ order_id: `CFPay_${form}_ab12` })],
+    ["by the form's number, on an id with no form name", paid({ order_id: "CFPay_x7Qm_ab12", order_tags: { cf_form_id: String(number) } })],
+    ["as the payment form's own webhook", {
+      type: "PAYMENT_FORM_ORDER_WEBHOOK",
+      data: {
+        form: { form_id: form, cf_form_id: number, form_url: `https://payments.cashfree.com/forms/${form}`, form_currency: "INR" },
+        order: { order_id: "CFPay_x7Qm_ab13", order_amount: amount, order_status: "PAID", transaction_id: 5114910, customer_details: customer(ASHA) },
+      },
+    }],
+    ["failed", paid({ order_id: `CFPay_${form}_ab14` }, "FAILED")],
+    ["refunded", { type: "REFUND_STATUS_WEBHOOK", data: { refund: { order_id: `CFPay_${form}_ab12`, refund_amount: amount, refund_status: "SUCCESS" } } }],
+  ];
+};
+const PLAN_FORMS: [string, number, number][] = [["fat-loss-5900", 427825742, 5900], ["fat-loss-7900", 427825971, 7900]];
+
+test("a payment on a /premium-plans form leaves no trace, though she is in the Leads tab: 200 and one line without her", async () => {
+  for (const [form, number, amount] of PLAN_FORMS) {
+    for (const [how, event] of planEvents(form, number, amount)) {
+      const w = world([BINA, ASHA]);
+      const before = w.sheet.all();
+      for (const time of ["first", "repeated"]) {
+        const why = `${form} ${how}, ${time}`;
+        const { logs, ...did } = await w.send(event);
+        assert.deepEqual(did, { status: 200, reply: { ok: true, ignored: "plan_form" }, opened: 0, later: 0 }, why);
+        assert.equal(logs.length, 1, why);
+        assert.doesNotMatch(logs[0], /\d|CFPay|asha|sample|mail\.in/i, why);
+        assert.deepEqual(w.sheet.all(), before, why);
+        assert.deepEqual([w.ledger.payments(), w.ledger.events(), w.called], [[], [], []], why);
+      }
+    }
   }
-  for (const form of ["CFPay_PersonalizThyroid_Fat_Lo_ab15", "CFPay_thyroid_ab16"]) {
+});
+
+test("a plan event with a bad signature is a 401, and with no secret set a 503", async () => {
+  const [, event] = planEvents(...PLAN_FORMS[0])[0];
+  assert.equal((await world([ASHA]).send(event, "wrong")).status, 401);
+  delete process.env.CASHFREE_WEBHOOK_SECRET;
+  try {
+    assert.equal((await world([ASHA]).send(event)).status, 503);
+  } finally {
+    process.env.CASHFREE_WEBHOOK_SECRET = "kkkk";
+  }
+});
+
+test("a plan's price on another form, or on an id that names no form, is recorded as before", async () => {
+  for (const order of ["CFPay_thyroid_ab21", "CFPay_x7Qm_ab22"]) {
     const w = world([ASHA]);
-    await w.pay({ ref: form, amount: 10000 });
-    assert.deepEqual(w.meta.map((e) => e.event_id), ["program_dq_asha"], form);
+    await w.pay({ ref: order, amount: 5900 });
+    assert.deepEqual([w.sheet.cell(2, "Paid"), w.sheet.cell(2, "Paid Amount"), w.sheet.cell(2, "Payment Ref")], ["Y", "5900", order]);
+    assert.deepEqual(w.ledger.payments().map((p) => [p.order_ref, p.lead_id]), [[order, "dq_asha"]]);
+    assert.deepEqual(w.called, []);
+  }
+});
+
+test("₹10,000 or more on a programme form is one Purchase", async () => {
+  for (const order of ["CFPay_PersonalizThyroid_Fat_Lo_ab15", "CFPay_thyroid_ab16"]) {
+    const w = world([ASHA]);
+    await w.pay({ ref: order, amount: 10000 });
+    assert.deepEqual(w.meta.map((e) => e.event_id), ["program_dq_asha"], order);
   }
 });
 

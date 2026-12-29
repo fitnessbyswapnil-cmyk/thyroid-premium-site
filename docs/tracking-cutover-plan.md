@@ -39,10 +39,11 @@ counts the two copies once only when both arrive in that time (§1.2). The desk'
 **Rules for every event**
 - Only `www.swapnilumbarkarfitness.in` sends (`lib/tracking-host.ts`).
   `/admin`, `/crm`, `/inbox`, `/map` and `/r` load no tracking.
-- `/premium-plans` and everything under it send nothing to Meta, from the
-  browser or the server (`NO_META_PATHS`). GA4 and Clarity run there. GTM loads
-  with its Meta tag template, `cvt_5RM3Q`, on `gtm.blocklist`. A payment on a
-  plan form is never a Purchase (`lib/payment-purchase.ts` `isPlanPayment`).
+- `/premium-plans` and everything under it load no tracking either
+  (`UNTRACKED_PATHS`): no GTM, so no GA4, Clarity or Meta pixel, no server
+  PageView, no route tracker, and no cookie from `middleware.ts`. It is a public
+  page and keeps its footer. A payment on a plan form is ignored by
+  `/api/cashfree-webhook` before any write (`lib/plan-payment.ts`).
 - Only a booking of the 60-minute Cal.com event is a Schedule. Cal.com names the
   event in `payload.type`; a booking that names none counts as that call.
 - An event older than 7 days is never sent, and never given a newer date.

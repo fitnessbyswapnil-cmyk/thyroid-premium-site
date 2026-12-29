@@ -2,15 +2,15 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import type { DecodeCert } from "@/app/decode/certificates";
+import type { Certificate } from "../certificates";
 
 /** One tile per certificate. A tile links to its image, and with JavaScript it
  *  opens the whole certificate in a dialog instead. */
-export default function Certificates({ certs }: { certs: readonly DecodeCert[] }) {
+export default function Certificates({ certs }: { certs: readonly Certificate[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const tile = useRef<HTMLAnchorElement>(null);
-  const [open, setOpen] = useState<DecodeCert | null>(null);
+  const [open, setOpen] = useState<Certificate | null>(null);
 
   // showModal() runs before the certificate is rendered, so Close takes the
   // focus once it exists.
@@ -18,7 +18,7 @@ export default function Certificates({ certs }: { certs: readonly DecodeCert[] }
     if (open) close.current?.focus();
   }, [open]);
 
-  const show = (e: MouseEvent<HTMLAnchorElement>, cert: DecodeCert) => {
+  const show = (e: MouseEvent<HTMLAnchorElement>, cert: Certificate) => {
     const d = dialog.current;
     if (!d || typeof d.showModal !== "function") return;
     // A click with a key held asks for a new tab.
