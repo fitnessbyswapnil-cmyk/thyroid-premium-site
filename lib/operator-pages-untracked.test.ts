@@ -185,7 +185,17 @@ test("the no-JS iframe is in the HTML of funnel pages, from googletagmanager.com
     assert.match(html(p), /^<noscript><iframe src="https:\/\/www\.googletagmanager\.com\/ns\.html\?id=GTM-[A-Z0-9]+" /, p);
   }
   for (const p of UNTRACKED) assert.equal(html(p), "", p);
-  assert.match(readFileSync(join(root, "app/layout.tsx"), "utf8"), /<GTMNoScript \/>/);
+});
+
+test("the root layout mounts only the guarded trackers, and the direct pixel sits behind the same guard", () => {
+  const code = (p: string) =>
+    readFileSync(join(root, p), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const layout = code("app/layout.tsx");
+  for (const tag of ["MetaPixelHead", "PageViewServerLeg", "GTMScript", "GTMNoScript", "RouteTracker"]) {
+    assert.equal(layout.split(`<${tag} />`).length, 2, `${tag} is mounted once`);
+  }
+  assert.doesNotMatch(layout, /<script|<Script|<iframe|dangerouslySetInnerHTML/i, "a script here needs its own guard");
+  assert.ok(code("app/components/tracking/MetaPixel.tsx").includes("__html: `(function(){${inlineHostGuard()}${directPixelSnippet("));
 });
 
 test("the Clarity stage tag is set on a funnel page and never on an operator or plans page", () => {
