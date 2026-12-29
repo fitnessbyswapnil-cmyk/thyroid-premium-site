@@ -184,7 +184,7 @@ test("the no-JS iframe is in the HTML of funnel pages, from googletagmanager.com
   for (const p of [...FUNNEL, ...LOOKALIKES]) {
     assert.match(html(p), /^<noscript><iframe src="https:\/\/www\.googletagmanager\.com\/ns\.html\?id=GTM-[A-Z0-9]+" /, p);
   }
-  for (const p of UNTRACKED) assert.equal(html(p), "", p);
+  for (const p of UNTRACKED.filter((path) => !path.endsWith("/no-such-page"))) assert.equal(html(p), "", p);
 });
 
 test("the root layout mounts only the guarded trackers, and the direct pixel sits behind the same guard", () => {

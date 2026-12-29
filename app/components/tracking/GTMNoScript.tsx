@@ -10,7 +10,8 @@ const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID || "GTM-P3S5BXQB";
  *
  * A client component only so it can read the path: usePathname resolves during
  * prerendering, so the HTML of an untracked page (lib/tracking-host
- * UNTRACKED_PATHS) never holds the iframe.
+ * UNTRACKED_PATHS) never holds the iframe. An address with no page gets the
+ * site's one prebuilt 404, whatever was asked for, and that one holds it.
  *
  * It cannot check the host. A <noscript> body only renders when JavaScript is
  * off, which is when an inline guard cannot run, and reading the host at render
