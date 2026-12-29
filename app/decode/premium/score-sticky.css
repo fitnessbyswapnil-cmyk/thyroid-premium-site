@@ -20,7 +20,7 @@
   color: var(--dp-muted);
 }
 
-/* ── Sticky bottom button: a cream bar that floats, the page's red pill ── */
+/* ── Sticky bottom button: a bar that floats, the page's pill in it ─────── */
 .theme-clinic.decode-premium .decode-sticky-bar {
   background: var(--dp-cream) !important;
   border-top: 0;
@@ -34,9 +34,9 @@
     opacity 240ms var(--dp-ease-out);
   will-change: transform, opacity;
 }
-/* Down (an inline Book button is on screen, or she has finished the quiz):
-   it slides away and fades as it goes, one plain move each way. No pulse,
-   no bounce. */
+/* Down (an inline Book button is on screen and not cut by the bottom edge, or
+   she has finished the quiz): it slides away and fades as it goes, one plain
+   move each way. No pulse, no bounce. */
 .theme-clinic.decode-premium .decode-sticky-bar[aria-hidden="true"] {
   opacity: 0;
 }
@@ -56,8 +56,8 @@
 .theme-clinic.decode-premium .decode-sticky-bar[aria-hidden="true"]::before {
   opacity: 0;
 }
-/* Same red pill as the page, set a little tighter: the bar stays up for the
-   whole scroll, so every pixel of it is a pixel of the page she cannot see. */
+/* Same pill as the page, set a little tighter: the bar stays up for most of
+   the scroll, so every pixel of it is a pixel of the page she cannot see. */
 .theme-clinic.decode-premium .decode-sticky-bar .cta-button.cta-sticky {
   min-height: 56px;
   padding-top: 14px;
@@ -65,12 +65,10 @@
   align-items: center;
   text-align: center;
   line-height: var(--lh-heading);
-  /* A red glow like the page's buttons (#251 had none here, and this is the
-     button she sees most). Tighter, because it sits inside the bar. */
-  box-shadow:
-    0 0 16px 1px rgba(176, 16, 48, 0.28),
-    0 4px 10px -3px rgba(176, 16, 48, 0.55),
-    0 10px 24px -8px rgba(176, 16, 48, 0.5) !important;
+}
+/* The night look's booking yellow comes from night-bold.css; no glow here. */
+.theme-clinic.decode-premium.look-night .decode-sticky-bar .cta-button.cta-sticky {
+  box-shadow: none !important;
 }
 /* The sub-line (CostLine, the same words as every button on the page). The
    paragraph takes the line's own size and leading, or its 16px body strut

@@ -133,6 +133,8 @@ test("the one-tap start is the quiz's own first question, posted to the quiz", (
   assert.match(PAGE, /<OneTapForm questionId=\{FIRST_QUESTION\.id\} className="one-tap-form /);
   assert.match(read("app/decode/OneTapForm.tsx"), /<form action="\/decode\/quiz" method="get"/);
   assert.ok(PAGE.includes("FIRST_QUESTION.options.map"), "options come from the shared module");
+  // 29-Dec-2026: it follows a video, not a button, so nothing stands before "or".
+  assert.equal(plain(PAGE.match(/<p className="one-tap-kicker[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? ""), "Start with one tap");
   // The quiz keeps its own literal (lib/decode-quiz-order.test.ts parses it);
   // this copy must match it exactly, wording and options.
   const quiz = read("app/decode/DecodeQuiz.tsx");
@@ -147,10 +149,23 @@ test("the one-tap start is the quiz's own first question, posted to the quiz", (
 test("every /decode CTA says the same thing about cost", () => {
   assert.equal(COST_LINE, CTA_SUB, "word for word");
   // One component writes the line, straight under the pill in both places.
-  for (const [file, src] of [["page.tsx", rendered("app/decode/page.tsx")], ["DecodeStickyCta.tsx", rendered("app/decode/DecodeStickyCta.tsx")]]) {
-    assert.match(src, /Book my 1-1 Thyroid Consultation[\s\S]{0,400}?<\/a>\s*<CostLine \/>/, `${file}: the Book pill needs its cost line`);
+  const page = rendered("app/decode/page.tsx");
+  const sticky = rendered("app/decode/DecodeStickyCta.tsx");
+  assert.match(sticky, /Book my 1-1 Thyroid Consultation[\s\S]{0,400}?<\/a>\s*<CostLine \/>/, "the bar's pill needs its cost line");
+  assert.match(page, /function BookButton\(\{ under = <CostLine \/> \}/, "a Book button carries the cost line unless it is given another");
+  assert.match(page, /Book my 1-1 Thyroid Consultation[\s\S]{0,400}?<\/a>\s*\{under\}/, "straight under the pill");
+  for (const [file, src] of [["page.tsx", page], ["DecodeStickyCta.tsx", sticky]]) {
     assert.doesNotMatch(src, /cta-sub/, `${file}: no second cost line written by hand`);
   }
+  // 29-Dec-2026 (owner's brief): the hero's button alone has two lines of its
+  // own. They name the same fee, from the same constant, and the same split.
+  assert.deepEqual(page.match(/<BookButton under=[^\n]*/g), ["<BookButton under={<HeroNote />} />"], "one exception");
+  assert.match(heroOf(page), /<BookButton under=\{<HeroNote \/>\} \/>/, "and it is the hero's");
+  const note = page.slice(page.indexOf("function HeroNote()"), page.indexOf("function ButtonRow()"));
+  assert.deepEqual(
+    [...note.matchAll(/<p>([\s\S]*?)<\/p>/g)].map((m) => plain(m[1].replace(/\{" "\}/g, " ").replace("{CALL_FEE_TEXT}", CALL_FEE_TEXT))),
+    ["I go through your blood report with you. 60 minutes, ₹199.", "3-month coaching is separate."],
+  );
   const line = rendered("app/decode/CostLine.tsx");
   assert.match(line, /const \[call, coaching\] = COST_LINE\.split\(" · "\);/);
   assert.match(line, /<span className="cta-sub">\s*<span>\{call\}<\/span> <span className="cta-sub__dot">&middot;<\/span> <span>\{coaching\}<\/span>\s*<\/span>/, "the whole line, in order");
@@ -254,18 +269,20 @@ test("the coaching block says how the 3 months work, and where the fee is told, 
     "The fee depends on your plan. I tell you on the call.",
   );
   assert.match(block, /<span>The fee depends on your plan\.<\/span> <span>I tell you on the call\.<\/span>/);
-  // The block's look, and only on this look. After it come the bold headline's
-  // sheet and the quiz's score screen, whose rules reach no other element.
+  // The block's look, and only on this look. After it come the bold look's
+  // sheet, the first screen's, and the quiz's score screen.
   const imports = [...read("app/decode/layout.tsx").matchAll(/^import "(\.\/premium\/[^"]+)";$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports.slice(-3), ["./premium/night-offer.css", "./premium/night-bold.css", "./premium/score-scale.css"]);
+  assert.deepEqual(imports.slice(-4), ["./premium/night-offer.css", "./premium/night-bold.css", "./premium/hero-first.css", "./premium/score-scale.css"]);
   const css = uncommented(read("app/decode/premium/night-offer.css"));
   for (const [, selector] of css.matchAll(/([^{};]+)\{/g)) {
     if (selector.trim().startsWith("@")) continue;
     assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night "), `${selector.trim()} reaches past /decode`);
   }
-  for (const [, selector] of uncommented(read("app/decode/premium/night-bold.css")).matchAll(/([^{};]+)\{/g)) {
-    if (selector.trim().startsWith("@")) continue;
-    assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night"), `${selector.trim()} reaches past /decode`);
+  for (const sheet of ["night-bold.css", "hero-first.css"]) {
+    for (const [, selector] of uncommented(read(`app/decode/premium/${sheet}`)).matchAll(/([^{};]+)\{/g)) {
+      if (selector.trim().startsWith("@")) continue;
+      assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night"), `${sheet}: ${selector.trim()} reaches past /decode`);
+    }
   }
   assert.doesNotMatch(css, /animation|--n-accent|#dfc28a/i, "nothing moves, and gold stays with buttons, results and progress");
 });
@@ -329,28 +346,32 @@ test("the page keeps its order, and the long argument stays off it", () => {
   // why the method works (the old problem and method bands, one band), the
   // coach, Hashimoto's, how it works, FAQ, the last button.
   const code = rendered("app/decode/page.tsx");
+  //
+  // 29-Dec-2026 (owner's brief): one client's video straight after the hero,
+  // the one-tap start and the numbers under it, the results, the other videos,
+  // then the call itself (the steps, moved up) before the fit list and the
+  // method.
   const ORDER = [
-    ["hero", 'className="decode-hero'],
+    ["hero", 'className="decode-hero"'],
     ["who it's for, as a pill", 'className="hero-for"'],
     ["the headline", 'className="hero-h1'],
     ["the line under it", 'className="hero-line'],
-    // "The four things I fix" until 8-Dec-2026; the class kept its name.
-    // The video sat below the button from 22-Sep (a Clarity finding, see the
-    // FOLD ORDER note in page.tsx) until the owner chose this order.
+    ["the results line", 'className="hero-results'],
     // His photo since 29-Dec-2026 (owner), in the video's place.
     ["the owner's photo", 'className="hero-photo"'],
-    // The first <BookButton /> after DecodePage opens is the hero's.
-    ["the hero button", "<BookButton />"],
+    ["the hero button and its two lines", "<BookButton under={<HeroNote />} />"],
+    ["one client, on video", '<ClientStories show="first" />'],
     // Since 9-Dec-2026 (QZ-07) the one-tap <form> is rendered by OneTapForm.
     ["the one-tap start", "<OneTapForm "],
     ["the stat tiles", "<HeroProofStrip "],
     // 7-Dec-2026: the owner picked a new look for each proof block; they are
     // /decode-only components (app/decode/proof/), the homepage keeps
     // TransformationWall, VideoTestimonial and WhatsappProofSection. The
-    // results wall comes straight after the hero and carries the WhatsApp
-    // messages too.
+    // results wall carries the WhatsApp messages too.
     ["proof: every woman's results", "<CaseWall />"],
-    ["proof: videos", "<ClientStories />"],
+    ["proof: the other videos", '<ClientStories show="rest" />'],
+    ["how booking works", 'id="steps-heading"'],
+    ["what she leaves with", "lines={GET}"],
     ["who this is for", 'id="fit-heading"'],
     // Was SymptomChips, then (23-Sep) the comparison that answers "I have
     // tried five things already", then (6-Dec) "the problem" band. Since
@@ -367,8 +388,6 @@ test("the page keeps its order, and the long argument stays off it", () => {
     ["how the 3 months work", 'id="offer-heading"'],
     ["the week-4 promise", 'className="offer-promise"'],
     ["the price", 'className="offer-price"'],
-    ["how booking works", 'id="steps-heading"'],
-    ["what she leaves with", "lines={GET}"],
     ["FAQ", 'id="faq-heading"'],
     ["the last button", 'id="close-heading"'],
     ["the disclaimer", "<footer"],
@@ -379,6 +398,7 @@ test("the page keeps its order, and the long argument stays off it", () => {
     const at = body.indexOf(marker);
     assert.ok(at > -1, `${name} is missing from the page`);
     assert.ok(at > previous, `${name} must come after the section before it`);
+    assert.equal(body.indexOf(marker, at + 1), -1, `${name} is on the page once`);
     previous = at;
   }
   // NOT_FOR_YOU left this list on 26-Nov-2026: the owner asked for the
@@ -421,22 +441,27 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
   const hero = heroOf(code);
   assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
   //
-  // The same day, later (owner): the same words in stacked lines, like the
-  // headline of /premium-plans. The kilos stand on the gold bar.
+  // 29-Dec-2026 (owner's brief): his exact words in sentence case, the kilos
+  // the one gold phrase. No full-width gold bar and no orange on this screen.
   const h1 = hero.slice(hero.indexOf("<h1"), hero.indexOf("</h1>")).replace(/\{" "\}/g, " ");
   assert.equal(
     plain(h1.slice(h1.indexOf(">") + 1)),
-    "I&rsquo;ll help you lose 10+ kg and get your energy back with 90 days of 1-to-1 thyroid coaching",
+    "I&rsquo;ll help you lose 10+ kg and get your energy back",
     "the headline, word for word",
   );
-  assert.match(h1, /className="h1-bar__in">\s*<span className="h1-fig">10\+ kg<\/span>/, "the kilos are on the gold bar");
-  // The line under the headline, word for word (28-Dec-2026, owner's brief).
-  // The week-4 promise stood here until then; its own test below says where it
-  // is now.
-  assert.equal(plain(hero.match(/<p className="hero-line[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? ""), "First I find what is blocking it. Then food, training and weekly check-ins.");
+  assert.deepEqual(h1.match(/<span[^>]*>[\s\S]*?<\/span>/g), ['<span className="hero-kg">10+ kg</span>'], "one gold phrase");
+  const css = uncommented(read("app/decode/premium/hero-first.css"));
+  assert.match(css, /\.decode-hero \.hero-h1 \{[^}]*text-transform: none;/, "sentence case, not capitals");
+  assert.match(css, /\.decode-hero \.hero-kg \{\s*color: var\(--n-accent\);/);
+  assert.doesNotMatch(css, /--n-ember|#ff8a4c/i, "no orange on the first screen");
+  assert.doesNotMatch(code + uncommented(read("app/decode/premium/night-bold.css")), /\bh1-(?:bar|fig|say|gain|with|what)\b/, "the stacked headline and its gold bar are gone");
+  // The line under the headline, word for word. The week-4 promise has its own
+  // test below.
+  assert.equal(plain(hero.match(/<p className="hero-line[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? ""), "90 days of 1-to-1 thyroid coaching with my L.E.A.N. Method");
+  assert.ok(!code.includes("First I find what is blocking it"), "the line it replaced is gone");
   // The results line comes straight after it, above the photo.
   assert.match(hero.slice(hero.indexOf('className="hero-line')), /^[^>]*>[\s\S]*?<\/p>\s*<p className="hero-results/);
-  assert.ok(!/week 4|L\.E\.A\.N/.test(hero), "the promise is by the price, the method's name in the method block");
+  assert.ok(!/week 4/.test(hero), "the promise is by the price");
   // 24-Dec-2026 (owner): the first screen keeps the headline, this promise, the
   // picture and the button. The three lines that came off stay off.
   for (const gone of ["hero-sub", "hero-calls", "hero-trust", "Thyroid only. I coach", "calls a week", "I review your case"]) {
@@ -464,7 +489,7 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
 // A kilogram figure in the headline ("10+ kg", "10 kg"), and the sentence that
 // has to stand on the same screen with it, above his photo, in body size.
 const KG_PROMISE = /10\+|10&nbsp;kg/;
-const KG_QUALIFIER = "Results differ from woman to woman.";
+const KG_QUALIFIER = "Results differ.";
 /** True when a hero names no kilograms, or names them with the qualifier
  *  closing the results line between the headline and the photo. */
 const kgPromiseIsQualified = (hero: string) => {
@@ -495,7 +520,7 @@ test("the kilogram figure stands in the headline only, with its qualifier on the
   assert.ok(!kgPromiseIsQualified(made("Lose 10&nbsp;kg", "")), "written either way");
   assert.ok(kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", KG_QUALIFIER))), "with the qualifier it passes");
   assert.ok(
-    kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", `Clients in the photos on this page lost 4 to 9 kg. ${KG_QUALIFIER}`))),
+    kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", `Clients on this page lost 4 to 9 kg. ${KG_QUALIFIER}`))),
     "and with the range of kilos in front of it",
   );
   assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg", line("fs-xs", KG_QUALIFIER))), "caption size is not enough");
@@ -504,7 +529,7 @@ test("the kilogram figure stands in the headline only, with its qualifier on the
 
 // The proof sentence on the first screen: the smallest and the largest loss on
 // the page's own before/after photo cards.
-const PROOF_SENTENCE = /^Clients in the photos on this page lost (\d+) to (\d+) kg\. Results differ from woman to woman\.$/;
+const PROOF_SENTENCE = /^Clients on this page lost (\d+) to (\d+) kg\. Results differ\.$/;
 /** The kilos lost on each photo card the wall draws: the four in WALL, and
  *  those in WALL_MORE whose condition names thyroid. */
 const photoCardKilos = () => {
@@ -519,7 +544,7 @@ test("the results line gives the range on the page's photo cards, with no placeh
   // Raw source, comments included: a placeholder is wrong anywhere in this file.
   assert.ok(!PAGE.includes("[X") && !/\bX to Y\b/.test(PAGE), "a placeholder figure is in app/decode/page.tsx");
   const code = rendered("app/decode/page.tsx");
-  assert.equal((code.match(/Clients in the photos/g) ?? []).length, 1, "said once");
+  assert.equal((code.match(/Clients on this page/g) ?? []).length, 1, "said once");
   const line = plain(heroOf(code).match(/<p className="hero-results[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? "");
   const said = line.match(PROOF_SENTENCE);
   assert.ok(said, "the whole sentence, in the results line");
@@ -527,8 +552,8 @@ test("the results line gives the range on the page's photo cards, with no placeh
   assert.equal(kilos.length, 8, "eight photo cards");
   assert.deepEqual([Number(said[1]), Number(said[2])], [Math.min(...kilos), Math.max(...kilos)], "the two figures are the cards' own");
   // The pattern, both ways.
-  assert.match("Clients in the photos on this page lost 4 to 9 kg. Results differ from woman to woman.", PROOF_SENTENCE);
-  assert.doesNotMatch("Clients in the photos on this page lost 4 to 9 kg.", PROOF_SENTENCE);
+  assert.match("Clients on this page lost 4 to 9 kg. Results differ.", PROOF_SENTENCE);
+  assert.doesNotMatch("Clients on this page lost 4 to 9 kg.", PROOF_SENTENCE);
 });
 
 // Words Meta's health standard keeps out of ad copy and the page behind it.
@@ -1024,19 +1049,25 @@ test("proof is capped, and never cut", () => {
   // The three video stories share ONE card template (owner, 7-Dec-2026).
   const stories = rendered("app/decode/proof/ClientStories.tsx");
   assert.ok(!/FeaturedCard|video-c-feature/.test(stories), "no separate large card for one story");
-  assert.match(stories, /ordered\.map\(\(story\) => \(\s*<StoryCard /);
-  // 27-Dec-2026 (owner's brief): the heading says three, so the shared list holds three.
-  assert.match(stories, /Three of my clients, <span className="decode-gold">in their own words\.<\/span>/);
+  assert.match(stories, /place\.stories\.map\(\(story\) => \(\s*<StoryCard /);
+  // 29-Dec-2026 (owner's brief): one client under the hero, the others after the
+  // results. The two halves are the featured story and every other one, so each
+  // story in the shared list is on the page once; the headings count them.
+  assert.match(stories, /first: \{[^}]*stories: STORIES\.filter\(\(s\) => s\.featured\),\s*lead: "One of my clients,",\s*gold: "in her own words\.",/);
+  assert.match(stories, /rest: \{[^}]*stories: STORIES\.filter\(\(s\) => !s\.featured\),\s*lead: "Two more clients,",\s*gold: "in their own words\.",/);
   const shared = read("app/components/VideoTestimonial.tsx").match(/export const STORIES: Story\[\] = \[([\s\S]*?)\n\];/)?.[1] ?? "";
-  assert.equal([...shared.matchAll(/^    id: "/gm)].length, 3, "three stories under a heading that says three");
+  const people = shared.split(/^    id: /gm).slice(1);
+  assert.equal(people.length, 3, "three stories: one, then two");
+  const featured = people.filter((one) => /^    featured: true,/m.test(one));
+  assert.equal(featured.length, 1, "one story stands first");
+  assert.match(featured[0], /^"kshama"/, "and it is Kshama's");
+  assert.deepEqual(rendered("app/decode/page.tsx").match(/<ClientStories\b[^>]*>/g), ['<ClientStories show="first" />', '<ClientStories show="rest" />'], "each half once");
   // The heading counts women, not cards (Namrata has two), and is derived.
   assert.match(caseWall, /new Set\(CARDS\.map\(\(c\) => c\.name\)\)\.size/);
   // No ages on the labels: the hero speaks to working women 35+.
   assert.ok(!/entry\.age\b/.test(caseWall), "the segment label carries no age");
   // Stacked, never a carousel (owner rule).
   assert.ok(!/scroll-snap|overflow-x:\s*(auto|scroll)/.test(read("app/decode/premium/case-wall.css")), "the wall never scrolls sideways");
-  assert.ok(PAGE.includes("<ClientStories />"));
-  assert.match(read("app/decode/proof/ClientStories.tsx"), /STORIES/);
   assert.equal((WALL.match(/src: "\/transformations\//g) ?? []).length, 4);
 });
 

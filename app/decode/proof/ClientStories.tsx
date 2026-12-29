@@ -6,10 +6,10 @@ import { STORIES, type Story } from "@/app/components/VideoTestimonial";
 // /decode client videos: three stories, ONE card template (owner, 7-Dec-2026:
 // Kshama's large card did not match Fathima's and Rashmi's). Every card is
 // the video, her line in quotation marks, then her name, her detail and the
-// running time on one floor line. Kshama's comes first. Stacked on phones,
-// three in a row from 1024px. On a phone each frame takes its video's own
-// shape from `story.aspect`; in the row of three every frame is 16 / 9 so the
-// cards line up. The whole picture always shows (object-fit contain, no
+// running time on one floor line. Kshama's comes first, on its own; the
+// others are two in a row from 1024px, stacked below that. A stacked frame
+// and hers take the video's own shape from `story.aspect`; in the row of two
+// every frame is 16 / 9 so the cards line up. The whole picture always shows (object-fit contain, no
 // zoom), so nothing in the video is cut off.
 
 /** The new poster for Kshama: a 720x720 frame of her on the call. The other
@@ -262,36 +262,49 @@ function StoryCard({ story, register, onPlay }: { story: Story; register: Regist
 }
 
 // ── Section ──────────────────────────────────────────────────────────────────
-export default function ClientStories() {
-  const videos = useRef<Record<string, HTMLVideoElement | null>>({});
+/** Every story's video on the page, whichever section it is in. */
+const videos: Record<string, HTMLVideoElement | null> = {};
+const register: Register = (id, el) => {
+  videos[id] = el;
+};
+// One story plays at a time: starting one pauses the others.
+const handlePlay: OnPlay = (id) => {
+  for (const [key, v] of Object.entries(videos)) {
+    if (v && key !== id) v.pause();
+  }
+};
 
-  const register = useCallback<Register>((id, el) => {
-    videos.current[id] = el;
-  }, []);
+/** The two places on the page. The shared data marks the first story
+ *  `featured`; the others keep their own order. No story is in both. */
+const PLACES = {
+  first: {
+    id: "video-first-heading",
+    stories: STORIES.filter((s) => s.featured),
+    lead: "One of my clients,",
+    gold: "in her own words.",
+  },
+  rest: {
+    id: "video-c-heading",
+    stories: STORIES.filter((s) => !s.featured),
+    lead: "Two more clients,",
+    gold: "in their own words.",
+  },
+} as const;
 
-  // One story plays at a time: starting one pauses the others.
-  const handlePlay = useCallback<OnPlay>((id) => {
-    for (const [key, v] of Object.entries(videos.current)) {
-      if (v && key !== id) v.pause();
-    }
-  }, []);
-
-  // Kshama's story first (the shared data marks it `featured`), then the
-  // rest in their own order. Same card for every one.
-  const ordered = [...STORIES.filter((s) => s.featured), ...STORIES.filter((s) => !s.featured)];
-
+export default function ClientStories({ show }: { show: keyof typeof PLACES }) {
+  const place = PLACES[show];
   return (
-    <section className="video-c" aria-labelledby="video-c-heading">
+    <section className="video-c" data-show={show} aria-labelledby={place.id}>
       <div className="container-default">
         <header className="video-c-head">
           <p className="section-label">Client stories</p>
-          <h2 id="video-c-heading" className="section-title video-c-title">
-            Three of my clients, <span className="decode-gold">in their own words.</span>
+          <h2 id={place.id} className="section-title video-c-title">
+            {place.lead} <span className="decode-gold">{place.gold}</span>
           </h2>
         </header>
 
         <div className="video-c-grid">
-          {ordered.map((story) => (
+          {place.stories.map((story) => (
             <StoryCard key={story.id} story={story} register={register} onPlay={handlePlay} />
           ))}
         </div>

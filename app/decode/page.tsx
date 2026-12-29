@@ -32,24 +32,25 @@ import LeanMethod from "./LeanMethod";
  * WORDS: short on purpose (same day, earlier). The long page is kept unchanged
  * at /decode-long.
  *
- * Order (7-Dec-2026, owner approved: Aakash Varma's coaching-funnel order,
- * docs/aakash-varma-framework-plan-2026-12-07.md). Who it is for, a headline
- * that says what I do, his photo right under it, the button, then a lot of
- * proof before any argument:
- *   1 hero (cream) ...... who-it's-for pill, headline, one line on what the
- *                         90 days are, the owner's photo, button, one-tap
- *                         start, stat tiles
- *   2 results (sand) .... every woman's before/after and messages + button
- *   3 video stories ..... three client videos (cream)
- *   4 who it's for ...... for you / not for you + button (sand)
- *   5 why my method works  the diet loop, handed-vs-instead, then the way
- *                         out: Thyroid L.E.A.N. (cream, one band)
- *   6 your coach ........ how I read her report, who I am, then how the
- *                         3 months work, the week-4 promise and what it
- *                         costs (sand, one band)
- *   7 how it works ...... three steps, what she leaves with + button (sand)
- *   8 FAQ (cream)
- *   9 last button + disclaimer (sand)
+ * Order (29-Dec-2026, owner's brief). The hero makes the promise, one client
+ * answers it on video, then a lot of proof and the call itself before any
+ * argument:
+ *   1 hero (dark) ....... who it's for, headline, what the 90 days are, the
+ *                         results range, his photo, button and its two lines
+ *   2 Kshama's video (light)
+ *   3 one-tap question and the three numbers (dark, one band with 4)
+ *   4 results ........... every woman's before/after and messages + button
+ *   5 the other client videos + button (light)
+ *   6 how it works ...... three steps, what she leaves with + button (dark)
+ *   7 who it's for ...... for you / not for you + button (dark)
+ *   8 why my method works  the diet loop, handed-vs-instead, then the way
+ *                         out: Thyroid L.E.A.N. (light, one band)
+ *   9 how I read her report, 10 who I am, 11 how the 3 months work, the
+ *                         week-4 promise and what it costs (dark, one band)
+ *  12 FAQ (light)
+ *  13 last button + disclaimer (dark)
+ * Each client video is on the page once. lib/decode-landing.test.ts holds the
+ * order.
  *
  * 24-Dec-2026 (owner): the Hashimoto's band came off the page, the PCOD
  * results joined the results wall, and three lines left the hero.
@@ -80,15 +81,15 @@ import LeanMethod from "./LeanMethod";
  * list under it, and an honest line that the coaching after the call is
  * paid. The ORDER did not change on purpose: proof stays high because Clarity
  * showed half of mobile visitors gone early (see FOLD ORDER below).
+ * (29-Dec-2026: the order above replaced it.)
  *
  * 26-NOV-2026, LOOK (owner): the clinic skin from his Claude Doc "Decode
  * landing page — design repos & direction". Ivory/white/sand grounds instead
  * of the near-black band, deep-ink text, amber only as a mark, ONE petrol
  * button. Newsreader headings at 500, body at 16px, sections at 64/112px.
- * Motion is a soft rise-in (RevealOnScroll) and count-ups on 100+ and the kg
- * figures (CountUp); the FAQ is native <details>. All of it lives under
- * .theme-clinic in globals.css, so /decode-long and the home page are not
- * touched. No new packages: the doc's own risk notes (bundle, 10 ms CPU) are
+ * Motion is a soft rise-in (RevealOnScroll); the FAQ is native <details>.
+ * All of it lives under .theme-clinic in globals.css, so /decode-long and
+ * the home page are not touched. No new packages: the doc's own risk notes (bundle, 10 ms CPU) are
  * why the motion is written here rather than installed.
  *
  * 26-NOV-2026, PERSUASION PASS (owner: "apply the books"). Cialdini's
@@ -130,7 +131,10 @@ import LeanMethod from "./LeanMethod";
  * sentence here tells the reader she has a thyroid condition.
  *
  * 8-DEC-2026 (WP-A2): the override ended. The headline promises his work and
- * carries no kilogram figure; see the notes at the h1.
+ * carries no kilogram figure.
+ *
+ * 28-Dec-2026 (owner): the figure is back in the headline, with the results
+ * line under it on the same screen.
  */
 
 // The proof blocks (7-Dec-2026, owner picked each look from three):
@@ -406,17 +410,32 @@ function Arrow() {
 // section. 29-Dec-2026 (owner): the call's fee, and that the coaching is
 // separate. CostLine writes it here and in the sticky bar.
 //
+// 29-Dec-2026 (owner's brief): the hero's button has two lines of its own under
+// it (HeroNote). Every other button keeps the cost line.
+//
 // NO CONSENT LINE under the pills (owner, 6-Dec-2026: it cluttered every
 // button). The Terms / No-Refund notice sits once, in the site-wide legal
 // footer at the end of the page (app/layout.tsx).
-function BookButton() {
+function BookButton({ under = <CostLine /> }: { under?: ReactNode }) {
   return (
     <div className="book-block">
       <a href="/decode/quiz" className="cta-button cta-pill">
         Book my 1-1 Thyroid Consultation
         <Arrow />
       </a>
-      <CostLine />
+      {under}
+    </div>
+  );
+}
+
+/** What the call is and what it costs, under the hero's button. */
+function HeroNote() {
+  return (
+    <div className="hero-note">
+      <p>
+        <span>I go through your blood report with you.</span> <span>60 minutes, {CALL_FEE_TEXT}.</span>
+      </p>
+      <p>3-month coaching is separate.</p>
     </div>
   );
 }
@@ -459,85 +478,24 @@ export default function DecodePage() {
     <main className="theme-decode theme-clinic decode-premium look-night">
       <RevealOnScroll />
 
-      {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
-      {/* Left-aligned copy since 6-Dec-2026 (phase 2): pill, headline,
-          the week-4 promise and the button read down one left edge. The one-tap start stays a panel.
-
-          7-Dec-2026 (Aakash order, owner approved): who it is for in a red
-          pill, a headline that names the method, the picture straight under
-          the copy, then the button. The grey qualifier this pill replaced
-          read "For working Indian women 28+ who are doing everything right
-          and still feel stuck"; its second half now opens the line under
-          the guarantee. The pill names her situation, never a condition. */}
+      {/* ── 1. Hero ──────────────────────────────────────────────────────
+          29-Dec-2026 (owner's brief): the words and their order are his. The
+          headline is in sentence case and the kilos are its one gold phrase.
+          Look: premium/hero-first.css. */}
       <section className="decode-hero">
         <div className="decode-hero__inner container-default">
           <p className="hero-for">For busy working women 35+</p>
-          {/* The family is NOT pinned here any more. It used to be set inline
-              to the body face, which beat every stylesheet rule by
-              specificity, so /decode's headline could not be reskinned without
-              editing this file. The face comes from premium/base.css and the
-              size from premium/page.css (.hero-h1). */}
           <h1 className="hero-h1 text-[var(--t1)]">
-            {/* Was "You're Not The Problem. Your Thyroid Is." — the 17-Sep video
-                hook, word for word. Replaced 22-Sep: it tells the reader she has
-                a thyroid condition, which is exactly what Meta's personal
-                attributes standard prohibits, and it is the kind of line feeding
-                the health-classification warning now open on this domain
-                (Events Manager, 20-Sep: data blocked in 20 days). The insight
-                survives without diagnosing her. If the video ad is re-cut, its
-                hook should follow this line rather than the reverse. */}
-            {/* PROMISE + GUARANTEE (owner, 23-Sep). Structure borrowed from the
-                page this one is benchmarked against: who it is for, one promise,
-                then the guarantee that removes the risk of believing it.
-
-                What is deliberately NOT here: the word hypothyroidism aimed at
-                the reader, and any kilogram figure. The owner asked for "Lose
-                10+ kg in 90 days" and for "women managing hypothyroidism"; both
-                were the exact sentences that put this domain in front of Meta's
-                health reviewers (Events Manager, 20-Sep). The promise is
-                therefore stated as what coaching can honestly move — metabolism,
-                energy, strength — and the guarantee carries the weight the
-                kilogram figure used to. */}
-            {/* ONE red phrase in the headline, as since 6-Dec-2026: the
-                method's name is set in ink (7-Dec-2026), so the section
-                system's one-key-word rule holds here too.
-
-                8-Dec-2026 (WP-A2, LEG-01): the headline promises his work,
-                what he finds and the plan he builds, and carries no kilogram
-                figure, so it lines up with Terms 15.2. The red phrase moved
-                from the figure to "what is blocking it". From 7-Dec until
-                then it read "I'll help you lose 10+ kg and get your energy
-                back in 90 days with my Thyroid L.E.A.N. Method". One headline
-                ships: the old one is not kept as a variant. "90-day" was
-                kept on one line: a wide screen broke it after the hyphen.
-
-                28-Dec-2026 (owner): one bold sentence, "lose 10+ kg" the one
-                accent and always on one line, and the 90 days in a smaller
-                line under it. The results line further down goes with the
-                figure: lib/decode-landing.test.ts fails without it. */}
-            {/* Later on 28-Dec-2026 (owner): the same words, set like the
-                headline of /premium-plans: stacked lines that all end at one
-                right edge, the kilos on a gold bar. The look is in
-                premium/night-bold.css. */}
-            <span className="h1-say">I&rsquo;ll help you lose</span>{" "}
-            <span className="h1-bar">
-              <span className="h1-bar__in">
-                <span className="h1-fig">10+ kg</span> <span className="h1-gain">and get your energy back</span>
-              </span>
-            </span>{" "}
-            <span className="h1-with">with 90 days of 1-to-1</span> <span className="h1-what">thyroid coaching</span>
+            I&rsquo;ll help you lose <span className="hero-kg">10+ kg</span> and get your energy back
           </h1>
-
-          {/* 28-Dec-2026 (owner's brief): what he does first, then what the
-              coaching is made of. */}
-          <p className="hero-line mt-4 text-[length:var(--fs-base)] leading-[var(--lh-tight)] md:text-[length:var(--fs-lg)]">
-            First I find what is blocking it. Then food, training and weekly <span className="whitespace-nowrap">check-ins.</span>
+          <p className="hero-line">
+            90 days of <span className="whitespace-nowrap">1-to-1</span> thyroid coaching with my <span className="whitespace-nowrap">L.E.A.N. Method</span>
           </p>
-          {/* 28-Dec-2026 (owner): the smallest and the largest loss on the
-              before/after photo cards below. lib/decode-landing.test.ts reads
-              the cards and fails when these two figures no longer match. */}
-          <p className="hero-results text-[length:var(--fs-base)] leading-[var(--lh-tight)]">
-            Clients in the photos on this page lost 5 to <span className="whitespace-nowrap">16 kg.</span> Results differ from woman to woman.
+          {/* The smallest and the largest loss on the before/after photo cards
+              below. lib/decode-landing.test.ts reads the cards and fails when
+              these two figures no longer match. */}
+          <p className="hero-results">
+            Clients on this page lost 5 to <span className="whitespace-nowrap">16 kg.</span> <span className="whitespace-nowrap">Results differ.</span>
           </p>
 
           {/* 24-Dec-2026 (owner: minimal text on the first screen): the "Thyroid
@@ -561,8 +519,8 @@ export default function DecodePage() {
                 footer.
 
               28-DEC-2026: a kilogram figure is in the headline, and "Results
-              differ from woman to woman." is on the same screen, in body size,
-              above his photo. lib/decode-landing.test.ts holds the pair: the
+              differ." (29-Dec-2026, owner's words) is on the same screen, in
+              body size, above his photo. lib/decode-landing.test.ts holds the pair: the
               figure without the sentence fails the suite.
 
               So: REMOVE THE KILOGRAM FIGURE OR PUT THE LINE BACK. If the ad
@@ -596,8 +554,10 @@ export default function DecodePage() {
               Clarity shows mobile drop-off rising again after this ships,
               this is the first thing to check.
 
-              29-DEC-2026 (owner): his photo stands in the video's place, so the
-              order is the same and the button sits a little higher. */}
+              29-DEC-2026 (owner): his photo stands in the video's place, and it
+              gives up height on a short phone so the whole button stays on the
+              first screen. The one-tap start and the stat tiles moved under the
+              first client video. */}
 
           {/* His photo: the frame that was the video's poster. Its crop and its
               soft edges are in premium/hero-media.css. */}
@@ -614,172 +574,78 @@ export default function DecodePage() {
           </div>
 
           <div className="hero-cta">
-            <BookButton />
+            <BookButton under={<HeroNote />} />
           </div>
-
-          {/* ONE-TAP START (26-Nov). The quiz's own first question, so her
-              first act is a tap about herself, not "book a consultation". A
-              form, not links: OneTapForm keeps her tap in the tab's storage
-              and opens /decode/quiz with a bare address (QZ-07), and the quiz
-              records it exactly like a tap inside the quiz. Without script it
-              is still a plain GET form. */}
-          <OneTapForm questionId={FIRST_QUESTION.id} className="one-tap-form mx-auto w-full max-w-[560px] text-center">
-            <p className="one-tap-kicker m-0 text-[length:var(--fs-xs)] leading-[var(--lh-tight)]">
-              Or start with one tap
-            </p>
-            <p className="one-tap-q mb-0 mt-2 text-[length:var(--fs-lg)] leading-[var(--lh-tight)] text-[var(--t1)]">
-              {FIRST_QUESTION.q}
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              {FIRST_QUESTION.options.map((o) => (
-                <button
-                  key={o}
-                  type="submit"
-                  name={FIRST_QUESTION.id}
-                  value={o}
-                  className="one-tap text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]"
-                >
-                  {o}
-                </button>
-              ))}
-            </div>
-          </OneTapForm>
-
-          {/* The stat tiles close the hero since 7-Dec-2026 (they sat above
-              the button until then). The results still that followed the hero
-              video (ResultsMarquee) went the same day: the results wall now
-              comes straight after the hero. */}
-          <HeroProofStrip claimsOnly countUp face={COACH_IMAGE} faces={HERO_FACES} premium />
         </div>
       </section>
 
-      {/* BAND RHYTHM (6-Dec-2026, owner: "make it light"): one warm ground
-          from top to bottom, cream and sand taking turns, one section (and
-          its button) per band, so each section reads as one block. The
-          vertical padding is the same for every section (premium/page.css).
-          The section ORDER is the one lib/decode-landing.test.ts pins.
-          7-Dec-2026 (Aakash order): the hero is cream, so the bands now run
-          sand, cream, sand... from the results wall down to the last
-          button. ClientStories paints its own cream, so it sits on cream. */}
+      {/* BAND RHYTHM (6-Dec-2026): light and dark bands take turns, so each
+          section reads as one block. Two dark bands meet at 6 and 7, where the
+          second one's glow starts under the seam. The vertical padding is the
+          same for every section (premium/page.css). The section ORDER is the
+          one lib/decode-landing.test.ts pins. */}
+      <div className="band-clinic">
+        {/* ── 2. One client, on video ──────────────────────────────────── */}
+        <ClientStories show="first" />
+      </div>
+
       <div className="band-sand">
-        {/* ── 2. Results: every woman's before/after and her messages ──── */}
+        {/* ── 3. The one-tap start and the three numbers, in the results
+            band. Layout: premium/hero-first.css. ─────────────────────── */}
+        <section className="start-now px-4 md:px-6" aria-labelledby="one-tap-heading">
+          <div className="start-now__inner mx-auto w-full">
+            {/* ONE-TAP START (26-Nov). The quiz's own first question, so her
+                first act is a tap about herself, not "book a consultation". A
+                form, not links: OneTapForm keeps her tap in the tab's storage
+                and opens /decode/quiz with a bare address (QZ-07), and the quiz
+                records it exactly like a tap inside the quiz. Without script it
+                is still a plain GET form. */}
+            <OneTapForm questionId={FIRST_QUESTION.id} className="one-tap-form mx-auto w-full max-w-[560px] text-center">
+              <p className="one-tap-kicker m-0 text-[length:var(--fs-xs)] leading-[var(--lh-tight)]">
+                Start with one tap
+              </p>
+              <h2 id="one-tap-heading" className="one-tap-q mb-0 mt-2 text-[length:var(--fs-lg)] leading-[var(--lh-tight)] text-[var(--t1)]">
+                {FIRST_QUESTION.q}
+              </h2>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                {FIRST_QUESTION.options.map((o) => (
+                  <button
+                    key={o}
+                    type="submit"
+                    name={FIRST_QUESTION.id}
+                    value={o}
+                    className="one-tap text-[length:var(--fs-sm)] leading-[var(--lh-tight)] text-[var(--t1)]"
+                  >
+                    {o}
+                  </button>
+                ))}
+              </div>
+            </OneTapForm>
+            <HeroProofStrip claimsOnly face={COACH_IMAGE} faces={HERO_FACES} premium />
+          </div>
+        </section>
+
+        {/* ── 4. Results: every woman's before/after and her messages ──── */}
         <CaseWall />
         <ButtonRow />
       </div>
 
       <div className="band-clinic">
-        {/* ── 3. Video stories ─────────────────────────────────────────── */}
-        <ClientStories />
+        {/* ── 5. The other client videos ─────────────────────────────── */}
+        <ClientStories show="rest" />
         {/* Aakash repeats the button after every proof block (7-Dec check). */}
         <ButtonRow />
       </div>
 
       <div className="band-sand">
-        {/* ── 4. Who it's for: right after the proof, while she is asking
-            "is this me?" (6-Dec-2026 phase 2; six lines since 7-Dec). */}
-        <section className="px-4 md:px-6" aria-labelledby="fit-heading">
-          <div className="mx-auto w-full max-w-[880px]">
-            <SectionHead id="fit-heading" label="Who it’s for">
-              Is this <span className="decode-gold">right</span> for you?
-            </SectionHead>
-            <div className="fit-grid" data-reveal>
-              <ListCard title="This is for you if" lines={FOR_YOU} good />
-              <ListCard title="This is not for you if" lines={NOT_FOR_YOU} good={false} />
-            </div>
-          </div>
-        </section>
-        <ButtonRow />
-      </div>
-
-      <div className="band-clinic">
-        {/* ── 5. Why my method works: the diet loop, what she has been
-            handed against what we do, then the way out (L.E.A.N.). One band
-            since 7-Dec-2026; see WHY MY METHOD WORKS above COMPARE_OLD. */}
-        <section className="px-4 md:px-6" aria-labelledby="method-heading">
-          <div className="mx-auto w-full max-w-[960px]">
-            {/* The one highlighted phrase is the ads' yellow, ink type. */}
-            <SectionHead
-              id="method-heading"
-              label="Why my method works"
-              sub={
-                <>
-                  A <span className="dp-hl">&ldquo;normal&rdquo; TSH</span> does not always explain why the weight is stuck.
-                </>
-              }
-            >
-              Why diets stop working with <span className="decode-gold">thyroid</span>, and what works instead
-            </SectionHead>
-
-            <StuckLoop />
-
-            <div className="compare-grid" data-reveal>
-              <ListCard title="What you have been handed" lines={COMPARE_OLD} good={false} />
-              <span className="compare-vs">VS</span>
-              <ListCard title="What we do instead" lines={COMPARE_NEW} good />
-            </div>
-
-            <h3 className="dp-subhead" data-reveal>
-              The way out: the Thyroid L.E.A.N. method
-            </h3>
-            <LeanMethod />
-          </div>
-        </section>
-      </div>
-
-      <div className="band-sand">
-        {/* ── 6. How I read her report, who I am, what the coaching is ── */}
-        <ReportRead />
-        <CoachIntro />
-        <section className="coaching-offer px-4 md:px-6" aria-labelledby="offer-heading">
-          <div className="mx-auto w-full max-w-[960px]">
-            <SectionHead id="offer-heading" label="The coaching">
-              How the <span className="decode-gold whitespace-nowrap">3 months</span> work
-            </SectionHead>
-            <div className="decode-card offer-card" data-reveal>
-              {/* The look is in premium/night-offer.css. */}
-              <ol className="offer-months">
-                {MONTHS.map((m) => (
-                  <li key={m.h}>
-                    <h3>
-                      <span className="offer-month">{m.month}</span> {m.h}
-                    </h3>
-                    <p>{m.p}</p>
-                  </li>
-                ))}
-              </ol>
-              <p className="offer-close">
-                <strong><span className="whitespace-nowrap">1-to-1</span> with me.</strong> On the call, I show you what your 3 months would look like.
-              </p>
-              <div className="offer-foot">
-                {/* THE WEEK-4 PROMISE (owner approved, 7-Dec-2026; in the hero
-                    until 24-Dec-2026). It promises what he controls, a rebuilt
-                    plan at no extra cost, on a condition she controls: Terms
-                    15.2 (lib/legal/terms-v1-0.ts) guarantees no specific
-                    outcome. It replaced "Or I'll keep coaching you free until
-                    you get there." */}
-                <p className="offer-promise">
-                  If you follow the system and your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.
-                </p>
-                {/* Two spans, so a narrow phone breaks between the sentences. */}
-                <p className="offer-price">
-                  <span>The fee depends on your plan.</span> <span>I tell you on the call.</span>
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <div className="band-sand">
-        {/* ── 7. How it works, and what she leaves with ────────────────── */}
+        {/* ── 6. How it works, and what she leaves with ────────────────── */}
         {/* The sub line says what the call is: 60 minutes on Google Meet, at
             a time that suits her work day (owner, 7-Dec-2026; pinned in
             lib/decode-landing.test.ts). Until then it was the no-empty-handed
             promise, "Even if we never work together, you leave with the
-            answers.", cut because it gave away the value of buying; that
-            promise lives in the hero trust line now. "What you leave with"
-            was a section of its own until 6-Dec-2026; it is three ticks in
-            the same card now, under the steps that get her there. */}
+            answers.", cut because it gave away the value of buying. "What you
+            leave with" was a section of its own until 6-Dec-2026; it is three
+            ticks in the same card now, under the steps that get her there. */}
         <section className="px-4 md:px-6" aria-labelledby="steps-heading">
           <div className="mx-auto w-full max-w-[640px]">
             <SectionHead
@@ -824,8 +690,104 @@ export default function DecodePage() {
         </section>
       </div>
 
+      <div className="band-sand">
+        {/* ── 7. Who it's for: right after what the call is (six lines since
+            7-Dec-2026). */}
+        <section className="px-4 md:px-6" aria-labelledby="fit-heading">
+          <div className="mx-auto w-full max-w-[880px]">
+            <SectionHead id="fit-heading" label="Who it’s for">
+              Is this <span className="decode-gold">right</span> for you?
+            </SectionHead>
+            <div className="fit-grid" data-reveal>
+              <ListCard title="This is for you if" lines={FOR_YOU} good />
+              <ListCard title="This is not for you if" lines={NOT_FOR_YOU} good={false} />
+            </div>
+          </div>
+        </section>
+        <ButtonRow />
+      </div>
+
       <div className="band-clinic">
-        {/* ── 8. FAQ ───────────────────────────────────────────────────── */}
+        {/* ── 8. Why my method works: the diet loop, what she has been
+            handed against what we do, then the way out (L.E.A.N.). One band
+            since 7-Dec-2026; see WHY MY METHOD WORKS above COMPARE_OLD. */}
+        <section className="px-4 md:px-6" aria-labelledby="method-heading">
+          <div className="mx-auto w-full max-w-[960px]">
+            {/* The one highlighted phrase is the ads' yellow, ink type. */}
+            <SectionHead
+              id="method-heading"
+              label="Why my method works"
+              sub={
+                <>
+                  A <span className="dp-hl">&ldquo;normal&rdquo; TSH</span> does not always explain why the weight is stuck.
+                </>
+              }
+            >
+              Why diets stop working with <span className="decode-gold">thyroid</span>, and what works instead
+            </SectionHead>
+
+            <StuckLoop />
+
+            <div className="compare-grid" data-reveal>
+              <ListCard title="What you have been handed" lines={COMPARE_OLD} good={false} />
+              <span className="compare-vs">VS</span>
+              <ListCard title="What we do instead" lines={COMPARE_NEW} good />
+            </div>
+
+            <h3 className="dp-subhead" data-reveal>
+              The way out: the Thyroid L.E.A.N. method
+            </h3>
+            <LeanMethod />
+          </div>
+        </section>
+      </div>
+
+      <div className="band-sand">
+        {/* ── 9 to 11. How I read her report, who I am, the 3 months ── */}
+        <ReportRead />
+        <CoachIntro />
+        <section className="coaching-offer px-4 md:px-6" aria-labelledby="offer-heading">
+          <div className="mx-auto w-full max-w-[960px]">
+            <SectionHead id="offer-heading" label="The coaching">
+              How the <span className="decode-gold whitespace-nowrap">3 months</span> work
+            </SectionHead>
+            <div className="decode-card offer-card" data-reveal>
+              {/* The look is in premium/night-offer.css. */}
+              <ol className="offer-months">
+                {MONTHS.map((m) => (
+                  <li key={m.h}>
+                    <h3>
+                      <span className="offer-month">{m.month}</span> {m.h}
+                    </h3>
+                    <p>{m.p}</p>
+                  </li>
+                ))}
+              </ol>
+              <p className="offer-close">
+                <strong><span className="whitespace-nowrap">1-to-1</span> with me.</strong> On the call, I show you what your 3 months would look like.
+              </p>
+              <div className="offer-foot">
+                {/* THE WEEK-4 PROMISE (owner approved, 7-Dec-2026; in the hero
+                    until 24-Dec-2026). It promises what he controls, a rebuilt
+                    plan at no extra cost, on a condition she controls: Terms
+                    15.2 (lib/legal/terms-v1-0.ts) guarantees no specific
+                    outcome. It replaced "Or I'll keep coaching you free until
+                    you get there." */}
+                <p className="offer-promise">
+                  If you follow the system and your weight hasn&rsquo;t moved by week 4, I rebuild it with you at no extra cost.
+                </p>
+                {/* Two spans, so a narrow phone breaks between the sentences. */}
+                <p className="offer-price">
+                  <span>The fee depends on your plan.</span> <span>I tell you on the call.</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div className="band-clinic">
+        {/* ── 12. FAQ ───────────────────────────────────────────────────── */}
         <section className="px-4 md:px-6" aria-labelledby="faq-heading">
           <div className="mx-auto w-full max-w-[640px]">
             <SectionHead id="faq-heading" label="Questions">
@@ -849,8 +811,8 @@ export default function DecodePage() {
         </section>
       </div>
 
-      {/* ── 9. Last button, on sand since 7-Dec-2026 so the bands keep
-          taking turns after the new order (cream from 6-Dec, a wine band
+      {/* ── 13. Last button, on sand since 7-Dec-2026 so the bands keep
+          taking turns (cream from 6-Dec, a wine band
           from 5-Dec, petrol from 27-Nov). The site's legal footer under it
           is cream, so the page's own end still reads as an edge. The same
           red pill as every other button on the page. */}

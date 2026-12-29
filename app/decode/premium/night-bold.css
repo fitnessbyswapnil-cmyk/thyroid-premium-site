@@ -1,110 +1,44 @@
-/* ── /decode NIGHT LOOK: the bold headline and what goes with it ─────────────
-   28-Dec-2026 (owner): the look of the top of /premium-plans, on /decode.
-   Loaded after every other sheet of the page; only the quiz's score screen
-   comes later. Words are only cut into lines here, never changed.
+/* ── /decode NIGHT LOOK: the booking button, titles, cards and lists ─────────
+   28-Dec-2026 (owner): the bold look of /premium-plans, on /decode. Loaded
+   after the other sheets of the page; only the first screen (hero-first.css)
+   and the quiz's score screen come later.
 
-   The system: ivory words, black words on a gold bar, and ember for the name of
-   what he does. Ember marks two things only: "thyroid coaching" in the headline
-   and the four L.E.A.N. letters. The key words of a section title are gold on
+   The system: ivory words, black words on a gold bar, and ember for the four
+   L.E.A.N. letters only. The key words of a section title are gold on
    the black bands and sit on a small gold bar on the ivory ones. */
 
 .theme-clinic.decode-premium.look-night {
   --n-ember: #ff8a4c;
-  /* One light running across the filled buttons. The flat gold under it keeps
-     the button filled while the hover colour fades in. */
-  --n-gold: linear-gradient(102deg, #f2e2ba 0%, #dfc28a 36%, #c8a263 70%, #e6cd98 100%) #dfc28a;
-}
-.theme-clinic.decode-premium.look-night :is(.decode-hero, .band-sand, .decode-sticky-bar) {
-  --cta-bg: var(--n-gold);
 }
 
-/* ── The headline ─────────────────────────────────────────────────────────
-   --full is the text width; every line is sized from it, so all of them end at
-   the same right edge. The gold bar runs across the whole screen. */
+/* ── The booking button on black: flat yellow, and nothing else wears it ──
+   The button on the ivory bands stays black with ivory words. */
+.theme-clinic.decode-premium.look-night :is(.decode-hero, .band-sand, .decode-sticky-bar) {
+  --cta-bg: #ffd75e;
+  --cta-fg: #0b0b0c;
+  --cta-bg-hover: #f5c842;
+  --cta-bg-active: #eabb30;
+}
+.theme-clinic.decode-premium.look-night :is(.decode-hero, .band-sand, .decode-sticky-bar) .cta-pill:focus-visible {
+  outline: 3px solid var(--n-ink);
+  outline-offset: 3px;
+}
+
+/* ── The headline: its face and weight; hero-first.css sets the rest ───── */
 .theme-clinic.decode-premium.look-night .decode-hero {
   overflow-x: clip;
 }
 .theme-clinic.decode-premium.look-night .decode-hero__inner {
   --side: 16px;
-  --full: min(100vw - 2 * var(--side), 872px);
   padding-inline: var(--side);
 }
 .theme-clinic.decode-premium.look-night .hero-h1 {
-  width: var(--full);
-  margin-top: 10px;
   font-family: var(--n-title), sans-serif;
   font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0;
-  text-transform: uppercase;
-}
-.theme-clinic.decode-premium.look-night :is(.h1-say, .h1-fig, .h1-gain, .h1-with, .h1-what) {
-  display: block;
-  width: fit-content;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  word-spacing: 0.08em;
-  white-space: nowrap;
-}
-.theme-clinic.decode-premium.look-night .h1-say {
-  margin-left: -0.05em;
-  font-size: calc(var(--full) * 0.0921);
-  word-spacing: 0.14em;
-}
-.theme-clinic.decode-premium.look-night .h1-bar {
-  display: block;
-  margin: calc(var(--full) * 0.026) calc(50% - 50vw) 0;
-  background: var(--n-accent);
-  color: #0e0d0c;
-}
-.theme-clinic.decode-premium.look-night .h1-bar__in {
-  display: block;
-  width: var(--full);
-  margin-inline: auto;
-  padding: calc(var(--full) * 0.024) 0 calc(var(--full) * 0.034);
-}
-.theme-clinic.decode-premium.look-night .h1-fig {
-  margin-left: -0.095em;
-  font-size: calc(var(--full) * 0.2855);
-  line-height: 0.92;
-  word-spacing: -0.06em;
-}
-.theme-clinic.decode-premium.look-night .h1-gain {
-  margin: 0.24em 0 0 -0.03em;
-  font-size: calc(var(--full) * 0.0608);
-}
-.theme-clinic.decode-premium.look-night .h1-with {
-  margin: 0.55em 0 0 -0.02em;
-  font-size: calc(var(--full) * 0.0762);
-}
-.theme-clinic.decode-premium.look-night .h1-what {
-  margin: 0.12em 0 0 -0.03em;
-  font-size: calc(var(--full) * 0.0898);
-  color: var(--n-ember);
 }
 .theme-clinic.decode-premium.look-night .hero-for {
   font-size: 15px;
   color: var(--n-ink);
-}
-
-/* ── Phone: the first screen ──────────────────────────────────────────────
-   The headline is taller than the old one, so the gaps give the room back and
-   his face stays on the first screen. */
-@media (max-width: 767px) {
-  .theme-clinic.decode-premium.look-night .decode-hero__inner {
-    padding-top: 18px;
-  }
-  .theme-clinic.decode-premium.look-night .hero-line {
-    margin-top: 14px;
-    font-size: 17px;
-    font-weight: 600;
-    line-height: 1.4;
-  }
-  .theme-clinic.decode-premium.look-night .hero-results {
-    margin-top: 6px;
-    font-size: 16px;
-    line-height: 1.4;
-  }
 }
 
 /* ── Section titles ───────────────────────────────────────────────────── */
@@ -128,10 +62,9 @@
   padding: 0.1em 0.2em 0.06em;
 }
 
-/* ── Results: a gold frame round each woman, her kilos the biggest thing ── */
+/* ── Results: a flat card for each woman, her kilos the biggest thing ─── */
 .theme-clinic.decode-premium.look-night .wall-c .wall-c-card {
   padding: 6px 6px 18px;
-  border: 2px solid var(--n-accent);
   border-radius: 14px;
 }
 .theme-clinic.decode-premium.look-night .wall-c .wall-c-card > :is(.wall-c-photos, .wall-c-shot) {
@@ -212,7 +145,7 @@
   font-size: 17px;
 }
 
-/* ── The last title: the headline's gold bar once more ────────────────── */
+/* ── The last title: its key word on a gold bar across the screen ─────── */
 .theme-clinic.decode-premium.look-night .dp-close {
   overflow-x: clip;
 }
@@ -283,68 +216,10 @@
   }
 }
 
-/* ── Laptop: the headline across the top, one line above the bar and one
-   below it; then the words and button left, his video right ───────────── */
+/* ── Laptop ───────────────────────────────────────────────────────────── */
 @media (min-width: 1024px) {
   .theme-clinic.decode-premium.look-night .decode-hero__inner {
     --side: 32px;
-    --full: min(100vw - 2 * var(--side), 1104px);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto auto auto 1fr auto auto;
-    padding-top: 32px;
-  }
-  .theme-clinic.decode-premium.look-night .decode-hero__inner > :is(.hero-for, .hero-h1) {
-    grid-column: 1 / -1;
-  }
-  .theme-clinic.decode-premium.look-night .hero-h1 {
-    display: grid;
-    grid-template-columns: auto auto;
-    align-items: baseline;
-    justify-content: space-between;
-  }
-  .theme-clinic.decode-premium.look-night .h1-say {
-    grid-column: 1 / -1;
-  }
-  .theme-clinic.decode-premium.look-night .h1-bar {
-    grid-column: 1 / -1;
-    margin-top: calc(var(--full) * 0.012);
-  }
-  .theme-clinic.decode-premium.look-night .h1-bar__in {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: calc(var(--full) * 0.016) 0 calc(var(--full) * 0.012);
-  }
-  .theme-clinic.decode-premium.look-night .h1-fig {
-    font-size: calc(var(--full) * 0.145);
-    line-height: 1;
-  }
-  .theme-clinic.decode-premium.look-night .h1-gain {
-    margin: 0;
-    width: 8.3em;
-    font-size: calc(var(--full) * 0.052);
-    line-height: 1.04;
-    white-space: normal;
-  }
-  .theme-clinic.decode-premium.look-night .h1-with {
-    margin-top: 0.5em;
-    font-size: calc(var(--full) * 0.0405);
-  }
-  .theme-clinic.decode-premium.look-night .h1-what {
-    justify-self: end;
-    margin: 0;
-    font-size: calc(var(--full) * 0.0405);
-  }
-  .theme-clinic.decode-premium.look-night .hero-line {
-    margin-top: 40px;
-    font-size: 22px;
-    font-weight: 600;
-    line-height: 1.4;
-  }
-  .theme-clinic.decode-premium.look-night .hero-results {
-    grid-column: 1;
-    margin-top: 12px;
-    font-size: 18px;
   }
   .theme-clinic.decode-premium.look-night .hero-stat__num {
     font-size: 44px;
