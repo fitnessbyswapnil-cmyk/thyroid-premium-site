@@ -3,13 +3,9 @@
    after the other sheets of the page; only the first screen (hero-first.css)
    and the quiz's score screen come later.
 
-   The system: ivory words, black words on a gold bar, and ember for the four
-   L.E.A.N. letters only. The key words of a section title are gold on
+   The system: ivory words, black words on a gold bar, and gold for the four
+   L.E.A.N. letters. The key words of a section title are gold on
    the black bands and sit on a small gold bar on the ivory ones. */
-
-.theme-clinic.decode-premium.look-night {
-  --n-ember: #ff8a4c;
-}
 
 /* ── The booking button on black: flat yellow, and nothing else wears it ──
    The button on the ivory bands stays black with ivory words. */
@@ -100,9 +96,9 @@
   font-size: 17px;
 }
 
-/* ── L.E.A.N.: ember letters on a black panel ─────────────────────────── */
+/* ── L.E.A.N.: gold letters on a black panel ─────────────────────────── */
 .theme-clinic.decode-premium.look-night .lean-method {
-  --lean-letter: var(--n-ember);
+  --lean-letter: #dfc28a;
   --lean-name: var(--n-ink);
   --lean-note: var(--n-soft);
   --lean-red: var(--n-accent);

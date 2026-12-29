@@ -495,7 +495,7 @@ export default function DecodePage() {
               below. lib/decode-landing.test.ts reads the cards and fails when
               these two figures no longer match. */}
           <p className="hero-results">
-            Clients on this page lost 5 to <span className="whitespace-nowrap">16 kg.</span> <span className="whitespace-nowrap">Results differ.</span>
+            Clients in the photos lost 5 to <span className="whitespace-nowrap">16 kg.</span> <span className="whitespace-nowrap">Results differ.</span>
           </p>
 
           {/* 24-Dec-2026 (owner: minimal text on the first screen): the "Thyroid

@@ -520,7 +520,7 @@ test("the kilogram figure stands in the headline only, with its qualifier on the
   assert.ok(!kgPromiseIsQualified(made("Lose 10&nbsp;kg", "")), "written either way");
   assert.ok(kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", KG_QUALIFIER))), "with the qualifier it passes");
   assert.ok(
-    kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", `Clients on this page lost 4 to 9 kg. ${KG_QUALIFIER}`))),
+    kgPromiseIsQualified(made("Lose 10+ kg", line("fs-base", `Clients in the photos lost 4 to 9 kg. ${KG_QUALIFIER}`))),
     "and with the range of kilos in front of it",
   );
   assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg", line("fs-xs", KG_QUALIFIER))), "caption size is not enough");
@@ -529,7 +529,7 @@ test("the kilogram figure stands in the headline only, with its qualifier on the
 
 // The proof sentence on the first screen: the smallest and the largest loss on
 // the page's own before/after photo cards.
-const PROOF_SENTENCE = /^Clients on this page lost (\d+) to (\d+) kg\. Results differ\.$/;
+const PROOF_SENTENCE = /^Clients in the photos lost (\d+) to (\d+) kg\. Results differ\.$/;
 /** The kilos lost on each photo card the wall draws: the four in WALL, and
  *  those in WALL_MORE whose condition names thyroid. */
 const photoCardKilos = () => {
@@ -544,7 +544,7 @@ test("the results line gives the range on the page's photo cards, with no placeh
   // Raw source, comments included: a placeholder is wrong anywhere in this file.
   assert.ok(!PAGE.includes("[X") && !/\bX to Y\b/.test(PAGE), "a placeholder figure is in app/decode/page.tsx");
   const code = rendered("app/decode/page.tsx");
-  assert.equal((code.match(/Clients on this page/g) ?? []).length, 1, "said once");
+  assert.equal((code.match(/Clients in the photos/g) ?? []).length, 1, "said once");
   const line = plain(heroOf(code).match(/<p className="hero-results[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? "");
   const said = line.match(PROOF_SENTENCE);
   assert.ok(said, "the whole sentence, in the results line");
@@ -552,8 +552,8 @@ test("the results line gives the range on the page's photo cards, with no placeh
   assert.equal(kilos.length, 8, "eight photo cards");
   assert.deepEqual([Number(said[1]), Number(said[2])], [Math.min(...kilos), Math.max(...kilos)], "the two figures are the cards' own");
   // The pattern, both ways.
-  assert.match("Clients on this page lost 4 to 9 kg. Results differ.", PROOF_SENTENCE);
-  assert.doesNotMatch("Clients on this page lost 4 to 9 kg.", PROOF_SENTENCE);
+  assert.match("Clients in the photos lost 4 to 9 kg. Results differ.", PROOF_SENTENCE);
+  assert.doesNotMatch("Clients in the photos lost 4 to 9 kg.", PROOF_SENTENCE);
 });
 
 // Words Meta's health standard keeps out of ad copy and the page behind it.
