@@ -120,7 +120,12 @@ test("the template, its two buttons, the switch and the one line she gets back",
   assert.equal(WAITING_JOINING_BUTTON, "Joining in 5 minutes");
   assert.equal(WAITING_NEW_TIME_BUTTON, "I need a new time");
   assert.equal(MODE_DEFAULTS.waiting_nudge, "owner");
-  assert.equal(newTimeReplyText("https://example.com/x"), "No problem. Pick a new time here: https://example.com/x");
+  // The page may ask for the call fee first: the line is true whether it does or not.
+  assert.equal(
+    newTimeReplyText("https://example.com/x"),
+    "No problem. Pick a new time here, and if the page asks for ₹199 first, pay that and then pick: https://example.com/x",
+  );
+  assert.doesNotMatch(newTimeReplyText("x"), /\n/, "one line");
   assert.equal(SESSION_BOOKED_BASE, "https://www.swapnilumbarkarfitness.in/session-booked?leadId=");
   assert.equal(newTimeLink("lead-id-1", FALLBACK), `${SESSION_BOOKED_BASE}lead-id-1`);
   assert.equal(newTimeLink("a b&c", FALLBACK), `${SESSION_BOOKED_BASE}a%20b%26c`);
@@ -449,9 +454,9 @@ test("her tap, switch ON, 'I need a new time': one line with her link, one alert
   const w = replyWorld({ db: d.db });
   const taps = tapsOf("I need a new time");
   assert.deepEqual(resultsOf(await runWaitingReplies(taps, { trusted: true }, w.deps)), ["sent_link"]);
-  assert.deepEqual(w.seen.texts, [{ to: `91${PHONE}`, text: `No problem. Pick a new time here: ${SESSION_BOOKED_BASE}lead-id-1` }]);
+  assert.deepEqual(w.seen.texts, [{ to: `91${PHONE}`, text: newTimeReplyText(`${SESSION_BOOKED_BASE}lead-id-1`) }]);
   assert.deepEqual(w.seen.alerts, ["reschedule_asked"]);
-  assert.deepEqual(w.seen.mirrored, [`[new time reply] No problem. Pick a new time here: ${SESSION_BOOKED_BASE}lead-id-1`]);
+  assert.deepEqual(w.seen.mirrored, [`[new time reply] ${newTimeReplyText(`${SESSION_BOOKED_BASE}lead-id-1`)}`]);
   assert.deepEqual(d.claims(), [{ uid: "wamid.her-tap-1", kind: WAITING_REPLY_KIND }]);
   // Meta delivers the same tap again: nothing more.
   assert.deepEqual(resultsOf(await runWaitingReplies(taps, { trusted: true }, w.deps)), ["already_handled"]);
@@ -472,7 +477,7 @@ test("her tap: no lead id known, or the Sheets read fails, and she gets the fall
     const d = await openDb();
     const w = replyWorld({ db: d.db, leadId });
     await runWaitingReplies(tapsOf("I need a new time"), { trusted: true }, w.deps);
-    assert.deepEqual(w.seen.texts.map((t) => t.text), [`No problem. Pick a new time here: ${FALLBACK}`]);
+    assert.deepEqual(w.seen.texts.map((t) => t.text), [newTimeReplyText(FALLBACK)]);
   }
 });
 

@@ -22,9 +22,12 @@
  *    show_up_templates_approved and result_buttons_template_approved are the
  *    same kind of fact for precall_map_ready_v1, roadmap_ready_v1, the three
  *    show-up templates and assessment_result_v3.
- *  - nudge_templates_approved is that fact for free_booking_nudge_v2 and
- *    free_booking_nudge_day3_v2, and also decides whether the two booking
+ *  - call_nudge_templates_approved is that fact for call_nudge_day1_v1 and
+ *    call_nudge_day3_v1, and also decides whether the two booking
  *    reminders go at all: off, neither is sent, as a template or as text.
+ *  - fee_received_template_approved is that fact for call_fee_received_v1, the
+ *    message to a woman who paid the call fee and picked no time
+ *    (lib/jobs/call-fee). Off, it is not sent.
  *  - cancel_page_template_approved is that fact for booking_cancelled_v3, whose
  *    button opens our own booking page. Off, booking_cancelled_v2 goes.
  *  - followups_enabled and onboarding_enabled are reserved. The owner decided
@@ -55,8 +58,9 @@ export const FLAG_KEYS = [
   "show_up_templates_approved",
   "result_buttons_template_approved",
   "band_routing",
-  "nudge_templates_approved",
   "cancel_page_template_approved",
+  "fee_received_template_approved",
+  "call_nudge_templates_approved",
 ] as const;
 
 export type FlagKey = (typeof FLAG_KEYS)[number];

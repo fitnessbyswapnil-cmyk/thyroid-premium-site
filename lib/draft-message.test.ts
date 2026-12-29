@@ -159,3 +159,10 @@ test("both desk screens hand the draft her Gate Outcome cell, found by header na
   assert.match(dashboard, /gateOutcome: col\(GATE_OUTCOME_HEADER, -1\),/);
   assert.match(dashboard, /draftMessage\(\{[\s\S]{0,120}gate: cols\.gateOutcome >= 0 \? cell\(r, cols\.gateOutcome\) : "",/);
 });
+
+test("the draft for a woman who has not booked names the call at its fee, never as free", () => {
+  const msg = draftMessage({ name: "Test Woman", leadId: "dq_1_test", score: 71, markers: 5, challenge: "Hair fall" });
+  assert.match(msg, /\n\nThe call is ₹199\. Bring your latest report and turn up on time\.\n\nYour slot is still open here:\n/);
+  assert.doesNotMatch(msg, /\bfree\b|no card|no payment/i);
+  assert.equal(draftWaLink("9000000001", msg).includes(encodeURIComponent("₹199")), true);
+});

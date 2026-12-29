@@ -34,7 +34,7 @@ export type EnvSwitchStatus = {
 /** The raw environment, or any object shaped like it. Only the two names above are read. */
 export type EnvLike = Record<string, string | undefined>;
 
-/** Whether the five-minute poll runs its jobs (app/api/cron/payment-reminder). */
+/** Whether the five-minute poll runs all its jobs (app/api/cron/payment-reminder). The call fee's job runs without it. */
 export const timedJobsOn = (env: EnvLike = process.env): boolean => env.AUTOMATION_JOBS === "on";
 
 const isSet = (raw: string | undefined): boolean => typeof raw === "string" && raw !== "";

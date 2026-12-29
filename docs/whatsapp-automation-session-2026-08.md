@@ -144,20 +144,55 @@ the run and logs one line.
   another moment. A live run ignores `at`. No Meta event, no cron trigger and
   no sheet column were added.
 
-**The free-call reminders, the cancel button and photo replies (29-Dec-2026).**
-Three new templates are written in `docs/templates`, for the owner to submit.
-Two new approval switches sit on the admin screen (`lib/automation-flags.ts`).
-Both start off, and he turns each on after Meta approves its templates.
+**The ₹199 call fee (29-Dec-2026). Valid once the call fee is live.**
+The 60-minute call costs ₹199, paid on Cashfree before she picks a time. The path
+is quiz, two filters, score with real call times, payment, calendar, call. The
+amount is `CALL_FEE` in `app/lib/pricing.ts`; the rules are in `lib/call-fee.ts`.
 
-| Switch | Templates | Off | On |
+- **Two filters.** "Not right now" (money) and "Just exploring for now" (timing)
+  see no pay button. "In a month or two" may pay and book. The score turns nobody
+  away. Her newest finished quiz decides.
+- **The gate.** `/session-booked` opens the calendar only for a paid or waived fee
+  (`lib/fee-state.ts`). Bookings made before the fee stay valid.
+- **One fee covers one call** and is valid for 30 days. A cancel 12 hours or more
+  before the call keeps it for one more booking. A later cancel, a second cancel
+  or a no-show uses it. When he cancels or misses the call it stays valid and the
+  desk offers a refund. A cancel after the call has started changes nothing: for a
+  call he missed there is "I missed this call".
+- **An expired fee is his to decide.** A new booking does not use it until he
+  gives it 30 more days.
+- **A booking waits up to an hour for a payment that is still on its way**, so its
+  `Schedule` is decided once, by the five-minute job.
+- **Where it is kept.** D1 `call_fees` and `call_fee_bookings`, order id
+  `fee_<leadId>_<ms>`. Never in Paid, Paid Amount, Paid At, Payment Ref or Status,
+  and never in revenue.
+
+| Message | When | Switch |
+|---|---|---|
+| `call_fee_received_v1` (Utility), button "Pick my time" to `/session-booked?leadId={{1}}` | Paid, no time picked: 10 minutes after the payment, and the next morning at 10. Not once she has said that no time suits her | `fee_received_template_approved` |
+| `call_nudge_day1_v1`, `call_nudge_day3_v1` (Marketing) | Quiz done, nothing paid, no call booked: from 20 hours after the quiz, and from day 3 to day 10. Never to a woman with a call fee | `call_nudge_templates_approved` |
+| Her own payment link, plain text (`lib/pay-link-reply.ts`) | She writes "Please send me my payment link for the 60-minute call (₹199). Ref: <leadId>" | none: she wrote first |
+
+- Both switches start off. He turns each on after Meta approves its templates.
+  Off: nothing goes and nothing is stamped.
+- The two call nudges replace `free_booking_nudge_v2` and
+  `free_booking_nudge_day3_v2`, at the same times, never both within 24 hours.
+  Their button "Pick a time" opens `/decode/quiz?leadId={{1}}`, her result page.
+- **Desk cards** (`FEE_CARD_KINDS`): paid twice, no time suits her, refund offer,
+  fee past 30 days, paid but no time picked, late cancel, call moved twice, and a
+  booking with no fee. "Let her book without the fee" waives it for one woman.
+
+**The cancel button and photo replies (29-Dec-2026).**
+`booking_cancelled_v3` is written in `docs/templates`, for the owner to submit. Its
+switch on the admin screen (`lib/automation-flags.ts`) starts off, and he turns it
+on after Meta approves the template.
+
+| Switch | Template | Off | On |
 |---|---|---|---|
-| "Booking reminder templates" (`nudge_templates_approved`) | `free_booking_nudge_v2`, `free_booking_nudge_day3_v2` (Marketing) | neither reminder goes, as a template or as text, and nothing is stamped | the v2 names and words go, at the same times as before, and never both within 24 hours |
 | "Cancel message with our own page" (`cancel_page_template_approved`) | `booking_cancelled_v3` (Utility) | `booking_cancelled_v2` goes | v3 goes when her lead id is known, else v2 |
 
-- `free_booking_nudge_v1` and `free_booking_nudge_day3_v1` are no longer sent.
-- The reminders' button "Pick a time" opens `/decode/quiz?leadId={{1}}`, her
-  result page with the free call times. The cancel message's button "Pick a new
-  time" opens `/session-booked?leadId={{1}}`. Both take her lead id at send time.
+- Its button "Pick a new time" opens `/session-booked?leadId={{1}}`, with her lead
+  id put in at send time.
 - `booking_cancelled_v3` has v2's two parameters and its body with one line
   reworded. If Meta refuses that template, a paused one too, v2 goes, then the
   free-form text.
@@ -166,7 +201,7 @@ Both start off, and he turns each on after Meta approves its templates.
   only "Got it, I will check this." One such reply a day, whichever it is.
   With no words on it, a photo counts as her report only when she answered yes
   to the report question for a call that is still ahead.
-- `lib/free-call-templates.test.ts` holds the three documents to the code.
+- `lib/free-call-templates.test.ts` holds the template documents to the code.
 
 ---
 
@@ -186,8 +221,8 @@ A payment made on a form is recorded through the gateway webhook: Cashfree sends
 `/api/cashfree-webhook` writes it to her Leads row and the D1 payments ledger.
 Real form payments confirm it. Cashfree also sends a separate
 `PAYMENT_FORM_ORDER_WEBHOOK` copy, which is skipped; nothing is lost. A `CFPay_…`
-reference carries no lead id (only `thyroid_<leadId>_<timestamp>` does), so her
-row is found by her phone, then her email. Nothing goes to her WhatsApp from that
+reference carries no lead id (only `thyroid_<leadId>_<timestamp>` and the call fee's
+`fee_<leadId>_<ms>` do), so her row is found by her phone, then her email. Nothing goes to her WhatsApp from that
 webhook. Since 25-Dec-2026 it sends Meta one Purchase for a payment of ₹10,000 or
 more when exactly one woman matches; otherwise a card waits on the desk
 (`docs/tracking-cutover-plan.md` §1.3).
@@ -198,7 +233,9 @@ at `payments.cashfree.com` or `cal.com` directly. That is what keeps `leadId`
 attached across the handoff. Identity then resolves in three layers
 (`lib/lead-sheet.ts::findLeadRowNumber`): leadId, then phone last-10, then email.
 
-**Ads optimise for `Schedule`, not `Lead`.** An earlier attempt at Lead produced
+**Ads optimise for `Schedule`, not `Lead`.** Once the call fee is live
+(29-Dec-2026) a Schedule is the first booking on a paid ₹199 fee; the fee itself
+sends nothing to Meta (`docs/tracking-cutover-plan.md` §1.3). An earlier attempt at Lead produced
 form-fillers who never paid. At the time of writing the account produces 3–4
 schedules/day on ₹3,000/day. An earlier recommendation in this session to switch
 back to Lead was **wrong** — it was based on `alreadyBooked: 5` read from the Leads
@@ -343,7 +380,7 @@ container was cancelled the same month. `InitiateCheckout` is no longer sent, an
   `CAL_WEBHOOK_SECRET` cannot be read back — mint a new value rather than trying to
   recover the old one. A WhatsApp token is issued by Meta and cannot be invented.
 - **`PRECALL_STORY_AUTOSEND`** (Worker secret, added 7-Dec-2026, OFF by default).
-  When a woman with an upcoming free call messages us, the webhook sends Kshama's
+  When a woman with an upcoming call messages us, the webhook sends Kshama's
   story video once per booking, free-form inside her 24-hour window, never as a
   template (`lib/precall-story.ts`; once-only marker in D1 `booking_claims`, kind
   `precall_story`). Values: unset = off; `owner` = only his test identities;

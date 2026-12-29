@@ -180,3 +180,12 @@ test("Numbers: the export file has a neutral name and the key never rides in an 
     assert.ok(!/key|token|secret/i.test(url));
   }
 });
+
+test("Needs you: a call fee that needs him sits with the money, before her questions; none, and the list is what it was", () => {
+  const fee = { key: "fee:fee_a_1:refund_offer", kind: "refund_offer" } as unknown as NonNullable<AajFeed["feeCards"]>[number];
+  const question = { kind: "question" as const, key: "q1", name: "Test Lead", why: "", chat: "/inbox" };
+  const send = { kind: "send" as const, key: "s1", name: "Test Lead", why: "", page: "", price: 15000, wa: "", post: { url: "", body: {} } };
+  const feed: AajFeed = { asks: [question, send] };
+  assert.deepEqual(needsOf({ ...feed, feeCards: [fee] }, NOW).map((x) => x.kind), ["send", "fee", "question"]);
+  assert.deepEqual(needsOf({ ...feed, feeCards: [] }, NOW), needsOf(feed, NOW));
+});

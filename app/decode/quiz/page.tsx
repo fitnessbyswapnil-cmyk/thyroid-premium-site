@@ -43,7 +43,7 @@ export default function DecodeQuizPage() {
     <main className="theme-decode theme-clinic decode-premium look-night decode-quiz-page min-h-screen" style={{ background: "var(--clinic-cream)" }}>
       <header className="mx-auto flex w-full max-w-[600px] items-center justify-between gap-3 pl-5 pr-5 pt-3">
         <p className="m-0 text-[length:var(--fs-2xs)] font-bold text-[var(--dp-muted)]">
-          Your free Thyroid Root Cause Session
+          Your Thyroid Root Cause Session
         </p>
         <a href="/decode" className={s.close} aria-label="Leave the quiz and go back to the page">
           <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">

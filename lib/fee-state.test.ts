@@ -1,0 +1,258 @@
+/**
+ * lib/fee-state.ts: what the page shows her, and whether an order may be made.
+ * Real SQLite, fake Cashfree, fake sheet. Fake women only.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { CALL_FEE } from "../app/lib/pricing.ts";
+import { DAY_MS, FEE_VALID_MS, HOUR_MS, MINUTE_MS } from "./call-fee.ts";
+import { bookFee, cancelFee, feePhoneKey, readFees, recordOrder, settlePaid, waiveFee } from "./call-fee-store.ts";
+import type { FeeOrderAnswer } from "./fee-cashfree.ts";
+import { FEE_LEAD_COLUMNS } from "./fee-lead.ts";
+import { feeState, startOrder, type FeeStateDeps } from "./fee-state.ts";
+import { brokenDb, testDb } from "./test-support/d1.ts";
+
+const NOW = Date.parse("2026-12-30T06:00:00Z");
+const LEAD = "dq_1766900000000_aaaaaa";
+const OTHER = "dq_1766900000001_bbbbbb";
+const PHONE = "9000000001";
+const order = (n = 0, lead = LEAD) => `fee_${lead}_${NOW + n}`;
+const index = Object.fromEntries(FEE_LEAD_COLUMNS.map((n, i) => [n, i]));
+type Cells = Partial<Record<(typeof FEE_LEAD_COLUMNS)[number], string>>;
+const HER: Cells = {
+  Timestamp: "2026-12-29T06:00:00.000Z", "Lead ID": LEAD, Name: "Test Woman", Phone: PHONE,
+  Diagnosis: "Yes, hypothyroid and on medication", Timing: "Right away", Budget: "₹20,000 to ₹30,000", "Gate Outcome": "eligible",
+};
+const sheet = (...rows: Cells[]) => async () => ({ index, rows: rows.map((r) => FEE_LEAD_COLUMNS.map((n) => r[n] ?? "")) });
+
+async function world(over: Partial<FeeStateDeps> & { answers?: Record<string, FeeOrderAnswer> } = {}) {
+  const t = await testDb();
+  const asked: string[] = [];
+  const made: string[] = [];
+  const alerts: string[] = [];
+  const deps: FeeStateDeps = {
+    db: async () => t.db,
+    readSheet: sheet(HER),
+    readOrder: async (id) => { asked.push(id); return over.answers?.[id] ?? { status: "not_paid" }; },
+    createOrder: async (o) => { made.push(o.orderId); return { ok: true, sessionId: `sess_${made.length}` }; },
+    alert: (why) => { alerts.push(why); },
+    now: () => NOW,
+    ...over,
+  };
+  return { t, deps, asked, made, alerts };
+}
+const her = async () => ({ leadId: LEAD, phoneKey: await feePhoneKey(PHONE) });
+const PAID: FeeOrderAnswer = { status: "paid", amount: CALL_FEE };
+
+test("a woman with no fee is asked to pay; the page learns her first name and nothing else about her", async () => {
+  const w = await world();
+  assert.deepEqual(await feeState({ leadId: LEAD }, w.deps), { state: "pay", firstName: "Test", askThyroid: false, why: null });
+});
+
+test("back from Cashfree and paid: the calendar opens, the fee is written once", async () => {
+  const w = await world({ answers: { [order()]: PAID } });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "open");
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "open");
+  assert.equal(w.asked.length, 1, "the second look needs no Cashfree");
+  assert.equal((await readFees(w.t.db, await her())).length, 1);
+});
+
+test("back in another browser with only the order id in the address", async () => {
+  const w = await world({ answers: { [order()]: PAID } });
+  const s = await feeState({ orderId: order() }, w.deps);
+  assert.deepEqual([s.state, s.leadId], ["open", LEAD]);
+});
+
+test("an order that is unpaid, another woman's, for another amount or of another kind opens nothing", async () => {
+  const w = await world({ answers: { [order(0, OTHER)]: PAID, [order(1)]: { status: "paid", amount: 1 }, [`prog_${LEAD}_${NOW}`]: PAID } });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order(2) }, w.deps)).state, "not_paid");
+  assert.equal((await feeState({ leadId: LEAD, orderId: order(0, OTHER) }, w.deps)).state, "pay");
+  assert.notEqual((await feeState({ leadId: LEAD, orderId: order(1) }, w.deps)).state, "open");
+  assert.equal((await feeState({ leadId: LEAD, orderId: `prog_${LEAD}_${NOW}` }, w.deps)).state, "pay");
+  assert.equal(w.asked.includes(`prog_${LEAD}_${NOW}`), false);
+});
+
+test("a payment on its way is being checked, with or without its order id, and no second order is made", async () => {
+  const w = await world({ answers: { [order()]: { status: "pending" } } });
+  await recordOrder(w.t.db, { orderId: order(), ...(await her()), amount: CALL_FEE, now: NOW, sessionId: "s" });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "checking");
+  assert.equal((await feeState({ leadId: LEAD }, w.deps)).state, "checking");
+  assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, "checking");
+  assert.deepEqual(w.made, []);
+});
+
+test("pending for five minutes, then paid: one fee and the calendar", async () => {
+  const answers: Record<string, FeeOrderAnswer> = { [order()]: { status: "pending" } };
+  const w = await world({ answers });
+  await recordOrder(w.t.db, { orderId: order(), ...(await her()), amount: CALL_FEE, now: NOW, sessionId: "s" });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "checking");
+  answers[order()] = PAID;
+  const later = { ...w.deps, now: () => NOW + 5 * MINUTE_MS };
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, later)).state, "open");
+  assert.equal(await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW }), "already");
+});
+
+test("Cashfree does not answer about an order: she is told it is being checked, never to pay again", async () => {
+  const w = await world({ answers: { [order()]: { status: "unknown" } } });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "checking");
+});
+
+test("while she waits for her own payment the sheet is not read", async () => {
+  let reads = 0;
+  const answers: Record<string, FeeOrderAnswer> = { [order()]: { status: "pending" } };
+  const w = await world({ answers, readSheet: async () => { reads++; return sheet(HER)(); } });
+  await recordOrder(w.t.db, { orderId: order(), ...(await her()), amount: CALL_FEE, now: NOW, sessionId: "s" });
+  for (let i = 0; i < 5; i++) assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "checking");
+  assert.deepEqual([reads, w.asked.length], [0, 5]);
+  answers[order()] = PAID;
+  assert.deepEqual(await feeState({ leadId: LEAD, orderId: order() }, w.deps), { state: "open", firstName: "Test" });
+  assert.deepEqual([reads, w.asked.length], [1, 6], "one question to Cashfree each time");
+});
+
+test("neither the database nor Cashfree answers: she is not asked to pay, and he is told", async () => {
+  const w = await world({ db: async () => brokenDb(), answers: { [order()]: { status: "unknown" } } });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "checking");
+  assert.deepEqual(w.alerts, ["fee_db_unreadable"]);
+});
+
+test("the two filters hold on the server; 'In a month or two' may pay", async () => {
+  for (const [cells, state] of [
+    [{ Budget: "Not right now", "Gate Outcome": "nurture_money" }, "not_now"],
+    [{ Timing: "Just exploring for now", "Gate Outcome": "nurture_timing" }, "not_now"],
+    [{ Timing: "In a month or two", "Gate Outcome": "nurture_timing" }, "ready"],
+  ] as const) {
+    const w = await world({ readSheet: sheet({ ...HER, ...cells }) });
+    assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, state, JSON.stringify(cells));
+    assert.equal(w.made.length, state === "ready" ? 1 : 0);
+  }
+});
+
+test("a fee outranks the filters", async () => {
+  const w = await world({ readSheet: sheet({ ...HER, Budget: "Not right now", "Gate Outcome": "nurture_money" }) });
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW, phoneKey: (await her()).phoneKey });
+  assert.equal((await feeState({ leadId: LEAD }, w.deps)).state, "open");
+});
+
+test("a new quiz on the same phone finds the unused fee", async () => {
+  const w = await world({ readSheet: sheet(HER, { ...HER, "Lead ID": OTHER, Budget: "Not right now" }) });
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW, phoneKey: (await her()).phoneKey });
+  assert.equal((await feeState({ leadId: OTHER }, w.deps)).state, "open");
+});
+
+test("one order: made once, used again for 15 minutes, then a new one", async () => {
+  const w = await world();
+  const a = await startOrder({ leadId: LEAD }, w.deps);
+  assert.deepEqual(a, { state: "ready", orderId: order(), sessionId: "sess_1" });
+  assert.deepEqual(await startOrder({ leadId: LEAD }, { ...w.deps, now: () => NOW + 14 * MINUTE_MS }), a);
+  const b = await startOrder({ leadId: LEAD }, { ...w.deps, now: () => NOW + 16 * MINUTE_MS });
+  assert.equal(b.state === "ready" && b.orderId, order(16 * MINUTE_MS));
+  assert.equal(w.made.length, 2);
+});
+
+test("with a fee already, no order is made", async () => {
+  const w = await world();
+  await waiveFee(w.t.db, { ...(await her()), now: NOW });
+  assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, "open");
+  assert.deepEqual(w.made, []);
+});
+
+test("the database cannot be read: Cashfree is asked, and if that fails too she waits a minute and he is told", async () => {
+  const paid = await world({ db: async () => brokenDb(), answers: { [order()]: PAID } });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, paid.deps)).state, "open");
+  for (const db of [async () => brokenDb(), async () => null]) {
+    const w = await world({ db });
+    assert.equal((await feeState({ leadId: LEAD }, w.deps)).state, "try_again");
+    assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, "try_again");
+    assert.deepEqual(w.made, []);
+    assert.ok(w.alerts.length > 0);
+  }
+  const wrong = await world({ db: async () => brokenDb(), answers: { [order()]: { status: "paid", amount: 1 } } });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, wrong.deps)).state, "try_again");
+});
+
+test("the sheet cannot be read: a fee still opens the calendar, and nobody is asked to pay", async () => {
+  const down = async () => { throw new Error("503"); };
+  const w = await world({ readSheet: down });
+  assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, "try_again");
+  assert.ok(w.alerts.length > 0);
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  assert.equal((await feeState({ leadId: LEAD }, w.deps)).state, "open");
+});
+
+test("Cashfree makes no order: try again, and he is told", async () => {
+  const w = await world({ createOrder: async () => ({ ok: false }) });
+  assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, "try_again");
+  assert.equal(w.alerts.length, 1);
+});
+
+test("no lead id, a malformed one, and one with no quiz", async () => {
+  const w = await world({ readSheet: sheet() });
+  assert.equal((await feeState({}, w.deps)).state, "no_quiz");
+  assert.equal((await feeState({ leadId: "a b" }, w.deps)).state, "no_quiz");
+  assert.equal((await feeState({ leadId: LEAD }, w.deps)).state, "no_quiz");
+  // Her quiz was sent a moment ago and is not on the sheet yet.
+  assert.equal((await feeState({ leadId: `dq_${NOW - MINUTE_MS}_cccccc` }, w.deps)).state, "try_again");
+  assert.deepEqual(w.alerts, []);
+});
+
+test("a call ahead: booked, on the fee or on a booking made before the fee", async () => {
+  const w = await world();
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  await bookFee(w.t.db, { uid: "bk_1", ...(await her()), startMs: NOW + DAY_MS, now: NOW });
+  assert.equal((await feeState({ leadId: LEAD }, w.deps)).state, "booked");
+  const old = await world({ readSheet: sheet({ ...HER, "Session Date": "2026-12-31", "Session Time": "11:00 AM", "Booking Status": "Confirmed" }) });
+  assert.equal((await feeState({ leadId: LEAD }, old.deps)).state, "booked");
+  assert.equal((await startOrder({ leadId: LEAD }, old.deps)).state, "booked");
+});
+
+test("after a missed call or a late cancel she is told why a new fee is needed", async () => {
+  const w = await world();
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  await bookFee(w.t.db, { uid: "bk_1", ...(await her()), startMs: NOW + HOUR_MS, now: NOW });
+  const s = await feeState({ leadId: LEAD }, { ...w.deps, now: () => NOW + 3 * HOUR_MS });
+  assert.deepEqual([s.state, s.state === "pay" && s.why], ["pay", "call_time"]);
+  const c = await world();
+  await settlePaid(c.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  await bookFee(c.t.db, { uid: "bk_1", ...(await her()), startMs: NOW + HOUR_MS, now: NOW });
+  await cancelFee(c.t.db, { uid: "bk_1", by: "her", now: NOW });
+  const l = await feeState({ leadId: LEAD }, c.deps);
+  assert.equal(l.state === "pay" && l.why, "late_cancel");
+});
+
+test("a second cancel is told as that, however early it was", async () => {
+  const w = await world();
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  for (const uid of ["bk_1", "bk_2"]) {
+    await bookFee(w.t.db, { uid, ...(await her()), startMs: NOW + 3 * DAY_MS, now: NOW });
+    await cancelFee(w.t.db, { uid, by: "her", now: NOW });
+  }
+  const s = await feeState({ leadId: LEAD }, w.deps);
+  assert.equal(s.state === "pay" && s.why, "cancelled_again");
+});
+
+test("a call from before the fee is over: she is told why she is asked to pay now", async () => {
+  const old = await world({ readSheet: sheet({ ...HER, "Session Date": "2026-12-28", "Session Time": "11:00 AM", "Booking Status": "Confirmed" }) });
+  const s = await feeState({ leadId: LEAD }, old.deps);
+  assert.equal(s.state === "pay" && s.why, "call_time");
+});
+
+test("an old order id in the address does not hide that her fee is used", async () => {
+  const w = await world({ answers: { [order()]: PAID } });
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  await bookFee(w.t.db, { uid: "bk_1", ...(await her()), startMs: NOW + HOUR_MS, now: NOW });
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, { ...w.deps, now: () => NOW + 3 * HOUR_MS })).state, "pay");
+});
+
+test("an unused fee older than 30 days waits for him; no second payment", async () => {
+  const w = await world();
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  const late = { ...w.deps, now: () => NOW + FEE_VALID_MS };
+  assert.equal((await feeState({ leadId: LEAD }, late)).state, "expired");
+  assert.equal((await startOrder({ leadId: LEAD }, late)).state, "expired");
+});
+
+test("she said no doctor told her of a thyroid problem: the page asks first", async () => {
+  const w = await world({ readSheet: sheet({ ...HER, Diagnosis: "No" }) });
+  const s = await feeState({ leadId: LEAD }, w.deps);
+  assert.equal(s.state === "pay" && s.askThyroid, true);
+});

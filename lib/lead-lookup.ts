@@ -10,15 +10,15 @@
  * name and her Paid flag (which since #194 marks a programme client).
  *
  * Each answer here is exactly what its live caller reads, and nothing else:
- *   /api/leads/[leadId] -> { firstName }   DecodeQuiz greeting, /session-booked greeting
+ *   /api/leads/[leadId] -> { firstName }   DecodeQuiz greeting
  *   /api/lead-status    -> found, booked, sessionDate, gate, score,
- *                          patternScore, markersHit
- *                                          DecodeQuiz resume, /session-booked qscore
+ *                          patternScore, markersHit, askThyroid
+ *                                          DecodeQuiz resume
  *
  * Imports carry explicit .ts extensions, so `node --test` can load it.
  */
 import { mergeLeadRows } from "./lead-row-merge.ts";
-import { GATE_OUTCOME_HEADER, normalizeGateOutcome } from "./decode-gate.ts";
+import { FEE_LEAD_COLUMNS, feeLeadFrom } from "./fee-lead.ts";
 import { BLOCKERS_HEADER, THYROID_SCORE_HEADER } from "./leads-header.ts";
 import { storedMarkersHit, storedPatternScore } from "./decode-resume.ts";
 import { callEndOf } from "./next-action.ts";
@@ -35,6 +35,11 @@ export function isLeadIdShape(id: unknown): id is string {
   return typeof id === "string" && LEAD_ID_SHAPE.test(id);
 }
 
+/** "Test" from "Test Woman". "" when there is no name. */
+export function leadFirstNameOf(name: string | null | undefined): string {
+  return String(name ?? "").trim().split(/\s+/)[0] ?? "";
+}
+
 /**
  * Her first name, from rows read as Leads!B:C (index 0 = Lead ID, 1 = Name).
  * Row 0 is the header. null = no row carries this id.
@@ -45,7 +50,7 @@ export function leadFirstName(rows: (string[] | undefined)[], leadId: string): s
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
     if (!row || String(row[0] ?? "").trim() !== wanted) continue;
-    return String(row[1] ?? "").trim().split(/\s+/)[0] ?? "";
+    return leadFirstNameOf(row[1]);
   }
   return null;
 }
@@ -63,6 +68,8 @@ export type LeadStatus = {
   patternScore?: number | null;
   /** How many signs her answers showed. null = not on her row. */
   markersHit?: number | null;
+  /** Only when the pay step must show the thyroid line first (lib/fee-lead.ts). */
+  askThyroid?: true;
 };
 
 /** The older rows carry her result only inside this cell's sentence. */
@@ -74,9 +81,8 @@ const STRUGGLES_HEADER = "Weight Struggles";
  * `all` is the Leads tab read from A1, header first. Columns are found by
  * header name, so an inserted column moves nothing.
  *
- * There is deliberately no `paid` and no `firstName` here. No caller read the
- * name, and the consultation is free (intended-flow D1), so Paid can only mean
- * "programme client", which a lead id must not reveal.
+ * There is deliberately no `paid` and no `firstName` here. No caller reads the
+ * name, and Paid is coaching money, which a lead id must not reveal.
  *
  * `patternScore` and `markersHit` are the two numbers her own result screen
  * shows, so the page she reopens from WhatsApp can show them again. They are
@@ -101,21 +107,28 @@ export function leadStatusFrom(all: (string[] | undefined)[], leadId: string, no
   const over = start !== null && callEndOf(start) <= nowMs;
   const booked =
     (!!sessionDate || /confirm|booked|scheduled/i.test(bookingStatus)) && !/cancel/i.test(bookingStatus) && !over;
-  const gate = normalizeGateOutcome(cell(col(GATE_OUTCOME_HEADER)));
+  // The gate of her newest finished quiz, by the rule the pay button uses
+  // (lib/fee-lead.ts): a fresh quiz replaces an old answer.
+  const newest = feeLeadFrom(
+    { index: Object.fromEntries(FEE_LEAD_COLUMNS.map((title) => [title, col(title)])), rows: all.slice(1).map((r) => r ?? []) },
+    leadId,
+    nowMs,
+  );
+  const gate = newest?.gate;
 
   return {
     found: true,
     booked,
     sessionDate: booked ? sessionDate : "",
-    // The durable record of the gate. Her device may not remember it, but the
-    // sheet does: the resume link (and the "View my result" button on her
-    // WhatsApp result) must show both gated outcomes, timing and money, her
-    // score with no booking (lib/decode-gate.ts). "" for eligible and legacy.
-    gate: gate === "eligible" ? "" : gate,
+    // What the resume link, and the "View my result" button on her WhatsApp
+    // result, go by: both gated outcomes see her score with no booking
+    // (lib/decode-gate.ts). "" when she may book, and for a row with no answers.
+    gate: !gate || gate === "eligible" ? "" : gate,
     // Her intent score, or null when her rows hold none.
     score: Number.parseInt(cell(col("Lead Score")), 10) || null,
     // What SHE saw: read back by the resume link, which carries no score.
     patternScore: storedPatternScore(cell(col(THYROID_SCORE_HEADER)), cell(col(STRUGGLES_HEADER))),
     markersHit: storedMarkersHit(cell(col(BLOCKERS_HEADER))),
+    ...(newest?.askThyroid ? { askThyroid: true as const } : {}),
   };
 }

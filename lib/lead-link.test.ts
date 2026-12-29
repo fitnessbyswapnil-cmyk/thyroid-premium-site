@@ -14,6 +14,7 @@ import {
   LINK_PARAMS,
   bookingLinkParams,
   keepBookingLead,
+  keepLeadInPage,
   leadLinkSnippet,
   linkParams,
 } from "./lead-link.ts";
@@ -25,9 +26,9 @@ function entry(address: string, opts: { state?: unknown; refuses?: boolean } = {
     location: { pathname: url.pathname, search: url.search, hash: url.hash },
     history: {
       state: (opts.state ?? null) as unknown,
-      replaceState(state: unknown, _title: string, to: string) {
+      replaceState(state: unknown, _title: string, to?: string) {
         if (opts.refuses) throw new Error("SecurityError");
-        const next = new URL(to, url);
+        const next = new URL(to ?? w.location.pathname + w.location.search + w.location.hash, url);
         w.history.state = structuredClone(state);
         Object.assign(w.location, { pathname: next.pathname, search: next.search, hash: next.hash });
       },
@@ -158,7 +159,7 @@ test("both pages carry the inline script as the first thing in their own markup"
 test("no page reads the address on its own: every reader takes the same parameters", () => {
   for (const page of [QUIZ, CALENDAR]) assert.doesNotMatch(page, /location\.search|useSearchParams|location\.href\)/);
   assert.equal(QUIZ.split("= linkParams();").length - 1, 4, "the result, the quiz start, the saved taps and the one-tap start");
-  assert.equal(CALENDAR.split("= bookingLinkParams(handoffStore());").length - 1, 3, "her details, the calendar check and the order id");
+  assert.equal(CALENDAR.split("bookingLinkParams(handoffStore())").length - 1, 1, "the ids it asks the server about");
 });
 
 test("the booking card puts her id in the address only when the tab could not keep it", () => {
@@ -173,4 +174,19 @@ test("blocked storage stops neither the gate, the booking card nor the booked pa
   assert.match(CARD, /try \{\s*utms = getUtmParams\(\);\s*fbclid = getFbclid\(\);\s*visitorId = getVisitorId\(\);\s*\} catch \{/);
   const booked = CALENDAR.slice(CALENDAR.indexOf("submittedRef.current = true;"), CALENDAR.indexOf('window.location.href = "/booking-confirmed";'));
   assert.match(booked, /try \{\s*const storedRaw = localStorage\.getItem\(NATIVE_BOOKING_KEY\);/);
+});
+
+test("a woman who did the quiz here keeps her result when Back from the payment page loads the page again", () => {
+  const w = entry("/decode/quiz?utm_source=ig", { state: { __NA: true } });
+  keepLeadInPage("dq_1_test", w);
+  assert.equal(linkParams(w).get("leadId"), "dq_1_test");
+  assert.equal(shown(w), "/decode/quiz?utm_source=ig", "the address stays without her id");
+  assert.equal((w.history.state as { __NA?: boolean }).__NA, true, "the state of Next stays");
+  // A page that was opened with her id already holds it.
+  const opened = entry("/session-booked?leadId=dq_2_test&order_id=fee_x");
+  run(opened);
+  const before = structuredClone(opened.history.state);
+  keepLeadInPage("dq_2_test", opened);
+  assert.deepEqual(opened.history.state, before);
+  keepLeadInPage("dq_1_test", entry("/decode/quiz", { refuses: true }));
 });

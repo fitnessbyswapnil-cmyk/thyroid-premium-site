@@ -9,8 +9,10 @@
  *    app/lib/analytics and the real post (lib/bot-check-post), into the real
  *    POST /api/quiz-lead, through the real ledger;
  *  - Schedule: the calendar listener and handleBooked, cut out of
- *    app/session-booked/page.tsx, then the booked page's own block, against
- *    what the real POST /api/cal-webhook sends for the same booking.
+ *    app/session-booked/page.tsx, then the booked page's own block and the real
+ *    GET /api/call-fee/schedule it asks, against what the real POST
+ *    /api/cal-webhook sends for the same booking. Every booking here has a paid
+ *    call fee of its own; the ones without are in lib/fee-schedule.test.ts.
  *
  * Replaced: the Cloudflare binding (SQLite stands in for D1), next/server's
  * after(), the sheet, and fetch. Nothing leaves the machine. Not repeated
@@ -27,6 +29,10 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
+import { CALL_FEE } from "../app/lib/pricing.ts";
+import { feeOrderId } from "./call-fee.ts";
+import { settlePaid } from "./call-fee-store.ts";
+import type { D1Database } from "./ledger.ts";
 import { sqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -95,6 +101,7 @@ const { CONSENT_WORDING } = await import("./consent-wording.ts");
 const handoff = await import("./booking-handoff.ts");
 type Route = { POST: (req: Request) => Promise<Response> };
 const quizLead = (await import("../app/api/quiz-lead/route.ts")) as unknown as Route;
+const scheduleAnswer = (await import("../app/api/call-fee/schedule/route.ts")) as { GET: (req: Request) => Promise<Response> };
 /** The webhook as one server process holds it. A new name is a new process, with an empty memory. */
 const calWebhook = async (process: string) => (await import(`../app/api/cal-webhook/route.ts?${process}`)) as unknown as Route;
 
@@ -132,6 +139,7 @@ beforeEach(() => {
       return Response.json({ events_received: data.length });
     }
     if (hostname === "challenges.cloudflare.com") return Response.json(human ? { success: true } : { success: false, "error-codes": ["invalid-input-response"] });
+    if (url.startsWith("/api/call-fee/schedule?")) return scheduleAnswer.GET(new Request(`https://www.swapnilumbarkarfitness.in${url}`));
     assert.equal(url, "/api/quiz-lead", "nothing else is called");
     posts.push(JSON.parse(String(init.body)));
     const down = refuse.shift();
@@ -299,19 +307,32 @@ function calendarPage(): (e: unknown) => void {
 }
 
 /** The booked page opened once, in any tab: its own Schedule block over the hand-off it reads. */
-function openBookedPage(tab = session) {
+async function openBookedPage(tab = session) {
   const got = handoff.readHandoff(tab, Date.now());
+  let answered: Promise<unknown> = Promise.resolve();
   cut(BOOKED, "// (lib/booking-handoff).\n", "return () => clearTimeout(t);", {
     scheduleFiredRef: { current: false }, uid: got?.uid ?? "", name: got?.name ?? "", handoff: got,
+    scheduleIsDue: (uid: string) => (answered = handoff.scheduleIsDue(uid)),
     scheduleDecision: handoff.scheduleDecision, claimScheduleOnce: analytics.claimScheduleOnce, trackSchedule: analytics.trackSchedule,
   }, (code) => code);
+  await answered;
+}
+
+/** The lead id one booking carries. */
+const leadOf = (uid: string) => `dq_1798430000000_${uid.slice(-4)}`;
+
+/** Her call fee for one booking, paid. */
+async function pays(uid = UID) {
+  const now = Date.now();
+  const orderId = feeOrderId(leadOf(uid), 1798430000000)!;
+  assert.equal(await settlePaid(g.__once.db as D1Database, { orderId, amount: CALL_FEE, paidAt: now, now }), "paid");
 }
 
 /** Cal.com telling the site about the booking. */
 async function calSays(process: string, uid = UID, event?: { type: string; length: number }) {
   const body = JSON.stringify({
     triggerEvent: "BOOKING_CREATED",
-    payload: { uid, ...event, startTime: SLOT, attendees: [{ name: "Test", email: "test@example.test", phoneNumber: "+919000000001" }] },
+    payload: { uid, ...event, startTime: SLOT, metadata: { leadId: leadOf(uid) }, attendees: [{ name: "Test", email: "test@example.test", phoneNumber: "+919000000001" }] },
   });
   const signature = createHmac("sha256", "test").update(body).digest("hex");
   const { POST } = await calWebhook(process);
@@ -332,17 +353,19 @@ test("Schedule: one booking, said twice by the calendar and twice by the webhook
   assert.equal(win.location.href, "", "the second one goes nowhere");
   assert.equal(handoff.readHandoff(session, Date.now())?.uid, UID, "and does not replace the first");
 
-  openBookedPage();
-  openBookedPage();
-  openBookedPage(memory());
-  assert.deepEqual(pushed("schedule").map((p) => p.event_id), [`schedule_${UID}`], "opened three times, pushed once");
-
   // Twice to one process, then to another whose memory is empty.
+  await pays();
   await calSays("one"); await calSays("one"); await calSays("two");
+
+  await openBookedPage();
+  await openBookedPage();
+  await openBookedPage(memory());
+  assert.deepEqual(pushed("schedule").map((p) => p.event_id), [`schedule_${UID}`], "opened three times, pushed once");
   assert.deepEqual(meta, [{ name: "Schedule", id: pushed("schedule")[0].event_id }]);
 });
 
 test("Schedule: only the 60-minute call counts; a booking that names no event is that call", async () => {
+  for (const n of [1, 2, 3, 4]) await pays(`bk_Test001${n}`);
   await calSays("one", "bk_Test0011", { type: "15min", length: 15 });
   await calSays("one", "bk_Test0012", { type: "strategy-call", length: 60 });
   assert.deepEqual(meta, [], "another event on the account is not a Schedule");
@@ -358,21 +381,23 @@ test("Schedule: each of the four budget answers, on her row, leaves it one Sched
     const uid = `bk_Test001${n}`;
     g.__once.row = { answers: { budget, timing: "This week", decisionMaker: "Yes, I decide on my own" }, matchedBy: "phone", rows: [2] };
     calendarPage()({ detail: { data: { uid, startTime: SLOT } } });
-    openBookedPage();
-    openBookedPage();
+    await pays(uid);
     await calSays("four", uid);
     await calSays("four", uid);
+    await openBookedPage();
+    await openBookedPage();
     assert.deepEqual(pushed("schedule").map((p) => p.event_id), [`schedule_${uid}`], budget);
     assert.deepEqual(meta, [{ name: "Schedule", id: `schedule_${uid}` }], budget);
     amountStaysHere(budget);
   }
 });
 
-test("Schedule: a second, real booking is its own Schedule", async () => {
+test("Schedule: a second booking with a fee of its own is its own Schedule", async () => {
   for (const uid of [UID, "bk_Test0003"]) {
     calendarPage()({ detail: { data: { uid, startTime: SLOT } } });
-    openBookedPage();
+    await pays(uid);
     await calSays("three", uid);
+    await openBookedPage();
   }
   const ids = [`schedule_${UID}`, "schedule_bk_Test0003"];
   assert.deepEqual(pushed("schedule").map((p) => p.event_id), ids);

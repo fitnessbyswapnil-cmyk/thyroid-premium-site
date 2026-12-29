@@ -22,6 +22,8 @@
  * fetch, so tests run with a fake fetch and no network.
  */
 
+import { isFeeOrderId } from "./call-fee.ts";
+
 export type CashfreeFound = {
   ref: string;
   kind: "order" | "link";
@@ -175,6 +177,7 @@ export async function lookupCashfreeRef(rawRef: string, deps: CashfreeLookupDeps
   if (!isValidRef(ref)) {
     return fail("bad_ref", "A reference is 3–120 letters, digits, '_', '-' or '.'.");
   }
+  if (isFeeOrderId(ref)) return fail("not_found", "This is the fee for the call, not a coaching payment.");
   const appId = deps.appId?.trim();
   const secret = deps.secret?.trim();
   if (!appId || !secret) return fail("not_configured", "Cashfree keys are not set.");

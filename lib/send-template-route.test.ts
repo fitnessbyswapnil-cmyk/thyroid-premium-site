@@ -204,9 +204,12 @@ test("its language is found as the poll finds it; every other template goes out 
   assert.deepEqual(sent[0].template.components.map((c) => c.type), ["body"], "no button");
 });
 
-test("the two retired nudges are refused with the name to use instead: no sheet read, nothing sent", async () => {
+test("the four retired nudges are refused with the name to use instead: no sheet read, nothing sent", async () => {
   g.__send.sheets = async () => assert.fail("a retired name reads no sheet");
-  for (const [old, now] of [["free_booking_nudge_v1", "free_booking_nudge_v2"], ["free_booking_nudge_day3_v1", "free_booking_nudge_day3_v2"]]) {
+  for (const [old, now] of [
+    ["free_booking_nudge_v1", "call_nudge_day1_v1"], ["free_booking_nudge_v2", "call_nudge_day1_v1"],
+    ["free_booking_nudge_day3_v1", "call_nudge_day3_v1"], ["free_booking_nudge_day3_v2", "call_nudge_day3_v1"],
+  ]) {
     const r = await post({ phone: HER, template: old, params: ["Asha"] });
     assert.deepEqual([r.status, r.body.error], [409, "retired_template"], old);
     assert.equal(r.body.hint, `This reminder is retired. Use ${now} once Meta has approved it.`);
@@ -215,9 +218,9 @@ test("the two retired nudges are refused with the name to use instead: no sheet 
   assert.equal(sent.length, 0);
 });
 
-const LEAD_ID_BUTTONS = ["free_booking_nudge_v2", "free_booking_nudge_day3_v2", "booking_cancelled_v3"];
+const LEAD_ID_BUTTONS = ["call_nudge_day1_v1", "call_nudge_day3_v1", "call_fee_received_v1", "booking_cancelled_v3"];
 
-test("the two new nudges and the new cancel template go with her newest lead id in their button, with no claim", async () => {
+test("the two nudges, the fee message and the new cancel template go with her newest lead id in their button, with no claim", async () => {
   for (const template of LEAD_ID_BUTTONS) {
     sent = [];
     assert.equal((await post({ phone: HER, template, params: ["Asha"] })).status, 200, template);
@@ -229,7 +232,7 @@ test("the two new nudges and the new cancel template go with her newest lead id 
   assert.deepEqual(claims(), []);
 });
 
-test("those three with no lead id, a malformed one or an unreadable sheet: refused in plain words, nothing sent", async () => {
+test("those four with no lead id, a malformed one or an unreadable sheet: refused in plain words, nothing sent", async () => {
   for (const template of LEAD_ID_BUTTONS) {
     for (const sheets of [leads(["lead-id-other"], ["9000000002"]), leads([""], [HER]), leads(["bad id"], [HER]), leads(["abc"], [HER])]) {
       g.__send.sheets = sheets;

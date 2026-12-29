@@ -1,13 +1,14 @@
 /**
- * The two free booking nudges after the owner's rewrite of 29-Dec-2026:
- * free_booking_nudge_v2 (the next morning) and free_booking_nudge_day3_v2
- * (day 3 to day 10).
+ * The two booking nudges: call_nudge_day1_v1 (the next morning) and
+ * call_nudge_day3_v1 (day 3 to day 10).
  *
- * What is held here: the words are his, word for word; neither nudge goes in
- * any form until the flag nudge_templates_approved is on; the button and the
- * free-form text both open her own result page, so a row with no usable lead
- * id is left out; and a woman stamped by an older nudge never gets the same
- * stage again. Who is due at all is tested in lib/free-booking-nudge.test.ts.
+ * What is held here: the words are the owner's, word for word, with the price
+ * from app/lib/pricing.ts; neither nudge goes in any form until the flag
+ * call_nudge_templates_approved is on; a woman with a call fee never gets one;
+ * the button and the free-form text both open her own result page, so a row
+ * with no usable lead id is left out; and a woman stamped by an older nudge
+ * never gets the same stage again. Who is due at all is tested in
+ * lib/free-booking-nudge.test.ts.
  *
  * The route loads through "@/", so its wiring is read as source, like
  * lib/wa-cap.test.ts.
@@ -24,8 +25,14 @@ import {
   gateFreeNudges,
   planFreeBookingNudges,
   sendFreeNudge,
+  withoutFeePayers,
   type FreeBookingNudgeColumns,
 } from "./reminder-plan.ts";
+import { feePhoneKey, readPayers, recordOrder, settlePaid, waiveFee } from "./call-fee-store.ts";
+import { feeOrderId } from "./call-fee.ts";
+import { brokenDb, testDb } from "./test-support/d1.ts";
+import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
+import { gateOutcome } from "./decode-gate.ts";
 import { readFlags, setFlag } from "./automation-flags.ts";
 import { RESUME_BASE } from "./draft-message.ts";
 import { isLeadIdShape } from "./lead-lookup.ts";
@@ -35,20 +42,27 @@ import { isMarketingTemplate } from "./wa-optout.ts";
 
 const CRON = readFileSync(join(import.meta.dirname, "..", "app/api/cron/payment-reminder/route.ts"), "utf8");
 
-const DAY1 = "free_booking_nudge_v2";
-const DAY3 = "free_booking_nudge_day3_v2";
+const DAY1 = "call_nudge_day1_v1";
+const DAY3 = "call_nudge_day3_v1";
 
 // ── The words ────────────────────────────────────────────────────────────────
 
-test("the two bodies are the owner's words exactly, under the v2 names only", () => {
+test("the two bodies are the owner's words exactly, under the new names only", () => {
   assert.deepEqual(FREE_NUDGE_TEXT, {
     [DAY1]:
-      "Hi {{1}}, you finished the thyroid quiz but did not pick a call time. It is 60 minutes, one to one with me, and we go through your latest blood report. The first call is free. The 3-month coaching is paid. Pick a time only if you can join on time.",
+      "Hi {{1}}, you finished the thyroid quiz but did not pick a call time. It is 60 minutes, one to one with me, and we go through your latest blood report. The call is ₹199. Book only if you can join on time.",
     [DAY3]:
-      "Hi {{1}}, many women ask me: my reports are normal, so why is my weight not moving? On the call we look at your report, food and routine together, and I say honestly if I can help. The first call is free. The 3-month coaching is paid.",
+      "Hi {{1}}, many women ask me: my reports are normal, so why is my weight not moving? On the call we look at your report, food and routine together, and I say honestly if I can help. The call is ₹199.",
   });
   for (const body of Object.values(FREE_NUDGE_TEXT)) assert.doesNotMatch(body, /[\u2013\u2014\n]/, "one paragraph, no long dash");
-  assert.equal(freeNudgeText("free_booking_nudge_v1", "Test Lead", "dq_test_1"), "", "the old name has no words left to send");
+  for (const old of ["free_booking_nudge_v1", "free_booking_nudge_v2", "free_booking_nudge_day3_v2"]) {
+    assert.equal(freeNudgeText(old, "Test Lead", "dq_test_1"), "", "an old name has no words left to send");
+  }
+});
+
+test("the price in both comes from the one price in app/lib/pricing.ts", () => {
+  for (const body of Object.values(FREE_NUDGE_TEXT)) assert.equal(body.split(CALL_FEE_TEXT).length, 2);
+  assert.equal(readFileSync(join(import.meta.dirname, "reminder-plan.ts"), "utf8").match(/FREE_NUDGE_TEXT[\s\S]*?\n\};/)?.[0].includes("199"), false);
 });
 
 test("both are marketing to our own rules: the STOP list and the 24-hour cap hold apply", () => {
@@ -138,6 +152,16 @@ test("a woman stamped by an older nudge does not get the new one for the same st
   assert.match(CRON, /const FREE_NUDGE2_AT_TITLE = "Free Booking Nudge 2 At";/);
 });
 
+test("In a month or two: eligible on a new quiz is nudged, an older row that says nurture_timing stays shut", () => {
+  const gated = (r: string[], gate: string) => [...r.slice(0, COLS.gateOutcome), gate];
+  const p = plan([
+    gated(row({ id: "dq_test_1", phone: "9999900001", age: 24 }), gateOutcome({ timing: "In a month or two" })),
+    gated(row({ id: "dq_test_2", phone: "9999900002", age: 25 }), "nurture_timing"),
+  ]);
+  assert.deepEqual(p.candidates.map((c) => c.leadId), ["dq_test_1"]);
+  assert.equal(p.skipped.nurtureTiming, 1);
+});
+
 // ── Held until he says Meta approved them ────────────────────────────────────
 
 const due = () => ({
@@ -160,7 +184,7 @@ test("approved: both lists go through untouched and nothing is counted as held",
 });
 
 test("the stored switch decides: never set, unreadable or off holds both nudges, on lets them go", async () => {
-  const heldNow = async (db: D1Database | null) => gateFreeNudges(due(), (await readFlags(db)).nudge_templates_approved).held;
+  const heldNow = async (db: D1Database | null) => gateFreeNudges(due(), (await readFlags(db)).call_nudge_templates_approved).held;
   const saved = console.error;
   console.error = () => {};
   try {
@@ -171,9 +195,9 @@ test("the stored switch decides: never set, unreadable or off holds both nudges,
   }
   const { db } = sqliteD1({ schema: [] });
   assert.deepEqual(await heldNow(db), { stage1: 2, stage2: 1 }, "never set");
-  await setFlag("nudge_templates_approved", true, db);
+  await setFlag("call_nudge_templates_approved", true, db);
   assert.deepEqual(await heldNow(db), { stage1: 0, stage2: 0 });
-  await setFlag("nudge_templates_approved", false, db);
+  await setFlag("call_nudge_templates_approved", false, db);
   assert.deepEqual(await heldNow(db), { stage1: 2, stage2: 1 });
 });
 
@@ -205,18 +229,66 @@ test("held: no text even in an open window, no template, no place in the send bu
   });
 });
 
+// ── A woman with a call fee ──────────────────────────────────────────────────
+
+const PAID_AT = NOW - 3600_000;
+const payersOf = (db: D1Database) => () => readPayers(db);
+/** An order of hers, paid. */
+async function pay(db: D1Database, leadId: string, phone: string) {
+  const orderId = feeOrderId(leadId, PAID_AT)!;
+  await recordOrder(db, { orderId, leadId, phoneKey: await feePhoneKey(phone), amount: 199, now: PAID_AT, sessionId: "session_test" });
+  assert.equal(await settlePaid(db, { orderId, amount: 199, paidAt: PAID_AT, now: PAID_AT }), "paid");
+}
+
+test("a woman who paid never gets either nudge: known by her lead id, or by her phone on another quiz", async () => {
+  const { db } = await testDb();
+  await pay(db, "dq_test_1", "9000000099"); // the first woman's lead id, on another phone
+  await pay(db, "dq_other_9", "+91 99999 00003"); // the third woman's phone, on another quiz
+  const r = await withoutFeePayers(due(), payersOf(db), feePhoneKey);
+  assert.deepEqual([r.stage1.map((c) => c.phone), r.stage2], [["9999900002"], []]);
+  assert.deepEqual([r.paid, r.held], [{ stage1: 1, stage2: 1 }, { stage1: 0, stage2: 0 }]);
+});
+
+test("a woman he let in without the fee gets none either; an order nobody paid stops nothing", async () => {
+  const { db } = await testDb();
+  await waiveFee(db, { leadId: "dq_test_1", phoneKey: "", now: PAID_AT });
+  await recordOrder(db, { orderId: feeOrderId("dq_test_2", PAID_AT)!, leadId: "dq_test_2", phoneKey: "", amount: 199, now: PAID_AT, sessionId: "session_test" });
+  const r = await withoutFeePayers(due(), payersOf(db), feePhoneKey);
+  assert.deepEqual([r.stage1.map((c) => c.leadId), r.stage2.map((c) => c.leadId)], [["dq_test_2"], ["dq_test_3"]]);
+});
+
+test("the payers cannot be read: every nudge of the run waits, and is counted", async () => {
+  const saved = console.error;
+  console.error = () => {};
+  try {
+    for (const read of [payersOf(brokenDb()), async () => null]) {
+      assert.deepEqual(await withoutFeePayers(due(), read, feePhoneKey), {
+        stage1: [], stage2: [], paid: { stage1: 0, stage2: 0 }, held: { stage1: 2, stage2: 1 },
+      });
+    }
+  } finally {
+    console.error = saved;
+  }
+});
+
+test("nobody due: the payers are not read", async () => {
+  const r = await withoutFeePayers({ stage1: [], stage2: [] }, async () => assert.fail("read for nobody"), feePhoneKey);
+  assert.deepEqual([r.stage1, r.stage2], [[], []]);
+});
+
 // ── The poll (source) ────────────────────────────────────────────────────────
 
-test("the poll names only the v2 templates", () => {
-  assert.match(CRON, /const FREE_NUDGE_TEMPLATE = "free_booking_nudge_v2";/);
-  assert.match(CRON, /const FREE_NUDGE_TEMPLATE2 = "free_booking_nudge_day3_v2";/);
-  assert.doesNotMatch(CRON, /free_booking_nudge(_day3)?_v1/);
+test("the poll names only the new templates", () => {
+  assert.match(CRON, /const FREE_NUDGE_TEMPLATE = "call_nudge_day1_v1";/);
+  assert.match(CRON, /const FREE_NUDGE_TEMPLATE2 = "call_nudge_day3_v1";/);
+  assert.doesNotMatch(CRON, /free_booking_nudge(_day3)?_v\d/);
+  assert.doesNotMatch(CRON, /[^_]nudge_templates_approved/, "the old switch lets nothing go");
 });
 
 test("the poll reads the flag only when a nudge is due, and settles the hold before any other read or send for the nudges", () => {
   assert.match(
     CRON,
-    /const nudgeTemplatesApproved = freeNudgePlan\.candidates\.length \|\| freeNudge2Plan\.candidates\.length\s*\? \(await readFlags\(\)\)\.nudge_templates_approved\s*: null;/,
+    /const nudgeTemplatesApproved = freeNudgePlan\.candidates\.length \|\| freeNudge2Plan\.candidates\.length\s*\? \(await readFlags\(\)\)\.call_nudge_templates_approved\s*: null;/,
   );
   const at = (s: string) => {
     const i = CRON.indexOf(s);
@@ -225,8 +297,9 @@ test("the poll reads the flag only when a nudge is due, and settles the hold bef
   };
   const gate = at("const nudgeGate = gateFreeNudges({ stage1: freeNudgePlan.candidates, stage2: freeNudge2Plan.candidates }, nudgeTemplatesApproved);");
   assert.ok(gate > at("const freeNudge2Plan = planFreeBookingNudges({"));
-  assert.ok(at("freeNudgePlan.candidates = nudgeGate.stage1;") > gate);
-  const applied = at("freeNudge2Plan.candidates = nudgeGate.stage2;");
+  assert.ok(at("freeNudgePlan.candidates = nudgePayers.stage1;") > gate);
+  const applied = at("freeNudge2Plan.candidates = nudgePayers.stage2;");
+  assert.ok(at("const nudgePayers = await withoutFeePayers(") > gate);
   assert.ok(applied > gate);
   // The STOP read, the cap read, the Messages tab read, the columns and the sends all come after.
   for (const later of ["const everyone = [", "const capHold = await readCapHold(", 'range: "Messages!A2:C"', "const nothingToDo =", "const takeSend = ", "const freeStages"]) {
@@ -243,6 +316,8 @@ test("the run's summary says the nudges are held because the templates are not a
   assert.match(block, /"held: the nudge templates are not approved"/);
   assert.match(block, /held: nudgeGate\.held,/);
   assert.match(block, /noLeadId: \{ stage1: freeNudgePlan\.skipped\.noLeadId, stage2: freeNudge2Plan\.skipped\.noLeadId \},/);
+  assert.match(block, /paidFee: nudgePayers\.paid,/);
+  assert.match(block, /heldForPayers: nudgePayers\.held,/);
   assert.match(CRON, /if \(dryRun\) \{[\s\S]{0,300}?return NextResponse\.json\(\{\s*\.\.\.summary,/, "a dry run returns the same summary");
 });
 

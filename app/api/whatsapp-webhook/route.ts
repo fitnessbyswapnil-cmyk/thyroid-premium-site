@@ -79,6 +79,12 @@
  * have a question" on assessment_result_v3 gets one line back. Trusted
  * deliveries only, in after(), never to a number that replied STOP or while
  * the STOP list cannot be read, once per tapped message.
+ *
+ * PAYMENT LINK (lib/pay-link-reply): a typed message that asks for her payment
+ * link gets one reply with her own link. She wrote first, so there is no
+ * template and no switch. Trusted deliveries only, in after(), once per
+ * message. That reply is the one she gets: the pre-call story and the confirm
+ * reply are not given such a message.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
@@ -102,6 +108,7 @@ import {
   waTemplatesV3Mode,
 } from "@/lib/whatsapp";
 import { leadIdByPhone, newTimeLink, runWaitingReplies, waitingTapsOf } from "@/lib/waiting-nudge";
+import { isPayLinkAskMessage, leadIdOnSheet, payLinkAsksOf, runPayLinkReplies } from "@/lib/pay-link-reply";
 import {
   claimKind,
   MAX_PER_REQUEST,
@@ -246,7 +253,7 @@ export async function POST(req: NextRequest) {
   const storyMode = precallStoryMode(process.env.PRECALL_STORY_AUTOSEND);
   if (storyMode !== "off") {
     try {
-      const inbounds = precallInboundsOf(body);
+      const inbounds = precallInboundsOf(body).filter((i) => !isPayLinkAskMessage(i.message));
       if (inbounds.length) {
         after(async () => {
           try {
@@ -304,7 +311,7 @@ export async function POST(req: NextRequest) {
     // "Confirm my call": one reply per tap, the story after the first. The
     // booked page's typed sentence counts too, while confirm_text covers her.
     try {
-      const confirms = confirmTapsOf(body);
+      const confirms = confirmTapsOf(body).filter((t) => !isPayLinkAskMessage(t.message));
       if (confirms.length) {
         after(async () => {
           try {
@@ -433,6 +440,32 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     console.error("[result-reply] not scheduled:", err instanceof Error ? err.message : String(err));
+  }
+
+  // Her typed ask for her payment link (lib/pay-link-reply): one reply with
+  // her own link, once per message. Registered only for a trusted delivery
+  // that carries such a message.
+  try {
+    const payLinkAsks = gate.trusted ? payLinkAsksOf(body) : [];
+    if (payLinkAsks.length) {
+      after(async () => {
+        try {
+          await runPayLinkReplies(payLinkAsks, { trusted: gate.trusted }, {
+            isOptedOut: (phone) => isOptedOut(phone),
+            isMessagesOff: (phone) => isMessagesOff(phone),
+            db: getLedgerDb,
+            leadExists: (leadId) => leadIdOnSheet(getSheetsClient, leadId),
+            leadIdFor: (phone) => leadIdByPhone(getSheetsClient, phone),
+            sendText: sendWhatsAppText,
+            appendMessage,
+          });
+        } catch (err) {
+          console.error("[pay-link-reply] threw (swallowed):", err instanceof Error ? err.message : String(err));
+        }
+      });
+    }
+  } catch (err) {
+    console.error("[pay-link-reply] not scheduled:", err instanceof Error ? err.message : String(err));
   }
 
   // A booked lead wrote: tell the owner on his own number (lib/owner-alert).

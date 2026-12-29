@@ -1,74 +1,34 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
+import { businessChatHref } from "@/lib/business-whatsapp";
+import { feeReturnPath, paymentScreen, returnedOrderId } from "@/lib/session-booked-view";
 
-type Status = "verifying" | "confirmed" | "notpaid";
+type Status = "verifying" | "confirmed" | "notpaid" | "unsure";
 
-const COUNTDOWN_S = 3;
-
+/**
+ * The old return page after a payment. An order for the call fee goes on to
+ * /session-booked, which asks about it itself. Any other order is checked
+ * here and leads nowhere else: thanked for when Cashfree says it is paid,
+ * "I am checking" when nobody could say.
+ */
 export default function PaymentSuccessPage() {
   const [show, setShow] = useState(false);
   const [status, setStatus] = useState<Status>("verifying");
-  const [countdown, setCountdown] = useState(COUNTDOWN_S);
-  const redirectedRef = useRef(false);
-  const countdownStartedRef = useRef(false);
+  const confirmedRef = useRef(false);
 
-  // entrance fade — separate effect so it's not tangled with redirect logic
+  // entrance fade — separate effect so it's not tangled with the check
   useEffect(() => {
     const t = setTimeout(() => setShow(true), 60);
     return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    // Carries BOTH leadId and order_id through to /session-booked. The order_id
-    // is what lets that page fire the Meta Purchase (event_id Purchase_<orderId>,
-    // deduped with the Cashfree webhook) — drop it and the sale never reaches
-    // Meta, so ad optimisation goes blind.
-    function getDestUrl(): string {
-      const params = new URLSearchParams();
-      const p = new URLSearchParams(window.location.search);
-
-      try {
-        const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
-        if (raw) {
-          const stored = JSON.parse(raw) as { leadId?: string };
-          if (stored.leadId) params.set("leadId", stored.leadId);
-        }
-      } catch { /* non-critical */ }
-      // Cashfree's return_url carries leadId too — fallback when storage is
-      // empty (in-app browsers can drop it across the redirect round trip).
-      if (!params.get("leadId") && p.get("leadId")) params.set("leadId", p.get("leadId")!);
-
-      const oid = p.get("order_id") || p.get("orderId") || p.get("payment_ref") || "";
-      if (oid) params.set("order_id", oid);
-
-      const qs = params.toString();
-      return qs ? `/session-booked?${qs}` : "/session-booked";
-    }
-
-    function go() {
-      if (redirectedRef.current) return;
-      redirectedRef.current = true;
-      window.location.replace(getDestUrl());
-    }
-
-    function startCountdown() {
-      if (countdownStartedRef.current) return;
-      countdownStartedRef.current = true;
-      setStatus("confirmed");
-      let c = COUNTDOWN_S;
-      setCountdown(c);
-      const tick = setInterval(() => {
-        c -= 1;
-        setCountdown(c);
-        if (c <= 0) {
-          clearInterval(tick);
-          go();
-        }
-      }, 1000);
+    const p = new URLSearchParams(window.location.search);
+    const next = feeReturnPath(p);
+    if (next) {
+      window.location.replace(next);
+      return;
     }
 
     // ── Payment verification ──────────────────────────────────────────────────
@@ -76,50 +36,30 @@ export default function PaymentSuccessPage() {
     // Cashfree payment links don't include order_id in return URL by default.
     // The param will be present once the Cashfree dashboard return URL is
     // configured as: /payment-success?order_id={order_id}
-    const p = new URLSearchParams(window.location.search);
-    const orderId = p.get("order_id") || p.get("payment_ref") || "";
+    const orderId = returnedOrderId(p);
 
     let verifyAttempts = 0;
 
-    // Cashfree order statuses that mean "checkout ended without payment".
-    // ACTIVE = order still open (she cancelled / abandoned the hosted page).
     // Mobile checkout full-page-redirects to Cashfree ("_self" for UPI app
-    // intent), and Cashfree sends cancels to this same return_url — so an
-    // unpaid terminal status must NOT fall through to the booking page.
-    const UNPAID_FINAL = ["ACTIVE", "EXPIRED", "TERMINATED", "TERMINATION_REQUESTED"];
-
+    // intent), and Cashfree sends cancels to this same return_url, so an order
+    // that is not paid must not be thanked for.
     async function verifyPayment() {
-      if (countdownStartedRef.current) return;
+      if (confirmedRef.current) return;
 
-      if (!orderId) {
-        // No orderId available — webhook handles backend data, just proceed
-        setTimeout(startCountdown, 400);
+      // No order id to ask about: the webhook records the payment.
+      const answer = orderId
+        ? await fetch(`/api/verify-payment?orderId=${encodeURIComponent(orderId)}`)
+            .then((res) => res.json() as Promise<{ paid: boolean; status?: string }>)
+            .catch(() => null)
+        : null;
+      const next = paymentScreen(answer, verifyAttempts);
+      if (next === "ask_again") {
+        verifyAttempts += 1;
+        setTimeout(verifyPayment, 2000);
         return;
       }
-
-      try {
-        const res = await fetch(`/api/verify-payment?orderId=${encodeURIComponent(orderId)}`);
-        const data = await res.json() as { paid: boolean; status?: string };
-
-        if (data.paid) {
-          startCountdown();
-        } else if (verifyAttempts < 4) {
-          // Retry — Cashfree may still be processing
-          verifyAttempts += 1;
-          setTimeout(verifyPayment, 2000);
-        } else if (data.status && UNPAID_FINAL.includes(data.status)) {
-          // Cashfree affirmatively says no payment — offer a retry, don't
-          // fake a confirmation. (A slow UPI that settles later is still
-          // safe: the webhook WhatsApps her the booking link.)
-          setStatus("notpaid");
-        } else {
-          // Status unknown (API hiccup) — proceed, webhook is the reliable path
-          startCountdown();
-        }
-      } catch {
-        // Network error — proceed, don't leave the user stuck
-        startCountdown();
-      }
+      if (next === "confirmed") confirmedRef.current = true;
+      setStatus(next);
     }
 
     verifyPayment();
@@ -133,17 +73,9 @@ export default function PaymentSuccessPage() {
     }
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    // bfcache safety: prevent back-button return to this page after booking
-    function onPageShow(e: PageTransitionEvent) {
-      if (e.persisted) go();
-    }
-    window.addEventListener("pageshow", onPageShow);
-
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("pageshow", onPageShow);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -244,7 +176,6 @@ export default function PaymentSuccessPage() {
                 margin: "0 0 26px",
               }}
             >
-              Your consultation spot is still reserved for a few more minutes.
               Tap below to try again with GPay, PhonePe, Paytm or card.
             </p>
 
@@ -252,7 +183,7 @@ export default function PaymentSuccessPage() {
               type="button"
               onClick={() => {
                 if (window.history.length > 1) window.history.back();
-                else window.location.href = "/assessment";
+                else window.location.href = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
               }}
               style={{
                 width: "100%",
@@ -291,21 +222,34 @@ export default function PaymentSuccessPage() {
                 touchAction: "manipulation",
               }}
             >
-              I already paid — check again
+              I already paid. Check again
             </button>
 
             <p
               style={{
                 marginTop: "14px",
                 fontSize: "0.66rem",
-                color: "rgba(255,255,255,0.20)",
+                color: "rgba(255,255,255,0.55)",
                 lineHeight: 1.5,
               }}
             >
-              If money left your account, don&apos;t worry — your booking link
-              arrives on WhatsApp automatically once the payment settles.
+              If money left your account, do not worry. I will message you on
+              WhatsApp once the payment is through.
             </p>
           </>
+        ) : status === "unsure" ? (
+          <h1
+            style={{
+              fontSize: "clamp(1.35rem, 4vw, 1.55rem)",
+              fontWeight: 900,
+              lineHeight: 1.3,
+              letterSpacing: "-0.035em",
+              color: "rgba(255,255,255,0.95)",
+              margin: 0,
+            }}
+          >
+            I am checking your payment. I will message you on WhatsApp.
+          </h1>
         ) : status === "verifying" ? (
           <>
             {/* Spinner */}
@@ -361,148 +305,23 @@ export default function PaymentSuccessPage() {
               </div>
             </div>
 
-            {/* Status badge */}
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "7px",
-                borderRadius: "999px",
-                background: "rgba(34,197,94,0.1)",
-                border: "1px solid rgba(34,197,94,0.22)",
-                padding: "5px 14px",
-                marginBottom: "22px",
-              }}
-            >
-              <div
-                style={{
-                  width: "6px",
-                  height: "6px",
-                  borderRadius: "50%",
-                  background: "rgba(134,239,172,0.9)",
-                  boxShadow: "0 0 8px rgba(52,211,153,0.8)",
-                }}
-              />
-              <span
-                style={{
-                  fontSize: "0.62rem",
-                  fontWeight: 700,
-                  textTransform: "uppercase" as const,
-                  letterSpacing: "0.18em",
-                  color: "rgba(134,239,172,0.85)",
-                }}
-              >
-                Payment Confirmed
-              </span>
-            </div>
-
             <h1
               style={{
-                fontSize: "clamp(1.4rem, 4vw, 1.65rem)",
+                fontSize: "clamp(1.35rem, 4vw, 1.55rem)",
                 fontWeight: 900,
-                lineHeight: 1.15,
+                lineHeight: 1.3,
                 letterSpacing: "-0.035em",
                 color: "rgba(255,255,255,0.95)",
-                margin: "0 0 12px",
+                margin: 0,
               }}
             >
-              Your slot is secured.
+              Payment received. I will message you on WhatsApp.
             </h1>
-
-            <p
-              style={{
-                fontSize: "0.88rem",
-                color: "rgba(255,255,255,0.42)",
-                lineHeight: 1.65,
-                margin: "0 0 30px",
-              }}
-            >
-              Continuing to your private session booking
-              {countdown > 0 ? ` in ${countdown}s…` : "…"}
-            </p>
-
-            {/* Progress bar */}
-            <div
-              style={{
-                height: "3px",
-                borderRadius: "2px",
-                background: "rgba(255,255,255,0.06)",
-                marginBottom: "28px",
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  height: "100%",
-                  width: "100%",
-                  background: "linear-gradient(90deg, #22c55e, #4ade80)",
-                  borderRadius: "2px",
-                  transformOrigin: "left",
-                  animation: `ps-bar ${COUNTDOWN_S * 1000}ms linear forwards`,
-                }}
-              />
-            </div>
-
-            {/* Manual fallback CTA */}
-            <button
-              type="button"
-              onClick={() => {
-                if (!redirectedRef.current) {
-                  redirectedRef.current = true;
-                  // Same leadId + order_id resolution as the automatic redirect,
-                  // re-read at click time in case storage populated late.
-                  const params = new URLSearchParams();
-                  const sp = new URLSearchParams(window.location.search);
-                  try {
-                    const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
-                    const stored = raw ? JSON.parse(raw) as { leadId?: string } : null;
-                    if (stored?.leadId) params.set("leadId", stored.leadId);
-                  } catch { /* non-critical */ }
-                  if (!params.get("leadId") && sp.get("leadId")) params.set("leadId", sp.get("leadId")!);
-                  const oid = sp.get("order_id") || sp.get("orderId") || sp.get("payment_ref") || "";
-                  if (oid) params.set("order_id", oid);
-                  const qs = params.toString();
-                  window.location.replace(qs ? `/session-booked?${qs}` : "/session-booked");
-                }
-              }}
-              style={{
-                width: "100%",
-                padding: "18px 20px",
-                borderRadius: "16px",
-                background: "linear-gradient(135deg, #7c3aed, #6d28d9)",
-                border: "none",
-                color: "#fff",
-                fontSize: "1.02rem",
-                fontWeight: 800,
-                letterSpacing: "-0.015em",
-                cursor: "pointer",
-                boxShadow: "0 8px 32px rgba(124,58,237,0.38)",
-                WebkitTapHighlightColor: "transparent",
-                touchAction: "manipulation",
-              }}
-            >
-              Continue To Session Booking →
-            </button>
-
-            <p
-              style={{
-                marginTop: "14px",
-                fontSize: "0.66rem",
-                color: "rgba(255,255,255,0.20)",
-                lineHeight: 1.5,
-              }}
-            >
-              Deep intake · Calendar booking · Google Meet confirmation
-            </p>
           </>
         )}
       </div>
 
       <style>{`
-        @keyframes ps-bar {
-          from { transform: scaleX(0); }
-          to   { transform: scaleX(1); }
-        }
         @keyframes ps-spin {
           to { transform: rotate(360deg); }
         }

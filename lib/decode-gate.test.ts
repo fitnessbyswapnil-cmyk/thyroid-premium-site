@@ -13,7 +13,7 @@ import {
   isNurtureGated,
   normalizeGateOutcome,
   offersBooking,
-  strictestGateOutcome,
+  savedGate,
 } from "./decode-gate.ts";
 import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 
@@ -30,8 +30,12 @@ test("starting soon is eligible", () => {
   assert.equal(timing("This month"), "eligible");
 });
 
-test("not starting yet is stamped nurture_timing", () => {
-  assert.equal(timing("In a month or two"), "nurture_timing");
+test("starting in a month or two is eligible: she may pay and book", () => {
+  assert.equal(timing("In a month or two"), "eligible");
+});
+
+test("only 'Just exploring for now' is stamped nurture_timing", () => {
+  assert.deepEqual([...NURTURE_TIMING_ANSWERS], ["Just exploring for now"]);
   assert.equal(timing("Just exploring for now"), "nurture_timing");
 });
 
@@ -93,7 +97,7 @@ test("every other budget answer, the three ranges and the old ones, leaves the d
     assert.equal(gateOutcome({ budget }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "This week" }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "This month" }), "eligible", budget);
-    assert.equal(gateOutcome({ budget, timing: "In a month or two" }), "nurture_timing", budget);
+    assert.equal(gateOutcome({ budget, timing: "In a month or two" }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "Just exploring for now" }), "nurture_timing", budget);
   }
 });
@@ -180,12 +184,15 @@ test("nobody the page gated is asked to book: both gated outcomes, and only thos
   }
 });
 
-test("the strictest outcome wins: money, then timing, then eligible", () => {
-  assert.equal(strictestGateOutcome(), "eligible");
-  assert.equal(strictestGateOutcome("", undefined, null, "junk"), "eligible");
-  assert.equal(strictestGateOutcome("eligible", "nurture_timing"), "nurture_timing");
-  assert.equal(strictestGateOutcome("nurture_timing", "nurture_money"), "nurture_money");
-  assert.equal(strictestGateOutcome("nurture_money", "eligible"), "nurture_money");
-  // Nothing turns a gated woman back into an eligible one.
-  assert.equal(strictestGateOutcome("nurture_timing", "eligible", ""), "nurture_timing");
+test("a saved quiz is read by today's rule; the saved outcome counts only when no answer is left", () => {
+  // Rows from 24 to 29-Dec-2026 hold "In a month or two" beside nurture_timing.
+  assert.equal(savedGate({ timing: "In a month or two", budget: BUDGET_RANGES[0], outcome: "nurture_timing" }), "eligible");
+  assert.equal(savedGate({ timing: "Just exploring for now", budget: "", outcome: "eligible" }), "nurture_timing");
+  assert.equal(savedGate({ timing: "This week", budget: NURTURE_MONEY_ANSWER, outcome: "eligible" }), "nurture_money");
+  for (const outcome of ["nurture_timing", "nurture_money"]) assert.equal(savedGate({ timing: "", budget: " ", outcome }), outcome);
+  for (const outcome of ["", undefined, null, "junk", "eligible"]) assert.equal(savedGate({ outcome }), "eligible", String(outcome));
+});
+
+test("no function keeps the strictest answer ever given: a newer quiz replaces an older one", () => {
+  assert.equal("strictestGateOutcome" in gate, false);
 });

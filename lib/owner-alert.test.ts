@@ -55,6 +55,7 @@ import {
   type AlertReason,
   type AlertWho,
 } from "./owner-alert.ts";
+import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { allModesOff, type Modes, type SendMode } from "./send-modes.ts";
 import { confirmCallWhatsAppHref } from "./business-whatsapp.ts";
 import { CALL_MINUTES } from "./next-action.ts";
@@ -185,8 +186,16 @@ test("no number is written into the new files: it can only come from the env var
 
 // ── The words ────────────────────────────────────────────────────────────────
 
-test("alertText: the eight reasons, in the agreed words", () => {
-  assert.deepEqual([...ALERT_REASONS], ["reply", "ideal_booked", "cancelled", "reschedule_asked", "moved", "delete_request", "did_she_join", "joining_5m"]);
+test("alertText: the twelve reasons, in the agreed words", () => {
+  assert.deepEqual([...ALERT_REASONS], [
+    "reply", "ideal_booked", "cancelled", "reschedule_asked", "moved", "delete_request", "did_she_join", "joining_5m",
+    "fee_db_unreadable", "fee_sheet_unreadable", "fee_order_failed", "no_time_suits",
+  ]);
+  for (const reason of ["fee_db_unreadable", "fee_sheet_unreadable"] as const) {
+    assert.equal(alertText(reason, null), `The ${CALL_FEE_TEXT} fee could not be read. She was asked to try again`);
+  }
+  assert.equal(alertText("fee_order_failed", null), `A ${CALL_FEE_TEXT} order could not be made. She was asked to try again`);
+  assert.equal(alertText("no_time_suits", "Test Lead"), "No time suits her (Test)");
   assert.equal(alertText("joining_5m", "Test Lead"), "She is joining in 5 minutes (Test)");
   assert.equal(alertText("joining_5m", "Test Lead", "7 pm"), "She is joining in 5 minutes (Test)", "no time is printed for this one");
   assert.equal(alertText("reply", "Test Lead"), "Reply from a booked lead (Test)");

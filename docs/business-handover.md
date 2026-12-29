@@ -4,8 +4,11 @@
 > (compiled 17 Aug 2026), which was supplied to a session and has since been lost
 > from the owner's machine. Committed here so it cannot be lost again. If the
 > original PDF resurfaces and disagrees with this file, the PDF wins, except in
-> the parts updated on 25-Dec-2026 for the free call: §1 offer, §2, §3, §4, §5,
-> §6 and §7.
+> the parts updated since: §1 offer, §2, §3, §4, §5, §6, §7 and the button texts
+> in §9.
+>
+> **Call fee, 29-Dec-2026.** The ₹199 call fee is described here as it works once
+> it is live. Until then the call is free and she books without paying.
 > Contains NO secret values — env vars are named, never valued.
 
 System handover: business model, funnel, backend, tracking and working
@@ -25,9 +28,9 @@ not general fat loss.
 |---|---|
 | Coach | Swapnil Umbarkar. ACE, INFS and AIHM certified. Instagram `@heal_thyroid_with_swapnil` |
 | Front-end offer | Free Thyroid Score quiz at `/decode/quiz` |
-| The call | Free private 60-minute 1-on-1 thyroid consultation. It cost ₹299 until autumn 2026: free on `/decode` since 23-Sep-2026, everywhere since 28-Nov-2026. |
+| The call | Private 60-minute 1-on-1 thyroid consultation, ₹199, paid on Cashfree before she picks a time (once the call fee is live; written 29-Dec-2026). Separate from the coaching fee and not taken off it. History: ₹299 until autumn 2026, then free. |
 | Paid offer | 3-month coaching from ₹20,000, in one payment or 2 parts. She hears the exact fee before she decides. Paid on a Cashfree hosted form. |
-| Promise of the call | She leaves knowing her blocker, and the call costs her nothing. (The ₹299 call said: "Leave the call without knowing your blocker and the ₹299 is refunded".) |
+| Promise of the call | She leaves knowing her blocker. The ₹199 comes back in full if he cancels or misses the call, or if no available time suits her. It is not returned for a late cancel, a second cancel or a no-show (Terms v1.2, clause 5.6). |
 | Method | Home page: T.H.Y.R.O.I.D. Lean Method, presented as 3 pillars: Fix the Root, Fuel the Body, Flow into Fitness. /decode (since 5-Dec-2026): the Thyroid L.E.A.N. Method, Labs Decoded · Eat for Hormones · Activate Metabolism · Nourish Recovery, as an ink-drawn monogram (app/decode/LeanMethod.tsx). Names only, never numbers or how-to: the owner does not want the programme given away on the page |
 | Core promise | "Your weight isn't stuck. It's blocked." The tablet corrects TSH; it does not rebuild metabolism. |
 | Proprietary word | **blocker** — used on the CTA, the quiz, the guarantee and the pillars. Keep it. |
@@ -68,9 +71,9 @@ by opening the image.
 | Route | Purpose |
 |---|---|
 | `/` | Landing page. Hero + VSL, symptom chips, certifications, 3 pillars, transformation wall, video testimonials, WhatsApp proof, written testimonials, fit filter, FAQ, sticky booking bar. |
-| `/decode` | The page the ads open: video, proof, the three steps to the call |
+| `/decode` | The page the ads open: his photo, proof, the steps to the call. The 6-minute video leaves this page with the call fee |
 | `/decode/quiz` | The quiz: 12 questions, the name and WhatsApp gate, the score screen |
-| `/session-booked` | She picks a time (Cal.com embed) |
+| `/session-booked` | She pays the ₹199 call fee, then picks a time (Cal.com embed). The calendar opens only for a paid or waived fee |
 | `/booking-confirmed` | The slot is booked |
 | `/payment-success` | Where an older Cashfree link can return her: it checks the order, then opens `/session-booked` |
 | `/map/<token>`, `/r/<token>` | One client's private pages: her Blocker Map and her roadmap |
@@ -86,6 +89,7 @@ The ₹299 pages (`/assessment`, `/book`, `/book-confirmed`, `/payment`,
 | Group | Routes |
 |---|---|
 | Payments | `/api/cashfree-webhook`, and `/api/verify-payment` (used by `/payment-success`) |
+| Call fee | `/api/call-fee/order`, `/api/call-fee/no-time`, `/api/call-fee/schedule`, and `/api/admin/call-fee` for the desk |
 | Booking | `/api/booking-access`, `/api/free-times`, `/api/booking-activity`, `/api/cal-webhook` |
 | Leads | `/api/leads/[leadId]`, `/api/quiz-lead` (`/api/lead` and `/api/leads` were retired: 410 on 30-Nov-2026, removed 9-Dec-2026) |
 | Tracking | `/api/events` — the server copy of PageView, nothing else |
@@ -103,9 +107,11 @@ Meta ad
   → "Book my 1-1 Thyroid Consultation"
   → /decode/quiz, 12 questions            QuizStart
   → GATE: name, WhatsApp number           Lead (browser + server), QuizComplete
-  → score screen
-  → /session-booked → Cal.com embed       she picks a time, nothing to pay
-  → /booking-confirmed + /api/cal-webhook Schedule (browser + server)
+  → two filters: money, timing            "Not right now" and "Just exploring for now" get no pay button
+  → score screen with real call times
+  → pays ₹199 on Cashfree                 nothing goes to Meta
+  → /session-booked → Cal.com embed       she picks a time
+  → /booking-confirmed + /api/cal-webhook Schedule (browser + server), first booking of a paid fee
   → WhatsApp reminders + her Google Sheet row
   → the call                              CallHeld
   → she pays on a Cashfree hosted form
@@ -114,7 +120,14 @@ Meta ad
 
 Every landing-page button goes to the quiz (`ScarcityProvider.tsx`). The call is
 offered on the score screen, once she has a score and a reason to book, rather
-than blind on first click. There is no payment step in front of the call.
+than blind on first click.
+
+The ₹199 call fee stands in front of the calendar (29-Dec-2026, valid once the
+call fee is live). Her quiz score turns nobody away, and "In a month or two" may
+pay and book. The fee is kept apart from coaching money: it is never revenue, a
+part payment or a sale. The rules are in `lib/call-fee.ts`, the amount is
+`CALL_FEE` in `app/lib/pricing.ts`, and the messages and desk cards are in
+`docs/whatsapp-automation-session-2026-08.md` §1.
 
 ### Lead scoring
 
@@ -143,7 +156,7 @@ the admin dashboard.
 |---|---|
 | Lead | The quiz gate (`DecodeQuiz.tsx` and `/api/quiz-lead`) |
 | QuizComplete | The same submit, server only |
-| Schedule | `/booking-confirmed` and `/api/cal-webhook`, contract `schedule_<uid>` |
+| Schedule | `/booking-confirmed` and `/api/cal-webhook`, contract `schedule_<uid>`. Once the call fee is live: only for the first booking of a paid fee |
 | CallHeld | When the call is marked as held, server only |
 | Purchase | When she pays for the programme, server only, `program_<Lead ID>` |
 
@@ -165,7 +178,7 @@ The full table, with ids, values and what stops a second send, is
 
 | Service | Role |
 |---|---|
-| Cashfree | Programme payments on hosted forms, whose links are set on the desk. The webhook records each payment. |
+| Cashfree | The ₹199 call fee, as one order the server creates (`fee_<leadId>_<ms>`). Programme payments on hosted forms, whose links are set on the desk. The webhook records each payment. |
 | Cal.com | Slot booking, embedded. The webhook confirms the booking and sends Schedule. |
 | WhatsApp Cloud API | Templates, reminders, inbound webhook, inbox. |
 | Google Sheets | Lead sheet via service account. `lib/lead-sheet.ts` formats rows and tiers. |
@@ -241,7 +254,7 @@ curl -s -o /dev/null -w "%{http_code}" https://www.swapnilumbarkarfitness.in/dec
   gold `#b8934a`.
 - Main button: `/` says **"Schedule My 1-1 Thyroid Consultation"**, sublabel "Free ·
   60 minutes · one to one". `/decode` says **"Book my 1-1 Thyroid Consultation"**,
-  sublabel "First call free · 3-month coaching is paid".
+  sublabel "60-minute call ₹199 · 3-month coaching is separate" (once the call fee is live).
 
 ---
 

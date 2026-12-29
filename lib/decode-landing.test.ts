@@ -16,8 +16,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { COST_LINE } from "../app/decode/cost-line.ts";
+import { CALL_FEE, CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -46,13 +48,13 @@ const CTA_LABEL = "Book my 1-1 Thyroid Consultation";
 // 2: the session name meant nothing to her yet; the count is the reason to
 // trust it), and "Free &middot; 60-min call &middot; 100+ thyroid women
 // coached" until 24-Dec-2026 (owner's brief: she should know before she books
-// that the call is free and the coaching is paid). 28-Dec-2026 (owner): those
-// words stay, with no amount in them. The test below still exists for the same
+// that the call is free and the coaching is paid). 29-Dec-2026 (owner): the
+// call has a fee, and the line says so. The test below still exists for the same
 // reason it always did: every CTA must say the same thing about cost, so one
 // stale button cannot promise a different offer.
-const CTA_SUB = "First call free &middot; 3-month coaching is paid";
-/** The middot written as an entity or as the character reads the same. */
-const sameDots = (s: string) => s.replace(/&middot;|\u00b7/g, "·");
+const CTA_SUB = "60-minute call ₹199 · 3-month coaching is separate";
+/** A source file with the fee as she reads it. */
+const withFee = (source: string) => source.replaceAll("${CALL_FEE_TEXT}", CALL_FEE_TEXT);
 
 /** What she reads in a piece of JSX: no tags, single spaces. */
 const plain = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
@@ -143,12 +145,15 @@ test("the one-tap start is the quiz's own first question, posted to the quiz", (
 });
 
 test("every /decode CTA says the same thing about cost", () => {
-  const sub = (src: string) => [...src.matchAll(/<span className="cta-sub">([^<]+)</g)].map((m) => sameDots(m[1].trim()));
-  const page = sub(PAGE);
-  const sticky = sub(STICKY);
-  assert.ok(page.length >= 1, "the page's Book pill needs its cost line");
-  assert.ok(sticky.length >= 1, "so does the sticky bar");
-  for (const s of [...page, ...sticky]) assert.equal(s, sameDots(CTA_SUB));
+  assert.equal(COST_LINE, CTA_SUB, "word for word");
+  // One component writes the line, straight under the pill in both places.
+  for (const [file, src] of [["page.tsx", rendered("app/decode/page.tsx")], ["DecodeStickyCta.tsx", rendered("app/decode/DecodeStickyCta.tsx")]]) {
+    assert.match(src, /Book my 1-1 Thyroid Consultation[\s\S]{0,400}?<\/a>\s*<CostLine \/>/, `${file}: the Book pill needs its cost line`);
+    assert.doesNotMatch(src, /cta-sub/, `${file}: no second cost line written by hand`);
+  }
+  const line = rendered("app/decode/CostLine.tsx");
+  assert.match(line, /const \[call, coaching\] = COST_LINE\.split\(" · "\);/);
+  assert.match(line, /<span className="cta-sub">\s*<span>\{call\}<\/span> <span className="cta-sub__dot">&middot;<\/span> <span>\{coaching\}<\/span>\s*<\/span>/, "the whole line, in order");
 });
 
 test("no transformation card carries an occupation nobody confirmed", () => {
@@ -179,17 +184,19 @@ const amountsIn = (copy: string) =>
     m[1].replace(/[,\s]/g, "").toLowerCase(),
   );
 
-test("no amount of money anywhere on the page or in its share card", () => {
+test("the call fee is the only amount on the page and in its share card", () => {
   // Until 24-Dec-2026 a ₹15,000-₹30,000 line sat in page.tsx behind
   // SHOW_PROGRAMME_PRICE, switched off, and this test only checked that the
   // switch existed. The owner's brief that day put ₹20,000 on the page as its
   // one price, in the fit list, the first FAQ answer and the offer block.
   // 28-Dec-2026 (owner): no price on the page at all. The fee depends on her
-  // plan and he tells her on the call.
+  // plan and he tells her on the call. 29-Dec-2026 (owner): the call's own fee
+  // is on the page, always read from app/lib/pricing.ts, never typed.
   assert.ok(!PAGE.includes("SHOW_PROGRAMME_PRICE"), "the parked price block is gone, not switched on");
-  for (const f of ["app/decode/page.tsx", "app/decode/DecodeStickyCta.tsx", "app/decode/CoachIntro.tsx", "app/decode/layout.tsx"]) {
+  assert.deepEqual(amountsIn(COST_LINE), [String(CALL_FEE)]);
+  for (const f of ["app/decode/page.tsx", "app/decode/DecodeStickyCta.tsx", "app/decode/CostLine.tsx", "app/decode/cost-line.ts", "app/decode/CoachIntro.tsx", "app/decode/layout.tsx"]) {
     const code = rendered(f);
-    assert.deepEqual(amountsIn(code), [], `${f}: no amount`);
+    assert.deepEqual(amountsIn(code), [], `${f}: no amount typed`);
     assert.doesNotMatch(code, /₹|&#8377;|&#x20b9;|\\u20b9/i, `${f}: no rupee sign`);
     // A price written without its sign is a price too. The one number in the
     // thousands on this page is a step count.
@@ -263,13 +270,12 @@ test("the coaching block says how the 3 months work, and where the fee is told, 
   assert.doesNotMatch(css, /animation|--n-accent|#dfc28a/i, "nothing moves, and gold stays with buttons, results and progress");
 });
 
-test("the page makes a risk-reversal promise, and never asks for money", () => {
+test("the page makes a risk-reversal promise, and the old ₹299 stays off it", () => {
   // Until 23-Sep-2026 this pinned the refund sentence from
   // docs/business-handover.md §1 word for word: "Leave the call without knowing
-  // your blocker and the ₹299 is refunded." The call is free now, so there is
-  // nothing to refund and that sentence would be a lie. What the test protects
-  // is the PROMISE underneath it, which has not changed: she will not leave
-  // empty-handed, and she is not asked to pay.
+  // your blocker and the ₹299 is refunded." That sentence went with the ₹299.
+  // What the test protects is the PROMISE underneath it, which has not
+  // changed: she will not leave empty-handed.
   //
   // 6-Dec-2026 (copy cut): this pinned "leave knowing your blocker", the end
   // of the hero's trust line. That line was cut to its first sentence ("No
@@ -301,7 +307,7 @@ test("the page makes a risk-reversal promise, and never asks for money", () => {
   const copy = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
   assert.ok(
     !/₹\s*299/.test(copy),
-    "a stray ₹299 in the rendered copy tells her she is about to be charged",
+    "a stray ₹299 in the rendered copy names a fee that is not the call's",
   );
   // A method name with a pillar breakdown is the programme's sales material.
   assert.ok((PAGE.match(/T\.H\.Y\.R\.O\.I\.D\./g) ?? []).length <= 1);
@@ -331,7 +337,8 @@ test("the page keeps its order, and the long argument stays off it", () => {
     // "The four things I fix" until 8-Dec-2026; the class kept its name.
     // The video sat below the button from 22-Sep (a Clarity finding, see the
     // FOLD ORDER note in page.tsx) until the owner chose this order.
-    ["the owner's video", '<HeroVideo cut="decode" />'],
+    // His photo since 29-Dec-2026 (owner), in the video's place.
+    ["the owner's photo", 'className="hero-photo"'],
     // The first <BookButton /> after DecodePage opens is the hero's.
     ["the hero button", "<BookButton />"],
     // Since 9-Dec-2026 (QZ-07) the one-tap <form> is rendered by OneTapForm.
@@ -396,7 +403,7 @@ test("the page keeps its order, and the long argument stays off it", () => {
   assert.match(method, /<h3 className="dp-subhead"[^>]*>\s*The way out: the Thyroid L\.E\.A\.N\. method\s*<\/h3>\s*<LeanMethod \/>/);
 });
 
-test("the hero reads like the ad: who it is for, the promise, one line on the work, the video, the button", () => {
+test("the hero reads like the ad: who it is for, the promise, one line on the work, his photo, the button", () => {
   // 7-Dec-2026 (owner approved). Read with comments stripped: the old words
   // are quoted in comments, and a pin a comment can satisfy pins nothing.
   //
@@ -427,18 +434,25 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
   // The week-4 promise stood here until then; its own test below says where it
   // is now.
   assert.equal(plain(hero.match(/<p className="hero-line[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? ""), "First I find what is blocking it. Then food, training and weekly check-ins.");
-  // The results line comes straight after it, above the video.
+  // The results line comes straight after it, above the photo.
   assert.match(hero.slice(hero.indexOf('className="hero-line')), /^[^>]*>[\s\S]*?<\/p>\s*<p className="hero-results/);
   assert.ok(!/week 4|L\.E\.A\.N/.test(hero), "the promise is by the price, the method's name in the method block");
   // 24-Dec-2026 (owner): the first screen keeps the headline, this promise, the
-  // video and the button. The three lines that came off stay off.
+  // picture and the button. The three lines that came off stay off.
   for (const gone of ["hero-sub", "hero-calls", "hero-trust", "Thyroid only. I coach", "calls a week", "I review your case"]) {
     assert.ok(!code.includes(gone), `${gone} came off the first screen`);
   }
   assert.ok(!code.includes("works on 4 things"), "the old sub line is gone");
-  // The video is 6:02 and plays only on a tap: never autoplay.
-  assert.ok(hero.includes("Watch this before you book &middot; 6 min"));
-  assert.doesNotMatch(code, /autoPlay|autoplay/, "the video never starts by itself");
+  // 29-Dec-2026 (owner): his photo stands where his 6-minute video was. It is a
+  // picture with his name for a screen reader, and nothing on it plays.
+  const photo = hero.match(/<div className="hero-photo">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  assert.match(photo, /alt=\{`\$\{COACH_NAME\}, thyroid fat-loss coach`\}/);
+  const src = photo.match(/src="([^"]+)"/)?.[1] ?? "";
+  assert.ok(src.startsWith("/") && existsSync(join(root, "public", src)), `${src} must exist`);
+  assert.doesNotMatch(code, /HeroVideo|<video|autoPlay|Watch this|6 min\b|media\.swapnil/, "no video of his on the page");
+  for (const f of readdirSync(join(root, "app/decode/premium"))) {
+    assert.doesNotMatch(read(`app/decode/premium/${f}`), /hero-video|vsl-seek/, `${f} still styles the removed video`);
+  }
   // The grey qualifier the pill replaced.
   assert.ok(!code.includes("For working Indian women 28+"), "the old qualifier is gone");
   // Meta's personal-attributes rule (see the COMPLIANCE FLOOR in page.tsx):
@@ -448,15 +462,15 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
 });
 
 // A kilogram figure in the headline ("10+ kg", "10 kg"), and the sentence that
-// has to stand on the same screen with it, above the video, in body size.
+// has to stand on the same screen with it, above his photo, in body size.
 const KG_PROMISE = /10\+|10&nbsp;kg/;
 const KG_QUALIFIER = "Results differ from woman to woman.";
 /** True when a hero names no kilograms, or names them with the qualifier
- *  closing the results line between the headline and the video. */
+ *  closing the results line between the headline and the photo. */
 const kgPromiseIsQualified = (hero: string) => {
   if (!KG_PROMISE.test(hero)) return true;
-  const video = hero.indexOf('className="hero-video');
-  const copy = hero.slice(hero.indexOf("</h1>"), video === -1 ? undefined : video);
+  const photo = hero.indexOf('className="hero-photo');
+  const copy = hero.slice(hero.indexOf("</h1>"), photo === -1 ? undefined : photo);
   const line = copy.match(/<p className="hero-results([^"]*)">([\s\S]*?)<\/p>/);
   return !!line && plain(line[2]).endsWith(KG_QUALIFIER) && !/fs-xs|fs-sm|caption/.test(line[1]);
 };
@@ -469,12 +483,12 @@ test("the kilogram figure stands in the headline only, with its qualifier on the
   assert.equal((code.match(new RegExp(KG_PROMISE, "g")) ?? []).length, 1, "the figure is written once");
   const h1 = hero.slice(hero.indexOf("<h1"), hero.indexOf("</h1>"));
   assert.match(h1, KG_PROMISE, "in the headline");
-  assert.ok(kgPromiseIsQualified(hero), "with the qualifier above the video");
+  assert.ok(kgPromiseIsQualified(hero), "with the qualifier above the photo");
   assert.equal((code.match(/<h1\b/g) ?? []).length, 1, "one headline, not two behind a switch");
   assert.doesNotMatch(code, /guarantee[sd]?\b[^.]{0,40}\bkg\b|\bkg\b[^.]{0,40}\bguarantee/i, "no kilograms are guaranteed");
   // The rule itself, both ways, on made-up heroes.
   const made = (h1Text: string, results: string) =>
-    `<h1 className="hero-h1">${h1Text}</h1>\n<p className="hero-line">x</p>\n${results}<div className="hero-video mx-auto">`;
+    `<h1 className="hero-h1">${h1Text}</h1>\n<p className="hero-line">x</p>\n${results}<div className="hero-photo">`;
   const line = (size: string, text: string) => `<p className="hero-results text-[length:var(--${size})]">${text}</p>\n`;
   assert.ok(kgPromiseIsQualified(made("I find what is blocking it", "")), "no figure, nothing needed");
   assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg", "")), "a figure alone fails");
@@ -485,7 +499,7 @@ test("the kilogram figure stands in the headline only, with its qualifier on the
     "and with the range of kilos in front of it",
   );
   assert.ok(!kgPromiseIsQualified(made("Lose 10+ kg", line("fs-xs", KG_QUALIFIER))), "caption size is not enough");
-  assert.ok(!kgPromiseIsQualified(`${made("Lose 10+ kg", "")}${line("fs-base", KG_QUALIFIER)}`), "under the video is too far down");
+  assert.ok(!kgPromiseIsQualified(`${made("Lose 10+ kg", "")}${line("fs-base", KG_QUALIFIER)}`), "under the photo is too far down");
 });
 
 // The proof sentence on the first screen: the smallest and the largest loss on
@@ -568,11 +582,6 @@ test("no doctor's phrase in what /decode, the quiz or the result writes", () => 
     assert.ok(files.includes(must), `${must} must be read`);
   }
   for (const f of files) assert.equal(doctorWordIn(read(f)), "", `${f} writes a doctor's phrase`);
-  // The hero player is shared with the homepage, so only /decode's own cut is
-  // held to the rule here.
-  const decodeCut = read("app/components/HeroVideo.tsx").match(/\n\s*decode: \{([\s\S]*?)\n\s*\},/)?.[1] ?? "";
-  assert.match(decodeCut, /label: "[^"]+",/, "the decode cut and its label must be found");
-  assert.equal(doctorWordIn(decodeCut), "", "the /decode video label");
   // The standing line is on the score card.
   assert.ok(read("app/decode/ScoreReport.tsx").includes("It does not replace your doctor or your medicine."));
   // The guard itself, both ways.
@@ -594,15 +603,15 @@ test("the page, the quiz and the result say what a coach does, in these words", 
   const code = rendered("app/decode/page.tsx");
   // The description search engines and link previews show.
   assert.ok(
-    code.includes(
-      '"Book a free 1-1 Thyroid Fat Loss Consultation. I go through your own blood report with you, in plain words, to find what is blocking your weight."',
+    withFee(code).includes(
+      "`Book your 1-1 Thyroid Fat Loss Consultation. The 60-minute call is ₹199. I go through your own blood report with you, in plain words, to find what is blocking your weight.`",
     ),
     "the meta description",
   );
   assert.match(code, /const GET = \[\s*"Your blood report, gone through with you in plain words",/, "the first tick under the steps");
   assert.match(code, /const COMPARE_NEW = \[\s*"TSH, T3, T4: your report, gone through with you",/, "the first line of what we do instead");
   const faq = code.match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
-  const answers = new Map([...faq.matchAll(/q: "([^"]+)",\s*a: "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+  const answers = new Map([...faq.matchAll(/q: "([^"]+)",\s*a: ["`]([^"`]+)["`]/g)].map((m) => [m[1], m[2]]));
   assert.equal(
     answers.get("What happens on the call?"),
     "You talk to me, not an assistant or a sales team, for 60 minutes. I go through your report with you, in plain words, and you leave with your Root Cause Map.",
@@ -729,7 +738,7 @@ test("how I read your report: the owner's words, an example that is nobody's, an
 
 test("how it works says what the call is, and no longer gives the call away", () => {
   // 7-Dec-2026 (owner): "Even if we never work together, you leave with the
-  // answers." told her the free call was all she needed, which gave away the
+  // answers." told her the call was all she needed, which gave away the
   // value of buying. The sub line now says what the call is. Calls stay 60
   // minutes.
   const code = rendered("app/decode/page.tsx");
@@ -818,18 +827,19 @@ test("both fit lists hold exactly the owner's lines, paid coaching in the last o
   assert.ok(!/you have (a |an )?(thyroid|hypothyroid|hashimoto)/i.test(forYou.join("\n")), "describe her day, never diagnose her");
 });
 
-test("the FAQ opens with free and paid, then joining, then family, in the owner's words", () => {
+test("the FAQ opens with what it costs, then joining, then family, in the owner's words", () => {
   // 7-Dec-2026 to 24-Dec-2026: "Is it really free?" then "Will you try to sell
   // me something?", with no price in any answer. The owner's brief replaced
   // both, put the starting price in the first answer and added the family
   // question. The answers after them did not change. 28-Dec-2026 (owner): no
   // price in any answer again; the first one says the fee depends on her plan.
-  const faq = PAGE.match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
-  const pairs = [...faq.matchAll(/q: "([^"]+)",\s*a: "([^"]+)"/g)].map((m) => [m[1], m[2]]);
+  // 29-Dec-2026 (owner): the first answer names the call's fee, and no other.
+  const faq = withFee(PAGE.match(/const FAQ = \[([\s\S]*?)\] as const;/)?.[1] ?? "");
+  const pairs = [...faq.matchAll(/q: "([^"]+)",\s*a: ["`]([^"`]+)["`]/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(pairs.slice(0, 3), [
     [
-      "What is free and what is paid?",
-      "The first 60-minute call is free. The 3-month coaching after it is paid, and you can pay in 2 parts. The fee depends on your plan. I tell you on the call, before you decide.",
+      "What does it cost?",
+      "The 60-minute call is ₹199. The 3-month coaching is separate, and you can pay it in 2 parts. The fee depends on your plan. I tell you on the call, before you decide.",
     ],
     [
       "Do I have to join on the call?",
@@ -845,8 +855,8 @@ test("the FAQ opens with free and paid, then joining, then family, in the owner'
     "I work long hours. Will this fit?",
   ]);
   assert.equal((faq.match(/\bq: /g) ?? []).length, pairs.length, "every entry was read");
-  for (const [q, a] of pairs) assert.doesNotMatch(a, /₹|\brs\.?\s*\d|\d{1,3},\d{3}|price/i, `"${q}": no figure in any answer`);
-  for (const old of ["Is it really free?", "Will you try to sell me something?"]) assert.ok(!faq.includes(`q: "${old}"`), `"${old}" was replaced`);
+  for (const [q, a] of pairs) assert.doesNotMatch(a.replace(CALL_FEE_TEXT, ""), /₹|\brs\.?\s*\d|\d{1,3},\d{3}|price/i, `"${q}": no figure but the call's fee`);
+  for (const old of ["Is it really free?", "Will you try to sell me something?", "What is free and what is paid?"]) assert.ok(!faq.includes(`q: "${old}"`), `"${old}" was replaced`);
 });
 
 test("the coach section says only what the owner said, and the hype stays off", () => {
@@ -1157,12 +1167,12 @@ test("the proof claim is never inflated", () => {
 test("the L.E.A.N. method names the four areas and never gives the programme away", () => {
   // 5-Dec-2026, owner: the full form must sound technical but reveal nothing an
   // educated reader could do alone. Names only (his option B), no numbers, no
-  // instructions; the free call is where she learns which letter is hers.
+  // instructions; the call is where she learns which letter is hers.
   const lean = rendered("app/decode/LeanMethod.tsx"); // comments stripped: the history may name the old chips
   for (const w of ["Labs", "Decoded", "Eat for", "Hormones", "Activate", "Metabolism", "Nourish", "Recovery"]) {
     assert.ok(lean.includes(`"${w}"`), `missing ${w}`);
   }
-  assert.ok(lean.includes("The free call finds which one."));
+  assert.ok(lean.includes(">The call finds which one.<"));
   assert.ok(!/g\/kg|protein|hours|days a week|TSH|ferritin|vitamin/i.test(lean), "no programme details on the page");
   assert.match(PAGE, /<LeanMethod \/>/);
 });
@@ -1179,11 +1189,14 @@ test("the quiz tab title has no step count", () => {
 
 test("a shared /decode or /decode/quiz link has its own card, with the offer the page makes", () => {
   const layout = rendered("app/decode/layout.tsx");
-  const line = CTA_SUB.replace("&middot;", "·");
-  assert.ok(layout.includes(`"${line}. I go through your own blood report with you,`), "it opens with the line under every button");
+  assert.match(layout, /import \{ COST_LINE \} from "\.\/cost-line";/);
+  assert.ok(
+    layout.includes("`${COST_LINE}. I go through your own blood report with you, in plain words, to find what is blocking your weight.`"),
+    "it opens with the line under every button",
+  );
   assert.match(layout, /openGraph: \{\s*title: SHARE_TITLE,\s*description: SHARE_DESCRIPTION,\s*url: "\/decode",/);
   assert.match(layout, /twitter: \{ card: "summary_large_image", title: SHARE_TITLE, description: SHARE_DESCRIPTION,/);
-  // No amount in the card, no promise of a plan and no false scarcity.
+  // No other amount in the card, no promise of a plan and no false scarcity.
   assert.doesNotMatch(layout, /₹|90-day|limited|slots/i);
   // Neither page sets its own, which would drop this one whole.
   for (const p of ["app/decode/page.tsx", "app/decode/quiz/page.tsx"]) assert.doesNotMatch(rendered(p), /openGraph|twitter:/, p);

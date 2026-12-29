@@ -3,16 +3,16 @@
  *
  * WhatsApp jobs on the Leads sheet, polled every five minutes: the delayed
  * welcome (quiz done ~10 minutes ago and not booked yet, lib/welcome-plan.ts),
- * the two free booking nudges (quiz done, slot never picked; held until the
- * flag nudge_templates_approved is on), the two call
+ * the two booking nudges (quiz done, slot never picked, no call fee paid; held
+ * until the flag call_nudge_templates_approved is on), the two call
  * reminders (24h and 1h before her call) and the one free-form report reminder
  * (6 h after she said she has a thyroid report). The route keeps its old name because
  * the crons call it by this path.
  *
  * The four Rs 299 jobs that used to run here (checkout_pending_v2,
  * payment_reminder_day2_v2, booking_nudge_1h_v2, booking_nudge_day3_v2) were
- * removed on 30-Nov-2026: the consultation is free, so there is no payment to
- * chase. Reverting that PR restores them.
+ * removed on 30-Nov-2026. The call fee has its own message and its own job
+ * (lib/jobs/call-fee.ts), one of the automatic jobs this run ends with.
  *
  * THE SHOW-UP MESSAGES (lib/show-up, 9-Dec-2026): the morning-of message, the
  * one ten minutes before her call, and the rebook message two hours after a
@@ -86,6 +86,7 @@ import {
   type ReminderCandidate,
   isWithinSendingHoursIST,
   gateFreeNudges,
+  withoutFeePayers,
   sendFreeNudge,
   FREE_NUDGE_STAGE1,
   FREE_NUDGE_STAGE2,
@@ -137,6 +138,7 @@ import { joinChecksDue, ownerAlertPhone, runJoinAlerts } from "@/lib/owner-alert
 import { modeCovers, readModes } from "@/lib/send-modes";
 import { hasRoom, readSent } from "@/lib/message-limit";
 import { readFlags } from "@/lib/automation-flags";
+import { feePhoneKey, readPayers } from "@/lib/call-fee-store";
 import { CALLS_SHEET, parseCallRows } from "@/lib/crm-calls";
 import {
   bookingForSlot,
@@ -167,16 +169,15 @@ const MAX_SENDS_PER_RUN = 8;
 
 const LEADS_SHEET = "Leads";
 
-// ── Free funnel: quiz done, slot never picked ───────────────────────────────
-// The replacement for the four Rs 299 jobs removed on 30-Nov-2026. It is the
-// only thing in this cron that speaks to a woman who has not booked, and the
-// only one whose copy is written for a call that costs nothing.
-//
-// Both say the first call is free and the 3-month coaching is paid. Neither
-// goes, as a template or as text, until the flag nudge_templates_approved
+// ── The booking nudges: quiz done, slot never picked ────────────────────────
+// They speak to a woman who has not booked and has not paid the call fee, and
+// both name the price of the call. Neither
+// goes, as a template or as text, until the flag call_nudge_templates_approved
 // (lib/automation-flags) is on: the owner turns it on once Meta has approved
 // both. Until then they are planned and counted, and nothing is stamped. Each
 // one's button opens her own result page, so each send carries her lead id.
+// The stamp titles are the ones the earlier nudges used, so a woman who got
+// one of those does not get the same stage again.
 //
 // The titles below are deliberately NOT the ones this job first used. Reading
 // the sheet as A1:BZ hid every column past 78, so its first run appended its
@@ -184,10 +185,10 @@ const LEADS_SHEET = "Leads";
 // Amount Agreed — the first two of which the webinar reminder cron runs on.
 // Renaming them makes findCol miss, so fresh columns are claimed at the true
 // end of the now-untruncated header. See retired/2026-11/app/api/admin/repair-leads-header.
-const FREE_NUDGE_TEMPLATE = "free_booking_nudge_v2";
+const FREE_NUDGE_TEMPLATE = "call_nudge_day1_v1";
 const FREE_NUDGE_SENT_TITLE = "Free Booking Nudge Sent";
 const FREE_NUDGE_AT_TITLE = "Free Booking Nudge At";
-const FREE_NUDGE_TEMPLATE2 = "free_booking_nudge_day3_v2";
+const FREE_NUDGE_TEMPLATE2 = "call_nudge_day3_v1";
 const FREE_NUDGE2_SENT_TITLE = "Free Booking Nudge 2 Sent";
 const FREE_NUDGE2_AT_TITLE = "Free Booking Nudge 2 At";
 
@@ -409,11 +410,21 @@ export async function GET(req: NextRequest) {
     // reads and the send budget below, so neither goes in any form and no row
     // is stamped. The first run after it is on finds the women still in window.
     const nudgeTemplatesApproved = freeNudgePlan.candidates.length || freeNudge2Plan.candidates.length
-      ? (await readFlags()).nudge_templates_approved
+      ? (await readFlags()).call_nudge_templates_approved
       : null;
     const nudgeGate = gateFreeNudges({ stage1: freeNudgePlan.candidates, stage2: freeNudge2Plan.candidates }, nudgeTemplatesApproved);
-    freeNudgePlan.candidates = nudgeGate.stage1;
-    freeNudge2Plan.candidates = nudgeGate.stage2;
+    // A woman with a call fee gets neither (lib/reminder-plan withoutFeePayers):
+    // one D1 read, only when a nudge may go. Not readable: both wait.
+    const nudgePayers = await withoutFeePayers(
+      nudgeGate,
+      async () => {
+        const db = await getLedgerDb();
+        return db ? readPayers(db) : null;
+      },
+      feePhoneKey,
+    );
+    freeNudgePlan.candidates = nudgePayers.stage1;
+    freeNudge2Plan.candidates = nudgePayers.stage2;
     const nudgesHeld = nudgeGate.held.stage1 + nudgeGate.held.stage2 > 0;
     if (nudgesHeld) {
       console.log(`[payment-reminder] free nudges held: their templates are not approved (stage1=${nudgeGate.held.stage1} stage2=${nudgeGate.held.stage2})`);
@@ -830,15 +841,19 @@ export async function GET(req: NextRequest) {
         settled: welcomePlan.settle.length + welcomeOptedOut.length + welcomeOff.length,
         skipped: welcomePlan.skipped,
       },
-      // The free nudges' flag, nudge_templates_approved, in every response.
+      // The nudges' flag, call_nudge_templates_approved, in every response.
       // `approved` is null when no nudge was due, so it was not read. `held` is
       // how many were due and did not go because it is off; `noLeadId` how many
-      // were left out because their row has no usable lead id. Counts only.
+      // were left out because their row has no usable lead id; `paidFee` how
+      // many have a call fee; `heldForPayers` how many wait because the fees
+      // could not be read. Counts only.
       freeNudgeApproval: {
         approved: nudgeTemplatesApproved,
         reason: nudgesHeld ? "held: the nudge templates are not approved" : "",
         held: nudgeGate.held,
         noLeadId: { stage1: freeNudgePlan.skipped.noLeadId, stage2: freeNudge2Plan.skipped.noLeadId },
+        paidFee: nudgePayers.paid,
+        heldForPayers: nudgePayers.held,
       },
       // The free nudges' Cal.com check (B7), in every response. `open: false`
       // means no free nudge went out this run. `recentBookedPhones` is how many
@@ -894,24 +909,25 @@ export async function GET(req: NextRequest) {
       wouldUseTemplate: template,
     });
 
-    // THE AUTOMATIC JOBS (lib/jobs): the Fathom heartbeat, sale record, roadmap,
-    // confirm reminder, report reading, Blocker Map, follow-ups and the health
+    // THE AUTOMATIC JOBS (lib/jobs): the Fathom heartbeat, call fee, sale record,
+    // roadmap, confirm reminder, report reading, Blocker Map, follow-ups and the health
     // dot. A live run runs them last, after the owner's alert and the
     // heartbeat, so their outside calls can never starve either, and only on
     // a run that sent nothing else: a run with messages leaves them for the
-    // next poll. Each one is behind its own switch, and a live run runs them
-    // only when the worker variable AUTOMATION_JOBS is "on". A dry run always
+    // next poll. Each one is behind its own switch, and a live run runs all of
+    // them only when the worker variable AUTOMATION_JOBS is "on": without it,
+    // the call fee's job alone (lib/jobs/index). A dry run always
     // plans them and sends nothing. Each job reads the STOP list for its own
     // candidates only (unreadable: that job sends nothing). Cal.com's live
     // bookings come from this run's read above (null when it failed).
-    const runJobs = async (takeSend: () => boolean): Promise<JobResult[] | null> => {
-      if (!dryRun && process.env.AUTOMATION_JOBS !== "on") return null;
+    const runJobs = async (takeSend: () => boolean): Promise<JobResult[]> => {
       const jobs = await runAllJobs({
         now: runAt, dryRun, takeSend, db: getLedgerDb, sheet: { header, rows: sheetRows }, optedOut: (phones) => optedOutSet([...phones]),
         messagesOff,
         calBookings: callGate?.activeStarts ?? null,
+        pollBookings: cal?.state.pollBookings ?? null,
         hasRoom: (who) => roomFor("extra", who),
-      });
+      }, { all: dryRun || process.env.AUTOMATION_JOBS === "on" });
       for (const j of jobs) {
         if (j.error || j.sent || j.failed) {
           console.log(`[payment-reminder] job ${j.job} sent=${j.sent} failed=${j.failed}${j.error ? ` error=${j.error}` : ""}`);

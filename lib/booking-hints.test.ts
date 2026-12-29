@@ -212,9 +212,10 @@ test("the fallback order: booking metadata wins, then the request cookie, and th
   assert.deepEqual(firstSignal(["metadata", "  "], ["cookie", undefined], ["hint", null]), { value: "", source: "none" });
 });
 
-test("cal-webhook reads fbc/fbp as metadata, then cookie, then hint, and the user data uses those picks", () => {
-  assert.match(CAL, /const fbcPick = firstSignal\(\['metadata', metaValue\(metadata, 'fbc'\)\], \['cookie', getCookieFromReq\(req, '_fbc'\)\], \['hint', hint\?\.fbc\]\)/);
-  assert.match(CAL, /const fbpPick = firstSignal\(\['metadata', metaValue\(metadata, 'fbp'\)\], \['cookie', getCookieFromReq\(req, '_fbp'\)\], \['hint', hint\?\.fbp\]\)/);
+test("Schedule reads fbc/fbp as metadata, then cookie, then hint, and the user data uses those picks", () => {
+  assert.match(CAL, /const fbcPick = firstSignal\(\['metadata', metaValue\(metadata, 'fbc'\)\], \['cookie', opts\.cookie\?\.\('_fbc'\)\], \['hint', hint\?\.fbc\]\)/);
+  assert.match(CAL, /const fbpPick = firstSignal\(\['metadata', metaValue\(metadata, 'fbp'\)\], \['cookie', opts\.cookie\?\.\('_fbp'\)\], \['hint', hint\?\.fbp\]\)/);
+  assert.match(CAL_ROUTE, /await sendSchedule\(payload, \{ cookie: \(cookieName\) => getCookieFromReq\(req, cookieName\) \}\)/, "the cookies are the webhook request's");
   assert.match(CAL, /const fbc = fbcPick\.value\s+const fbp = fbpPick\.value/);
   const read = CAL.indexOf("const hint = await readBookingHint(");
   assert.ok(read > 0 && read < CAL.indexOf("const fbcPick = "), "the hint is read before the picks");
@@ -340,7 +341,9 @@ test("the lazy DDL and migrations/0012 describe the same table", () => {
 // ── Wiring: quiz-lead saves it, cal-webhook uses it ──────────────────────────
 
 const QUIZ = src("app/api/quiz-lead/route.ts");
-const CAL = src("app/api/cal-webhook/route.ts");
+/** Schedule is built and sent here, for /api/cal-webhook and the five-minute job. */
+const CAL = src("lib/fee-schedule.ts");
+const CAL_ROUTE = src("app/api/cal-webhook/route.ts");
 
 test("quiz-lead saves the hint only inside the verified after() block, from her own request", () => {
   const fence = QUIZ.lastIndexOf("if (str(payload.phone) && !unverified) {"); // the last: the first is sendToMeta's
@@ -374,7 +377,7 @@ test("quiz-lead reads her cookies at the top of POST, guarded; nothing in after(
   assert.match(QUIZ, /const userAgent = getUserAgent\(req\);/);
 });
 
-test("cal-webhook puts the hint's IP and user agent on the Schedule", () => {
+test("the hint's IP and user agent go on the Schedule", () => {
   const read = CAL.indexOf("readBookingHint(await getLedgerDb(), metaValue(metadata, 'leadId'), Date.now())");
   const build = CAL.indexOf("const userData = buildUserData({", read);
   assert.ok(read > 0 && build > read, "the hint is read before the user data is built");
@@ -386,7 +389,7 @@ test("cal-webhook puts the hint's IP and user agent on the Schedule", () => {
 });
 
 test("cal-webhook still never reads Cal.com's own IP or user agent, and logs only which signals arrived", () => {
-  assert.doesNotMatch(CAL, /getClientIp\(|getUserAgent\(/);
-  assert.match(CAL, /console\.log\(`\[cal-webhook\] device hint uid=\$\{uid\}: \$\{describeHint\(hint\)\} fbc_from=\$\{fbcPick\.source\} fbp_from=\$\{fbpPick\.source\}`\)/);
+  for (const s of [CAL, CAL_ROUTE]) assert.doesNotMatch(s, /getClientIp\(|getUserAgent\(/);
+  assert.match(CAL, /console\.log\(`\[schedule\] device hint uid=\$\{uid\}: \$\{describeHint\(hint\)\} fbc_from=\$\{fbcPick\.source\} fbp_from=\$\{fbpPick\.source\}`\)/);
   assert.doesNotMatch(CAL, /console\.[a-z]+\([^)]*hint\?\.(ip|ua)/, "the values themselves are never logged");
 });

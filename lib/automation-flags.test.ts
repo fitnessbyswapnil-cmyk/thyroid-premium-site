@@ -48,7 +48,7 @@ function fakeD1(opts: { failReads?: boolean } = {}) {
 
 const allOff = () => Object.fromEntries(FLAG_KEYS.map((k) => [k, false]));
 
-test("the thirteen switches, all known, and the three reserved ones", () => {
+test("the fourteen switches, all known, and the three reserved ones", () => {
   assert.deepEqual([...FLAG_KEYS], [
     "thank_you_auto",
     "thank_you_template_approved",
@@ -61,8 +61,9 @@ test("the thirteen switches, all known, and the three reserved ones", () => {
     "show_up_templates_approved",
     "result_buttons_template_approved",
     "band_routing",
-    "nudge_templates_approved",
     "cancel_page_template_approved",
+    "fee_received_template_approved",
+    "call_nudge_templates_approved",
   ]);
   for (const k of FLAG_KEYS) assert.ok(isFlagKey(k));
   for (const bad of ["", "thank_you", "flag:thank_you_auto", "THANK_YOU_AUTO", null, 1, undefined]) assert.equal(isFlagKey(bad), false);
@@ -134,22 +135,23 @@ test("the booking reminder and cancel message switches: off in a database alread
   await setFlag("thank_you_auto", true, d.db);
   await setFlag("show_up_templates_approved", true, d.db);
   const put = d.sql.prepare("INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, 1)");
-  put.run("flag:nudge_template_approved", "on");
-  put.run("flag:free_booking_nudge_v2", "on");
+  // The switch of the reminders these two replaced: it opens nothing.
+  put.run("flag:nudge_templates_approved", "on");
+  put.run("flag:call_nudge_day1_v1", "on");
   put.run("flag:cancel_page_templates_approved", "on");
-  put.run("mode:nudge_templates_approved", "on");
+  put.run("mode:call_nudge_templates_approved", "on");
   put.run("mode:cancel_page_template_approved", "on");
   let flags = await readFlags(d.db);
-  assert.equal(flags.nudge_templates_approved, false);
+  assert.equal(flags.call_nudge_templates_approved, false);
   assert.equal(flags.cancel_page_template_approved, false);
 
-  await setFlag("nudge_templates_approved", true, d.db);
+  await setFlag("call_nudge_templates_approved", true, d.db);
   flags = await readFlags(d.db);
-  assert.deepEqual([flags.nudge_templates_approved, flags.cancel_page_template_approved], [true, false]);
-  await setFlag("nudge_templates_approved", false, d.db);
+  assert.deepEqual([flags.call_nudge_templates_approved, flags.cancel_page_template_approved], [true, false]);
+  await setFlag("call_nudge_templates_approved", false, d.db);
   await setFlag("cancel_page_template_approved", true, d.db);
   flags = await readFlags(d.db);
-  assert.deepEqual([flags.nudge_templates_approved, flags.cancel_page_template_approved], [false, true]);
+  assert.deepEqual([flags.call_nudge_templates_approved, flags.cancel_page_template_approved], [false, true]);
 });
 
 test("a read that fails is every switch off for the senders, and an error for the admin screen", async () => {
@@ -195,9 +197,9 @@ test("the admin screen has a row for every switch, and the route refuses the res
 test("the booking reminder and cancel message rows name their templates and say what happens until they are approved", () => {
   const ui = readFileSync(new URL("../app/admin/AutomationToggles.tsx", import.meta.url), "utf8");
   const row = (k: FlagKey) => ui.match(new RegExp(`\\n  ${k}: \\{\\n([\\s\\S]*?)\\n  \\},`))?.[1] ?? "";
-  const nudge = row("nudge_templates_approved");
+  const nudge = row("call_nudge_templates_approved");
   assert.match(nudge, /kind: "approval"/);
-  assert.match(nudge, /template: "free_booking_nudge_v2 and free_booking_nudge_day3_v2"/);
+  assert.match(nudge, /template: "call_nudge_day1_v1 and call_nudge_day3_v1"/);
   assert.match(nudge, /Off: neither goes\./);
   assert.match(nudge, /women from the last 10 days who have not booked get theirs/);
   assert.match(nudge, /until: "Until it is, neither reminder goes\."/);
@@ -206,7 +208,12 @@ test("the booking reminder and cancel message rows name their templates and say 
   assert.match(cancel, /template: "booking_cancelled_v3"/);
   assert.match(cancel, /your own booking page instead of Cal\.com/);
   assert.match(cancel, /until: "Until it is, the cancel message goes as it does today\."/);
-  for (const text of [nudge, cancel]) assert.doesNotMatch(text, /[\u2013\u2014]/);
+  const fee = row("fee_received_template_approved");
+  assert.match(fee, /kind: "approval"/);
+  assert.match(fee, /template: "call_fee_received_v1"/);
+  assert.match(fee, /until: "Until it is, this message does not go\."/);
+  assert.doesNotMatch(ui, /[^_]nudge_templates_approved/, "the old row is gone");
+  for (const text of [nudge, cancel, fee]) assert.doesNotMatch(text, /[\u2013\u2014]/);
   // The confirm step uses the row's own sentence; a row without one keeps the usual words.
   assert.match(ui, /\{row\.until \?\? "Until it is, sends fall back to your phone\."\}/);
 });

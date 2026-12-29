@@ -857,7 +857,7 @@ test("/api/cal-webhook writes CREATED booking state before the Meta path, and on
   const at = route.indexOf(call);
   assert.ok(at >= 0, "CREATED does not write booking state");
   assert.ok(at > route.indexOf("processedUids.add(uid)"), "after the uid set");
-  assert.ok(at < route.indexOf("sendCAPIEvent('Schedule'"), "before the Schedule send, so a Meta throw cannot skip it");
+  assert.ok(at < route.indexOf("await sendSchedule(payload"), "before the Schedule send, so a Meta throw cannot skip it");
   assert.ok(route.slice(0, at).trimEnd().endsWith("if (sig === 'valid') {"), "behind the signature check");
 });
 
@@ -1210,7 +1210,9 @@ test("the production binding wires the cancel sender and the Cal.com live-bookin
   const start = route.indexOf("trigger === 'BOOKING_CANCELLED' || trigger === 'BOOKING_RESCHEDULED'");
   const end = route.indexOf("return NextResponse.json({ ok: true, queued: trigger })", start);
   assert.ok(start > 0 && end > start);
-  assert.doesNotMatch(route.slice(start, end), /sendCAPIEvent|buildUserData/);
+  assert.doesNotMatch(route.slice(start, end), /sendCAPIEvent|buildUserData|sendSchedule/);
+  // Her fee follows the booking there, after the answer to Cal.com.
+  assert.match(route.slice(start, end), /after\(\(\) => followFee\(trigger, statePayload\)\)/);
 });
 
 // ── The owner's alert after a cancel or a move (lib/owner-alert) ────────────

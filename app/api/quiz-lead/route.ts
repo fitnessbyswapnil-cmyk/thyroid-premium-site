@@ -71,7 +71,7 @@ type QuizLeadPayload = {
    * Which side of the /decode gate she landed on (lib/decode-gate.ts):
    * "eligible" (starting this week or month), "nurture_timing" ("not now": a
    * month or two out, or just exploring) or "nurture_money" ("Not right now"
-   * to the budget question). Eligible sees the free booking; the other two see
+   * to the budget question). Eligible sees the booking card; the other two see
    * their score and no booking. Absent for every other entry point.
    *
    * A gated lead is still a lead. She gets her row, her QuizComplete and her

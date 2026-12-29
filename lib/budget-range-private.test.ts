@@ -9,9 +9,10 @@
  *  - the quiz gate (submitGate, cut out of app/decode/DecodeQuiz.tsx) into the
  *    real POST /api/quiz-lead: Lead and QuizComplete;
  *  - the booking card (submit, cut out of app/schedule/ScheduleClient.tsx),
- *    then what app/session-booked/page.tsx hands Cal.com, then the booked page;
- *  - what Cal.com hands back, into the real POST /api/cal-webhook: Schedule,
- *    the ideal-client check and the owner's own WhatsApp alert;
+ *    then what app/session-booked/page.tsx hands Cal.com;
+ *  - what Cal.com hands back, with her call fee paid, into the real POST
+ *    /api/cal-webhook: Schedule, the ideal-client check and the owner's own
+ *    WhatsApp alert; then the booked page, which asks whether Schedule is due;
  *  - every address she was on, into the real POST /api/events: PageView;
  *  - after the call: CallHeld, refused once and sent again from the ledger, and
  *    the programme Purchase, both reading her row.
@@ -35,6 +36,9 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
+import { CALL_FEE } from "../app/lib/pricing.ts";
+import { feeOrderId } from "./call-fee.ts";
+import { settlePaid } from "./call-fee-store.ts";
 import { sqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -121,6 +125,7 @@ const { sendToCAPI } = await import("./server-tracking.ts");
 type Route = { POST: (req: Request) => Promise<Response> };
 const quizLead = (await import("../app/api/quiz-lead/route.ts")) as unknown as Route;
 const events = (await import("../app/api/events/route.ts")) as unknown as Route;
+const scheduleAnswer = (await import("../app/api/call-fee/schedule/route.ts")) as { GET: (req: Request) => Promise<Response> };
 /** The webhook as one server process holds it: a new name has an empty memory. */
 const calWebhook = async (process: string) => (await import(`../app/api/cal-webhook/route.ts?${process}`)) as unknown as Route;
 
@@ -200,6 +205,7 @@ before(() => {
       if (refuseOnce && body.includes(`"${refuseOnce}"`)) { refuseOnce = ""; return Response.json({ error: { message: "down" } }, { status: 500 }); }
       return Response.json({ events_received: 1 });
     }
+    if (pathname === "/api/call-fee/schedule") return scheduleAnswer.GET(new Request(`${SITE}${url}`));
     assert.ok(url === "/api/quiz-lead" || url === "/api/consent", `nothing else is called: ${url}`);
     toSite.push({ url, body: JSON.parse(body) });
     if (url === "/api/consent") return Response.json({ ok: true });
@@ -264,13 +270,16 @@ async function journey(budget: string, score: number): Promise<Sent> {
   const sheet = { sheets: leadsTab(cells), sheetId: "sheet-test" };
   g.__private.sheet = () => sheet;
 
-  // The booking card, with this tab's storage and without it.
+  // The booking card, with this tab's storage and without it: what it keeps before
+  // she pays, then where the server's answer sends her.
   for (const store of [session, null]) {
-    await (cut(CARD, "const submit = useCallback(", ", [f, busy, recordingOk, slot]);", {
-      busy: false, f: { name: "Test", phone: PHONE, email: EMAIL, thyroid: "Yes" }, phoneOnCard: true, existingLeadId: leadId, extraAnswers: posted,
+    const card = {
+      f: { name: "Test", phone: PHONE, email: EMAIL, thyroid: "Yes" }, phoneOnCard: true, existingLeadId: leadId, leadId, extraAnswers: posted,
       slot: SLOT, isSlot, recordingOk: true, NATIVE_BOOKING_KEY, keepBookingLead, handoffStore: () => store, pushDL: analytics.pushDL, ...ads, window: win,
-      persistUserIdentity: NOTHING, setErrs: NOTHING, setEditing: NOTHING, setFormErr: NOTHING, setBusy: NOTHING,
-    }) as () => Promise<void>)();
+      persistUserIdentity: NOTHING, setErrs: NOTHING, setEditing: NOTHING, setFormErr: NOTHING, setOpening: NOTHING, setNotNow: NOTHING, TRY_AGAIN_TEXT: "",
+    };
+    assert.equal((cut(CARD, "const save = ", ";\n\n  /** Runs on every tap", card) as () => unknown)(), true);
+    (cut(CARD, "const onState = ", ";\n\n  /", card) as (s: Obj) => void)({ state: "open" });
     addresses.push(win.location.href);
   }
 
@@ -286,19 +295,25 @@ async function journey(budget: string, score: number): Promise<Sent> {
     writeHandoff: handoff.writeHandoff, handoffStore: () => session, window: win,
   }) as (date: string, time: string, uid: string) => void)("Tuesday, 29 December 2026", "11:00 am", UID);
   addresses.push(win.location.href);
-  const got = handoff.readHandoff(session, Date.now());
-  cut(BOOKED, "// (lib/booking-handoff).\n", "return () => clearTimeout(t);", {
-    scheduleFiredRef: { current: false }, uid: got?.uid ?? "", name: got?.name ?? "", handoff: got,
-    scheduleDecision: handoff.scheduleDecision, claimScheduleOnce: analytics.claimScheduleOnce, trackSchedule: analytics.trackSchedule,
-  }, (code) => code);
 
-  // Cal.com hands the booking back, with the metadata it was given.
+  // Her call fee is paid. Cal.com hands the booking back, with the metadata it was given.
+  assert.equal(await settlePaid(db, { orderId: feeOrderId(leadId, NOW)!, amount: CALL_FEE, paidAt: NOW, now: NOW }), "paid");
   const metadata = Object.fromEntries(Object.entries(cal).flatMap(([k, v]) => { const m = /^metadata\[(.+)\]$/.exec(k); return m ? [[m[1], v]] : []; }));
   const booking = JSON.stringify({ triggerEvent: "BOOKING_CREATED", payload: { uid: UID, startTime: SLOT, attendees: [{ name: "Test", email: EMAIL, phoneNumber: `+91${PHONE}` }], metadata } });
   const signature = createHmac("sha256", "test").update(booking).digest("hex");
   const { POST } = await calWebhook(`score${score}`);
   assert.equal((await POST(new Request(`${SITE}/api/cal-webhook`, { method: "POST", body: booking, headers: { "x-cal-signature-256": signature } }))).status, 200);
   await runJobs();
+
+  // The booked page asks whether Schedule is due, and pushes it.
+  const got = handoff.readHandoff(session, Date.now());
+  let answered: Promise<unknown> = Promise.resolve();
+  cut(BOOKED, "// (lib/booking-handoff).\n", "return () => clearTimeout(t);", {
+    scheduleFiredRef: { current: false }, uid: got?.uid ?? "", name: got?.name ?? "", handoff: got,
+    scheduleIsDue: (uid: string) => (answered = handoff.scheduleIsDue(uid)),
+    scheduleDecision: handoff.scheduleDecision, claimScheduleOnce: analytics.claimScheduleOnce, trackSchedule: analytics.trackSchedule,
+  }, (code) => code);
+  await answered;
 
   // One PageView for every address she was on.
   for (const address of addresses) {
@@ -399,6 +414,6 @@ test("every file that sends an event to Meta is run above: a new one is added to
   const files = ["app", "lib"].flatMap((dir) => (readdirSync(join(root, dir), { recursive: true }) as string[]).map((f) => `${dir}/${f}`));
   const senders = files.filter((f) => /\.tsx?$/.test(f) && !/\.test\.ts$/.test(f) && /import\s*\{[^}]*\bsend(?:CAPIEvent|ToCAPI)\b[^}]*\}\s*from\s*["'][^"']*server-tracking/.test(read(f)));
   assert.deepEqual(senders.sort(), [
-    "app/api/cal-webhook/route.ts", "app/api/cron/meta-retry/route.ts", "app/api/events/route.ts", "app/api/quiz-lead/route.ts", "lib/call-held.ts", "lib/meta-conversion.ts",
+    "app/api/cron/meta-retry/route.ts", "app/api/events/route.ts", "app/api/quiz-lead/route.ts", "lib/call-held.ts", "lib/fee-schedule.ts", "lib/meta-conversion.ts",
   ]);
 });

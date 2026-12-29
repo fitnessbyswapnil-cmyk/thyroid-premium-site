@@ -45,6 +45,7 @@ import { CONFIRM_SALE_WORDS } from "@/lib/confirm-sale";
 import { NO_QUIZ_ROW_LABEL } from "@/lib/sale-place";
 import { SCORECARD_KEYS, SCORECARD_LABEL, type ScorecardKey } from "@/lib/scorecard";
 import { callOutcomeBody, deskPost as post } from "./desk-post";
+import { CallPrep, FeeTap } from "./CallFee";
 
 export type CardHooks = {
   adminKey: string;
@@ -731,6 +732,8 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
   const [more, setMore] = useState(false);
   const tucked = splitForMore(card.secondary);
   const hasMore = tucked.more.length > 0 || !!card.phone || showNotes || showSummary;
+  // The call fee (lib/fee-desk). A woman whose coming call is already covered needs no free pass.
+  const feeCovers = (card.fee?.kind === "paid" || card.fee?.kind === "waived") && nowMs < start;
   const deskRow = (!!hooks.desk && !!card.itemKey && !!card.phone) || !!card.wa;
 
   return (
@@ -757,6 +760,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
           <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 4, lineHeight: 1.5 }}>{card.context}</div>
           {/* Her money answer from the quiz, in her words (owner, 28-Dec-2026). */}
           {card.answers?.budget ? <div style={{ fontSize: FS.sm, color: t.ink2, lineHeight: 1.5 }}>Can invest: {card.answers.budget}</div> : null}
+          {beforeCall ? <CallPrep t={t} card={card} /> : null}
         </div>
         <div style={{ flex: "none", paddingTop: 2, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
           <StatusPill t={t} tone={pill.tone} title={card.stageLabel}>
@@ -813,6 +817,13 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
           {tucked.shown.map((a) => (
             <ActionView key={`${a.id}:${a.label}`} t={t} card={card} action={a} hooks={hooks} tools={tools} nowMs={nowMs} role="secondary" />
           ))}
+        </div>
+      ) : null}
+
+      {/* The call is over and used her fee: when he was the one who missed it, she keeps the fee. */}
+      {card.fee?.missedOrderId ? (
+        <div style={{ marginTop: 12 }}>
+          <FeeTap t={t} label="I missed this call" body={{ action: "he_missed", orderId: card.fee.missedOrderId }} name={card.name} hooks={hooks} variant="secondary" />
         </div>
       ) : null}
 
@@ -881,6 +892,9 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
           <Button t={t} variant="quiet" size="sm" busy={tools.busy.summary} title="Make her summary PDF again" onClick={() => void tools.makeSummary()}>
             Summary
           </Button>
+        ) : null}
+        {card.leadId && !feeCovers ? (
+          <FeeTap t={t} label="Let her book without the fee" body={{ action: "waive", leadId: card.leadId }} name={card.name} hooks={hooks} variant="quiet" />
         ) : null}
       </div>
 

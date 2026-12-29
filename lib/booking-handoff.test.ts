@@ -3,21 +3,22 @@
  *
  * /session-booked stores a confirmed booking in this tab's sessionStorage and
  * opens /booking-confirmed with a bare address. The booked page reads it back,
- * shows her name and slot, and pushes `schedule` once, with `schedule_<uid>`,
- * the id /api/cal-webhook sends. Without a readable hand-off it shows its plain
- * heading and pushes nothing.
+ * shows her name and slot, asks the server whether this booking's Schedule is
+ * due, and then pushes `schedule` once, with `schedule_<uid>`, the id
+ * /api/cal-webhook sends. Without a readable hand-off it shows its plain
+ * heading, asks nothing and pushes nothing.
  *
  * The guard is tested BOTH ways:
  *  - SENT: a hand-off is present → exactly one `schedule`, id `schedule_<uid>`;
- *  - BLOCKED: no hand-off, an expired one, or one whose uid is not a booking
- *    uid → no `schedule`, and no claim is spent.
+ *  - BLOCKED: no hand-off, an expired one, one whose uid is not a booking uid,
+ *    or a server that does not say "send" → no `schedule`, and no claim is spent.
  *
  * The second half runs app/lib/analytics.ts against a fake browser, as
  * lib/owner-device-guard.test.ts does, through the same four calls the booked
  * page makes. The last part reads the two pages as text, so those four calls
  * cannot drift from what is tested here. Every name and id here is made up.
  */
-import { test, beforeEach } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ import {
   BOOKING_HANDOFF_MAX_AGE_MS,
   readHandoff,
   scheduleDecision,
+  scheduleIsDue,
   writeHandoff,
 } from "./booking-handoff.ts";
 import { OWNER_DEVICE_MARKER } from "./pageview-beacon.ts";
@@ -167,6 +169,49 @@ test("scheduleDecision BLOCKED: already claimed → do not fire", () => {
   });
 });
 
+// ── scheduleIsDue: the question the booked page asks ─────────────────────────
+
+/** What the server answers, first one first; the last one is repeated. */
+let answers: (string | number | Error)[];
+let asked: string[];
+/** How long the page waited, in all. */
+let waited: number;
+const clock = { now: () => NOW + waited, wait: async (ms: number) => { waited += ms; } };
+const isDue = (uid: string) => scheduleIsDue(uid, clock);
+
+const realFetch = globalThis.fetch;
+beforeEach(() => {
+  answers = ["send"]; asked = []; waited = 0;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    assert.equal(init.cache, "no-store");
+    asked.push(url);
+    const a = answers.length > 1 ? answers.shift()! : answers[0];
+    if (a instanceof Error) throw a;
+    return typeof a === "number" ? new Response("<html>", { status: a }) : new Response(a.startsWith("{") ? a : JSON.stringify({ schedule: a }));
+  }) as typeof fetch;
+});
+after(() => { globalThis.fetch = realFetch; });
+
+test("scheduleIsDue asks once when the server knows: send is yes, no is no", async () => {
+  assert.equal(await isDue(UID), true);
+  answers = ["no"];
+  assert.equal(await isDue(UID), false);
+  assert.deepEqual([asked, waited], [Array(2).fill(`/api/call-fee/schedule?uid=${UID}`), 0]);
+});
+
+test("scheduleIsDue asks again every 2 to 3 seconds while the answer is later, an error or unreadable", async () => {
+  answers = ["later", 500, new Error("offline"), "{not json", "{}", "null", "send"];
+  assert.equal(await isDue(UID), true);
+  assert.equal(asked.length, 7);
+  assert.ok(waited / 6 >= 2000 && waited / 6 <= 3000, `${waited / 6} ms between two questions`);
+});
+
+test("scheduleIsDue gives up after about 45 seconds, and then it is a no", async () => {
+  answers = ["later"];
+  assert.equal(await isDue(UID), false);
+  assert.ok(waited > 40_000 && waited <= 45_000, `${waited} ms`);
+});
+
 // ── The two pages, through the real analytics code ──────────────────────────
 
 /** What /session-booked's handleBooked does with a confirmed booking. */
@@ -175,10 +220,10 @@ function calendarPageBooked(booking: typeof BOOKING, nowMs: number) {
 }
 
 /** What /booking-confirmed does on load (the lines the source test below pins). */
-function bookedPageLoad(nowMs: number) {
+async function bookedPageLoad(nowMs: number) {
   const handoff = readHandoff(sessionStore, nowMs);
   const { uid, name } = handoff ?? { uid: "", name: "" };
-  if (uid) {
+  if (uid && (await isDue(uid))) {
     const decision = scheduleDecision({ handoff, alreadyClaimed: !A.claimScheduleOnce(uid) });
     if (decision.fire) {
       A.trackSchedule(
@@ -190,9 +235,9 @@ function bookedPageLoad(nowMs: number) {
   return handoff;
 }
 
-test("SENT: a booking handed over fires exactly one schedule, with the id it always had", () => {
+test("SENT: a booking handed over fires exactly one schedule, with the id it always had", async () => {
   calendarPageBooked(BOOKING, NOW);
-  const shown = bookedPageLoad(NOW + 1000);
+  const shown = await bookedPageLoad(NOW + 1000);
   assert.deepEqual(shown, BOOKING, "the page has her name and slot to show");
   assert.deepEqual(win.dataLayer.map((p) => p.event), ["schedule"], "one push, and it is the schedule");
   const [p] = win.dataLayer;
@@ -205,66 +250,79 @@ test("SENT: a booking handed over fires exactly one schedule, with the id it alw
   for (const slot of [BOOKING.date, BOOKING.time, BOOKING.name]) assert.ok(!pushed.includes(slot), `"${slot}" is not in the push`);
 });
 
-test("SENT once: a reload, a second tab and a later visit fire nothing more for the same booking", () => {
+test("SENT once: a reload, a second tab and a later visit fire nothing more for the same booking", async () => {
   calendarPageBooked(BOOKING, NOW);
-  bookedPageLoad(NOW + 1000);
-  bookedPageLoad(NOW + 5000); // reload in the same tab: the hand-off is still there
+  await bookedPageLoad(NOW + 1000);
+  await bookedPageLoad(NOW + 5000); // reload in the same tab: the hand-off is still there
   assert.equal(only("schedule").length, 1);
   session.clear(); // a new tab has no hand-off
-  bookedPageLoad(NOW + 6000);
+  await bookedPageLoad(NOW + 6000);
   assert.equal(only("schedule").length, 1);
   // Even a fresh hand-off for the same uid cannot fire it again: the claim is durable.
   calendarPageBooked(BOOKING, NOW + 7000);
-  bookedPageLoad(NOW + 8000);
+  await bookedPageLoad(NOW + 8000);
   assert.equal(only("schedule").length, 1, "one booking, one schedule");
 });
 
-test("BLOCKED: no hand-off (a bare or typed address) fires no schedule and spends no claim", () => {
+test("BLOCKED: no hand-off (a bare or typed address) fires no schedule and spends no claim", async () => {
   // Whatever the address carries is never read: only sessionStorage is.
   win.location.search = `?uid=${UID}&name=Test%20Lead&date=x&time=y`;
-  assert.equal(bookedPageLoad(NOW), null);
+  assert.equal(await bookedPageLoad(NOW), null);
   assert.deepEqual(win.dataLayer, [], "nothing is pushed");
   assert.equal(local.size, 0, "no claim was written");
   assert.equal(session.size, 0);
   // So a real booking with that uid, afterwards, still fires its one schedule.
   win.location.search = "";
   calendarPageBooked(BOOKING, NOW + 1000);
-  bookedPageLoad(NOW + 2000);
+  await bookedPageLoad(NOW + 2000);
   assert.equal(only("schedule").length, 1);
   assert.equal(only("schedule")[0].event_id, `schedule_${UID}`);
 });
 
-test("BLOCKED: an expired hand-off, or one whose uid was altered, fires no schedule", () => {
+test("BLOCKED: an expired hand-off, or one whose uid was altered, fires no schedule", async () => {
   calendarPageBooked(BOOKING, NOW);
-  assert.equal(bookedPageLoad(NOW + 31 * MINUTE), null, "31 minutes later");
+  assert.equal(await bookedPageLoad(NOW + 31 * MINUTE), null, "31 minutes later");
   assert.deepEqual(win.dataLayer, []);
 
   for (const uid of ["bk uid 1", "x".repeat(200), "", "bk_uid_1&event=schedule"]) {
     session.set(BOOKING_HANDOFF_KEY, JSON.stringify({ ...BOOKING, uid, at: NOW }));
-    assert.equal(bookedPageLoad(NOW), null, JSON.stringify(uid.slice(0, 24)));
+    assert.equal(await bookedPageLoad(NOW), null, JSON.stringify(uid.slice(0, 24)));
   }
   session.set(BOOKING_HANDOFF_KEY, "{not json");
-  assert.equal(bookedPageLoad(NOW), null);
+  assert.equal(await bookedPageLoad(NOW), null);
   assert.deepEqual(win.dataLayer, [], "nothing was pushed for any of them");
   assert.equal(local.size, 0, "and no claim was spent");
 });
 
-test("BLOCKED where sessionStorage is refused: no browser schedule; the server Schedule carries the same id", () => {
+test("BLOCKED where sessionStorage is refused: no browser schedule; the server Schedule carries the same id", async () => {
   // The calendar page cannot store it, so the booked page has nothing to read.
   assert.equal(writeHandoff(THROWS, BOOKING, NOW), false);
   assert.equal(readHandoff(THROWS, NOW), null);
   assert.deepEqual(scheduleDecision({ handoff: null, alreadyClaimed: false }), { fire: false, reason: "no_handoff" });
-  // /api/cal-webhook builds the same id from the same uid, so the booking is
+  // The server builds the same id from the same uid, so the booking is
   // still counted once (lib/no-health-words.test.ts B4 pins that line).
-  const cal = readFileSync(join(import.meta.dirname, "..", "app/api/cal-webhook/route.ts"), "utf8");
+  const cal = readFileSync(join(import.meta.dirname, "fee-schedule.ts"), "utf8");
   assert.match(cal, /const eventId = `schedule_\$\{uid\}`/);
 });
 
-test("the owner's own device still pushes owner_test, not schedule, for a handed-over booking", () => {
+test("BLOCKED: the server says no, or never decides: no schedule and no claim, so a later yes still fires once", async () => {
+  calendarPageBooked(BOOKING, NOW);
+  for (const answer of ["no", "later", 500]) {
+    answers = [answer];
+    await bookedPageLoad(NOW + 1000);
+  }
+  assert.deepEqual([win.dataLayer, local.size], [[], 0]);
+  answers = ["later", "send"];
+  await bookedPageLoad(NOW + 2000);
+  await bookedPageLoad(NOW + 3000);
+  assert.deepEqual(only("schedule").map((p) => p.event_id), [`schedule_${UID}`]);
+});
+
+test("the owner's own device still pushes owner_test, not schedule, for a handed-over booking", async () => {
   local.set(OWNER_DEVICE_MARKER, "1");
   assert.equal(A.ownerDevice(), true);
   calendarPageBooked(BOOKING, NOW);
-  bookedPageLoad(NOW + 1000);
+  await bookedPageLoad(NOW + 1000);
   assert.equal(only("schedule").length, 0);
   assert.deepEqual(win.dataLayer, [{ event: "owner_test", of: "schedule" }]);
 });
@@ -293,13 +351,16 @@ test("the booked page's Schedule block is the one tested above", () => {
   const BLOCK = [
     "    if (!scheduleFiredRef.current && uid) {",
     "      scheduleFiredRef.current = true;",
-    "      const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });",
-    "      if (decision.fire) {",
-    "        trackSchedule(",
-    "          decision.eventId,",
-    '          name ? { first_name: name.split(" ")[0] } : undefined,',
-    "        );",
-    "      }",
+    "      void scheduleIsDue(uid).then((due) => {",
+    "        if (!due) return;",
+    "        const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });",
+    "        if (decision.fire) {",
+    "          trackSchedule(",
+    "            decision.eventId,",
+    '            name ? { first_name: name.split(" ")[0] } : undefined,',
+    "          );",
+    "        }",
+    "      });",
     "    }",
   ].join("\n");
   assert.ok(BOOKED.includes(BLOCK), "the Schedule block was edited: update bookedPageLoad() in this file with it");
@@ -325,11 +386,12 @@ test("the calendar page reads no name, email or phone from its address", () => {
   for (const key of ["email", "customer_email", "phone", "customer_phone", "mobile", "name", "customer_name", "first_name"]) {
     assert.ok(!page.includes(`get("${key}")`), `get("${key}") is back`);
   }
-  // What it does read from the address: the lead id, and (until BK-04 step 7) the order id.
-  const read = [...page.matchAll(/\.get\("([^"]+)"\)/g)].map((m) => m[1]);
+  // What it does read from the address, through idsToAsk: the lead id and the order id.
+  assert.match(page, /idsToAsk\(bookingLinkParams\(handoffStore\(\)\), stored\)/);
+  const ids = code(readFileSync(root("lib/session-booked-view.ts"), "utf8"));
+  const read = [...(page + ids.slice(ids.indexOf("export function idsToAsk("), ids.indexOf("export function savedDetailsAreHers("))).matchAll(/\.get\("([^"]+)"\)/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(read)].sort(), ["leadId", "orderId", "order_id"]);
 });
 
 // ── BK-04 step 7: built only after the owner's check of the payment links' return URLs (OWN-21) ──
-test.todo("BK-04 step 7 (after OWN-21): app/session-booked/page.tsx has no trackPurchase and no order_id");
 test.todo("BK-04 step 7 (after OWN-21): no file imports /api/verify-payment, and /payment-success is a static page");

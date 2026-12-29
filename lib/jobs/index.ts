@@ -8,6 +8,7 @@
  */
 import type { JobCtx, JobResult } from "./types.ts";
 import { runFathomHeartbeatJobs } from "./fathom-heartbeat.ts";
+import { runCallFeeJobs } from "./call-fee.ts";
 import { runReportReadJobs } from "./report-read.ts";
 import { runBlockerMapJobs } from "./blocker-map.ts";
 import { runConfirmReminderJobs } from "./confirm-reminder.ts";
@@ -20,6 +21,7 @@ export type { JobCtx, JobResult } from "./types.ts";
 
 export const JOBS: ReadonlyArray<[string, (ctx: JobCtx) => Promise<JobResult>]> = [
   ["fathom-heartbeat", runFathomHeartbeatJobs],
+  ["call-fee", runCallFeeJobs],
   ["sale-auto", runSaleAutoJobs],
   ["roadmap", runRoadmapJobs],
   ["confirm-reminder", runConfirmReminderJobs],
@@ -29,9 +31,16 @@ export const JOBS: ReadonlyArray<[string, (ctx: JobCtx) => Promise<JobResult>]> 
   ["health", runHealthJobs],
 ];
 
-export async function runAllJobs(ctx: JobCtx): Promise<JobResult[]> {
+/**
+ * Runs with the automatic jobs off too: it looks for payments and bookings no
+ * webhook told us about. Its message has a switch of its own.
+ */
+const ALWAYS = "call-fee";
+
+export async function runAllJobs(ctx: JobCtx, { all = true }: { all?: boolean } = {}): Promise<JobResult[]> {
   const out: JobResult[] = [];
   for (const [job, run] of JOBS) {
+    if (!all && job !== ALWAYS) continue;
     try {
       out.push(await run(ctx));
     } catch (err) {

@@ -45,6 +45,11 @@ export type JobCtx = {
    */
   calBookings?: ReadonlyMap<string, readonly number[]> | null;
   /**
+   * The same bookings as Cal.com sent them, upcoming and recent (no extra
+   * read). null or absent: Cal.com could not be read this run.
+   */
+  pollBookings?: readonly unknown[] | null;
+  /**
    * Is there a place left for one more message before her call at `startMs`
    * (lib/message-limit)? Asked right before each send to a booked woman.
    * Absent: no limit.

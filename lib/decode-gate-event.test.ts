@@ -1,8 +1,8 @@
 /**
  * The dataLayer event for a woman the /decode quiz does not offer a call.
  *
- * Two answers lead there: "Not right now" to the budget question, and a start
- * a month or more away (lib/decode-gate.ts). Both give the one event
+ * Two answers lead there: "Not right now" to the budget question, and "Just
+ * exploring for now" to the timing question (lib/decode-gate.ts). Both give the one event
  * `decode_gate_nurture`, so the dataLayer says that she was not offered a call
  * and never which answer it was.
  *
@@ -51,7 +51,7 @@ const STUBS: Record<string, string> = {
 const requireFromRoot = createRequire(join(root, "package.json"));
 const urlOf = (spec: string): string =>
   spec in STUBS ? `data:text/javascript,${encodeURIComponent(STUBS[spec])}`
-  : pathToFileURL(spec.startsWith("@/lib/") ? join(root, `${spec.slice(2)}.ts`) : requireFromRoot.resolve(spec)).href;
+  : pathToFileURL(/^@\/(app\/)?lib\//.test(spec) ? join(root, `${spec.slice(2)}.ts`) : requireFromRoot.resolve(spec)).href;
 const js = ts
   .transpileModule(SOURCE, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
   .outputText.replace(/(from\s+|import\s+)(["'])([^"'\n]+)\2;/g, (_, kw, q, spec) => `${kw}${q}${urlOf(spec)}${q};`);
@@ -220,24 +220,26 @@ test("not now for money and not now for timing give the same dataLayer, event fo
 });
 
 test("a woman who can book gives no gate event", async () => {
-  const v = new Visit();
-  await v.toScore([CAN_START]);
-  assert.ok(v.shows("ScheduleClient") || v.shows("NextSteps"), "she is offered the call");
-  assert.deepEqual(gateEvents(v), []);
+  for (const start of [CAN_START, "In a month or two"]) {
+    const v = new Visit();
+    await v.toScore([start]);
+    assert.ok(v.shows("ScheduleClient") && v.shows("NextSteps"), "she is offered the call");
+    assert.deepEqual(gateEvents(v), [], start);
+  }
 });
 
 test("back on her link: one event whatever her row and her phone say, and none once she has booked", async () => {
   const back = async (row: Obj, onPhone?: string) => {
     const device = memory();
     if (onPhone) device.setItem("decode_gate_outcome", JSON.stringify({ leadId: "dq_1_a", outcome: onPhone }));
-    const v = new Visit({ link: "dq_1_a", row: { patternScore: 43, ...row }, device });
+    const v = new Visit({ link: "dq_1_a", row: { found: true, patternScore: 43, ...row }, device });
     await v.settle();
     return v;
   };
   const money = await back({ gate: "nurture_money" });
   assert.deepEqual(money.layer, [{ event: "decode_gate_nurture" }]);
   assert.deepEqual((await back({ gate: "nurture_timing" })).layer, money.layer);
-  // The phone kept one reason and her row holds the stricter one.
+  // The phone kept one reason and her row holds the other.
   assert.deepEqual((await back({ gate: "nurture_money" }, "nurture_timing")).layer, money.layer);
   for (const gate of ["nurture_money", "nurture_timing"]) {
     assert.deepEqual((await back({ gate, booked: true, sessionDate: "2 Dec 2026, 11:00" })).layer, [], `${gate}, already booked`);

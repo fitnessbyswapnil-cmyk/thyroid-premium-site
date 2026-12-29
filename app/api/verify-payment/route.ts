@@ -2,7 +2,8 @@
  * GET /api/verify-payment?orderId=...
  *
  * Polls Cashfree to confirm an order is PAID.
- * Used by /payment-success to verify before advancing to /session-booked.
+ * Used by /payment-success to say whether the payment went through. An order
+ * for the call fee is not asked about here (/api/booking-access).
  */
 import { NextRequest, NextResponse } from "next/server";
 

@@ -1,38 +1,33 @@
 "use client";
 
 /**
- * The free booking card: her email, then the calendar.
+ * The booking card: her email and the recording question, then the call fee.
  *
  * Its only caller is the /decode quiz result screen (app/decode/DecodeQuiz.tsx),
- * once for each result that may book: with a report, and without one. The call is
- * free (D1 in audit/intended-flow.md), so there is no checkout here at all.
+ * once for each result that may book: with a report, and without one. The last
+ * step on the card is the pay step (PayStep.tsx), which asks our server for the
+ * order and opens Cashfree.
  *
  * It asks only for what is still missing (9-Dec-2026, WP-A14, QZ-06). She has
  * just typed her name and WhatsApp number at the quiz gate, so the card shows
  * them back on one line with a "Change" control and asks for her email alone.
  * A woman who comes back on her link is shown her first name and asked for her
  * email; her number is not asked again, because her row already holds it.
- * lib/booking-fields.ts holds the rule. Until then the card asked for all
- * three again, thirty seconds after the gate.
+ * lib/booking-fields.ts holds the rule.
  *
- * What it does, in order: writes the sheet row unless the quiz gate already
- * did (existingLeadId), writes NATIVE_BOOKING_KEY so /session-booked can
- * prefill the Cal.com embed, posts her answer to the recording question to
- * /api/consent, then goes to /session-booked, with her lead id kept for this
- * tab (lib/lead-link.ts). It sends no Lead of its own: the quiz gate's Lead is
- * the only one, and /api/events relays PageView only. Schedule comes from
- * /api/cal-webhook on the booking.
+ * What it does before she pays, or leaves for Chrome or WhatsApp to pay, in
+ * order (save): writes NATIVE_BOOKING_KEY so /session-booked can prefill the
+ * Cal.com embed, posts her answer to the recording question to /api/consent,
+ * writes the sheet row unless the quiz gate already did (existingLeadId), and
+ * keeps her lead id for this tab (lib/lead-link.ts). It sends no Lead of its
+ * own: the quiz gate's Lead is the only one, and /api/events relays PageView
+ * only. Schedule comes from /api/cal-webhook on the booking.
  *
- * Until 30-Nov-2026 this was also the pay-first checkout of the retired
- * /schedule page (a Cashfree order, the payment SDK, a checkout event and the
- * hosted payment form as a fallback), bypassed on /decode by a `free` prop.
- * That page and its order route were retired in #216, so the paid leg could
- * only fall through to the hosted payment form. It is removed, along with the
- * prop. The old code is in git history
- * (`git log -p -- app/schedule/ScheduleClient.tsx`).
+ * Cashfree sends her back to /session-booked. This card opens that page itself
+ * when the server says there is nothing to pay now (onState).
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { pushDL } from "@/app/lib/analytics";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
@@ -41,8 +36,11 @@ import { handoffStore } from "@/lib/booking-handoff";
 import { keepBookingLead } from "@/lib/lead-link";
 import { CONSENT_WORDING } from "@/lib/consent-wording";
 import { bookingFieldsToAsk } from "@/lib/booking-fields";
+import type { FeeState } from "@/lib/fee-state";
 import { isSlot, timeLabel } from "@/lib/free-times";
+import { TRY_AGAIN_TEXT } from "@/lib/pay-step";
 import { indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
+import PayStep from "./PayStep";
 
 const BG = "#ffffff";
 const CARD = "#ffffff";
@@ -60,18 +58,32 @@ const THYROID_OPTIONS = [
 
 type Form = { name: string; email: string; phone: string; thyroid: string };
 
+/** The quiz answer that brings the thyroid line before the pay button. */
+const NO_THYROID_ANSWER = "No";
+
+/** Shown in place of the card when the server says her newest answers offer no call. */
+const NOT_NOW = {
+  nurture_money: {
+    title: "Thank you for being honest.",
+    text: "The coaching is a paid programme, so I will not take up your time with a call right now.",
+  },
+  nurture_timing: {
+    title: "Come back when you are ready.",
+    text: "Your score is yours to keep. When you are ready to start, take the quiz again and book your call.",
+  },
+} as const;
+
 /**
  * Copy overrides. /decode passes all of them; the defaults are only a safe
- * fallback and carry no price. `wrapper` exists because /decode already owns a
- * <main> and nesting a second one is invalid.
+ * fallback. `wrapper` exists because /decode already owns a <main> and nesting
+ * a second one is invalid.
  */
 export type ScheduleClientProps = {
   eyebrow?: string;
   heading?: string;
   subheading?: React.ReactNode;
-  ctaLabel?: string;
-  /** Button colour. Defaults to the coral /schedule has always used; /decode's
-   *  quiz passes its own petrol so the button matches the page around it. */
+  /** Colour of the pay step's main button. Defaults to coral; /decode's quiz
+   *  passes its own so the button matches the page around it. */
   ctaBg?: string;
   /** The note under the form. Not rendered when no title is given. */
   rationaleTitle?: string;
@@ -86,7 +98,7 @@ export type ScheduleClientProps = {
   presetThyroid?: string;
   /** Lead already minted upstream (the /decode phone gate). When present this
    *  component posts no second lead row and fires no second Lead event; it
-   *  reuses the id for the Cal.com handoff. */
+   *  reuses the id for the order and the Cal.com handoff. */
   existingLeadId?: string;
   /**
    * What is already known about her: the name and number she typed at the
@@ -96,8 +108,8 @@ export type ScheduleClientProps = {
    */
   initial?: { name?: string; phone?: string; email?: string };
   /**
-   * The free time she picked under her score, as UTC ISO, or "" for none. The
-   * card then asks her to confirm that time, and stores it on this device for
+   * The open time she picked under her score, as UTC ISO, or "" for none. The
+   * card then shows that time, and stores it on this device for
    * /session-booked, which hands it to the calendar if it is still open.
    */
   slot?: string;
@@ -119,7 +131,6 @@ export default function ScheduleClient({
   eyebrow = "For women 28+ with hypothyroidism",
   heading = "Schedule your 1-1 thyroid fat loss session",
   subheading = "60 minutes, one to one with Swapnil. We find what is actually blocking your fat loss and what to do about it.",
-  ctaLabel = "Book my free session",
   ctaBg,
   rationaleTitle,
   rationaleBody,
@@ -160,7 +171,14 @@ export default function ScheduleClient({
   }, [knownName]);
   const [errs, setErrs] = useState<Partial<Record<keyof Form, string>>>({});
   const [formErr, setFormErr] = useState("");
-  const [busy, setBusy] = useState(false);
+  // Her lead id when the caller has none.
+  const [ownLeadId] = useState(() => `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const leadId = existingLeadId || ownLeadId;
+  // The server's answer, when it was not an order: her calendar page is opening, or no call for now.
+  const [opening, setOpening] = useState(false);
+  const [notNow, setNotNow] = useState<keyof typeof NOT_NOW | null>(null);
+  // The details of the last save, so a second tap does not send them again.
+  const saved = useRef("");
   // The recording question. Optional and never pre-ticked: an empty box is a
   // "no", and it never stops the booking.
   const [recordingOk, setRecordingOk] = useState(false);
@@ -171,9 +189,8 @@ export default function ScheduleClient({
     if (errs[k]) setErrs((p) => ({ ...p, [k]: undefined }));
   };
 
-  const submit = useCallback(async () => {
-    if (busy) return;
-
+  /** Checks the form, then keeps and posts it. False when a field is wrong. */
+  const save = (): boolean | Promise<boolean> => {
     const e: Partial<Record<keyof Form, string>> = {};
     if (!f.name.trim()) e.name = "Please enter your name";
     // Cal.com requires an email to book. Asking it here, once, is what lets
@@ -189,11 +206,10 @@ export default function ScheduleClient({
       if (e.name || e.phone) setEditing(true);
       setErrs(e);
       setFormErr("Please check the highlighted fields.");
-      return;
+      return false;
     }
     setErrs({});
     setFormErr("");
-    setBusy(true);
 
     const firstName = f.name.trim().split(/\s+/)[0] || "";
     const phoneDigits = digits.length === 12 ? digits.slice(2) : digits;
@@ -222,19 +238,15 @@ export default function ScheduleClient({
       visitorId = getVisitorId();
     } catch { /* blocked storage: she books without them */ }
 
-    const leadId = existingLeadId || `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
     // /session-booked reads { step1: {name, phone, email}, leadId } from this key
     // and hands it to the Cal.com embed as prefill. Without it the calendar
     // asked for all three again, thirty seconds after she had typed them.
     try {
       const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
       const prev = raw ? JSON.parse(raw) : {};
-      // A booking must not inherit an order id. /session-booked mints
-      // Purchase from whatever order id it can find — the URL first, then this
-      // key — so a woman who once opened the old paid checkout on this device
-      // and books today would report a sale that never happened. Every
-      // booking is free now, so the order id is always dropped.
+      // An order id or amount kept here by an older checkout belongs to another
+      // payment, so both are always dropped. The order for this call is known
+      // to the server and comes back in Cashfree's return address.
       delete (prev as { orderId?: string }).orderId; delete (prev as { amount?: number }).amount;
       // An older picked time goes too: only the one she has now is stored.
       delete (prev as { slot?: string }).slot;
@@ -254,7 +266,7 @@ export default function ScheduleClient({
 
     // Her answer to the recording question, stored yes OR no: "she did not
     // agree" has to be a fact on record, not a missing row. keepalive lets it
-    // finish after the navigation below; the booking never waits for it.
+    // finish after the page is left; the payment never waits for it.
     fetch("/api/consent", {
       method: "POST",
       keepalive: true,
@@ -264,8 +276,9 @@ export default function ScheduleClient({
 
     // Same sheet contract as the quiz so the dashboard, cron and WhatsApp
     // sequences read identical headers. Unasked fields post as "" rather than
-    // being omitted, so the column mapping can never shift.
-    if (!existingLeadId) fetch("/api/quiz-lead", {
+    // being omitted, so the column mapping can never shift. The order is made
+    // from this row, so the payment waits for the post.
+    const row = existingLeadId ? null : fetch("/api/quiz-lead", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -297,24 +310,47 @@ export default function ScheduleClient({
       }),
     }).catch(() => {});
 
-    // ── straight to the calendar, no checkout ──
-    // The lead is already captured (the quiz gate's Lead event, then
-    // NATIVE_BOOKING_KEY and /api/quiz-lead above), so /session-booked
-    // receives step1 and leadId and prefills the Cal.com embed from them.
-    //
-    // No orderId is written, and that is load-bearing rather than incidental:
-    // /session-booked mints a Purchase only when it can resolve one ("No order
-    // id → never mint a fake Purchase"), so a free booking reports no revenue.
-    // InitiateCheckout is not fired either — nothing is being checked out.
-    // Schedule comes from /api/cal-webhook on the booking itself.
-    //
-    // Her lead id travels in this tab's storage. Where the browser refuses it,
-    // the id goes in the address and /session-booked takes it out on arrival
-    // (lib/lead-link.ts).
-    const kept = keepBookingLead(handoffStore(), leadId);
+    // Kept for this tab, so /session-booked knows her by a bare address too.
+    keepBookingLead(handoffStore(), leadId);
     pushDL({ event: "schedule_free_booking_started" });
+    return row ? row.then(() => true) : true;
+  };
+
+  /** Runs on every tap that pays or leaves to pay. Unchanged details are saved once. */
+  const beforePay = () => {
+    setOpening(false);
+    const now = JSON.stringify([f, recordingOk, slot, leadId]);
+    if (saved.current === now) {
+      setFormErr("");
+      return true;
+    }
+    const ok = save();
+    if (ok) saved.current = now;
+    return ok;
+  };
+
+  /**
+   * The server's answer when there is no order to pay. /session-booked shows
+   * every state: the calendar, her booked call, a payment being checked. Two
+   * stay here.
+   *
+   * Her lead id travels in this tab's storage. Where the browser refuses it,
+   * the id goes in the address and /session-booked takes it out on arrival
+   * (lib/lead-link.ts).
+   */
+  const onState = (s: FeeState) => {
+    if (s.state === "not_now") {
+      setNotNow(s.gate);
+      return;
+    }
+    if (s.state === "try_again") {
+      setFormErr(TRY_AGAIN_TEXT);
+      return;
+    }
+    setOpening(true);
+    const kept = keepBookingLead(handoffStore(), leadId);
     window.location.href = `/session-booked${kept ? "" : `?leadId=${encodeURIComponent(leadId)}`}`;
-  }, [f, busy, recordingOk, slot]);
+  };
 
   // The read-only line: whatever she has given that no input is showing. Her
   // number shows as it does under her score, first two and last two digits.
@@ -330,6 +366,17 @@ export default function ScheduleClient({
   const labelCss: React.CSSProperties = {
     display: "block", fontSize: 14, fontWeight: 600, color: INK1, marginBottom: 7,
   };
+
+  if (notNow) {
+    return (
+      <Wrapper style={{ background: BG, padding: "28px 18px" }}>
+        <div role="alert" style={{ maxWidth: 520, margin: "0 auto" }}>
+          <p style={{ margin: "0 0 8px", fontSize: 18, fontWeight: 700, color: INK1 }}>{NOT_NOW[notNow].title}</p>
+          <p style={{ margin: 0, fontSize: 16, lineHeight: 1.55, color: INK2 }}>{NOT_NOW[notNow].text}</p>
+        </div>
+      </Wrapper>
+    );
+  }
 
   return (
     <Wrapper style={{ background: BG, ...(wrapper === "main" ? { minHeight: "100vh" } : null), padding: "28px 18px 64px" }}>
@@ -355,7 +402,7 @@ export default function ScheduleClient({
           fontSize: 16, lineHeight: 1.55, color: INK2, textAlign: "center", margin: "0 0 26px",
         }}>
           {pickedTime
-            ? `${pickedTime}. Check your name and number, then confirm on the next screen. Free, no card.`
+            ? `${pickedTime}. Check your name and number, then pay and confirm this time.`
             : subheading}
         </p>
 
@@ -474,24 +521,24 @@ export default function ScheduleClient({
             <span>{CONSENT_WORDING.call_recording.text}</span>
           </label>
 
-          <button
-            type="button" onClick={submit} disabled={busy}
-            style={{
-              width: "100%", padding: "17px 20px", borderRadius: 999, border: "none",
-              background: ctaBg ?? CORAL, opacity: busy ? 0.6 : 1, color: "#fff", fontSize: 17,
-              fontWeight: 700, cursor: busy ? "default" : "pointer",
-            }}
-          >
-            {busy ? "Opening your calendar…" : ctaLabel}
-          </button>
+          <div style={{ "--pay-bg": ctaBg ?? CORAL } as CSSProperties}>
+            <PayStep
+              leadId={leadId}
+              askThyroid={presetThyroid === NO_THYROID_ANSWER}
+              beforePay={beforePay}
+              onState={onState}
+            />
+          </div>
 
           {formErr && (
             <p style={{ color: CORAL, fontSize: 13.5, marginTop: 12, textAlign: "center" }}>{formErr}</p>
           )}
 
-          <p style={{ fontSize: 13, color: INK2, marginTop: 16, textAlign: "center", lineHeight: 1.5 }}>
-            {pickedTime ? "You confirm this time on the next screen." : "You pick your slot on the next screen."}
-          </p>
+          {opening ? (
+            <p role="status" style={{ fontSize: 14, color: INK2, marginTop: 12, textAlign: "center", lineHeight: 1.5 }}>
+              Opening your calendar…
+            </p>
+          ) : null}
         </div>
 
         {rationaleTitle ? (

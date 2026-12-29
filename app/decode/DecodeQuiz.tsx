@@ -21,33 +21,18 @@
  * die. The four "what happens" options are the four patterns that appear in
  * the recorded calls, and the first is a booking-form answer verbatim.
  *
- * BOOK, NO PAYMENT (owner decision, 23-Sep-2026). This used to read
- * "pay-then-book, not book-then-pay", and argued that a free slot fires
- * Schedule before any money moves, fills the calendar with people who never
- * pay, and defeats the only reason the fee exists. That reasoning is not wrong,
- * it was outweighed: the Rs 299 was filtering out women who would have come,
- * and the competitor this page is benchmarked against sells the same call with
- * no fee at all. So the fee is off the cold path. Three answers do filter. She
- * still becomes a lead and sees her score, but is shown no booking:
- *  - "Not right now" to the budget question (7-Dec-2026, the money step of the
- *    PUMA filter): a thank-you and free help.
- *  - "In a month or two" or "Just exploring for now" to the timing question
- *    (24-Dec-2026; until then she was offered the booking with no rush): "Come
- *    back when you are ready.", Instagram and the way back to /decode.
- * See lib/decode-gate.ts.
+ * AFTER HER SCORE. She pays for the 60-minute call (app/lib/pricing.ts) and
+ * then picks a time: ScheduleClient under the score takes her there. Every
+ * woman becomes a lead and sees her score. Two answers show her no booking
+ * and nothing to pay (lib/decode-gate.ts):
+ *  - "Not right now" to the budget question: a thank-you and free help.
+ *  - "Just exploring for now" to the timing question: "Come back when you are
+ *    ready.", Instagram and the way back to /decode.
+ * Her newest answers decide. On her result link they are the ones the server
+ * reads from her newest finished quiz. Her score never decides anything.
  *
- * What that means in code: ScheduleClient still captures the lead, still fires
- * Lead, still writes the sheet row and NATIVE_BOOKING_KEY, and then goes
- * straight to /session-booked. No InitiateCheckout, no Cashfree order, no
- * orderId — and because /session-booked only mints a Purchase when it can
- * resolve an order id, a free booking correctly reports no revenue. Schedule
- * is unchanged; it comes from /api/cal-webhook.
- *
- * The payment path is gone, not bypassed: /complete-payment, /schedule and the
- * order route were retired in #216 (code in retired/2026-11/), and on 30-Nov
- * ScheduleClient lost its paid leg and the `free` switch that skipped it. The
- * resume screen no longer has a "your payment is received" branch either: the
- * sheet's Paid flag now means a programme payment (D6), not a call fee.
+ * With no free time in the calendar her score stands alone, with "New times
+ * open soon".
  *
  * THE LOOK (6-Dec-2026, owner: "I want a clean surface where only the
  * question and the options are there, nothing else"). Each question is ONE
@@ -77,6 +62,7 @@ import {
 import { generateEventId, markOwnerDevice, pushDL, trackLead } from "@/app/lib/analytics";
 import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag } from "@/app/lib/clarity";
+import { CALL_FEE_TEXT } from "@/app/lib/pricing";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
 import ScoreReport, { COACHING_LINE, NextSteps } from "./ScoreReport";
@@ -96,7 +82,6 @@ import {
   NURTURE_MONEY_RETURN_PATH,
   gateOutcome,
   normalizeGateOutcome,
-  strictestGateOutcome,
   type GateOutcome,
 } from "@/lib/decode-gate";
 import { FREE_TIMES_SHOWN, isSlot } from "@/lib/free-times";
@@ -275,8 +260,8 @@ const KSHAMA_STORY = STORIES.find((st) => st.id === "kshama");
  * WhatsApp resume link showing a gated woman the same screen she was given
  * (her score with no booking), rather than the one written for a woman
  * starting this week.
- * The live answers decide on the way through; this only has to survive the
- * page going away and coming back.
+ * The live answers decide on the way through. On her link the server's answer
+ * decides, and this counts only while there is none.
  *
  * Keyed by leadId so one device can hold more than one, and every access is
  * wrapped: a browser in private mode throws on the accessor itself, and that
@@ -328,7 +313,7 @@ const READING_LINE = "Reading your answers";
  *  moving words and the counting number are silent. */
 const scoreSentence = (score100: number, signs: number) =>
   `Your score is ${score100} of 100. ${signs === 0 ? "No signs found." : signs === 1 ? "1 sign slows fat loss." : `${signs} signs slow fat loss.`}`;
-/** How long the page waits for the free call times before it shows none. */
+/** How long the page waits for the open call times before it shows none. */
 const FREE_TIMES_TIMEOUT_MS = 6000;
 /** A returning woman whose row holds no score: no gauge, no count, these
  *  words instead. The last sentence is said only when a booking follows. */
@@ -350,12 +335,11 @@ const BOOKING_CARD = {
   wrapper: "div",
   eyebrow: "",
   heading: "Pick your time",
-  subheading: "Check your name and number. Your calendar opens next, with them already filled in. Free, no card.",
-  ctaLabel: "Book my free session",
+  subheading: `Check your name and number, then pay ${CALL_FEE_TEXT}. Your calendar opens next, with them already filled in.`,
   ctaBg: "var(--clinic-red)",
-  rationaleTitle: "Why it is free",
+  rationaleTitle: "What does it cost?",
   rationaleBody:
-    "The first call is free so we can both see if I can help you. The 3-month coaching is paid. The fee depends on your plan. I tell you on the call.",
+    `The 60-minute call is ${CALL_FEE_TEXT}. The 3-month coaching is separate, and you can pay it in 2 parts. The fee depends on your plan. I tell you on the call, before you decide.`,
 } as const;
 
 /**
@@ -472,18 +456,21 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // first name and asks for her email (lib/booking-fields.ts).
   const [resumeInit, setResumeInit] = useState<{ name?: string } | undefined>(undefined);
   // What the resume link needs to know before it offers her a booking again:
-  // she may already hold a slot. Paid is deliberately NOT read (and
-  // /api/lead-status no longer returns it): the call is free, and Paid=Y on
-  // her row now means a programme payment (D6), so it says nothing about
-  // whether she has booked this call.
+  // she may already hold a slot. Paid is not read, and /api/lead-status does
+  // not return it: on her row it means coaching money (D6), which says nothing
+  // about whether she has booked this call.
   const [already, setAlready] = useState<{ sessionDate: string } | null>(null);
-  // Set only when a resume link reopens the page for a lead this device has
-  // already seen gated, or the sheet says she was. The fresh run derives the
-  // same thing from her answers (a.budget, a.timing).
+  // Set only when a resume link reopens the page: what this device kept, until
+  // the server's answer takes its place. The fresh run derives the same thing
+  // from her answers (a.budget, a.timing).
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
-  // The next free call times (UTC ISO) from /api/free-times, and the one she
+  // Her row says "No" to the thyroid question: the pay step asks her once first.
+  const [saidNoThyroid, setSaidNoThyroid] = useState(false);
+  // The next open call times (UTC ISO) from /api/free-times, and the one she
   // tapped under her score. `picked` goes to the booking card and nowhere else.
+  // `noTimes`: the calendar was read and holds no free time.
   const [times, setTimes] = useState<string[]>([]);
+  const [noTimes, setNoTimes] = useState(false);
   const [picked, setPicked] = useState("");
   // She has asked for the times under "Talk at home first."
   // (talksAtHomeFirst). A fresh quiz starts without it.
@@ -512,27 +499,25 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       // normal booking rather than telling her something wrong.
       fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((d: { booked?: boolean; sessionDate?: string; gate?: string; patternScore?: number | null; markersHit?: number | null } | null) => {
+        .then((d: { found?: boolean; booked?: boolean; sessionDate?: string; gate?: string; patternScore?: number | null; markersHit?: number | null; askThyroid?: true } | null) => {
+          if (d?.askThyroid) setSaidNoThyroid(true);
           if (d?.booked) setAlready({ sessionDate: d.sessionDate ?? "" });
           // Her own number, from her row. No score there and none in the
           // address leaves it null, and null is never drawn as a number.
           setResumeScore(pickResumeScore(urlScore, typeof d?.patternScore === "number" ? d.patternScore : null));
           if (typeof d?.markersHit === "number") setResumeHits(d.markersHit);
-          // The sheet outranks this device: a resume link opened on another
-          // phone must show her the screen she was given. Nothing here can
-          // turn a gated woman back into eligible, only the other way, and
-          // "Not right now" outranks "not now" (strictestGateOutcome).
-          const fromSheet = normalizeGateOutcome(d?.gate);
-          if (fromSheet === "nurture_timing" || fromSheet === "nurture_money") {
-            setRemembered((prev) => strictestGateOutcome(prev, fromSheet));
-            rememberGateOutcome(id, strictestGateOutcome(recallGateOutcome(id), fromSheet));
+          // Her row was read: its answer takes the place of what this device
+          // kept, in either direction. With no row to read, that stands.
+          if (d?.found) {
+            const fromSheet = normalizeGateOutcome(d.gate) || "eligible";
+            setRemembered(fromSheet);
+            rememberGateOutcome(id, fromSheet);
           }
         })
         .catch(() => {})
         .finally(() => setStatusLoaded(true));
       // Her answers are gone on a fresh load, so a.timing cannot be consulted.
-      // Without this the resume link would offer the booking to exactly the
-      // woman who said she is not starting yet.
+      // Until the server answers, or when it cannot, this device's copy decides.
       setRemembered(recallGateOutcome(id));
       setI(QUESTIONS.length + 1);
     } catch {
@@ -664,17 +649,19 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   const atGate = i === QUESTIONS.length; // answered everything, number not yet given
   const done = i > QUESTIONS.length;      // gate passed, or resumed
-  // The gate (lib/decode-gate.ts), from her live answers and from what this
-  // device or the sheet remembers, the strictest winning.
+  // The gate (lib/decode-gate.ts): the answers she just gave, or on her result
+  // link what `remembered` holds.
   //  - "Not right now" to the budget question: her score, then a thank-you
   //    and free help, and NO booking anywhere on the screen (moneyGated).
-  //  - The two "not now" answers to the timing question: her score with the
+  //  - "Just exploring for now" to the timing question: her score with the
   //    way back to /decode, and NO booking either (gatedOut).
   // Every other answer, including an unanswered question, is eligible. The
-  // other budget answers and the decision-maker are deliberately NOT inputs.
-  const shownGate: GateOutcome = done
-    ? strictestGateOutcome(remembered, gateOutcome({ timing: a.timing, budget: a.budget }))
-    : "eligible";
+  // other budget answers, the decision-maker and her score are deliberately
+  // NOT inputs.
+  const shownGate: GateOutcome =
+    !done ? "eligible"
+    : resumed ? remembered || "eligible"
+    : gateOutcome({ timing: a.timing, budget: a.budget });
   const moneyGated = shownGate === "nurture_money";
   const gatedOut = shownGate === "nurture_timing";
   useEffect(() => {
@@ -711,10 +698,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // What sits under the score picture: the question, the times and the button;
   // the "when you can start within 30 days" line; or nothing.
   const mode = booking ? "book" : gatedOut && !already ? "later" : "plain";
-  // Free call times, asked for once: at the gate, so they are ready when her
+  // Open call times, asked for once: at the gate, so they are ready when her
   // score is, or on a return visit when her score is known. Only for a woman
   // who is offered the booking. Any failure leaves the list empty, which hides
-  // the row.
+  // the row and keeps the booking. An empty list that is not a failure is a
+  // full calendar: nothing to pay for yet.
   const wantTimes = atGate
     ? gateOutcome({ timing: a.timing, budget: a.budget }) === "eligible"
     : booking && !resumeLoading && !noScore;
@@ -725,8 +713,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const limit = window.setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
     fetch("/api/free-times", { signal: stop.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { times?: unknown } | null) => {
+      .then((d: { times?: unknown; failed?: boolean } | null) => {
         if (Array.isArray(d?.times)) setTimes(d.times.filter(isSlot).slice(0, FREE_TIMES_SHOWN));
+        setNoTimes(Array.isArray(d?.times) && d.times.length === 0 && !d.failed);
       })
       .catch(() => {})
       .finally(() => window.clearTimeout(limit));
@@ -1118,7 +1107,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             style={{ maxWidth: "24rem" }}
           >
             Get my score
-            <span className="cta-sub">Free. Nothing to fill in.</span>
+            <span className="cta-sub">Nothing to fill in.</span>
           </button>
         </div>
       </Shell>
@@ -1247,6 +1236,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             markers={resumed ? null : ms}
             mode={mode}
             times={times}
+            noTimes={noTimes}
             picked={picked}
             onPick={setPicked}
             together={together}
@@ -1271,11 +1261,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // White card on cream, no outline (premium look, 6-Dec-2026).
           <div className="mx-auto mt-8 max-w-[560px] p-6 text-left"
                style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}>
-            {/* Booked is the only "already" state. The paid-but-not-booked
-                branch ("Your payment is already received" plus a raw cal.com
-                link) is gone: the call is free (D1), and since #194 Paid = Y
-                marks a programme client, so that branch told a programme
-                payer her consultation was "already paid". */}
+            {/* Booked is the only "already" state. Paid but not booked is
+                answered by the booking card, which opens her calendar. */}
             <p className="text-[length:var(--fs-lg)] font-bold text-[var(--t1)]">
               You are already booked.
             </p>
@@ -1294,8 +1281,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         ) : moneyGated ? (
           // "Not right now" to the budget question (lib/decode-gate.ts). The
           // coaching is paid and she has said she cannot invest now, so there
-          // is no booking here at all: no scheduler, no "Book my free session",
-          // and ScoreReport's "plain" mode shows no times and no button. She
+          // is no booking here at all: no scheduler, nothing to pay, and
+          // ScoreReport's "plain" mode shows no times and no button. She
           // gets a thank-you, free help, and the way back to /decode for when
           // she is ready. No price.
           // Links carry colour and underline in style (globals.css link reset);
@@ -1353,13 +1340,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           null
         ) : gatedOut ? (
           // "Not now" on a return visit with no stored score: there is no
-          // picture to say it, so this card does. She said she is starting a
-          // month or two out, or is just exploring. The calls are kept for
-          // women who can start within 30 days, so there is no booking here:
-          // no scheduler and no "Book my free session". She gets the way back
-          // to /decode ("book from this page"), where she takes the quiz again
-          // when she is ready, and Instagram, styled as on the money card
-          // above.
+          // picture to say it, so this card does. She said she is just
+          // exploring. The calls are kept for women who are ready to start, so
+          // there is no booking here: no scheduler and nothing to pay. She gets
+          // the way back to /decode ("book from this page"), where she takes the
+          // quiz again when she is ready, and Instagram, styled as on the money
+          // card above.
           <div
             className="mx-auto mt-8 max-w-[560px] p-6 text-left"
             style={{ background: "var(--dp-white)", borderRadius: "var(--dp-radius)" }}
@@ -1390,9 +1376,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               </a>
             </p>
           </div>
-        ) : askTalk ? (
-          // ScoreReport is asking her to talk at home first. The heading and
-          // the booking card come when she asks for the times.
+        ) : askTalk || noTimes ? (
+          // ScoreReport is asking her to talk at home first: the heading and
+          // the booking card come when she asks for the times. Or it is telling
+          // her that new times open soon: there is no booking until then.
           null
         ) : hasReport ? (
           <>
@@ -1401,7 +1388,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             <div className="mt-6 text-left">
               <ScheduleClient
                 {...BOOKING_CARD}
-                presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
+                presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
                 extraAnswers={bookingAnswers}
@@ -1417,7 +1404,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             <div className="mt-6 text-left">
               <ScheduleClient
                 {...BOOKING_CARD}
-                presetThyroid={a.diagnosis || "Yes, hypothyroid and on medication"}
+                presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
                 existingLeadId={leadId || undefined}
                 initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
                 extraAnswers={bookingAnswers}

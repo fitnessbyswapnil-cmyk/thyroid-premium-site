@@ -2,7 +2,8 @@
  * lib/owner-alert.ts — SERVER ONLY. Short alerts to the coach's OWN WhatsApp
  * number when something needs him: a booked lead wrote, an ideal client
  * booked, a call was cancelled or moved, she asked to reschedule, her call's
- * hour is over (did she join?), she tapped "Joining in 5 minutes".
+ * hour is over (did she join?), she tapped "Joining in 5 minutes", no open
+ * time suits her, or the call fee could not be read or an order for it made.
  *
  * WHO IT CAN REACH: one number, the one in the env var OWNER_ALERT_PHONE. It
  * is the only recipient this file ever passes to a sender. No lead, client or
@@ -33,6 +34,7 @@
  * LOGS: the reason and the outcome. Never a name, a number or her words.
  * NEVER THROWS.
  */
+import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { getLedgerDb, type D1Database } from "./ledger.ts";
 import { SETTINGS_TABLE_SQL } from "./bridge-settings.ts";
 import { isConfirmSentence } from "./business-whatsapp.ts";
@@ -102,6 +104,11 @@ export const ALERT_REASONS = [
   "delete_request",
   "did_she_join",
   "joining_5m",
+  // The call fee (lib/fee-state.ts FeeAlert, and her tap on the calendar).
+  "fee_db_unreadable",
+  "fee_sheet_unreadable",
+  "fee_order_failed",
+  "no_time_suits",
 ] as const;
 export type AlertReason = (typeof ALERT_REASONS)[number];
 
@@ -151,6 +158,13 @@ export function alertText(reason: AlertReason, first: string | null | undefined,
     // Her tap on the "She has not joined" message (lib/waiting-nudge).
     case "joining_5m":
       return `She is joining in 5 minutes (${name})`;
+    case "fee_db_unreadable":
+    case "fee_sheet_unreadable":
+      return `The ${CALL_FEE_TEXT} fee could not be read. She was asked to try again`;
+    case "fee_order_failed":
+      return `A ${CALL_FEE_TEXT} order could not be made. She was asked to try again`;
+    case "no_time_suits":
+      return `No time suits her (${name})`;
   }
 }
 

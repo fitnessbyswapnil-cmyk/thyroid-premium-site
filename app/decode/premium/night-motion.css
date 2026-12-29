@@ -78,11 +78,11 @@
       animation-range: entry 0% cover 55%;
     }
 
-    /* The video still leans in a little as she scrolls away from it. */
-    .theme-clinic.decode-premium.look-night .hero-video__frame {
+    /* His photo leans in a little as she scrolls away from it. */
+    .theme-clinic.decode-premium.look-night .hero-photo {
       view-timeline: --n-hero block;
     }
-    .theme-clinic.decode-premium.look-night .hero-video__poster {
+    .theme-clinic.decode-premium.look-night .hero-photo img {
       transform-origin: 78% 40%;
       animation: night-lean linear both;
       animation-timeline: --n-hero;

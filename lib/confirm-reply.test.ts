@@ -1231,7 +1231,7 @@ const ROUTE = src("app/api/whatsapp-webhook/route.ts");
 test("route: the Confirm reply and the report answers run only in after(), only when WA_TEMPLATES_V3 is not off", () => {
   const gate = ROUTE.indexOf('if (v3Mode !== "off")');
   for (const [extract, run] of [
-    ["const confirms = confirmTapsOf(body);", "await runConfirmReplies(confirms, { mode: v3Mode, storyMode, trusted: gate.trusted, modes: sendModes }, {"],
+    ["const confirms = confirmTapsOf(body)", "await runConfirmReplies(confirms, { mode: v3Mode, storyMode, trusted: gate.trusted, modes: sendModes }, {"],
     ["const answers = reportAnswerTapsOf(body);", "await runReportAnswers(answers, { mode: v3Mode, trusted: gate.trusted }, {"],
     ["const partnerAnswers = partnerAnswerTapsOf(body);", "await runPartnerAnswers(partnerAnswers, { mode: v3Mode, trusted: gate.trusted, modes: sendModes }, {"],
   ]) {

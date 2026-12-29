@@ -1,9 +1,10 @@
 /**
- * /api/cashfree-webhook after D6 (owner decision, 28-Nov-2026): the
- * consultation is free, so every Cashfree payment is a programme payment. The
- * route records it (her Leads row + the D1 payments ledger). The one thing it
- * may send is her sale, through lib/payment-purchase, after the response.
- * Nothing on WhatsApp.
+ * /api/cashfree-webhook: a call fee goes to lib/call-fee-store and nowhere
+ * else (run end to end in lib/fee-state-live.test.ts). Every other payment,
+ * the two /premium-plans forms aside, is a programme payment. The route
+ * records it (her Leads row + the D1 payments ledger). The one thing it may
+ * send is her sale, through lib/payment-purchase, after the response. Nothing
+ * on WhatsApp.
  *
  * The route itself needs Sheets and D1 to run, so its contract is pinned here
  * by source-shape assertions; lib/payment-purchase.test.ts runs the route file
@@ -50,6 +51,25 @@ test("no WhatsApp goes to her from the webhook", () => {
 test("the route has no amount test: every payment is recorded the same way, and what counts as a sale is lib/payment-purchase's", () => {
   assert.doesNotMatch(CODE, /isConsultFee|paymentKind|CONSULT_MAX_AMOUNT|PROGRAMME_MIN_AMOUNT|SESSION_PRICE/);
   assert.doesNotMatch(CODE, /payment\.amount\s*[<>]=?|[<>]=?\s*payment\.amount/, "no branch on the amount");
+});
+
+// ── The call fee ─────────────────────────────────────────────────────────────
+
+test("a call fee is told by its order id, after the signature and the plan forms, and answered before anything a programme payment does", () => {
+  const post = CODE.slice(CODE.indexOf("export async function POST"));
+  const at = (needle: string) => {
+    const i = post.indexOf(needle);
+    assert.ok(i > 0, needle);
+    return i;
+  };
+  const start = at("if (isFeeOrderId(payment.refId)) {");
+  const end = at("if (processedOrders.has(payment.refId)) {");
+  assert.ok(at("sig === 'mismatch'") < start && at("isPlanEvent(body)") < start);
+  for (const later of ["processedOrders.add(", "recordPaymentInSheet({", "recordPayment(", "sendPaymentSale(", "after("]) assert.ok(end < at(later), later);
+  const branch = post.slice(start, end);
+  assert.match(branch, /settlePaid\(/);
+  assert.match(branch, /status: 500/, "Cashfree sends it again");
+  assert.equal((CODE.match(/status: 500/g) ?? []).length, 1, "nothing else asks for a repeat");
 });
 
 // ── What stays ────────────────────────────────────────────────────────────────

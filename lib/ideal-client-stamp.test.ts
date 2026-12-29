@@ -195,7 +195,7 @@ const src = (p: string) => readFileSync(join(import.meta.dirname, "..", p), "utf
 test("the webhook stamps ONLY in the ideal branch, after the Schedule send", () => {
   const hook = src("app/api/cal-webhook/route.ts");
   const branch = hook.indexOf("if (verdict.ideal) {");
-  const send = hook.indexOf("sendCAPIEvent('Schedule'");
+  const send = hook.indexOf("await sendSchedule(payload");
   const stamp = hook.indexOf("stampIdealClientOnSheet(found?.rows", branch);
   // The verdict's own else (not the owner-test guard's): where "not ideal" is logged.
   const elseAt = hook.indexOf("ideal: no (", branch);

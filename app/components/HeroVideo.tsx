@@ -26,35 +26,15 @@ const VSL_URL = VSL_OVERRIDE && !VSL_OVERRIDE.includes("blob.vercel-storage.com"
   ? VSL_OVERRIDE
   : `${MEDIA_BASE}/videos/vsl.mp4`;
 
-// Two cuts, one player. The homepage keeps the original. /decode plays the
-// 26-Nov-2026 cut, which ends on "Your free session". It is the 10-Nov cut
-// re-edited, every spoken word kept: restyled subtitles that sit at ~74% of the
-// frame (clear of the 44px control bar on a phone), word-synced panels, client
-// faces only where her name is spoken, a soft music bed, and a 3s end card.
-// The 10-Nov file stays on the media domain as the rollback.
-// A new cut is ALWAYS a new file name. The media domain serves every file as
-// `immutable` with a one-year max-age, so a new cut uploaded over an old name
-// keeps playing the old one from every warm edge and every browser that saw it.
-// The decode poster is a frame of the 10-Nov cut (22.5s, between two subtitle
-// lines), still a clean frame of the same footage, so the 26-Nov cut keeps it
-// with him moved to the right third, the empty left strip mirrored in to fill.
-// Centred, the play button sat on his mouth; here it sits on the dark ground.
-// NEXT_PUBLIC_VSL_URL above still moves only the original.
-const CUTS = {
-  original: {
-    src: VSL_URL,
-    poster: "/videos/posters/vsl-poster.jpg",
-    label: "Video: Why your thyroid blocks fat loss",
-  },
-  decode: {
-    // 7-Dec-2026: same 26-Nov cut re-encoded from the 1080p master to a lighter 720p (98.5 MB → 14.9 MB: two-pass x264 ~256 kbps + AAC 64 kbps, faststart).
-    // Rollbacks stay on the media domain: vsl-2026-12-07-720p.mp4 (21.9 MB) and vsl-2026-11-26.mp4 (the master).
-    src: `${MEDIA_BASE}/videos/vsl-2026-12-07-lite.mp4`,
-    poster: "/videos/posters/vsl-2026-11-10.jpg",
-    label: "Video: Swapnil Umbarkar, thyroid fat-loss coach",
-  },
+// The homepage's video. A new cut is ALWAYS a new file name. The media domain
+// serves every file as `immutable` with a one-year max-age, so a new cut
+// uploaded over an old name keeps playing the old one from every warm edge and
+// every browser that saw it.
+const VSL = {
+  src: VSL_URL,
+  poster: "/videos/posters/vsl-poster.jpg",
+  label: "Video: Why your thyroid blocks fat loss",
 } as const;
-export type VslCut = keyof typeof CUTS;
 
 // Progress milestones — each fires exactly once per mount (Set guard), so
 // scrubbing back and forth can never re-fire one.
@@ -72,25 +52,7 @@ function fmt(t: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
-  const vsl = CUTS[cut];
-  // /decode premium look (6-Dec-2026, docs/decode-premium-plan-2026-12-06.md).
-  // Keyed on the cut, which only /decode plays: every `decode ?` below leaves
-  // the original cut's markup exactly as it was, so the homepage is unchanged.
-  // On the decode cut:
-  //  - the poster is ALSO a real <img> over the player until she taps play
-  //    (critique F8: the frame read as a black box). A <video poster> is
-  //    painted by the media pipeline, and some in-app browsers and every
-  //    DOM-to-image capture leave it black; an <img> paints everywhere. Same
-  //    URL as the poster attribute, so it is one download, and the attribute
-  //    still covers the gap between her tap and the first frame;
-  //  - the whole frame is the play button, a cream disc on a flat neutral
-  //    scrim, with a press scale;
-  //  - no handwritten note (premium rule: no handwritten type), no glow
-  //    shadow, no hairline border, no glass blur on the control bar, and the
-  //    bar waits until she has started, so the poster carries nothing else.
-  // Styling: app/decode/premium/hero-media.css.
-  const decode = cut === "decode";
+export default function HeroVideo() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [started, setStarted] = useState(false);
@@ -100,7 +62,7 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
   // No Blob URL configured yet → show the "coming soon" frame immediately
   // rather than waiting on a load probe. Build-time inlined, so server and
   // client agree and there is no hydration mismatch.
-  const [missing, setMissing] = useState(!vsl.src);
+  const [missing, setMissing] = useState(!VSL.src);
   // Lazy source: null until the first play click, so NOTHING of the video
   // (not even metadata) downloads before the user asks for it. Only the
   // poster image loads up front.
@@ -208,7 +170,7 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
       setStarted(true);
       // Single MP4 for every device — attaching the src here is what starts
       // the download. Nothing before this line costs video bandwidth.
-      setSrc(vsl.src);
+      setSrc(VSL.src);
       return;
     }
     if (v.paused) {
@@ -227,10 +189,10 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
   };
 
   return (
-    <div className={decode ? "hero-video relative mx-auto w-full max-w-[860px]" : "relative mx-auto w-full max-w-[860px]"}>
+    <div className="relative mx-auto w-full max-w-[860px]">
       <div
-        className={decode ? "hero-video__frame relative overflow-hidden rounded-[18px] bg-[#171213]" : "relative overflow-hidden rounded-[var(--r-xl)] border border-[var(--p-border)]"}
-        style={decode ? undefined : {
+        className="relative overflow-hidden rounded-[var(--r-xl)] border border-[var(--p-border)]"
+        style={{
           background: "#111114",
           boxShadow:
             "0 0 0 1px rgba(36, 31, 26,0.05), 0 24px 70px -20px rgba(36, 31, 26,0.28)",
@@ -246,8 +208,8 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
               <video
                 ref={videoRef}
                 src={src ?? undefined}
-                poster={vsl.poster}
-                aria-label={vsl.label}
+                poster={VSL.poster}
+                aria-label={VSL.label}
                 playsInline
                 preload="metadata"
                 muted={muted}
@@ -255,38 +217,8 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
                 onError={() => setMissing(true)}
               />
 
-              {/* Decode cut: the poster as a real image until she starts. */}
-              {decode && !started && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={vsl.poster}
-                  alt=""
-                  aria-hidden="true"
-                  decoding="async"
-                  fetchPriority="high"
-                  className="hero-video__poster"
-                />
-              )}
-
-              {/* Decode cut: the whole frame plays; the disc is the target she
-                  sees. Same handler and tracking as the button below. */}
-              {decode && !playing && (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-label="Play the video"
-                  className="hero-video__play"
-                >
-                  <span className="hero-video__disc" aria-hidden="true">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M8 5.5v13l11-6.5-11-6.5z" />
-                    </svg>
-                  </span>
-                </button>
-              )}
-
               {/* Centre play button — hidden once playing */}
-              {!decode && !playing && (
+              {!playing && (
                 <button
                   type="button"
                   onClick={toggle}
@@ -305,7 +237,7 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
               )}
 
               {/* Handwritten annotation — sm+ only, hidden once started */}
-              {!decode && !started && (
+              {!started && (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute left-1/2 top-1/2 hidden translate-x-[52px] translate-y-[34px] items-end gap-1 sm:flex"
@@ -344,14 +276,13 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
 
               {/* Custom control bar — fades out during playback so it never
                   covers the video's burned-in subtitles. */}
-              {(!decode || started) && (
               <div
                 onMouseEnter={revealControls}
                 onMouseMove={revealControls}
-                className={decode ? "hero-video__bar absolute inset-x-0 bottom-0 z-[2] flex h-[44px] items-center gap-3 px-4" : "absolute inset-x-0 bottom-0 z-[2] flex h-[44px] items-center gap-3 border-t border-white/10 px-4"}
+                className="absolute inset-x-0 bottom-0 z-[2] flex h-[44px] items-center gap-3 border-t border-white/10 px-4"
                 style={{
-                  background: decode ? "rgba(20,14,15,0.86)" : "rgba(15,16,18,0.72)",
-                  ...(decode ? {} : { backdropFilter: "blur(12px)" }),
+                  background: "rgba(15,16,18,0.72)",
+                  backdropFilter: "blur(12px)",
                   opacity: controlsVisible ? 1 : 0,
                   pointerEvents: controlsVisible ? "auto" : "none",
                   transition: "opacity 320ms ease",
@@ -382,8 +313,8 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
                 />
 
                 <span
-                  className={decode ? "hero-video__time shrink-0" : "shrink-0 text-[length:var(--text-2xs)] text-white/55"}
-                  style={decode ? undefined : { fontFamily: "var(--font-geist-mono, monospace)" }}
+                  className="shrink-0 text-[length:var(--text-2xs)] text-white/55"
+                  style={{ fontFamily: "var(--font-geist-mono, monospace)" }}
                 >
                   {fmt(time)} / {fmt(duration)}
                 </span>
@@ -410,7 +341,6 @@ export default function HeroVideo({ cut = "original" }: { cut?: VslCut }) {
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" /></svg>
                 </button>
               </div>
-              )}
             </>
           )}
         </div>

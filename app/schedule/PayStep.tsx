@@ -1,0 +1,207 @@
+"use client";
+
+/**
+ * The pay step: the fee for the 60-minute call, paid on Cashfree before she
+ * picks a time. Drawn by the booking card under her score (ScheduleClient.tsx)
+ * and by /session-booked.
+ *
+ * What she sees, in this order:
+ *  1. "New times open soon" and no button, when the calendar holds no open time.
+ *  2. With askThyroid, one line and two taps. "Not for me" ends here. Neither
+ *     tap is sent or kept.
+ *  3. Inside Instagram, Facebook and apps like them, the way to her own payment
+ *     link in Chrome or on WhatsApp, then the pay button in a quieter look.
+ *     Everywhere else the pay button alone.
+ *  4. The fee line and the Terms line.
+ *
+ * beforePay runs before the payment and before every way out; false stops the
+ * tap. The server makes the order and sets the amount. onState gets each answer
+ * of the server that is not an order to pay. Her lead id is put into a link only
+ * when she taps, so no element of the page holds it.
+ *
+ * The parent may set the colour of the main button with --pay-bg.
+ */
+
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { CALL_FEE_TEXT } from "@/app/lib/pricing";
+import { businessChatHref, openOnTap } from "@/lib/business-whatsapp";
+import type { FeeState } from "@/lib/fee-state";
+import { chromeIntent, inAppBrowser } from "@/lib/in-app-browser";
+import { keepLeadInPage } from "@/lib/lead-link";
+import { payLink, payLinkAsk } from "@/lib/pay-link";
+import { TRY_AGAIN_TEXT, noOpenTime, startPayment } from "@/lib/pay-step";
+
+const INK1 = "#241f1a";
+const INK2 = "#6b6154";
+
+const BUTTON: CSSProperties = {
+  display: "flex", alignItems: "center", justifyContent: "center", width: "100%", minHeight: 56,
+  marginBottom: 10, padding: "14px 12px", borderRadius: 999, border: "none",
+  fontSize: 17, fontWeight: 700, lineHeight: 1.25, textAlign: "center", textDecoration: "none", cursor: "pointer",
+};
+const MAIN: CSSProperties = { ...BUTTON, background: "var(--pay-bg, #b8322b)", color: "#fff" };
+const SECOND: CSSProperties = { ...BUTTON, border: `1.5px solid ${INK1}`, background: "#fff", color: INK1 };
+const QUIET: CSSProperties = {
+  ...BUTTON, minHeight: 48, padding: "10px 12px", background: "none", color: INK1,
+  fontSize: 15, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3,
+};
+const LINE: CSSProperties = { margin: "0 0 10px", fontSize: 14, lineHeight: 1.5, color: INK2, textAlign: "center" };
+const STRONG: CSSProperties = { ...LINE, fontSize: 16, fontWeight: 600, color: INK1 };
+const LINK: CSSProperties = { color: INK1, textDecoration: "underline", textUnderlineOffset: 2 };
+
+const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
+
+const never = () => () => {};
+const readBrowser = () => inAppBrowser(navigator.userAgent);
+const noBrowser = () => null;
+
+export type PayStepProps = {
+  leadId: string;
+  /** She answered "No" to the thyroid question. */
+  askThyroid?: boolean;
+  /** Checks and saves what the parent holds. false stops the tap. */
+  beforePay?: () => boolean | Promise<boolean>;
+  onState: (s: FeeState) => void;
+};
+
+export default function PayStep({ leadId, askThyroid = false, beforePay, onState }: PayStepProps) {
+  const inApp = useSyncExternalStore(never, readBrowser, noBrowser);
+  const [thyroid, setThyroid] = useState<"ask" | "yes" | "no">("ask");
+  const [noTime, setNoTime] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const tapped = useRef(false);
+  const times = useRef<Promise<boolean> | null>(null);
+  const part = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    times.current ??= noOpenTime();
+    void times.current.then(setNoTime);
+    // She came Back from Cashfree and the browser shows this page as she left it.
+    const back = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      tapped.current = false;
+      setBusy(false);
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+
+  // The tap that answers the thyroid line takes its own button away, so the
+  // keyboard moves to what opened in its place.
+  useEffect(() => {
+    if (thyroid !== "ask") part.current?.focus({ preventScroll: true });
+  }, [thyroid]);
+
+  const pay = async () => {
+    if (tapped.current) return;
+    tapped.current = true;
+    setBusy(true);
+    setNote("");
+    let got: FeeState | "opened" | "failed" | null = null;
+    try {
+      if ((!beforePay || (await beforePay())) && !(await times.current)) {
+        keepLeadInPage(leadId);
+        got = await startPayment(leadId);
+      }
+    } catch {
+      got = "failed";
+    }
+    // Cashfree is opening in this window: the button stays busy until it does.
+    if (got === "opened") return;
+    tapped.current = false;
+    setBusy(false);
+    if (got === "failed") setNote(TRY_AGAIN_TEXT);
+    else if (got) onState(got);
+  };
+
+  /** Goes once her details are saved: inside her tap when beforePay answers at once. Returns whether it did. */
+  const leave = (go: () => void): boolean => {
+    setNote("");
+    const saved = beforePay ? beforePay() : true;
+    if (saved === true) {
+      go();
+      return true;
+    }
+    if (saved) void saved.then((ok) => { if (ok) go(); }, () => setNote(TRY_AGAIN_TEXT));
+    return false;
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(payLink(leadId));
+      setNote("Link copied. Open Safari and paste it there.");
+    } catch {
+      setNote("Copy did not work. Please use the WhatsApp button.");
+    }
+  };
+
+  if (noTime) return <p role="status" style={STRONG}>New times open soon</p>;
+
+  if (askThyroid && thyroid === "ask") {
+    return (
+      <div>
+        <p style={STRONG}>This coaching is for women with a thyroid problem. You said no doctor has told you that.</p>
+        <button type="button" style={MAIN} onClick={() => setThyroid("yes")}>Continue</button>
+        <button type="button" style={SECOND} onClick={() => setThyroid("no")}>Not for me</button>
+      </div>
+    );
+  }
+
+  if (askThyroid && thyroid === "no") {
+    return (
+      <div ref={part} tabIndex={-1} style={{ outline: "none" }}>
+        <p style={STRONG}>Thank you for telling me. I wish you good health.</p>
+      </div>
+    );
+  }
+
+  const whatsApp = (
+    <a
+      href={CHAT_HREF} target="_blank" rel="noopener noreferrer" style={inApp === "ios" ? MAIN : SECOND}
+      onClick={(e) => {
+        if (!leave(() => openOnTap(e, `${CHAT_HREF}?text=${encodeURIComponent(payLinkAsk(leadId))}`))) e.preventDefault();
+      }}
+    >
+      Get my payment link on WhatsApp
+    </a>
+  );
+
+  return (
+    <div ref={part} tabIndex={-1} style={{ outline: "none" }}>
+      {inApp ? <p style={LINE}>GPay and PhonePe may not open inside this app. Use this button to pay outside it.</p> : null}
+      {inApp === "android" ? (
+        <>
+          <button
+            type="button" style={MAIN}
+            onClick={() => leave(() => { window.location.href = chromeIntent(payLink(leadId)); })}
+          >
+            Open in Chrome to pay
+          </button>
+          {whatsApp}
+        </>
+      ) : null}
+      {inApp === "ios" ? (
+        <>
+          {whatsApp}
+          <button type="button" style={SECOND} onClick={() => leave(() => { void copyLink(); })}>Copy link</button>
+        </>
+      ) : null}
+      <button
+        type="button" aria-busy={busy} onClick={pay}
+        style={{ ...(inApp ? QUIET : MAIN), opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}
+      >
+        {busy ? "Opening the payment page…" : `Pay ${CALL_FEE_TEXT} and pick your time`}
+      </button>
+      {note ? <p role="status" style={{ ...LINE, color: INK1, fontWeight: 600 }}>{note}</p> : null}
+      <p style={LINE}>
+        {CALL_FEE_TEXT}, one time. You can change your time up to 12 hours before. It is not returned if you do not join.
+      </p>
+      <p style={{ ...LINE, margin: 0, fontSize: 13 }}>
+        By paying you accept the{" "}
+        <a href="/terms-of-service" target="_blank" rel="noopener" style={LINK}>Terms</a> and the{" "}
+        <a href="/refund-policy" target="_blank" rel="noopener" style={LINK}>refund policy</a>.
+      </p>
+    </div>
+  );
+}

@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import dynamic from "next/dynamic";
 import HeroProofStrip from "@/app/components/HeroProofStrip";
-import HeroVideo from "@/app/components/HeroVideo";
 import DecodeStickyCta from "./DecodeStickyCta";
 import CoachIntro from "./CoachIntro";
+import CostLine from "./CostLine";
 import ReportRead from "./ReportRead";
-import { COACH_IMAGE } from "@/app/lib/authority";
+import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
+import { CALL_FEE_TEXT } from "@/app/lib/pricing";
 import { FIRST_QUESTION } from "./first-question";
 import OneTapForm from "./OneTapForm";
 import { HERO_FACES } from "./hero-faces";
@@ -15,12 +16,11 @@ import StuckLoop from "./StuckLoop";
 import LeanMethod from "./LeanMethod";
 
 /**
- * /decode — the FREE 1-1 consultation offer. Ad traffic only.
+ * /decode: the 1-1 consultation call. Ad traffic only.
  *
- * The ₹299 came off the cold path on 23-Sep-2026 (owner). It is bypassed, not
- * deleted: /schedule and /complete-payment still charge, for anyone who
- * genuinely owes money. See app/decode/DecodeQuiz.tsx for what changed in the
- * booking flow and why.
+ * Since 29-Dec-2026 (owner) the 60-minute call has a fee, paid before she picks
+ * a time. The amount is CALL_FEE in app/lib/pricing.ts and is never typed here.
+ * The call was free from 23-Sep-2026 until then, and ₹299 before that.
  *
  * LOOK (owner's call, 14-Sep-2026): the layout of feeldvibes.in, a thyroid
  * coach the owner reports closing consistently — white hero, near-black
@@ -34,10 +34,10 @@ import LeanMethod from "./LeanMethod";
  *
  * Order (7-Dec-2026, owner approved: Aakash Varma's coaching-funnel order,
  * docs/aakash-varma-framework-plan-2026-12-07.md). Who it is for, a headline
- * that says what I do, the video right under it, the button, then a lot of
+ * that says what I do, his photo right under it, the button, then a lot of
  * proof before any argument:
  *   1 hero (cream) ...... who-it's-for pill, headline, one line on what the
- *                         90 days are, the owner's video, button, one-tap
+ *                         90 days are, the owner's photo, button, one-tap
  *                         start, stat tiles
  *   2 results (sand) .... every woman's before/after and messages + button
  *   3 video stories ..... three client videos (cream)
@@ -54,11 +54,13 @@ import LeanMethod from "./LeanMethod";
  * 24-Dec-2026 (owner): the Hashimoto's band came off the page, the PCOD
  * results joined the results wall, and three lines left the hero.
  *
- * 24-Dec-2026, later (owner's brief): the page says before she books that the
- * first call is free and the coaching is paid. That is in the headline, the
+ * 24-Dec-2026, later (owner's brief): the page says before she books what the
+ * first call costs and that the coaching is paid. That is in the headline, the
  * line under every button, the block after the coach, the fit lists and the
  * first three FAQ answers. 28-Dec-2026 (owner): no amount anywhere on the
  * page; the fee depends on her plan and he tells her on the call.
+ * 29-Dec-2026 (owner): the same places name the call's fee and say the coaching
+ * is separate, and his photo took the place of the 6-minute video in the hero.
  *
  * 24-Dec-2026, last (owner's brief): a new headline and line under it, the
  * week-4 promise moved from the hero to just above the price, the example
@@ -75,7 +77,7 @@ import LeanMethod from "./LeanMethod";
  * lead-quality structure and four things were added, in place, without moving
  * any section: "working" in the hero callout, a "Sound familiar?" strip above
  * the comparison, a "Why now" section before the fit list, a "not for you"
- * list under it, and an honest line that the coaching after the free call is
+ * list under it, and an honest line that the coaching after the call is
  * paid. The ORDER did not change on purpose: proof stays high because Clarity
  * showed half of mobile visitors gone early (see FOLD ORDER below).
  *
@@ -104,8 +106,8 @@ import LeanMethod from "./LeanMethod";
  *
  * Unchanged, and must stay so: every button goes to /decode/quiz with the ad's
  * own label; the proof claim is "100+"; testimonial words are verbatim. (The
- * ₹299 and its refund sentence were in this list until 23-Sep. The call is free
- * now, so the price is gone and the refund promise is reworded, deliberately.)
+ * ₹299 and its refund sentence were in this list until 23-Sep; the refund
+ * promise was reworded then, deliberately.)
  *
  * COMPLIANCE FLOOR (22-Sep, Events Manager gave this domain 20 days before its
  * data is blocked under Meta's health terms). Two rules for this hero now:
@@ -141,7 +143,7 @@ const ClientStories = dynamic(() => import("./proof/ClientStories"));
 export const metadata: Metadata = {
   title: "Book your 1-1 Thyroid Consultation | Swapnil Umbarkar",
   description:
-    "Book a free 1-1 Thyroid Fat Loss Consultation. I go through your own blood report with you, in plain words, to find what is blocking your weight.",
+    `Book your 1-1 Thyroid Fat Loss Consultation. The 60-minute call is ${CALL_FEE_TEXT}. I go through your own blood report with you, in plain words, to find what is blocking your weight.`,
   // Ad traffic only. Indexing it would put it in competition with the main site.
   robots: { index: false, follow: false },
 };
@@ -226,6 +228,7 @@ const NOT_FOR_YOU = [
 // "Do I have to join on the call?". The third answers "I decide with my husband
 // or family." The rest did not change. 28-Dec-2026 (owner): the first answer
 // names no amount; the fee depends on her plan and he tells her on the call.
+// 29-Dec-2026 (owner): the first is "What does it cost?" and names the call's fee.
 // 7-Dec-2026 (later): ", read line by line," left the "Tried diets" answer to
 // make room in the word budget for the week-4 promise and the 5-calls line.
 // The page still says "line by line" three times.
@@ -234,8 +237,8 @@ const NOT_FOR_YOU = [
 // asking her doctor about. lib/decode-landing.test.ts holds the words.
 const FAQ = [
   {
-    q: "What is free and what is paid?",
-    a: "The first 60-minute call is free. The 3-month coaching after it is paid, and you can pay in 2 parts. The fee depends on your plan. I tell you on the call, before you decide.",
+    q: "What does it cost?",
+    a: `The 60-minute call is ${CALL_FEE_TEXT}. The 3-month coaching is separate, and you can pay it in 2 parts. The fee depends on your plan. I tell you on the call, before you decide.`,
   },
   {
     q: "Do I have to join on the call?",
@@ -400,7 +403,8 @@ function Arrow() {
 // name meant nothing to her yet, and the count is the reason to trust it.
 // 24-Dec-2026 (owner): "First call free · 3-month coaching is paid", so she
 // knows both before she taps. The count stays in the stat tiles and the coach
-// section. 28-Dec-2026 (owner): these words stay, with no amount in them.
+// section. 29-Dec-2026 (owner): the call's fee, and that the coaching is
+// separate. CostLine writes it here and in the sticky bar.
 //
 // NO CONSENT LINE under the pills (owner, 6-Dec-2026: it cluttered every
 // button). The Terms / No-Refund notice sits once, in the site-wide legal
@@ -412,9 +416,7 @@ function BookButton() {
         Book my 1-1 Thyroid Consultation
         <Arrow />
       </a>
-      <p className="cta-cost">
-        <span className="cta-sub">First call free &middot; 3-month coaching is paid</span>
-      </p>
+      <CostLine />
     </div>
   );
 }
@@ -459,10 +461,10 @@ export default function DecodePage() {
 
       {/* ── 1. Hero (cream, like the ad she tapped) ─────────────────────── */}
       {/* Left-aligned copy since 6-Dec-2026 (phase 2): pill, headline,
-          the week-4 promise and the button read down one left edge. The one-tap start and the video stay panels.
+          the week-4 promise and the button read down one left edge. The one-tap start stays a panel.
 
           7-Dec-2026 (Aakash order, owner approved): who it is for in a red
-          pill, a headline that names the method, the video straight under
+          pill, a headline that names the method, the picture straight under
           the copy, then the button. The grey qualifier this pill replaced
           read "For working Indian women 28+ who are doing everything right
           and still feel stuck"; its second half now opens the line under
@@ -560,7 +562,7 @@ export default function DecodePage() {
 
               28-DEC-2026: a kilogram figure is in the headline, and "Results
               differ from woman to woman." is on the same screen, in body size,
-              above the video. lib/decode-landing.test.ts holds the pair: the
+              above his photo. lib/decode-landing.test.ts holds the pair: the
               figure without the sentence fails the suite.
 
               So: REMOVE THE KILOGRAM FIGURE OR PUT THE LINE BACK. If the ad
@@ -592,19 +594,23 @@ export default function DecodePage() {
               the same Clarity finding a different way. The risk is the one
               above: the button falls below the first screen on a phone. If
               Clarity shows mobile drop-off rising again after this ships,
-              this is the first thing to check. */}
+              this is the first thing to check.
 
-          {/* The owner's own video: the 26-Nov-2026 cut that ends on the free
-              session (the homepage keeps the original; see CUTS in
-              HeroVideo). It runs 6:02, hence the label. Only its poster loads
-              until she taps play (never autoplay), so it costs the page
-              almost nothing. Was labelled "Why thyroid fat loss is different"
-              until 7-Dec-2026. */}
-          <div className="hero-video mx-auto w-full max-w-[560px] text-center">
-            <p className="hero-video__label mb-3 text-[length:var(--fs-xs)] text-[var(--t1)]">
-              Watch this before you book &middot; 6 min
-            </p>
-            <HeroVideo cut="decode" />
+              29-DEC-2026 (owner): his photo stands in the video's place, so the
+              order is the same and the button sits a little higher. */}
+
+          {/* His photo: the frame that was the video's poster. Its crop and its
+              soft edges are in premium/hero-media.css. */}
+          <div className="hero-photo">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/videos/posters/vsl-2026-11-10.jpg"
+              alt={`${COACH_NAME}, thyroid fat-loss coach`}
+              width={1920}
+              height={1080}
+              decoding="async"
+              fetchPriority="high"
+            />
           </div>
 
           <div className="hero-cta">
@@ -640,7 +646,7 @@ export default function DecodePage() {
           </OneTapForm>
 
           {/* The stat tiles close the hero since 7-Dec-2026 (they sat above
-              the button until then). The results still that followed the
+              the button until then). The results still that followed the hero
               video (ResultsMarquee) went the same day: the results wall now
               comes straight after the hero. */}
           <HeroProofStrip claimsOnly countUp face={COACH_IMAGE} faces={HERO_FACES} premium />

@@ -283,7 +283,7 @@ export default function LeanMethod() {
         <span className={s.sentence}>
           Most stuck women are blocked at <em className={`${s.em} lean-one`}>one letter</em>.
         </span>{" "}
-        <span className={`${s.sentence} ${s.answer}`}>The free call finds which one.</span>
+        <span className={`${s.sentence} ${s.answer}`}>The call finds which one.</span>
       </p>
     </div>
   );

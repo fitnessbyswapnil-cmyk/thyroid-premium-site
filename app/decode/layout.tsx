@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { COST_LINE } from "./cost-line";
 import "./premium/base.css";
 import "./premium/page.css";
 import "./premium/hero-media.css";
@@ -106,7 +107,7 @@ const wide = localFont({
 // type and url are repeated here. Each page keeps its own title and robots.
 const SHARE_TITLE = "Book your 1-1 Thyroid Consultation | Swapnil Umbarkar";
 const SHARE_DESCRIPTION =
-  "First call free · 3-month coaching is paid. I go through your own blood report with you, in plain words, to find what is blocking your weight.";
+  `${COST_LINE}. I go through your own blood report with you, in plain words, to find what is blocking your weight.`;
 const SHARE_IMAGE = "https://swapnilumbarkarfitness.in/og-image.jpg";
 
 export const metadata: Metadata = {

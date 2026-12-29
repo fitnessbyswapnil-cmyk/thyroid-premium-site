@@ -1,9 +1,8 @@
 /**
  * GET /api/leads/[leadId]
  *
- * Returns her FIRST NAME for a lead id, and nothing else. Two pages greet her
- * by name when this device does not hold it: the WhatsApp resume link on
- * /decode/quiz, and /session-booked opened on a different device.
+ * Returns her FIRST NAME for a lead id, and nothing else. /decode/quiz greets
+ * her by name on her WhatsApp link when this device does not hold it.
  *
  * No auth: it is keyed on the lead id, and the lead id travels in WhatsApp
  * links and page URLs (which reach GA4, Meta and Clarity). Until 30-Nov-2026

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { NURTURE_INSTAGRAM_URL, NURTURE_MONEY_RETURN_PATH } from "../../lib/decode-gate";
 import { OFFER_VIDEO } from "../../lib/call-videos";
 import { timeLabel, timeParts } from "../../lib/free-times";
+import { CALL_FEE_TEXT } from "../lib/pricing";
 import TalkFirst from "./TalkFirst";
 import { startScale, type ScaleHandle } from "./score-scale";
 
@@ -14,9 +15,10 @@ import { startScale, type ScaleHandle } from "./score-scale";
  * answers shows its name, pushes the pointer to the right and shrinks the
  * flame. The pointer stops at her score. Holding the flame shows the goal.
  * Under the picture come the signs as chips with one line each, then, when she
- * can book, three free call times and the button to the booking form. Where the
- * quiz asks for it, "Talk at home first." (TalkFirst.tsx) stands there until
- * she asks for the times.
+ * can book, three open call times and the button to the booking form, where she
+ * pays. Where the quiz asks for it, "Talk at home first." (TalkFirst.tsx) stands
+ * there until she asks for the times. With no free time in the calendar there is
+ * no button: "New times open soon".
  *
  * The canvas is drawn by score-scale.ts. This file holds the words and what
  * she can tap. The look is in premium/score-scale.css.
@@ -93,6 +95,8 @@ type Props = {
   mode: "book" | "later" | "plain";
   /** The next open call times, UTC ISO. */
   times: string[];
+  /** The calendar holds no free time: one line in place of the times and the button. */
+  noTimes?: boolean;
   /** The time she picked, or "". */
   picked: string;
   onPick(iso: string): void;
@@ -113,7 +117,7 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, times, picked, onPick, together, talkFirst, range, under }: Props) {
+function Scale({ score100, hits, markers, mode, times, noTimes, picked, onPick, together, talkFirst, range, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
@@ -313,11 +317,12 @@ function Scale({ score100, hits, markers, mode, times, picked, onPick, together,
                 ? "I answer this on the call. If I can help you, I also show you the coaching and the fee."
                 : "I answer that on the call, when you can start within 30 days."}
             </p>
-            {mode === "book" && together && (
+            {mode === "book" && noTimes && <p className="scale-together">New times open soon</p>}
+            {!noTimes && mode === "book" && together && (
               <p className="scale-together">You decide together. Pick a time when they can join for 15 minutes.</p>
             )}
             {mode === "book" && times.length > 0 && (
-              <div className="scale-times" role="radiogroup" aria-label="Free call times" data-clarity-mask="true">
+              <div className="scale-times" role="radiogroup" aria-label="Open call times" data-clarity-mask="true">
                 {times.map((iso, n) => {
                   const { day, time } = timeParts(iso);
                   return (
@@ -330,7 +335,7 @@ function Scale({ score100, hits, markers, mode, times, picked, onPick, together,
               </div>
             )}
           </div>
-          <div className="scale-go">
+          {!(mode === "book" && noTimes) && <div className="scale-go">
             {mode === "book" ? (
               <a
                 href="#next-step"
@@ -343,14 +348,14 @@ function Scale({ score100, hits, markers, mode, times, picked, onPick, together,
                 }}
               >
                 {/* The picked time is drawn by CSS from data-when, so it is not in the link's text. */}
-                {picked ? <span data-when={timeLabel(picked)} data-clarity-mask="true">Book</span> : <span>Book my free call</span>}
+                {picked ? <span data-when={timeLabel(picked)} data-clarity-mask="true">Pay {CALL_FEE_TEXT} and book</span> : <span>Pay {CALL_FEE_TEXT} and pick your time</span>}
               </a>
             ) : (
               <a href={NURTURE_MONEY_RETURN_PATH} className="scale-cta scale-cta--quiet">
                 <span>Book when I am ready</span>
               </a>
             )}
-          </div>
+          </div>}
         </>
       )}
 
@@ -379,7 +384,7 @@ export function NextSteps() {
   return (
     <div id="next-step" className="mx-auto mt-12 w-full max-w-[560px] text-left" style={{ scrollMarginTop: 16 }}>
       <p className="next-steps__label">Your next step</p>
-      <h2 className="section-title mx-auto mt-2 text-balance text-center">Book your free Thyroid Root Cause Session</h2>
+      <h2 className="section-title mx-auto mt-2 text-balance text-center">Book your Thyroid Root Cause Session</h2>
     </div>
   );
 }

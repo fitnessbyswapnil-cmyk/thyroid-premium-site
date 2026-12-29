@@ -18,6 +18,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { CALL_FEE } from "../app/lib/pricing.ts";
+import { feeOrderId } from "./call-fee.ts";
+import { feePhoneKey, settlePaid } from "./call-fee-store.ts";
+import type { D1Database } from "./ledger.ts";
 import { sqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -64,8 +68,12 @@ let meta: MetaEvent[];
 /** What the route wrote to the log. */
 let logged: string[];
 
+let db: D1Database;
+let sql: ReturnType<typeof sqliteD1>["sql"];
+
 beforeEach(() => {
-  g.__sched = { db: sqliteD1({ schema: [read("migrations/0001_init.sql"), read("migrations/0011_meta_send_claims.sql")] }).db, jobs: [] };
+  ({ db, sql } = sqliteD1({ schema: ["0001_init", "0011_meta_send_claims", "0038_call_fees"].map((f) => read(`migrations/${f}.sql`)) }));
+  g.__sched = { db, jobs: [] };
   meta = [];
   logged = [];
   console.log = console.warn = console.error = (...x: unknown[]) => void logged.push(x.map(String).join(" "));
@@ -82,8 +90,16 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const VISITOR = "v_1798430000000_abcd1234";
 const SIGNALS = { city: "Pune", fbc: "fb.1.1798430000000.TestClick01", fbp: "fb.1.1798430000000.1111111111" };
 
-/** Cal.com telling the site about a signed booking. */
+/** Her only call fee, paid and free: found by her phone, as these bookings carry no lead id. */
+async function pays() {
+  sql.exec("DELETE FROM call_fees");
+  const orderId = feeOrderId("dq_1798430000000_aaaaaa", 1798430000000)!;
+  await settlePaid(db, { orderId, amount: CALL_FEE, paidAt: Date.now(), now: Date.now(), phoneKey: await feePhoneKey("9000000001") });
+}
+
+/** Cal.com telling the site about a signed booking, with her fee paid before it. */
 async function calSays(process: string, uid: string, metadata?: Obj, type = "60min") {
+  await pays();
   const body = JSON.stringify({
     triggerEvent: "BOOKING_CREATED",
     payload: {

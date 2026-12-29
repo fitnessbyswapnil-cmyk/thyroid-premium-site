@@ -7,7 +7,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { FREE_TIMES_SHOWN, isSlot, openTimes, timeLabel, timeParts } from "./free-times.ts";
+import { FREE_TIMES_SHOWN, isSlot, noneOpen, openTimes, timeLabel, timeParts } from "./free-times.ts";
 import { FREE_CALL_BOOKING_URL } from "./whatsapp.ts";
 
 const NOW = Date.parse("2026-12-24T06:00:00.000Z"); // 11:30 am in India
@@ -85,6 +85,23 @@ test("a broken entry is left out and the good ones stay", () => {
     ],
   });
   assert.deepEqual(openTimes(payload, NOW), ["2026-12-26T05:30:00.000Z"]);
+});
+
+// ── noneOpen ────────────────────────────────────────────────────────────────
+
+test("the calendar is full only when Cal.com sent its list and the list is empty", () => {
+  for (const full of [reply({}), reply({ "2026-12-26": [] }), reply({ "2026-12-26": [], "2026-12-27": [] })]) {
+    assert.equal(noneOpen(full), true, JSON.stringify(full));
+  }
+  const entry = [{ start: "2026-12-26T11:00:00.000+05:30" }];
+  for (const other of [
+    undefined, null, "", "success", 0, true, [], {}, { data: {} }, reply({}, "error"), reply({}, true), reply(null), reply(undefined), reply([]), reply("none"),
+    reply({ "2026-12-26": entry }), reply({ "2026-12-26": [], "2026-12-27": entry }),
+    // Entries nobody can read are a reply that was not understood, not a full calendar.
+    reply({ "2026-12-26": [{ start: "tomorrow" }] }), reply({ "2026-12-26": [null] }), reply({ "2026-12-26": null }), reply({ "2026-12-26": {} }),
+  ]) {
+    assert.equal(noneOpen(other), false, JSON.stringify(other));
+  }
 });
 
 // ── isSlot ──────────────────────────────────────────────────────────────────
@@ -220,21 +237,29 @@ test("a bad or past time is answered without a call to Cal.com", async () => {
   assert.equal(r.calls.length, 0);
 });
 
-test("any failure is no times, or not open, and a failure is not held", async () => {
+test("no free time is an empty list, and nothing else", async () => {
+  for (const full of [{}, { "2026-12-26": [] }]) {
+    const r = await route(() => Response.json(reply(full)));
+    assert.deepEqual(await r.get(), { times: [] });
+  }
+});
+
+test("a read that failed says so beside the empty list, is not open for one time, and is not held", async () => {
   const failures: (() => Response | Promise<Response>)[] = [
     () => Promise.reject(new DOMException("late", "TimeoutError")),
     () => new Response("down", { status: 503 }),
     () => new Response("<html>"),
     () => Response.json({ status: "error" }),
+    () => Response.json(reply({ "2026-12-26": [{ start: "tomorrow" }] })),
   ];
   for (const fail of failures) {
     const r = await route(fail);
-    assert.deepEqual(await r.get(), { times: [] });
+    assert.deepEqual(await r.get(), { times: [], failed: true });
     assert.deepEqual(await r.get(`?at=${encodeURIComponent(inHours(1))}`), { open: false });
   }
   let down = true;
   const r = await route(() => (down ? new Response("down", { status: 503 }) : calReply([inHours(1)])()));
-  assert.deepEqual(await r.get(), { times: [] });
+  assert.deepEqual(await r.get(), { times: [], failed: true });
   down = false;
   assert.deepEqual(await r.get(), { times: [inHours(1)] });
 });

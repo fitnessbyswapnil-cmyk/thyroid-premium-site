@@ -57,6 +57,7 @@ import { CONFIRM_SALE_WORDS } from "./confirm-sale.ts";
 import { NO_QUIZ_ROW_LABEL, NO_QUIZ_ROW_MESSAGE, markedElsewhere } from "./sale-place.ts";
 import type { Mark, MarkKind, Marks } from "./journey-marks.ts";
 import { isFreshIdeal } from "./ideal-client-fresh.ts";
+import type { CardFee } from "./fee-desk.ts";
 import { leadScore100, type LeadActions, type LeadAnswers, type LeadBand, type LeadScorePart } from "./lead-score-100.ts";
 
 // ── Owner-confirmable rules. One place each. ────────────────────────────────
@@ -178,6 +179,8 @@ export type CardFacts = {
   score?: number | null;
   /** Her quiz answers (lib/lead-score-100), or null when none are on her rows. */
   answers?: LeadAnswers | null;
+  /** The lead id of her newest Leads row that has one, or "". */
+  leadId?: string;
   marks: Marks;
   inbox: InboxStats;
   /** Her item on lib/journey's needs-action list, and its place on it. */
@@ -289,6 +292,10 @@ export type ClientCard = {
   thyroidScore: number | null;
   /** Her quiz answers (lib/lead-score-100), for the Duet page. Null when none are on her rows. */
   answers?: LeadAnswers | null;
+  /** The lead id of her newest Leads row that has one, or "". */
+  leadId?: string;
+  /** The call fee behind her booking (lib/fee-desk). Today's feed only, and absent when none is on record. */
+  fee?: CardFee;
   /** wa.me for the quiet WhatsApp link. */
   wa: string;
   /** The drop-off funnel (Today): the furthest of Lead … Paid she reached. */
@@ -443,6 +450,7 @@ export function factsOf(j: Journey, ctx: CardContext): CardFacts {
     reportPending: !report && phone ? ctx.unsavedReports?.get(phone) ?? null : null,
     score: j.thyroidScore ?? null,
     answers: j.answers ?? null,
+    leadId: [...(j.person?.rows ?? [])].reverse().find((r) => r.leadId)?.leadId ?? "",
     marks: (phone && ctx.marks?.get(phone)) || {},
     inbox: (phone && ctx.inbox?.get(phone)) || EMPTY_INBOX,
     action: q?.item ?? null,
@@ -640,7 +648,7 @@ export function idealHelloText(name: string, start: number, now: number): string
 }
 
 export function reminderText(name: string, start: number): string {
-  return `Hi ${firstName(name)}, a reminder of your free call with me on ${dateLabel(start)} at ${clock(start)}. Please reply here to confirm, and send your blood report if you have one.`;
+  return `Hi ${firstName(name)}, a reminder of your call with me on ${dateLabel(start)} at ${clock(start)}. Please reply here to confirm, and send your blood report if you have one.`;
 }
 
 /** How his one click sends this. */
@@ -1312,6 +1320,7 @@ export function buildCard(f: CardFacts, now: number): ClientCard {
     lead: lead ? { band: lead.band, parts: lead.parts } : null,
     thyroidScore: f.score ?? null,
     answers: f.answers ?? null,
+    ...(f.leadId ? { leadId: f.leadId } : {}),
     wa: f.draft?.wa || waPlain(f.phone),
     drop: dropStepOf(f),
     reached: reachedList(f.reached),

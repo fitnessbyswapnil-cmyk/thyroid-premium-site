@@ -158,10 +158,9 @@ test("the confirmation page carries no untraceable quotes, no em dash, and a vid
   assert.doesNotMatch(video, /autoPlay/);
 });
 
-test("the calendar page shows no payment wording and formats the slot in India time", () => {
+test("the calendar page formats the slot in India time", () => {
   const sb = read("app/session-booked/page.tsx");
   const live = code(sb);
-  assert.doesNotMatch(live, /Confirming your payment/);
   assert.match(live, /Opening your calendar…/);
   // Both halves of the slot: shown under "India Standard Time" on
   // /booking-confirmed and posted to /api/booking.
@@ -184,7 +183,7 @@ test("one step model from the score to the calendar", () => {
   const next = score.slice(at, score.indexOf("\n}", at));
   assert.match(next, /id="next-step"/, "the button under her score lands here");
   assert.match(next, />\s*Your next step\s*</);
-  assert.match(next, />\s*Book your free Thyroid Root Cause Session\s*</);
+  assert.match(next, />\s*Book your Thyroid Root Cause Session\s*</);
   assert.doesNotMatch(next, /<ol|<ul|<li|\.map\(|You are here|Send your report|Get your answer/);
 
   // The booking card on every result screen: the same words on each, and no
@@ -204,7 +203,6 @@ test("one step model from the score to the calendar", () => {
   // Since 11-Dec-2026 the card carries no counter.
   assert.match(card, /\n  eyebrow: "",\n/);
   assert.match(card, /\n  heading: "Pick your time",\n/);
-  assert.match(card, /\n  ctaLabel: "Book my free session",\n/);
   // And no second count anywhere in the quiz: that line is the only
   // "Step N of M". The question screens said "Step 1 of 2" until 30-Nov.
   assert.equal(quiz.match(/Step \d+ of \d+/g), null, "the quiz carries no step counter");
@@ -254,12 +252,12 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   assert.doesNotMatch(live, /payment is already received|session is already paid for|Nothing more to pay/i);
   assert.doesNotMatch(live, /cal\.com\//, "no direct cal.com links on the site (C6)");
   assert.doesNotMatch(live, /d\.paid/, "the resume screen does not read Paid");
-  // Both booking cards say why the call is free and that the coaching is paid,
-  // from the one shared object. Since 28-Dec-2026 (owner) they name no amount:
-  // the fee depends on her plan, and he tells her on the call.
+  // Both booking cards say what the call costs and that the coaching is
+  // separate, from the one shared object. They name no coaching amount: that
+  // fee depends on her plan, and he tells her on the call. The words are held
+  // in lib/score-screen.test.ts.
   const card = live.slice(live.indexOf("const BOOKING_CARD = {"), live.indexOf("} as const;", live.indexOf("const BOOKING_CARD = {")));
-  assert.match(card, /\n  rationaleTitle: "Why it is free",\n/);
-  assert.ok(card.includes('"The first call is free so we can both see if I can help you. The 3-month coaching is paid. The fee depends on your plan. I tell you on the call."'));
+  assert.match(card, /\n  rationaleTitle: "What does it cost\?",\n/);
   assert.doesNotMatch(live, /rationale(?:Title|Body)=/, "no card says it differently");
   assert.doesNotMatch(live, /that is the whole price|Only a few slots open/);
 });

@@ -160,12 +160,11 @@
 .theme-clinic.decode-premium .hero-cta .cta-cost {
   text-align: left;
 }
-/* One column, one left edge: from 768 the one-tap panel and the video fill
-   the hero's column (720px) instead of sitting in a narrower centred 560px,
-   so their edges line up with the copy above. (The results still that sat
-   under the video went on 7-Dec-2026.) */
+/* One column, one left edge: from 768 the one-tap panel fills the hero's
+   column (720px) instead of sitting in a narrower centred 560px, so its edges
+   line up with the copy above. */
 @media (min-width: 768px) {
-  .theme-clinic.decode-premium .decode-hero__inner > :is(.one-tap-form, .hero-video) {
+  .theme-clinic.decode-premium .decode-hero__inner > .one-tap-form {
     max-width: none;
     margin-inline: 0;
   }
@@ -309,11 +308,11 @@
 }
 
 /* The cost line under the pill, in the ground's muted ink. (globals.css
-   paints .cta-sub for a place INSIDE a red button.) "First call free ·
-   3-month coaching is paid" is about 270px wide at 14px, so it is one line on
-   a 360px phone too; below 375px it may wrap, balanced, if it ever has to. A
-   fixed 14px, not a token: inside the bands globals.css maps the 14px and
-   15px tokens to 16px. */
+   paints .cta-sub for a place INSIDE a red button.) What the call costs and
+   that the coaching is separate: one line, or on a phone narrower than 412px
+   two lines without the dot. The sticky bar keeps it on one line down to
+   360px (night-bold.css sets its size there). A fixed 14px, not a token:
+   inside the bands globals.css maps the 14px and 15px tokens to 16px. */
 .theme-clinic.decode-premium .cta-cost {
   margin: 10px 0 0;
   text-align: center;
@@ -324,11 +323,24 @@
   line-height: var(--lh-tight);
   color: var(--t2);
   opacity: 1;
-  text-wrap: balance;
 }
-@media (min-width: 375px) {
-  .theme-clinic.decode-premium .cta-cost .cta-sub {
-    white-space: nowrap;
+.theme-clinic.decode-premium .cta-cost .cta-sub > span {
+  white-space: nowrap;
+}
+@media (max-width: 411px) {
+  .theme-clinic.decode-premium .book-block:not(.decode-sticky-bar *) .cta-sub > span {
+    display: block;
+  }
+  .theme-clinic.decode-premium .book-block:not(.decode-sticky-bar *) .cta-sub > .cta-sub__dot {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .theme-clinic.decode-premium .decode-sticky-bar .cta-sub > span {
+    display: block;
+  }
+  .theme-clinic.decode-premium .decode-sticky-bar .cta-sub > .cta-sub__dot {
+    display: none;
   }
 }
 @media (min-width: 768px) {
@@ -398,25 +410,6 @@
   .theme-clinic.decode-premium .one-tap:active {
     transform: none;
   }
-}
-
-/* Since 7-Dec-2026 the video follows the copy directly (the button comes
-   after it), so the gap is the copy's own rhythm, not a panel break. */
-.theme-clinic.decode-premium .hero-video {
-  margin-top: 28px;
-}
-@media (min-width: 768px) {
-  .theme-clinic.decode-premium .hero-video {
-    margin-top: 36px;
-  }
-}
-/* HeroVideo's own root also carries .hero-video on /decode; only the page's
-   wrapper takes the gap, or the label floats 56px above the video. */
-.theme-clinic.decode-premium .hero-video .hero-video {
-  margin-top: 0;
-}
-.theme-clinic.decode-premium .hero-video__label {
-  font-weight: 700;
 }
 
 /* ── 5. Why my method works (cream band since 7-Dec-2026) ───────────────

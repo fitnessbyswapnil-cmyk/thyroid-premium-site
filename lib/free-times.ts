@@ -17,6 +17,15 @@ const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** The days in a reply from Cal.com's GET /v2/slots, or null for a reply of any other shape. */
+const daysOf = (payload: unknown): unknown[] | null =>
+  isObject(payload) && payload.status === "success" && isObject(payload.data) ? Object.values(payload.data) : null;
+
+/** True when the reply is Cal.com's list and the list is empty: no time is free. */
+export function noneOpen(payload: unknown): boolean {
+  return daysOf(payload)?.every((day) => Array.isArray(day) && day.length === 0) ?? false;
+}
+
 /**
  * Every start after `nowMs` in a reply from Cal.com's GET /v2/slots
  * ({ status, data: { "2026-12-24": [{ start }] } }), as UTC ISO, earliest
@@ -24,9 +33,8 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
  * of any other shape gives [].
  */
 export function openTimes(payload: unknown, nowMs: number): string[] {
-  if (!isObject(payload) || payload.status !== "success" || !isObject(payload.data)) return [];
   const found = new Set<number>();
-  for (const day of Object.values(payload.data)) {
+  for (const day of daysOf(payload) ?? []) {
     if (!Array.isArray(day)) continue;
     for (const slot of day) {
       const start = isObject(slot) ? slot.start : null;

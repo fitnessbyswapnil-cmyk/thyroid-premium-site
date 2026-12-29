@@ -7,7 +7,7 @@ import { meta as termsMeta } from "@/lib/legal/terms-v1-0";
 // on v1.0 when /refund-policy moved to version 1.1 (WP-A11), and it is filled
 // with v1.0's own Effective Date.
 //
-// Since version 1.1 is current, this page is a different text from the main
+// Since a newer version is current, this page is a different text from the main
 // URL, so its canonical is its own path, and its "See also" goes to the
 // Terms of Service of the same version.
 

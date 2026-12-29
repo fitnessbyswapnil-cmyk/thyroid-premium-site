@@ -12,8 +12,11 @@
  *  - "Change it" is for the number only: Back is her score, and a second
  *    submission is the same lead, the same answers and no second Lead;
  *  - whatever she can invest, "Can you bring them onto the call?" follows a
- *    shared decision, once, and nothing else; only "Not right now" and a late
- *    start keep the call times from her;
+ *    shared decision, once, and nothing else; only "Not right now" and "Just
+ *    exploring for now" keep the call times from her, never her score;
+ *  - back on her link, her newest quiz as the server reads it decides, and what
+ *    her phone kept only while the server has no answer;
+ *  - with no free time in the calendar there is nothing to pay for;
  *  - "Talk at home first." is asked only of a woman who can book and said she
  *    will come alone, and hides the booking until she asks for the times.
  *
@@ -58,7 +61,7 @@ async function loadQuiz(): Promise<(p: { autostart?: boolean }) => El | null> {
   const requireFromRoot = createRequire(join(root, "package.json"));
   const resolve = (spec: string): string => {
     if (spec in STUBS) return `data:text/javascript,${encodeURIComponent(STUBS[spec])}`;
-    if (!spec.startsWith("@/lib/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
+    if (!/^@\/(app\/)?lib\//.test(spec)) return pathToFileURL(requireFromRoot.resolve(spec)).href;
     const file = join(root, `${spec.slice(2)}.ts`);
     assert.ok(existsSync(file), `DecodeQuiz.tsx imports ${spec}, which this test cannot load`);
     return pathToFileURL(file).href;
@@ -90,8 +93,10 @@ const same = (x?: unknown[], y?: unknown[]) => !!x && !!y && x.length === y.leng
 /** `reduced`: her phone asks for less motion, so there is no reading beat.
  *  `link` and `row`: she came back on her link, and what her row says.
  *  `samePhone`: the storage of the visit before is still there.
- *  `times`: the open call times the calendar has. */
-type VisitOptions = { bot?: boolean; reduced?: boolean; link?: string; row?: Obj; samePhone?: boolean; times?: string[] };
+ *  `calendar`: what /api/free-times answers, one open time unless it says
+ *  otherwise. For it and for `row`, "down" is a request that fails. */
+type VisitOptions = { bot?: boolean; reduced?: boolean; link?: string; row?: Obj | "down"; samePhone?: boolean; calendar?: Obj | "down" };
+const OPEN_TIME = "2027-01-02T05:30:00.000Z";
 
 class Visit {
   // What she would have sent.
@@ -124,7 +129,9 @@ class Visit {
     };
     g.fetch = async (url: string) => {
       this.fetched.push(url);
-      return { ok: true, json: async () => (url === "/api/free-times" ? { times: o.times ?? [] } : url.startsWith("/api/lead-status") ? (o.row ?? {}) : {}) };
+      const got = url === "/api/free-times" ? (o.calendar ?? { times: [OPEN_TIME] }) : url.startsWith("/api/lead-status") ? (o.row ?? {}) : {};
+      if (got === "down") throw new TypeError("Failed to fetch");
+      return { ok: true, json: async () => got };
     };
     this.render();
   }
@@ -465,11 +472,11 @@ test("each range, then she decides on her own: the follow-up is never asked", as
   }
 });
 
-test("each range with each start time: only the start time decides whether she sees the call times", async () => {
-  const times = ["2027-01-02T05:30:00.000Z"];
+test("each range with each start time: only 'Just exploring for now' keeps the call times from her", async () => {
+  const times = [OPEN_TIME];
   for (const range of BUDGET_RANGES) {
-    for (const [start, books] of [["This week", true], ["This month", true], ["In a month or two", false], ["Just exploring for now", false]] as const) {
-      const v = new Visit({ times });
+    for (const [start, books] of [["This week", true], ["This month", true], ["In a month or two", true], ["Just exploring for now", false]] as const) {
+      const v = new Visit();
       await v.toScore([range, start]);
       const said = `${range}, ${start}`;
       assert.deepEqual([v.posts[0].budget, v.posts[0].timing], [range, start]);
@@ -487,7 +494,7 @@ test("each range with each start time: only the start time decides whether she s
 test("Not right now: her score and no call times, whenever she wants to start and whoever decides", async () => {
   for (const start of ["This week", "This month", "In a month or two", "Just exploring for now"]) {
     for (const who of [ALONE, SHARED]) {
-      const v = new Visit({ times: ["2027-01-02T05:30:00.000Z"] });
+      const v = new Visit();
       await v.toScore([BUDGET_NOT_NOW, who, start]);
       const said = `${who}, ${start}`;
       assert.deepEqual([v.posts[0].budget, v.posts[0].gateOutcome], [BUDGET_NOT_NOW, "nurture_money"], said);
@@ -532,6 +539,134 @@ test("taps saved before 28-Dec-2026: the budget question is asked again, her oth
   }
 });
 
+// ── Who sees which screen ───────────────────────────────────────────────────
+
+/** What stands under her score: which cards, and what they are told, less her
+ *  answers for the sheet and her lead id. */
+const screens = (v: Visit) => {
+  const { score100, hits, markers, onPick, talkFirst: ask, under, ...score } = v.card("ScoreReport")!;
+  const { extraAnswers, existingLeadId, ...card } = v.card("ScheduleClient") ?? {};
+  void [score100, hits, markers, onPick, under, extraAnswers, existingLeadId];
+  return { score, asksToTalk: typeof ask === "function", card, shown: bookingShown(v) };
+};
+
+test("'In a month or two' sees the same screens as a woman who can start this week", async () => {
+  for (const who of [[ALONE], [SHARED, "Yes, I can bring them"], [SHARED, COMES_ALONE]]) {
+    const seen = [];
+    for (const start of ["This week", "In a month or two"]) {
+      const v = new Visit();
+      await v.toScore([...who, start]);
+      seen.push(screens(v));
+    }
+    assert.deepEqual(seen[1], seen[0], who.join(", "));
+    assert.equal(seen[1].score.mode, "book");
+  }
+});
+
+test("her score changes no screen: a low and a high score with the same money and timing answers", async () => {
+  const same = ["Yes, hypothyroid but not on medication", BUDGET_30_TO_50, ALONE, "This month"];
+  const low = ["Less than 6 months", "I lose motivation on my own", "Under 30", "Under 5 kg", "No, never"];
+  const high = ["More than 3 years", "I eat less, and the weight still goes up", "Over 50", "More than 20 kg", "Yes, under ₹10,000"];
+  for (const report of ["Yes, from the last 6 months", "No, I have not done one"]) {
+    const seen = [];
+    for (const [answers, score] of [[low, 14], [high, 86]] as const) {
+      const v = new Visit();
+      await v.toScore([...same, report, ...answers]);
+      assert.equal(v.card("ScoreReport")!.score100, score);
+      seen.push(screens(v));
+    }
+    assert.deepEqual(seen[0], seen[1], report);
+    assert.deepEqual(seen[0].shown, [true, true]);
+  }
+  // Back on her link, with the scores 20 and 90 on her row; and the same for the two who cannot book.
+  for (const gate of ["", "nurture_timing", "nurture_money"]) {
+    const seen = [];
+    for (const n of [20, 90]) {
+      const v = new Visit({ link: "dq_1_test", row: { found: true, gate, patternScore: n, score: n } });
+      await v.settle();
+      assert.equal(v.card("ScoreReport")!.score100, n);
+      seen.push(screens(v));
+    }
+    assert.deepEqual(seen[0], seen[1], gate);
+    assert.deepEqual(seen[0].shown, gate ? [false, false] : [true, true]);
+  }
+});
+
+test("back on her link: the server's answer replaces what her phone kept, in either direction", async () => {
+  for (const [kept, gate, mode] of [
+    ["nurture_timing", "", "book"], // an old "In a month or two"
+    ["nurture_money", "", "book"], // a fresh quiz with another answer
+    ["eligible", "nurture_money", "plain"],
+    ["eligible", "nurture_timing", "later"],
+    ["nurture_money", "nurture_timing", "later"],
+    ["nurture_timing", "nurture_money", "plain"],
+    [null, "nurture_money", "plain"],
+  ] as const) {
+    device = memory();
+    if (kept) device.setItem("decode_gate_outcome", JSON.stringify({ leadId: "dq_1_test", outcome: kept }));
+    const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43, gate }, samePhone: true });
+    await v.settle();
+    const said = `${kept} on the phone, "${gate}" from the server`;
+    assert.equal(v.card("ScoreReport")!.mode, mode, said);
+    assert.deepEqual(bookingShown(v), [mode === "book", mode === "book"], said);
+    assert.equal(JSON.parse(device.getItem("decode_gate_outcome")!).outcome, gate || "eligible", `${said}: the phone keeps the newer one`);
+  }
+});
+
+test("back on her link after 'No' to the thyroid question: the booking card knows it", async () => {
+  for (const askThyroid of [true, undefined]) {
+    const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43, gate: "", ...(askThyroid ? { askThyroid } : {}) } });
+    await v.settle();
+    assert.equal(v.card("ScheduleClient")!.presetThyroid === "No", !!askThyroid);
+  }
+});
+
+test("back on her link with no answer from the server: what her phone kept stands", async () => {
+  // No row yet, a sheet that could not be read (the same reply), and a request that failed.
+  for (const row of [{ found: false, booked: false }, "down"] as const) {
+    for (const [kept, books] of [["nurture_money", false], ["nurture_timing", false], ["eligible", true], [null, true]] as const) {
+      device = memory();
+      const memo = JSON.stringify({ leadId: "dq_1_test", outcome: kept });
+      if (kept) device.setItem("decode_gate_outcome", memo);
+      const v = new Visit({ link: "dq_1_test", row, samePhone: true });
+      assert.deepEqual(bookingShown(v), [false, false], "nothing to book before the server has answered");
+      await v.settle();
+      assert.deepEqual(bookingShown(v), [books, books], `${kept}, ${JSON.stringify(row)}`);
+      assert.equal(device.getItem("decode_gate_outcome"), kept ? memo : null, "and it is left as it was");
+    }
+  }
+});
+
+test("no free time in the calendar: her score, and nothing to book or pay under it", async () => {
+  for (const her of [[ALONE], [SHARED, "Yes, I can bring them"], ["No, I have not done one"]]) {
+    const v = new Visit({ calendar: { times: [] } });
+    await v.toScore(her);
+    assert.deepEqual([v.card("ScoreReport")!.mode, v.card("ScoreReport")!.noTimes], ["book", true]);
+    assert.deepEqual(bookingShown(v), [false, false], her.join(", "));
+    assert.deepEqual([v.posts.length, v.leads.length], [1, 1], "still a lead, still one Lead");
+  }
+  // On her link too, and after "Talk at home first."
+  const back = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, calendar: { times: [] } });
+  await back.settle(); // her row
+  await back.settle(); // then the calendar
+  assert.deepEqual([back.card("ScoreReport")!.noTimes, ...bookingShown(back)], [true, false, false]);
+  const alone = new Visit({ calendar: { times: [] } });
+  await alone.toScore([SHARED, COMES_ALONE]);
+  assert.equal(talkFirst(alone), true);
+  (alone.card("ScoreReport")!.talkFirst as () => void)();
+  await alone.settle();
+  assert.deepEqual([talkFirst(alone), ...bookingShown(alone)], [false, false, false]);
+});
+
+test("a calendar that could not be read, or holds a time, leaves the booking where it was", async () => {
+  for (const calendar of [{ times: [], failed: true }, "down", {}, { times: "none" }, { times: ["not a time"] }, { times: [OPEN_TIME] }] as const) {
+    const v = new Visit({ calendar: calendar as Obj | "down" });
+    await v.toScore([ALONE]);
+    assert.equal(v.card("ScoreReport")!.noTimes, false, JSON.stringify(calendar));
+    assert.deepEqual(bookingShown(v), [true, true], JSON.stringify(calendar));
+  }
+});
+
 // ── "Talk at home first." ───────────────────────────────────────────────────
 
 test("she can book and will come alone: the booking waits until she asks for the times", async () => {
@@ -571,7 +706,7 @@ test("every other woman who can book sees the booking straight away", async () =
 });
 
 test("a woman who cannot book is never asked it, and a fresh quiz asks again", async () => {
-  for (const her of [[SHARED, COMES_ALONE, "Not right now"], [SHARED, COMES_ALONE, "In a month or two"]]) {
+  for (const her of [[SHARED, COMES_ALONE, "Not right now"], [SHARED, COMES_ALONE, "Just exploring for now"]]) {
     const v = new Visit();
     await v.toScore(her);
     assert.equal(v.posts[0].partnerOnCall, "no");
@@ -587,7 +722,7 @@ test("a woman who cannot book is never asked it, and a fresh quiz asks again", a
 });
 
 test("back on her link: the booking as today, whatever her row says about a partner", async () => {
-  for (const [row, booked] of [[{ patternScore: 43 }, false], [{ patternScore: 43, partnerOnCall: "no" }, false], [{ patternScore: 43, booked: true }, true]] as const) {
+  for (const [row, booked] of [[{ found: true, patternScore: 43 }, false], [{ found: true, patternScore: 43, partnerOnCall: "no" }, false], [{ found: true, patternScore: 43, booked: true }, true]] as const) {
     const v = new Visit({ link: "dq_1_test", row });
     await v.settle();
     assert.equal(talkFirst(v), false);
@@ -599,7 +734,7 @@ test("back on her link: \"You decide together\" follows the answer her phone kep
   for (const [kept, together] of [[SHARED, true], [ALONE, false], [BUDGET_DISCUSS, true]] as const) {
     device = memory();
     rememberMoneyDecision(kept, Date.now(), device);
-    const v = new Visit({ link: "dq_1_test", row: { patternScore: 43 }, samePhone: true });
+    const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, samePhone: true });
     await v.settle();
     assert.equal(v.card("ScoreReport")!.together, together, kept);
     assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true], kept);
