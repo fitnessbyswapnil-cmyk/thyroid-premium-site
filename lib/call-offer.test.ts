@@ -1,12 +1,12 @@
 /**
  * The call offer (app/components/CallOffer.tsx) and the 4 book covers
  * (BookCover.tsx), RENDERED and read: the owner's words, their order, the
- * amount taken from CALL_FEE_TEXT, each book named once for a screen reader, and
- * a stylesheet that stands on its own.
+ * amount taken from CALL_FEE_TEXT, each book named once for a screen reader, the
+ * pictures of the books, and a stylesheet that stands on its own.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -44,15 +44,22 @@ type OfferProps = { heading?: "h1" | "h2"; time?: string; noReport?: boolean; ov
 const { default: CallOffer } = (await import(asModule("app/components/CallOffer.tsx"))) as {
   default: FC<OfferProps & { children?: ReactNode }>;
 };
-const { default: BookCover } = (await import(asModule("app/components/BookCover.tsx"))) as {
-  default: FC<{ book: string; decorative?: boolean }>;
-};
 
 const FORM = "[the form]";
 const draw = (props: OfferProps = {}) => renderToStaticMarkup(createElement(CallOffer, props, FORM));
-/** The words on the page, without the ones drawn on the covers. */
+/** The words on the page. */
 const words = (html: string) =>
-  html.replace(/<svg[\s\S]*?<\/svg>/g, " ").replace(/<\/?span[^>]*>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  html.replace(/<\/?span[^>]*>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+/** The tags of the book pictures, in order. */
+const pictures = (html: string) => html.match(/<img[^>]*src="\/books\/[^>]*>/g) ?? [];
+/** Width and height from the header of a webp file: one with a clear background (VP8X), or a plain one (VP8). */
+const webpSize = (file: string) => {
+  const b = readFileSync(join(root, file));
+  return b.toString("latin1", 12, 16) === "VP8X"
+    ? [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1]
+    : [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+};
 
 const CSS = read("app/decode/premium/call-offer.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -60,14 +67,14 @@ test("the offer says the owner's words, in his order, with the form before the s
   assert.equal(
     words(draw()),
     [
-      `${CALL_FEE_TEXT} gets you the 60-minute call and 4 books`,
+      `${CALL_FEE_TEXT} gets you the 60-minute call and 4 PDF books`,
       "The books explain thyroid. The call explains yours.",
       "1-to-1 call with me",
       "60 minutes, on Google Meet",
       "I read your report with you",
       "You get your Root Cause Map",
       "You know if my coaching fits you",
-      "4 PDF books, yours to keep",
+      "The 4 books, yours to keep",
       ...BOOKS.flatMap((b) => [b.title, b.line]),
       FORM,
       `The books open as soon as you pay. If no time suits you, I return your ${CALL_FEE_TEXT} and the books stay yours.`,
@@ -117,28 +124,46 @@ test("the title is an h2, or the h1 of a page that has no other", () => {
 
 test("words with a number and a hyphen are not cut at the end of a line", () => {
   const html = draw();
-  for (const w of ["60-minute", "2-minute"]) assert.ok(html.includes(`<span class="co-keep">${w}</span>`), w);
+  for (const w of ["60-minute", "4 PDF", "2-minute"]) assert.ok(html.includes(`<span class="co-keep">${w}</span>`), w);
 });
 
-test("each book is named once: its cover in the list, like the 4 standing together, is hidden from a screen reader", () => {
+test("each book is named once: the pictures say nothing to a screen reader", () => {
   const html = draw({ id: "next-step" });
   assert.match(html, /<section[^>]*id="next-step"/);
-  assert.doesNotMatch(html, /aria-label|role="img"/);
-  assert.equal(html.match(/<svg[^>]*aria-hidden="true"/g)?.length, BOOKS.length * 2);
-  for (const b of BOOKS) assert.match(renderToStaticMarkup(createElement(BookCover, { book: b.key })), new RegExp(`role="img" aria-label="Book cover: ${b.title}"`));
-  assert.match(html, /class="co-stage" aria-hidden="true"/);
+  assert.doesNotMatch(html, /aria-label|role="img"|<svg/);
+  const books = pictures(html);
+  assert.equal(books.length, 1 + BOOKS.length);
+  for (const tag of books) assert.match(tag, /alt=""/);
 });
 
-test("each cover carries its own book's title", () => {
-  for (const book of BOOKS) {
-    const art = renderToStaticMarkup(createElement(BookCover, { book: book.key }));
-    const title = art.match(/<g class="cvr-t"[\s\S]*?<\/g>/)?.[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    assert.equal(title, book.title.replace(/^The 7-Day/, "7 Day"));
+test("each book shows its own picture, at the file's real size", () => {
+  const FILES: Record<string, string> = {
+    report: "book-read-your-thyroid-report.webp",
+    stuck: "book-why-your-weight-is-stuck.webp",
+    kitchen: "book-roti-rice-and-thyroid.webp",
+    diary: "book-7-day-energy-diary.webp",
+  };
+  const [set = "", ...covers] = pictures(draw());
+  assert.match(set, /class="co-stage" src="\/books\/books-set\.webp"/);
+  assert.deepEqual(covers.map((tag) => tag.match(/src="\/books\/([^"]+)"/)?.[1]), BOOKS.map((b) => FILES[b.key]));
+  for (const tag of [set, ...covers]) {
+    const said = [Number(tag.match(/width="(\d+)"/)?.[1]), Number(tag.match(/height="(\d+)"/)?.[1])];
+    assert.deepEqual(said, webpSize(`public${tag.match(/src="([^"]+)"/)?.[1]}`), tag);
   }
 });
 
+test("the pictures are 92px wide in the offer and 132px after payment, and only these two components load them", () => {
+  assert.match(CSS, /\.co-books \.cvr \{\s*flex: none;\s*width: 92px;\s*height: auto;\s*\}/);
+  assert.match(read("app/components/book-shelf.css"), /\.shelf \.cvr \{\s*width: 132px;\s*height: auto;\s*\}/);
+  const files = readdirSync(join(root, "app"), { recursive: true, encoding: "utf8" }).filter((f) => /\.(tsx?|css)$/.test(f));
+  assert.deepEqual(
+    files.filter((f) => /\/books\/[\w-]+\.webp/.test(read(`app/${f}`))).sort(),
+    ["components/BookCover.tsx", "components/CallOffer.tsx"],
+  );
+});
+
 test("his photo is a file that exists, with its size given", () => {
-  const img = draw().match(/<img[^>]*>/)?.[0] ?? "";
+  const img = draw().match(/<img class="co-photo"[^>]*>/)?.[0] ?? "";
   assert.match(img, /width="64"/);
   assert.match(img, /height="64"/);
   assert.ok(existsSync(join(root, "public", img.match(/src="([^"]+)"/)?.[1] ?? "missing")));
@@ -148,7 +173,7 @@ test("the stylesheet stands on its own, and its yellow is only the pay button's"
   assert.ok(!/var\(--(n|dp)-/.test(CSS), "it reads a colour that only /decode sets");
   for (const [, selector] of CSS.replace(/@font-face\s*\{[^}]*\}/g, "").matchAll(/([^{};]+)\{/g)) {
     if (selector.trim().startsWith("@media")) continue;
-    for (const part of selector.split(/,(?![^(]*\))/)) assert.match(part.trim(), /^\.(co|cvr)\b/, `not scoped: ${part.trim()}`);
+    for (const part of selector.split(/,(?![^(]*\))/)) assert.match(part.trim(), /^\.co\b/, `not scoped: ${part.trim()}`);
   }
   assert.equal(CSS.match(/#ffd75e/gi)?.length, 1);
   assert.match(CSS, /--pay-bg:\s*#ffd75e/);

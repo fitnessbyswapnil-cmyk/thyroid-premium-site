@@ -514,8 +514,8 @@ test("the page sends no Purchase, and reads no other event", () => {
 // ── The 4 books ─────────────────────────────────────────────────────────────
 
 const OLD_PAY = "Your 60-minute call with Swapnil";
-const OFFER = `${CALL_FEE_TEXT} gets you the 60-minute call and 4 books`;
-const SHELF = "Your 4 books";
+const OFFER = `${CALL_FEE_TEXT} gets you the 60-minute call and 4 PDF books`;
+const SHELF = "Your 4 PDF books";
 const openButtons = (v: Visit) => v.ways.filter((w) => w === "Open").length;
 
 test("pay with the books offered: the offer with the pay step in it, in place of the old heading, and drawn once", async () => {
@@ -540,7 +540,7 @@ test("pay with the books offered, and hers already: the call alone is sold, and 
     const v = await visit({ query: FROM_LINK, books: true, answers: [answer] });
     assert.equal(v.named("CallOffer"), null);
     assert.ok(v.text.includes(OLD_PAY) && v.pay);
-    assert.doesNotMatch(v.text, /4 books[^\n]*yours|and 4 books|4 PDF books/);
+    assert.doesNotMatch(v.text, /4 books, yours|and 4 PDF books/);
     assert.equal(openButtons(v), 4);
     assert.ok(v.text.indexOf(OLD_PAY) < v.text.indexOf(SHELF));
   }
@@ -612,7 +612,7 @@ test("open with the books not offered: the page as it was, also when her fee is 
     assert.ok(v.calendar);
     assert.match(v.text, /Hi Test, your calendar is open\./);
     assert.match(v.text, /Choose a time that works for you/);
-    assert.doesNotMatch(v.text, /\bPaid\b|received|Your 4 books/);
+    assert.doesNotMatch(v.text, /\bPaid\b|received|Your 4 PDF books/);
   }
 });
 

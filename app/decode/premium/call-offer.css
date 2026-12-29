@@ -1,8 +1,8 @@
-/* ── The call offer and the book covers ──────────────────────────────────────
-   For app/components/CallOffer.tsx (.co) and BookCover.tsx (.cvr), on
-   /decode/quiz and on pages that load no other file of this folder. So it reads
-   no --n-* or --dp-* colour, and every rule starts from .co or .cvr. The
-   doubled class outranks globals.css and the heading rules in base.css. */
+/* ── The call offer ──────────────────────────────────────────────────────────
+   For app/components/CallOffer.tsx (.co), on /decode/quiz and on pages that
+   load no other file of this folder. So it reads no --n-* or --dp-* colour, and
+   every rule starts from .co. The doubled class outranks globals.css and the
+   heading rules in base.css. */
 
 /* Stand-ins while Archivo Expanded is on its way, sized to take the same lines.
    Letters and digits only: the rupee sign always comes from Inter. */
@@ -26,88 +26,9 @@
   line-gap-override: 0%;
   unicode-range: U+0020-007E;
 }
-.co,
-.cvr {
+.co {
   --co-wide: var(--font-dp-wide), "Cover Arial", "Cover Roboto", var(--font-body), system-ui, sans-serif;
   --co-text: var(--font-body), Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-
-/* ── A standing book ──────────────────────────────────────────────────── */
-.cvr {
-  --w: 132px;
-  position: relative;
-  flex: none;
-  width: var(--w);
-  height: calc(var(--w) * 1.3833);
-  perspective: 900px;
-}
-/* The shadow on the ground. */
-.cvr::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  right: -6%;
-  bottom: -5%;
-  left: 4%;
-  height: 9%;
-  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), transparent);
-}
-/* Drawn at twice its size and halved, so the letters stay sharp when turned. */
-.cvr-in {
-  position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  transform: rotateY(22deg) scale3d(0.5, 0.5, 0.5);
-  transform-style: preserve-3d;
-}
-.cvr-face,
-.cvr-spine {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: 4px 10px 10px 4px;
-}
-.cvr-face {
-  transform: translateZ(calc(var(--w) * 0.12));
-}
-/* The fold beside the spine, the light on the board, and a hairline edge. */
-.cvr-face::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.28),
-    rgba(255, 255, 255, 0.16) 3.5%,
-    rgba(0, 0, 0, 0.12) 6.5%,
-    transparent 11%,
-    transparent 70%,
-    rgba(255, 255, 255, 0.07)
-  );
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
-}
-.cvr-spine {
-  right: auto;
-  width: calc(var(--w) * 0.24);
-  border-radius: 4px;
-  filter: brightness(0.62);
-  transform: translateX(calc(var(--w) * -0.12)) rotateY(-90deg);
-}
-.cvr svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.cvr-t {
-  font-family: var(--co-wide);
-  font-weight: 800;
-}
-.cvr-s {
-  font-family: var(--co-text);
-  font-weight: 500;
 }
 
 /* ── The offer ────────────────────────────────────────────────────────── */
@@ -183,48 +104,14 @@
   font-size: 15px;
 }
 
-/* The 4 books together. --u scales the whole picture. */
+/* The picture of the 4 books, edge to edge on a phone. Its own edges fade into
+   the ground, so it has no border, corner or shadow. */
 .co-stage {
-  --u: 1px;
-  position: relative;
-  height: calc(var(--u) * 246);
-  margin: 22px -16px 0;
-  overflow: hidden;
-  background: radial-gradient(60% 60% at 50% 60%, #453619 0%, #1c170e 58%, var(--co-ground) 100%);
-}
-.co-stage::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 44px;
-  background: linear-gradient(transparent, var(--co-ground));
-}
-.co-stage .cvr {
-  position: absolute;
-  z-index: 1;
-  bottom: calc(var(--u) * 34);
-}
-.co-stage .cvr-stuck {
-  --w: calc(var(--u) * 112);
-  left: calc(50% - var(--u) * 183);
-}
-.co-stage .cvr-kitchen {
-  --w: calc(var(--u) * 112);
-  left: calc(50% + var(--u) * 72);
-}
-.co-stage .cvr-diary {
-  --w: calc(var(--u) * 124);
-  z-index: 2;
-  bottom: calc(var(--u) * 26);
-  left: calc(50% - var(--u) * 26);
-}
-.co-stage .cvr-report {
-  --w: calc(var(--u) * 138);
-  z-index: 3;
-  bottom: calc(var(--u) * 20);
-  left: calc(50% - var(--u) * 118);
+  display: block;
+  width: calc(100% + 32px);
+  max-width: none;
+  height: auto;
+  margin: 8px -16px 0;
 }
 
 /* The call: the only box with a border. */
@@ -287,8 +174,9 @@
   border-top: 0;
 }
 .co-books .cvr {
-  --w: 62px;
-  margin-left: 4px;
+  flex: none;
+  width: 92px;
+  height: auto;
 }
 .co.co .co-name {
   font-weight: 700;
@@ -378,14 +266,6 @@
   .co.co .co-title {
     font-size: 27px;
   }
-  .co-stage {
-    --u: 0.94px;
-  }
-}
-@media (min-width: 420px) {
-  .co-stage {
-    --u: 1.1px;
-  }
 }
 @media (min-width: 620px) {
   .co.co {
@@ -395,9 +275,8 @@
     font-size: 36px;
   }
   .co-stage {
-    --u: 1.3px;
+    width: 100%;
     margin-inline: 0;
-    background: radial-gradient(50% 60% at 50% 56%, #453619 0%, #1c170e 58%, var(--co-ground) 100%);
   }
 }
 
@@ -426,10 +305,8 @@
     font-size: 19px;
   }
   .co-stage {
-    --u: 1.04px;
     grid-area: stage;
-    height: auto;
-    min-height: calc(var(--u) * 246);
+    align-self: center;
     margin: 32px 0 0;
   }
   .co-call {
@@ -455,9 +332,6 @@
     grid-area: library;
     margin-top: 32px;
   }
-  .co-books .cvr {
-    --w: 70px;
-  }
   .co-form {
     grid-area: form;
     margin-top: 32px;
@@ -465,11 +339,5 @@
   .co-over .co-in {
     display: block;
     max-width: 560px;
-  }
-}
-/* From here its column holds the 4 books at their full size. */
-@media (min-width: 1100px) {
-  .co-stage {
-    --u: 1.22px;
   }
 }

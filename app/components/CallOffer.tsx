@@ -1,8 +1,18 @@
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { COACH_NAME } from "@/app/lib/authority";
 import { CALL_FEE_TEXT } from "@/app/lib/pricing";
 import { BOOKS } from "@/lib/books";
-import BookCover, { coverFont } from "./BookCover";
+import BookCover from "./BookCover";
+import "@/app/decode/premium/call-offer.css";
+
+/** The heading's face: the file and options /decode uses, so a page outside /decode loads the same one. */
+const wide = localFont({
+  src: [{ path: "../fonts/archivo-expanded-800.woff2", weight: "800", style: "normal" }],
+  display: "swap",
+  variable: "--font-dp-wide",
+  adjustFontFallback: false,
+});
 
 /** A line of a book, with "2-minute" and words like it kept on one line. */
 const kept = (line: string) =>
@@ -19,8 +29,8 @@ const kept = (line: string) =>
  * Once she cannot pay (over), only the children are left, in the same place, so
  * what she typed there stays.
  *
- * The look is in app/decode/premium/call-offer.css (BookCover brings it in). It
- * needs no other stylesheet, and sets the colours the pay step reads (--pay-*).
+ * The look is in app/decode/premium/call-offer.css. It needs no other
+ * stylesheet, and sets the colours the pay step reads (--pay-*).
  */
 export default function CallOffer({ heading: Heading = "h2", time, noReport = false, over = false, light = false, id, children }: {
   /** "h1" where the offer is the main heading of its page. */
@@ -38,21 +48,18 @@ export default function CallOffer({ heading: Heading = "h2", time, noReport = fa
   children?: ReactNode;
 }) {
   return (
-    <section className={`co${over ? " co-over" : ""}${light ? " co-light" : ""} ${coverFont}`} id={id}>
+    <section className={`co${over ? " co-over" : ""}${light ? " co-light" : ""} ${wide.variable}`} id={id}>
       <div className="co-in">
         {!over && <div className="co-head">
           {/* Masked in session recordings, like her name. */}
           {time ? <p className="co-time" data-clarity-mask="true">Your call time: <b>{time}</b></p> : null}
-          <Heading className="co-title">{CALL_FEE_TEXT} gets you the <span className="co-keep">60-minute</span> call and 4 books</Heading>
+          <Heading className="co-title">{CALL_FEE_TEXT} gets you the <span className="co-keep">60-minute</span> call and <span className="co-keep">4 PDF</span> books</Heading>
           <p className="co-lead">The books explain thyroid. The call explains yours.</p>
         </div>}
 
-        {!over && <div className="co-stage" aria-hidden="true">
-          <BookCover book="stuck" decorative />
-          <BookCover book="kitchen" decorative />
-          <BookCover book="diary" decorative />
-          <BookCover book="report" decorative />
-        </div>}
+        {/* The 4 books in one picture. Each is named in the list below, so it has no words of its own. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {!over && <img className="co-stage" src="/books/books-set.webp" alt="" width={1170} height={1040} decoding="async" />}
 
         {!over && <div className="co-call">
           <div className="co-who">
@@ -71,11 +78,11 @@ export default function CallOffer({ heading: Heading = "h2", time, noReport = fa
         </div>}
 
         {!over && <div className="co-library">
-          <h3 className="co-sub">4 PDF books, yours to keep</h3>
+          <h3 className="co-sub">The 4 books, yours to keep</h3>
           <ul className="co-books">
             {BOOKS.map((b) => (
               <li key={b.key}>
-                <BookCover book={b.key} decorative />
+                <BookCover book={b.key} />
                 <div>
                   <p className="co-name">{b.title}</p>
                   <p className="co-soft">{kept(b.line)}</p>

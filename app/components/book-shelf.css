@@ -1,7 +1,7 @@
 /* ── Her 4 books on the light pages ──────────────────────────────────────────
    For app/components/BookShelf.tsx on /session-booked and /booking-confirmed.
-   The covers come from call-offer.css. Every rule starts from .shelf; the
-   doubled class outranks the heading rules of either page. */
+   Every rule starts from .shelf; the doubled class outranks the heading rules
+   of either page. */
 .shelf {
   margin-top: 44px;
   container-type: inline-size;
@@ -37,9 +37,8 @@
   align-items: center;
 }
 .shelf .cvr {
-  --w: 118px;
-  z-index: 0;
-  filter: drop-shadow(0 1px 2px rgba(60, 40, 10, 0.35));
+  width: 132px;
+  height: auto;
 }
 .shelf-open {
   width: 100%;
