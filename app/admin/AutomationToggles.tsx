@@ -6,7 +6,7 @@
  *
  * Every switch starts off, and the screen never guesses: a switch that could
  * not be read says so instead of showing "off". Three kinds of row:
- *  - a real switch (thank_you_auto);
+ *  - a real switch (thank_you_auto, books_offer);
  *  - an approval: the fact that Meta approved a drafted template, which the
  *    code cannot see. Shown read-only as "Draft, not submitted to Meta" until
  *    he confirms, in two taps, that WhatsApp Manager shows it approved;
@@ -212,6 +212,11 @@ const ROWS: Record<FlagKey, Row> = {
     help: "Lets the message go to a woman who paid the call fee and did not pick a time: 10 minutes after the payment, and once more the next morning at 10.",
     template: "call_fee_received_v1",
     until: "Until it is, this message does not go.",
+  },
+  books_offer: {
+    kind: "switch",
+    label: "4 books with the call fee",
+    help: "Shows the 4 books on the payment page and after payment, once all 4 PDF files are on the site. Off: no page shows them, also not to women who have paid.",
   },
   followups_enabled: { kind: "later", label: "Automatic follow-ups", help: "Follow-ups stay one tap each, sent by you." },
   onboarding_enabled: { kind: "later", label: "Onboarding messages", help: "Onboarding stays a button you press." },

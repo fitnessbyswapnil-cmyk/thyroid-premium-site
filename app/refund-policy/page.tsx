@@ -1,13 +1,13 @@
 import LegalDocument, { legalMetadata } from "@/app/components/legal/LegalDocument";
-import { REFUND_V1_2_MD, meta } from "@/lib/legal/refund-v1-2";
-import { meta as termsMeta } from "@/lib/legal/terms-v1-2";
+import { REFUND_V1_3_MD, meta } from "@/lib/legal/refund-v1-3";
+import { meta as termsMeta } from "@/lib/legal/terms-v1-3";
 
-// The CURRENT No-Refund Policy (developer instructions §1): version 1.2, the
-// call fee. When a new version is published, point this page at the new file,
-// add a per-version copy for it (v1-3/page.tsx) and leave the earlier copies
+// The CURRENT No-Refund Policy (developer instructions §1): version 1.3, the four
+// PDF books. When a new version is published, point this page at the new file,
+// add a per-version copy for it (v1-4/page.tsx) and leave the earlier copies
 // alone: clients are bound by the version they accepted. The earlier versions
-// stay at v1-0/page.tsx and v1-1/page.tsx and are linked from here, so a client
-// who accepted one can still find it.
+// stay at v1-0, v1-1 and v1-2 (page.tsx in each) and are linked from here, so a
+// client who accepted one can still find it.
 
 // Prerendered once at build: the text never changes per request, and the
 // Workers free plan has no ISR, so no `revalidate` here.
@@ -23,10 +23,11 @@ export const metadata = legalMetadata({
 export default function RefundPolicyPage() {
   return (
     <LegalDocument
-      md={REFUND_V1_2_MD}
+      md={REFUND_V1_3_MD}
       version={meta.version}
       seeAlso={{ href: termsMeta.path, label: termsMeta.title }}
       otherVersion={[
+        { lead: "Earlier version:", href: `${meta.path}/v1-2`, label: "Version 1.2 (archived copy)" },
         { lead: "Earlier version:", href: `${meta.path}/v1-1`, label: "Version 1.1 (archived copy)" },
         { lead: "Earlier version:", href: `${meta.path}/v1-0`, label: "Version 1.0 (archived copy)" },
       ]}

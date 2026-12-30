@@ -40,7 +40,7 @@ import type { FeeState } from "@/lib/fee-state";
 import { isSlot, timeLabel } from "@/lib/free-times";
 import { TRY_AGAIN_TEXT } from "@/lib/pay-step";
 import { indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
-import PayStep from "./PayStep";
+import PayStep, { type NoPay } from "./PayStep";
 
 const BG = "#ffffff";
 const CARD = "#ffffff";
@@ -49,6 +49,17 @@ const INK1 = "#241f1a";
 const INK2 = "#6b6154";
 const TEAL = "#a37220";
 const CORAL = "#b8322b";
+
+/**
+ * The colours of the card on its own, and of the bare form, which stands on the
+ * dark ground of the offer around it. That offer's stylesheet sets the --pay-*
+ * values (app/decode/premium/call-offer.css).
+ */
+const OWN = { ink: INK1, soft: INK2, label: INK1, line: GRID, field: "#fff", wrong: CORAL };
+const BARE = {
+  ink: "var(--pay-ink)", soft: "var(--pay-soft)", label: "var(--pay-soft)",
+  line: "var(--pay-edge)", field: "var(--pay-field)", wrong: "var(--pay-wrong)",
+};
 
 const THYROID_OPTIONS = [
   "Yes, I take thyroid medicine daily",
@@ -114,6 +125,15 @@ export type ScheduleClientProps = {
    */
   slot?: string;
   /**
+   * The form alone, for the inside of the offer with the 4 books (CallOffer):
+   * no card, no heading, no cost note, and the pay button in the offer's own
+   * colour. The offer shows her picked time.
+   */
+  bare?: boolean;
+  /** She has no pay button any more: said by the pay step, or by the server's
+   *  answer that offers no call for now. */
+  onNoPay?: (why: NoPay) => void;
+  /**
    * Answers already collected upstream (the /decode quiz). Merged into the
    * /api/quiz-lead post so they land in the SAME sheet columns the quiz funnel
    * has always written, rather than needing a second lead record or a schema
@@ -140,6 +160,8 @@ export default function ScheduleClient({
   existingLeadId,
   initial,
   slot,
+  bare = false,
+  onNoPay,
 }: ScheduleClientProps = {}) {
   const Wrapper = wrapper;
   const pickedTime = isSlot(slot) ? timeLabel(slot) : "";
@@ -341,6 +363,7 @@ export default function ScheduleClient({
   const onState = (s: FeeState) => {
     if (s.state === "not_now") {
       setNotNow(s.gate);
+      onNoPay?.("not_now");
       return;
     }
     if (s.state === "try_again") {
@@ -359,28 +382,32 @@ export default function ScheduleClient({
     hasPhone && !showPhone ? maskIndianMobile(indianMobileDigits(f.phone)) : "",
   ].filter(Boolean).join(" · ");
 
+  const look = bare ? BARE : OWN;
+  /** A small line's size. The bare form has none under 15px. */
+  const small = (px: number) => (bare ? 15 : px);
   const field: React.CSSProperties = {
-    width: "100%", padding: "14px 16px", borderRadius: 10, border: `1px solid ${GRID}`,
-    fontSize: 16, color: INK1, background: "#fff", outline: "none",
+    width: "100%", padding: bare ? "13px 14px" : "14px 16px", borderRadius: 10, border: `1px solid ${look.line}`,
+    fontSize: bare ? 17 : 16, color: look.ink, background: look.field, outline: "none",
   };
   const labelCss: React.CSSProperties = {
-    display: "block", fontSize: 14, fontWeight: 600, color: INK1, marginBottom: 7,
+    display: "block", fontSize: small(14), fontWeight: bare ? 400 : 600, color: look.label, marginBottom: bare ? 5 : 7,
   };
 
   if (notNow) {
     return (
-      <Wrapper style={{ background: BG, padding: "28px 18px" }}>
+      <Wrapper style={bare ? undefined : { background: BG, padding: "28px 18px" }}>
         <div role="alert" style={{ maxWidth: 520, margin: "0 auto" }}>
-          <p style={{ margin: "0 0 8px", fontSize: 18, fontWeight: 700, color: INK1 }}>{NOT_NOW[notNow].title}</p>
-          <p style={{ margin: 0, fontSize: 16, lineHeight: 1.55, color: INK2 }}>{NOT_NOW[notNow].text}</p>
+          <p style={{ margin: "0 0 8px", fontSize: 18, fontWeight: 700, color: look.ink }}>{NOT_NOW[notNow].title}</p>
+          <p style={{ margin: 0, fontSize: 16, lineHeight: 1.55, color: look.soft }}>{NOT_NOW[notNow].text}</p>
         </div>
       </Wrapper>
     );
   }
 
   return (
-    <Wrapper style={{ background: BG, ...(wrapper === "main" ? { minHeight: "100vh" } : null), padding: "28px 18px 64px" }}>
-      <div style={{ maxWidth: 520, margin: "0 auto" }}>
+    <Wrapper style={bare ? undefined : { background: BG, ...(wrapper === "main" ? { minHeight: "100vh" } : null), padding: "28px 18px 64px" }}>
+      <div style={bare ? undefined : { maxWidth: 520, margin: "0 auto" }}>
+        {bare ? null : <>
         {eyebrow ? (
           <p style={{
             fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase",
@@ -403,8 +430,9 @@ export default function ScheduleClient({
         }}>
           {pickedTime ? "60 minutes, one to one with Swapnil" : subheading}
         </p>
+        </>}
 
-        <div style={{
+        <div style={bare ? undefined : {
           background: CARD, border: `1px solid ${GRID}`, borderRadius: 16,
           padding: "24px 22px 26px",
         }}>
@@ -414,16 +442,17 @@ export default function ScheduleClient({
           {heldLine ? (
             <div style={{
               display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
-              marginBottom: 18, padding: "4px 8px 4px 16px", borderRadius: 10, border: `1px solid ${GRID}`,
+              marginBottom: 18, padding: "4px 8px 4px 16px", borderRadius: 10, border: `1px solid ${look.line}`,
+              ...(bare && { background: look.field }),
             }}>
-              <p data-clarity-mask="true" style={{ margin: 0, minWidth: 0, fontSize: 16, lineHeight: 1.4, color: INK1, overflowWrap: "anywhere" }}>
+              <p data-clarity-mask="true" style={{ margin: 0, minWidth: 0, fontSize: bare ? 17 : 16, lineHeight: 1.4, color: look.ink, overflowWrap: "anywhere" }}>
                 {heldLine}
               </p>
               <button
                 type="button" onClick={() => setEditing(true)}
                 style={{
                   flex: "0 0 auto", minHeight: 44, padding: "0 8px", border: "none", background: "none",
-                  color: INK1, fontSize: 14, fontWeight: 600, textDecoration: "underline",
+                  color: look.ink, fontSize: small(14), fontWeight: 600, textDecoration: "underline",
                   textUnderlineOffset: 2, cursor: "pointer",
                 }}
               >
@@ -440,22 +469,22 @@ export default function ScheduleClient({
                   the keyboard has to land somewhere. A name field that is on
                   the card from the start is never focused for her. */}
               <input
-                id="sch-name" style={{ ...field, borderColor: errs.name ? CORAL : GRID }}
+                id="sch-name" style={{ ...field, borderColor: errs.name ? look.wrong : look.line }}
                 value={f.name} onChange={(ev) => set("name", ev.target.value)}
                 placeholder="First name" autoComplete="given-name" autoFocus={editing}
               />
-              {errs.name && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.name}</p>}
+              {errs.name && <p style={{ color: look.wrong, fontSize: small(13), marginTop: 6 }}>{errs.name}</p>}
             </div>
           ) : null}
 
           <div style={{ marginBottom: 18 }}>
             <label style={labelCss} htmlFor="sch-email">Email for your calendar invite</label>
             <input
-              id="sch-email" style={{ ...field, borderColor: errs.email ? CORAL : GRID }}
+              id="sch-email" style={{ ...field, borderColor: errs.email ? look.wrong : look.line }}
               value={f.email} onChange={(ev) => set("email", ev.target.value)}
               placeholder="you@example.com" inputMode="email" autoComplete="email"
             />
-            {errs.email && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.email}</p>}
+            {errs.email && <p style={{ color: look.wrong, fontSize: small(13), marginTop: 6 }}>{errs.email}</p>}
           </div>
 
           {showPhone ? (
@@ -466,22 +495,22 @@ export default function ScheduleClient({
                   aria-hidden="true"
                   style={{
                     ...field, width: "auto", flex: "0 0 auto", display: "flex", alignItems: "center",
-                    borderColor: errs.phone ? CORAL : GRID, borderRight: "none",
+                    borderColor: errs.phone ? look.wrong : look.line, borderRight: "none",
                     borderTopRightRadius: 0, borderBottomRightRadius: 0,
-                    paddingRight: 10, color: INK2, userSelect: "none",
+                    paddingRight: 10, color: look.soft, userSelect: "none",
                   }}
                 >
                   +91
                 </span>
                 <input
                   id="sch-phone"
-                  style={{ ...field, flex: 1, minWidth: 0, borderColor: errs.phone ? CORAL : GRID, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
+                  style={{ ...field, flex: 1, minWidth: 0, borderColor: errs.phone ? look.wrong : look.line, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
                   value={f.phone} onChange={(ev) => set("phone", ev.target.value)}
                   placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel"
                 />
               </div>
-              {errs.phone && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.phone}</p>}
-              <p style={{ fontSize: 12.5, color: INK2, marginTop: 6 }}>
+              {errs.phone && <p style={{ color: look.wrong, fontSize: small(13), marginTop: 6 }}>{errs.phone}</p>}
+              <p style={{ fontSize: small(12.5), color: look.soft, marginTop: 6 }}>
                 Your session details and reminders come here.
               </p>
             </div>
@@ -491,21 +520,21 @@ export default function ScheduleClient({
             <div style={{ marginBottom: 22 }}>
               <label style={labelCss} htmlFor="sch-thyroid">Your thyroid status</label>
               <select
-                id="sch-thyroid" style={{ ...field, borderColor: errs.thyroid ? CORAL : GRID }}
+                id="sch-thyroid" style={{ ...field, borderColor: errs.thyroid ? look.wrong : look.line }}
                 value={f.thyroid} onChange={(ev) => set("thyroid", ev.target.value)}
               >
                 <option value="">Select one</option>
                 {THYROID_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
-              {errs.thyroid && <p style={{ color: CORAL, fontSize: 13, marginTop: 6 }}>{errs.thyroid}</p>}
+              {errs.thyroid && <p style={{ color: look.wrong, fontSize: small(13), marginTop: 6 }}>{errs.thyroid}</p>}
             </div>
           )}
 
           <label
-            className="recording-ok" htmlFor="sch-recording-ok"
+            className={bare ? undefined : "recording-ok"} htmlFor="sch-recording-ok"
             style={{
               display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 20,
-              fontSize: 14, lineHeight: 1.5, color: INK2, cursor: "pointer",
+              fontSize: small(14), lineHeight: 1.5, color: look.soft, cursor: "pointer",
             }}
           >
             <input
@@ -516,28 +545,29 @@ export default function ScheduleClient({
             <span>{CONSENT_WORDING.call_recording.text}</span>
           </label>
 
-          <div style={{ "--pay-bg": ctaBg ?? CORAL } as CSSProperties}>
+          <div style={bare ? undefined : { "--pay-bg": ctaBg ?? CORAL } as CSSProperties}>
             <PayStep
               leadId={leadId}
               askThyroid={presetThyroid === NO_THYROID_ANSWER}
               timePicked={!!pickedTime}
               beforePay={beforePay}
               onState={onState}
+              onNoPay={onNoPay}
             />
           </div>
 
           {formErr && (
-            <p style={{ color: CORAL, fontSize: 13.5, marginTop: 12, textAlign: "center" }}>{formErr}</p>
+            <p style={{ color: look.wrong, fontSize: small(13.5), marginTop: 12, textAlign: "center" }}>{formErr}</p>
           )}
 
           {opening ? (
-            <p role="status" style={{ fontSize: 14, color: INK2, marginTop: 12, textAlign: "center", lineHeight: 1.5 }}>
+            <p role="status" style={{ fontSize: small(14), color: look.soft, marginTop: 12, textAlign: "center", lineHeight: 1.5 }}>
               Opening your calendar…
             </p>
           ) : null}
         </div>
 
-        {rationaleTitle ? (
+        {rationaleTitle && !bare ? (
           <div style={{
             marginTop: 18, padding: "16px 18px", background: "#fdf6e4",
             border: `1px solid ${GRID}`, borderRadius: 12,

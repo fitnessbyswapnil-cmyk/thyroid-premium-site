@@ -553,6 +553,70 @@ test("only the answer No brings the thyroid line, and the card holds no free cal
   }
 });
 
+// ── The bare form, inside the offer with the 4 books ────────────────────────
+
+const SLOT = "2026-12-30T05:30:00.000Z";
+const SLOT_WORDS = "Wed, 30 Dec, 11:00 am";
+const HEADINGS = { heading: "Pick your time", subheading: "Check your name", ctaBg: "red", rationaleTitle: "What does it cost?", rationaleBody: "The cost" };
+
+test("bare: no card, no heading, no cost note, and the pay button keeps the offer's colour", async () => {
+  const own = await card(HEADINGS);
+  for (const words of ["Pick your time", "Check your name", "What does it cost?", "The cost"]) assert.ok(own.text().includes(words), words);
+  assert.ok(own.all().some((el) => (el.props.style as Obj | undefined)?.["--pay-bg"] === "red"));
+
+  const v = await card({ ...HEADINGS, bare: true });
+  assert.doesNotMatch(v.text(), /Pick your time|Check your name|What does it cost|The cost/);
+  assert.ok(!v.all().some((el) => el.type === "h1" || el.props.className === "recording-ok"));
+  const styles = v.all().map((el) => el.props.style as Obj | undefined).filter((x) => x !== undefined);
+  assert.ok(!styles.some((x) => "--pay-bg" in x));
+  for (const x of styles) if (typeof x.fontSize === "number") assert.ok(x.fontSize >= 15, `${x.fontSize}px`);
+  assert.doesNotMatch(JSON.stringify(styles.map(({ accentColor, ...x }) => (void accentColor, x))), /#ffffff|#241f1a|#6b6154|#ede7dd/i, "a colour of the light card");
+  assert.ok(v.text().includes("Is that okay?"), "the recording question stays");
+});
+
+test("bare: her picked time is left to the offer around the form, and is in no button", async () => {
+  const v = await card({ bare: true, slot: SLOT });
+  assert.ok(!v.text().includes(SLOT_WORDS));
+  assert.ok((await card({ slot: SLOT })).text().includes(SLOT_WORDS), "the card on its own shows it");
+  assert.doesNotMatch(v.text(), /60 minutes/);
+  assert.equal(v.step().timePicked, true);
+
+  const step = await payStep({}, { timePicked: true });
+  assert.deepEqual(step.buttons, [`Pay ${CALL_FEE_TEXT} and book`]);
+  assert.deepEqual((await payStep()).buttons, [PAY]);
+});
+
+test("bare: what she saves and sends before paying is the same", async () => {
+  const did = [];
+  for (const bare of [true, false]) {
+    const v = await card({ bare, slot: SLOT });
+    assert.equal(before(v), false, "a missing email stops the tap");
+    v.type("sch-email", EMAIL);
+    assert.equal(before(v), true);
+    did.push([v.did, v.posts, [...v.local.map.keys()], v.location.href]);
+  }
+  assert.deepEqual(did[0], did[1]);
+});
+
+test("no pay button left: the parent is told why, once each way", async () => {
+  const told: string[] = [];
+  const onNoPay = (why: string) => { told.push(why); };
+  await payStep({ times: { body: { times: [] } } }, { onNoPay });
+  assert.deepEqual(told.splice(0), ["no_times"]);
+  const her = await payStep({}, { askThyroid: true, onNoPay });
+  assert.deepEqual(told, []);
+  await her.tap("Not for me");
+  assert.deepEqual(told.splice(0), ["not_for_me"]);
+  for (const a of [{ body: { times: [], failed: true } }, "offline"] as Answer[]) await payStep({ times: a }, { onNoPay });
+  assert.deepEqual(told, [], "a calendar that could not be read keeps the button");
+  const v = await card({ onNoPay });
+  assert.equal(v.step().onNoPay, onNoPay);
+  answer(v, { state: "try_again" });
+  assert.deepEqual(told, []);
+  answer(v, { state: "not_now", gate: "nurture_money" });
+  assert.deepEqual(told, ["not_now"]);
+});
+
 test("neither file sends an event of its own about the payment", () => {
   for (const f of ["app/schedule/PayStep.tsx", "lib/pay-step.ts", "lib/in-app-browser.ts"]) {
     assert.doesNotMatch(code(read(f)), /pushDL|dataLayer|fbq|track[A-Z]|analytics|\/api\/events|sendBeacon/, f);

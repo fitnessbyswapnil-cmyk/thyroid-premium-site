@@ -16,6 +16,7 @@
  * minute and he gets an alert.
  */
 import { CALL_FEE } from "../app/lib/pricing.ts";
+import { feeOpensBooks } from "./books.ts";
 import { DAY_MS, MINUTE_MS, feeOrderId, feePosition, parseFeeOrderId, type FeeRow, type NoFeeWhy } from "./call-fee.ts";
 import { feePhoneKey, openOrder, readFees, recordOrder, settlePaid } from "./call-fee-store.ts";
 import type { GateOutcome } from "./decode-gate.ts";
@@ -39,8 +40,8 @@ export type FeeStateDeps = {
 };
 
 export type FeeState = (
-  /** Show the calendar. */
-  | { state: "open" }
+  /** Show the calendar. `paid`: her fee is paid, not waived. */
+  | { state: "open"; paid?: true }
   /** She has a call ahead. */
   | { state: "booked" }
   /** Show the pay button. `why` says how her last fee ended. */
@@ -59,6 +60,8 @@ export type FeeState = (
   firstName?: string;
   /** Her lead id, when the address held only the order id. */
   leadId?: string;
+  /** A fee of hers opens the 4 books (lib/books.ts). */
+  books?: true;
 };
 
 export type OrderStart = { state: "ready"; orderId: string; sessionId: string } | FeeState;
@@ -76,6 +79,9 @@ type Look = {
   db: D1Database | null;
 };
 
+/** The calendar, and whether the fee that opens it is paid: a waived one is not. */
+const openFor = (fee: FeeRow): FeeState => (fee.status === "paid" ? { state: "open", paid: true } : { state: "open" });
+
 async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDeps): Promise<Look> {
   const now = deps.now();
   const order = parseFeeOrderId(ids.orderId);
@@ -86,7 +92,8 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
   const out: Look = { state: { state: "no_quiz" }, lead: null, phoneKey: "", fees: [], db: null };
   const answer = (state: FeeState): Look => {
     const firstName = leadFirstNameOf(out.lead?.name);
-    out.state = { ...state, ...(firstName ? { firstName } : {}), ...(given ? {} : { leadId }) };
+    const books = out.fees.some((f) => feeOpensBooks(f.status));
+    out.state = { ...state, ...(firstName ? { firstName } : {}), ...(given ? {} : { leadId }), ...(books ? { books } : {}) };
     return out;
   };
   if (!isLeadIdShape(leadId)) return out;
@@ -140,7 +147,7 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
       readable = false;
     }
   }
-  if (pos.kind === "open") return answer({ state: "open" });
+  if (pos.kind === "open") return answer(openFor(pos.fee));
   if (pos.kind === "booked") return answer({ state: "booked" });
 
   // 2. Her orders that we do not know to be paid: the one in the address, and the newest she made.
@@ -153,15 +160,17 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
     if (id === orderId) returned = a.status;
     if (waiting(a)) onItsWay = true;
     if (a.status !== "paid" || a.amount !== (out.fees.find((f) => f.order_id === id)?.amount ?? CALL_FEE)) continue;
-    if (!out.db || !readable) return answer({ state: "open" });
+    if (!out.db || !readable) return answer({ state: "open", paid: true });
     try {
       const settled = await settlePaid(out.db, { orderId: id, amount: a.amount, paidAt: now, now, phoneKey: out.phoneKey });
       pos = await position(out.phoneKey);
-      if (settled === "paid" || pos.kind === "open") return answer({ state: pos.kind === "booked" ? "booked" : "open" });
+      if (settled === "paid" || pos.kind === "open") {
+        return answer(pos.kind === "booked" ? { state: "booked" } : pos.kind === "open" ? openFor(pos.fee) : { state: "open", paid: true });
+      }
     } catch (err) {
       // Cashfree says she paid. Its own message, or the timed job, writes the fee.
       console.error("[call-fee] paid order not written:", err instanceof Error ? err.message : String(err));
-      return answer({ state: "open" });
+      return answer({ state: "open", paid: true });
     }
   }
   if (onItsWay) return checking();

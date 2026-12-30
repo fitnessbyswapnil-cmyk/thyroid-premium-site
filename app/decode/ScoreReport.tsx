@@ -237,16 +237,18 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
   const openDays = weeks.flat().filter((d) => d.times.length > 0);
   const day = openDays.find((d) => d.label === tappedDay) ?? openDays.find((d) => d.times.includes(picked)) ?? openDays[0];
 
+  // With no open time left, a time she picked is not hers any more.
+  const booked = pic.view === "booked" && !noTimes;
   const count = pic.sign + 1;
   const head =
     pic.view === "goal" ? "This is the goal."
-    : pic.view === "booked" ? "Your time is picked."
+    : booked ? "Your time is picked."
     : pic.ended ? (signs === 0 ? "No signs found." : signs === 1 ? "1 sign slows fat loss." : `${signs} signs slow fat loss.`)
     : pic.sign < 0 ? "Full fat burning."
     : names ? names[pic.sign]
     : `${count} ${count === 1 ? "sign" : "signs"} found.`;
   const sub =
-    !pic.ended || !signs || pic.view === "booked" ? ""
+    !pic.ended || !signs || booked ? ""
     : pic.view === "goal" ? "Healthy thyroid. More fat burning."
     : pic.view === "after" && mode !== "plain" ? "The call is where we plan the way there."
     : "Hold the flame to see the goal.";
@@ -296,7 +298,7 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
       {/* The quiz's own live region speaks the score once, so this moving copy is silent. */}
       <div className="scale-say scale-rise" aria-hidden="true" data-clarity-mask="true">
         {/* A new key replays the entrance for each new headline. */}
-        <p key={`${head}${pic.view === "booked" ? picked : ""}`} className="scale-head">{head}</p>
+        <p key={`${head}${booked ? picked : ""}`} className="scale-head">{head}</p>
         <p className="scale-sub">{sub}</p>
       </div>
       <p className="sr-only" aria-live="polite">
@@ -426,10 +428,19 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
 }
 
 /** Around the booking form: where a tapped time and the score screen's button land.
- *  Drawn only for a booking: a gated woman (lib/decode-gate.ts) sees none. */
-export function BookingPlace({ children }: { children: ReactNode }) {
+ *  Drawn only for a booking: a gated woman (lib/decode-gate.ts) sees none.
+ *  onReach runs when it has come up to the middle of her screen, or the focus is
+ *  in it. Before the times are in, its top already shows at the foot of the screen. */
+export function BookingPlace({ onReach, children }: { onReach?: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ref.current || !onReach) return;
+    const seen = new IntersectionObserver((all) => { if (all.some((x) => x.isIntersecting)) onReach(); }, { rootMargin: "0px 0px -50% 0px" });
+    seen.observe(ref.current);
+    return () => seen.disconnect();
+  }, [onReach]);
   return (
-    <div id="next-step" tabIndex={-1} role="group" aria-label="Book your call" className="mt-6 text-left" style={{ scrollMarginTop: 12, outline: "none" }}>
+    <div ref={ref} onFocus={onReach} id="next-step" tabIndex={-1} role="group" aria-label="Book your call" className="mt-6 text-left" style={{ scrollMarginTop: 12, outline: "none" }}>
       {children}
     </div>
   );

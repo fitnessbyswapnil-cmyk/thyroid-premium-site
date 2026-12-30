@@ -11,7 +11,7 @@
  * switch that cannot be read can only ever stop an automatic message, never
  * start one.
  *
- * TWO KINDS OF FLAG
+ * THREE KINDS OF FLAG
  *  - thank_you_auto turns automation on: the thank-you after an attended call
  *    goes by itself (lib/thank-you).
  *  - The *_approved flags record a fact the code cannot see: that Meta has
@@ -30,6 +30,9 @@
  *    (lib/jobs/call-fee). Off, it is not sent.
  *  - cancel_page_template_approved is that fact for booking_cancelled_v3, whose
  *    button opens our own booking page. Off, booking_cancelled_v2 goes.
+ *  - books_offer shows the 4 books with the call fee, on the payment page and
+ *    after payment (lib/books-access). It sends nothing. On, they show only
+ *    while all 4 PDF files are deployed.
  *  - followups_enabled and onboarding_enabled are reserved. The owner decided
  *    (10-Nov-2026) that follow-ups and onboarding stay his click, so nothing
  *    reads them and the admin route refuses to turn them on (COMING_LATER).
@@ -61,6 +64,7 @@ export const FLAG_KEYS = [
   "cancel_page_template_approved",
   "fee_received_template_approved",
   "call_nudge_templates_approved",
+  "books_offer",
 ] as const;
 
 export type FlagKey = (typeof FLAG_KEYS)[number];

@@ -330,7 +330,7 @@ test("the card shows the question from CONSENT_WORDING, unticked, optional", () 
   assert.ok(at < CARD.indexOf("<PayStep"), "the question sits above the pay step");
   // Its own name. The per-button consent lines were removed on purpose and
   // must not come back under this change.
-  assert.match(CARD, /className="recording-ok"/);
+  assert.match(CARD, /className=\{bare \? undefined : "recording-ok"\}/);
   assert.doesNotMatch(CARD, /ConsentNote|consent-note/);
 });
 

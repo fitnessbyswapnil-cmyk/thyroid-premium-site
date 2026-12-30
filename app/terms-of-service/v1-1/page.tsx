@@ -7,7 +7,7 @@ import { meta as refundMeta } from "@/lib/legal/refund-v1-1";
 // or delete: clients who accepted v1.1 are bound by this text, and this
 // address keeps showing it after /terms-of-service moved on.
 //
-// Since version 1.2 is current, this page is a different text from the main
+// Since a newer version is current, this page is a different text from the main
 // URL, so its canonical is its own path, and its "See also" goes to the
 // No-Refund Policy of the same version.
 

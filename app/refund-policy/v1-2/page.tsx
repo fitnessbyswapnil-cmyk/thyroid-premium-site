@@ -4,13 +4,12 @@ import { meta as termsMeta } from "@/lib/legal/terms-v1-2";
 
 // No-Refund Policy v1.2, its own permanent copy (developer instructions
 // §1.7, the same way v1-0 was made on the day v1.0 was published). Never edit
-// or delete once v1.2 is live: clients who accept v1.2 are bound by this
-// text, and this address keeps showing it after /refund-policy moves on.
+// or delete: clients who accepted v1.2 are bound by this text, and this
+// address keeps showing it after /refund-policy moved on.
 //
-// Canonical is the main URL while v1.2 is the current version, since both
-// pages then carry the same text. Once a newer version is current, change
-// canonicalPath here to this page's own path, "/refund-policy/v1-2", and add
-// the "Current version:" line the v1-0 page has.
+// Since a newer version is current, this page is a different text from the main
+// URL, so its canonical is its own path, and its "See also" goes to the
+// Terms of Service of the same version.
 
 export const dynamic = "force-static";
 
@@ -18,7 +17,7 @@ export const metadata = legalMetadata({
   title: meta.pageTitle,
   description:
     "Version 1.2 of the No-Refund, Cancellation & Program Deferment Policy of Heal Thyroid with Swapnil, kept as a permanent copy.",
-  canonicalPath: meta.path,
+  canonicalPath: `${meta.path}/v1-2`,
 });
 
 export default function RefundPolicyV1_2Page() {
@@ -28,6 +27,7 @@ export default function RefundPolicyV1_2Page() {
       version={meta.version}
       seeAlso={{ href: `${termsMeta.path}/v1-2`, label: `${termsMeta.title} (Version 1.2)` }}
       archivedNote="Version 1.2 (archived copy)"
+      otherVersion={{ lead: "Current version:", href: meta.path, label: meta.title }}
     />
   );
 }

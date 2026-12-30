@@ -84,15 +84,18 @@ import {
   normalizeGateOutcome,
   type GateOutcome,
 } from "@/lib/decode-gate";
-import { isSlot } from "@/lib/free-times";
+import { isSlot, timeLabel } from "@/lib/free-times";
 import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
 import { leadLinkSnippet, linkParams } from "@/lib/lead-link";
 import { clearFirstAnswer, firstAnswerStore, readFirstAnswer } from "@/lib/first-answer";
-import { decidesTogether, recallMoneyDecision, rememberMoneyDecision } from "@/lib/booked-page-family";
+import { decidesTogether, recallMoneyDecision, recallNoReport, rememberMoneyDecision, rememberReport } from "@/lib/booked-page-family";
 import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
 import { NUMBER_CHANGE_WINDOW_MINUTES, indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
+import { BOOKS_WAIT_MS, booksOn } from "@/lib/book-shelf";
+import CallOffer from "@/app/components/CallOffer";
+import type { NoPay } from "@/app/schedule/PayStep";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import s from "./DecodeQuiz.module.css";
 
@@ -478,6 +481,16 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // (talksAtHomeFirst). A fresh quiz starts without it.
   const [talked, setTalked] = useState(false);
   const timesAsked = useRef(false);
+  // The offer with the 4 books around the booking card (CallOffer). `offer`: a
+  // clear yes from /api/books that came before she reached the card; it then
+  // stays for the visit. `offerOver`: she has no pay button any more.
+  // `booksHeard`: /api/books has answered, or its time is up.
+  const [offer, setOffer] = useState(false);
+  const [booksHeard, setBooksHeard] = useState(false);
+  const booksAsked = useRef(false);
+  const [offerOver, setOfferOver] = useState(false);
+  const formReached = useRef(false);
+  const reachForm = useCallback(() => { formReached.current = true; }, []);
 
   // Resume link from WhatsApp: /decode/quiz?leadId=<id> reopens her result
   // and the booking, nothing asked twice. The link carries her lead id only;
@@ -729,6 +742,27 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         setUnread(!answered);
       });
   }, [wantTimes]);
+  // Whether the 4 books are offered, asked for once: with the call times, or as
+  // soon as her link opens.
+  const wantBooks = wantTimes || resumed;
+  useEffect(() => {
+    if (!wantBooks || booksAsked.current) return;
+    booksAsked.current = true;
+    void booksOn(BOOKS_WAIT_MS).then((on) => {
+      if (on && !formReached.current) setOffer(true);
+      setBooksHeard(true);
+    });
+  }, [wantBooks]);
+  // On her link the booking card waits for that answer, so it is drawn once, with
+  // the offer or without it. A picked time, or the button that stands in for the
+  // calendar, needs the card at once.
+  const cardWaits = resumed && !booksHeard && !picked && !unread;
+  // With no open time left her score says so and the card goes. With no score on
+  // the screen the card stays, and its pay step says it.
+  const noPay = useCallback((why: NoPay) => {
+    setOfferOver(true);
+    if (why === "no_times" && !noScore) { setTimes([]); setNoTimes(true); }
+  }, [noScore]);
   // Someone at home decides with her: the score screen asks her to pick a time
   // they can join. A return visit has no taps, so it reads the answer this
   // device kept at the gate. It changes no gate: she can always book.
@@ -829,6 +863,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // home", offered until 28-Dec-2026, was kept in its place; none of
     // today's budget answers is. Display only; never sent anywhere.
     rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision);
+    // Whether she has a thyroid report, for the offer on /session-booked.
+    if (a.report) rememberReport(a.report.startsWith("Yes"));
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
     // Clarity session tag (app/lib/clarity): the stage only, never her answers.
     clarityTag("funnel_stage", "quiz_completed");
@@ -879,7 +915,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           ? READING_LINE
           : noScore
             ? welcomeBackLine(resumeInit?.name ?? "", booking)
-            : scoreSentence(score100, shownHits);
+            : offerOver && noTimes
+              ? "New times open soon"
+              : scoreSentence(score100, shownHits);
 
   /** The screen she is leaving, copied and slid out over the new one so the
    *  two pass each other. A still copy: inert, hidden from screen readers,
@@ -992,6 +1030,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     gateSent.current = gate;
     moved.current = true;
     focusNext.current = "phone";
+    // The pay step starts again with her score, and so does the offer around it.
+    setOfferOver(false);
     setReading(false);
     setDir("back");
     setI(QUESTIONS.length);
@@ -1185,7 +1225,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // On a return visit her taps are gone, so the page cannot know whether she
     // has a report. One line that fits both sits above the booking instead.
     const resumeNote = resumed ? (
-      <p className="mx-auto mb-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
+      <p className={`mx-auto mb-6 w-full max-w-[560px] text-left leading-[var(--lh-body)] text-[var(--t2)] ${offer ? "text-[length:var(--fs-xs)]" : "text-[length:var(--fs-2xs)]"}`}>
         {RESUME_NOTE}
       </p>
     ) : null;
@@ -1210,6 +1250,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
+    /** The booking card inside the offer, when there is one. Back on her link
+     *  the answer about her report is the one this device kept, if any. */
+    const inOffer = (card: React.ReactNode) =>
+      offer ? (
+        <CallOffer heading="h1" time={picked && timeLabel(picked)} noReport={a.report ? !hasReport : recallNoReport()} over={offerOver}>{card}</CallOffer>
+      ) : card;
     return (
       <Shell announce={announce}>
         {/* With a score this is only the point the page scrolls to: the top of
@@ -1376,28 +1422,32 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // card comes when she asks for the times. Or it is telling
           // her that new times open soon: there is no booking until then.
           null
-        ) : hasReport ? (
-          <BookingPlace>
-            <ScheduleClient
+        ) : cardWaits ? null : hasReport ? (
+          <BookingPlace onReach={reachForm}>
+            {inOffer(<ScheduleClient
               {...BOOKING_CARD}
               presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
               existingLeadId={leadId || undefined}
               initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
               extraAnswers={bookingAnswers}
               slot={picked || undefined}
-            />
+              bare={offer}
+              onNoPay={offer ? noPay : undefined}
+            />)}
           </BookingPlace>
         ) : (
-          <BookingPlace>
+          <BookingPlace onReach={reachForm}>
             {resumeNote}
-            <ScheduleClient
+            {inOffer(<ScheduleClient
               {...BOOKING_CARD}
               presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
               existingLeadId={leadId || undefined}
               initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
               extraAnswers={bookingAnswers}
               slot={picked || undefined}
-            />
+              bare={offer}
+              onNoPay={offer ? noPay : undefined}
+            />)}
           </BookingPlace>
         )}
       </Shell>

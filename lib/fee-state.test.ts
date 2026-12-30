@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CALL_FEE } from "../app/lib/pricing.ts";
 import { DAY_MS, FEE_VALID_MS, HOUR_MS, MINUTE_MS } from "./call-fee.ts";
-import { bookFee, cancelFee, feePhoneKey, readFees, recordOrder, settlePaid, waiveFee } from "./call-fee-store.ts";
+import { actOnFee, bookFee, cancelFee, feePhoneKey, readFees, recordOrder, settlePaid, waiveFee } from "./call-fee-store.ts";
 import type { FeeOrderAnswer } from "./fee-cashfree.ts";
 import { FEE_LEAD_COLUMNS } from "./fee-lead.ts";
 import { feeState, startOrder, type FeeStateDeps } from "./fee-state.ts";
@@ -97,6 +97,25 @@ test("Cashfree does not answer about an order: she is told it is being checked, 
   assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "checking");
 });
 
+test("the answer says that a fee of hers opens the books: a returned one too, an unpaid order not, and Cashfree is not asked for it", async () => {
+  const w = await world();
+  await recordOrder(w.t.db, { orderId: order(), ...(await her()), amount: CALL_FEE, now: NOW });
+  const unpaid = await feeState({ leadId: LEAD }, w.deps);
+  assert.deepEqual([unpaid.state, unpaid.books, w.asked.length], ["pay", undefined, 1]);
+
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW, phoneKey: (await her()).phoneKey });
+  await actOnFee(w.t.db, { orderId: order(), action: "refunded", now: NOW });
+  const back = await feeState({ leadId: LEAD }, w.deps);
+  assert.deepEqual([back.state, back.books, w.asked.length], ["pay", true, 1]);
+
+  // She took the quiz again on the same phone: the fee is found by it.
+  const again = { ...w.deps, readSheet: sheet({ ...HER, "Lead ID": OTHER }) };
+  assert.equal((await feeState({ leadId: OTHER }, again)).books, true);
+  // Another woman holds no fee.
+  const other = { ...w.deps, readSheet: sheet({ ...HER, "Lead ID": OTHER, Phone: "9000000002" }) };
+  assert.equal((await feeState({ leadId: OTHER }, other)).books, undefined);
+});
+
 test("while she waits for her own payment the sheet is not read", async () => {
   let reads = 0;
   const answers: Record<string, FeeOrderAnswer> = { [order()]: { status: "pending" } };
@@ -105,7 +124,7 @@ test("while she waits for her own payment the sheet is not read", async () => {
   for (let i = 0; i < 5; i++) assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).state, "checking");
   assert.deepEqual([reads, w.asked.length], [0, 5]);
   answers[order()] = PAID;
-  assert.deepEqual(await feeState({ leadId: LEAD, orderId: order() }, w.deps), { state: "open", firstName: "Test" });
+  assert.deepEqual(await feeState({ leadId: LEAD, orderId: order() }, w.deps), { state: "open", paid: true, firstName: "Test", books: true });
   assert.deepEqual([reads, w.asked.length], [1, 6], "one question to Cashfree each time");
 });
 

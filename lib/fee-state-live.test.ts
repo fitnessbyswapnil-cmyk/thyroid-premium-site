@@ -217,10 +217,10 @@ test("she pays, comes back and the calendar opens, in this browser or in another
   assert.deepEqual(reply, { state: "ready", orderId: orderId(), sessionId: "session_1" });
   w.orders[orderId()].status = "PAID";
   const back = await w.access({ leadId: LEAD, orderId: orderId() });
-  assert.deepEqual(back.reply, { state: "open", firstName: "Test", allowed: true });
+  assert.deepEqual(back.reply, { state: "open", paid: true, firstName: "Test", books: true, allowed: true });
   assert.equal(back.status, 200);
   assert.equal(back.headers.get("cache-control"), "no-store");
-  assert.deepEqual((await w.access({ order_id: orderId() })).reply, { state: "open", firstName: "Test", leadId: LEAD, allowed: true });
+  assert.deepEqual((await w.access({ order_id: orderId() })).reply, { state: "open", paid: true, firstName: "Test", leadId: LEAD, books: true, allowed: true });
   assert.deepEqual(w.statuses(), ["paid"]);
 });
 
@@ -278,7 +278,7 @@ test("fee for a call: moved, cancelled early, cancelled late, missed, missed by 
 
   const late = await booked(HOUR_MS);
   await cancelFee(late.t.db, { uid: "bk_1", by: "her", now: NOW });
-  assert.deepEqual((await late.access({ leadId: LEAD })).reply, { state: "pay", askThyroid: false, why: "late_cancel", firstName: "Test", allowed: false });
+  assert.deepEqual((await late.access({ leadId: LEAD })).reply, { state: "pay", askThyroid: false, why: "late_cancel", firstName: "Test", books: true, allowed: false });
 
   const missed = await booked(HOUR_MS);
   missed.at.now = NOW + 3 * HOUR_MS;
@@ -288,7 +288,8 @@ test("fee for a call: moved, cancelled early, cancelled late, missed, missed by 
 
   const waived = await world();
   await waiveFee(waived.t.db, { ...her, now: NOW });
-  assert.equal(await waived.state(), "open");
+  // The calendar opens, and nothing says that she paid.
+  assert.deepEqual((await waived.access({ leadId: LEAD })).reply, { state: "open", firstName: "Test", books: true, allowed: true });
   waived.at.now = NOW + FEE_VALID_MS;
   assert.equal(await waived.state(), "expired");
   assert.equal((await waived.order(TAP)).reply.state, "expired");
