@@ -824,7 +824,7 @@ test("no pay button, no offer: both not-nows, talk at home first, no free time, 
 });
 
 test("the pay step loses its button: the offer stops selling, and with no open time the whole page says so", async () => {
-  for (const why of ["not_for_me", "not_now", "no_times"]) {
+  for (const why of ["not_for_me", "not_now", "booked", "no_times"]) {
     const v = new Visit({ books: ON });
     await v.toScore([]);
     (v.card("ScheduleClient")!.onNoPay as (why: string) => void)(why);

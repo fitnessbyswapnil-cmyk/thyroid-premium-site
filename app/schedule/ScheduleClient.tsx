@@ -36,6 +36,7 @@ import { handoffStore } from "@/lib/booking-handoff";
 import { keepBookingLead } from "@/lib/lead-link";
 import { CONSENT_WORDING } from "@/lib/consent-wording";
 import { bookingFieldsToAsk } from "@/lib/booking-fields";
+import { businessChatHref } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
 import { isSlot, timeLabel } from "@/lib/free-times";
 import { TRY_AGAIN_TEXT } from "@/lib/pay-step";
@@ -66,6 +67,8 @@ const THYROID_OPTIONS = [
   "Diagnosed, not on medicine right now",
   "Not diagnosed, but I suspect it",
 ];
+
+const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 
 type Form = { name: string; email: string; phone: string; thyroid: string };
 
@@ -199,6 +202,8 @@ export default function ScheduleClient({
   // The server's answer, when it was not an order: her calendar page is opening, or no call for now.
   const [opening, setOpening] = useState(false);
   const [notNow, setNotNow] = useState<keyof typeof NOT_NOW | null>(null);
+  /** She has a call ahead: said here, in place of the form. */
+  const [booked, setBooked] = useState(false);
   // The details of the last save, so a second tap does not send them again.
   const saved = useRef("");
   // The recording question. Optional and never pre-ticked: an empty box is a
@@ -353,8 +358,7 @@ export default function ScheduleClient({
 
   /**
    * The server's answer when there is no order to pay. /session-booked shows
-   * every state: the calendar, her booked call, a payment being checked. Two
-   * stay here.
+   * every other state: the calendar, a payment being checked. Three stay here.
    *
    * Her lead id travels in this tab's storage. Where the browser refuses it,
    * the id goes in the address and /session-booked takes it out on arrival
@@ -364,6 +368,11 @@ export default function ScheduleClient({
     if (s.state === "not_now") {
       setNotNow(s.gate);
       onNoPay?.("not_now");
+      return;
+    }
+    if (s.state === "booked") {
+      setBooked(true);
+      onNoPay?.("booked");
       return;
     }
     if (s.state === "try_again") {
@@ -392,6 +401,25 @@ export default function ScheduleClient({
   const labelCss: React.CSSProperties = {
     display: "block", fontSize: small(14), fontWeight: bare ? 400 : 600, color: look.label, marginBottom: bare ? 5 : 7,
   };
+
+  if (booked) {
+    return (
+      <Wrapper style={bare ? undefined : { background: BG, padding: "28px 18px" }}>
+        <div role="alert" style={{ maxWidth: 520, margin: "0 auto" }}>
+          <p style={{ margin: "0 0 8px", fontSize: 18, fontWeight: 700, color: look.ink }}>You already have a call booked.</p>
+          <p style={{ margin: "0 0 14px", fontSize: 16, lineHeight: 1.55, color: look.soft }}>
+            No money was taken now. To change the time, use the link in your Cal.com confirmation email.
+          </p>
+          <a
+            href={CHAT_HREF} target="_blank" rel="noopener noreferrer"
+            style={{ fontSize: 16, fontWeight: 700, color: look.ink, textDecoration: "underline", textUnderlineOffset: 3 }}
+          >
+            Message me on WhatsApp
+          </a>
+        </div>
+      </Wrapper>
+    );
+  }
 
   if (notNow) {
     return (

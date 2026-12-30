@@ -530,7 +530,7 @@ export default function SessionBooked() {
           transform: show ? "translateY(0)" : "translateY(18px)",
         }}
       >
-        <ProgressStepper activeStep={1} />
+        {view.screen !== "booked" && <ProgressStepper activeStep={1} />}
 
         {waiting && <Waiting>Opening your calendar…</Waiting>}
 
