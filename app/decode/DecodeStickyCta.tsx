@@ -23,9 +23,9 @@ import CostLine from "./CostLine";
 
 /** `fromTop`: up from page load, as on the reference page the redesign
  *  follows (docs/decode-redesign-feeldvibes-style.md), EXCEPT while an inline
- *  Book button is on screen (see below), so on a phone the hero's own button
- *  shows alone on the first screen. Default off keeps the 20% scroll trigger
- *  for any other caller. */
+ *  Book button is on screen and not cut by the bottom edge (see below), so
+ *  the first screen has one full button: the hero's own, or the bar's. Default
+ *  off keeps the 20% scroll trigger for any other caller. */
 export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean } = {}) {
   const barRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -52,31 +52,30 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
 
   // Stand down while a real CTA is on screen.
   //
-  // The bar and the inline buttons are the same button, in the same red, with
-  // the same words — so whenever an inline one scrolled into view the page
-  // showed her the identical offer twice at once, one of them pinned over the
-  // content she was reading. Two of the same button is not twice the pull; it
-  // reads as a page shouting, and it costs the bar the thing that makes a
-  // sticky CTA work, which is being the ONLY one.
+  // The bar and the inline buttons are the same button with the same words,
+  // so two of them at once is the same offer twice. The bar yields to the
+  // inline buttons and comes back when they leave. An inline button is any
+  // link to the quiz outside the bar, the hero's included.
   //
-  // So the bar yields to the inline buttons and comes back when they leave.
-  // Nothing about the labels changes: lib/decode-landing.test.ts still holds
-  // every CTA to the ad's exact wording, and all of them are still on the page.
+  // The rule: the bar is down while some inline button has a part on screen
+  // AND its bottom edge is at or above the bottom of the screen. So:
+  //   - below the screen, or cut by its bottom edge: the bar is up, and it is
+  //     taller than a button, so it covers the cut strip;
+  //   - whole on screen: the bar is down and never covers it (7-Dec-2026: on
+  //     a 390x844 phone the bar sat on the hero's own button);
+  //   - leaving past the top edge: the bar stays down until its last pixel
+  //     has gone.
   //
-  // 7-Dec-2026: an inline button is any link to the quiz outside the bar
-  // (the hero's included), and ANY part of one on screen counts. Until then
-  // the observer ignored the bottom 140px and wanted a third of a button,
-  // so on a 390x844 phone the hero's own button (then y 765-822) sat in the
-  // ignored strip: the bar showed on the first screen and covered it. With
-  // the whole screen as the root there is one edge per button, so the bar
-  // changes once per crossing and cannot flicker on a slow scroll: it slides
-  // away as a button's first pixel arrives (from under the bar) and comes
-  // back once its last pixel has left. Between buttons (the results wall,
-  // the stories) it is up.
+  // Two observers, one edge each, so the bar changes once per crossing:
+  //   - `part`: any part on screen. The root is the whole screen.
+  //   - `clear`: not cut by the bottom edge. The root reaches far above the
+  //     screen, so only the bottom edge can cut a button here. 0.99 and not 1:
+  //     at a fractional scroll position a whole button can measure 0.9999.
+  // Both follow the viewport, so a browser toolbar that slides away or a
+  // rotation is one more crossing, with no scroll needed.
   const [inlineOnScreen, setInlineOnScreen] = useState(false);
-  // Until the observer's first report the bar stays down: showing it on the
-  // first frame and pulling it back one frame later is exactly the flash on
-  // load this exists to prevent.
+  // Until both observers have reported the bar stays down, so it never
+  // flashes up on load.
   const [inlineKnown, setInlineKnown] = useState(false);
   useEffect(() => {
     const bar = barRef.current;
@@ -87,17 +86,35 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
       setInlineKnown(true);
       return;
     }
-    const seen = new Set<Element>();
-    const io = new IntersectionObserver(
+    const part = new Map<Element, boolean>();
+    const clear = new Map<Element, boolean>();
+    const settle = () => {
+      if (!part.size || !clear.size) return;
+      setInlineOnScreen(inline.some((el) => part.get(el) && clear.get(el)));
+      setInlineKnown(true);
+    };
+    const partIo = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) e.isIntersecting ? seen.add(e.target) : seen.delete(e.target);
-        setInlineOnScreen(seen.size > 0);
-        setInlineKnown(true);
+        for (const e of entries) part.set(e.target, e.isIntersecting);
+        settle();
       },
       { threshold: 0 },
     );
-    inline.forEach((el) => io.observe(el));
-    return () => io.disconnect();
+    const clearIo = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) clear.set(e.target, e.intersectionRatio >= 0.99);
+        settle();
+      },
+      { rootMargin: "100000px 0px 0px 0px", threshold: 0.99 },
+    );
+    for (const el of inline) {
+      partIo.observe(el);
+      clearIo.observe(el);
+    }
+    return () => {
+      partIo.disconnect();
+      clearIo.disconnect();
+    };
   }, []);
 
   const show = visible && !retired && inlineKnown && !inlineOnScreen;
@@ -132,9 +149,9 @@ export default function DecodeStickyCta({ fromTop = false }: { fromTop?: boolean
 
   return (
     // 6-Dec-2026 premium look (docs/decode-premium-plan-2026-12-06.md): a
-    // cream bar that floats over the page with one red pill in it, clear of
-    // the phone's home bar. Its colours, padding, shadow and motion live in
-    // app/decode/premium/score-sticky.css; the logic above is unchanged. The
+    // bar that floats over the page with one pill in it, clear of the phone's
+    // home bar. Its colours, padding, shadow and motion live in
+    // app/decode/premium/score-sticky.css. The
     // bar takes taps only while it is up, so a tap beside the pill never falls
     // through to whatever the bar is covering.
     <div

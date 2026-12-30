@@ -24,6 +24,7 @@ import "./premium/night-quiz.css";
 import "./premium/report-read.css";
 import "./premium/night-offer.css";
 import "./premium/night-bold.css";
+import "./premium/hero-first.css";
 import "./premium/score-scale.css";
 
 // /decode PREMIUM LOOK (6-Dec-2026, owner: "Yes, build it" on

@@ -4,9 +4,12 @@
  *  1. The sticky Book bar covered the hero's own Book button on a 390x844
  *     phone (bar y 751-807, hero button y 768-825): its observer ignored the
  *     bottom 140px of the screen, which is exactly where that button sits.
- *     The bar now stands down while ANY part of an inline Book button (a link
- *     to the quiz outside the bar) is on screen, and stays down until the
- *     observer has reported once, so it never flashes up on load.
+ *     The bar then stood down while ANY part of an inline Book button (a link
+ *     to the quiz outside the bar) was on screen. Since 29-Dec-2026 a button
+ *     cut by the bottom edge no longer counts: on a 390x780 phone only a strip
+ *     of the hero's button showed and there was no full button at all. The bar
+ *     stays down until the observers have reported, so it never flashes up on
+ *     load.
  *  2. Namrata's shared "after" crop carries a strip of a second photo along
  *     its right edge. /decode uses its own clean crop, swapped in by path in
  *     CaseWall; the shared file, and so the homepage, are untouched.
@@ -16,7 +19,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
@@ -61,13 +64,55 @@ test("the sticky bar counts every link to the quiz outside itself as an inline b
   assert.match(STICKY, /\.filter\(\s*\(el\) => !bar\?\.contains\(el\)/, "the bar's own link never counts");
 });
 
-test("any part of an inline button on screen counts, the whole screen is the root", () => {
-  assert.match(STICKY, /new IntersectionObserver\(/);
-  assert.match(STICKY, /\{ threshold: 0 \}/);
-  // The old observer shrank the root by 140px at the bottom, which is where
-  // the hero's button sits on a phone, and wanted a third of a button.
-  assert.ok(!/rootMargin/.test(STICKY), "no strip of the screen is ignored");
-  assert.ok(!/threshold: 0\.\d/.test(STICKY), "no fraction of a button is required");
+test("an inline button counts while part of it shows and the bottom edge does not cut it", () => {
+  // Any part on screen, with the whole screen as the root: the old observer
+  // shrank it by 140px at the bottom, where the hero's button sits on a phone.
+  assert.match(STICKY, /part\.set\(e\.target, e\.isIntersecting\);[\s\S]*?\{ threshold: 0 \},/);
+  // Not cut by the bottom edge: this root is open upwards only, so no strip
+  // along the bottom of the screen is ignored.
+  assert.match(STICKY, /clear\.set\(e\.target, e\.intersectionRatio >= 0\.99\);[\s\S]*?\{ rootMargin: "100000px 0px 0px 0px", threshold: 0\.99 \},/);
+  assert.equal((STICKY.match(/rootMargin/g) ?? []).length, 1);
+  assert.match(STICKY, /setInlineOnScreen\(inline\.some\(\(el\) => part\.get\(el\) && clear\.get\(el\)\)\);/, "both, for the same button");
+});
+
+/** The bar's rule run on made-up screens: the component's own two options and
+ *  its own condition, on a button from `top` to `bottom` in a screen `vh` tall. */
+const barIsUp = (top: number, bottom: number, vh: number) => {
+  const share = (from: number, to: number) => Math.max(0, Math.min(bottom, to) - Math.max(top, from)) / (bottom - top);
+  const margin = Number(STICKY.match(/rootMargin: "(\d+)px 0px 0px 0px"/)?.[1]);
+  const whole = Number(STICKY.match(/intersectionRatio >= ([\d.]+)/)?.[1]);
+  const part = share(0, vh) > 0;
+  const clear = share(-margin, vh) >= whole;
+  return !(part && clear);
+};
+
+test("one full Book button at every place an inline one can stand", () => {
+  for (const vh of [600, 640, 780, 800, 820, 840, 844, 932]) {
+    const h = 58;
+    const at = (bottom: number) => barIsUp(bottom - h, bottom, vh);
+    assert.equal(at(vh + h + 40), true, `${vh}: the button is below the screen, the bar is up`);
+    assert.equal(at(vh + h - 6), true, `${vh}: only a strip of it shows, the bar is up`);
+    assert.equal(at(vh + 2), true, `${vh}: two pixels are cut, the bar is up`);
+    assert.equal(at(vh), false, `${vh}: whole and flush with the bottom edge, the bar is down`);
+    assert.equal(at(vh - 20), false, `${vh}: whole near the bottom, the bar never covers it`);
+    assert.equal(at(vh / 2), false, `${vh}: whole in the middle, the bar is down`);
+    assert.equal(at(h), false, `${vh}: whole at the top edge, the bar is down`);
+    assert.equal(at(20), false, `${vh}: leaving past the top, the bar waits`);
+    assert.equal(at(-1), true, `${vh}: gone past the top, the bar is back`);
+  }
+});
+
+test("the bar and the buttons on dark are one flat yellow, written once", () => {
+  const bold = code("app/decode/premium/night-bold.css");
+  assert.match(
+    bold,
+    /:is\(\.decode-hero, \.band-sand, \.decode-sticky-bar\) \{\s*--cta-bg: #ffd75e;\s*--cta-fg: #0b0b0c;/,
+  );
+  assert.ok(!/--cta-(?:bg|fg)/.test(STICKY_CSS), "the bar takes its colours from there");
+  // Once in the night look's own sheets. base.css keeps the older look's token.
+  const sheets = readdirSync(join(root, "app/decode/premium")).filter((f) => /^(?:night|hero-first|score-sticky|case-wall).*\.css$/.test(f));
+  const uses = sheets.flatMap((f) => (code(`app/decode/premium/${f}`).match(/#ffd75e/gi) ?? []).map(() => f));
+  assert.deepEqual(uses, ["night-bold.css"]);
 });
 
 test("the bar stays down until the observer has reported, and yields while a button shows", () => {

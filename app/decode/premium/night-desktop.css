@@ -68,15 +68,6 @@
   }
 
   /* One-tap start: one strip, the question left, the four answers in a row. */
-  .theme-clinic.decode-premium.look-night .decode-hero__inner > .one-tap-form {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: 264px minmax(0, 1fr);
-    column-gap: 20px;
-    margin-top: 48px;
-    padding: 24px 24px 24px 28px;
-    text-align: left;
-  }
   .theme-clinic.decode-premium.look-night .one-tap-form > .one-tap-kicker {
     grid-column: 1;
     align-self: end;
@@ -98,16 +89,6 @@
   }
 
   /* Faces, then the three numbers, on one line. */
-  .theme-clinic.decode-premium.look-night .decode-hero__inner > .hero-proof {
-    display: flex;
-    grid-column: 1 / -1;
-    align-items: center;
-    gap: 48px;
-    width: 100%;
-    max-width: none;
-    margin-top: 44px;
-    padding: 0 28px;
-  }
   .theme-clinic.decode-premium.look-night .hero-proof__faces {
     flex: none;
     margin: 0;
@@ -123,11 +104,6 @@
   }
   .theme-clinic.decode-premium.look-night .hero-stat__num {
     font-size: 40px;
-  }
-
-  /* Two dark bands meet here: the glow starts under the seam, not on it. */
-  .theme-clinic.decode-premium.look-night .decode-hero + .band-sand {
-    background-image: radial-gradient(75% 380px at 50% 380px, #2b2417 0, rgba(43, 36, 23, 0) 100%);
   }
 
   /* ── Heads: long titles take two or three lines, not five. They may run

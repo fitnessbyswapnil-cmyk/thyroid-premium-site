@@ -157,21 +157,9 @@
 .theme-clinic.decode-premium .hero-cta .cta-pill {
   margin-inline: 0;
 }
-.theme-clinic.decode-premium .hero-cta .cta-cost {
-  text-align: left;
-}
-/* One column, one left edge: from 768 the one-tap panel fills the hero's
-   column (720px) instead of sitting in a narrower centred 560px, so its edges
-   line up with the copy above. */
-@media (min-width: 768px) {
-  .theme-clinic.decode-premium .decode-hero__inner > .one-tap-form {
-    max-width: none;
-    margin-inline: 0;
-  }
-}
-/* The stat tiles close the hero since 7-Dec-2026, under the one-tap panel:
-   a little more air than hero-media.css gives them, so the sand panel and
-   the faces row above the tiles do not touch. */
+/* The stat tiles stand under the one-tap panel: a little more air than
+   hero-media.css gives them, so the panel and the faces row above the tiles
+   do not touch. */
 .theme-clinic.decode-premium .one-tap-form + .hero-proof {
   margin-top: 32px;
 }
@@ -181,7 +169,8 @@
   }
 }
 
-/* The pill: label and arrow on one line, the cost line under it. */
+/* The pill: label and arrow on one line, the cost line under it. On a
+   phone the label wraps when it does not fit: a narrow screen, or larger text. */
 .theme-clinic.decode-premium .book-block {
   display: flex;
   flex-direction: column;
@@ -201,24 +190,20 @@
   line-height: var(--lh-tight);
   text-align: center;
   text-decoration: none;
-  white-space: nowrap;
+  white-space: normal;
 }
 /* 360px phones (common on the Android side of the ads): one step smaller so
-   the label keeps real side padding. Below 360 it may wrap. */
+   the label keeps real side padding. */
 @media (max-width: 374px) {
   .theme-clinic.decode-premium .cta-pill {
     font-size: var(--fs-sm);
-  }
-}
-@media (max-width: 359px) {
-  .theme-clinic.decode-premium .cta-pill {
-    white-space: normal;
   }
 }
 @media (min-width: 768px) {
   .theme-clinic.decode-premium .cta-pill {
     width: auto;
     padding: 18px 32px;
+    white-space: nowrap;
   }
 }
 .theme-clinic.decode-premium .cta-arrow {

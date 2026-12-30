@@ -3,9 +3,9 @@
    words, no section order, no links, no form fields. Everything is scoped to
    `.look-night` on <main>, so removing that one class brings the old look back.
 
-   The system: black and ivory bands take turns. One bright colour,
-   champagne gold, for the button and for results. Heavy capital titles. Flat
-   cards, small corners, no shadows. */
+   The system: black and ivory bands take turns. Champagne gold is for
+   results and key words; the button's yellow is in night-bold.css. Heavy
+   capital titles. Flat cards, small corners, no shadows. */
 
 .theme-clinic.decode-premium.look-night {
   --n-ground: #0b0b0c;
@@ -650,7 +650,7 @@
   font-family: var(--n-wide), sans-serif;
 }
 
-/* ── One accent: gold is the button, a result, or progress ──────────── */
+/* ── One accent: gold is a result, a key word, or progress ──────────── */
 .theme-clinic.decode-premium.look-night .hero-for {
   font-family: var(--n-title, var(--font-dp-title)), sans-serif;
   font-size: 15px;
@@ -717,14 +717,7 @@
 .theme-clinic.decode-premium.look-night :is(.hero-line, .decode-footer p) {
   text-wrap: balance;
 }
-@media (max-width: 1023px) {
-  /* Two dark bands meet here: the glow starts under the seam, not on it. */
-  .theme-clinic.decode-premium.look-night .decode-hero + .band-sand {
-    background-image: radial-gradient(110% 360px at 50% 360px, #2b2417 0, rgba(43, 36, 23, 0) 100%);
-  }
-}
-
-/* The coach and the steps are two dark bands in a row: the same soft start. */
+/* Two dark bands in a row: the glow starts under the seam, not on it. */
 .theme-clinic.decode-premium.look-night .band-sand + .band-sand {
   background-image: radial-gradient(110% 380px at 50% 380px, #2b2417 0, rgba(43, 36, 23, 0) 100%);
 }
