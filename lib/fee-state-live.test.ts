@@ -112,6 +112,7 @@ function fakeSheet(rows: Cells[]) {
   return { sheets: { spreadsheets: { values } }, at, all: () => structuredClone(grid), cell: (row: number, title: string) => grid[row - 1]?.[HEADER.indexOf(title)] };
 }
 
+type Obj = Record<string, unknown>;
 type CashfreeOrder = { status: string; amount: number; payment?: string };
 
 async function world(...rows: Cells[]) {
@@ -120,6 +121,8 @@ async function world(...rows: Cells[]) {
   for (const m of ["0001_init.sql", "0004_settings.sql"]) t.sqlite.exec(readFileSync(join(ROOT, "migrations", m), "utf8"));
   t.sqlite.exec(`INSERT INTO settings (key, value, updated_at) VALUES ('mode:owner_alerts', 'on', 0)`);
   const at = { now: NOW, db: t.db as D1Database | null, cashfreeDown: false };
+  /** Every booking the server asked Cal.com to make, as sent. */
+  const calls: Obj[] = [];
   const orders: Record<string, CashfreeOrder> = {};
   /** Every order the server asked Cashfree to make, as sent. */
   const made: { order_id: string; order_amount: number }[] = [];
@@ -133,6 +136,10 @@ async function world(...rows: Cells[]) {
       assert.equal(m.to, "919000000009", "only his own number is ever written to");
       alerts.push(m.template.components[0].parameters[0].text);
       return Response.json({ messages: [{ id: "wamid.t" }] });
+    }
+    if (url === "https://api.cal.com/v2/bookings" && init?.method === "POST") {
+      calls.push(JSON.parse(String(init.body)));
+      return Response.json({ status: "success", data: { uid: `bk_Test000${calls.length}`, start: calls.at(-1)!.start } }, { status: 201 });
     }
     assert.ok(url.startsWith("https://api.cashfree.com/pg/orders"), `called ${url}`);
     if (at.cashfreeDown) throw new DOMException("timed out", "TimeoutError");
@@ -185,13 +192,17 @@ async function world(...rows: Cells[]) {
   };
 
   return {
-    t, sheet, at, orders, made, alerts, call, get, hook,
+    t, sheet, at, orders, made, alerts, calls, call, get, hook,
     access: (query: Record<string, string>) => call(() => get(query)),
     state: async (query: Record<string, string> = { leadId: LEAD }) => (await call(() => get(query))).reply.state as string,
     order: (body: unknown, headers?: Record<string, string>) =>
       call(async () => post((await import("../app/api/call-fee/order/route.ts")).POST as never, "/api/call-fee/order", body, headers)),
     noTime: (body: unknown) =>
       call(async () => post((await import("../app/api/call-fee/no-time/route.ts")).POST as never, "/api/call-fee/no-time", body)),
+    pick: (body: unknown) =>
+      call(async () => post((await import("../app/api/call-fee/pick/route.ts")).POST as never, "/api/call-fee/pick", body)),
+    book: (body: unknown) =>
+      call(async () => post((await import("../app/api/call-fee/book/route.ts")).POST as never, "/api/call-fee/book", body)),
     webhook: (event: object, key?: string) => call(() => hook(event, key)),
     fees: () => t.rows("SELECT * FROM call_fees ORDER BY created_at, order_id") as { order_id: string; status: string; phone_key: string; no_time_at: number | null }[],
     statuses: () => t.rows("SELECT status FROM call_fees ORDER BY created_at, order_id").map((r) => r.status),
@@ -546,4 +557,42 @@ test("every other order id is recorded as before; a /premium-plans payment still
   assert.deepEqual((await w.webhook(payment("CFPay_fat-loss-5900_ab12", { amount: 5900 }))).reply, { ok: true, ignored: "plan_form" });
   assert.deepEqual([w.sheet.all(), w.payments()], [before, []]);
   assert.equal(await w.state(), "pay");
+});
+
+// ── One pick, one payment, one booking ───────────────────────────────────────
+
+test("she picks a time, pays, and that time is booked once with her details and her ad signals", async () => {
+  const w = await world();
+  const slot = new Date(NOW + DAY_MS).toISOString();
+  const pick = { leadId: LEAD, slot, name: "Test Woman", email: "Test@Example.test ", phone: "", recordingOk: true, signals: { fbc: "fb.1.1.c", fbp: "", utm_source: "ig", other: "x" } };
+  assert.deepEqual((await w.pick(pick)).reply, { ok: true });
+  assert.equal((await w.access({ leadId: LEAD })).reply.picked, slot);
+
+  const { orderId } = (await w.order(TAP)).reply;
+  const back = { leadId: LEAD, orderId };
+  assert.deepEqual((await w.book(back)).reply, { state: "none" }, "not paid: nothing is booked");
+  assert.deepEqual((await w.book({ leadId: LEAD })).reply, { state: "none" }, "no order named");
+  assert.equal(w.calls.length, 0);
+
+  w.orders[orderId].status = "PAID";
+  assert.deepEqual((await w.book(back)).reply, { state: "booked", uid: "bk_Test0001", start: slot });
+  assert.deepEqual(w.calls, [{
+    start: slot, username: "swapnilumbarkarfitness", eventTypeSlug: "60min",
+    attendee: { name: "Test Woman", email: "test@example.test", phoneNumber: `+91${PHONE}`, timeZone: "Asia/Kolkata", language: "en" },
+    metadata: { leadId: LEAD, fbc: "fb.1.1.c", utm_source: "ig", recording_ok: "yes" },
+  }], "her number comes from her row when the form held none");
+  assert.deepEqual((await w.book(back)).reply, { state: "booked", uid: "bk_Test0001", start: slot }, "a reload gets the same booking");
+  assert.equal(w.calls.length, 1);
+  assert.equal(w.t.rows("SELECT details FROM call_picks")[0].details, "{}", "her details are gone once it is booked");
+});
+
+test("a pick that cannot be used is refused, and nothing about her is told", async () => {
+  const w = await world();
+  const good = { leadId: LEAD, slot: new Date(NOW + DAY_MS).toISOString(), name: "Test", email: "a@b.co" };
+  for (const bad of ["x", { ...good, leadId: "a b" }, { ...good, slot: "soon" }, { ...good, slot: new Date(NOW - 1000).toISOString() }, { ...good, email: "no" }, { ...good, name: " " }, "y".repeat(9000)]) {
+    const r = await w.pick(bad);
+    assert.deepEqual([r.status, r.reply], [400, { ok: false }], JSON.stringify(bad).slice(0, 60));
+  }
+  w.at.db = null;
+  assert.deepEqual((await w.pick(good)).reply, { ok: false });
 });

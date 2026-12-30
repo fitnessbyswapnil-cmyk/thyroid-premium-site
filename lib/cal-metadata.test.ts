@@ -101,8 +101,10 @@ test("the booking page hands Cal.com the lead id, the order id, her three ad sig
   assert.deepEqual(metadataKeys(calls[0]).slice(5, 10), [...CAL_UTM_KEYS]);
   // Read from the UTM cookies through the one helper, and cut to length there,
   // in a try of its own: the three ad signals are read exactly as they were.
-  assert.match(page, /utm = calUtmEntries\(getUtmParams\(\)\);/);
-  assert.match(page, /return \{ fbc: getFbcCookie\(\) \|\| getFbcCached\(\), fbp: getFbp\(\), visitor_id: getVisitorId\(\), utm \};/);
+  const signals = readFileSync(join(import.meta.dirname, "..", "app/lib/booking-signals.ts"), "utf8");
+  assert.match(page, /useState\(readBookingSignals\)/);
+  assert.match(signals, /utm = calUtmEntries\(getUtmParams\(\)\);/);
+  assert.match(signals, /return \{ fbc: getFbcCookie\(\) \|\| getFbcCached\(\), fbp: getFbp\(\), visitor_id: getVisitorId\(\), utm \};/);
   // Nothing on the page still carries a score towards the embed.
   assert.doesNotMatch(page, /qscore/i);
   assert.doesNotMatch(page, /\/api\/lead-status/, "the page no longer asks for her score");

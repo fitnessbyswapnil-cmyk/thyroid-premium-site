@@ -29,6 +29,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { pushDL } from "@/app/lib/analytics";
+import { readBookingSignals } from "@/app/lib/booking-signals";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
@@ -300,6 +301,19 @@ export default function ScheduleClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ leadId, kind: "call_recording", granted: recordingOk, phone: phoneDigits }),
     }).catch(() => {});
+
+    // The time she picked, with what Cal.com needs to book it, so it is booked
+    // when her payment is through and she picks it once (lib/call-pick.ts).
+    // Without it she picks on the calendar after paying.
+    if (isSlot(slot)) {
+      const { utm, ...ids } = readBookingSignals();
+      fetch("/api/call-fee/pick", {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadId, slot, name: f.name.trim(), email, phone: phoneDigits, recordingOk, signals: { ...ids, ...utm } }),
+      }).catch(() => {});
+    }
 
     // Same sheet contract as the quiz so the dashboard, cron and WhatsApp
     // sequences read identical headers. Unasked fields post as "" rather than

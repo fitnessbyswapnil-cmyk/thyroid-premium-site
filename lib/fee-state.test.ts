@@ -235,6 +235,17 @@ test("the owner's own test call ahead does not stop his next test payment; a wom
   assert.deepEqual(hers.made, []);
 });
 
+test("the time she picked stands beside the pay button only, and a store that has none changes nothing", async () => {
+  const slot = "2026-12-31T05:30:00.000Z";
+  const w = await world({ pickedSlot: async () => slot });
+  assert.equal((await feeState({ leadId: LEAD }, w.deps)).picked, slot);
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).picked, slot, "not paid");
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  assert.equal("picked" in (await feeState({ leadId: LEAD }, w.deps)), false);
+  const none = await world({ pickedSlot: async () => "" });
+  assert.equal("picked" in (await feeState({ leadId: LEAD }, none.deps)), false);
+});
+
 test("after a missed call or a late cancel she is told why a new fee is needed", async () => {
   const w = await world();
   await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });

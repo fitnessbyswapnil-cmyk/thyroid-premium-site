@@ -8,6 +8,7 @@
  */
 import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { DAY_MS, FEE_VALID_MS, FREE_CHANGE_MS, HOUR_MS, isFeeOrderId, parseFeeOrderId, type NoFeeWhy } from "./call-fee.ts";
+import type { PickAnswer } from "./call-pick.ts";
 import type { FeeState } from "./fee-state.ts";
 
 /** How long the page waits for one answer. */
@@ -57,6 +58,46 @@ export async function askAccess(ids: Ids): Promise<FeeState | null> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// ── The time she picked ──────────────────────────────────────────────────────
+
+/** How long the page waits for her booking, and how often it asks while another request makes it. */
+export const BOOK_WAIT_MS = 30_000;
+const BOOK_EVERY_MS = 2_000;
+
+/** Asks the server to book the time she picked before she paid. null: no answer. Never rejects. */
+export async function askBooking(ids: Ids): Promise<PickAnswer | null> {
+  const until = Date.now() + BOOK_WAIT_MS;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), BOOK_WAIT_MS);
+  try {
+    for (;;) {
+      const res = await fetch("/api/call-fee/book", {
+        method: "POST", cache: "no-store", signal: ctl.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadId: ids.leadId || parseFeeOrderId(ids.orderId)?.leadId, orderId: ids.orderId }),
+      });
+      const answer = res.ok ? ((await res.json()) as PickAnswer | null) : null;
+      if (answer?.state !== "wait" || Date.now() + BOOK_EVERY_MS > until) return answer;
+      await new Promise((r) => setTimeout(r, BOOK_EVERY_MS));
+    }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A booking's start in the words the booked page shows, in India time. "" for no time. */
+export function bookedWords(start: string): { date: string; time: string } {
+  const at = new Date(start);
+  if (!start || Number.isNaN(at.getTime())) return { date: "", time: "" };
+  const timeZone = "Asia/Kolkata";
+  return {
+    date: at.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone }),
+    time: at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone }),
+  };
 }
 
 // ── The screen ───────────────────────────────────────────────────────────────

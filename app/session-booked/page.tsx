@@ -4,22 +4,23 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Cal, { getCalApi } from "@calcom/embed-react";
 import { CAL_UI_CONFIG } from "@/lib/cal-theme";
-import { getFbc as getFbcCookie, getFbp, getVisitorId, getUtmParams } from "@/lib/tracking";
-import { getFbc as getFbcCached } from "../lib/analytics";
+import { readBookingSignals } from "../lib/booking-signals";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import BookShelf from "../components/BookShelf";
 import { CALL_FEE_TEXT } from "../lib/pricing";
 import { BOOKS_WAIT_MS, booksOn, keepBooksLead } from "@/lib/book-shelf";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
-import { calMetadataConfig, calUtmEntries } from "@/lib/cal-metadata";
+import { calMetadataConfig } from "@/lib/cal-metadata";
 import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
 import { bookingHeading, bookingLinkParams, leadLinkSnippet, openedFromLink } from "@/lib/lead-link";
 import { recordingOkLabel } from "@/lib/consent-wording";
 import { isSlot, timeLabel } from "@/lib/free-times";
+import { isFeeOrderId } from "@/lib/call-fee";
+import type { PickAnswer } from "@/lib/call-pick";
 import type { FeeState } from "@/lib/fee-state";
 import {
-  CHECK_EVERY_MS, LOADING, askAccess, booksUnder, idsToAsk, nextView, noTimeText, pickTimeHeading, savedDetailsAreHers, saysPaid,
+  CHECK_EVERY_MS, LOADING, askAccess, askBooking, bookedWords, booksUnder, idsToAsk, nextView, noTimeText, pickTimeHeading, savedDetailsAreHers, saysPaid,
   type Ids, type View,
 } from "@/lib/session-booked-view";
 import FeeScreen, { ChatLink, Waiting } from "./FeeScreen";
@@ -138,28 +139,8 @@ function CalcomStep({
   // arrives via the Meta pixel but your server is sending an empty fbc", worth
   // an estimated +0.7 on Schedule's match quality.
   //
-  // Read once, on the client. The cookie is the real _fbc; the cached value is
-  // rebuilt from the fbclid she landed with, for the phone that blocks it.
-  //
-  // utm is the ad link she landed with (DATA-02): the five UTM values, each cut
-  // to 200 characters. The booking webhook writes them to her Leads row, and
-  // only into cells that are still empty. No Meta event reads them. Read in its
-  // own try, so a browser that refuses the UTM read still hands over the three
-  // signals above exactly as before.
-  const [adSignals] = useState(() => {
-    if (typeof window === "undefined") return { fbc: "", fbp: "", visitor_id: "", utm: calUtmEntries({}) };
-    let utm = calUtmEntries({});
-    try {
-      utm = calUtmEntries(getUtmParams());
-    } catch {
-      /* blocked storage: no UTM on this booking */
-    }
-    try {
-      return { fbc: getFbcCookie() || getFbcCached(), fbp: getFbp(), visitor_id: getVisitorId(), utm };
-    } catch {
-      return { fbc: "", fbp: "", visitor_id: "", utm };
-    }
-  });
+  // Read once, on the client (app/lib/booking-signals.ts).
+  const [adSignals] = useState(readBookingSignals);
 
   useEffect(() => {
     let cancelled = false;
@@ -199,36 +180,11 @@ function CalcomStep({
             data?.confirmedEvent?.uid ||
             "";
 
-          let dateStr = "";
-          let timeStr = "";
-          // Formatted in India time, not the device's own zone. These strings
-          // are shown on /booking-confirmed under "India Standard Time" and
-          // turned into the Google Calendar link there (pinned to
-          // Asia/Kolkata). A phone set to another zone used to get them in its
-          // own local time.
-          if (startTime) {
-            const dt = new Date(startTime);
-            if (!isNaN(dt.getTime())) {
-              dateStr = dt.toLocaleDateString("en-IN", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-                timeZone: "Asia/Kolkata",
-              });
-              timeStr = dt.toLocaleTimeString("en-IN", {
-                hour: "2-digit",
-                minute: "2-digit",
-                hour12: true,
-                timeZone: "Asia/Kolkata",
-              });
-            }
-          }
-
           // Hand off to the parent, which stores the booking for the booked
           // page (lib/booking-handoff) and opens /booking-confirmed (where
           // Schedule fires on page load). Schedule is NOT fired here.
-          onBooked(dateStr, timeStr, uid);
+          const { date, time } = bookedWords(startTime);
+          onBooked(date, time, uid);
         },
       });
     })();
@@ -364,6 +320,10 @@ export default function SessionBooked() {
   // The time she picked under her score, once the calendar says it is still
   // open. "" when there is none to pass, null while that is being asked.
   const [slot, setSlot] = useState<string | null>(null);
+  // Back from a payment, the time she picked before it is booked for her. What
+  // came of it: undefined until then, null when there was no answer.
+  const [madeBooking, setMadeBooking] = useState<PickAnswer | null | undefined>(undefined);
+  const askedToBook = useRef(false);
   // She came on a link with her lead id (WhatsApp), not from the booking card.
   const [fromLink, setFromLink] = useState(false);
   // Whether the 4 books are offered. null until the server says so or
@@ -499,10 +459,31 @@ export default function SessionBooked() {
     window.location.href = "/booking-confirmed";
   }, [step1Data]);
 
+  // ── Paid: her picked time is booked ─────────────────────────────────────────
+  // Only on the way back from a payment (the order id is in her address), once.
+  // Anything but a booking leaves her with the calendar below.
+  const backFromPaying = view.screen === "open" && isFeeOrderId(ids.orderId);
+  useEffect(() => {
+    if (!backFromPaying || askedToBook.current) return;
+    askedToBook.current = true;
+    void askBooking(ids).then((a) => {
+      if (a?.state === "booked") {
+        const { date, time } = bookedWords(a.start);
+        handleBooked(date, time, a.uid);
+        return;
+      }
+      if (a?.state === "taken") setSlot("");
+      setMadeBooking(a);
+    });
+  }, [backFromPaying, ids, handleBooked]);
+  /** Her booking is being made: no calendar and no books until it is known. */
+  const making = backFromPaying && madeBooking === undefined;
+
   const paid = saysPaid(view.answer);
   const shelf = booksUnder(view);
+  const opened = view.screen === "open" && !making;
   const waiting = view.screen === "loading" || view.screen === "not_now" ||
-    (view.screen === "pay" && books === null) || (view.screen === "open" && (books === null || slot === null));
+    (view.screen === "pay" && books === null) || (opened && (books === null || slot === null));
 
   return (
     <main
@@ -533,6 +514,7 @@ export default function SessionBooked() {
         {view.screen !== "booked" && <ProgressStepper activeStep={1} />}
 
         {waiting && <Waiting>Opening your calendar…</Waiting>}
+        {making && <Waiting>Payment received. Booking your time…</Waiting>}
 
         <FeeScreen
           view={view}
@@ -547,7 +529,7 @@ export default function SessionBooked() {
         />
 
         <AnimatePresence mode="wait">
-          {view.screen === "open" && books !== null && slot !== null && (
+          {opened && books !== null && slot !== null && (
           <motion.div
             key="booking"
             initial={{ opacity: 0, y: 16 }}
@@ -555,6 +537,11 @@ export default function SessionBooked() {
             exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
           >
+            {madeBooking?.state === "taken" && (
+              <p role="status" className="mb-5 text-center text-[length:var(--fs-2xs)] font-semibold leading-[var(--lh-body)] text-[#241f1a]">
+                I could not book the time you picked. Your payment is safe. Please pick another time below.
+              </p>
+            )}
             {/* With the books offered: one heading, then the calendar. */}
             {books ? (
               <div className="mb-5 text-center">
@@ -628,7 +615,7 @@ export default function SessionBooked() {
           )}
         </AnimatePresence>
 
-        {shelf && !waiting && <BookShelf leadId={ids.leadId} />}
+        {shelf && !waiting && !making && <BookShelf leadId={ids.leadId} />}
       </div>
     </main>
   );

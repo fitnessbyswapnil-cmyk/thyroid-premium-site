@@ -757,6 +757,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // the offer or without it. A picked time, or the button that stands in for the
   // calendar, needs the card at once.
   const cardWaits = resumed && !booksHeard && !picked && !unread;
+  // Her time comes first, then her details and the payment: while there are
+  // times to pick, the card waits for her tap. With no list to pick from
+  // (unread, or no score on the screen) the card stands, and she picks after
+  // paying.
+  const picksFirst = booking && !noScore && !picked && !unread;
   // With no open time left her score says so and the card goes. With no score on
   // the screen the card stays, and its pay step says it.
   const noPay = useCallback((why: NoPay) => {
@@ -1280,6 +1285,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             unread={unread}
             picked={picked}
             onPick={setPicked}
+            onNoneLeft={() => setUnread(true)}
             together={together}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
             range={a.budget}
@@ -1422,7 +1428,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // card comes when she asks for the times. Or it is telling
           // her that new times open soon: there is no booking until then.
           null
-        ) : cardWaits ? null : hasReport ? (
+        ) : cardWaits || picksFirst ? null : hasReport ? (
           <BookingPlace onReach={reachForm}>
             {inOffer(<ScheduleClient
               {...BOOKING_CARD}

@@ -122,8 +122,7 @@ const STUBS: Record<string, string> = {
   "framer-motion": 'export const motion = { div: "div" }; export const AnimatePresence = ({ children }) => children;',
   "@calcom/embed-react": "export default function Cal() { return null; } export const getCalApi = async () => () => {};",
   "@/lib/tracking": 'export const getFbc = () => ""; export const getFbp = () => ""; export const getVisitorId = () => ""; export const getUtmParams = () => ({});',
-  // Nothing else of the analytics file is there, so a page that imports an event from it does not load.
-  "../lib/analytics": 'export const getFbc = () => "";',
+  "../lib/booking-signals": 'export const readBookingSignals = () => ({ fbc: "", fbp: "", visitor_id: "", utm: {} });',
   "../components/tracking/UserIdentityTracker": "export const persistUserIdentity = (x) => globalThis.__page.identities.push(x);",
   "@/app/schedule/PayStep": "export default function PayStep() { return null; }",
   "next/font/local": 'export default () => ({ variable: "face", className: "face" });',
@@ -166,7 +165,7 @@ const same = (x?: unknown[], y?: unknown[]) => !!x && !!y && x.length === y.leng
 type Answer = FeeState | "silent" | "down" | 500 | Obj;
 /** What GET /api/books says: on, off, or nothing until it is given up. */
 type Books = boolean | "silent" | "down";
-type VisitOptions = { books?: Books; /** She said in the quiz on this device that she has no report. */ noReport?: boolean; phone?: string; query?: string; device?: Obj | null; tab?: Record<string, string>; blocked?: boolean; answers?: Answer[]; page?: Component; history?: number };
+type VisitOptions = { books?: Books; /** She said in the quiz on this device that she has no report. */ noReport?: boolean; phone?: string; query?: string; device?: Obj | null; tab?: Record<string, string>; blocked?: boolean; answers?: Answer[]; page?: Component; history?: number; /** What POST /api/call-fee/book says, one a request; the last one stays. */ book?: Answer[] };
 
 class Visit {
   asked: string[] = []; askedBooks: string[] = []; drawn: string[] = []; posts: { url: string; body: Obj }[] = []; identities: Obj[] = []; went: string[] = []; opened: string[] = []; backs = 0;
@@ -219,7 +218,13 @@ class Visit {
         if (o.books === "down") throw new TypeError("Failed to fetch");
         return Response.json({ on: o.books ?? false });
       }
-      if (init.body) { this.posts.push({ url, body: JSON.parse(init.body) }); return Response.json({ ok: true }); }
+      if (init.body) {
+        this.posts.push({ url, body: JSON.parse(init.body) });
+        if (url !== "/api/call-fee/book") return Response.json({ ok: true });
+        const b = (o.book?.length ?? 0) > 1 ? o.book!.shift() : o.book?.[0];
+        if (b === "silent") return never(init.signal);
+        return typeof b === "number" ? Response.json({}, { status: b }) : Response.json(b ?? { state: "none" });
+      }
       if (url.startsWith("/api/free-times")) return Response.json({ open: true });
       this.asked.push(url);
       const a = answers.length > 1 ? answers.shift() : answers[0];
@@ -417,6 +422,7 @@ test("pay after a missed or late-cancelled call: one line says why first", async
 
 test("what the pay step hears from the server decides the screen", async () => {
   const open = await (await visit({ query: `order_id=${ORDER}`, answers: [{ ...PAY, leadId: LEAD }] })).say({ state: "open" });
+  await open.settle();
   assert.equal(open.calendar?.config["metadata[leadId]"], LEAD);
   const down = await (await visit({ query: FROM_LINK, answers: [PAY] })).say({ state: "try_again" });
   neither(down, "try_again");
@@ -424,6 +430,64 @@ test("what the pay step hears from the server decides the screen", async () => {
   neither(late, "checking");
   await late.wait(CHECK_EVERY_MS);
   assert.ok(late.calendar, "asked again, and opened by itself");
+});
+
+// ── Paid, and the time she picked before it ──────────────────────────────────
+
+const BACK = `${FROM_LINK}&order_id=${ORDER}`;
+const START = "2026-12-31T05:30:00.000Z";
+const books = (v: Visit) => v.posts.filter((p) => p.url === "/api/call-fee/book");
+
+test("back from paying: her picked time is booked, and she never sees a second calendar", async () => {
+  const v = await visit({ query: BACK, answers: [{ state: "open", paid: true, firstName: "Test" }], book: [{ state: "wait" }, { state: "booked", uid: "bk_Test0001", start: START }] });
+  assert.match(v.text, /Payment received\. Booking your time…/);
+  assert.equal(v.calendar, null);
+  await v.wait(2500);
+  assert.deepEqual(books(v).map((p) => p.body), Array(2).fill({ leadId: LEAD, orderId: ORDER }));
+  assert.deepEqual(v.went, ["/booking-confirmed"]);
+  const kept = JSON.parse(v.tab.getItem("booking_handoff")!) as Obj;
+  assert.deepEqual([kept.uid, kept.name, kept.date, kept.time], ["bk_Test0001", "Test", "Thursday, 31 December 2026", "11:00 am"]);
+  assert.ok(v.drawn.every((t) => !/Choose a time|Confirm your time/.test(t)), "at no moment");
+});
+
+test("back from paying in a browser that knows only the order: the lead id in the order is enough", async () => {
+  const v = await visit({ query: `order_id=${ORDER}`, answers: [{ state: "open", leadId: LEAD }], book: [{ state: "booked", uid: "bk_Test0001", start: START }] });
+  assert.deepEqual(books(v)[0].body, { leadId: LEAD, orderId: ORDER });
+  assert.deepEqual(v.went, ["/booking-confirmed"]);
+});
+
+test("her time could not be booked: the calendar opens, once, and says that her payment is safe", async () => {
+  const taken = await visit({ query: BACK, answers: [{ state: "open", paid: true }], device: { leadId: LEAD, slot: START }, book: [{ state: "taken" }] });
+  assert.match(taken.text, /I could not book the time you picked\. Your payment is safe\. Please pick another time below\./);
+  assert.ok(taken.calendar);
+  assert.equal(taken.calendar.config.slot, undefined, "the refused time is not offered again");
+  for (const book of [[{ state: "none" }], [500], [{}]] as Answer[][]) {
+    const v = await visit({ query: BACK, answers: [{ state: "open", paid: true }], book });
+    assert.ok(v.calendar, JSON.stringify(book));
+    assert.doesNotMatch(v.text, /could not book/);
+    assert.equal(books(v).length, 1);
+  }
+  const silent = await visit({ query: BACK, answers: [{ state: "open", paid: true }], book: ["silent"] });
+  await silent.wait(29_000);
+  assert.equal(silent.calendar, null);
+  await silent.wait(1_500);
+  assert.ok(silent.calendar, "after 30 seconds she picks by herself");
+});
+
+test("nothing is booked by itself without a payment behind it", async () => {
+  for (const o of [
+    { query: FROM_LINK, answers: [{ state: "open" }] as Answer[] },
+    { query: `${FROM_LINK}&order_id=thyroid_x`, answers: [{ state: "open" }] as Answer[] },
+    { query: BACK, answers: [{ state: "not_paid", askThyroid: false }] as Answer[] },
+    { query: BACK, answers: [{ state: "booked" }] as Answer[] },
+  ]) assert.equal(books(await visit(o)).length, 0, JSON.stringify(o));
+});
+
+test("the pay screen shows the time she picked in another browser, and the button does not ask for one", async () => {
+  const v = await visit({ query: FROM_LINK, answers: [{ ...PAY, picked: START }] });
+  assert.match(v.text, /Thu, 31 Dec, 11:00 am/);
+  assert.equal((v.pay as unknown as { timePicked: boolean }).timePicked, true);
+  assert.equal(((await visit({ query: FROM_LINK, answers: [PAY] })).pay as unknown as { timePicked: boolean }).timePicked, false);
 });
 
 test("checking: the words, no pay button, and the calendar opens by itself when the payment is through", async () => {

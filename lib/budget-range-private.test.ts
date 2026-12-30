@@ -206,9 +206,9 @@ before(() => {
       return Response.json({ events_received: 1 });
     }
     if (pathname === "/api/call-fee/schedule") return scheduleAnswer.GET(new Request(`${SITE}${url}`));
-    assert.ok(url === "/api/quiz-lead" || url === "/api/consent", `nothing else is called: ${url}`);
+    assert.ok(url === "/api/quiz-lead" || url === "/api/consent" || url === "/api/call-fee/pick", `nothing else is called: ${url}`);
     toSite.push({ url, body: JSON.parse(body) });
-    if (url === "/api/consent") return Response.json({ ok: true });
+    if (url !== "/api/quiz-lead") return Response.json({ ok: true });
     const res = await quizLead.POST(new Request(`${SITE}${url}`, { ...init, headers: { ...(init.headers as Record<string, string>), ...HER } }));
     await runJobs();
     return res;
@@ -275,7 +275,7 @@ async function journey(budget: string, score: number): Promise<Sent> {
   for (const store of [session, null]) {
     const card = {
       f: { name: "Test", phone: PHONE, email: EMAIL, thyroid: "Yes" }, phoneOnCard: true, existingLeadId: leadId, leadId, extraAnswers: posted,
-      slot: SLOT, isSlot, recordingOk: true, NATIVE_BOOKING_KEY, keepBookingLead, handoffStore: () => store, pushDL: analytics.pushDL, ...ads, window: win,
+      slot: SLOT, isSlot, recordingOk: true, NATIVE_BOOKING_KEY, keepBookingLead, handoffStore: () => store, pushDL: analytics.pushDL, ...ads, window: win, readBookingSignals: () => ({ fbc: ads.getFbc(), fbp: ads.getFbp(), visitor_id: "v_test01", utm: calUtmEntries(ads.getUtmParams()) }),
       persistUserIdentity: NOTHING, setErrs: NOTHING, setEditing: NOTHING, setFormErr: NOTHING, setOpening: NOTHING, setNotNow: NOTHING, TRY_AGAIN_TEXT: "",
     };
     assert.equal((cut(CARD, "const save = ", ";\n\n  /** Runs on every tap", card) as () => unknown)(), true);

@@ -44,6 +44,7 @@ const STUBS: Record<string, string> = {
   "@/app/lib/analytics": "export const pushDL = (e) => globalThis.__screen.did.push(`event ${e.event}`);",
   "@/app/components/tracking/UserIdentityTracker": "export const persistUserIdentity = () => globalThis.__screen.did.push('identity');",
   "@/lib/tracking": 'export const getUtmParams = () => ({}); export const getFbclid = () => ""; export const getVisitorId = () => "";',
+  "@/app/lib/booking-signals": 'export const readBookingSignals = () => ({ fbc: "fb.1.1.click", fbp: "", visitor_id: "v_1", utm: { utm_source: "ig" } });',
   "./PayStep": "export default function PayStep() {}",
 };
 let loads = 0;
@@ -489,8 +490,14 @@ test("before she pays the card saves what it always saved, in the same order, an
   const v = await card({ slot: "2026-12-30T05:30:00.000Z" });
   v.type("sch-email", ` ${EMAIL.toUpperCase()} `);
   assert.equal(before(v), true);
-  assert.deepEqual(v.did, ["identity", "event schedule_lead_captured", "POST /api/consent", "event schedule_free_booking_started"]);
-  assert.deepEqual(v.posts, [{ url: "/api/consent", body: { leadId: LEAD, kind: "call_recording", granted: false, phone: "9000000001" } }]);
+  assert.deepEqual(v.did, ["identity", "event schedule_lead_captured", "POST /api/consent", "POST /api/call-fee/pick", "event schedule_free_booking_started"]);
+  assert.deepEqual(v.posts, [
+    { url: "/api/consent", body: { leadId: LEAD, kind: "call_recording", granted: false, phone: "9000000001" } },
+    { url: "/api/call-fee/pick", body: {
+      leadId: LEAD, slot: "2026-12-30T05:30:00.000Z", name: "Test Woman", email: EMAIL, phone: "9000000001", recordingOk: false,
+      signals: { fbc: "fb.1.1.click", fbp: "", visitor_id: "v_1", utm_source: "ig" },
+    } },
+  ]);
   const kept = JSON.parse(v.local.map.get(KEY)!) as Obj;
   assert.deepEqual(kept.step1, { name: "Test Woman", phone: "9000000001", email: EMAIL });
   assert.deepEqual([kept.leadId, kept.slot, kept.recordingOk], [LEAD, "2026-12-30T05:30:00.000Z", false]);

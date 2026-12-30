@@ -4,6 +4,7 @@ import PayStep, { type PayStepProps } from "@/app/schedule/PayStep";
 import { recallNoReport } from "@/lib/booked-page-family";
 import { businessChatHref, openOnTap } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
+import { isSlot, timeLabel } from "@/lib/free-times";
 import { FEE_DAYS, expiredText, payReason, type View } from "@/lib/session-booked-view";
 
 /**
@@ -90,11 +91,11 @@ function Card({ title, line, note, children }: { title: string; line?: string; n
  * The pay step inside the offer with the 4 books. Once no pay button is left (no
  * open time, or "Not for me") only what the pay step says stays.
  */
-function PayOffer({ why, ...pay }: { why: ReactNode } & PayStepProps) {
+function PayOffer({ why, time, ...pay }: { why: ReactNode; time: string } & PayStepProps) {
   const [over, setOver] = useState(false);
   const [noReport] = useState(() => recallNoReport());
   const noPay = useCallback(() => setOver(true), []);
-  return <>{!over && why}<CallOffer light noReport={noReport} over={over}><PayStep {...pay} onNoPay={noPay} /></CallOffer></>;
+  return <>{!over && why}<CallOffer light time={time} noReport={noReport} over={over}><PayStep {...pay} onNoPay={noPay} /></CallOffer></>;
 }
 
 export default function FeeScreen({ view, leadId, books, onState, onPay, onAskAgain }: {
@@ -120,10 +121,12 @@ export default function FeeScreen({ view, leadId, books, onState, onPay, onAskAg
     const pay: PayStepProps = {
       leadId,
       askThyroid: (answer?.state === "pay" || answer?.state === "not_paid") && answer.askThyroid,
+      timePicked: !!answer?.picked,
       onState,
     };
     // Books that a fee of hers opens already are not offered again: they stand below (page.tsx).
-    if (books && !answer?.books) return <PayOffer why={why} {...pay} />;
+    const time = answer?.picked && isSlot(answer.picked) ? timeLabel(answer.picked) : "";
+    if (books && !answer?.books) return <PayOffer why={why} time={time} {...pay} />;
     return (
       <div className="mx-auto max-w-[520px]" style={{ "--pay-bg": GOLD } as CSSProperties}>
         <h2
@@ -132,6 +135,7 @@ export default function FeeScreen({ view, leadId, books, onState, onPay, onAskAg
         >
           Your 60-minute call with Swapnil
         </h2>
+        {time && <p data-clarity-mask="true" className="mb-4 text-center text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{time}</p>}
         {why}
         <PayStep {...pay} />
       </div>

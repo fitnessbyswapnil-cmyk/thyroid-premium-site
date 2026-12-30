@@ -38,6 +38,8 @@ export type FeeStateDeps = {
   /** Tells him that something needs him. Must not throw or block. */
   alert: (why: FeeAlert) => void;
   now: () => number;
+  /** The time she picked and has not booked (lib/call-pick.ts), or "". Must not throw. */
+  pickedSlot?: (db: D1Database, leadId: string, now: number) => Promise<string>;
 };
 
 export type FeeState = (
@@ -63,6 +65,8 @@ export type FeeState = (
   leadId?: string;
   /** A fee of hers opens the 4 books (lib/books.ts). */
   books?: true;
+  /** Beside a pay button: the time she picked before it, as UTC ISO. */
+  picked?: string;
 };
 
 export type OrderStart = { state: "ready"; orderId: string; sessionId: string } | FeeState;
@@ -195,10 +199,12 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
   if (got.lead.gate !== "eligible") return answer({ state: "not_now", gate: got.lead.gate });
 
   // 4. The pay button.
-  if (returned === "not_paid") return answer({ state: "not_paid", askThyroid: got.lead.askThyroid });
+  const slot = (out.db && (await deps.pickedSlot?.(out.db, leadId, now))) || "";
+  const picked = slot ? { picked: slot } : {};
+  if (returned === "not_paid") return answer({ state: "not_paid", askThyroid: got.lead.askThyroid, ...picked });
   // A call from before the fee has no row among her fees: the sheet knows it.
   const why = (pos.kind === "none" ? pos.why : null) ?? (got.lead.callOver ? "call_time" : null);
-  return answer({ state: "pay", askThyroid: got.lead.askThyroid, why });
+  return answer({ state: "pay", askThyroid: got.lead.askThyroid, why, ...picked });
 }
 
 /** What she sees now. Writes only a payment that Cashfree confirms. */

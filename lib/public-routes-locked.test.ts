@@ -262,6 +262,15 @@ test("/api/booking-access answers only the fee's state and allowed, and only an 
   assert.doesNotMatch(src, /Paid|Session Date|Booking Status|Gate Outcome|fetch\(|catch/, "no older rule and no read of its own");
 });
 
+test("the pick is kept and never told; it is booked only behind an open fee of the same lead id", () => {
+  const pick = code("app/api/call-fee/pick/route.ts");
+  assert.deepEqual([...pick.matchAll(/NextResponse\.json\((\{[^}]*\})/g)].map((m) => m[1]).filter((x) => !/^\{ ok: (true|false) \}$/.test(x)), []);
+  const book = code("app/api/call-fee/book/route.ts");
+  assert.match(book, /if \(parseFeeOrderId\(orderId\)\?\.leadId !== leadId\) return reply\(\{ state: "none" \}\);/);
+  assert.match(book, /if \(\(await feeState\(\{ leadId, orderId \}, deps\)\)\.state !== "open"\) return reply\(\{ state: "none" \}\);/);
+  assert.ok(book.indexOf('!== "open"') < book.indexOf("return reply(await bookPick("));
+});
+
 test("the two call-fee POST routes take a lead id and her yes to the Terms, never an amount", () => {
   for (const f of ["app/api/call-fee/order/route.ts", "app/api/call-fee/no-time/route.ts"]) {
     const src = code(f);

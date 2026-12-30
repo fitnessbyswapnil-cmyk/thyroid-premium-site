@@ -6,6 +6,7 @@
 import { after } from "next/server";
 import { getSheetsClient, SHEET_NAME } from "@/app/api/admin/_lib";
 import { HOUR_MS } from "./call-fee.ts";
+import { pickedSlot } from "./call-pick.ts";
 import { createFeeOrder, readFeeOrder } from "./fee-cashfree.ts";
 import { FEE_LEAD_COLUMNS } from "./fee-lead.ts";
 import type { FeeStateDeps } from "./fee-state.ts";
@@ -34,6 +35,7 @@ export const feeStateDeps = (): FeeStateDeps => ({
       await sendOwnerAlert(why, null, { dedupeKey: `${why}:${Math.floor(Date.now() / HOUR_MS)}` });
     }),
   now: () => Date.now(),
+  pickedSlot,
 });
 
 /** A real body holds a lead id and one page address. */
