@@ -523,12 +523,18 @@ test("without a lead id the card posts her row, and the order waits for it", asy
 });
 
 test("the server's answer decides where she goes", async () => {
-  for (const state of ["open", "booked", "checking", "not_paid", "expired", "no_quiz"]) {
+  for (const state of ["open", "checking", "not_paid", "expired", "no_quiz"]) {
     const v = await card();
     answer(v, { state });
     assert.equal(v.location.href, "/session-booked", state);
     assert.ok(v.text().includes("Opening your calendar"));
   }
+  const booked = await card();
+  answer(booked, { state: "booked" });
+  assert.equal(booked.location.href, "", "she stays on this page");
+  assert.throws(() => booked.step(), /the pay step/, "no pay button");
+  assert.match(booked.text(), /You already have a call booked\.\s*No money was taken now\./);
+
   const soon = await card();
   answer(soon, { state: "try_again" });
   assert.equal(soon.location.href, "");
@@ -614,7 +620,10 @@ test("no pay button left: the parent is told why, once each way", async () => {
   answer(v, { state: "try_again" });
   assert.deepEqual(told, []);
   answer(v, { state: "not_now", gate: "nurture_money" });
-  assert.deepEqual(told, ["not_now"]);
+  assert.deepEqual(told.splice(0), ["not_now"]);
+  const ahead = await card({ onNoPay });
+  answer(ahead, { state: "booked" });
+  assert.deepEqual(told, ["booked"]);
 });
 
 test("neither file sends an event of its own about the payment", () => {

@@ -25,6 +25,7 @@ import { feeLeadFrom, type FeeLead } from "./fee-lead.ts";
 import { leadFirstNameOf, isLeadIdShape } from "./lead-lookup.ts";
 import type { LeadsColumnsRead } from "./leads-columns.ts";
 import type { D1Database } from "./ledger.ts";
+import { isOwnerTestIdentity } from "./owner-filter.ts";
 
 export type FeeAlert = "fee_db_unreadable" | "fee_sheet_unreadable" | "fee_order_failed";
 
@@ -188,7 +189,8 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
     const madeAt = Number(/_(\d{13})_/.exec(leadId)?.[1] ?? 0);
     return answer({ state: now - madeAt < ROW_LAG_MS ? "try_again" : "no_quiz" });
   }
-  if (got.lead.callAhead) return answer({ state: "booked" });
+  // The owner tests this page while an older test call of his is still ahead.
+  if (got.lead.callAhead && !isOwnerTestIdentity(got.lead)) return answer({ state: "booked" });
   if (pos.kind === "expired") return answer({ state: "expired" });
   if (got.lead.gate !== "eligible") return answer({ state: "not_now", gate: got.lead.gate });
 

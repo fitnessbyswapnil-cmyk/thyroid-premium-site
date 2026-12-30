@@ -224,6 +224,17 @@ test("a call ahead: booked, on the fee or on a booking made before the fee", asy
   assert.equal((await startOrder({ leadId: LEAD }, old.deps)).state, "booked");
 });
 
+test("the owner's own test call ahead does not stop his next test payment; a woman's does", async () => {
+  const ahead = { ...HER, "Session Date": "31 Dec 2026 11:00 AM", "Session Time": "", "Booking Status": "Booked" };
+  const his = await world({ readSheet: sheet({ ...ahead, Name: "Swapnil" }) });
+  assert.equal((await feeState({ leadId: LEAD }, his.deps)).state, "pay");
+  assert.equal((await startOrder({ leadId: LEAD }, his.deps)).state, "ready");
+  assert.equal(his.made.length, 1);
+  const hers = await world({ readSheet: sheet(ahead) });
+  assert.equal((await startOrder({ leadId: LEAD }, hers.deps)).state, "booked");
+  assert.deepEqual(hers.made, []);
+});
+
 test("after a missed call or a late cancel she is told why a new fee is needed", async () => {
   const w = await world();
   await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });

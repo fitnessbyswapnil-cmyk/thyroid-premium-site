@@ -59,8 +59,8 @@ const never = () => () => {};
 const readBrowser = () => inAppBrowser(navigator.userAgent);
 const noBrowser = () => null;
 
-/** Why a woman has no pay button. "not_now" is the server's answer, passed on by the booking card. */
-export type NoPay = "no_times" | "not_for_me" | "not_now";
+/** Why a woman has no pay button. "not_now" and "booked" are the server's answers, passed on by the booking card. */
+export type NoPay = "no_times" | "not_for_me" | "not_now" | "booked";
 
 export type PayStepProps = {
   leadId: string;
