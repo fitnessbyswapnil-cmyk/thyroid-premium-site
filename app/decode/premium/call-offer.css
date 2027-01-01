@@ -253,13 +253,6 @@
 .co-over .co-form {
   margin-top: 0;
 }
-/* There, on a light page: the children on the page's own ground, in dark words. */
-.co.co-over.co-light {
-  --co-ground: transparent;
-  --co-ink: #241f1a;
-  --co-soft: #5d544a;
-  padding-block: 0;
-}
 
 @media (max-width: 374px) {
   .co.co .co-title {

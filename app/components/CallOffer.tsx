@@ -33,7 +33,7 @@ const inPieces = (time: string) =>
  * The look is in app/decode/premium/call-offer.css. It needs no other
  * stylesheet, and sets the colours the pay step reads (--pay-*).
  */
-export default function CallOffer({ heading: Heading = "h2", time, asked, first, books = true, noReport = false, over = false, light = false, id, children }: {
+export default function CallOffer({ heading: Heading = "h2", time, asked, first, books = true, noReport = false, over = false, id, children }: {
   /** "h1" where the offer is the main heading of its page. */
   heading?: "h1" | "h2";
   /** A call time the server keeps for her, in words. It is the heading then. */
@@ -48,15 +48,13 @@ export default function CallOffer({ heading: Heading = "h2", time, asked, first,
   noReport?: boolean;
   /** She has no pay button (any more): nothing is offered. */
   over?: boolean;
-  /** The page around it is light: once over, no dark ground is left. */
-  light?: boolean;
   id?: string;
   /** The form or the pay step. */
   children?: ReactNode;
 }) {
   const shelf = [...BOOKS.filter((b) => b.key === first), ...BOOKS.filter((b) => b.key !== first)];
   return (
-    <section className={`co${over ? " co-over" : ""}${light ? " co-light" : ""}${books ? "" : " co-bare"} ${wide.variable}`} id={id}>
+    <section className={`co${over ? " co-over" : ""}${books ? "" : " co-bare"} ${wide.variable}`} id={id}>
       <div className="co-in">
         {!over && <div className="co-head">
           {time ? (

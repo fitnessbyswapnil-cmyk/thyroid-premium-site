@@ -133,7 +133,7 @@ test("the booked page says where the Meet link comes, and the calendar entry say
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
   const flat = page.replace(/\s+/g, " ");
   const button = flat.indexOf("openOnTap(e, confirmHref(dispName, dispDate, dispTime))");
-  const line = "Your Meet link reaches you on WhatsApp 1 hour before. It is also in your email.";
+  const line = "Your Meet link comes on WhatsApp 1 hour before. It is also in your email.";
   assert.ok(button > 0 && flat.indexOf(line) > button, "the line sits under the Confirm on WhatsApp button");
   assert.ok(
     flat.includes('"Your Google Meet link is in your confirmation email, and it reaches you on WhatsApp 1 hour before the call. Keep your reports handy."'),

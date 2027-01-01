@@ -1067,3 +1067,68 @@ test("she pays in her UPI app, never comes back, and Cashfree's message is lost:
   assert.equal(await w.state({ leadId: LEAD, orderId }), "booked");
   oneBooking(w);
 });
+
+// ── The time picker of /session-booked ──────────────────────────────────────
+
+const PICKER = { leadId: LEAD, bookOnly: true, pick: { ...PICK, name: "", signals: { ...SIGNALS, owner_device: "1" } } };
+
+test("the picker books on her open fee without the Terms, with her row's name and number and his device's mark", async () => {
+  const w = await world();
+  await w.webhook(payment(orderId()));
+  const r = await w.order(PICKER);
+  // Nothing is left for after the answer: no acceptance of the Terms is stored.
+  assert.deepEqual([r.status, r.later, r.reply], [200, 0, { state: "booking", paid: true, firstName: "Test" }]);
+  assert.equal((await w.book(ask)).reply.state, "booked");
+  const sent = w.calls[0] as { attendee: Obj; metadata: Obj };
+  assert.deepEqual([sent.attendee.name, sent.attendee.phoneNumber], [HER.Name, `+91${PHONE}`]);
+  assert.deepEqual(sent.metadata, { leadId: LEAD, ...SIGNALS, owner_device: "1", recording_ok: "yes" });
+  oneBooking(w);
+  assert.deepEqual([w.made, w.alerts], [[], []]);
+});
+
+test("the answer to her tap was lost and she picks another time: that one is booked, unless Cal.com was asked for the first", async () => {
+  const later = { ...PICKER, pick: { ...PICKER.pick, slot: LATER } };
+  const w = await world();
+  await w.webhook(payment(orderId()));
+  for (const body of [PICKER, later]) assert.equal((await w.order(body)).reply.state, "booking");
+  assert.equal((await w.book(ask)).reply.start, LATER);
+  oneBooking(w);
+  // Asked for already: her second tap changes nothing.
+  const x = await world();
+  await x.webhook(payment(orderId()));
+  await x.order(PICKER);
+  await x.book(ask);
+  await x.order(later);
+  assert.equal((await x.book(ask)).reply.start, PICK.slot);
+  oneBooking(x);
+  assert.deepEqual([w.made, x.made], [[], []]);
+});
+
+test("the picker without an open fee makes no order, with a yes to the Terms beside it too", async () => {
+  const w = await world();
+  for (const body of [PICKER, { ...PICKER, termsAccepted: true }]) {
+    const r = await w.order(body);
+    assert.deepEqual([r.status, r.later, r.reply.state], [200, 0, "pay"]);
+  }
+  assert.deepEqual([w.made, w.fees(), w.alerts], [[], [], []]);
+});
+
+test("only a real true is bookOnly: without it and without the Terms the answer is 400", async () => {
+  const w = await world();
+  for (const bookOnly of [undefined, false, "true", 1, null]) {
+    assert.equal((await w.order({ ...PICKER, bookOnly })).status, 400, String(bookOnly));
+  }
+  assert.equal((await w.order({ bookOnly: true, pick: PICK })).status, 400, "no lead id");
+  assert.deepEqual(w.made, []);
+});
+
+test("the picker sends a time that has passed or an email that is none: the fee stays open and nothing is booked", async () => {
+  const w = await world();
+  await w.webhook(payment(orderId()));
+  for (const pick of [{ ...PICK, slot: new Date(NOW - SECOND).toISOString() }, { ...PICK, email: "no" }, {}, "x"]) {
+    assert.equal((await w.order({ ...PICKER, pick })).reply.state, "open", JSON.stringify(pick));
+  }
+  assert.equal(await w.state(), "open");
+  assert.deepEqual((await w.book(ask)).reply, { state: "none" });
+  assert.deepEqual([w.calls, w.made, w.alerts], [[], [], []]);
+});

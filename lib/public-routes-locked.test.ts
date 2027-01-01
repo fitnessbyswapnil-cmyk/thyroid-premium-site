@@ -278,6 +278,6 @@ test("the two call-fee POST routes take a lead id and her yes to the Terms, neve
     const src = code(f);
     assert.match(src, /await feeRequestBody\(req(, MAX_ORDER_CHARS)?\)/, f);
     assert.doesNotMatch(src, /amount|req\.json\(/i, f);
-    assert.deepEqual([...src.matchAll(/body\.(\w+)/g)].map((m) => m[1]).filter((k) => !["leadId", "termsAccepted", "pageUrl", ...(f.includes("/order/") ? ["pick", "slot"] : [])].includes(k)), [], f);
+    assert.deepEqual([...src.matchAll(/body\.(\w+)/g)].map((m) => m[1]).filter((k) => !["leadId", "termsAccepted", "pageUrl", ...(f.includes("/order/") ? ["pick", "slot", "bookOnly"] : [])].includes(k)), [], f);
   }
 });

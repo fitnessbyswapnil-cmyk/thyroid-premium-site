@@ -121,6 +121,43 @@ export function longTimeLabel(iso: string): string {
   return `${LONG_DAYS[t.weekday]}, ${t.date} ${LONG_MONTHS[t.month]}, ${clockLabel(iso)}`;
 }
 
+/** "Mon 4 Jan, 7:00 PM" in India time. */
+export function shortTimeLabel(iso: string): string {
+  const t = inIndia(Date.parse(iso));
+  return `${DAYS[t.weekday]} ${t.date} ${MONTHS[t.month]}, ${clockLabel(iso)}`;
+}
+
+/** One day with its open times, by the part of the day. All in India time. */
+export type DayOfTimes = {
+  /** "2027-01-04" */
+  key: string;
+  weekday: string;
+  date: number;
+  month: string;
+  /** Only the parts that have an open time. */
+  parts: { name: "Morning" | "Afternoon" | "Evening"; times: string[] }[];
+};
+
+/**
+ * The days that have an open time after `nowMs`, earliest first. Morning is
+ * before 12:00, Evening from 17:00. `times` are isSlot() values in any order.
+ */
+export function daysWithTimes(times: string[], nowMs: number): DayOfTimes[] {
+  const days = new Map<string, DayOfTimes>();
+  for (const iso of [...new Set(times)].filter((t) => Date.parse(t) > nowMs).sort()) {
+    const at = Date.parse(iso);
+    const t = inIndia(at);
+    const key = new Date(at + INDIA_OFFSET_MS).toISOString().slice(0, 10);
+    const day = days.get(key) ?? { key, weekday: DAYS[t.weekday], date: t.date, month: MONTHS[t.month], parts: [] };
+    days.set(key, day);
+    const name = t.hour < 12 ? "Morning" : t.hour < 17 ? "Afternoon" : "Evening";
+    const part = day.parts.find((p) => p.name === name);
+    if (part) part.times.push(iso);
+    else day.parts.push({ name, times: [iso] });
+  }
+  return [...days.values()];
+}
+
 /** "Today, 11:00 AM", "Tomorrow, 11:00 AM", or the long label for a later day. */
 export function nearTimeLabel(iso: string, nowMs: number): string {
   const away = inIndia(Date.parse(iso)).dayNo - inIndia(nowMs).dayNo;

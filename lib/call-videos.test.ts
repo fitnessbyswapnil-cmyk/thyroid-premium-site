@@ -39,8 +39,8 @@ test("the booked page: three cards in his order, drawn only from the list, no em
 });
 
 test("the booked page says what she does next before Confirm on WhatsApp, and the videos come last", () => {
-  const page = BOOKED.slice(BOOKED.indexOf('className="bk-hero"'));
-  const at = ["<h1", "Before the call: send your report on WhatsApp.", "Confirm on WhatsApp", "WATCH.map"].map((x) => page.indexOf(x));
+  const page = BOOKED.slice(BOOKED.indexOf("return (\n    <main"));
+  const at = ["<h1", "Send your thyroid report", "Confirm on WhatsApp", "WATCH.map"].map((x) => page.indexOf(x));
   assert.ok(at[0] > 0 && at.every((n, i) => i === 0 || n > at[i - 1]), String(at));
 });
 

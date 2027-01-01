@@ -1,0 +1,95 @@
+/* ── The two pages after the payment ─────────────────────────────────────────
+   /session-booked and /booking-confirmed: the colours, the heading and the
+   button they share, the ground behind them and the legal footer under them.
+   Both put the class .after-pay on their <main>, and no other page does. The
+   values are those of app/decode/premium/call-offer.css. */
+.after-pay.after-pay {
+  --ap-ground: #0b0b0c;
+  --ap-card: #171614;
+  --ap-ink: #f7f3ea;
+  --ap-soft: #b5aea1;
+  --ap-gold: #dfc28a;
+  --ap-line: #2b2925;
+  /* The edge of a button or a field. */
+  --ap-edge: #3a3731;
+  --ap-wrong: #ff9d8f;
+  --ap-wide: var(--font-dp-wide), "Cover Arial", "Cover Roboto", var(--font-body), system-ui, sans-serif;
+  --focus-ring: var(--ap-gold);
+  flex: 1 0 auto;
+  width: 100%;
+  background: var(--ap-ground);
+  color: var(--ap-ink);
+  font-family: var(--font-body), Inter, system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+.after-pay.after-pay .ap-title {
+  margin: 0;
+  color: var(--ap-ink);
+  font-family: var(--ap-wide);
+  font-size: 29px;
+  font-weight: 800;
+  line-height: 1.14;
+  letter-spacing: -0.01em;
+  text-align: left;
+  text-wrap: balance;
+}
+/* The one main button of a screen, as a link or a button. */
+.after-pay.after-pay .ap-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 60px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffd75e;
+  color: #0b0b0c;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.after-pay.after-pay .ap-main:disabled {
+  background: var(--ap-line);
+  color: var(--ap-soft);
+  cursor: default;
+}
+.after-pay.after-pay .ap-main[aria-busy="true"] {
+  opacity: 0.7;
+}
+.after-pay.after-pay :is(a, button, input, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--ap-gold);
+  outline-offset: 3px;
+}
+@media (max-width: 374px) {
+  .after-pay.after-pay .ap-title {
+    font-size: 27px;
+  }
+}
+@media (min-width: 620px) {
+  .after-pay.after-pay .ap-title {
+    font-size: 36px;
+  }
+}
+
+/* Behind the page, also where a phone pulls it past its end. */
+html:has(.after-pay),
+body:has(.after-pay) {
+  background: #0b0b0c;
+}
+/* The legal footer: its words stay, its colours are the page's. */
+body:has(.after-pay) .legal-footer {
+  border-top-color: #2b2925;
+  background: #0b0b0c;
+  color: #b5aea1;
+}
+body:has(.after-pay) .legal-footer a:is(:hover, :focus-visible) {
+  color: #f7f3ea;
+  outline-color: #dfc28a;
+}

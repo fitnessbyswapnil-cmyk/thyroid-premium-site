@@ -1,0 +1,150 @@
+/* ── /session-booked ─────────────────────────────────────────────────────────
+   Every screen of the page. The colours, the heading (.ap-title) and the yellow
+   button (.ap-main) come from app/components/after-pay.css, the time picker and
+   the offer bring their own rules. Each rule here starts from .after-pay.sb,
+   which outranks globals.css. */
+.after-pay.sb {
+  /* The offer and the calendar are wider than the column. */
+  overflow-x: clip;
+}
+.after-pay.sb .sb-in {
+  max-width: 592px;
+  margin-inline: auto;
+  padding: 28px 16px 72px;
+  transition: opacity 0.7s, transform 0.7s;
+}
+.after-pay.sb .sb-in > ol {
+  margin: 0 auto 26px;
+}
+
+/* ── Above the times ──────────────────────────────────────────────────── */
+.after-pay.sb .sb-in > .ap-title {
+  margin-bottom: 20px;
+}
+.after-pay.sb .sb-status {
+  margin: -8px 0 20px;
+  color: var(--ap-gold);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+/* A quiet line: why she pays again, and who can join the call. */
+.after-pay.sb .sb-line {
+  margin: 14px 0 18px;
+  color: var(--ap-soft);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* ── Cal.com's calendar ───────────────────────────────────────────────── */
+/* Up to 920px wide, centred on the window, 16px from its edges on a phone. */
+.after-pay.sb .sb-cal {
+  margin-inline: calc(50% - min(50vw - 16px, 460px));
+  padding: 8px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--ap-card);
+}
+.after-pay.sb .sb-phone {
+  margin: 6px 6px 12px;
+  color: var(--ap-soft);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.after-pay.sb .sb-phone strong {
+  color: var(--ap-ink);
+  font-weight: 600;
+}
+
+/* ── No time for her ──────────────────────────────────────────────────── */
+.after-pay.sb .sb-none-suits {
+  margin: 10px 0 0;
+  text-align: center;
+}
+.after-pay.sb .sb-link {
+  display: inline-block;
+  padding: 12px 8px;
+  color: var(--ap-soft);
+  font-size: 16px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.after-pay.sb .sb-none {
+  margin-top: 20px;
+}
+.after-pay.sb .sb-none p {
+  margin: 0 0 20px;
+  color: var(--ap-soft);
+}
+.after-pay.sb .sb-none p:first-child {
+  margin: 0 0 6px;
+  color: var(--ap-ink);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+/* ── One message and one button ───────────────────────────────────────── */
+.after-pay.sb .sb-card {
+  padding: 24px 20px;
+  border-radius: 14px;
+  background: var(--ap-card);
+}
+.after-pay.sb .sb-card h2 {
+  margin: 0;
+  color: var(--ap-ink);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.after-pay.sb .sb-card p {
+  margin: 12px 0 0;
+  color: var(--ap-soft);
+  font-size: 17px;
+  line-height: 1.5;
+}
+.after-pay.sb .sb-card .sb-time {
+  color: var(--ap-gold);
+  font-size: 19px;
+  font-weight: 600;
+}
+.after-pay.sb .sb-card .sb-note {
+  margin-top: 16px;
+  font-size: 15px;
+}
+.after-pay.sb .sb-act {
+  margin-top: 22px;
+}
+
+/* ── Waiting ──────────────────────────────────────────────────────────── */
+.after-pay.sb .sb-wait {
+  padding: 72px 0;
+}
+.after-pay.sb .sb-wait p {
+  margin: 0;
+  color: var(--ap-soft);
+  font-size: 16px;
+  text-align: center;
+}
+.after-pay.sb .sb-spin {
+  width: 40px;
+  height: 40px;
+  margin: 0 auto 16px;
+  border: 2px solid var(--ap-edge);
+  border-top-color: var(--ap-gold);
+  border-radius: 50%;
+  animation: sb-spin 0.9s linear infinite;
+}
+@keyframes sb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── In the offer ─────────────────────────────────────────────────────── */
+.after-pay.sb .sb-taken {
+  margin: 0 0 14px;
+  color: var(--ap-ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+}

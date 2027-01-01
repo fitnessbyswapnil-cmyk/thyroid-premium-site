@@ -290,8 +290,12 @@ export async function feeToBookOn(ids: { leadId: string; orderId?: string }, dep
   }
 }
 
-/** Her tap on the pay button. `pick` or `slot`: the time she has on her screen (lib/call-pick.ts tiePick). */
-export type OrderAsk = { leadId: string; pick?: Pick | null; slot?: string };
+/**
+ * Her tap on the pay button. `pick` or `slot`: the time she has on her screen
+ * (lib/call-pick.ts tiePick). `bookOnly`: her tap in the time picker of
+ * /session-booked, which books on the fee she has and never pays.
+ */
+export type OrderAsk = { leadId: string; pick?: Pick | null; slot?: string; bookOnly?: boolean };
 
 /**
  * One order, or the state that stands in its way. No order is made, and none is
@@ -303,6 +307,9 @@ export type OrderAsk = { leadId: string; pick?: Pick | null; slot?: string };
  * The time she has now is tied to the order before she can pay it. When that
  * cannot be written, an order that may hold an older time is not used again, and
  * a new one holds none: she picks on the calendar after paying.
+ *
+ * With `bookOnly` no order is made or used again: without an open fee and a
+ * time that can be tied to it, the answer is the state she is in.
  */
 export async function startOrder(ask: OrderAsk, deps: FeeStateDeps): Promise<OrderStart> {
   const { leadId } = ask;
@@ -317,15 +324,19 @@ export async function startOrder(ask: OrderAsk, deps: FeeStateDeps): Promise<Ord
   const notTied = (err: unknown) => console.error("[call-pick] not tied to the order:", err instanceof Error ? err.message : String(err));
 
   // Nothing to pay: the time she has just tapped is booked on the fee she has.
-  if (state.state === "open" && fee && db && (ask.pick || ask.slot)) {
+  // In the time picker her newest time counts: it takes the place of an earlier
+  // one that Cal.com was not asked for yet (tiePick).
+  const another = ask.bookOnly && state.state === "booking" && ask.pick;
+  if ((another || (state.state === "open" && (ask.pick || ask.slot))) && fee && db) {
     try {
       if ((await tie(db, fee.order_id)) === "none") return state;
-      return { state: "booking", ...(state.paid ? { paid: true } : {}), ...(state.firstName ? { firstName: state.firstName } : {}) };
+      return { state: "booking", ...("paid" in state && state.paid ? { paid: true } : {}), ...(state.firstName ? { firstName: state.firstName } : {}) };
     } catch (err) {
       notTied(err);
       return { state: "try_again" };
     }
   }
+  if (ask.bookOnly) return state;
   if ((state.state !== "pay" && state.state !== "not_paid") || !lead || !db) return state;
   const kept = time !== "" && state.picked === time;
   if (time && (Date.parse(time) <= now || (!ask.pick && !kept) || (await free) === false)) {

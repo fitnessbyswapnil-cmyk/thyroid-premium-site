@@ -1,12 +1,15 @@
 /**
  * lib/pay-step.ts: what the pay step (app/schedule/PayStep.tsx) asks for: the
- * open call times, one order from our server, and Cashfree's payment page. Runs
- * in the browser and takes only types from the server's files.
+ * open call times, one order from our server, and Cashfree's payment page. The
+ * time picker of /session-booked reads the same times and books one with
+ * bookTime(), which pays nothing. Runs in the browser and takes only types from
+ * the server's files.
  *
  * The order request holds her lead id and her acceptance of the Terms. The
  * server sets the amount.
  */
 import type { FeeState, OrderStart } from "./fee-state.ts";
+import { isSlot } from "./free-times.ts";
 
 /** Shown when an order cannot be made or Cashfree does not open. */
 export const TRY_AGAIN_TEXT = "Please try again in a minute";
@@ -28,15 +31,20 @@ async function askServer(url: string, waitMs: number, init?: RequestInit): Promi
   }
 }
 
-/** True only when the calendar was read and holds no open time. Never rejects. */
-export async function noOpenTime(): Promise<boolean> {
+/** The open call times, as UTC ISO, or null when the calendar could not be read. Never rejects. */
+export async function openCallTimes(): Promise<string[] | null> {
   try {
     const a = (await askServer("/api/free-times", TIMES_WAIT_MS)) as { times?: unknown; failed?: unknown };
-    return Array.isArray(a.times) && a.times.length === 0 && !a.failed;
+    if (!Array.isArray(a.times) || a.failed) return null;
+    const times = a.times.filter(isSlot);
+    return a.times.length && !times.length ? null : times;
   } catch {
-    return false;
+    return null;
   }
 }
+
+/** True only when the calendar was read and holds no open time. Never rejects. */
+export const noOpenTime = async (): Promise<boolean> => (await openCallTimes())?.length === 0;
 
 type Cashfree = (o: { mode: "production" }) => {
   checkout(o: { paymentSessionId: string; redirectTarget: "_self" }): Promise<{ error?: unknown } | undefined>;
@@ -90,6 +98,38 @@ export async function startPayment(leadId: string, chosen: Chosen = {}): Promise
     const open = (await loadCashfree())({ mode: "production" });
     const done = await open.checkout({ paymentSessionId: answer.sessionId, redirectTarget: "_self" });
     return done?.error ? "failed" : "opened";
+  } catch {
+    return "failed";
+  }
+}
+
+/** What the time picker sends to book one time: the form lib/call-pick.ts readPick() reads. */
+export type PickToBook = {
+  /** UTC ISO. */
+  slot: string;
+  email: string;
+  /** "" when this device does not know it: the server takes it from her row. */
+  name: string;
+  phone: string;
+  /** Left out when she was not asked. */
+  recordingOk?: boolean;
+  signals: Record<string, string>;
+};
+
+/**
+ * Books one time on the fee she has. Never makes an order and never opens a
+ * payment page (bookOnly). "failed": no answer, or one this request cannot get.
+ * Anything else is the server's answer. Never rejects.
+ */
+export async function bookTime(leadId: string, pick: PickToBook): Promise<FeeState | "failed"> {
+  try {
+    const answer = (await askServer("/api/call-fee/order", PAY_WAIT_MS, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leadId, bookOnly: true, pick }),
+    })) as OrderStart;
+    if (typeof answer?.state !== "string" || answer.state === "ready" || answer.state === "time_taken") return "failed";
+    return answer;
   } catch {
     return "failed";
   }

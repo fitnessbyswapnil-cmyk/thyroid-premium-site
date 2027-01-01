@@ -214,3 +214,47 @@ test("no name on the form: the one on her row is booked, and with none there eit
     assert.deepEqual([attendee.name, attendee.phoneNumber], [name, "+919000000001"]);
   }
 });
+
+const AD_SIGNALS = {
+  fbc: "fb.1.1.c", fbp: "fb.1.1.b", visitor_id: "v_1",
+  utm_source: "ig", utm_medium: "paid", utm_campaign: "c", utm_content: "d", utm_term: "t",
+};
+/** The metadata Cal.com is sent for a pick with these signals. */
+async function metadataOf(signals: object) {
+  const t = await tied({ ...FORM, signals });
+  const c = cal(OK);
+  await bookPick(t.db, OPEN, NOW, noPhone, c.deps);
+  return (c.made[0] as { metadata: Record<string, string> }).metadata;
+}
+
+test("a pick carries the names the calendar on the page sends, and owner_device on his own device only", async () => {
+  const hers = { leadId: LEAD, ...AD_SIGNALS, recording_ok: "no" };
+  assert.deepEqual(await metadataOf({ ...AD_SIGNALS, owner_device: "1" }), { ...hers, owner_device: "1" });
+  assert.deepEqual(await metadataOf(AD_SIGNALS), hers);
+  for (const odd of ["true", 1, true, " 1", "1 ", "", null, ["1"]]) {
+    assert.deepEqual(await metadataOf({ ...AD_SIGNALS, owner_device: odd }), hers, JSON.stringify(odd));
+  }
+});
+
+test("Schedule: a pick from his device is his test and is not sent without a test code; hers is sent", async () => {
+  const was = { fetch: globalThis.fetch, pixel: process.env.META_PIXEL_ID, token: process.env.META_CAPI_TOKEN };
+  Object.assign(process.env, { META_PIXEL_ID: "1", META_CAPI_TOKEN: "test" });
+  const logs = (["log", "warn"] as const).map((m) => mock.method(console, m, () => {}));
+  const sent: string[] = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => { sent.push(String(init.body)); return Response.json({ events_received: 1 }); }) as typeof fetch;
+  try {
+    const { sendSchedule } = await import("./fee-schedule.ts");
+    const book = async (signals: object) =>
+      sendSchedule({ uid: "bk_Test0001", type: "60min", startTime: SLOT, attendees: [{ name: FORM.name, email: FORM.email }], metadata: await metadataOf(signals) });
+    await book({ ...AD_SIGNALS, owner_device: "1" });
+    assert.equal(sent.length, 0);
+    await book(AD_SIGNALS);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /"schedule_bk_Test0001"/);
+    assert.ok(sent[0].includes(AD_SIGNALS.fbc));
+  } finally {
+    globalThis.fetch = was.fetch;
+    for (const [k, v] of [["META_PIXEL_ID", was.pixel], ["META_CAPI_TOKEN", was.token]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    for (const l of logs) l.mock.restore();
+  }
+});

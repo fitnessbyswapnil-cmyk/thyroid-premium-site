@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readOpenTimes, stillOpen } from "./cal-free-times.ts";
 import {
-  calendarWeeks, clockLabel, isSlot, longTimeLabel, nearTimeLabel, nearTimes, noneOpen, openTimes, timeLabel, timeParts,
+  calendarWeeks, clockLabel, daysWithTimes, isSlot, longTimeLabel, nearTimeLabel, nearTimes, noneOpen, openTimes, shortTimeLabel, timeLabel, timeParts,
 } from "./free-times.ts";
 import { FREE_CALL_BOOKING_URL } from "./whatsapp.ts";
 
@@ -395,6 +395,51 @@ test("Cal.com is asked for the same call the booking page books, with no key", a
   );
   assert.deepEqual(init.headers, { "cal-api-version": "2024-09-04" });
   assert.ok(init.signal, "the read has a time limit");
+});
+
+// ── daysWithTimes, shortTimeLabel ───────────────────────────────────────────
+
+const NEW_YEAR = Date.parse("2027-01-01T06:00:00.000Z");
+
+test("the short label: day, date and clock in India", () => {
+  for (const [iso, label] of [
+    ["2027-01-04T02:30:00.000Z", "Mon 4 Jan, 8:00 AM"],
+    ["2027-01-04T13:30:00.000Z", "Mon 4 Jan, 7:00 PM"],
+    ["2027-01-04T18:29:00.000Z", "Mon 4 Jan, 11:59 PM"],
+    ["2027-01-04T18:30:00.000Z", "Tue 5 Jan, 12:00 AM"],
+    ["2026-12-31T18:30:00.000Z", "Fri 1 Jan, 12:00 AM"],
+    ["2027-01-04T06:30:00.000Z", "Mon 4 Jan, 12:00 PM"],
+  ]) assert.equal(shortTimeLabel(iso), label);
+});
+
+test("a day with its times by part, in order, each once, and no part without a time", () => {
+  const [morning, evening] = ["2027-01-04T02:30:00.000Z", "2027-01-04T13:30:00.000Z"];
+  assert.deepEqual(daysWithTimes([evening, morning, evening], NEW_YEAR), [{
+    key: "2027-01-04", weekday: "Mon", date: 4, month: "Jan",
+    parts: [{ name: "Morning", times: [morning] }, { name: "Evening", times: [evening] }],
+  }]);
+  assert.deepEqual(daysWithTimes([], NEW_YEAR), []);
+});
+
+test("Afternoon is from 12:00 to 16:59 in India", () => {
+  for (const [clock, name] of [["06:29", "Morning"], ["06:30", "Afternoon"], ["11:29", "Afternoon"], ["11:30", "Evening"]]) {
+    const iso = `2027-01-04T${clock}:00.000Z`;
+    assert.deepEqual(daysWithTimes([iso], NEW_YEAR)[0].parts, [{ name, times: [iso] }], clock);
+  }
+});
+
+test("from 18:30Z a time belongs to the next day in India, over the new year too", () => {
+  const times = ["2026-12-31T18:30:00.000Z", "2026-12-31T18:29:00.000Z", "2027-01-01T13:30:00.000Z"];
+  assert.deepEqual(
+    daysWithTimes(times, Date.parse("2026-12-31T06:00:00.000Z")).map((d) => [d.key, d.weekday, d.date, d.month, d.parts.flatMap((p) => p.times)]),
+    [["2026-12-31", "Thu", 31, "Dec", [times[1]]], ["2027-01-01", "Fri", 1, "Jan", [times[0], times[2]]]],
+  );
+});
+
+test("a time that has passed or starts now is left out, and its day with it", () => {
+  const [first, next] = ["2027-01-04T02:30:00.000Z", "2027-01-05T02:30:00.000Z"];
+  assert.equal(daysWithTimes([first, next], Date.parse(first) - 1).length, 2);
+  assert.deepEqual(daysWithTimes([first, next], Date.parse(first)).map((d) => d.key), ["2027-01-05"]);
 });
 
 // ── stillOpen ───────────────────────────────────────────────────────────────

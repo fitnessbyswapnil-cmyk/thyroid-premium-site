@@ -1,0 +1,164 @@
+/* ── /session-booked: the open call times ────────────────────────────────────
+   For TimePicker.tsx. The colours and the main button are those of
+   app/components/after-pay.css. */
+.after-pay.after-pay .tp {
+  width: 100%;
+  text-align: left;
+}
+.after-pay.after-pay .tp p {
+  max-width: none;
+  margin: 0;
+  letter-spacing: 0;
+}
+
+/* ── The days and the times ───────────────────────────────────────────── */
+.after-pay.after-pay .tp :is(.tp-days, .tp-times) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.after-pay.after-pay .tp .tp-times {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.after-pay.after-pay .tp :is(.tp-day, .tp-time) {
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--ap-edge);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ap-ink);
+  font-family: inherit;
+  letter-spacing: 0;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.after-pay.after-pay .tp .tp-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 84px;
+  font-size: 15px;
+  line-height: 1.25;
+}
+.after-pay.after-pay .tp .tp-day b {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.after-pay.after-pay .tp .tp-day[aria-pressed="true"] {
+  border-color: var(--ap-gold);
+  background: #1d1912;
+  color: var(--ap-gold);
+}
+.after-pay.after-pay .tp .tp-part {
+  margin: 18px 0 8px;
+  color: var(--ap-soft);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.after-pay.after-pay .tp .tp-time {
+  min-height: 52px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.after-pay.after-pay .tp .tp-time[aria-pressed="true"] {
+  border-color: var(--ap-gold);
+  background: var(--ap-gold);
+  color: var(--ap-ground);
+}
+.after-pay.after-pay .tp :is(.tp-day, .tp-time, .tp-more):disabled {
+  cursor: default;
+}
+.after-pay.after-pay .tp .tp-more {
+  min-height: 48px;
+  margin-top: 4px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ap-gold);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+/* The place of the days and the times while the list is read. */
+.after-pay.after-pay .tp .tp-hold {
+  min-height: 560px;
+}
+.after-pay.after-pay .tp .tp-hold span {
+  height: 52px;
+  border-radius: 14px;
+  background: var(--ap-card);
+}
+.after-pay.after-pay .tp .tp-hold .tp-days span {
+  height: 84px;
+}
+.after-pay.after-pay .tp .tp-hold .tp-times {
+  margin-top: 48px;
+}
+
+/* ── Under the times ──────────────────────────────────────────────────── */
+.after-pay.after-pay .tp .tp-together {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--ap-card);
+  color: var(--ap-ink);
+  font-size: 16px;
+  line-height: 1.45;
+}
+.after-pay.after-pay .tp .tp-label {
+  display: block;
+  margin: 20px 0 8px;
+  color: var(--ap-ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+/* The edge stands at 3:1 and more against the ground and the field. */
+.after-pay.after-pay .tp .tp-email {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  margin: 0;
+  padding: 0 16px;
+  border: 1px solid #6f6a60;
+  border-radius: 14px;
+  background: var(--ap-card);
+  color: var(--ap-ink);
+  color-scheme: dark;
+  font-family: inherit;
+  font-size: 17px;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+.after-pay.after-pay .tp .tp-email::placeholder {
+  color: var(--ap-soft);
+  opacity: 1;
+}
+.after-pay.after-pay .tp .tp-email[aria-invalid="true"] {
+  border-color: var(--ap-wrong);
+}
+.after-pay.after-pay .tp .tp-error {
+  min-height: 24px;
+  margin: 6px 0 10px;
+  color: var(--ap-wrong);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* Windows high contrast drops the fills: the chosen day and time get a thick edge. */
+@media (forced-colors: active) {
+  .after-pay.after-pay .tp :is(.tp-day, .tp-time)[aria-pressed="true"] {
+    border: 3px solid Highlight;
+  }
+}

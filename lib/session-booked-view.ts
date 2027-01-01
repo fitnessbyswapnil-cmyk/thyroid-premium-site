@@ -145,13 +145,13 @@ export function bookedWords(start: string): { date: string; time: string } {
 
 /**
  * A booking's date and time as bookedWords() writes them, in the words of the
- * booked page's heading: "Tuesday, 5 January, 7:00 PM". "" when either is not
- * known or reads another way.
+ * booked page's heading: "Tue 5 Jan, 7:00 PM". "" when either is not known or
+ * reads another way.
  */
 export function bookedTime(date: string, time: string): string {
-  const d = date.match(/^([A-Za-z]+),? (\d{1,2} [A-Za-z]+)/);
+  const d = date.match(/^([A-Za-z]{3})[A-Za-z]*,? (\d{1,2} [A-Za-z]{3})/);
   const t = time.match(/(\d{1,2}):(\d{2})\s*(am|pm)/i);
-  return d && t ? `${d[1]}, ${d[2]}, ${Number(t[1])}:${t[2]} ${t[3].toUpperCase()}` : "";
+  return d && t ? `${d[1]} ${d[2]}, ${Number(t[1])}:${t[2]} ${t[3].toUpperCase()}` : "";
 }
 
 // ── The screen ───────────────────────────────────────────────────────────────
@@ -184,6 +184,19 @@ export function nextView(was: View, answer: FeeState | null, now: number): View 
   return { screen: answer?.state ?? "try_again", answer, since: null };
 }
 
+/**
+ * What the page does with the answer to her tap on "Book" (lib/pay-step.ts
+ * bookTime). `view`: the screen that comes now, set as it is and not through
+ * nextView(), which keeps an open calendar open. `view` null: she stays where
+ * she is, and with `calendar` Cal.com's own calendar stands there, because the
+ * server could not tie her time to her fee.
+ */
+export function afterPick(answer: FeeState | "failed", now: number): { view: View | null; calendar: boolean } {
+  if (answer === "failed" || answer.state === "try_again" || !STATES.includes(answer.state)) return { view: null, calendar: false };
+  if (answer.state === "open") return { view: null, calendar: true };
+  return { view: nextView(LOADING, answer, now), calendar: false };
+}
+
 // ── Her 4 books ──────────────────────────────────────────────────────────────
 
 /**
@@ -203,10 +216,13 @@ export const saysPaid = (answer: FeeState | null): boolean =>
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
-/** The first line above the calendar when the books are offered. A waived fee is not called paid. */
+/** The heading above the times. A waived fee is not called paid. */
 export function pickTimeHeading({ paid }: { paid: boolean }): string {
-  return paid ? "Paid. Now pick your time." : "Now pick your time.";
+  return paid ? "Paid. When should we talk?" : "When should we talk?";
 }
+
+/** Beside the times, to every woman alike: it depends on no answer of hers. */
+export const TOGETHER_LINE = "If someone at home decides with you, pick a time when they can join the last 15 minutes.";
 
 /** Above the calendar when Cal.com did not book the time she picked. */
 export function notBookedLine(why: "taken" | "other" | undefined, o: { paid: boolean }): string {

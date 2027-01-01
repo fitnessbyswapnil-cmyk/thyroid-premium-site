@@ -1,4 +1,4 @@
-import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import CallOffer from "@/app/components/CallOffer";
 import PayStep, { type PayStepProps } from "@/app/schedule/PayStep";
 import { recallNoReport } from "@/lib/booked-page-family";
@@ -9,10 +9,10 @@ import { herQuestion, recallHer } from "@/lib/her-question";
 import { FEE_DAYS, bookedWords, expiredText, payReason, saysPaid, type View } from "@/lib/session-booked-view";
 
 /**
- * Every screen of /session-booked except the calendar: one for each answer of
+ * Every screen of /session-booked except the time picker: one for each answer of
  * GET /api/booking-access (lib/session-booked-view.ts). Only "pay" holds the pay
  * step, inside the offer, which names the 4 books when those are offered and not
- * hers yet. Link and button styles are inline: globals.css resets both.
+ * hers yet. The look is in session-booked.css and app/components/after-pay.css.
  */
 
 /** The business chat. The address in the page has no words; they are added on her tap. */
@@ -20,28 +20,14 @@ const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 
 export const chatWith = (words: string): string => `${CHAT_HREF}?text=${encodeURIComponent(words)}`;
 
-const GOLD = "linear-gradient(135deg, #96661a, #8a5d12)";
-const button: CSSProperties = {
-  display: "block",
-  width: "100%",
-  borderRadius: 16,
-  padding: "16px 20px",
-  fontSize: "var(--fs-xs)",
-  fontWeight: 700,
-  textAlign: "center",
-  color: "#ffffff",
-  background: GOLD,
-  boxShadow: "0 12px 36px rgba(163, 114, 32,0.35)",
-};
-
 /** A link to his WhatsApp. With `words`, the chat opens with them typed in. */
-export function ChatLink({ words, style, onTap, children }: { words?: string; style: CSSProperties; onTap?: () => void; children: ReactNode }) {
+export function ChatLink({ words, className, onTap, children }: { words?: string; className: string; onTap?: () => void; children: ReactNode }) {
   return (
     <a
       href={CHAT_HREF}
       target="_blank"
       rel="noopener noreferrer"
-      style={style}
+      className={className}
       onClick={(e) => {
         onTap?.();
         if (words) openOnTap(e, chatWith(words));
@@ -55,41 +41,26 @@ export function ChatLink({ words, style, onTap, children }: { words?: string; st
 /** The spinner, with one line under it. */
 export function Waiting({ children }: { children: ReactNode }) {
   return (
-    <div className="py-20 text-center" role="status">
-      <div
-        className="mx-auto mb-4 h-10 w-10 rounded-full border-2"
-        style={{
-          borderColor: "#ddd4c6",
-          borderTopColor: "rgba(163, 114, 32,0.85)",
-          animation: "sb-spin 0.9s linear infinite",
-        }}
-      />
-      <p className="text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>{children}</p>
-      <style>{`@keyframes sb-spin { to { transform: rotate(360deg); } }`}</style>
+    <div className="sb-wait" role="status">
+      <div className="sb-spin" />
+      <p>{children}</p>
     </div>
   );
 }
 
 function Card({ title, time, line, note, children }: { title: string; /** Her call time, masked in session recordings. */ time?: string; line?: string; note?: string; children?: ReactNode }) {
   return (
-    <div
-      className="mx-auto max-w-[520px] rounded-2xl border p-6 text-center sm:p-7"
-      style={{ borderColor: "rgba(160,124,51,0.45)", background: "rgba(160,124,51,0.08)" }}
-    >
-      <h2 className="text-[length:var(--fs-base)] font-bold" style={{ color: "var(--t1)" }}>{title}</h2>
-      {time && <p data-clarity-mask="true" className="mt-3 text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{time}</p>}
-      {line && (
-        <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{line}</p>
-      )}
-      {children && <div className="mt-6">{children}</div>}
-      {note && (
-        <p className="mt-4 text-[length:var(--fs-3xs)] leading-[var(--lh-body)]" style={{ color: "#6b6157" }}>{note}</p>
-      )}
+    <div className="sb-card">
+      <h2>{title}</h2>
+      {time && <p data-clarity-mask="true" className="sb-time">{time}</p>}
+      {line && <p>{line}</p>}
+      {children && <div className="sb-act">{children}</div>}
+      {note && <p className="sb-note">{note}</p>}
     </div>
   );
 }
 
-/** Under it she pays without a time, and picks one on the calendar after it. */
+/** Under it she pays without a time, and picks one after it. */
 const TAKEN_LINE = "That time was just taken. You pick another after you pay.";
 
 /**
@@ -110,16 +81,12 @@ function PayOffer({ why, picked, books, ...pay }: { why: string; picked: string;
   const slot = isSlot(picked) && picked !== takenTime ? picked : "";
   return (
     <>
-      {!over && why && (
-        <p className="mb-5 text-center text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{why}</p>
-      )}
+      {!over && why && <p className="sb-line">{why}</p>}
       <CallOffer
-        light time={slot && longTimeLabel(slot)} asked={asked?.ask} first={asked?.book} books={books}
+        time={slot && longTimeLabel(slot)} asked={asked?.ask} first={asked?.book} books={books}
         noReport={noReport} over={over}
       >
-        {!over && takenTime && (
-          <p role="status" style={{ margin: "0 0 14px", fontSize: 16, fontWeight: 600, lineHeight: 1.5, textAlign: "center", color: "var(--pay-ink)" }}>{TAKEN_LINE}</p>
-        )}
+        {!over && takenTime && <p role="status" className="sb-taken">{TAKEN_LINE}</p>}
         <PayStep {...pay} timePicked={!!slot} chosen={() => ({ slot })} onTimeTaken={() => setTakenTime(picked)} onNoPay={noPay} />
       </CallOffer>
     </>
@@ -181,7 +148,7 @@ export default function FeeScreen({ view, leadId, books, late, onState, onPay, o
   if (screen === "not_paid") {
     return (
       <Card title="Payment not complete. No time is booked yet.">
-        <button type="button" onClick={onPay} style={button}>Try again</button>
+        <button type="button" onClick={onPay} className="ap-main">Try again</button>
       </Card>
     );
   }
@@ -194,7 +161,7 @@ export default function FeeScreen({ view, leadId, books, late, onState, onPay, o
         time={date && `${date}, ${time}`}
         line="To change the time, use the link in your Cal.com confirmation email."
       >
-        <ChatLink style={button}>Message me on WhatsApp</ChatLink>
+        <ChatLink className="ap-main">Message me on WhatsApp</ChatLink>
       </Card>
     );
   }
@@ -205,7 +172,7 @@ export default function FeeScreen({ view, leadId, books, late, onState, onPay, o
         title={`Your call was not used within ${FEE_DAYS} days.`}
         line="Please do not pay again. Message me on WhatsApp and I will sort it out."
       >
-        <ChatLink words={expiredText(leadId)} style={button}>Message me on WhatsApp</ChatLink>
+        <ChatLink words={expiredText(leadId)} className="ap-main">Message me on WhatsApp</ChatLink>
       </Card>
     );
   }
@@ -217,7 +184,7 @@ export default function FeeScreen({ view, leadId, books, late, onState, onPay, o
         line="Please take the short quiz first. You can pick your call time after it."
         note="Already booked? Open the link in your booking message, or reply there and I will sort it out."
       >
-        <a href="/decode/quiz" style={button}>Take the quiz →</a>
+        <a href="/decode/quiz" className="ap-main">Take the quiz →</a>
       </Card>
     );
   }
@@ -225,7 +192,7 @@ export default function FeeScreen({ view, leadId, books, late, onState, onPay, o
   if (screen === "try_again") {
     return (
       <Card title="Please try again in a minute">
-        <button type="button" onClick={onAskAgain} style={button}>Check again</button>
+        <button type="button" onClick={onAskAgain} className="ap-main">Check again</button>
       </Card>
     );
   }
