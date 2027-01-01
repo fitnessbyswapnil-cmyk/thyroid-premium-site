@@ -179,12 +179,12 @@ export type MetaRouting =
 /**
  * Where one server Meta send goes.
  *
- *  - A real woman: sent with NO test code, even when one is saved. A forgotten code must never move a real conversion into Test Events
- *    (it did on 28-Aug: a client's Schedule vanished from ads reporting).
+ *  - A real woman: sent with NO test code, even when one is saved. A forgotten
+ *    code must never move a real conversion into Test Events (it did on
+ *    28-Aug: a client's Schedule vanished from ads reporting).
  *  - The owner, with a valid code: sent under that code, so it shows in Test
  *    Events. Meta does not drop an event for carrying a code: it also reaches
- *    the dataset and its measurement. To send nothing of his, save no
- *    code.
+ *    the dataset and its measurement. To send nothing of his, save no code.
  *  - The owner, with no code: not sent. His 28-Nov 11:20 test reached Meta as a
  *    counted Lead, Schedule and QuizComplete.
  *

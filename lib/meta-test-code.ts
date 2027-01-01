@@ -30,6 +30,8 @@ export const META_TEST_CODE_KEY = "meta_test_code";
 export const TTL_MS = 2 * 60 * 60 * 1000;
 /** The longest a send waits for the row. */
 const READ_TIMEOUT_MS = 2000;
+/** Two servers' clocks may differ by this much. */
+const CLOCK_SLACK_MS = 60 * 1000;
 
 /** A saved code and when it stops working, in epoch milliseconds. */
 export type MetaTestCode = { code: string; until: number };
@@ -50,7 +52,7 @@ export function activeTestCode(value: unknown, now: number): MetaTestCode | null
     const code = cleanTestCode(row?.code);
     const until = row?.until;
     if (!code || typeof until !== "number" || !Number.isFinite(until)) return null;
-    return now < until && until <= now + TTL_MS ? { code, until } : null;
+    return now < until && until <= now + TTL_MS + CLOCK_SLACK_MS ? { code, until } : null;
   } catch {
     return null;
   }
