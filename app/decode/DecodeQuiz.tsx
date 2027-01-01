@@ -19,11 +19,11 @@
  * Free-text Cal questions ("in your own words", city, profession) are tap
  * lists here on purpose — typing on a phone at question nine is where quizzes
  * die. The first question is the one she wants answered (lib/her-question.ts):
- * the score screen, the payment page and the call carry on with it.
+ * the payment page puts the book that fits it first, and he reads it before the call.
  *
- * AFTER HER SCORE. Half the answer to her question, then she picks a time
- * (TimePicker) and pays for the 60-minute call on a page of its own (CallOffer,
- * app/lib/pricing.ts). The time is booked once she has paid. Every
+ * AFTER HER SCORE. The payment stands straight under it, with the 4 books
+ * (CallOffer, app/lib/pricing.ts). She picks her time after paying, on
+ * /session-booked. FunnelSteps on top says where she is. Every
  * woman becomes a lead and sees her score. Two answers show her no booking
  * and nothing to pay (lib/decode-gate.ts):
  *  - "Not right now" to the budget question: a thank-you and free help.
@@ -63,9 +63,7 @@ import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
-import AnswerBlock from "./AnswerBlock";
 import ScoreReport, { BookingPlace, COACHING_LINE } from "./ScoreReport";
-import TimePicker from "./TimePicker";
 import { FIRST_QUESTION } from "./first-question";
 import { useTurnstile, TurnstileBox, postWithBotCheck, leadCounted, loadTurnstile } from "@/app/components/TurnstileWidget";
 import { scoreLead } from "@/lib/lead-scoring";
@@ -90,13 +88,13 @@ import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-pro
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
 import { leadLinkSnippet, linkParams } from "@/lib/lead-link";
 import { clearFirstAnswer, firstAnswerStore, readFirstAnswer } from "@/lib/first-answer";
-import { decidesTogether, recallMoneyDecision, recallNoReport, rememberMoneyDecision, rememberReport } from "@/lib/booked-page-family";
+import { recallNoReport, rememberMoneyDecision, rememberReport } from "@/lib/booked-page-family";
 import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
 import { NUMBER_CHANGE_WINDOW_MINUTES, indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
 import { BOOKS_WAIT_MS, booksOn } from "@/lib/book-shelf";
-import { isSlot, longTimeLabel } from "@/lib/free-times";
 import { HER_QUESTIONS, herQuestion, recallHer, rememberHer, type Kept } from "@/lib/her-question";
 import CallOffer from "@/app/components/CallOffer";
+import FunnelSteps from "@/app/components/FunnelSteps";
 import type { NoPay } from "@/app/schedule/PayStep";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import s from "./DecodeQuiz.module.css";
@@ -201,18 +199,6 @@ const QUESTIONS: Q[] = [
 
 /** The question /decode asks with its one-tap start. */
 const ONE_TAP = QUESTIONS.find((x) => x.id === FIRST_QUESTION.id);
-
-/** The quiz's 3 parts, each by the question it starts with. */
-const PARTS: Record<string, string> = { pattern: "Your story", goal: "About you", budget: "Your next step" };
-const partAt = (i: number) => QUESTIONS.slice(0, i + 1).map((x) => PARTS[x.id]).filter(Boolean).pop() ?? "";
-/** One line above a question. */
-const NOTES: Record<string, string> = {
-  diagnosis: "Noted. That is your first question on the call.",
-  budget: "Your answer helps me plan. I tell you the fee on the call.",
-  timing: "Last question.",
-};
-/** One line under a question. */
-const HINTS: Record<string, string> = { pattern: "Pick one. We start your call with it." };
 
 type A = Record<string, string>;
 
@@ -330,11 +316,7 @@ const FREE_TIMES_TIMEOUT_MS = 6000;
 /** A returning woman whose row holds no score: no gauge, no count, these
  *  words instead. The last sentence is said only when a booking follows. */
 const welcomeBackLine = (name: string, canBook: boolean) =>
-  `${name ? `Welcome back, ${name}.` : "Welcome back."} Your result is saved.${canBook ? " Pick a time for your call." : ""}`;
-/** Shown above the booking on a return visit. Her taps are gone by then, so
- *  the page cannot know whether she has a report and must not say either way. */
-const RESUME_NOTE =
-  "I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp.";
+  `${name ? `Welcome back, ${name}.` : "Welcome back."} Your result is saved.${canBook ? " Book your call below." : ""}`;
 /**
  * Timings (normal motion):
  *   her tap  -> the card turns red with a tick and holds 220ms
@@ -452,31 +434,14 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
   // Her row says "No" to the thyroid question: the pay step asks her once first.
   const [saidNoThyroid, setSaidNoThyroid] = useState(false);
-  // The open call times (UTC ISO) from /api/free-times, null until they are in.
-  // `noTimes`: the calendar was read and holds no free time. `unread`: it was
-  // asked for and gave no answer she can use.
-  const [times, setTimes] = useState<string[] | null>(null);
+  // The calendar was read (/api/free-times) and holds no free time.
   const [noTimes, setNoTimes] = useState(false);
-  const [unread, setUnread] = useState(false);
-  // The time she tapped. `paying`: the payment page is open for it, in place of
-  // her score. `taken`: the server said that the time she had is not free any more.
-  const [picked, setPicked] = useState("");
-  const [paying, setPaying] = useState(false);
-  // The payment is opening: "Change" waits.
-  const [opening, setOpening] = useState(false);
-  const [taken, setTaken] = useState(false);
-  // Her email for the calendar invite. It goes to the server with her time and nowhere else.
-  const [email, setEmail] = useState("");
   // What this device kept of her quiz, for her link (lib/her-question.ts).
   const [kept, setKept] = useState<Kept | null>(null);
-  /** Where the next screen change takes her: the payment page or the times. */
-  const goTo = useRef<"next-step" | "pick-time" | null>(null);
   // She has asked to book under "Talk at home first."
   // (talksAtHomeFirst). A fresh quiz starts without it.
   const [talked, setTalked] = useState(false);
   const timesAsked = useRef(false);
-  // The times the server has called taken: a list read a moment later may still hold them.
-  const gone = useRef(new Set<string>());
   // The 4 books on the payment page (CallOffer). `offer`: a
   // clear yes from /api/books that came before she reached the card; it then
   // stays for the visit. `offerOver`: she has no pay button any more.
@@ -715,45 +680,29 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
-  // What sits under the score picture: half the answer to her question and the
-  // open call times; the "when you can start within 30 days" line; or nothing.
+  // What sits under the score picture: the payment; the "when you can start
+  // within 30 days" line; or nothing.
   const mode = booking ? "book" : gatedOut && !already ? "later" : "plain";
-  // The open call times, asked for once: at the gate, so they are ready when her
-  // score is, or on a return visit once her row has answered. Only for a woman who
-  // is offered the booking. A failure leaves no list: she pays first and picks
-  // after. An empty list that is not a failure is a full calendar.
+  // Whether any call time is open, asked once: at the gate, so the answer is
+  // there when her score is, or on a return visit when her score is known. Only
+  // for a woman who is offered the booking. Any failure keeps the booking. An
+  // empty list that is not a failure is a full calendar: nothing to pay for yet.
   const wantTimes = atGate
     ? gateOutcome({ timing: a.timing, budget: a.budget }) === "eligible"
-    : booking && !resumeLoading;
-  /** `again`: the server has just called her time taken. A failed read then changes nothing. */
-  const readTimes = useCallback((again = false) => {
-    const stop = new AbortController();
-    const limit = window.setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
-    let answered = false;
-    fetch("/api/free-times", { signal: stop.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { times?: unknown; failed?: boolean } | null) => {
-        if (!Array.isArray(d?.times) || d.failed) return;
-        const open = d.times.filter(isSlot).filter((t) => !gone.current.has(t));
-        answered = open.length > 0 || d.times.length === 0 || again;
-        if (!answered) return;
-        setTimes(open);
-        setNoTimes(open.length === 0);
-        // Back on her link: the time she had, while it is open.
-        const had = recallHer(leadId)?.slot ?? "";
-        if (!again && open.includes(had)) setPicked(had);
-      })
-      .catch(() => {})
-      .finally(() => {
-        window.clearTimeout(limit);
-        if (!again) setUnread(!answered);
-      });
-  }, [leadId]);
+    : booking && !resumeLoading && !noScore;
   useEffect(() => {
     if (!wantTimes || timesAsked.current) return;
     timesAsked.current = true;
-    readTimes();
-  }, [wantTimes, readTimes]);
+    const stop = new AbortController();
+    const limit = window.setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
+    fetch("/api/free-times", { signal: stop.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { times?: unknown; failed?: boolean } | null) => {
+        setNoTimes(Array.isArray(d?.times) && d.times.length === 0 && !d.failed);
+      })
+      .catch(() => {})
+      .finally(() => window.clearTimeout(limit));
+  }, [wantTimes]);
   // Whether the 4 books are offered, asked for once: with the call times, or as
   // soon as her link opens.
   const wantBooks = wantTimes || resumed;
@@ -765,55 +714,14 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       setBooksHeard(true);
     });
   }, [wantBooks]);
-  // With no list of times the payment stands under her score at once. On her link
-  // it waits for the answer about the books, so it is drawn once.
+  // On her link the payment waits for the answer about the books, so it is drawn once.
   const cardWaits = resumed && !booksHeard;
-  // With no open time left the payment page goes and her score says so.
+  // With no open time left her score says so and the payment goes. With no score
+  // on the screen it stays, and its pay step says it.
   const noPay = useCallback((why: NoPay) => {
     setOfferOver(true);
-    if (why !== "no_times") return;
-    goTo.current = "pick-time";
-    setPaying(false);
-    setUnread(false);
-    setNoTimes(true);
-  }, []);
-  /** Her tap on a time: the payment page opens with it. */
-  const pickTime = (iso: string) => {
-    goTo.current = "next-step";
-    setPicked(iso);
-    rememberHer(leadId, { slot: iso });
-    setTaken(false);
-    setOfferOver(false);
-    setPaying(true);
-  };
-  const changeTime = () => {
-    goTo.current = "pick-time";
-    setPaying(false);
-  };
-  /** The server found her time passed or taken, before any payment: she picks another. */
-  const timeTaken = () => {
-    gone.current.add(picked);
-    const left = (times ?? []).filter((t) => !gone.current.has(t));
-    goTo.current = "pick-time";
-    setTimes(left);
-    setNoTimes(left.length === 0);
-    setPicked("");
-    rememberHer(leadId, { slot: "" });
-    setTaken(true);
-    setPaying(false);
-    readTimes(true);
-  };
-  // The payment page and the times each open at their top, with the keyboard there.
-  useLayoutEffect(() => {
-    const el = goTo.current && document.getElementById(goTo.current);
-    goTo.current = null;
-    el?.focus({ preventScroll: true });
-    el?.scrollIntoView({ block: "start", behavior: "instant" });
-  }, [paying]);
-  // Someone at home decides with her: the score screen asks her to pick a time
-  // they can join. A return visit has no taps, so it reads the answer this
-  // device kept at the gate. It changes no gate: she can always book.
-  const together = partnerAskedAfter(a) !== null || (resumed && decidesTogether(recallMoneyDecision()));
+    if (why === "no_times" && !noScore) setNoTimes(true);
+  }, [noScore]);
   // She can book and said she will come alone: her score asks her to talk at
   // home first, and everything under it that books waits until she asks to
   // book. A return visit has no taps, so it is never asked there.
@@ -910,7 +818,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // Whether she has a thyroid report, for the offer on /session-booked.
     if (a.report) rememberReport(a.report.startsWith("Yes"));
     // Her question, for her link, the payment page and the booked page.
-    rememberHer(id, { question: a.pattern ?? "", tablet: a.diagnosis === ON_TABLET, noReport: !!a.report && !a.report.startsWith("Yes"), slot: "" });
+    rememberHer(id, { question: a.pattern ?? "", noReport: !!a.report && !a.report.startsWith("Yes") });
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
     // Clarity session tag (app/lib/clarity): the stage only, never her answers.
     clarityTag("funnel_stage", "quiz_completed");
@@ -944,8 +852,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         }
       : { key: q.id, line: q.q, options: q.options, shown: q.shown, grid: GRID.has(q.id), prev: a[q.id] };
   const turnKey = `${phase}:${turn?.key ?? ""}`;
-  const note = (turn && NOTES[turn.key]) ?? "";
-  const hint = (turn && HINTS[turn.key]) ?? "";
 
   // "3 of 12" (owner, 6-Dec-2026), counted off the list itself, so adding a
   // question can never leave a stale total. The follow-up shares the place of
@@ -956,20 +862,16 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   const announce =
     phase === "ask" && turn
-      ? [note, turn.line, hint].filter(Boolean).join(" ")
+      ? turn.line
       : phase === "gate"
         ? GATE_ASK
         : phase === "reading" || resumeLoading
           ? READING_LINE
-          : paying
-            ? "Step 3 of 3"
-            : taken && !noTimes
-              ? "That time was just taken. Pick another time."
-            : noScore
-              ? welcomeBackLine(resumeInit?.name ?? "", booking)
-              : (offerOver || taken) && noTimes
-                ? "New times open soon."
-                : scoreSentence(score100, shownHits);
+          : noScore
+            ? welcomeBackLine(resumeInit?.name ?? "", booking)
+            : offerOver && noTimes
+              ? "New times open soon."
+              : scoreSentence(score100, shownHits);
 
   /** The screen she is leaving, copied and slid out over the new one so the
    *  two pass each other. A still copy: inert, hidden from screen readers,
@@ -1075,7 +977,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     focusNext.current = "phone";
     // The pay step starts again with her score, and so does the offer around it.
     setOfferOver(false);
-    setPaying(false);
     setReading(false);
     setDir("back");
     setI(QUESTIONS.length);
@@ -1265,13 +1166,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         )}
       </p>
     ) : null;
-    // On a return visit her taps are gone, so the page cannot know whether she
-    // has a report. One line that fits both sits above the booking instead.
-    const resumeNote = resumed ? (
-      <p className={`tp-note mx-auto mb-6 w-full max-w-[560px] text-left leading-[var(--lh-body)] text-[var(--t2)] text-[length:var(--fs-2xs)]`}>
-        {RESUME_NOTE}
-      </p>
-    ) : null;
     // Her quiz answers, for the sheet columns.
     const bookingAnswers = {
       age: a.age ?? "",
@@ -1292,25 +1186,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
-    // Her question: from her tap, or on her link from what this device kept.
-    // Unknown stays unknown: then nothing on the screen speaks of it.
-    const hers = herQuestion(resumed ? kept?.question : a.pattern);
+    // The book that fits the question she picked stands first. On her link it is
+    // read from what this device kept.
+    const first = herQuestion(resumed ? kept?.question : a.pattern)?.book;
     const noReport = a.report ? !hasReport : kept?.question ? kept.noReport : recallNoReport();
-    // The payment page: for the time she picked, or with no list of times to pick from.
-    const payPlace = (
+    // Nothing to pay while her score asks her to talk at home first, while no
+    // call time is open, or while the answer about the books is on its way.
+    const payPlace = booking && !askTalk && !noTimes && !cardWaits ? (
       <BookingPlace onReach={reachForm}>
-        <CallOffer
-          heading="h1"
-          step={paying}
-          time={paying ? longTimeLabel(picked) : undefined}
-          onChange={changeTime}
-          locked={opening}
-          question={hers?.ask}
-          first={hers?.book}
-          books={offer}
-          noReport={noReport}
-          over={offerOver}
-        >
+        <CallOffer heading="h1" first={first} books={offer} noReport={noReport} over={offerOver}>
           <ScheduleClient
             wrapper="div"
             bare
@@ -1318,39 +1202,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             existingLeadId={leadId || undefined}
             initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
             extraAnswers={bookingAnswers}
-            slot={paying ? picked : undefined}
-            email={email}
-            onEmail={setEmail}
-            onTimeTaken={timeTaken}
-            onBusy={setOpening}
             onNoPay={noPay}
           />
         </CallOffer>
       </BookingPlace>
-    );
-    if (booking && paying) return <Shell announce={announce}>{payPlace}</Shell>;
-    const below = booking ? (
-      <>
-        {hers && <AnswerBlock question={hers} tablet={resumed ? !!kept?.tablet : a.diagnosis === ON_TABLET} noReport={noReport} />}
-        {!askTalk && !unread && (
-          <>
-            {!noTimes && resumeNote}
-            <TimePicker
-              half={!!hers}
-              state={noTimes ? "none" : times ? "open" : "loading"}
-              times={times ?? []}
-              picked={picked}
-              together={together}
-              taken={taken}
-              onPick={pickTime}
-              onNoneLeft={() => setUnread(true)}
-            />
-          </>
-        )}
-      </>
     ) : null;
     return (
-      <Shell announce={announce}>
+      <Shell announce={announce} at={booking ? 2 : null}>
         {/* With a score this is only the point the page scrolls to: the top of
             the score picture. Without one it holds the welcome-back line. */}
         <div ref={stageRef} className={noScore ? `${s.stage} ${s.plain} ${s.scoreLine}` : undefined}>
@@ -1368,7 +1226,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             total={MARKER_COUNT}
             markers={resumed ? null : ms}
             mode={mode}
-            below={below}
+            noTimes={noTimes}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
             range={a.budget}
             under={sentLine}
@@ -1381,8 +1239,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             {COACHING_LINE}
           </p>
         )}
-
-        {noScore && below}
 
         {already ? (
           // Already booked (her resume link, after she booked). No link to
@@ -1507,7 +1363,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               </a>
             </p>
           </div>
-        ) : booking && !askTalk && unread && !cardWaits ? payPlace : null}
+        ) : payPlace}
       </Shell>
     );
   }
@@ -1540,12 +1396,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         <div ref={turnRef} key={turnKey} className={s.turn}>
           {turn ? (
             <>
-              <p className={s.part}>{partAt(i)}</p>
-              {note && <p className={s.note}>{note}</p>}
               <h2 className={s.ask} data-ask>
                 {turn.line}
               </h2>
-              {hint && <p className={s.hint}>{hint}</p>}
               <div
                 className={turn.grid ? s.grid : s.list}
                 role="group"
@@ -1647,8 +1500,18 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
 /** Cream to the edges (the page is cream too), so the quiz never sits in a
  *  white block. `announce` is the polite live region for screen readers. */
-function Shell({ children, announce }: { children: React.ReactNode; announce?: string }) {
+/** `at`: the step she is on. null where no payment follows: no steps are shown. */
+function Shell({ children, announce, at = 1 }: { children: React.ReactNode; announce?: string; at?: 1 | 2 | null }) {
   return (
+    <>
+    <header className="mx-auto flex w-full max-w-[600px] items-center justify-between gap-4 pl-5 pr-5 pt-3">
+      {at ? <FunnelSteps at={at} /> : <span />}
+      <a href="/decode" className={s.close} aria-label="Leave the quiz and go back to the page">
+        <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+          <path d="M1.5 1.5l11 11M12.5 1.5l-11 11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      </a>
+    </header>
     <section id="quiz" className={s.root} style={{ scrollMarginTop: 12 }}>
       {/* Takes her lead id out of the address while the page is still being
           parsed, before GTM runs (lib/lead-link.ts). */}
@@ -1660,5 +1523,6 @@ function Shell({ children, announce }: { children: React.ReactNode; announce?: s
       )}
       {children}
     </section>
+    </>
   );
 }

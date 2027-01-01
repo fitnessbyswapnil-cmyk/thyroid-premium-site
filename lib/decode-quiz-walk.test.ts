@@ -5,16 +5,14 @@
  * JavaScript (as lib/score-screen.test.ts does), its hooks come from the small
  * runtime below, and its lib/ imports are the real files. What it would send
  * (the post, Lead, the dataLayer) and the cards it hands over to (ScoreReport,
- * AnswerBlock, TimePicker, CallOffer, BookingPlace, ScheduleClient) are
- * stand-ins that record.
+ * CallOffer, BookingPlace, ScheduleClient, FunnelSteps) are stand-ins that record.
  *
  * What it holds:
  *  - her own question comes first. A tap on /decode answers its own question,
  *    found by id, and the quiz does not ask it again;
- *  - her question is on every screen after the gate, and in nothing that is sent
- *    to Meta or the dataLayer;
- *  - she picks a time under her score and pays on the page that opens with it.
- *    With no list of times she pays first;
+ *  - her question is in nothing that is sent to Meta or the dataLayer;
+ *  - the payment stands straight under her score. She picks no time in the quiz;
+ *  - the steps on top: the quiz, then the payment;
  *  - the gate asks for her name and number only, and her tap sends once;
  *  - "Change it" is for the number only: Back is her score, and a second
  *    submission is the same lead, the same answers and no second Lead;
@@ -25,7 +23,7 @@
  *    her phone kept only while the server has no answer;
  *  - with no free time in the calendar there is nothing to pay for;
  *  - "Talk at home first." is asked only of a woman who can book and said she
- *    will come alone, and hides the times until she asks to book;
+ *    will come alone, and hides the payment until she asks to book;
  *  - the 4 books are on the payment page only on a clear yes, and never appear
  *    under her once she has reached the card.
  *
@@ -39,12 +37,11 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { PROGRESS_KEY } from "./decode-quiz-progress.ts";
-import { recallMoneyDecision, rememberMoneyDecision } from "./booked-page-family.ts";
+import { recallMoneyDecision } from "./booked-page-family.ts";
 import { BUDGET_30_TO_50, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { PARTNER_ON_CALL_QUESTION as BRING_THEM } from "./decode-commitment.ts";
 import { FIRST_ANSWER_KEY } from "./first-answer.ts";
-import { longTimeLabel } from "./free-times.ts";
-import { HER_QUESTIONS, TIRED, herQuestion, recallHer, rememberHer } from "./her-question.ts";
+import { HER_QUESTIONS, TIRED, herQuestion } from "./her-question.ts";
 import { FIRST_QUESTION } from "../app/decode/first-question.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -66,8 +63,7 @@ const STUBS: Record<string, string> = {
     "export const postWithBotCheck = (...x) => globalThis.__walk.post(...x); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
   "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
-  "./AnswerBlock": "export default function AnswerBlock() {}",
-  "./TimePicker": "export default function TimePicker() {}",
+  "@/app/components/FunnelSteps": "export default function FunnelSteps() {}",
   "@/app/components/CallOffer": "export default function CallOffer() {}",
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
   "./DecodeQuiz.module.css": "export default new Proxy({}, { get: (_, k) => String(k) });",
@@ -242,8 +238,8 @@ class Visit {
     if (Array.isArray(at)) return at.flatMap((x) => this.under(x));
     if (!at || typeof at !== "object" || !("props" in at)) return [];
     const el = at as El;
-    // Handed to the score screen: `below`, the answer and the times, and `under`, "Change it".
-    return [el, ...this.under(el.props.children), ...this.under(el.props.below), ...this.under(el.props.under)];
+    // Handed to the score screen: `under`, "Change it".
+    return [el, ...this.under(el.props.children), ...this.under(el.props.under)];
   }
   text(at: unknown): string {
     if (Array.isArray(at)) return at.map((x) => this.text(x)).join("");
@@ -326,11 +322,6 @@ class Visit {
     (fn as (...x: unknown[]) => void)(...x);
     await this.settle();
   }
-  /** Taps the first open time, when there are times to pick from. */
-  async pickTime() {
-    const picker = this.card("TimePicker");
-    if (picker?.state === "open") await this.call("TimePicker", "onPick", (picker.times as string[])[0]);
-  }
 }
 
 /** The words on the button for a stored value. */
@@ -408,21 +399,14 @@ test("Back reaches every question, the one from /decode too, and a new answer re
   assert.equal(v.posts[0].struggleDuration, FIRST_QUESTION.options[3]);
 });
 
-test("the 3 parts and the 3 lines above a question", () => {
-  const LINES = ["Noted. That is your first question on the call.", "Your answer helps me plan. I tell you the fee on the call.", "Last question."];
-  const PARTS = ["Your story", "About you", "Your next step"];
+test("a question screen holds the question, the answers and Back, and no other line", () => {
   const v = new Visit();
-  const seen: Record<string, string[]> = {};
-  const parts: string[] = [];
   while (v.options.length) {
-    parts.push(PARTS.filter((p) => v.words.includes(p)).join());
-    const line = LINES.filter((l) => v.words.includes(l));
-    if (line.length) seen[v.ask] = line;
-    if (v.ask === HERS) assert.ok(v.words.includes("Pick one. We start your call with it."));
+    const rest = v.words.replace(v.ask, "").replace(/Back/, "");
+    const answers = v.options.map((el) => v.text(el)).join("");
+    assert.match(rest.replace(answers, ""), /^(\d+ of \d+)?$/, v.ask);
     v.tap(v.ask === DECISION ? ALONE : v.text(v.options[0]).replace(/^\d/, ""));
   }
-  assert.deepEqual(seen, { [THYROID]: [LINES[0]], [BUDGET]: [LINES[1]], [TIMING]: [LINES[2]] });
-  assert.deepEqual(parts, [...Array(4).fill(PARTS[0]), ...Array(5).fill(PARTS[1]), ...Array(3).fill(PARTS[2])]);
 });
 
 // ── The gate ────────────────────────────────────────────────────────────────
@@ -500,7 +484,6 @@ test("Change it, then Back: her score as it was, and no question on the way", as
     assert.deepEqual(v.alerts, []);
     assert.equal(v.id("gate-phone").props.value, "9000000001");
     v.press(v.button("Back"));
-    await v.pickTime();
     const card = v.card("ScheduleClient")!;
     assert.deepEqual(card.initial, { name: "Test", phone: "9000000001" }, "the booking card holds what she sent");
     assert.equal(card.existingLeadId, v.posts[0].leadId);
@@ -548,11 +531,10 @@ test("a sent quiz leaves no taps on the phone to reopen; a fresh quiz is allowed
 });
 
 const talkFirst = (v: Visit) => typeof v.card("ScoreReport")!.talkFirst === "function";
-/** What she can book with right now: the times to pick from, and the pay step. */
-const bookingShown = (v: Visit) => [v.card("TimePicker")?.state === "open", !!v.card("ScheduleClient")];
-const TIMES_ONLY = [true, false], PAY_STEP = [false, true], NEITHER = [false, false];
-/** Whether she reaches the pay step, picking the first time where there is one to pick. */
-const canPay = async (v: Visit) => { await v.pickTime(); return !!v.card("ScheduleClient"); };
+/** What stands under her score to pay with. */
+const bookingShown = (v: Visit) => [!!v.card("BookingPlace"), !!v.card("ScheduleClient")];
+const PAY_STEP = [true, true], NEITHER = [false, false];
+const canPay = (v: Visit) => !!v.card("ScheduleClient");
 /** Back on her link, with her row and then the calendar read. */
 const onLink = async (o: VisitOptions) => {
   const v = new Visit({ link: "dq_1_test", ...o });
@@ -572,7 +554,6 @@ test("each range, then a shared decision: the follow-up comes straight after the
       assert.equal(v.asked.filter((q) => q === BRING_THEM).length, 1);
       const [post] = v.posts;
       assert.deepEqual([post.budget, post.decisionMaker, post.partnerOnCall, post.gateOutcome], [range, SHARED, stored, "eligible"]);
-      assert.equal(v.card("TimePicker")?.together ?? true, true, "said with the times, where they are shown");
       assert.equal(recallMoneyDecision(undefined, device), SHARED, "what the booked page reads");
     }
   }
@@ -586,7 +567,6 @@ test("each range, then she decides on her own: the follow-up is never asked", as
     assert.ok(!v.asked.includes(BRING_THEM));
     const [post] = v.posts;
     assert.deepEqual([post.budget, post.decisionMaker, post.partnerOnCall, post.gateOutcome], [range, ALONE, "", "eligible"]);
-    assert.equal(v.card("TimePicker")!.together, false);
     assert.equal(recallMoneyDecision(undefined, device), ALONE);
   }
 });
@@ -602,7 +582,7 @@ test("each range with each start time: only 'Just exploring for now' keeps the b
       const score = v.card("ScoreReport")!;
       assert.equal(score.mode, books ? "book" : "later", said);
       assert.equal(v.fetched.includes("/api/free-times"), books, said);
-      assert.deepEqual(bookingShown(v), books ? TIMES_ONLY : NEITHER, said);
+      assert.deepEqual(bookingShown(v), books ? PAY_STEP : NEITHER, said);
       assert.deepEqual([v.posts.length, v.leads.length], [1, 1], "one lead, one Lead, either way");
     }
   }
@@ -663,8 +643,7 @@ const plain = (card: Obj | null, ...without: string[]) =>
  *  question, her answers for the sheet and her lead id. */
 const screens = async (v: Visit) => {
   const seen = {
-    score: plain(v.card("ScoreReport"), "score100", "hits", "markers", "under", "below"),
-    times: plain(v.card("TimePicker")),
+    score: plain(v.card("ScoreReport"), "score100", "hits", "markers", "under"),
     asksToTalk: talkFirst(v),
   };
   const pays = await canPay(v);
@@ -735,7 +714,6 @@ test("back on her link: the server's answer replaces what her phone kept, in eit
 test("back on her link after 'No' to the thyroid question: the booking card knows it", async () => {
   for (const askThyroid of [true, undefined]) {
     const v = await onLink({ row: { found: true, patternScore: 43, gate: "", ...(askThyroid ? { askThyroid } : {}) } });
-    await v.pickTime();
     assert.equal(v.card("ScheduleClient")!.presetThyroid === "No", !!askThyroid);
   }
 });
@@ -757,289 +735,94 @@ test("back on her link with no answer from the server: what her phone kept stand
   }
 });
 
-// ── Her question, after the gate ────────────────────────────────────────────
-
-const NO_REPORT = "No, I have not done one";
-
-test("each of the 5 questions: its stored value in her row, the answer under her score, and its book on the payment page", async () => {
-  for (const h of HER_QUESTIONS) {
-    const v = new Visit({ books: ON });
-    await v.toScore([h.stored, ALONE]);
-    assert.equal(v.posts[0].biggestChallenge, h.stored);
-    assert.equal((v.card("AnswerBlock")!.question as typeof h).stored, h.stored);
-    assert.equal(v.card("TimePicker")!.half, true, "the times are for the rest of it");
-    await v.pickTime();
-    const offer = v.card("CallOffer")!;
-    assert.deepEqual([offer.question, offer.first], [h.ask, h.book]);
-    assert.equal((v.card("ScheduleClient")!.extraAnswers as Obj).biggestChallenge, h.stored);
-  }
-});
-
-test("the answer knows about her tablet and her report", async () => {
-  for (const [thyroid, tablet] of [["Yes, hypothyroid and on medication", true], ["Yes, hypothyroid but not on medication", false], ["Not tested, but I think so", false]] as const) {
-    for (const [report, noReport] of [["Yes, from the last 6 months", false], ["Yes, but it is older", false], [NO_REPORT, true]] as const) {
-      const v = new Visit();
-      await v.toScore([thyroid, report]);
-      const { tablet: t, noReport: n } = v.card("AnswerBlock")!;
-      assert.deepEqual([t, n], [tablet, noReport], `${thyroid}, ${report}`);
-    }
-  }
-});
-
-test("back on her link on the same phone: her question, tablet and report are still known; on another phone nothing is guessed", async () => {
-  const v = new Visit();
-  await v.toScore([TIRED, "Yes, hypothyroid and on medication", NO_REPORT, ALONE]);
-  const link = v.posts[0].leadId as string;
-  const row = { found: true, patternScore: 43 };
-  const same = await onLink({ link, row, samePhone: true });
-  const { question, tablet, noReport } = same.card("AnswerBlock")!;
-  assert.deepEqual([(question as Obj).stored, tablet, noReport], [TIRED, true, true]);
-  assert.equal(same.card("TimePicker")!.half, true);
-  await same.pickTime();
-  assert.equal(same.card("CallOffer")!.question, herQuestion(TIRED)!.ask);
-
-  // Another woman's link on this phone, and her own link on a new phone.
-  for (const o of [{ link: "dq_2_test", row, samePhone: true }, { link, row }]) {
-    const other = await onLink(o);
-    assert.equal(other.card("AnswerBlock"), null);
-    assert.equal(other.card("TimePicker")!.half, false, "no half answer above the times");
-    await other.pickTime();
-    const offer = other.card("CallOffer")!;
-    assert.deepEqual([offer.question, offer.first], [undefined, undefined]);
-  }
-});
-
-test("her question, her time and her email go into no event, no Lead, no identity and no address", async () => {
-  for (const h of HER_QUESTIONS) {
-    const v = new Visit({ books: ON, tapped: FIRST_QUESTION.options[0] });
-    await v.toScore([h.stored, ALONE]);
-    await v.pickTime();
-    await v.call("ScheduleClient", "onEmail", "test@example.test");
-    const sent = JSON.stringify([v.layer, v.leads, v.identities, v.fetched]);
-    for (const secret of [h.stored, h.ask, OPEN_TIME, longTimeLabel(OPEN_TIME), "test@example.test"]) assert.ok(!sent.includes(secret), secret);
-    assert.ok(!JSON.stringify(v.posts).includes(OPEN_TIME), "the gate was sent before she picked");
-  }
-});
-
-// ── Her time, then the payment page ─────────────────────────────────────────
-
-test("she picks a time under her score, and the payment page opens with it", async () => {
-  const v = new Visit();
-  await v.toScore([ALONE]);
-  assert.deepEqual(bookingShown(v), TIMES_ONLY, "nothing to pay before she has a time");
-  const picker = v.card("TimePicker")!;
-  assert.deepEqual([picker.times, picker.picked, picker.taken], [[OPEN_TIME, LATER_TIME], "", false]);
-  for (const gone of ["pay", "over", "cardWaits", "together", "noTimes"]) assert.ok(!(gone in v.card("ScoreReport")!), gone);
-  const before = v.layer.length;
-  await v.call("TimePicker", "onPick", LATER_TIME);
-  assert.deepEqual(bookingShown(v), PAY_STEP);
-  assert.equal(v.card("ScoreReport"), null, "a page of its own");
-  const offer = v.card("CallOffer")!;
-  assert.deepEqual([offer.time, offer.step, offer.over], [longTimeLabel(LATER_TIME), true, false]);
-  assert.equal((offer.children as El).props, v.card("ScheduleClient"));
-  const card = v.card("ScheduleClient")!;
-  assert.deepEqual([card.slot, card.email, card.bare], [LATER_TIME, "", true]);
-  assert.equal(recallHer(v.posts[0].leadId as string, Date.now(), device)?.slot, LATER_TIME, "kept for her link");
-  assert.deepEqual([v.posts.length, v.leads.length, v.layer.length], [1, 1, before], "her tap on a time sends nothing");
-});
-
-test("Change: the times again with hers marked, and her email is still there with the new one", async () => {
-  const v = new Visit();
-  await v.toScore([ALONE]);
-  await v.pickTime();
-  await v.call("ScheduleClient", "onEmail", "test@example.test");
-  await v.call("CallOffer", "onChange");
-  assert.deepEqual(bookingShown(v), TIMES_ONLY);
-  assert.ok(v.card("ScoreReport"), "under her score");
-  assert.deepEqual([v.card("TimePicker")!.picked, v.card("TimePicker")!.taken], [OPEN_TIME, false]);
-  await v.call("TimePicker", "onPick", LATER_TIME);
-  const card = v.card("ScheduleClient")!;
-  assert.deepEqual([card.slot, card.email], [LATER_TIME, "test@example.test"]);
-});
-
-/** How often the page has asked for the call times. */
-const timesRead = (v: Visit) => v.fetched.filter((u) => u === "/api/free-times").length;
-/** Answers that are no list of times. */
-const NO_LIST = [{ times: [], failed: true }, { times: [LATER_TIME], failed: true }, "down", {}, { times: "none" }] as const;
-
-test("her time was taken before she paid: the times again without it, a line that says so, and the next pick goes on", async () => {
-  // The list is asked for again and may still hold the time that is gone.
-  const o: VisitOptions = { calendar: { times: [OPEN_TIME, LATER_TIME] } };
-  const v = new Visit(o);
-  await v.toScore([ALONE]);
-  await v.pickTime();
-  assert.equal(timesRead(v), 1);
-  await v.call("ScheduleClient", "onTimeTaken");
-  assert.equal(timesRead(v), 2, "asked for again, once");
-  assert.deepEqual(bookingShown(v), TIMES_ONLY);
-  const picker = v.card("TimePicker")!;
-  assert.deepEqual([picker.taken, picker.picked, picker.times], [true, "", [LATER_TIME]]);
-  assert.equal(recallHer(v.posts[0].leadId as string, Date.now(), device)?.slot, "", "not offered again on her link");
-  await v.pickTime();
-  assert.equal(v.card("ScheduleClient")!.slot, LATER_TIME);
-  // It was the last one: nothing to pay for.
-  o.calendar = { times: [LATER_TIME] };
-  await v.call("ScheduleClient", "onTimeTaken");
-  assert.equal(timesRead(v), 3);
-  assert.deepEqual([v.card("TimePicker")!.state, v.card("ScheduleClient")], ["none", null]);
-});
-
-test("two times taken in a row: neither comes back, though the list still holds both", async () => {
-  const third = new Date(Date.parse(LATER_TIME) + 86_400_000).toISOString();
-  const v = new Visit({ calendar: { times: [OPEN_TIME, LATER_TIME, third] } });
-  await v.toScore([ALONE]);
-  for (const left of [[LATER_TIME, third], [third]]) {
-    await v.pickTime();
-    await v.call("ScheduleClient", "onTimeTaken");
-    assert.deepEqual(v.card("TimePicker")!.times, left);
-  }
-});
-
-test("while the payment opens her time cannot be changed, and it can again after", async () => {
-  const v = new Visit();
-  await v.toScore([ALONE]);
-  await v.pickTime();
-  for (const busy of [false, true, false]) {
-    await v.call("ScheduleClient", "onBusy", busy);
-    assert.equal(v.card("CallOffer")!.locked, busy);
-  }
-});
-
-test("after a taken time the new list is the one she sees: a time that opened is in it, one that closed is not", async () => {
-  const opened = new Date(Date.parse(LATER_TIME) + 86_400_000).toISOString();
-  for (const [times, state] of [[[opened], "open"], [[LATER_TIME, opened], "open"], [[OPEN_TIME, opened], "open"], [[], "none"]] as const) {
-    const o: VisitOptions = {};
-    const v = new Visit(o);
-    await v.toScore([ALONE]);
-    await v.pickTime();
-    o.calendar = { times };
-    await v.call("ScheduleClient", "onTimeTaken");
-    const picker = v.card("TimePicker")!;
-    assert.deepEqual([picker.state, picker.times, picker.picked, picker.taken], [state, times.filter((t) => t !== OPEN_TIME), "", true], JSON.stringify(times));
-    assert.equal(v.card("ScheduleClient"), null);
-  }
-});
-
-test("after a taken time a failed read changes nothing: the times she had without it, and never a payment without a time", async () => {
-  for (const calendar of [...NO_LIST, new Promise(() => {}) as unknown as Obj]) {
-    const said = JSON.stringify(calendar);
-    for (const [had, left, state] of [[[OPEN_TIME, LATER_TIME], [LATER_TIME], "open"], [[OPEN_TIME], [], "none"]] as const) {
-      const o: VisitOptions = { calendar: { times: had } };
-      const v = new Visit(o);
-      await v.toScore([ALONE]);
-      await v.pickTime();
-      o.calendar = calendar as Obj | "down";
-      await v.call("ScheduleClient", "onTimeTaken");
-      assert.equal(timesRead(v), 2, said);
-      assert.equal(v.card("ScheduleClient"), null, said);
-      const picker = v.card("TimePicker")!;
-      assert.deepEqual([picker.state, picker.times, picker.picked, picker.taken], [state, left, "", true], said);
-      if (!left.length) continue;
-      await v.pickTime();
-      assert.equal(v.card("ScheduleClient")!.slot, LATER_TIME, said);
-    }
-  }
-});
-
-test("back on her link: the time she had is marked while it is open, and never used once it is not", async () => {
-  for (const patternScore of [43, null]) {
-    for (const [had, picked] of [[LATER_TIME, LATER_TIME], ["2026-12-01T05:30:00.000Z", ""], ["not a time", ""]]) {
-      device = memory();
-      rememberHer("dq_1_test", { slot: had }, Date.now(), device);
-      const v = await onLink({ row: { found: true, patternScore }, samePhone: true });
-      assert.deepEqual(bookingShown(v), TIMES_ONLY, had);
-      assert.equal(v.card("TimePicker")!.picked, picked, had);
-    }
-  }
-});
-
-test("while the times are on their way there is nothing to pay", async () => {
-  const v = new Visit({ calendar: new Promise(() => {}) as unknown as Obj });
-  await v.toScore([ALONE]);
-  assert.deepEqual([v.card("TimePicker")!.state, v.card("ScheduleClient")], ["loading", null]);
-});
-
-test("no free time in the calendar: her score and her answer, and nothing to pay", async () => {
-  for (const her of [[ALONE], [SHARED, "Yes, I can bring them"], [NO_REPORT]]) {
+test("no free time in the calendar: her score, and nothing to book or pay under it", async () => {
+  for (const her of [[ALONE], [SHARED, "Yes, I can bring them"], ["No, I have not done one"]]) {
     const v = new Visit({ calendar: { times: [] } });
     await v.toScore(her);
-    assert.deepEqual([v.card("ScoreReport")!.mode, v.card("TimePicker")!.state, v.card("ScheduleClient")], ["book", "none", null], her.join(", "));
-    assert.ok(v.card("AnswerBlock"));
+    assert.deepEqual([v.card("ScoreReport")!.mode, v.card("ScoreReport")!.noTimes], ["book", true]);
+    assert.deepEqual(bookingShown(v), [false, false], her.join(", "));
     assert.deepEqual([v.posts.length, v.leads.length], [1, 1], "still a lead, still one Lead");
   }
   // On her link too, and after "Talk at home first."
-  const back = await onLink({ row: { found: true, patternScore: 43 }, calendar: { times: [] } });
-  assert.deepEqual([back.card("TimePicker")!.state, back.card("ScheduleClient")], ["none", null]);
+  const back = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, calendar: { times: [] } });
+  await back.settle(); // her row
+  await back.settle(); // then the calendar
+  assert.deepEqual([back.card("ScoreReport")!.noTimes, ...bookingShown(back)], [true, false, false]);
   const alone = new Visit({ calendar: { times: [] } });
   await alone.toScore([SHARED, COMES_ALONE]);
-  await alone.call("ScoreReport", "talkFirst");
-  assert.deepEqual([alone.card("TimePicker")!.state, alone.card("ScheduleClient")], ["none", null]);
+  assert.equal(talkFirst(alone), true);
+  (alone.card("ScoreReport")!.talkFirst as () => void)();
+  await alone.settle();
+  assert.deepEqual([talkFirst(alone), ...bookingShown(alone)], [false, false, false]);
 });
 
-test("the times could not be read: no calendar, and she pays first and picks after", async () => {
-  for (const calendar of [{ times: [], failed: true }, "down", {}, { times: "none" }, { times: ["not a time"] }] as const) {
-    const visits = [new Visit({ calendar: calendar as Obj | "down" })];
-    await visits[0].toScore([ALONE]);
-    for (const patternScore of [43, null]) visits.push(await onLink({ calendar: calendar as Obj | "down", row: { found: true, patternScore } }));
-    for (const v of visits) {
-      const said = JSON.stringify(calendar);
-      assert.equal(v.card("TimePicker"), null, said);
-      assert.deepEqual(bookingShown(v), PAY_STEP, said);
-      assert.deepEqual([v.card("ScheduleClient")!.slot, v.card("CallOffer")!.time], [undefined, undefined], said);
-    }
+test("a calendar that could not be read, or holds a time, leaves the booking where it was", async () => {
+  for (const calendar of [{ times: [], failed: true }, "down", {}, { times: "none" }, { times: ["not a time"] }, { times: [OPEN_TIME] }] as const) {
+    const v = new Visit({ calendar: calendar as Obj | "down" });
+    await v.toScore([ALONE]);
+    assert.equal(v.card("ScoreReport")!.noTimes, false, JSON.stringify(calendar));
+    assert.deepEqual(bookingShown(v), [true, true], JSON.stringify(calendar));
   }
 });
 
-test("every time passed while the page was open: an old time is never paid for", async () => {
-  const v = new Visit();
-  await v.toScore([ALONE]);
-  await v.call("TimePicker", "onNoneLeft");
-  assert.deepEqual(bookingShown(v), PAY_STEP);
-  assert.equal(v.card("ScheduleClient")!.slot, undefined);
+test("under her score she picks no time: the payment stands at once, and she picks after paying", async () => {
+  for (const o of [{}, { calendar: "down" }, { books: { on: true } }] as VisitOptions[]) {
+    const v = new Visit(o);
+    await v.toScore([]);
+    assert.deepEqual(bookingShown(v), [true, true], JSON.stringify(o));
+    assert.ok(!("slot" in v.card("ScheduleClient")!), "the card holds no time");
+  }
+  for (const patternScore of [43, null]) {
+    const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore } });
+    await v.settle();
+    await v.settle();
+    assert.deepEqual(bookingShown(v), [true, true], `on her link, stored score ${patternScore}`);
+  }
 });
 
-test("paying first, and the calendar turns out full: the payment goes, and no open time is said in its place", async () => {
-  // No list could be read, or every time in it has passed.
-  for (const calendar of [...NO_LIST, undefined]) {
-    const said = JSON.stringify(calendar);
-    const v = new Visit({ calendar: calendar as Obj | "down" | undefined });
-    await v.toScore([ALONE]);
-    if (!calendar) await v.call("TimePicker", "onNoneLeft");
-    assert.deepEqual(bookingShown(v), PAY_STEP, said);
-    await v.call("ScheduleClient", "onNoPay", "no_times");
-    assert.deepEqual([v.card("TimePicker")?.state, count(v, "ScheduleClient"), count(v, "CallOffer")], ["none", 0, 0], said);
-    assert.equal(timesRead(v), 1, said);
+/** The step on top of the screen, or null where there are no steps. */
+const step = (v: Visit) => v.card("Shell")!.at ?? 1;
+
+test("the steps on top: the quiz until her score, then the payment, and none where nothing is booked", async () => {
+  const v = new Visit();
+  assert.equal(step(v), 1);
+  await v.toScore([ALONE]);
+  assert.equal(step(v), 2);
+  v.press(v.button("Change it"));
+  assert.equal(step(v), 1, "back at the gate");
+  for (const her of [[BUDGET_NOT_NOW], ["Just exploring for now"]]) {
+    const not = new Visit();
+    await not.toScore(her);
+    assert.equal(not.card("Shell")!.at, null, her.join());
   }
 });
 
 // ── "Talk at home first." ───────────────────────────────────────────────────
 
-test("she can book and will come alone: her answer stands, and the times wait until she asks to book", async () => {
-  for (const her of [...BUDGET_RANGES.map((range) => [range, SHARED, COMES_ALONE]), [SHARED, COMES_ALONE, NO_REPORT]]) {
-    for (const calendar of [undefined, "down"] as const) {
-      const v = new Visit({ calendar });
-      await v.toScore(her);
-      const shows = calendar ? PAY_STEP : TIMES_ONLY;
-      assert.equal(v.posts[0].partnerOnCall, "no");
-      assert.equal(v.card("ScoreReport")!.mode, "book");
-      assert.ok(v.card("AnswerBlock"));
-      assert.deepEqual([talkFirst(v), v.card("TimePicker"), v.card("ScheduleClient")], [true, null, null], her.join(", "));
-      // "Change it" and back: still waiting.
-      v.press(v.button("Change it"));
-      v.press(v.button("Back"));
-      assert.deepEqual([talkFirst(v), v.card("TimePicker"), v.card("ScheduleClient")], [true, null, null]);
-      // Her press shows the booking, and it stays.
-      await v.call("ScoreReport", "talkFirst");
-      assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, ...shows]);
-      v.press(v.button("Change it"));
-      v.press(v.button("Back"));
-      assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, ...shows]);
-      assert.equal(v.leads.length, 1);
-    }
+test("she can book and will come alone: the booking waits until she asks to book", async () => {
+  for (const her of [...BUDGET_RANGES.map((range) => [range, SHARED, COMES_ALONE]), [SHARED, COMES_ALONE, "No, I have not done one"]]) {
+    const v = new Visit();
+    await v.toScore(her);
+    assert.equal(v.posts[0].partnerOnCall, "no");
+    assert.equal(v.card("ScoreReport")!.mode, "book");
+    assert.equal(talkFirst(v), true, her.join(", "));
+    assert.deepEqual(bookingShown(v), [false, false]);
+    // "Change it" and back: still waiting.
+    v.press(v.button("Change it"));
+    v.press(v.button("Back"));
+    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [true, false, false]);
+    // Her press shows the booking, and it stays.
+    (v.card("ScoreReport")!.talkFirst as () => void)();
+    await v.settle();
+    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true]);
+    v.press(v.button("Change it"));
+    v.press(v.button("Back"));
+    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true]);
+    assert.equal(v.leads.length, 1);
   }
 });
 
-test("every other woman who can book sees the times straight away", async () => {
+test("every other woman who can book sees the booking straight away", async () => {
   for (const [her, stored] of BUDGET_RANGES.flatMap((range): [string[], string][] => [
     [[range, SHARED, "Yes, I can bring them"], "yes"],
     [[range, SHARED, "Not sure, I will try"], "unsure"],
@@ -1048,7 +831,7 @@ test("every other woman who can book sees the times straight away", async () => 
     const v = new Visit();
     await v.toScore(her);
     assert.equal(v.posts[0].partnerOnCall, stored);
-    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, ...TIMES_ONLY], her.join(", "));
+    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true], her.join(", "));
   }
 });
 
@@ -1057,156 +840,179 @@ test("a woman who cannot book is never asked it, and a fresh quiz asks again", a
     const v = new Visit();
     await v.toScore(her);
     assert.equal(v.posts[0].partnerOnCall, "no");
-    assert.deepEqual([talkFirst(v), v.card("TimePicker"), v.card("ScheduleClient")], [false, null, null], her.join(", "));
+    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, false, false], her.join(", "));
   }
   const v = new Visit();
   await v.toScore([SHARED, COMES_ALONE]);
-  await v.call("ScoreReport", "talkFirst");
+  (v.card("ScoreReport")!.talkFirst as () => void)();
+  await v.settle();
   const again = new Visit({ samePhone: true });
   await again.toScore([SHARED, COMES_ALONE]);
   assert.equal(talkFirst(again), true);
 });
 
-test("back on her link: the times straight away, whatever her row says about a partner, and nothing once she is booked", async () => {
-  for (const [row, booked] of [[{}, false], [{ partnerOnCall: "no" }, false], [{ booked: true }, true]] as const) {
-    const v = await onLink({ row: { found: true, patternScore: 43, ...row } });
+test("back on her link: the booking as today, whatever her row says about a partner", async () => {
+  for (const [row, booked] of [[{ found: true, patternScore: 43 }, false], [{ found: true, patternScore: 43, partnerOnCall: "no" }, false], [{ found: true, patternScore: 43, booked: true }, true]] as const) {
+    const v = new Visit({ link: "dq_1_test", row });
+    await v.settle();
+    await v.settle();
     assert.equal(talkFirst(v), false);
-    assert.deepEqual(bookingShown(v), booked ? NEITHER : TIMES_ONLY);
-    assert.equal(await canPay(v), !booked);
+    assert.deepEqual(bookingShown(v), booked ? [false, false] : [true, true]);
   }
 });
 
-test("back on her link: \"You decide together\" follows the answer her phone kept, today's or one from before 28-Dec-2026", async () => {
-  for (const [kept, together] of [[SHARED, true], [ALONE, false], [BUDGET_DISCUSS, true]] as const) {
-    device = memory();
-    rememberMoneyDecision(kept, Date.now(), device);
-    const v = await onLink({ row: { found: true, patternScore: 43 }, samePhone: true });
-    assert.equal(v.card("TimePicker")!.together, together, kept);
-    assert.equal(talkFirst(v), false, kept);
-  }
-});
-
-// ── The 4 books on the payment page ─────────────────────────────────────────
+// ── The offer with the 4 books ──────────────────────────────────────────────
 
 const ON = { on: true };
+const NO_REPORT = "No, I have not done one";
 const count = (v: Visit, name: string) => v.all().filter((el) => typeof el.type === "function" && el.type.name === name).length;
 
-test("the payment page stands once, with the books only on a clear yes", async () => {
-  for (const [books, offered] of [[ON, true], ...[{ on: false }, { on: "true" }, { on: 1 }, {}, null, 500, "down", new Promise(() => {})].map((x) => [x, false])] as [unknown, boolean][]) {
-    for (const calendar of [undefined, "down"] as const) {
-      const v = new Visit({ books, calendar });
-      await v.toScore([]);
-      await v.pickTime();
-      assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 1, 1]);
-      assert.equal(v.card("CallOffer")!.books, offered);
-      assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1);
-    }
+test("books not offered, or no clear yes: the same page with no word about the books", async () => {
+  for (const books of [{ on: false }, { on: "true" }, { on: 1 }, {}, null, 500, "down", new Promise(() => {})]) {
+    const v = new Visit({ books });
+    await v.toScore([]);
+    assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 1, 1]);
+    assert.equal(v.card("CallOffer")!.books, false);
+    assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1);
   }
 });
 
-test("the payment page knows whether she has a report, on her link from what this phone kept", async () => {
+test("each of the 5 questions: its stored value in her row, and its book first on the payment page", async () => {
+  for (const h of HER_QUESTIONS) {
+    const v = new Visit({ books: ON });
+    await v.toScore([h.stored, ALONE]);
+    assert.equal(v.posts[0].biggestChallenge, h.stored);
+    assert.equal(v.card("CallOffer")!.first, h.book);
+    const sent = JSON.stringify([v.layer, v.leads, v.identities, v.fetched]);
+    for (const secret of [h.stored, h.ask]) assert.ok(!sent.includes(secret), secret);
+    const row = { found: true, patternScore: 43 };
+    const link = v.posts[0].leadId as string;
+    assert.equal((await onLink({ link, row, books: ON, samePhone: true })).card("CallOffer")!.first, h.book, "on her link, kept on this phone");
+    assert.equal((await onLink({ link, row, books: ON })).card("CallOffer")!.first, undefined, "on another phone nothing is guessed");
+  }
+});
+
+test("books offered: the offer once, inside the one place the button lands, with the bare form in it", async () => {
   for (const [report, noReport] of [["Yes, from the last 6 months", false], ["Yes, but it is older", false], [NO_REPORT, true]] as const) {
     const v = new Visit({ books: ON });
     await v.toScore([report]);
-    await v.pickTime();
-    assert.equal(v.card("CallOffer")!.noReport, noReport, report);
-    const back = await onLink({ row: { found: true, patternScore: 43 }, samePhone: true });
-    await back.pickTime();
-    assert.equal(back.card("CallOffer")!.noReport, noReport, `${report}: kept on this device at the gate`);
+    assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 1, 1], report);
+    const offer = v.card("CallOffer")!;
+    assert.deepEqual([offer.noReport, offer.over, offer.id], [noReport, false, undefined], report);
+    assert.equal((offer.children as El).props, v.card("ScheduleClient"));
+    assert.equal(v.card("ScheduleClient")!.bare, true);
+    assert.deepEqual([offer.heading, offer.books], ["h1", true]);
   }
-  const back = await onLink({ row: { found: true, patternScore: 43 } });
-  await back.pickTime();
-  assert.equal(back.card("CallOffer")!.noReport, false, "on her link, with nothing kept on this device");
+  const back = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON });
+  await back.settle();
+  await back.settle();
+  assert.deepEqual([count(back, "CallOffer"), back.card("CallOffer")!.noReport], [1, false], "on her link, with nothing kept on this device");
+  for (const [report, noReport] of [[NO_REPORT, true], ["Yes, but it is older", false]] as const) {
+    await new Visit({ books: ON }).toScore([report]);
+    const samePhone = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON, samePhone: true });
+    await samePhone.settle();
+    await samePhone.settle();
+    assert.equal(samePhone.card("CallOffer")!.noReport, noReport, `${report}: kept on this device at the gate`);
+  }
 });
 
-test("no payment page: both not-nows, talk at home first, already booked", async () => {
+test("no pay button, no offer: both not-nows, talk at home first, no free time, already booked", async () => {
   for (const her of [[BUDGET_NOT_NOW], ["Just exploring for now"], [SHARED, COMES_ALONE]]) {
     const v = new Visit({ books: ON });
     await v.toScore(her);
-    assert.equal(await canPay(v), false, her.join());
     assert.equal(count(v, "CallOffer"), 0, her.join());
     assert.equal(v.fetched.includes("/api/books"), v.fetched.includes("/api/free-times"), "asked exactly when the times are");
+    if (!talkFirst(v)) continue;
+    (v.card("ScoreReport")!.talkFirst as () => void)();
+    await v.settle();
+    assert.equal(count(v, "CallOffer"), 1, "once she has asked to book");
   }
+  const full = new Visit({ books: ON, calendar: { times: [] } });
+  await full.toScore([]);
+  assert.equal(count(full, "CallOffer"), 0);
   for (const row of [{ booked: true }, { gate: "nurture_money" }, { gate: "nurture_timing" }]) {
-    const v = await onLink({ row: { found: true, patternScore: 43, ...row }, books: ON });
-    assert.equal(await canPay(v), false, JSON.stringify(row));
+    const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43, ...row }, books: ON });
+    await v.settle();
+    await v.settle();
     assert.equal(count(v, "CallOffer"), 0, JSON.stringify(row));
   }
 });
 
-test("the pay step loses its button: the page stops selling, and with no open time her score says so", async () => {
+test("the pay step loses its button: the offer stops selling, and with no open time the whole page says so", async () => {
   for (const why of ["not_for_me", "not_now", "booked", "no_times"]) {
-    for (const calendar of [undefined, "down"] as const) {
-      const v = new Visit({ books: ON, calendar });
-      await v.toScore([]);
-      await v.pickTime();
-      await v.call("ScheduleClient", "onNoPay", why);
-      const said = `${why}, calendar ${calendar}`;
-      if (why === "no_times") {
-        assert.equal(v.card("ScheduleClient"), null, said);
-        assert.ok(v.card("ScoreReport"), said);
-        assert.equal(v.card("TimePicker")?.state, "none", said);
-        assert.equal(v.card("Shell")!.announce, "New times open soon.", said);
-      } else {
-        assert.equal(v.card("CallOffer")!.over, true, said);
-        assert.equal(count(v, "ScheduleClient"), 1, "what the card says stays");
-      }
+    const v = new Visit({ books: ON });
+    await v.toScore([]);
+    (v.card("ScheduleClient")!.onNoPay as (why: string) => void)(why);
+    await v.settle();
+    if (why === "no_times") {
+      assert.deepEqual(bookingShown(v), [false, false]);
+      const score = v.card("ScoreReport")!;
+      assert.equal(score.noTimes, true);
+      assert.equal(v.card("Shell")!.announce, "New times open soon.");
+    } else {
+      assert.equal(v.card("CallOffer")!.over, true, why);
+      assert.equal(count(v, "ScheduleClient"), 1, "what the card says stays");
     }
   }
 });
 
-test("a late yes: the books come only while she has not reached the booking card", async () => {
+test("a late yes: the offer comes only while she has not reached the booking card", async () => {
   for (const reached of [false, true]) {
     let say: (x: unknown) => void = () => {};
     const v = new Visit({ books: new Promise((r) => { say = r; }) });
     await v.toScore([]);
-    await v.pickTime();
-    assert.equal(v.card("CallOffer")!.books, false, "without them until the answer");
-    if (reached) await v.call("BookingPlace", "onReach");
+    assert.equal(v.card("CallOffer")!.books, false, "no books until the answer");
+    if (reached) (v.card("BookingPlace")!.onReach as () => void)();
     say(ON);
     await v.settle();
-    assert.equal(v.card("CallOffer")!.books, !reached);
+    assert.deepEqual([v.card("CallOffer")!.books, count(v, "ScheduleClient")], [!reached, 1]);
   }
 });
 
-test("back on her link with no list of times: the payment waits for the books answer, and is drawn once", async () => {
+test("back on her link: the booking card waits for the books answer, with or without a stored score", async () => {
   for (const row of [{ found: true, patternScore: 43 }, { found: true, patternScore: null }, "down"] as const) {
     for (const [answer, offered] of [[ON, true], [{ on: false }, false], ["down", false]] as const) {
       let say: (x: unknown) => void = () => {};
-      const v = new Visit({ link: "dq_1_test", row, calendar: "down", books: new Promise((r) => { say = r; }) });
+      const v = new Visit({ link: "dq_1_test", row, books: new Promise((r) => { say = r; }) });
       assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1, "asked as the link opens");
       await v.settle();
       await v.settle();
-      assert.deepEqual(bookingShown(v), NEITHER, "not drawn before the answer");
+      assert.deepEqual(bookingShown(v), [false, false], "not drawn before the answer");
       say(answer);
       await v.settle();
-      assert.deepEqual([count(v, "ScheduleClient"), v.card("CallOffer")!.books], [1, offered], JSON.stringify([row, answer]));
+      assert.deepEqual([count(v, "BookingPlace"), count(v, "ScheduleClient"), v.card("CallOffer")!.books], [1, 1, offered], JSON.stringify([row, answer]));
       assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1);
     }
   }
 });
 
-test("a new pick or a new number after the page stopped selling: it sells again", async () => {
+test("back on her link with no stored score: with no open time the card stays, to say so", async () => {
+  const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: null }, books: ON });
+  await v.settle();
+  await v.settle();
+  (v.card("ScheduleClient")!.onNoPay as (why: string) => void)("no_times");
+  await v.settle();
+  assert.deepEqual([v.card("CallOffer")!.over, count(v, "ScheduleClient")], [true, 1]);
+});
+
+test("Change it after the offer stopped selling: it is back with the pay step", async () => {
   for (const why of ["not_for_me", "not_now"]) {
     const v = new Visit({ books: ON });
     await v.toScore([]);
-    await v.pickTime();
-    await v.call("ScheduleClient", "onNoPay", why);
-    await v.call("CallOffer", "onChange");
+    (v.card("ScheduleClient")!.onNoPay as (why: string) => void)(why);
+    await v.settle();
     v.press(v.button("Change it"));
     v.type("gate-phone", "9000000002");
     await v.submit();
-    assert.equal(await canPay(v), true);
     assert.deepEqual([count(v, "CallOffer"), v.card("CallOffer")!.over], [1, false], why);
   }
 });
 
-test("the books send nothing: the same events, Lead and post with them as without them", async () => {
+test("the offer sends nothing: the same events, Lead and post with it as without it", async () => {
   const sent = [];
   for (const books of [ON, { on: false }]) {
     const v = new Visit({ books });
     await v.toScore([]);
-    await v.pickTime();
     assert.doesNotMatch(JSON.stringify([v.layer, v.leads, v.posts]), /book_|books|offer/i);
     sent.push([v.layer.map((e) => e.event), v.leads.length, Object.keys(v.posts[0])]);
   }

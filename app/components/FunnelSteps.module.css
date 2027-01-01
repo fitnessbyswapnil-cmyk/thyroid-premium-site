@@ -1,0 +1,76 @@
+/* Three steps in one line: done in gold with a tick, the one she is on filled,
+   the next ones quiet. The line between two steps turns gold once she is past it. */
+.steps.steps {
+  --ink: #f7f3ea;
+  --soft: #b5aea1;
+  --gold: #dfc28a;
+  --on: #0b0b0c;
+  --line: #3a3731;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  max-width: 420px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps.light {
+  --ink: #241f1a;
+  --soft: #6b6157;
+  --gold: #8a5d15;
+  --on: #ffffff;
+  --line: #d9cfbf;
+  margin: 0 auto 28px;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--soft);
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.steps li + li {
+  flex: 1 1 auto;
+}
+.steps li + li::before {
+  content: "";
+  flex: 1 1 10px;
+  min-width: 10px;
+  height: 2px;
+  margin-inline: 8px 3px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.steps li:is([data-state="done"], [data-state="now"])::before {
+  background: var(--gold);
+}
+.steps li[data-state="now"] {
+  color: var(--ink);
+  font-weight: 700;
+}
+.dot {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+li[data-state="done"] .dot {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+li[data-state="now"] .dot {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--on);
+}

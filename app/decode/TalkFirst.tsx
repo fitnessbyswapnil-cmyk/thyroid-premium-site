@@ -2,13 +2,13 @@ import { WHATSAPP_HREF, homeTalkHref, openOnTap } from "../../lib/business-whats
 
 /**
  * "Talk at home first.": the card the score screen (ScoreReport.tsx) shows in
- * place of the call times to a woman who decides with
+ * place of the payment to a woman who decides with
  * someone at home and will come to the call alone.
  *
  * The first button opens WhatsApp with a message she sends from her own phone.
  * The page's own link carries no words; they are added when she taps, with
  * `range`, the amount she chose in the quiz, which is not shown on the card.
- * The second button shows her the times, whether or not she used the first.
+ * The second button opens the payment, whether or not she used the first.
  *
  * The look is in premium/score-scale.css.
  */

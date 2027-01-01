@@ -202,16 +202,13 @@ test("decidesTogether: only when she said so, never on an unknown answer", () =>
   for (const v of [YES, "", null, undefined, "something else"]) assert.equal(decidesTogether(v), false, String(v));
 });
 
-test("the call times say it above the times, whatever she said about bringing them", () => {
-  const picker = code(readFileSync(join(ROOT, "app/decode/TimePicker.tsx"), "utf8"));
-  const line = '{together && <p className="tp-together">Pick a time when they can join for 15 minutes.</p>}';
-  assert.ok(picker.includes(line), "word for word");
-  assert.ok(picker.indexOf(line) < picker.indexOf('className="tp-near"'), "above the times");
-  const quiz = code(QUIZ);
-  assert.match(quiz, /const together = partnerAskedAfter\(a\) !== null \|\| \(resumed && decidesTogether\(recallMoneyDecision\(\)\)\);/);
-  // It changes no gate: the booking depends on nothing it reads.
-  assert.match(quiz, /const booking = done && !already && !gatedOut && !moneyGated;/);
-  assert.match(quiz, /together=\{together\}/);
+test("the calendar says it above the times, to every woman alike", () => {
+  const page = code(readFileSync(join(ROOT, "app/session-booked/page.tsx"), "utf8"));
+  const at = page.indexOf("If someone at home decides with you, pick a time when they can join for 15 minutes.");
+  assert.ok(at > 0, "word for word");
+  assert.ok(at < page.indexOf("<Cal"), "above the times");
+  // It changes no gate: the booking depends on nothing she said about home.
+  assert.match(code(QUIZ), /const booking = done && !already && !gatedOut && !moneyGated;/);
 });
 
 test("the invite button is hers only, needs a slot, and nothing says he", () => {

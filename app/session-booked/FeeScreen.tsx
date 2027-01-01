@@ -114,7 +114,7 @@ function PayOffer({ why, picked, books, ...pay }: { why: string; picked: string;
         <p className="mb-5 text-center text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{why}</p>
       )}
       <CallOffer
-        light time={slot && longTimeLabel(slot)} question={asked?.ask} first={asked?.book} books={books}
+        light time={slot && longTimeLabel(slot)} first={asked?.book} books={books}
         noReport={noReport} over={over}
       >
         {!over && takenTime && (

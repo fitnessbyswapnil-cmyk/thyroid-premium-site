@@ -86,16 +86,16 @@ the Numbers tab.
 Meta ad → /decode                PageView
   → /decode/quiz                 QuizStart
       gate: name + WhatsApp      Lead (browser + server), QuizComplete (server)
-  → picks a time, pays ₹199      nothing
-  → /session-booked              her time is booked (Cal.com embed as the fallback)
+  → pays the ₹199 call fee       nothing
+  → /session-booked              she picks a time (Cal.com)
   → /booking-confirmed           Schedule (browser), first booking of a paid fee
       /api/cal-webhook           Schedule (server), the same booking
   → the 60-minute call           CallHeld (server)
   → programme payment            Purchase (server)
 ```
 
-Call fee: the 60-minute call costs ₹199: she picks a time, then pays on
-Cashfree. `next.config.ts` redirects the older pages
+Call fee: the 60-minute call costs ₹199, paid on Cashfree before she picks a
+time. `next.config.ts` redirects the older pages
 (`/assessment`, `/schedule`, `/book`, `/book-session`, `/confirm-session`,
 `/complete-payment`, `/payment`, `/how-it-works`, `/webinar`). `/payment-success`
 stays for older Cashfree links: it checks the order and opens `/session-booked`,

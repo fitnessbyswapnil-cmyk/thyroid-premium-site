@@ -45,8 +45,7 @@ const STUBS: Record<string, string> = {
     "export const postWithBotCheck = async () => Response.json({ ok: true }); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
   "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
-  "./AnswerBlock": "export default function AnswerBlock() {}",
-  "./TimePicker": "export default function TimePicker() {}",
+  "@/app/components/FunnelSteps": "export default function FunnelSteps() {}",
   "@/app/components/CallOffer": "export default function CallOffer() {}",
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
   "./DecodeQuiz.module.css": "export default new Proxy({}, { get: (_, k) => String(k) });",
@@ -164,8 +163,7 @@ class Visit {
     if (Array.isArray(at)) return at.flatMap((x) => this.under(x));
     if (!at || typeof at !== "object" || !("props" in at)) return [];
     const el = at as El;
-    // `below`: the answer and the open times, handed to the score card as a prop.
-    return [el, ...this.under(el.props.children), ...this.under(el.props.below)];
+    return [el, ...this.under(el.props.children)];
   }
   private text(at: unknown): string {
     if (Array.isArray(at)) return at.map((x) => this.text(x)).join("");
@@ -181,15 +179,8 @@ class Visit {
     return this.all().some((el) => typeof el.type === "function" && el.type.name === name);
   }
 
-  /** The booking on the screen, as far as she has come. */
-  get booking(): string[] { return ["TimePicker", "BookingPlace", "ScheduleClient"].filter((name) => this.shows(name)); }
-  /** Taps the open time under her score. */
-  async pickTime() {
-    const { props } = this.one((el) => typeof el.type === "function" && el.type.name === "TimePicker", "the times");
-    assert.deepEqual([props.state, props.times], ["open", [OPEN_TIME]]);
-    (props.onPick as (iso: string) => void)(OPEN_TIME);
-    await this.settle();
-  }
+  /** The booking on the screen. */
+  get booking(): string[] { return ["BookingPlace", "ScheduleClient"].filter((name) => this.shows(name)); }
 
   /** Every question to her score: her answer where she has one, else the first. */
   async toScore(her: readonly string[]) {
@@ -245,24 +236,20 @@ test("not now for money and not now for timing give the same dataLayer, event fo
   assert.deepEqual(both.booking, []);
 });
 
-test("a woman who can book gives no gate event, under her score and on the payment page", async () => {
+test("a woman who can book gives no gate event", async () => {
   for (const start of [CAN_START, "In a month or two"]) {
     const v = new Visit();
     await v.toScore([start]);
-    assert.deepEqual(v.booking, ["TimePicker"], "she is offered the call");
-    assert.deepEqual(gateEvents(v), [], start);
-    await v.pickTime();
-    assert.deepEqual(v.booking, ["BookingPlace", "ScheduleClient"], "and pays for the time she picked");
+    assert.deepEqual(v.booking, ["BookingPlace", "ScheduleClient"], "she is offered the call");
     assert.deepEqual(gateEvents(v), [], start);
   }
 });
 
-test("her question and her time are in no push, and each question of hers gives the same dataLayer", async () => {
+test("her question is in no push, and each question of hers gives the same dataLayer", async () => {
   const layers: Obj[][] = [];
   for (const { stored, ask } of HER_QUESTIONS) {
     const v = new Visit();
     await v.toScore([ask, CAN_START]);
-    await v.pickTime();
     const sent = JSON.stringify(v.layer);
     for (const hers of [stored, ask, OPEN_TIME]) assert.ok(!sent.includes(hers), hers);
     assert.equal(herQuestion(stored)?.ask, ask);

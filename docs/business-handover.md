@@ -28,7 +28,7 @@ not general fat loss.
 |---|---|
 | Coach | Swapnil Umbarkar. ACE, INFS and AIHM certified. Instagram `@heal_thyroid_with_swapnil` |
 | Front-end offer | Free Thyroid Score quiz at `/decode/quiz` |
-| The call | Private 60-minute 1-on-1 thyroid consultation, ₹199: she picks a time, pays on Cashfree, and the time is booked for her (once the call fee is live; written 29-Dec-2026). Separate from the coaching fee and not taken off it. History: ₹299 until autumn 2026, then free. |
+| The call | Private 60-minute 1-on-1 thyroid consultation, ₹199, paid on Cashfree before she picks a time (once the call fee is live; written 29-Dec-2026). Separate from the coaching fee and not taken off it. History: ₹299 until autumn 2026, then free. |
 | Paid offer | 3-month coaching from ₹20,000, in one payment or 2 parts. She hears the exact fee before she decides. Paid on a Cashfree hosted form. |
 | Promise of the call | She leaves knowing her blocker. The ₹199 comes back in full if he cancels or misses the call, or if no available time suits her. It is not returned for a late cancel, a second cancel or a no-show (Terms v1.2, clause 5.6). |
 | Method | Home page: T.H.Y.R.O.I.D. Lean Method, presented as 3 pillars: Fix the Root, Fuel the Body, Flow into Fitness. /decode (since 5-Dec-2026): the Thyroid L.E.A.N. Method, Labs Decoded · Eat for Hormones · Activate Metabolism · Nourish Recovery, as an ink-drawn monogram (app/decode/LeanMethod.tsx). Names only, never numbers or how-to: the owner does not want the programme given away on the page |
@@ -73,7 +73,7 @@ by opening the image.
 | `/` | Landing page. Hero + VSL, symptom chips, certifications, 3 pillars, transformation wall, video testimonials, WhatsApp proof, written testimonials, fit filter, FAQ, sticky booking bar. |
 | `/decode` | The page the ads open: his photo, proof, the steps to the call. The 6-minute video leaves this page with the call fee |
 | `/decode/quiz` | The quiz: 12 questions, the name and WhatsApp gate, the score screen |
-| `/session-booked` | Back from paying, her time is booked here. The Cal.com embed is the fallback, when no time was picked or it was taken. It opens only for a paid or waived fee |
+| `/session-booked` | She pays the ₹199 call fee, then picks a time (Cal.com embed). The calendar opens only for a paid or waived fee |
 | `/booking-confirmed` | The slot is booked |
 | `/payment-success` | Where an older Cashfree link can return her: it checks the order, then opens `/session-booked` |
 | `/map/<token>`, `/r/<token>` | One client's private pages: her Blocker Map and her roadmap |
@@ -108,9 +108,9 @@ Meta ad
   → /decode/quiz, 12 questions            QuizStart
   → GATE: name, WhatsApp number           Lead (browser + server), QuizComplete
   → two filters: money, timing            "Not right now" and "Just exploring for now" get no pay button
-  → score screen, half the answer to her question, real call times: she picks one
+  → score, and under it the payment with the 4 books
   → pays ₹199 on Cashfree                 nothing goes to Meta
-  → /session-booked                       her time is booked; Cal.com embed as the fallback
+  → /session-booked → Cal.com embed       she picks a time
   → /booking-confirmed + /api/cal-webhook Schedule (browser + server), first booking of a paid fee
   → WhatsApp reminders + her Google Sheet row
   → the call                              CallHeld

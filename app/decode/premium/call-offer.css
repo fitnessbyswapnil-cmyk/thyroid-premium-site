@@ -66,22 +66,11 @@
   letter-spacing: 0;
   list-style: none;
 }
-.co.co .co-step {
-  margin-bottom: 12px;
-  color: var(--co-soft);
-  font-size: 15px;
-}
-/* Her time: the heading, with "Change" beside it. */
+/* A time kept for her: the heading. */
 .co-time {
   padding: 14px 18px 16px;
   border-radius: 14px;
   background: var(--co-card);
-}
-.co-when {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
 }
 .co.co .co-clock {
   padding-top: 8px;
@@ -91,35 +80,6 @@
   line-height: 1.2;
   letter-spacing: -0.01em;
   text-wrap: wrap;
-}
-.co.co .co-change {
-  flex: none;
-  min-width: 44px;
-  min-height: 44px;
-  margin-right: -6px;
-  padding: 0 6px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  text-underline-offset: 4px;
-  cursor: pointer;
-}
-.co-change:focus-visible {
-  outline: 2px solid var(--co-gold);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-.co-ask {
-  margin-top: 18px;
-}
-.co.co .co-question {
-  margin-top: 4px;
-  font-size: 21px;
-  font-weight: 700;
-  line-height: 1.3;
-  text-wrap: balance;
 }
 .co.co .co-title {
   font-family: var(--co-wide);
@@ -131,11 +91,6 @@
 }
 .co-keep {
   white-space: nowrap;
-}
-.co.co .co-lead {
-  margin-top: 12px;
-  color: var(--co-soft);
-  text-wrap: balance;
 }
 .co.co .co-sub {
   font-family: inherit;
@@ -201,38 +156,9 @@
   transform: rotate(-45deg);
 }
 
-/* The books, one line each. */
+/* The books: one picture, and their names. */
 .co-library {
   margin-top: 20px;
-}
-.co.co .co-books {
-  margin-top: 10px;
-}
-.co.co .co-books li {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 14px 0;
-  border-top: 1px solid var(--co-line);
-}
-.co.co .co-books li:first-child {
-  border-top: 0;
-}
-.co-books .cvr {
-  flex: none;
-  width: 92px;
-  height: auto;
-}
-.co.co .co-first {
-  margin-bottom: 4px;
-  color: var(--co-gold);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.co.co .co-name {
-  font-weight: 700;
-  line-height: 1.25;
 }
 
 /* The booking card and the pay step (app/schedule/ScheduleClient.tsx, PayStep.tsx). Both
@@ -349,21 +275,6 @@
   .co-stage {
     width: 84%;
     margin-inline: auto;
-  }
-  .co.co .co-books {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px 18px;
-    margin-top: 16px;
-  }
-  .co.co .co-books li {
-    align-items: flex-start;
-    gap: 12px;
-    padding: 0;
-    border-top: 0;
-  }
-  .co-books .cvr {
-    width: 72px;
   }
   .co-form {
     grid-area: form;

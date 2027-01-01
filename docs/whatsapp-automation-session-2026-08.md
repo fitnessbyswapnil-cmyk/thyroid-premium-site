@@ -145,9 +145,8 @@ the run and logs one line.
   no sheet column were added.
 
 **The ₹199 call fee (29-Dec-2026). Valid once the call fee is live.**
-The 60-minute call costs ₹199. She picks a time first, then pays on Cashfree. The path
-is quiz, two filters, score with real call times, payment, call; the calendar
-is the fallback when her time could not be booked. The
+The 60-minute call costs ₹199, paid on Cashfree before she picks a time. The path
+is quiz, two filters, score, payment, calendar, call. The
 amount is `CALL_FEE` in `app/lib/pricing.ts`; the rules are in `lib/call-fee.ts`.
 
 - **Two filters.** "Not right now" (money) and "Just exploring for now" (timing)

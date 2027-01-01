@@ -158,7 +158,7 @@ const BOOKED_STUBS: Record<string, string> = {
 function asModule(file: string, stubs: Record<string, string> = STUBS): string {
   const requireFromRoot = createRequire(join(root, "package.json"));
   const resolve = (spec: string): string => {
-    if (spec.endsWith(".css")) return "data:text/javascript,";
+    if (spec.endsWith(".css")) return "data:text/javascript,export default {}";
     if (spec in stubs) return `data:text/javascript,${encodeURIComponent(stubs[spec])}`;
     if (!spec.startsWith(".") && !spec.startsWith("@/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
     const base = spec.startsWith("@/") ? join(root, spec.slice(2)) : join(root, dirname(file), spec);
@@ -666,14 +666,14 @@ test("the time was taken before she paid: it leaves the screen and the next tap,
   }
 });
 
-test("the pay screen carries her question and its book, with the books offered or not; unknown, nothing is guessed", async () => {
+test("the pay screen puts the book for her question first, with the books offered or not; unknown, nothing is guessed", async () => {
   for (const books of [true, false]) {
     for (const h of HER_QUESTIONS) {
       const offer: Obj = (await visit({ query: FROM_LINK, books, question: h.stored, answers: [PAY] })).named("CallOffer")!;
-      assert.deepEqual([offer.question, offer.first, offer.books], [h.ask, h.book, books]);
+      assert.deepEqual([offer.first, offer.books], [h.book, books]);
     }
     const offer: Obj = (await visit({ query: FROM_LINK, books, answers: [PAY] })).named("CallOffer")!;
-    assert.deepEqual([offer.question, offer.first], [undefined, undefined]);
+    assert.equal(offer.first, undefined);
   }
 });
 
@@ -845,7 +845,7 @@ test("the page sends no Purchase, and reads no other event", () => {
 
 // ── The 4 books ─────────────────────────────────────────────────────────────
 
-const BARE_PAY = "Your 60-minute call with me";
+const BARE_PAY = `${CALL_FEE_TEXT} gets you the 60-minute call 1-to-1 call with me`;
 /** A page's words on one line. */
 const flat = (v: Visit) => v.text.replace(/\s+/g, " ");
 const OFFER = `${CALL_FEE_TEXT} gets you the 60-minute call and 4 PDF books`;
@@ -927,7 +927,6 @@ test("open with the books offered: one heading, the calendar, then her 4 books",
   };
   const paid = await says({ state: "open", paid: true });
   assert.match(paid, /Paid\. Now pick your time\./);
-  assert.ok(paid.includes(`Your ${CALL_FEE_TEXT} is received.`));
   // Waived, or not said: nothing about a payment.
   for (const answer of [{ state: "open" }, { state: "open", paid: false }, { state: "open", paid: "yes" }]) {
     const text = await says(answer);
