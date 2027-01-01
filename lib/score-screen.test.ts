@@ -1,6 +1,6 @@
 /**
  * The score screen of /decode/quiz (24-Dec-2026, the owner's brief): the dial
- * and flame, the signs, the open call times and the button.
+ * and flame, the signs and the booking button.
  *
  * Three ways of checking it, strongest first:
  *  - app/decode/ScoreReport.tsx is RENDERED (as lib/legal/footer.test.ts does),
@@ -10,7 +10,7 @@
  *  - The quiz, the booking card and /session-booked are read as source text:
  *    who is given which mode, and where the picked time may go.
  *
- * The two "not now" groups must never get times or a booking button. The rule
+ * The two "not now" groups must never get a booking button. The rule
  * is lib/decode-gate.ts; what it opens on the page is held here and in
  * lib/decode-not-now.test.ts.
  */
@@ -57,10 +57,10 @@ const FREE_TIMES_ROUTE = code(read("app/api/free-times/route.ts"));
 type Mode = "book" | "later" | "plain";
 const MODES: Mode[] = ["book", "later", "plain"];
 type Marker = { label: string; hit: boolean };
-type Picture = { sign: number; landed: number; ended: boolean; sel: number; view: "score" | "goal" | "after" | "booked" };
+type Picture = { sign: number; landed: number; ended: boolean; sel: number; view: "score" | "goal" | "after" };
 type Props = {
   score100: number; hits: number; total: number; markers: Marker[] | null; mode: Mode;
-  times: string[]; noTimes?: boolean; unread?: boolean; picked: string; onPick(iso: string): void; together?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
+  noTimes?: boolean; cardWaits?: boolean; over?: boolean; together?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
 };
 
 const slot = globalThis as { __scorePicture?: Picture };
@@ -98,8 +98,6 @@ const LABELS = [...between(QUIZ, "function markers(a: A)", "\n}\n").matchAll(/\{
 const [DIAGNOSIS, TABLET, YEAR, EATING, PAID, KILOS, AGE] = LABELS;
 const marked = (hit: string[]): Marker[] => LABELS.map((label) => ({ label, hit: hit.includes(label) }));
 
-const TIMES = ["2026-12-25T13:30:00.000Z", "2026-12-26T05:30:00.000Z", "2026-12-26T11:30:00.000Z"];
-
 /** The end of the reveal, the first sign chosen. */
 const ENDED = (signs: number): Picture => ({ sign: signs - 1, landed: signs, ended: true, sel: signs ? 0 : -1, view: "score" });
 
@@ -113,7 +111,7 @@ function draw(over: Partial<Props> & { found?: string[] } = {}, picture?: Pictur
     return renderToStaticMarkup(
       createElement(ScoreReport, {
         score100: Math.round((hits / total) * 100), hits, total, mode: "book",
-        times: TIMES, picked: "", onPick: () => {}, ...props, markers,
+        ...props, markers,
       }),
     );
   } finally {
@@ -131,11 +129,6 @@ const inside = (html: string, cls: string, tag: string): string =>
 const headline = (html: string) => words(inside(html, "scale-head", "p"));
 const subline = (html: string) => words(inside(html, "scale-sub", "p"));
 const chips = (html: string) => [...html.matchAll(/<label class="scale-chip[^"]*">[\s\S]*?<span>([^<]*)<\/span>/g)].map((m) => m[1]);
-const timeChips = (html: string) => [...html.matchAll(/<label class="scale-time"[^>]*>([\s\S]*?)<\/label>/g)].map((m) => words(m[1]));
-/** The calendar's days: each one's name, whether she can pick it, and whether it is chosen. */
-const dayBoxes = (html: string) => [...html.matchAll(/<input[^>]*name="scale-day"[^>]*>/g)].map(([i]) => ({
-  name: i.match(/aria-label="([^"]*)"/)?.[1] ?? "", open: !/disabled/.test(i), chosen: /checked/.test(i),
-}));
 
 const LEGAL = "From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.";
 
@@ -152,15 +145,15 @@ const moments = (n: number): Picture[] => [
 
 /** Anything that books, or shows a time. */
 const BOOKING = /scale-(?:time|day|cal\b)|type="radio" name="scale-time"|#next-step|cal\.com|session-booked|₹|\d{1,2}:\d{2} (?:am|pm)|Open call times/i;
-/** The line over the calendar, and the button that stands there when the times could not be read. */
+/** What the call is, and the button to the booking card. */
 const CALL_LINE = "60 minutes, ₹199";
-const PAY = "Pay ₹199 and pick your time";
+const BOOK = "Book my call";
 
-test("the two not-now groups get no times and no booking button, at any moment, even if handed times", () => {
+test("the two not-now groups get no times and no booking button, at any moment", () => {
   for (const mode of ["later", "plain"] as const) {
     for (const found of [[], [YEAR], [YEAR, EATING, KILOS], LABELS]) {
       for (const at of [undefined, ...moments(found.length)]) {
-        const html = draw({ mode, found, times: TIMES, picked: TIMES[1] }, at);
+        const html = draw({ mode, found }, at);
         assert.doesNotMatch(html, BOOKING, `${mode}, ${found.length} signs`);
       }
     }
@@ -168,7 +161,6 @@ test("the two not-now groups get no times and no booking button, at any moment, 
   }
   // The pattern itself: it does match a woman who can book.
   assert.match(draw({ mode: "book" }), BOOKING);
-  assert.match(draw({ mode: "book", times: [], unread: true }), BOOKING);
 });
 
 test("'not right now' and 'already booked' see the picture only: no question, no link, no talk of the call", () => {
@@ -233,7 +225,7 @@ test("the quiz: only an eligible, unbooked woman is ever in 'book' mode or has t
   assert.match(QUIZ, /if \(!wantTimes \|\| timesAsked\.current\) return;\s*timesAsked\.current = true;/, "read once");
   assert.equal(QUIZ.split("/api/free-times").length - 1, 1);
   const props = between(QUIZ, "<ScoreReport", "/>");
-  for (const p of ["mode={mode}", "times={times}", "picked={picked}", "onPick={setPicked}", "markers={resumed ? null : ms}", "hits={shownHits}", "total={MARKER_COUNT}", "score100={score100}"]) {
+  for (const p of ["mode={mode}", "noTimes={noTimes}", "cardWaits={cardWaits}", "over={offerOver}", "markers={resumed ? null : ms}", "hits={shownHits}", "total={MARKER_COUNT}", "score100={score100}"]) {
     assert.ok(props.includes(p), p);
   }
 });
@@ -253,18 +245,16 @@ test("the reveal's words: full flame, then each sign by name, last in the list f
   const goal = draw({ found }, { ...ENDED(3), view: "goal" });
   assert.deepEqual([headline(goal), subline(goal)], ["This is the goal.", "Healthy thyroid. More fat burning."]);
   assert.equal(subline(draw({ found }, { ...ENDED(3), view: "after" })), "The call is where we plan the way there.");
-  const booked = draw({ found, picked: TIMES[0] }, { ...ENDED(3), view: "booked" });
-  assert.deepEqual([headline(booked), subline(booked)], ["Your time is picked.", ""]);
   for (const mode of MODES) assert.match(words(draw({ mode })), /^Your thyroid quiz result /);
 });
 
-test("over the calendar: what it is and what it costs. 'Starts later' keeps the question", () => {
+test("over the button: what it is and what it costs. 'Starts later' keeps the question", () => {
   for (const [found, ask] of [[[], "What should you do next?"], [[YEAR], "What should you do next?"], [[YEAR, AGE], "Which one comes first?"], [LABELS, "Which one comes first?"]] as const) {
     const title = (mode: Mode) => words(draw({ mode, found: [...found] }).match(/<h3>(.*?)<\/h3>/)?.[1] ?? "");
     assert.equal(title("later"), ask, `${found.length}`);
-    assert.equal(title("book"), "Pick your call time");
+    assert.equal(title("book"), "Book your 1-to-1 call");
   }
-  assert.ok(words(draw({ mode: "book" })).includes(`Pick your call time ${CALL_LINE} Mon Tue Wed Thu Fri Sat Sun`), "nothing between them");
+  assert.ok(words(draw({ mode: "book" })).includes(`Book your 1-to-1 call ${CALL_LINE} ${BOOK}`), "nothing between them");
 });
 
 test("each sign has the brief's short name and one line: the PDF's own words, or this picture's three", () => {
@@ -351,22 +341,22 @@ test("the standing line is under every score, with her masked number above it", 
     }
     assert.equal(words(draw({ mode, markers: null, hits: 2 })).split(LEGAL).length - 1, 1, `${mode}: also when her answers are not stored`);
   }
-  // Under the calendar, not over it.
+  // Under the button, not over it.
   const text = words(draw({ under: sent }));
-  assert.ok(text.indexOf("7:00 pm") > -1 && text.indexOf("7:00 pm") < text.indexOf("Sent to WhatsApp"));
+  assert.ok(text.indexOf(BOOK) > -1 && text.indexOf(BOOK) < text.indexOf("Sent to WhatsApp"));
   // What the quiz hands over is the masked number (lib/quiz-gate-consent.test.ts holds the rest).
   assert.match(QUIZ, /const sentTo = resumed \? "" : maskIndianMobile\(sent\?\.digits \?\? ""\);/);
   assert.match(between(QUIZ, "<ScoreReport", "/>"), /under=\{sentLine\}/);
 });
 
-test("no price but the call's own over the calendar, no promise, no fake urgency, on any screen at any moment", () => {
+test("no price but the call's own over the button, no promise, no fake urgency, on any screen at any moment", () => {
   const MONEY = /₹|\bRs\.?\s?\d|\d{2},\d{3}|\bfee\b|\bprice\b|\bcosts?\b/i;
   const PROMISE = /guarantee|\bpromise\b|\bin \d+ (?:days|weeks|months)|\bcure|\bheal(?:s|ed)?\b|\breverse/i;
   const URGENCY = /\bonly \d+\b|\d+ (?:left|spots?|slots? left|seats?)\b|hurry|last chance|just booked|someone (?:just )?booked|limited|expires?|countdown|sample time/i;
   for (const mode of MODES) for (const markers of [marked(LABELS), marked([]), null]) {
     const hits = markers ? markers.filter((m) => m.hit).length : 3;
     for (const at of [undefined, ...moments(hits)]) {
-      const text = words(draw({ mode, markers, hits, picked: mode === "book" ? TIMES[0] : "" }, at)).replace("@heal_thyroid_with_swapnil", "")
+      const text = words(draw({ mode, markers, hits }, at)).replace("@heal_thyroid_with_swapnil", "")
         // The one amount: what the call costs.
         .replace(mode === "book" ? CALL_LINE : "", "");
       for (const banned of [MONEY, PROMISE, URGENCY, /—/, /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u]) assert.doesNotMatch(text, banned, `${mode}: ${text}`);
@@ -385,39 +375,39 @@ test("no price but the call's own over the calendar, no promise, no fake urgency
   assert.doesNotMatch("when you can start within 30 days", PROMISE);
 });
 
-test("the booking form is where a tapped time and the button land, with no heading of its own", () => {
+test("the booking card is where the button lands, with no heading of its own", () => {
   const html = renderToStaticMarkup(createElement(BookingPlace, null, "the form"));
   assert.match(html, /^<div id="next-step" tabindex="-1" role="group" aria-label="Book your call"/);
   assert.equal(words(html), "the form");
-  assert.match(draw({ times: [], unread: true }), /<a href="#next-step" class="scale-cta">/);
+  assert.match(draw(), /<a href="#next-step" class="scale-cta">/);
   assert.equal((QUIZ.match(/<BookingPlace onReach=\{reachForm\}>\s*(?:\{resumeNote\}\s*)?\{inOffer\(<ScheduleClient\b/g) ?? []).length, 2, "around each booking card");
   assert.ok(QUIZ.indexOf("<BookingPlace") > QUIZ.indexOf(") : gatedOut ? ("), "after both not-now branches");
 });
 
-test("the last open time went after she picked one: her score stops saying it is picked", () => {
-  const html = draw({ times: [], picked: TIMES[0], noTimes: true }, { ...ENDED(3), view: "booked" });
-  assert.ok(words(html).includes("New times open soon"));
-  assert.doesNotMatch(words(html), /Your time is picked/);
-});
-
-test("one tap on a time goes to the form: nothing to confirm on the way", () => {
-  const html = draw({ picked: TIMES[1] }, { ...ENDED(3), view: "booked" });
-  assert.doesNotMatch(html, /scale-cta|"scale-go"|<a\b/, "no button under the calendar, before or after her tap");
-  assert.doesNotMatch(draw(), /scale-cta|"scale-go"|<a\b/);
-  const input = between(REPORT, 'name="scale-time"', "/>");
-  assert.match(input, /onChange=\{\(\) => pickTime\(iso\)\}/);
-  assert.match(input, /onClick=\{\(\) => \{ if \(!byArrow\.current && stillOpen\(iso\)\) setGoes\(\(x\) => x \+ 1\); \}\}/, "also on the time already chosen");
-  // A time that has passed since the page was opened is taken away, not picked.
-  assert.match(REPORT, /const stillOpen = \(iso: string\) => Date\.parse\(iso\) > Date\.now\(\);/);
-  assert.match(REPORT, /if \(!stillOpen\(iso\)\) \{\s*setAfter\(Date\.now\(\)\);\s*if \(!times\.some\(stillOpen\)\) onNoneLeft\?\.\(\);\s*return;\s*\}\s*onPick\(iso\);/);
-  assert.match(REPORT, /calendarWeeks\(times\.filter\(\(t\) => Date\.parse\(t\) > after\)\)/);
-  // The arrow keys move between the times without leaving them.
-  assert.match(input, /byArrow\.current = e\.key\.startsWith\("Arrow"\);/);
-  assert.match(input, /onKeyUp=\{\(\) => \{ byArrow\.current = false; \}\}/);
-  assert.match(REPORT, /if \(goes\) goToForm\(\);\s*\}, \[goes\]\);/);
+test("the button goes straight to the booking card, and there is no time to pick on the way", () => {
+  for (const at of [undefined, ...moments(3)]) {
+    const html = draw({}, at);
+    assert.equal(words(html).split(BOOK).length - 1, 1);
+    assert.doesNotMatch(html, /scale-(?:cal\b|day|time|week)|Pick your (?:call )?time/);
+  }
+  for (const src of [REPORT, CSS, QUIZ]) assert.doesNotMatch(src, /scale-(?:cal\b|days?\b|times?\b|week)|calendarWeeks/);
   const go = between(REPORT, "function goToForm()", "\n}\n");
   assert.match(go, /focus\(\{ preventScroll: true \}\)/);
   assert.match(go, /reducedMotion\(\) \? "auto" : "smooth"/);
+});
+
+test("no button while the card is not on the page, and no card heading once it sells nothing", () => {
+  const waits = draw({ cardWaits: true }, ENDED(3));
+  assert.doesNotMatch(waits, /scale-cta|"scale-go"/);
+  assert.ok(words(waits).includes(CALL_LINE));
+  const over = draw({ over: true }, ENDED(3));
+  assert.doesNotMatch(over, BOOKING);
+  assert.doesNotMatch(over, /scale-call|scale-cta/);
+  assert.ok(words(over).endsWith(LEGAL), "her score stays");
+  // A full calendar is still said, also when the pay step found it.
+  assert.ok(words(draw({ over: true, noTimes: true })).includes("New times open soon"));
+  // It changes nothing for a woman who cannot book.
+  for (const mode of ["later", "plain"] as const) assert.equal(draw({ mode, over: true, cardWaits: true }), draw({ mode }), mode);
 });
 
 // ── "Talk at home first." ───────────────────────────────────────────────────
@@ -427,13 +417,13 @@ const TALK_TITLE = "Talk at home first.";
 const TALK_TEXT = "You decide this together. Tell them the amount now, so the call can end with a clear answer.";
 const asked = { mode: "book", together: true, talkFirst: () => {} } as const;
 
-test("talk at home first: the block, word for word, in the place of the times and the booking button", () => {
+test("talk at home first: the block, word for word, in the place of the booking button", () => {
   for (const found of [[], [YEAR], [YEAR, EATING, KILOS], LABELS]) {
     for (const at of [undefined, ...moments(found.length)]) {
       const html = draw({ ...asked, found }, at);
-      assert.equal(words(html).split(`${TALK_TITLE} ${TALK_TEXT} Send it on WhatsApp We have talked. Show me the times`).length - 1, 1);
+      assert.equal(words(html).split(`${TALK_TITLE} ${TALK_TEXT} Send it on WhatsApp We have talked. Book my call`).length - 1, 1);
       assert.doesNotMatch(html, BOOKING, `${found.length} signs: no time and no booking button beside it`);
-      assert.doesNotMatch(words(html), /You decide together|Pick your call time/, "one heading, and the line is not said twice");
+      assert.doesNotMatch(words(html), /You decide together|Book your 1-to-1 call/, "one heading, and the line is not said twice");
       // Her score and the small print around it are the same as without it.
       const plain = draw({ ...asked, talkFirst: undefined, found }, at);
       const above = (h: string) => between(h, "<div", '<div class="scale-call');
@@ -449,10 +439,10 @@ test("talk at home first: only when she is asked, and only a woman who can book"
   for (const mode of ["later", "plain"] as const) {
     assert.equal(draw({ mode, talkFirst: () => {} }), draw({ mode }), `${mode}: handed the prop, it draws nothing new`);
   }
-  // Once she has talked, it is the screen of a woman who comes alone: the line, the times, the button.
+  // Once she has talked, it is the screen of a woman who comes alone: the line, the button.
   const after = draw({ ...asked, talkFirst: undefined }, ENDED(3));
   assert.ok(words(after).includes(TOGETHER));
-  assert.deepEqual(timeChips(after), ["7:00 pm"]);
+  assert.ok(words(after).includes(BOOK));
   assert.ok(words(after).includes(CALL_LINE));
 });
 
@@ -497,18 +487,18 @@ test("talk at home first: her tap opens the message with the range she chose", a
   }
 });
 
-test("talk at home first: the second button is a real button, never disabled, and asks for the times", () => {
-  const button = draw(asked).match(/<button\b[^>]*>We have talked\. Show me the times<\/button>/)?.[0] ?? "";
+test("talk at home first: the second button is a real button, never disabled, and asks to book", () => {
+  const button = draw(asked).match(/<button\b[^>]*>We have talked\. Book my call<\/button>/)?.[0] ?? "";
   assert.match(button, /^<button type="button"/);
   assert.doesNotMatch(button, /disabled/);
-  assert.match(TALK, /<button type="button" className="[^"]*" onClick=\{onTimes\}>/);
-  assert.match(REPORT, /<TalkFirst range=\{range\} onTimes=\{talkFirst\} \/>/);
+  assert.match(TALK, /<button type="button" className="[^"]*" onClick=\{onBook\}>/);
+  assert.match(REPORT, /<TalkFirst range=\{range\} onBook=\{talkFirst\} \/>/);
   assert.match(CSS, /\.scale-talk \.scale-cta--quiet \{\s*min-height: 50px;/, "tall enough to tap");
   // It keeps nothing about the first button, so it cannot wait for it.
   assert.doesNotMatch(TALK, /useState|useRef|disabled|\bsent\b/);
 });
 
-test("when the times come back, her place on the page moves to them, gently, and only then", () => {
+test("when the button comes back, her place on the page moves to it, gently, and only then", () => {
   const move = between(REPORT, "const asking = ", "}, [asking, mode]);");
   assert.match(move, /if \(asking\) \{ wasAsking\.current = true; return; \}/);
   assert.match(move, /if \(!wasAsking\.current\) return;/, "a woman who was never asked is not moved");
@@ -519,42 +509,15 @@ test("when the times come back, her place on the page moves to them, gently, and
 
 // ── Free times and the button ───────────────────────────────────────────────
 
-test("the calendar shows the days and times handed over, none is made up", () => {
-  const html = draw({}, ENDED(3));
-  assert.deepEqual(dayBoxes(html).map((d) => d.name), ["Mon, 21 Dec", "Tue, 22 Dec", "Wed, 23 Dec", "Thu, 24 Dec", "Fri, 25 Dec", "Sat, 26 Dec", "Sun, 27 Dec"]);
-  assert.deepEqual(dayBoxes(html).filter((d) => d.open).map((d) => d.name), ["Fri, 25 Dec", "Sat, 26 Dec"], "a day with no open time cannot be picked");
-  // It opens on the first open day; a picked time opens its own day.
-  assert.deepEqual(dayBoxes(html).filter((d) => d.chosen).map((d) => d.name), ["Fri, 25 Dec"]);
-  assert.deepEqual(timeChips(html), ["7:00 pm"]);
-  const picked = draw({ picked: TIMES[2] }, ENDED(3));
-  assert.deepEqual(dayBoxes(picked).filter((d) => d.chosen).map((d) => d.name), ["Sat, 26 Dec"]);
-  assert.deepEqual(timeChips(picked), ["11:00 am", "5:00 pm"]);
-  assert.match(picked, /aria-label="Open call times, Sat, 26 Dec"/);
-  assert.equal((picked.match(/name="scale-time"[^>]*checked=""/g) ?? []).length, 1);
-  // Every time of a long day, and weeks for as long as there are times.
-  const long = Array.from({ length: 12 }, (_, h) => new Date(Date.parse("2026-12-25T02:30:00.000Z") + h * 3_600_000).toISOString());
-  assert.equal(timeChips(draw({ times: long })).length, 12);
-  assert.equal(dayBoxes(draw({ times: [TIMES[0], "2027-01-20T05:30:00.000Z"] })).length, 35);
-  assert.match(QUIZ, /const open = Array\.isArray\(d\?\.times\) \? d\.times\.filter\(isSlot\) : \[\];/);
-  assert.match(QUIZ, /setTimes\(open\);/);
-  assert.match(between(QUIZ, "<ScoreReport", "/>"), /noTimes=\{noTimes\}/);
-  assert.match(QUIZ, /const \[times, setTimes\] = useState<string\[\]>\(\[\]\);/, "none until the calendar has answered");
-  // No time is written into the page, the route or the quiz.
+test("no call time is written into the page, the route or the quiz", () => {
+  assert.match(QUIZ, /setNoTimes\(Array\.isArray\(d\?\.times\) && d\.times\.length === 0 && !d\.failed\);/, "only a list that was read and is empty is a full calendar");
   for (const src of [REPORT, SCALE, FREE_TIMES_ROUTE, QUIZ, CARD]) assert.doesNotMatch(src, /["'`>]\s*\d{1,2}:\d{2}\s?(?:am|pm)/i);
-});
-
-test("times that could not be read: no calendar, and the button to the form", () => {
-  // Not while they are still on their way.
-  assert.doesNotMatch(draw({ times: [] }, ENDED(3)), /scale-cta|scale-cal"/);
-  const html = draw({ times: [], unread: true }, ENDED(3));
-  assert.deepEqual([dayBoxes(html), timeChips(html)], [[], []]);
-  assert.equal(words(html).split(PAY).length - 1, 1);
 });
 
 test("no free time in the calendar: 'New times open soon', no times and nothing to pay, at any moment", () => {
   for (const found of [[], [YEAR], [YEAR, EATING, KILOS], LABELS]) for (const together of [false, true]) {
     for (const at of [undefined, ...moments(found.length)]) {
-      const html = draw({ found, together, times: [], noTimes: true }, at);
+      const html = draw({ found, together, noTimes: true }, at);
       assert.equal(words(html).split("New times open soon").length - 1, 1);
       assert.doesNotMatch(html, BOOKING);
       assert.doesNotMatch(html, /<a\b|"scale-go"/, "no button at all");
@@ -564,14 +527,12 @@ test("no free time in the calendar: 'New times open soon', no times and nothing 
   // It is said only to a woman who could book, and only once she is past "Talk at home first."
   for (const mode of ["later", "plain"] as const) assert.equal(draw({ mode, noTimes: true }), draw({ mode }), mode);
   assert.equal(draw({ ...asked, noTimes: true }), draw(asked));
-  // A list that could not be read is not a full calendar: the button stays.
-  assert.doesNotMatch(words(draw({ times: [] })), /New times open soon/);
 });
 
 test("nothing she reads after the quiz calls the call free", () => {
   const FREE = /\bfree\b/i;
-  for (const mode of MODES) for (const noTimes of [false, true]) for (const picked of ["", TIMES[0]]) {
-    assert.doesNotMatch(words(draw({ mode, noTimes, picked }, ENDED(3))), FREE);
+  for (const mode of MODES) for (const noTimes of [false, true]) {
+    assert.doesNotMatch(words(draw({ mode, noTimes }, ENDED(3))), FREE);
   }
   assert.match(code(read("app/decode/quiz/page.tsx")), />\s*Your Thyroid Root Cause Session\s*</);
   // The quiz: "free help" for a woman who is not booking is the only one left.
@@ -586,23 +547,22 @@ test("what the call costs, in his words, beside the booking card", () => {
   for (const src of [QUIZ, REPORT, TALK]) assert.doesNotMatch(src, /199/);
 });
 
-test("signs, days and times are radios, not buttons, and are masked in session recordings", () => {
-  const html = draw({ times: ["2026-12-25T11:30:00.000Z", "2026-12-25T12:30:00.000Z", "2026-12-25T13:30:00.000Z"] }, ENDED(3));
+test("signs are radios, not buttons, and are masked in session recordings", () => {
+  const html = draw({}, ENDED(3));
   // The one button is the hold control, and it has a name but no text.
   const buttons = [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)];
   assert.equal(buttons.length, 1);
   assert.match(buttons[0][0], /aria-label="Hold to see the goal"/);
   assert.equal(buttons[0][1], "");
-  for (const name of ["scale-sign", "scale-time"]) {
+  for (const name of ["scale-sign"]) {
     const inputs = [...html.matchAll(new RegExp(`<input[^>]*name="${name}"[^>]*>`, "g"))].map((m) => m[0]);
     assert.equal(inputs.length, 3, name);
     for (const [n, input] of inputs.entries()) {
       assert.match(input, /type="radio"/);
-      assert.match(input, new RegExp(`value="${n}"`), "its place in the row, never the sign or the time");
+      assert.match(input, new RegExp(`value="${n}"`), "its place in the row, never the sign");
     }
   }
-  assert.ok([...html.matchAll(/<input[^>]*name="scale-day"[^>]*>/g)].every(([i], n) => i.includes('type="radio"') && i.includes(`value="${n}"`)));
-  for (const cls of ["scale-say", "scale-signs", "scale-why", "scale-cal"]) {
+  for (const cls of ["scale-say", "scale-signs", "scale-why"]) {
     assert.match(html.match(new RegExp(`<\\w+ [^>]*class="${cls}[ "][^>]*>`))?.[0] ?? "", /data-clarity-mask="true"/, cls);
   }
 });
@@ -800,9 +760,6 @@ test("holding shows the goal, letting go brings her own score back", () => {
   s.handle.peek(false);
   s.pass(2000);
   assert.equal(s.number(), "43");
-  s.handle.booked();
-  s.pass(2000);
-  assert.equal(s.number(), "43", "the flare for a picked time changes no number");
   s.handle.stop();
 });
 
@@ -883,21 +840,11 @@ test("every event is the one it was: same names, same data, same places", () => 
   assert.doesNotMatch(FREE_TIMES_ROUTE, /console\.|process\.env|cookies|headers\(\)|sendServerEvent|graph\.facebook/);
 });
 
-test("the quiz passes the picked time to the picture, the offer and the booking card, and nowhere else", () => {
-  const rest = QUIZ
-    .replace("Your slot: <strong>", "") // the booked card's own words, about the call she already has
-    .replace('const [picked, setPicked] = useState("");', "")
-    .replace("picked={picked}", "")
-    .replace("onPick={setPicked}", "")
-    .replace("time={picked && timeLabel(picked)}", "") // the offer's line, masked (lib/call-offer.test.ts)
-    .replace("const cardWaits = resumed && !booksHeard && !picked && !unread;", "")
-    .replace("const picksFirst = booking && !noScore && !picked && !unread;", "")
-    .replaceAll("slot={picked || undefined}", "");
-  assert.doesNotMatch(rest, /\bpicked\b|\bsetPicked\b|\bslot\b/);
-  assert.equal(QUIZ.split("slot={picked || undefined}").length - 1, 2, "both booking cards");
-  // Her answers for the sheet carry neither.
-  assert.doesNotMatch(between(QUIZ, "const bookingAnswers = {", "};"), /picked|slot|times/);
-  assert.doesNotMatch(between(QUIZ, 'postWithBotCheck(bot, "/api/quiz-lead", {', "});"), /picked|slot|times/);
+test("the quiz holds no call time: none for the picture, the offer, the booking card, her row or an event", () => {
+  const rest = QUIZ.replace("Your slot: <strong>", ""); // the booked card's own words, about the call she already has
+  assert.doesNotMatch(rest, /\bpicked\b|\bsetPicked\b|\bslot\b|timeLabel/);
+  assert.doesNotMatch(between(QUIZ, "const bookingAnswers = {", "};"), /times/);
+  assert.doesNotMatch(between(QUIZ, 'postWithBotCheck(bot, "/api/quiz-lead", {', "});"), /times/);
 });
 
 test("the booking card keeps the picked time on this device and posts it to be booked: not in an address, an event or another post", () => {

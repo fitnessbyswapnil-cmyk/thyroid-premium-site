@@ -193,7 +193,7 @@ test("one step model from the score to the calendar", () => {
   const card = quiz.slice(cardAt, quiz.indexOf("} as const;", cardAt));
   // Since 11-Dec-2026 the card carries no counter.
   assert.match(card, /\n  eyebrow: "",\n/);
-  assert.match(card, /\n  heading: "Pick your time",\n/);
+  assert.match(card, /\n  heading: "Your details",\n/);
   // And no second count anywhere in the quiz: that line is the only
   // "Step N of M". The question screens said "Step 1 of 2" until 30-Nov.
   assert.equal(quiz.match(/Step \d+ of \d+/g), null, "the quiz carries no step counter");

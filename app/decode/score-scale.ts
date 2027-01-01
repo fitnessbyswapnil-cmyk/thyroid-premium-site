@@ -15,7 +15,6 @@
 
 export type ScaleHandle = {
   peek(on: boolean): void;
-  booked(): void;
   light(sign: number): void;
   stop(): void;
 };
@@ -711,13 +710,6 @@ export function startScale(canvas: HTMLCanvasElement, o: ScaleOptions): ScaleHan
     }
   };
 
-  const booked = () => {
-    if (stopped || o.reduced) return;
-    s.flare = 1.6;
-    s.gust = -0.5;
-    puff(s, 14, "#ffd75e", 0.9, 95);
-  };
-
   const light = (sign: number) => {
     s.lit = sign;
     if (o.reduced) draw();
@@ -777,5 +769,5 @@ export function startScale(canvas: HTMLCanvasElement, o: ScaleOptions): ScaleHan
     () => {},
   );
 
-  return { peek, booked, light, stop };
+  return { peek, light, stop };
 }
