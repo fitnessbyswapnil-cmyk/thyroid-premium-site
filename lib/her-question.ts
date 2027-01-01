@@ -24,27 +24,27 @@ export const HER_QUESTIONS: readonly HerQuestion[] = [
   {
     stored: "I eat less, and the weight still goes up",
     ask: "Why does my weight go up when I eat less?",
-    book: "stuck",
+    book: "little",
   },
   {
     stored: "A little comes off, then it stops",
     ask: "Why does it stop after a few kilos?",
-    book: "stuck",
+    book: "back",
   },
   {
     stored: "It comes off, then comes straight back",
     ask: "Why does it come back every time?",
-    book: "kitchen",
+    book: "back",
   },
   {
     stored: TIRED,
     ask: "Why am I too tired to keep going?",
-    book: "diary",
+    book: "normal",
   },
   {
     stored: "I lose motivation on my own",
     ask: "Why can I not keep it up on my own?",
-    book: "diary",
+    book: "mondays",
   },
 ];
 

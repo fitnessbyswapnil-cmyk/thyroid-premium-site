@@ -983,9 +983,9 @@ test("the booked page masks her time and her question", async () => {
 
 test("the booked page with her question unknown: the book to read first, and no word about a question", async () => {
   const v = await booked();
-  assert.match(v.text, /Read your first book tonight\nRead Your Thyroid Report\nOpen\n/);
+  assert.match(v.text, /Read your first book tonight\nI Eat So Little\. Nobody Believes Me\.\nOpen\n/);
   await v.tap("Open");
-  assert.deepEqual(v.opened, [`/api/books/report?leadId=${LEAD}`]);
+  assert.deepEqual(v.opened, [`/api/books/little?leadId=${LEAD}`]);
   assert.doesNotMatch(v.text, /your question/);
 });
 
@@ -1117,7 +1117,7 @@ test("the page sends no Purchase, and reads no other event", () => {
 /** A page's words on one line. */
 const flat = (v: Visit) => v.text.replace(/\s+/g, " ");
 const OFFER = "After this call, you stop guessing.";
-const OFFER_BOOKS = "Yours as soon as you pay: 4 books";
+const OFFER_BOOKS = "Yours as soon as you pay: 4 PDF books";
 const SHELF = "Your 4 PDF books";
 const openButtons = (v: Visit) => v.ways.filter((w) => w === "Open").length;
 
@@ -1189,7 +1189,7 @@ test("open with the books offered: one heading, the times or the calendar, then 
     assert.ok(more.times === null ? v.calendar : v.picker);
     assert.equal(openButtons(v), 4);
     assert.ok(v.text.indexOf(NO_TIME) > 0 && v.text.indexOf(NO_TIME) < v.text.indexOf(SHELF), "the books stand under the times");
-    assert.match(v.text, /Read this first[\s\S]*Bring this to the call/);
+    assert.equal(v.text.split("Read this first").length, 2);
     assert.equal(v.text.split("When should we talk?").length, 2);
     assert.doesNotMatch(v.text, /Your place is held|your calendar is open|Choose a time that works for you/);
     assert.equal(v.tab.getItem(BOOKS_LEAD_KEY), LEAD, "the booked page shows them too");
@@ -1251,12 +1251,12 @@ test("Open: her lead id is in the address only on her tap, and in no element of 
     assert.ok(html.length > 500 && !html.includes(LEAD), "her id is in an element");
     return v.tap("Open");
   };
-  const address = `/api/books/report?leadId=${LEAD}`;
+  const address = `/api/books/little?leadId=${LEAD}`;
   const browser = await shelf();
   assert.deepEqual([browser.opened, browser.went], [[address], []], "a new tab");
   const android = await shelf("Mozilla/5.0 (Linux; Android 14) Instagram 350.0");
   assert.deepEqual(android.opened, []);
-  assert.match(android.went[0], new RegExp(`^intent://example\\.test/api/books/report\\?leadId=${LEAD}#Intent;scheme=https;package=com\\.android\\.chrome;`));
+  assert.match(android.went[0], new RegExp(`^intent://example\\.test/api/books/little\\?leadId=${LEAD}#Intent;scheme=https;package=com\\.android\\.chrome;`));
   const iphone = await shelf("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Instagram 350.0");
   assert.deepEqual([iphone.tried, iphone.went], [[address], [address]], "no new tab there: the same window");
 });

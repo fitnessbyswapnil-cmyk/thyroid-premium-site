@@ -78,6 +78,11 @@ const LEAD = "dq_1766900000000_aaaaaa";
 const OTHER = "dq_1766900000001_bbbbbb";
 const PHONE = "9000000001";
 const KEYS = BOOKS.map((b) => b.key);
+/** The names the PDFs are saved under. */
+const NAMES: Record<string, string> = {
+  little: "I Eat So Little. Nobody Believes Me", back: "Before Your Weight Comes Back Again",
+  mondays: "How Many More Mondays", normal: "Report Says Normal. Body Says No",
+};
 const FILES = KEYS.map((k) => `${k}.bin`);
 
 type Cells = Partial<Record<(typeof FEE_LEAD_COLUMNS)[number], string>>;
@@ -193,13 +198,13 @@ const LATER = /Please try again in a minute/;
 
 test("four books, in order, with the words from the brief", () => {
   assert.deepEqual(BOOKS.map((b) => [b.key, b.title, b.line, b.note]), [
-    ["report", "Read Your Thyroid Report", "Know what TSH, T3 and T4 are telling you, and what to ask your doctor.", "Read this first"],
-    ["stuck", "Why Your Weight Is Stuck", "7 common reasons, with a 2-minute check to spot yours.", undefined],
-    ["kitchen", "Roti, Rice and Thyroid", "Which food fears you can drop, in your own kitchen.", undefined],
-    ["diary", "The 7-Day Energy Diary", "One small change a day. Bring the filled page to your call.", "Bring this to the call"],
+    ["little", "I Eat So Little. Nobody Believes Me.", "3 hidden reasons your weight goes up, and how to find yours.", undefined],
+    ["back", "Before Your Weight Comes Back Again", "Why it comes back after a diet, and what to do before the next one.", undefined],
+    ["mondays", "How Many More Mondays?", "Why you stop by Thursday, and one small plan that fits your day.", undefined],
+    ["normal", "Report Says Normal. Body Says No.", "6 things your thyroid report does not check, and what to ask your doctor.", undefined],
   ]);
-  assert.equal(bookHref("report", LEAD), `/api/books/report?leadId=${LEAD}`);
-  for (const bad of ["", "Report", "report.pdf", "constructor", null, undefined]) assert.equal(bookOf(bad), null);
+  assert.equal(bookHref("little", LEAD), `/api/books/little?leadId=${LEAD}`);
+  for (const bad of ["", "Little", "little.pdf", "report", "constructor", null, undefined]) assert.equal(bookOf(bad), null);
 });
 
 test("every fee state but an unpaid order opens the books", () => {
@@ -251,7 +256,7 @@ test("one look at the files is used for a minute, then they are looked at again"
   await w.offered();
   await w.offered();
   assert.equal(w.looks.length, 4);
-  w.at.files.delete("diary.bin");
+  w.at.files.delete("normal.bin");
   w.at.now += 60_000;
   assert.deepEqual(await w.offered(), { on: false });
   assert.equal(w.looks.length, 8);
@@ -283,7 +288,7 @@ test("a paid woman opens all four, as a PDF in the tab that nobody stores or lis
     assert.equal(r.body, `%PDF ${b.key}.bin`);
     assert.deepEqual(
       ["content-type", "content-disposition", "cache-control", "x-robots-tag", "x-content-type-options", "referrer-policy"].map((h) => r.headers.get(h)),
-      ["application/pdf", `inline; filename="${b.title}.pdf"`, "private, no-store", "noindex, nofollow", "nosniff", "no-referrer"],
+      ["application/pdf", `inline; filename="${NAMES[b.key]}.pdf"`, "private, no-store", "noindex, nofollow", "nosniff", "no-referrer"],
     );
     assert.ok(![...r.headers.values()].some((v) => v.includes(FOLDER)));
     assert.equal(r.logs, "");
@@ -318,25 +323,25 @@ test("waived, used, refunded, paid twice, call over and unused for 30 days: the 
     const w = await world();
     await make(w);
     assert.deepEqual(w.t.rows("SELECT status FROM call_fees").map((r) => r.status), [status]);
-    assert.equal((await w.open("report")).status, 200, status);
+    assert.equal((await w.open("little")).status, 200, status);
   }
 });
 
 test("no fee, an unpaid order, another woman's fee: pay first, and no file is read", async () => {
   const none = await world();
-  const page = await none.open("report");
+  const page = await none.open("little");
   assertPage(page, 403, PAY_FIRST);
   assert.ok(page.body.includes(`href="/session-booked?leadId=${LEAD}"`));
 
   const unpaid = await world();
   await recordOrder(unpaid.t.db, { ...unpaid.her, orderId: unpaid.order(), amount: CALL_FEE, now: unpaid.at.now });
   unpaid.at.orders[unpaid.order()] = { status: "ACTIVE", amount: CALL_FEE };
-  assertPage(await unpaid.open("stuck"), 403, PAY_FIRST);
+  assertPage(await unpaid.open("back"), 403, PAY_FIRST);
 
   const other = await world([HER, { ...HER, "Lead ID": OTHER, Phone: "9000000002" }]);
   await other.pay(0, { leadId: OTHER, phoneKey: await feePhoneKey("9000000002") });
   for (const query of [{ leadId: LEAD }, { leadId: LEAD, orderId: other.order(0, OTHER) }] as Record<string, string>[]) {
-    assertPage(await other.open("kitchen", query), 403, PAY_FIRST);
+    assertPage(await other.open("mondays", query), 403, PAY_FIRST);
   }
   for (const w of [none, unpaid, other]) assert.deepEqual(w.looks, []);
 });
@@ -344,9 +349,9 @@ test("no fee, an unpaid order, another woman's fee: pay first, and no file is re
 test("only her order id in the address is enough, and an order of another kind is not", async () => {
   const w = await world();
   await w.pay();
-  assert.equal((await w.open("diary", { orderId: w.order() })).status, 200);
-  assert.equal((await w.open("diary", { order_id: w.order() })).status, 200);
-  assertPage(await w.open("diary", { orderId: `prog_${LEAD}_${w.at.now}` }), 403, PAY_FIRST);
+  assert.equal((await w.open("normal", { orderId: w.order() })).status, 200);
+  assert.equal((await w.open("normal", { order_id: w.order() })).status, 200);
+  assertPage(await w.open("normal", { orderId: `prog_${LEAD}_${w.at.now}` }), 403, PAY_FIRST);
 });
 
 test("malformed ids open nothing, are not written into the page, and reach neither database nor sheet", async () => {
@@ -354,7 +359,7 @@ test("malformed ids open nothing, are not written into the page, and reach neith
   await w.pay();
   w.at.db = brokenDb();
   for (const bad of ["", "abc", `${LEAD}' OR 1=1`, `"><script>alert(1)</script>`, "../../x", "a".repeat(65), "%"]) {
-    const r = await w.open("report", { leadId: bad });
+    const r = await w.open("little", { leadId: bad });
     assertPage(r, 403, PAY_FIRST);
     assert.ok(r.body.includes(`href="/session-booked"`), bad);
   }
@@ -371,19 +376,19 @@ test("a book that does not exist is a 404, for a paid woman too", async () => {
 test("she took the quiz again on the same phone: the fee of the first quiz opens the books", async () => {
   const w = await world([HER, { ...HER, "Lead ID": OTHER }]);
   await w.pay();
-  assert.equal((await w.open("report", { leadId: OTHER })).status, 200);
+  assert.equal((await w.open("little", { leadId: OTHER })).status, 200);
   w.at.sheetDown = true;
-  assertPage(await w.open("report", { leadId: OTHER }), 503, LATER);
-  assert.equal((await w.open("report")).status, 200, "by her own lead id no sheet is needed");
+  assertPage(await w.open("little", { leadId: OTHER }), 503, LATER);
+  assert.equal((await w.open("little")).status, 200, "by her own lead id no sheet is needed");
 });
 
 test("Cashfree confirms a payment that is not written yet: it is written and the book opens", async () => {
   const w = await world();
   await recordOrder(w.t.db, { ...w.her, orderId: w.order(), amount: CALL_FEE, now: w.at.now });
   w.at.orders[w.order()] = { status: "PAID", amount: CALL_FEE };
-  assert.equal((await w.open("report")).status, 200);
+  assert.equal((await w.open("little")).status, 200);
   assert.deepEqual((await readFees(w.t.db, w.her)).map((f) => f.status), ["paid"]);
-  assert.equal((await w.open("report")).status, 200);
+  assert.equal((await w.open("little")).status, 200);
   assert.equal(w.asked.length, 1, "the second time needs no Cashfree");
 });
 
@@ -391,14 +396,14 @@ test("a payment on its way or no answer from Cashfree: later; a wrong amount: pa
   const w = await world();
   await recordOrder(w.t.db, { ...w.her, orderId: w.order(), amount: CALL_FEE, now: w.at.now });
   w.at.orders[w.order()] = { status: "ACTIVE", amount: CALL_FEE, payment: "PENDING" };
-  const later = await w.open("report");
+  const later = await w.open("little");
   assertPage(later, 503, LATER);
   assert.equal(later.headers.get("retry-after"), "60");
   w.at.cashfreeDown = true;
-  assertPage(await w.open("report"), 503, LATER);
+  assertPage(await w.open("little"), 503, LATER);
   w.at.cashfreeDown = false;
   w.at.orders[w.order()] = { status: "PAID", amount: 1 };
-  assertPage(await w.open("report"), 403, PAY_FIRST);
+  assertPage(await w.open("little"), 403, PAY_FIRST);
 });
 
 test("the database is down or missing: try again, never the file, even when Cashfree says paid", async () => {
@@ -407,7 +412,7 @@ test("the database is down or missing: try again, never the file, even when Cash
     await w.pay();
     w.at.orders[w.order()] = { status: "PAID", amount: CALL_FEE };
     w.at.db = db;
-    assertPage(await w.open("report", { leadId: LEAD, orderId: w.order() }), 503, LATER);
+    assertPage(await w.open("little", { leadId: LEAD, orderId: w.order() }), 503, LATER);
     assert.deepEqual(w.looks, []);
   }
 });
@@ -415,16 +420,16 @@ test("the database is down or missing: try again, never the file, even when Cash
 test("a missing file, or files that do not answer: try again, and the other books still open", async () => {
   const w = await world();
   await w.pay();
-  w.at.files.delete("kitchen.bin");
-  const r = await w.open("kitchen");
+  w.at.files.delete("mondays.bin");
+  const r = await w.open("mondays");
   assertPage(r, 503, LATER);
-  assert.match(r.logs, /file not read: kitchen/);
-  assert.equal((await w.open("report")).status, 200);
+  assert.match(r.logs, /file not read: mondays/);
+  assert.equal((await w.open("little")).status, 200);
   w.at.assetsDown = true;
-  assertPage(await w.open("report"), 503, LATER);
+  assertPage(await w.open("little"), 503, LATER);
   w.at.assetsDown = false;
   w.at.noAssets = true;
-  assertPage(await w.open("report"), 503, LATER);
+  assertPage(await w.open("little"), 503, LATER);
 });
 
 test("a wrong key, or a file that was changed, opens nothing", async () => {
@@ -432,7 +437,7 @@ test("a wrong key, or a file that was changed, opens nothing", async () => {
   await w.pay();
   for (const key of ["{}", "not a key", (await otherKeyPair).privateJwk, undefined]) {
     w.at.key = key;
-    assertPage(await w.open("report"), 503, LATER);
+    assertPage(await w.open("little"), 503, LATER);
   }
   const { publicJwk, privateJwk } = await keyPair;
   const sealed = new Uint8Array(await sealBook(new TextEncoder().encode("%PDF one").buffer as ArrayBuffer, publicJwk));
@@ -448,5 +453,5 @@ test("the switch turned off hides the offer and takes no book back", async () =>
   assert.deepEqual(await w.offered(), { on: true });
   await setFlag("books_offer", false, w.t.db);
   assert.deepEqual(await w.offered(), { on: false });
-  assert.equal((await w.open("report")).status, 200);
+  assert.equal((await w.open("little")).status, 200);
 });

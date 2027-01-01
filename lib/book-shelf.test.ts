@@ -31,7 +31,7 @@ test("the books are offered only when the server says so in plain words", async 
   }
 });
 
-test("the book for her question stands first, and only the first may say 'Read this first'", () => {
+test("the book for her question stands first, and only the first says 'Read this first'", () => {
   const order = () => herBooks(LEAD).map((b) => b.key);
   const own = BOOKS.map((b) => b.key);
   assert.deepEqual(order(), own, "no window: nothing is known");
@@ -43,8 +43,7 @@ test("the book for her question stands first, and only the first may say 'Read t
     for (const h of HER_QUESTIONS) {
       rememberHer(LEAD, { question: h.stored });
       assert.deepEqual(order(), [h.book, ...own.filter((k) => k !== h.book)], h.ask);
-      assert.ok(herBooks(LEAD).every((b) => b.note !== "Read this first"), h.ask);
-      assert.equal(herBooks(LEAD).find((b) => b.key === "diary")!.note, "Bring this to the call");
+      assert.deepEqual(herBooks(LEAD).map((b) => b.note), ["Read this first", undefined, undefined, undefined], h.ask);
       assert.deepEqual(herBooks("dq_1766900000000_bbbbbb").map((b) => b.key), own, "another lead id");
     }
   } finally {

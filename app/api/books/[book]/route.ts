@@ -1,5 +1,5 @@
 /**
- * GET /api/books/<report | stuck | kitchen | diary>?leadId=…
+ * GET /api/books/<little | back | mondays | normal>?leadId=…
  * (orderId or order_id, her call-fee order, does as well)
  *
  * Opens one book for a woman with a call fee (lib/books-access). Anyone else
@@ -54,7 +54,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ book: st
     if (access === "open") console.error(`[books] file not read: ${book.key}`);
     return page(503, "Please try again in a minute", "Your book could not be opened just now.", ids.leadId);
   }
+  // A file name holds no question mark, and does not end in a full stop.
+  const name = book.title.replace(/\?/g, "").replace(/\.$/, "");
   return new Response(pdf, {
-    headers: { ...PRIVATE, "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${book.title}.pdf"` },
+    headers: { ...PRIVATE, "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${name}.pdf"` },
   });
 }

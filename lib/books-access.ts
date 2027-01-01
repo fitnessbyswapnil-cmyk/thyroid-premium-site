@@ -20,10 +20,10 @@ import { isLeadIdShape } from "./lead-lookup.ts";
 
 const BOOKS_FOLDER = "95c5827f82acaaef6a2841fb4cfef5de";
 const BOOK_FILES: Record<BookKey, string> = {
-  report: "report.bin",
-  stuck: "stuck.bin",
-  kitchen: "kitchen.bin",
-  diary: "diary.bin",
+  little: "little.bin",
+  back: "back.bin",
+  mondays: "mondays.bin",
+  normal: "normal.bin",
 };
 
 // ── The files ────────────────────────────────────────────────────────────────

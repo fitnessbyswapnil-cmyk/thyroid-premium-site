@@ -21,27 +21,27 @@ test("the 5 questions: what she reads, what is stored, and the book", () => {
     [
       "Why does my weight go up when I eat less?",
       "I eat less, and the weight still goes up",
-      "Why Your Weight Is Stuck",
+      "I Eat So Little. Nobody Believes Me.",
     ],
     [
       "Why does it stop after a few kilos?",
       "A little comes off, then it stops",
-      "Why Your Weight Is Stuck",
+      "Before Your Weight Comes Back Again",
     ],
     [
       "Why does it come back every time?",
       "It comes off, then comes straight back",
-      "Roti, Rice and Thyroid",
+      "Before Your Weight Comes Back Again",
     ],
     [
       "Why am I too tired to keep going?",
       "I am too tired to keep going",
-      "The 7-Day Energy Diary",
+      "Report Says Normal. Body Says No.",
     ],
     [
       "Why can I not keep it up on my own?",
       "I lose motivation on my own",
-      "The 7-Day Energy Diary",
+      "How Many More Mondays?",
     ],
   ]);
 });
