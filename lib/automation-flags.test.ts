@@ -48,7 +48,7 @@ function fakeD1(opts: { failReads?: boolean } = {}) {
 
 const allOff = () => Object.fromEntries(FLAG_KEYS.map((k) => [k, false]));
 
-test("the fifteen switches, all known, and the three reserved ones", () => {
+test("the sixteen switches, all known, and the three reserved ones", () => {
   assert.deepEqual([...FLAG_KEYS], [
     "thank_you_auto",
     "thank_you_template_approved",
@@ -65,6 +65,7 @@ test("the fifteen switches, all known, and the three reserved ones", () => {
     "fee_received_template_approved",
     "call_nudge_templates_approved",
     "books_offer",
+    "quiz_start_server",
   ]);
   for (const k of FLAG_KEYS) assert.ok(isFlagKey(k));
   for (const bad of ["", "thank_you", "flag:thank_you_auto", "THANK_YOU_AUTO", null, 1, undefined]) assert.equal(isFlagKey(bad), false);
@@ -217,4 +218,14 @@ test("the booking reminder and cancel message rows name their templates and say 
   for (const text of [nudge, cancel, fee]) assert.doesNotMatch(text, /[\u2013\u2014]/);
   // The confirm step uses the row's own sentence; a row without one keeps the usual words.
   assert.match(ui, /\{row\.until \?\? "Until it is, sends fall back to your phone\."\}/);
+});
+
+test("the QuizStart row is a plain switch that says what must come first", () => {
+  const ui = readFileSync(new URL("../app/admin/AutomationToggles.tsx", import.meta.url), "utf8");
+  const row = ui.match(/\n  quiz_start_server: \{\n([\s\S]*?)\n  \},/)?.[1] ?? "";
+  assert.match(row, /kind: "switch"/);
+  assert.match(row, /label: "QuizStart server copy"/);
+  assert.match(row, /only after the GTM change for tag 210 is published/);
+  assert.match(row, /counted twice/);
+  assert.doesNotMatch(row, /[\u2013\u2014]/);
 });

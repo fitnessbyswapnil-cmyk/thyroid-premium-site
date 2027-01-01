@@ -279,8 +279,8 @@ test("/api/events: a real visitor's PageView never carries a test code; the owne
 
   const decide = EVENTS.indexOf("const routing = await routeMetaDevice(verdict.ownerDevice)");
   const skip = EVENTS.indexOf("if (!routing.send) {", decide);
-  const send = EVENTS.indexOf("sendCAPIEvent('PageView'");
-  assert.ok(decide > 0 && skip > decide && send > skip, "decided, and the owner skipped, before the PageView send");
+  const send = EVENTS.indexOf("sendCAPIEvent(verdict.eventName");
+  assert.ok(decide > 0 && skip > decide && send > skip, "decided, and the owner skipped, before the send");
   const call = EVENTS.slice(send, EVENTS.indexOf("return NextResponse.json(result)", send));
   assert.match(call, /\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),/, "only the routing's code");
   assert.doesNotMatch(EVENTS, /user_data\./, "the route still ignores the posted user_data");

@@ -89,6 +89,7 @@ import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
 import { leadLinkSnippet, linkParams } from "@/lib/lead-link";
+import { mintQuizStartId, sendQuizStart } from "@/lib/quiz-start";
 import { clearFirstAnswer, firstAnswerStore, readFirstAnswer } from "@/lib/first-answer";
 import { decidesTogether, recallMoneyDecision, recallNoReport, rememberMoneyDecision, rememberReport } from "@/lib/booked-page-family";
 import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
@@ -407,6 +408,14 @@ function Check({ className }: { className?: string }) {
   );
 }
 
+/** One quiz start: the push GTM reads and the post to /api/events share one id
+ *  (lib/quiz-start). */
+function quizStarted() {
+  const id = mintQuizStartId();
+  pushDL({ event: "decode_quiz_start", quiz_start_event_id: id });
+  sendQuizStart(id, window);
+}
+
 /** `autostart`: begin at question 1. Used by /decode/quiz, where the CTA she
  *  just tapped WAS the intro — a second "start" screen would be a second ask. */
 export default function DecodeQuiz({ autostart = false }: { autostart?: boolean } = {}) {
@@ -545,7 +554,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   useEffect(() => {
     const link = linkParams();
     if (autostart && !(link.get("leadId") || link.get("lead"))) {
-      pushDL({ event: "decode_quiz_start" });
+      quizStarted();
       clarityTag("funnel_stage", "quiz_started");
     }
   }, [autostart]);
@@ -1143,7 +1152,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           </p>
           <button
             type="button"
-            onClick={() => { pushDL({ event: "decode_quiz_start" }); clarityTag("funnel_stage", "quiz_started"); setI(0); }}
+            onClick={() => { quizStarted(); clarityTag("funnel_stage", "quiz_started"); setI(0); }}
             className="cta-button mx-auto mt-7"
             style={{ maxWidth: "24rem" }}
           >

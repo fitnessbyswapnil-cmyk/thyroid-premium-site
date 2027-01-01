@@ -33,6 +33,10 @@
  *  - books_offer shows the 4 books with the call fee, on the payment page and
  *    after payment (lib/books-access). It sends nothing. On, they show only
  *    while all 4 PDF files are deployed.
+ *  - quiz_start_server sends the server copy of QuizStart to Meta
+ *    (/api/events). It is for after the GTM change in
+ *    docs/tracking-cutover-plan.md section 4-C is published, so both copies
+ *    carry one id. Off, only the browser sends QuizStart.
  *  - followups_enabled and onboarding_enabled are reserved. The owner decided
  *    (10-Nov-2026) that follow-ups and onboarding stay his click, so nothing
  *    reads them and the admin route refuses to turn them on (COMING_LATER).
@@ -65,6 +69,7 @@ export const FLAG_KEYS = [
   "fee_received_template_approved",
   "call_nudge_templates_approved",
   "books_offer",
+  "quiz_start_server",
 ] as const;
 
 export type FlagKey = (typeof FLAG_KEYS)[number];

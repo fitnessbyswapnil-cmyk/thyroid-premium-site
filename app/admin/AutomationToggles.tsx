@@ -6,7 +6,7 @@
  *
  * Every switch starts off, and the screen never guesses: a switch that could
  * not be read says so instead of showing "off". Three kinds of row:
- *  - a real switch (thank_you_auto, books_offer);
+ *  - a real switch (thank_you_auto, books_offer, quiz_start_server);
  *  - an approval: the fact that Meta approved a drafted template, which the
  *    code cannot see. Shown read-only as "Draft, not submitted to Meta" until
  *    he confirms, in two taps, that WhatsApp Manager shows it approved;
@@ -217,6 +217,11 @@ const ROWS: Record<FlagKey, Row> = {
     kind: "switch",
     label: "4 books with the call fee",
     help: "Shows the 4 books on the payment page and after payment, once all 4 PDF files are on the site. Off: no page shows them, also not to women who have paid.",
+  },
+  quiz_start_server: {
+    kind: "switch",
+    label: "QuizStart server copy",
+    help: "Sends Meta a second copy of each quiz start from the server, with the same id. Turn it on only after the GTM change for tag 210 is published. In any other order a start is counted twice.",
   },
   followups_enabled: { kind: "later", label: "Automatic follow-ups", help: "Follow-ups stay one tap each, sent by you." },
   onboarding_enabled: { kind: "later", label: "Onboarding messages", help: "Onboarding stays a button you press." },

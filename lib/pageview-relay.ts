@@ -43,16 +43,30 @@
  *    not verified and need not be: it can only move that one request out of
  *    the real counts, never put anything into them.
  *
- * Imports tracking-host.ts (which imports nothing) and ledger.ts (type-only
- * imports), with explicit .ts extensions, so `node --test` can load it.
+ * QuizStart is relayed too, as the server copy of GTM tag 210's browser event.
+ * It goes through every check above, and its id must be a qs_ id, as
+ * PageView's must be a pv_ id. Neither prefix is used by another server
+ * sender. Whether a QuizStart is then sent is the switch quiz_start_server
+ * (lib/automation-flags), read by the route.
+ *
+ * Imports tracking-host.ts, ledger.ts (type-only imports) and quiz-start.ts,
+ * with explicit .ts extensions, so `node --test` can load it.
  */
 import { redactSourceUrl } from "./ledger.ts";
+import { QUIZ_START_EVENT_ID } from "./quiz-start.ts";
 import { isTrackingHost, isTrackingUrl, isUntrackedPath, PRODUCTION_HOST } from "./tracking-host.ts";
-
-export const RELAYED_EVENTS: ReadonlySet<string> = new Set(["PageView"]);
 
 /** GTM's PageView id: "pv_" + Date.now() + "_" + a short base-36 random. */
 export const PAGEVIEW_EVENT_ID = /^pv_\d{10,13}_[a-z0-9]{4,12}$/;
+
+export type RelayedEvent = "PageView" | "QuizStart";
+
+/** Each event the relay takes, with the only id form it takes for it. */
+const RELAYED_EVENTS: Readonly<Record<RelayedEvent, RegExp>> = {
+  PageView: PAGEVIEW_EVENT_ID,
+  QuizStart: QUIZ_START_EVENT_ID,
+};
+const isRelayed = (name: string): name is RelayedEvent => Object.hasOwn(RELAYED_EVENTS, name);
 
 export type RelayRequest = {
   eventName: unknown;
@@ -66,7 +80,7 @@ export type RelayRequest = {
 };
 
 export type RelayVerdict =
-  | { ok: true; eventId: string; sourceUrl: string; ownerDevice: boolean }
+  | { ok: true; eventName: RelayedEvent; eventId: string; sourceUrl: string; ownerDevice: boolean }
   | { ok: false; status: 400 | 403 | 409; error: string; reason: string };
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -84,13 +98,13 @@ export function checkPageViewRelay(req: RelayRequest): RelayVerdict {
       reason: "Schedule relay rejected",
     };
   }
-  if (!RELAYED_EVENTS.has(eventName)) {
+  if (!isRelayed(eventName)) {
     return { ok: false, status: 400, error: "Invalid event", reason: `event ${eventName || "(none)"} is not relayed` };
   }
 
   const eventId = text(req.eventId);
-  if (!PAGEVIEW_EVENT_ID.test(eventId)) {
-    return { ok: false, status: 400, error: "Invalid event_id", reason: "event_id is not a pv_ PageView id" };
+  if (!RELAYED_EVENTS[eventName].test(eventId)) {
+    return { ok: false, status: 400, error: "Invalid event_id", reason: `event_id is not a ${eventName} id` };
   }
   const sourceUrl = text(req.sourceUrl);
   if (!sourceUrl) {
@@ -120,5 +134,5 @@ export function checkPageViewRelay(req: RelayRequest): RelayVerdict {
     return { ok: false, status: 403, error: "Forbidden page", reason: "source_url is a page nothing measures" };
   }
 
-  return { ok: true, eventId, sourceUrl: redactSourceUrl(sourceUrl), ownerDevice: req.ownerDevice === true };
+  return { ok: true, eventName, eventId, sourceUrl: redactSourceUrl(sourceUrl), ownerDevice: req.ownerDevice === true };
 }

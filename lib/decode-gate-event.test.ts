@@ -206,6 +206,13 @@ const ANSWER_WORDS = /money|budget|timing|price|afford|invest|pay|month|explor|n
 
 // ── The event ───────────────────────────────────────────────────────────────
 
+/** Her pushes, without the id that is new at each quiz start. Only the start carries one. */
+const pushes = (v: Visit) =>
+  v.layer.map(({ quiz_start_event_id, ...rest }) => {
+    assert.equal(typeof quiz_start_event_id, rest.event === "decode_quiz_start" ? "string" : "undefined");
+    return rest;
+  });
+
 test("not now for money and not now for timing give the same dataLayer, event for event", async () => {
   const money = new Visit();
   await money.toScore(MONEY);
@@ -213,11 +220,11 @@ test("not now for money and not now for timing give the same dataLayer, event fo
   for (const answer of NURTURE_TIMING_ANSWERS) {
     const timing = new Visit();
     await timing.toScore([answer]);
-    assert.deepEqual(timing.layer, money.layer, answer);
+    assert.deepEqual(pushes(timing), pushes(money), answer);
   }
   const both = new Visit();
   await both.toScore([...MONEY, NURTURE_TIMING_ANSWERS[0]]);
-  assert.deepEqual(both.layer, money.layer, "both answers");
+  assert.deepEqual(pushes(both), pushes(money), "both answers");
 });
 
 test("a woman who can book gives no gate event", async () => {

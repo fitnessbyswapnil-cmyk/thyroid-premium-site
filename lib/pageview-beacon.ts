@@ -186,12 +186,15 @@ export function markOwnerDevice(w: {
   }
 }
 
+/** What /api/events takes: a PageViewBody, or a quiz start (lib/quiz-start.ts). */
+type EventBody = Omit<PageViewBody, "event_name"> & { event_name: "PageView" | "QuizStart" };
+
 /**
- * Posts one PageView body: sendBeacon, else a keepalive fetch. Never throws.
+ * Posts one body: sendBeacon, else a keepalive fetch. Never throws.
  * Called as methods of `w` (w.navigator.sendBeacon, w.fetch), so passing
  * `window` keeps the `this` both need.
  */
-export function postPageView(body: PageViewBody, w: Pick<BeaconWindow, "navigator" | "fetch">): "beacon" | "fetch" | "none" {
+export function postPageView(body: EventBody, w: Pick<BeaconWindow, "navigator" | "fetch">): "beacon" | "fetch" | "none" {
   const json = JSON.stringify(body);
   try {
     if (w.navigator?.sendBeacon?.(PAGEVIEW_BEACON_PATH, json)) return "beacon";
