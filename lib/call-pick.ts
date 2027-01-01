@@ -31,6 +31,7 @@
 import { isBookingUid } from "./booking-handoff.ts";
 import { CAL_UTM_KEYS, CAL_UTM_MAX_LENGTH } from "./cal-metadata.ts";
 import { bookedAt, bookingStatus, clearUnsureAck } from "./call-fee-store.ts";
+import { recordingOkLabel } from "./consent-wording.ts";
 import { isSlot } from "./free-times.ts";
 import { isLeadIdShape } from "./lead-lookup.ts";
 import type { D1Database } from "./ledger.ts";
@@ -72,11 +73,12 @@ const SIGNALS = ["fbc", "fbp", "visitor_id", ...CAL_UTM_KEYS] as const;
 export type Pick = {
   leadId: string;
   slot: string;
+  /** Or "" when the form held none: her row has it. */
   name: string;
   email: string;
   /** Ten digits, or "" when the form held none: her row has it. */
   phone: string;
-  /** Her answer to the recording question, as Cal.com shows it. */
+  /** Her answer to the recording question, as Cal.com shows it: "yes", "no", or "" when she was not asked. */
   recordingOk: string;
   signals: Record<string, string>;
 };
@@ -96,7 +98,7 @@ export function readPick(body: unknown, now: number): Pick | null {
   if (!isLeadIdShape(b.leadId) || !isSlot(b.slot) || Date.parse(b.slot) <= now) return null;
   const name = text(b.name, 100);
   const email = text(b.email, 200).toLowerCase();
-  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
   const phone = indianMobileDigits(b.phone);
   const given = (b.signals && typeof b.signals === "object" ? b.signals : {}) as Record<string, unknown>;
   const signals: Record<string, string> = {};
@@ -107,7 +109,7 @@ export function readPick(body: unknown, now: number): Pick | null {
   return {
     leadId: b.leadId, slot: b.slot, name, email,
     phone: isIndianMobile(phone) ? phone : "",
-    recordingOk: b.recordingOk === true ? "yes" : "no",
+    recordingOk: recordingOkLabel(b.recordingOk),
     signals,
   };
 }
@@ -281,6 +283,8 @@ export const pickStanding = async (db: D1Database, q: PickQuestion, now: number)
 const CAL = "https://api.cal.com/v2/bookings";
 const CAL_USER = "swapnilumbarkarfitness";
 const CAL_EVENT = "60min";
+/** Cal.com refuses a booking without a name. Her messages then begin "Hi there", as firstNameOf() has it. */
+const NO_NAME = "there";
 
 export type CalDeps = { fetchImpl?: typeof fetch; apiKey?: string };
 const liveCal = (): CalDeps => ({ apiKey: process.env.CAL_API_KEY });
@@ -314,7 +318,7 @@ async function makeBooking(p: Pick, deps: CalDeps): Promise<Made> {
       username: CAL_USER,
       eventTypeSlug: CAL_EVENT,
       attendee: { name: p.name, email: p.email, phoneNumber: `+91${p.phone}`, timeZone: "Asia/Kolkata", language: "en" },
-      metadata: { leadId: p.leadId, ...p.signals, recording_ok: p.recordingOk },
+      metadata: { leadId: p.leadId, ...p.signals, ...(p.recordingOk ? { recording_ok: p.recordingOk } : {}) },
     }),
   }, deps);
   const uid = status >= 200 && status < 300 ? uidOf((body as { data?: unknown } | null)?.data) : "";
@@ -390,15 +394,15 @@ async function lookFor(db: D1Database, row: Row, now: number, deps: CalDeps): Pr
 
 /**
  * Books the time she picked, or says how far its booking is. Call it only for a
- * fee that is open or covers her call. `rowPhone` is asked for her number when
- * the form held none. Never rejects, and a failure of ours is "wait": only an
- * answer that is written down ends it.
+ * fee that is open or covers her call. `onRow` is asked for her name and number
+ * when the form did not hold both. Never rejects, and a failure of ours is
+ * "wait": only an answer that is written down ends it.
  */
 export async function bookPick(
   db: D1Database | null,
   q: PickQuestion & { open: boolean },
   now: number,
-  rowPhone: () => Promise<string>,
+  onRow: () => Promise<{ name: string; phone: string }>,
   deps: CalDeps = liveCal(),
 ): Promise<PickAnswer> {
   try {
@@ -411,7 +415,11 @@ export async function bookPick(
     if (!q.open) return { state: "none" };
 
     const pick = pickOf(row);
-    if (!pick.phone) pick.phone = indianMobileDigits(await rowPhone());
+    if (!pick.phone || !pick.name) {
+      const hers = await onRow();
+      pick.phone ||= indianMobileDigits(hers.phone);
+      pick.name ||= text(hers.name, 100) || NO_NAME;
+    }
     // One question for one fee: not while another time of hers waits, nor on a fee that covers a call.
     const mine = await run(
       db,

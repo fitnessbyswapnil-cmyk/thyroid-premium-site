@@ -28,6 +28,7 @@ import type { Pick, PickQuestion, Standing, TieQuestion } from "./call-pick.ts";
 import type { GateOutcome } from "./decode-gate.ts";
 import type { FeeOrderAnswer } from "./fee-cashfree.ts";
 import { feeLeadFrom, type FeeLead } from "./fee-lead.ts";
+import { isSlot } from "./free-times.ts";
 import { leadFirstNameOf, isLeadIdShape } from "./lead-lookup.ts";
 import type { LeadsColumnsRead } from "./leads-columns.ts";
 import type { D1Database } from "./ledger.ts";
@@ -50,6 +51,10 @@ export type FeeStateDeps = {
   pickStanding?: (db: D1Database, q: PickQuestion, now: number) => Promise<Standing>;
   /** Ties the time she has now to the order she is about to pay. Rejects when it was not written. */
   tiePick?: (db: D1Database, q: TieQuestion) => Promise<"tied" | "none" | "busy">;
+  /** Whether that time is still free, read now. null: it could not be read. */
+  timeOpen?: (slot: string) => Promise<boolean | null>;
+  /** Drops the time kept for her: it is not shown to her again. */
+  forgetPick?: (db: D1Database, leadId: string) => Promise<unknown>;
 };
 
 export type FeeState = (
@@ -81,7 +86,8 @@ export type FeeState = (
   picked?: string;
 };
 
-export type OrderStart = { state: "ready"; orderId: string; sessionId: string } | FeeState;
+/** "time_taken": the time on her screen has passed or is not free any more, and no order was made. */
+export type OrderStart = { state: "ready"; orderId: string; sessionId: string } | { state: "time_taken" } | FeeState;
 
 /** How long after her quiz a missing row may still be on its way to the sheet. */
 const ROW_LAG_MS = 10 * MINUTE_MS;
@@ -288,16 +294,26 @@ export async function feeToBookOn(ids: { leadId: string; orderId?: string }, dep
 export type OrderAsk = { leadId: string; pick?: Pick | null; slot?: string };
 
 /**
- * One order, or the state that stands in its way. The time she has now is tied
- * to the order before she can pay it. When that cannot be written, an order
- * that may hold an older time is not used again, and a new one holds none: she
- * picks on the calendar after paying.
+ * One order, or the state that stands in its way. No order is made, and none is
+ * used again, for a time that has passed or is not free any more. When nobody
+ * can read whether it is free, she goes on: the booking after the payment finds
+ * out. A `slot` that is not the time kept for her could not be booked, so it is
+ * answered like a taken one.
+ *
+ * The time she has now is tied to the order before she can pay it. When that
+ * cannot be written, an order that may hold an older time is not used again, and
+ * a new one holds none: she picks on the calendar after paying.
  */
 export async function startOrder(ask: OrderAsk, deps: FeeStateDeps): Promise<OrderStart> {
   const { leadId } = ask;
+  const time = ask.pick?.slot ?? (isSlot(ask.slot) ? ask.slot : "");
+  // Read beside her fees and the sheet, so her tap waits for the slowest one only.
+  const free = (time && deps.timeOpen?.(time).catch(() => null)) || null;
   const { state, lead, phoneKey, fees, db, fee } = await look({ leadId }, deps);
   const now = deps.now();
-  const tie = async (on: D1Database, orderId: string) => (await deps.tiePick?.(on, { ...ask, orderId, now })) ?? "none";
+  // Her name and number come from her row, just read: the booking after the payment then needs no sheet.
+  const pick = ask.pick && { ...ask.pick, name: ask.pick.name || (lead?.name ?? ""), phone: ask.pick.phone || (lead?.phone ?? "") };
+  const tie = async (on: D1Database, orderId: string) => (await deps.tiePick?.(on, { ...ask, pick, orderId, now })) ?? "none";
   const notTied = (err: unknown) => console.error("[call-pick] not tied to the order:", err instanceof Error ? err.message : String(err));
 
   // Nothing to pay: the time she has just tapped is booked on the fee she has.
@@ -311,6 +327,11 @@ export async function startOrder(ask: OrderAsk, deps: FeeStateDeps): Promise<Ord
     }
   }
   if ((state.state !== "pay" && state.state !== "not_paid") || !lead || !db) return state;
+  const kept = time !== "" && state.picked === time;
+  if (time && (Date.parse(time) <= now || (!ask.pick && !kept) || (await free) === false)) {
+    if (kept) await deps.forgetPick?.(db, leadId).catch((err) => console.error("[call-pick] not dropped:", err instanceof Error ? err.message : String(err)));
+    return { state: "time_taken" };
+  }
   const again = openOrder(fees, now);
   if (again?.session_id) {
     try {

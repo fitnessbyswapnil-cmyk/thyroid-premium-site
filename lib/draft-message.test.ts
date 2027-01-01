@@ -166,3 +166,10 @@ test("the draft for a woman who has not booked names the call at its fee, never 
   assert.doesNotMatch(msg, /\bfree\b|no card|no payment/i);
   assert.equal(draftWaLink("9000000001", msg).includes(encodeURIComponent("₹199")), true);
 });
+
+test("the quiz's tired answer is quoted back, with no cause named for it", () => {
+  const at = (challenge: string) => draftMessage({ name: "Test Woman", leadId: "dq_1_test", score: 71, markers: 4, challenge });
+  const msg = at("I am too tired to keep going");
+  assert.match(msg, /What stood out: "i am too tired to keep going"\./);
+  assert.equal(msg.replace("i am too tired to keep going", ""), at("I lose motivation on my own").replace("i lose motivation on my own", ""));
+});

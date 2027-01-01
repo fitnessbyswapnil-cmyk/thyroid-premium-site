@@ -6,7 +6,8 @@
 import { after } from "next/server";
 import { getSheetsClient, SHEET_NAME } from "@/app/api/admin/_lib";
 import { HOUR_MS } from "./call-fee.ts";
-import { pickStanding, pickedSlot, tiePick } from "./call-pick.ts";
+import { stillOpen } from "./cal-free-times.ts";
+import { forgetPick, pickStanding, pickedSlot, tiePick } from "./call-pick.ts";
 import { createFeeOrder, readFeeOrder } from "./fee-cashfree.ts";
 import { FEE_LEAD_COLUMNS } from "./fee-lead.ts";
 import type { FeeStateDeps } from "./fee-state.ts";
@@ -38,6 +39,8 @@ export const feeStateDeps = (): FeeStateDeps => ({
   pickedSlot,
   pickStanding,
   tiePick,
+  timeOpen: (slot) => stillOpen(slot, Date.now()),
+  forgetPick,
 });
 
 /** A real body holds a lead id and one page address. */

@@ -114,5 +114,7 @@ test("the words a returning woman reads", () => {
   assert.ok(
     QUIZ.includes('"I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp."'),
   );
-  assert.equal((QUIZ.match(/\{resumeNote\}/g) ?? []).length, 1, "above the booking on the one screen that offers one on a return visit");
+  assert.match(QUIZ, /const resumeNote = resumed \? \(\s*<p [^>]*>\s*\{RESUME_NOTE\}\s*<\/p>\s*\) : null;/, "on a return visit only");
+  assert.match(QUIZ, /\{!noTimes && resumeNote\}\s*<TimePicker\b/, "straight above the times she picks from, and not when no time is open");
+  assert.equal((QUIZ.match(/\bresumeNote\b/g) ?? []).length, 2, "made once and drawn once");
 });

@@ -4,14 +4,15 @@ import PayStep, { type PayStepProps } from "@/app/schedule/PayStep";
 import { recallNoReport } from "@/lib/booked-page-family";
 import { businessChatHref, openOnTap } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
-import { isSlot, timeLabel } from "@/lib/free-times";
+import { isSlot, longTimeLabel } from "@/lib/free-times";
+import { herQuestion, recallHer } from "@/lib/her-question";
 import { FEE_DAYS, bookedWords, expiredText, payReason, saysPaid, type View } from "@/lib/session-booked-view";
 
 /**
  * Every screen of /session-booked except the calendar: one for each answer of
  * GET /api/booking-access (lib/session-booked-view.ts). Only "pay" holds the pay
- * step, inside the offer with the 4 books when those are offered and not hers
- * yet. Link and button styles are inline: globals.css resets both.
+ * step, inside the offer, which names the 4 books when those are offered and not
+ * hers yet. Link and button styles are inline: globals.css resets both.
  */
 
 /** The business chat. The address in the page has no words; they are added on her tap. */
@@ -88,15 +89,41 @@ function Card({ title, time, line, note, children }: { title: string; /** Her ca
   );
 }
 
+/** Under it she pays without a time, and picks one on the calendar after it. */
+const TAKEN_LINE = "That time was just taken. You pick another after you pay.";
+
 /**
- * The pay step inside the offer with the 4 books. Once no pay button is left (no
- * open time, or "Not for me") only what the pay step says stays.
+ * The pay step inside the offer, with what this device knows of her: her
+ * question, the book for it and her report. `picked` is the time the server
+ * keeps for her. It goes with the order, and is the only one that is booked.
+ * Once the server says that it was taken, it is neither shown nor sent again.
+ *
+ * When no pay button is left (no open time, or "Not for me") only what the pay
+ * step says stays.
  */
-function PayOffer({ why, time, ...pay }: { why: ReactNode; time: string } & PayStepProps) {
+function PayOffer({ why, picked, books, ...pay }: { why: string; picked: string; books: boolean } & Pick<PayStepProps, "leadId" | "askThyroid" | "onState">) {
   const [over, setOver] = useState(false);
+  const [takenTime, setTakenTime] = useState("");
   const [noReport] = useState(() => recallNoReport());
+  const [asked] = useState(() => herQuestion(recallHer(pay.leadId)?.question));
   const noPay = useCallback(() => setOver(true), []);
-  return <>{!over && why}<CallOffer light time={time} noReport={noReport} over={over}><PayStep {...pay} onNoPay={noPay} /></CallOffer></>;
+  const slot = isSlot(picked) && picked !== takenTime ? picked : "";
+  return (
+    <>
+      {!over && why && (
+        <p className="mb-5 text-center text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{why}</p>
+      )}
+      <CallOffer
+        light time={slot && longTimeLabel(slot)} question={asked?.ask} first={asked?.book} books={books}
+        noReport={noReport} over={over}
+      >
+        {!over && takenTime && (
+          <p role="status" style={{ margin: "0 0 14px", fontSize: 16, fontWeight: 600, lineHeight: 1.5, textAlign: "center", color: "var(--pay-ink)" }}>{TAKEN_LINE}</p>
+        )}
+        <PayStep {...pay} timePicked={!!slot} chosen={() => ({ slot })} onTimeTaken={() => setTakenTime(picked)} onNoPay={noPay} />
+      </CallOffer>
+    </>
+  );
 }
 
 export default function FeeScreen({ view, leadId, books, late, onState, onPay, onAskAgain }: {
@@ -117,33 +144,16 @@ export default function FeeScreen({ view, leadId, books, late, onState, onPay, o
 
   if (screen === "pay") {
     if (books === null) return null;
-    const reason = answer?.state === "pay" ? payReason(answer.why) : "";
-    const why = reason && (
-      <p className="mb-5 text-center text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{reason}</p>
-    );
-    const pay: PayStepProps = {
-      leadId,
-      askThyroid: (answer?.state === "pay" || answer?.state === "not_paid") && answer.askThyroid,
-      timePicked: !!answer?.picked,
-      // The time on this screen is the one that is booked, and no other.
-      chosen: () => (answer?.picked ? { slot: answer.picked } : {}),
-      onState,
-    };
-    // Books that a fee of hers opens already are not offered again: they stand below (page.tsx).
-    const time = answer?.picked && isSlot(answer.picked) ? timeLabel(answer.picked) : "";
-    if (books && !answer?.books) return <PayOffer why={why} time={time} {...pay} />;
     return (
-      <div className="mx-auto max-w-[520px]" style={{ "--pay-bg": GOLD } as CSSProperties}>
-        <h2
-          className="mb-4 text-center text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
-          style={{ fontFamily: "var(--font-display), Georgia, serif" }}
-        >
-          Your 60-minute call with Swapnil
-        </h2>
-        {time && <p data-clarity-mask="true" className="mb-4 text-center text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{time}</p>}
-        {why}
-        <PayStep {...pay} />
-      </div>
+      <PayOffer
+        why={answer?.state === "pay" ? payReason(answer.why) : ""}
+        picked={answer?.picked ?? ""}
+        // Books that a fee of hers opens already are not offered again: they stand below (page.tsx).
+        books={books && !answer?.books}
+        leadId={leadId}
+        askThyroid={(answer?.state === "pay" || answer?.state === "not_paid") && answer.askThyroid}
+        onState={onState}
+      />
     );
   }
 

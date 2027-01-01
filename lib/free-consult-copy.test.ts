@@ -152,14 +152,14 @@ test("the confirmation page carries no untraceable quotes, no em dash, and a vid
   // Priya M. (Pune) and Rekha S. (Mumbai) could not be traced to a real client.
   assert.doesNotMatch(live, /Priya M\.|Rekha S\.|QUOTES/);
   assert.doesNotMatch(live, /—/, "no em dash in the page's copy");
-  assert.match(live, /One last step<[\s\S]*Confirm on WhatsApp/);
+  assert.match(live, /openOnTap\(e, confirmHref\(dispName, dispDate, dispTime\)\)[^>]*>\s*<Icon[^>]*\/>\s*Confirm on WhatsApp\s*<\/a>/);
   const video = live.slice(live.indexOf("<video"), live.indexOf("/>", live.indexOf("<video")));
   assert.match(video, /preload="none"/);
   assert.doesNotMatch(video, /autoPlay/);
 });
 
 test("the calendar page formats the slot in India time", () => {
-  assert.match(code(read("app/session-booked/page.tsx")), /Opening your calendar…/);
+  assert.match(code(read("app/session-booked/page.tsx")), /One moment…/);
   // Both halves of the slot, shown under "India Standard Time" on
   // /booking-confirmed: 7:30 pm UTC on Thursday is Friday 1 am in India.
   assert.deepEqual(bookedWords("2026-12-31T19:30:00.000Z"), { date: "Friday, 1 January 2027", time: "01:00 am" });
@@ -167,61 +167,51 @@ test("the calendar page formats the slot in India time", () => {
 });
 
 test("one step model from the score to the calendar", () => {
-  // The place of the booking card, in her score card or below it: it has no
-  // heading and counts no steps.
+  // The place of the payment: it has no heading and counts no steps.
   const score = code(read("app/decode/ScoreReport.tsx"));
   const at = score.indexOf("export function BookingPlace(");
   assert.ok(at > -1, "BookingPlace was not found; rewrite this test, do not delete it");
   // Read to the end of the function: its closing brace is the first one in column 0.
   const next = score.slice(at, score.indexOf("\n}", at));
-  assert.match(next, /id="next-step"/, "the button lands here");
+  assert.match(next, /id="next-step"/, "the page moves here");
   assert.doesNotMatch(next, /<ol|<ul|<li|\.map\(|You are here|Send your report|Get your answer/);
 
-  // One booking card for every result that may book, and no counter on it. It
-  // said "Step 1 of 3" until 9-Dec-2026, then "Step 2 of 3" until 11-Dec-2026.
+  // One booking card for every result that may book, drawn bare: it is given no
+  // heading, no counter and no note of its own.
   const quiz = code(read("app/decode/DecodeQuiz.tsx"));
-  const uses = (quiz.match(/<ScheduleClient\b/g) ?? []).length;
-  assert.equal(uses, 1, "one booking card");
-  // It takes its words from the one object and sets no counter of its own.
-  assert.equal((quiz.match(/<ScheduleClient\s+\{\.\.\.BOOKING_CARD\}/g) ?? []).length, uses);
-  assert.doesNotMatch(quiz, /\beyebrow=/, "no booking card passes its own eyebrow");
-  const cardAt = quiz.indexOf("const BOOKING_CARD = {");
-  assert.ok(cardAt > -1, "BOOKING_CARD was not found; rewrite this test, do not delete it");
-  const card = quiz.slice(cardAt, quiz.indexOf("} as const;", cardAt));
-  // Since 11-Dec-2026 the card carries no counter.
-  assert.match(card, /\n  eyebrow: "",\n/);
-  assert.match(card, /\n  heading: "Book your 1-to-1 call",\n/);
-  // It asks for no details, so it does not send her to check any.
-  assert.doesNotMatch(card, /details|name|number|e-?mail/i);
-  assert.match(card, /You pick your time after you pay\./);
-  // And no second count anywhere in the quiz: that line is the only
-  // "Step N of M". The question screens said "Step 1 of 2" until 30-Nov.
-  assert.equal(quiz.match(/Step \d+ of \d+/g), null, "the quiz carries no step counter");
+  assert.equal((quiz.match(/<ScheduleClient\b/g) ?? []).length, 1, "one booking card");
+  const cardAt = quiz.indexOf("<ScheduleClient");
+  const card = quiz.slice(cardAt, quiz.indexOf("/>", cardAt));
+  assert.match(card, /\n\s+bare\n/);
+  assert.doesNotMatch(card, /\b(?:eyebrow|heading|subheading|rationaleTitle|rationaleBody)=|\{\.\.\./);
+  // The payment counts as step 3 only with the time she picked in step 2.
+  assert.match(quiz, /\n\s+step=\{paying\}\n\s+time=\{paying \? longTimeLabel\(picked\) : undefined\}\n/);
+  assert.match(card, /\n\s+slot=\{paying \? picked : undefined\}\n/);
   // The tab title carries no count at all.
   const quizPage = code(read("app/decode/quiz/page.tsx"));
   assert.match(quizPage, /title: "Book your consultation \| Swapnil Umbarkar",/);
   assert.doesNotMatch(quizPage, /Step \d/);
-  // No file in the quiz or the booking card counts "of 2", and the only count
-  // any of them carries is the booking card's.
-  const counted = [...filesUnder("app/decode"), ...filesUnder("app/schedule")];
-  for (const must of ["app/decode/page.tsx", "app/decode/quiz/page.tsx", "app/decode/DecodeQuiz.tsx", "app/decode/ScoreReport.tsx", "app/schedule/ScheduleClient.tsx"]) {
+  // One count, of 3: the times are step 2 and the payment is step 3. The quiz says
+  // step 3 once more, to a screen reader. No other file on the way counts.
+  const COUNTS: Record<string, string[]> = {
+    "app/decode/TimePicker.tsx": ["Step 2 of 3"],
+    "app/components/CallOffer.tsx": ["Step 3 of 3"],
+    "app/decode/DecodeQuiz.tsx": ["Step 3 of 3"],
+  };
+  assert.match(quiz, /: paying\s*\? "Step 3 of 3"/, "said on the payment page only");
+  const counted = [...filesUnder("app/decode"), ...filesUnder("app/schedule"), "app/components/CallOffer.tsx"];
+  for (const must of [...Object.keys(COUNTS), "app/decode/page.tsx", "app/decode/quiz/page.tsx", "app/decode/ScoreReport.tsx", "app/decode/AnswerBlock.tsx", "app/schedule/ScheduleClient.tsx", "app/schedule/PayStep.tsx"]) {
     assert.ok(counted.includes(must), `${must} must be read`);
   }
   for (const f of counted) {
     const live = code(read(f));
     assert.doesNotMatch(live, /\bsteps?\s*\d+\s*(?:of|\/)\s*2\b/i, `${f}: a step counter that says "of 2"`);
-    assert.deepEqual(
-      live.match(/\bStep \d+ of \d+/gi) ?? [],
-      [],
-      `${f}: no "Step N of M" counter on the quiz or booking screens`,
-    );
+    assert.deepEqual(live.match(/\bStep \d+ of \d+/gi) ?? [], COUNTS[f] ?? [], `${f}: its step counters`);
   }
-  // The booking card's own default (never shown: the quiz always passes the
-  // line above) carries no count either.
   const schedule = code(read("app/schedule/ScheduleClient.tsx"));
   assert.doesNotMatch(schedule, /Step \d/);
-  // An empty eyebrow draws nothing, so no blank line sits above the heading.
-  assert.match(schedule, /\{eyebrow \? \(/);
+  // Bare, the card draws no heading part; an empty eyebrow draws nothing either.
+  assert.match(schedule, /\{bare \? null : <>\s*\{eyebrow \? \(/);
 
   // /session-booked: the three steps from the calendar on, with her on the
   // first, as before.
@@ -243,13 +233,14 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   assert.doesNotMatch(live, /payment is already received|session is already paid for|Nothing more to pay/i);
   assert.doesNotMatch(live, /cal\.com\//, "no direct cal.com links on the site (C6)");
   assert.doesNotMatch(live, /d\.paid/, "the resume screen does not read Paid");
-  // The booking card says what the call costs and that the coaching is
-  // separate. It names no coaching amount: that
-  // fee depends on her plan, and he tells her on the call. The words are held
-  // in lib/score-screen.test.ts.
-  const card = live.slice(live.indexOf("const BOOKING_CARD = {"), live.indexOf("} as const;", live.indexOf("const BOOKING_CARD = {")));
-  assert.match(card, /\n  rationaleTitle: "What does it cost\?",\n/);
-  assert.doesNotMatch(live, /rationale(?:Title|Body)=/, "no card says it differently");
+  // The quiz has no note on the cost. The times say what the call costs, and the
+  // payment page says that the coaching is separate. Neither types an amount.
+  assert.doesNotMatch(live, /rationale(?:Title|Body)|What does it cost/);
+  const times = code(read("app/decode/TimePicker.tsx"));
+  const offer = code(read("app/components/CallOffer.tsx"));
+  assert.match(times, />60 minutes with me on Google Meet\. \{CALL_FEE_TEXT\}\.</);
+  assert.match(offer, />After the call, you decide\. The <span className="co-keep">3-month<\/span> coaching is separate\.</);
+  for (const src of [times, offer]) assert.doesNotMatch(src, /(?:₹|&#8377;|\bRs\.?|\bINR)\s*\d|\b\d+,\d{3}\b/);
   assert.doesNotMatch(live, /that is the whole price|Only a few slots open/);
 });
 

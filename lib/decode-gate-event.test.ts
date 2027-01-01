@@ -22,6 +22,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { BUDGET_NOT_NOW } from "./budget-answers.ts";
 import { NURTURE_TIMING_ANSWERS } from "./decode-gate.ts";
+import { HER_QUESTIONS, herQuestion } from "./her-question.ts";
 
 const root = join(import.meta.dirname, "..");
 const SOURCE = readFileSync(join(root, "app/decode/DecodeQuiz.tsx"), "utf8");
@@ -44,6 +45,8 @@ const STUBS: Record<string, string> = {
     "export const postWithBotCheck = async () => Response.json({ ok: true }); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
   "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
+  "./AnswerBlock": "export default function AnswerBlock() {}",
+  "./TimePicker": "export default function TimePicker() {}",
   "@/app/components/CallOffer": "export default function CallOffer() {}",
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
   "./DecodeQuiz.module.css": "export default new Proxy({}, { get: (_, k) => String(k) });",
@@ -52,6 +55,7 @@ const STUBS: Record<string, string> = {
 const requireFromRoot = createRequire(join(root, "package.json"));
 const urlOf = (spec: string): string =>
   spec in STUBS ? `data:text/javascript,${encodeURIComponent(STUBS[spec])}`
+  : spec === "./first-question" ? pathToFileURL(join(root, "app/decode/first-question.ts")).href
   : pathToFileURL(/^@\/(app\/)?lib\//.test(spec) ? join(root, `${spec.slice(2)}.ts`) : requireFromRoot.resolve(spec)).href;
 const js = ts
   .transpileModule(SOURCE, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
@@ -67,6 +71,9 @@ const memory = () => {
   const m = new Map<string, string>();
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 };
+
+/** The one open call time, always ahead of the clock. */
+const OPEN_TIME = new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 2 * 86_400_000).toISOString();
 
 type Effect = { deps?: unknown[]; stop?: unknown };
 const same = (x?: unknown[], y?: unknown[]) => !!x && !!y && x.length === y.length && x.every((v, n) => Object.is(v, y[n]));
@@ -93,7 +100,11 @@ class Visit {
       clearTimeout: (t: number) => { this.timers.delete(t); },
       addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
     };
-    g.fetch = async (url: string) => ({ ok: true, json: async () => (url.startsWith("/api/lead-status") ? row : {}) });
+    g.document = { getElementById: () => this.node() };
+    g.fetch = async (url: string) => ({
+      ok: true,
+      json: async () => (url.startsWith("/api/lead-status") ? row : url === "/api/free-times" ? { times: [OPEN_TIME] } : {}),
+    });
     this.render();
   }
 
@@ -153,8 +164,8 @@ class Visit {
     if (Array.isArray(at)) return at.flatMap((x) => this.under(x));
     if (!at || typeof at !== "object" || !("props" in at)) return [];
     const el = at as El;
-    // `pay`: the booking card, handed to the score card as a prop.
-    return [el, ...this.under(el.props.children), ...this.under(el.props.pay)];
+    // `below`: the answer and the open times, handed to the score card as a prop.
+    return [el, ...this.under(el.props.children), ...this.under(el.props.below)];
   }
   private text(at: unknown): string {
     if (Array.isArray(at)) return at.map((x) => this.text(x)).join("");
@@ -168,6 +179,16 @@ class Visit {
   }
   shows(name: string): boolean {
     return this.all().some((el) => typeof el.type === "function" && el.type.name === name);
+  }
+
+  /** The booking on the screen, as far as she has come. */
+  get booking(): string[] { return ["TimePicker", "BookingPlace", "ScheduleClient"].filter((name) => this.shows(name)); }
+  /** Taps the open time under her score. */
+  async pickTime() {
+    const { props } = this.one((el) => typeof el.type === "function" && el.type.name === "TimePicker", "the times");
+    assert.deepEqual([props.state, props.times], ["open", [OPEN_TIME]]);
+    (props.onPick as (iso: string) => void)(OPEN_TIME);
+    await this.settle();
   }
 
   /** Every question to her score: her answer where she has one, else the first. */
@@ -211,25 +232,43 @@ test("not now for money and not now for timing give the same dataLayer, event fo
   const money = new Visit();
   await money.toScore(MONEY);
   assert.deepEqual(gateEvents(money), [{ event: "decode_gate_nurture" }], "once, with nothing beside the name");
-  assert.ok(!money.shows("ScheduleClient") && !money.shows("BookingPlace"), "she is not offered the call");
+  assert.deepEqual(money.booking, [], "she is not offered the call");
   for (const answer of NURTURE_TIMING_ANSWERS) {
     const timing = new Visit();
     await timing.toScore([answer]);
     assert.deepEqual(timing.layer, money.layer, answer);
-    assert.ok(!timing.shows("ScheduleClient") && !timing.shows("BookingPlace"), answer);
+    assert.deepEqual(timing.booking, [], answer);
   }
   const both = new Visit();
   await both.toScore([...MONEY, NURTURE_TIMING_ANSWERS[0]]);
   assert.deepEqual(both.layer, money.layer, "both answers");
+  assert.deepEqual(both.booking, []);
 });
 
-test("a woman who can book gives no gate event", async () => {
+test("a woman who can book gives no gate event, under her score and on the payment page", async () => {
   for (const start of [CAN_START, "In a month or two"]) {
     const v = new Visit();
     await v.toScore([start]);
-    assert.ok(v.shows("ScheduleClient") && v.shows("BookingPlace"), "she is offered the call");
+    assert.deepEqual(v.booking, ["TimePicker"], "she is offered the call");
+    assert.deepEqual(gateEvents(v), [], start);
+    await v.pickTime();
+    assert.deepEqual(v.booking, ["BookingPlace", "ScheduleClient"], "and pays for the time she picked");
     assert.deepEqual(gateEvents(v), [], start);
   }
+});
+
+test("her question and her time are in no push, and each question of hers gives the same dataLayer", async () => {
+  const layers: Obj[][] = [];
+  for (const { stored, ask } of HER_QUESTIONS) {
+    const v = new Visit();
+    await v.toScore([ask, CAN_START]);
+    await v.pickTime();
+    const sent = JSON.stringify(v.layer);
+    for (const hers of [stored, ask, OPEN_TIME]) assert.ok(!sent.includes(hers), hers);
+    assert.equal(herQuestion(stored)?.ask, ask);
+    layers.push(v.layer);
+  }
+  for (const layer of layers) assert.deepEqual(layer, layers[0]);
 });
 
 test("back on her link: one event whatever her row and her phone say, and none once she has booked", async () => {

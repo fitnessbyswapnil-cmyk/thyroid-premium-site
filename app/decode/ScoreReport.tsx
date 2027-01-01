@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { NURTURE_INSTAGRAM_URL, NURTURE_MONEY_RETURN_PATH } from "../../lib/decode-gate";
 import { OFFER_VIDEO } from "../../lib/call-videos";
-import { CALL_FEE_TEXT } from "../lib/pricing";
 import TalkFirst from "./TalkFirst";
 import { startScale, type ScaleHandle } from "./score-scale";
 
@@ -13,11 +12,10 @@ import { startScale, type ScaleHandle } from "./score-scale";
  * The flame is her fat burning. It opens full, then each sign found in her
  * answers shows its name, pushes the pointer to the right and shrinks the
  * flame. The pointer stops at her score. Holding the flame shows the goal.
- * Under the picture come the signs as chips with one line each, then, when she
- * can book, the pay step itself (pay), or, where the offer with the books stands
- * below, one button to it. She picks her time after paying. Where the quiz asks for it, "Talk at home
- * first." (TalkFirst.tsx) stands there until she asks to book. With no free time
- * in the calendar there is neither: "New times open soon".
+ * Under the picture come the signs as chips with one line each, then what the
+ * quiz hands over (below): half the answer to her question (AnswerBlock.tsx) and
+ * the call times (TimePicker.tsx). Where the quiz asks for it, "Talk at home
+ * first." (TalkFirst.tsx) stands after it until she asks for the times.
  *
  * The canvas is drawn by score-scale.ts. This file holds the words and what
  * she can tap. The look is in premium/score-scale.css.
@@ -71,13 +69,9 @@ const START: Picture = { sign: -1, landed: 0, ended: false, sel: -1, view: "scor
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** To the booking card (BookingPlace), with the keyboard's place in it. False when it is not on the page. */
-function goToForm(): boolean {
-  const el = document.getElementById("next-step");
-  el?.focus({ preventScroll: true });
-  el?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
-  return !!el;
-}
+/** The score whose picture has run to its end since the page loaded. Back from
+ *  the payment page it is drawn finished, and what is under it does not wait. */
+let ended = "";
 
 function Face({ className, fill, mouth, ref }: { className: string; fill: string; mouth: string; ref: Ref<SVGSVGElement> }) {
   return (
@@ -97,25 +91,17 @@ type Props = {
   total: number;
   /** null when she came back from the WhatsApp link: the score survives, her taps do not. */
   markers: Marker[] | null;
-  /** "book": the pay step, or the button to the offer. "later": the way back for when she
-   *  can start. "plain": the picture only. */
+  /** "book": she can book a call. "later": the way back for when she
+   *  can start. "plain": the picture alone. */
   mode: "book" | "later" | "plain";
-  /** The calendar holds no free time: one line in place of the button. */
-  noTimes?: boolean;
-  /** The booking card is not on the page yet: no button to it. */
-  cardWaits?: boolean;
-  /** She has no pay button any more, and the booking card says why: nothing here books. */
-  over?: boolean;
-  /** The booking card (BookingPlace), when it stands here and not in the offer below. */
-  pay?: ReactNode;
-  /** She said someone at home decides with her: one line above the button. */
-  together?: boolean;
+  /** Straight under the signs: her question's answer and the call times. */
+  below?: ReactNode;
   /** Set while she is asked to talk at home first ("book" only): that block
-   *  stands in place of the button. Called when she asks to book. */
+   *  stands after `below`. Called when she asks for the times. */
   talkFirst?: () => void;
   /** Her budget answer, for the message that block opens. Not shown here. */
   range?: string;
-  /** One small line under the button. */
+  /** One small line in the small print. */
   under?: ReactNode;
 };
 
@@ -124,14 +110,15 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, together, talkFirst, range, under }: Props) {
+function Scale({ score100, hits, markers, mode, below, talkFirst, range, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
-  const callRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<ScaleHandle | null>(null);
   const [pic, setPic] = useState(START);
+  const me = `${score100}-${hits}`;
+  const [seen] = useState(() => ended === me);
 
   // The signs found, in the order the picture reveals them: last in the list first.
   const found = markers ? markers.filter((m) => m.hit).reverse() : null;
@@ -147,10 +134,13 @@ function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, t
     const handle = startScale(canvas, {
       score: score100,
       signs,
-      reduced: reducedMotion(),
+      reduced: seen || reducedMotion(),
       onSign: (sign) => setPic((x) => ({ ...x, sign })),
       onStud: (sign) => setPic((x) => ({ ...x, landed: sign + 1, sel: named ? sign : -1 })),
-      onEnd: () => setPic((x) => ({ ...x, ended: true, sel: named && signs > 0 ? 0 : -1 })),
+      onEnd: () => {
+        ended = me;
+        setPic((x) => ({ ...x, ended: true, sel: named && signs > 0 ? 0 : -1 }));
+      },
       // The face at the pointer's end grows, the other one fades.
       onFace: (p) => {
         if (goodRef.current) {
@@ -172,7 +162,7 @@ function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, t
       handleRef.current = null;
       setPic(START);
     };
-  }, [score100, signs, named]);
+  }, [score100, signs, named, me, seen]);
 
   // The chosen sign: ring its stud and bring its chip to the middle of the row.
   useEffect(() => {
@@ -188,8 +178,9 @@ function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, t
     });
   }, [pic.sel]);
 
-  // The pay step or the button takes the place of "Talk at home first." when she asks to
-  // book: it gets the focus, and the page glides until its card is at the top.
+  // The times take the place of "Talk at home first." when she asks for them (the
+  // booking card, where there is no list of times): they get the focus, and the
+  // page glides until they are at the top.
   const asking = mode === "book" && !!talkFirst;
   const wasAsking = useRef(false);
   useEffect(() => {
@@ -197,9 +188,9 @@ function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, t
     if (!wasAsking.current) return;
     wasAsking.current = false;
     if (mode !== "book") return;
-    const call = callRef.current;
-    call?.nextElementSibling?.querySelector<HTMLElement>("#next-step, a")?.focus({ preventScroll: true });
-    call?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+    const times = document.getElementById("pick-time") ?? document.getElementById("next-step");
+    times?.focus({ preventScroll: true });
+    times?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }, [asking, mode]);
 
   const hold = (on: boolean) => {
@@ -222,7 +213,7 @@ function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, t
     : "Hold the flame to see the goal.";
 
   return (
-    <div className={`scale-screen${pic.ended ? " is-in" : ""}`} data-mode={mode}>
+    <div className={`scale-screen${seen || pic.ended ? " is-in" : ""}`} data-mode={mode}>
       <h2 className="scale-top">Your thyroid quiz result</h2>
 
       <div className="scale-stage scale-rise">
@@ -297,7 +288,7 @@ function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, t
       )}
 
       {/* His offer video, when the file exists: one closed row between the
-          score and the booking button. Nothing loads or plays until she opens it. */}
+          score and the times. Nothing loads or plays until she opens it. */}
       {mode === "book" && OFFER_VIDEO && (
         <details className="scale-video">
           <summary>How the 90 days work</summary>
@@ -305,30 +296,20 @@ function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, t
         </details>
       )}
 
-      {asking && <TalkFirst range={range} onBook={talkFirst} />}
-      {!asking && mode !== "plain" && (
+      {below}
+
+      {asking && <TalkFirst range={range} onTimes={talkFirst} />}
+      {mode === "later" && (
         <>
-          {!(mode === "book" && over && !noTimes) && <div ref={callRef} className="scale-call">
-            <h3>{mode === "book" ? (noTimes ? "New times open soon" : "Book your 1-to-1 call") : signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
-            {mode === "later" && <p>I answer that on the call, when you can start within 30 days.</p>}
-            {mode === "book" && !noTimes && <p>60 minutes, {CALL_FEE_TEXT}</p>}
-            {!noTimes && mode === "book" && together && (
-              <p className="scale-together">You decide together. Pick a time when they can join for 15 minutes.</p>
-            )}
-          </div>}
-          {mode === "book" && pay && !noTimes ? (
-            <div className="scale-pay co-form">{pay}</div>
-          ) : (mode === "later" || (!noTimes && !cardWaits && !over)) && <div className="scale-go">
-            {mode === "book" ? (
-              <a href="#next-step" className="scale-cta" onClick={(e) => { if (goToForm()) e.preventDefault(); }}>
-                <span>Book my call</span>
-              </a>
-            ) : (
-              <a href={NURTURE_MONEY_RETURN_PATH} className="scale-cta scale-cta--quiet">
-                <span>Book when I am ready</span>
-              </a>
-            )}
-          </div>}
+          <div className="scale-call">
+            <h3>{signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
+            <p>I answer that on the call, when you can start within 30 days.</p>
+          </div>
+          <div className="scale-go">
+            <a href={NURTURE_MONEY_RETURN_PATH} className="scale-cta scale-cta--quiet">
+              <span>Book when I am ready</span>
+            </a>
+          </div>
         </>
       )}
 
@@ -351,7 +332,7 @@ function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, pay, t
   );
 }
 
-/** Around the booking card, in her score card or below it: where the button lands.
+/** Around the booking card: where the page moves to for the payment.
  *  Drawn only for a booking: a gated woman (lib/decode-gate.ts) sees none.
  *  onReach runs when it has come up to the middle of her screen, or the focus is
  *  in it. */

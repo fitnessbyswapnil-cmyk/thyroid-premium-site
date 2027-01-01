@@ -128,7 +128,11 @@ async function world(...rows: Cells[]) {
    * in time, and `makes` says whether the booking is made all the same.
    * `list`: what it holds, and how often that was read.
    */
-  const cal = { says: "ok" as "ok" | "silent" | number, makes: true, error: "", list: [] as { uid: string; start: string; metadata: Obj }[], listDown: false, looks: 0 };
+  const cal = {
+    /** The times in its public list. null: the list does not answer. */
+    free: [SLOT, LATER] as string[] | null, freeLooks: 0,
+    says: "ok" as "ok" | "silent" | number, makes: true, error: "", list: [] as { uid: string; start: string; metadata: Obj }[], listDown: false, looks: 0,
+  };
   const makeCall = (body: Obj) => {
     const made = { uid: `bk_Test000${cal.list.length + 1}`, start: String(body.start), metadata: body.metadata as Obj };
     cal.list.push(made);
@@ -155,6 +159,11 @@ async function world(...rows: Cells[]) {
       const made = cal.makes ? makeCall(body) : null;
       if (cal.says === "silent") throw new DOMException("timed out", "TimeoutError");
       return Response.json({ status: "success", data: made }, { status: 201 });
+    }
+    if (url.startsWith("https://api.cal.com/v2/slots?")) {
+      cal.freeLooks++;
+      if (!cal.free) throw new DOMException("timed out", "TimeoutError");
+      return Response.json({ status: "success", data: cal.free.length ? { day: cal.free.map((start) => ({ start })) } : {} });
     }
     if (url.startsWith("https://api.cal.com/v2/bookings?")) {
       cal.looks++;
@@ -842,7 +851,7 @@ test("she picks another time and the same order is used again: only the newer ti
   assert.equal(none.calls.length, 0);
 });
 
-test("she pays from her link in another browser: the time on that screen is booked, and one that is not on it is not", async () => {
+test("she pays from her link in another browser: the time on that screen is booked, and an older one that is no longer kept is not paid for", async () => {
   const w = await world();
   assert.deepEqual((await w.pick({ ...PICK, leadId: LEAD })).reply, { ok: true });
   assert.equal((await w.access(ask)).reply.picked, SLOT);
@@ -854,9 +863,8 @@ test("she pays from her link in another browser: the time on that screen is book
 
   const other = await world();
   await other.pick({ ...PICK, leadId: LEAD });
-  const o = (await other.order({ ...TAP, slot: LATER })).reply.orderId;
-  other.orders[o].status = "PAID";
-  assert.equal(await other.state({ leadId: LEAD, orderId: o }), "open", "the kept time was not the one she saw");
+  assert.deepEqual((await other.order({ ...TAP, slot: LATER })).reply, { state: "time_taken" }, "the kept time is not the one she saw");
+  assert.deepEqual(Object.keys(other.orders), []);
   // She left with no time picked: the kept one is forgotten.
   await other.pick({ leadId: LEAD, slot: "" });
   assert.deepEqual(other.t.rows("SELECT * FROM call_picks"), []);
@@ -921,10 +929,141 @@ test("nothing about her is in a log while her time is booked, looked for or refu
 test("a pick that cannot be used is refused, and nothing about her is told", async () => {
   const w = await world();
   const good = { leadId: LEAD, slot: new Date(NOW + DAY_MS).toISOString(), name: "Test", email: "a@b.co" };
-  for (const bad of ["x", { ...good, leadId: "a b" }, { ...good, slot: "soon" }, { ...good, slot: new Date(NOW - 1000).toISOString() }, { ...good, email: "no" }, { ...good, name: " " }, "y".repeat(9000)]) {
+  for (const bad of ["x", { ...good, leadId: "a b" }, { ...good, slot: "soon" }, { ...good, slot: new Date(NOW - 1000).toISOString() }, { ...good, email: "no" }, "y".repeat(9000)]) {
     const r = await w.pick(bad);
     assert.deepEqual([r.status, r.reply], [400, { ok: false }], JSON.stringify(bad).slice(0, 60));
   }
+  assert.deepEqual((await w.pick({ ...good, name: "" })).reply, { ok: true }, "her row has her name");
   w.at.db = null;
   assert.deepEqual((await w.pick(good)).reply, { ok: false });
+});
+
+// ── The card under her score: a time and an email, nothing else ─────────────
+
+const CARD = { slot: SLOT, email: "test@example.test", signals: {} };
+
+test("a time and an email are enough: her name and number come from her row, and nothing says she answered about a recording", async () => {
+  const w = await world();
+  const back = await paidFor(w, CARD);
+  w.sheet.at.down = true;
+  assert.equal((await w.book(back)).reply.state, "booked", "the sheet is not needed after she has paid");
+  const sent = w.calls[0] as { attendee: Obj; metadata: Obj };
+  assert.deepEqual([sent.attendee.name, sent.attendee.phoneNumber, sent.attendee.email], [HER.Name, `+91${PHONE}`, CARD.email]);
+  assert.deepEqual(sent.metadata, { leadId: LEAD });
+  oneBooking(w);
+});
+
+test("her time was taken before she pays: no order, and the next time she picks is the one she pays for", async () => {
+  const w = await world();
+  w.cal.free = [LATER];
+  const no = await w.order({ ...TAP, pick: CARD });
+  assert.deepEqual([no.status, no.reply, no.later], [200, { state: "time_taken" }, 0], "and no yes to the Terms is stored");
+  assert.deepEqual([w.made, w.fees(), w.t.rows("SELECT * FROM call_picks")], [[], [], []]);
+  w.cal.free = [];
+  assert.deepEqual((await w.order({ ...TAP, pick: CARD })).reply, { state: "time_taken" }, "nothing is free");
+  w.cal.free = [LATER];
+  const back = await paidFor(w, { ...CARD, slot: LATER });
+  assert.equal((await w.book(back)).reply.start, LATER);
+  oneBooking(w);
+});
+
+test("the time on her pay link was taken: she is told once, and her link then shows no time", async () => {
+  const w = await world();
+  await w.pick({ ...CARD, leadId: LEAD });
+  w.cal.free = [LATER];
+  assert.deepEqual((await w.order({ ...TAP, slot: SLOT })).reply, { state: "time_taken" });
+  const now = (await w.access(ask)).reply;
+  assert.deepEqual([now.state, "picked" in now, w.made], ["pay", false, []]);
+});
+
+test("Cal.com's list does not answer before she pays: she pays, and a time taken meanwhile opens the calendar on her fee", async () => {
+  const w = await world();
+  w.cal.free = null;
+  const back = await paidFor(w, CARD);
+  assert.equal(w.cal.freeLooks, 1);
+  w.cal.says = 409;
+  assert.deepEqual((await w.book(back)).reply, { state: "none" });
+  const open = (await w.access(back)).reply;
+  assert.deepEqual([open.state, open.paid, open.notBooked], ["open", true, "taken"]);
+  // The fee is open, so another time needs no payment.
+  w.cal.says = "ok";
+  w.at.now += MINUTE_MS;
+  assert.equal((await w.order({ ...TAP, pick: { ...CARD, slot: LATER } })).reply.state, "booking");
+  assert.equal((await w.book(ask)).reply.start, LATER);
+  assert.deepEqual([w.made.length, w.statuses()], [1, ["paid"]]);
+});
+
+test("her time passed while the page was open: no order, from the card and from her link, and Cal.com is not asked", async () => {
+  for (const body of [{ pick: CARD }, { slot: SLOT }, { slot: "", pick: CARD }]) {
+    const w = await world();
+    w.at.now = Date.parse(SLOT);
+    assert.deepEqual((await w.order({ ...TAP, ...body })).reply, { state: "time_taken" }, JSON.stringify(body));
+    assert.deepEqual([w.made, w.cal.freeLooks], [[], 0]);
+  }
+  const w = await world();
+  for (const pick of [{ ...CARD, slot: "soon" }, { ...CARD, slot: undefined }, "x", null]) {
+    assert.equal((await w.order({ ...TAP, pick })).reply.state, "ready", "not a time: she picks after paying");
+  }
+});
+
+test("her payment fails: nothing is booked, and when she pays on the same order her time is booked once", async () => {
+  const w = await world();
+  const { orderId } = (await w.order({ ...TAP, pick: CARD })).reply;
+  await w.webhook(payment(orderId, { status: "FAILED" }));
+  assert.equal(await w.state({ leadId: LEAD, orderId }), "not_paid");
+  assert.deepEqual((await w.book({ leadId: LEAD, orderId })).reply, { state: "none" });
+  assert.equal(w.calls.length, 0);
+  w.at.now += MINUTE_MS;
+  const back = await paidFor(w, CARD);
+  assert.equal(back.orderId, orderId);
+  assert.equal((await w.book(back)).reply.state, "booked");
+  oneBooking(w);
+});
+
+test("she pays twice, on two payment pages: one fee, one to give back, one booking", async () => {
+  const w = await world();
+  const first = (await w.order({ ...TAP, pick: CARD })).reply.orderId as string;
+  w.at.now += 16 * MINUTE_MS;
+  const second = (await w.order({ ...TAP, pick: { ...CARD, slot: LATER } })).reply.orderId as string;
+  assert.notEqual(second, first);
+  await w.webhook(payment(second));
+  await w.webhook(payment(first));
+  for (const orderId of [first, second]) await w.book({ leadId: LEAD, orderId });
+  assert.deepEqual(w.statuses().sort(), ["extra", "paid"]);
+  assert.equal(w.calls[0].start, LATER, "the time she had last");
+  oneBooking(w);
+});
+
+test("she pays in her UPI app, never comes back, and Cashfree's message is lost: the five-minute job books her time, once", async () => {
+  const w = await world();
+  const { orderId } = await paidFor(w, CARD);
+  const { runCallFeeJobs } = await import("./jobs/call-fee.ts");
+  const { bookOnFee } = await import("./book-on-fee.ts");
+  const { readFeeOrder } = await import("./fee-cashfree.ts");
+  const { defaultFlags } = await import("./automation-flags.ts");
+  const poll = () => w.call(async () => {
+    const r = await runCallFeeJobs({
+      now: w.at.now, dryRun: false, takeSend: () => true, db: async () => w.at.db, sheet: { header: [], rows: [] },
+      optedOut: async () => new Set(), messagesOff: new Set(), calBookings: new Map(), pollBookings: [],
+    } as never, {
+      readFlags: async () => defaultFlags(),
+      readOrder: (id) => readFeeOrder(id),
+      reconcile: async () => ({ decided: 0, sent: 0, failed: 0 }),
+      bookPicked: async (leadId, id) => (await bookOnFee(leadId, id)).state,
+      settleUnsure: async () => "late",
+      send: async () => { throw new Error("no message is due"); },
+      isConfigError: () => false,
+    });
+    return Response.json(r);
+  });
+  w.at.now += 4 * MINUTE_MS;
+  await poll();
+  assert.equal(w.calls.length, 0, "her own page has five minutes first");
+  for (let i = 0; i < 3; i++) {
+    w.at.now += 5 * MINUTE_MS;
+    assert.equal((await poll()).reply.error, undefined);
+  }
+  assert.deepEqual([w.statuses(), w.calls[0].start], [["paid"], SLOT]);
+  assert.equal(await w.state({ leadId: LEAD, orderId }), "booked");
+  oneBooking(w);
 });

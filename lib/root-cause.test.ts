@@ -131,3 +131,11 @@ test("the body map flags her roots, marks checked places ok and leaves the rest 
   assert.deepEqual(q.zones.filter((x) => x.status === "flag").map((x) => x.id), ["thyroid", "hormone"]);
   assert.ok(q.zones.every((x) => x.status !== "ok"), "without a report nothing is called fine");
 });
+
+test("BEHAVIOUR: the tired answer is quoted, and names no root, sign or cause", () => {
+  const pattern = "I am too tired to keep going";
+  const f = buildFlow({ name: "Asha", answers: { ...ANSWERS, pattern } });
+  const plain = buildFlow({ name: "Asha", answers: { ...ANSWERS, pattern: "" } });
+  assert.deepEqual(f.facts[0], { label: "What happens", value: `“${pattern}”` });
+  assert.deepEqual({ ...f, facts: f.facts.slice(1) }, plain, "nothing else moves");
+});

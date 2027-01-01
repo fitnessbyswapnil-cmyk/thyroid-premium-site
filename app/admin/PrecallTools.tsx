@@ -33,6 +33,7 @@ import { FONT, FS, RADIUS, type Tokens } from "./tokens";
 import { Button } from "./ui/Button";
 import { StatusPill } from "./ui/StatusPill";
 import { pendingTab } from "./RowTools";
+import { StartWithQuestion } from "./StartWithQuestion";
 import { readAdminKey } from "./adminKey";
 import { istClock } from "@/lib/admin-actions";
 import { draftWaLink } from "@/lib/draft-message";
@@ -80,7 +81,7 @@ function ReportReaderSlot(props: ReportReaderProps & { apiKey?: string }): JSX.E
   return null;
 }
 
-export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
+export function PrecallTools({ t, name, phone, when, apiKey, mediaId, question }: {
   t: Tokens;
   name: string;
   phone: string;
@@ -88,6 +89,8 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
   apiKey?: string;
   /** Her newest saved report's WhatsApp media id, handed to the report-reader slot. */
   mediaId?: string;
+  /** The stored value of her question ("Biggest Challenge"). */
+  question?: string;
 }): JSX.Element {
   const flagList = useId();
   const nextId = useRef(1);
@@ -264,6 +267,7 @@ export function PrecallTools({ t, name, phone, when, apiKey, mediaId }: {
       </Button>
       {open && (
         <div style={{ marginTop: 12, borderRadius: RADIUS.cell, background: t.sunk, padding: 16 }}>
+          <StartWithQuestion stored={question} say />
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <div style={{ fontFamily: FONT.sans, fontSize: FS.md, lineHeight: 1.2, color: t.ink1, fontWeight: 600 }}>
               Her report markers

@@ -2,14 +2,14 @@
  * lib/first-answer.ts. How the one-tap start on /decode reaches the quiz
  * (QZ-07).
  *
- * The page shows the quiz's own first question. Her tap is written to this
+ * The page shows one of the quiz's own questions. Her tap is written to this
  * tab's sessionStorage and the quiz opens at /decode/quiz with a bare address;
  * the quiz reads the tap back, records it exactly like a tap inside the quiz,
  * and removes the entry. Her answer is not in the page address.
  *
- * Accepted only when it is for the quiz's first question and is one of that
- * question's own options, compared by value. Anything else reads as "no
- * answer" and she simply starts at question 1.
+ * Accepted only when it is for that question, which the quiz finds by its id,
+ * and is one of its own options, compared by value. Anything else reads as "no
+ * answer" and the quiz asks her that question too.
  *
  * Without script the page's form still submits as a plain GET, and the quiz
  * still accepts that older form of the link (and strips it from the address).
@@ -46,25 +46,21 @@ export function writeFirstAnswer(
 }
 
 /**
- * Her stored tap, when it answers the FIRST question of `questions` with one
- * of that question's own options; otherwise null. The first question is
- * whatever the list starts with, so adding a question anywhere after it
- * changes nothing here. Never throws; does not remove the entry.
+ * Her stored tap, when it answers `question` (the one /decode asks) with one
+ * of its own options; otherwise null. Never throws; does not remove the entry.
  */
 export function readFirstAnswer(
   storage: Pick<FirstAnswerStore, "getItem"> | null | undefined,
-  questions: readonly Question[],
+  question: Question | undefined,
 ): string | null {
-  if (!storage) return null;
+  if (!storage || !question) return null;
   try {
-    const [first] = questions;
-    if (!first) return null;
     const raw = storage.getItem(FIRST_ANSWER_KEY);
     if (!raw) return null;
     const v = JSON.parse(raw) as { id?: unknown; value?: unknown } | null;
     if (!v || typeof v !== "object") return null;
-    if (v.id !== first.id || typeof v.value !== "string") return null;
-    return first.options.includes(v.value) ? v.value : null;
+    if (v.id !== question.id || typeof v.value !== "string") return null;
+    return question.options.includes(v.value) ? v.value : null;
   } catch {
     return null;
   }

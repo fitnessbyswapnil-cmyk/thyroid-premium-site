@@ -13,6 +13,8 @@ import { feeLeadFrom } from "./fee-lead.ts";
 import { feeToBookOn } from "./fee-state.ts";
 import { feeStateDeps } from "./fee-state-live.ts";
 
+const NOT_ON_SHEET = { name: "", phone: "" };
+
 /** Never rejects. */
 export async function bookOnFee(leadId: string, orderId = ""): Promise<PickAnswer> {
   const deps = feeStateDeps();
@@ -21,5 +23,5 @@ export async function bookOnFee(leadId: string, orderId = ""): Promise<PickAnswe
   if (on === "unreadable") return { state: "wait" };
   const now = deps.now();
   return bookPick(on.db, { ...on.question, open: on.open }, now, () =>
-    deps.readSheet().then((read) => feeLeadFrom(read, leadId, now)?.phone ?? "", () => ""));
+    deps.readSheet().then((read) => feeLeadFrom(read, leadId, now) ?? NOT_ON_SHEET, () => NOT_ON_SHEET));
 }

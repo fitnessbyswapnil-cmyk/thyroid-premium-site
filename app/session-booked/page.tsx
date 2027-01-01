@@ -15,7 +15,6 @@ import { calMetadataConfig } from "@/lib/cal-metadata";
 import { handoffStore, readHandoff, writeHandoff } from "@/lib/booking-handoff";
 import { bookingHeading, bookingLinkParams, leadLinkSnippet, openedFromLink } from "@/lib/lead-link";
 import { recordingOkLabel } from "@/lib/consent-wording";
-import { isSlot, timeLabel } from "@/lib/free-times";
 import type { FeeState } from "@/lib/fee-state";
 import {
   CHECK_EVERY_MS, LOADING, askAccess, bookedWords, booksUnder, followBooking, idsToAsk, nextView, noTimeText, notBookedLine, pickTimeHeading, savedDetailsAreHers, saysPaid,
@@ -101,24 +100,19 @@ function toIndianE164(p: string): string {
 function CalcomStep({
   onBooked,
   prefillName = "",
-  prefillEmail = "",
   prefillPhone = "",
   recordingOk = "",
   leadId = "",
   orderId = "",
-  slot = "",
   headed = true,
 }: {
   onBooked: (date: string, time: string, uid: string) => void;
   /** Her answer to the recording question on the booking card: "yes", "no", or "" when unknown. */
   recordingOk?: string;
   prefillName?: string;
-  prefillEmail?: string;
   prefillPhone?: string;
   leadId?: string;
   orderId?: string;
-  /** The open time she picked under her score, as UTC ISO, or "" for none. */
-  slot?: string;
   /** Whether it draws its own heading. */
   headed?: boolean;
 }) {
@@ -199,10 +193,10 @@ function CalcomStep({
           className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
           style={{ fontFamily: "var(--font-display), Georgia, serif" }}
         >
-          {slot ? "Confirm your time" : "Choose a time that works for you"}
+          Choose a time that works for you
         </h2>
         <p className="mx-auto mt-2.5 max-w-[var(--measure-caption)] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[#6b6157]">
-          Swapnil personally reviews your intake before the call. {slot ? "Confirm it below." : "Pick any open slot below."}
+          Swapnil personally reviews your intake before the call. Pick any open slot below.
         </p>
       </div>}
 
@@ -257,12 +251,9 @@ function CalcomStep({
           style={{ width: "100%", height: "100%", minHeight: "640px", overflow: "scroll" }}
           config={{
             layout: "month_view",
-            // Cal.com opens on the details form for this time. It reads `slot`
-            // from the iframe's query string, where the embed writes every
-            // config key. The embed reads this config once, on first render.
-            ...(slot ? { slot } : {}),
+            // The embed writes every config key into the iframe's address, so
+            // her email and the time she picked are not handed over.
             ...(prefillName ? { name: prefillName } : {}),
-            ...(prefillEmail ? { email: prefillEmail } : {}),
             // Cal.com smsReminderNumber / attendeePhoneNumber prefill (WhatsApp).
             // Explicit +91: a bare 10-digit number makes Cal.com GUESS the
             // country for its flag selector; E.164 makes India deterministic.
@@ -315,9 +306,6 @@ export default function SessionBooked() {
   // Her answer to the recording question ("yes" / "no"), read from the booking
   // card's stored state. "" when this device holds none.
   const [recordingOk, setRecordingOk] = useState("");
-  // The time she picked under her score, once the calendar says it is still
-  // open. "" when there is none to pass, null while that is being asked.
-  const [slot, setSlot] = useState<string | null>(null);
   // Her booking takes long: she is told that her time is confirmed on WhatsApp.
   const [late, setLate] = useState(false);
   // Counts her returns with Back: a booking is followed anew after each.
@@ -340,8 +328,10 @@ export default function SessionBooked() {
     }
     if (answer?.firstName && !namedRef.current) {
       namedRef.current = true;
-      setStep1Data({ name: answer.firstName, phone: "", email: "", thyroidCondition: "", thyroidDuration: "", mainGoal: "" });
-      persistUserIdentity({ first_name: answer.firstName });
+      const { firstName } = answer;
+      // What the booking card stored beside her name, her email too, stays.
+      setStep1Data((was) => ({ phone: "", email: "", thyroidCondition: "", thyroidDuration: "", mainGoal: "", ...was, name: firstName }));
+      persistUserIdentity({ first_name: firstName });
     }
     const now = Date.now();
     setView((was) => nextView(was, answer, now));
@@ -367,13 +357,14 @@ export default function SessionBooked() {
     if (savedDetailsAreHers(asked, stored.leadId)) {
       setRecordingOk(recordingOkLabel((stored as { recordingOk?: unknown }).recordingOk));
       if (stored.step1) {
-        namedRef.current = true;
+        namedRef.current = !!stored.step1.name;
         setStep1Data(stored.step1);
         // Her number only when the booking card stored one. A woman who
         // came back on her link is not asked for it again (9-Dec-2026,
         // WP-A14), and an empty value here would overwrite a number this
         // device already holds from her quiz.
-        persistUserIdentity({ first_name: stored.step1.name, ...(stored.step1.phone && { phone: stored.step1.phone }) });
+        // The same holds for her name, which comes with the server's answer then.
+        if (stored.step1.name) persistUserIdentity({ first_name: stored.step1.name, ...(stored.step1.phone && { phone: stored.step1.phone }) });
       }
     }
     void ask(asked);
@@ -418,37 +409,12 @@ export default function SessionBooked() {
   useEffect(() => {
     void booksOn(BOOKS_WAIT_MS).then(setBooks);
   }, []);
-  // Her fee has opened the calendar: the booked page shows her books too.
+  // Her fee has opened the calendar, or her time is booked on it: the booked page
+  // shows her books and her question too.
+  const toBooked = view.screen === "open" || view.screen === "booking" || (view.answer?.state === "booked" && view.answer.justMade === true);
   useEffect(() => {
-    if (view.screen === "open") keepBooksLead(handoffStore(), ids.leadId);
-  }, [view.screen, ids.leadId]);
-
-  // ── The time she picked ──────────────────────────────────────────────────────
-  // Cal.com does not say on opening that a time is taken, so a stored one is
-  // checked first. Taken, past, malformed or no answer in 5 seconds: no time is
-  // passed and she sees the normal calendar. With none stored nothing is asked.
-  useEffect(() => {
-    let cancelled = false;
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 5000);
-    (async () => {
-      let open = "";
-      try {
-        const picked: unknown = JSON.parse(localStorage.getItem(NATIVE_BOOKING_KEY) || "{}").slot;
-        if (isSlot(picked) && Date.parse(picked) > Date.now()) {
-          const res = await fetch(`/api/free-times?at=${encodeURIComponent(picked)}`, { cache: "no-store", signal: ctl.signal });
-          const json = (await res.json()) as { open?: boolean };
-          if (json.open === true) open = picked;
-        }
-      } catch { /* no answer: the normal calendar */ }
-      if (!cancelled) setSlot(open);
-    })();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      ctl.abort();
-    };
-  }, []);
+    if (toBooked) keepBooksLead(handoffStore(), ids.leadId);
+  }, [toBooked, ids.leadId]);
 
   // On a confirmed Cal.com booking: store the booking for the booked page
   // (this tab's sessionStorage, lib/booking-handoff), then open
@@ -507,11 +473,9 @@ export default function SessionBooked() {
   const shelf = booksUnder(view);
   const opened = view.screen === "open";
   const notBooked = view.answer?.state === "open" ? view.answer.notBooked : undefined;
-  // A time that Cal.com called taken is not offered again.
-  const offered = notBooked === "taken" ? "" : slot;
-  const notBookedWords = notBookedLine(notBooked, { paid, slot: offered ?? "" });
+  const notBookedWords = notBookedLine(notBooked, { paid });
   const waiting = view.screen === "loading" || view.screen === "not_now" ||
-    (view.screen === "pay" && books === null) || (opened && (books === null || slot === null));
+    (view.screen === "pay" && books === null) || (opened && books === null);
 
   return (
     <main
@@ -539,9 +503,9 @@ export default function SessionBooked() {
           transform: show ? "translateY(0)" : "translateY(18px)",
         }}
       >
-        {view.screen !== "booked" && view.screen !== "booking" && <ProgressStepper activeStep={1} />}
+        {opened && <ProgressStepper activeStep={1} />}
 
-        {waiting && <Waiting>Opening your calendar…</Waiting>}
+        {waiting && <Waiting>One moment…</Waiting>}
 
         {justBooked ? <Waiting>Booking your time…</Waiting> : <FeeScreen
           view={view}
@@ -557,7 +521,7 @@ export default function SessionBooked() {
         />}
 
         <AnimatePresence mode="wait">
-          {opened && books !== null && slot !== null && (
+          {opened && books !== null && (
           <motion.div
             key="booking"
             initial={{ opacity: 0, y: 16 }}
@@ -577,10 +541,9 @@ export default function SessionBooked() {
                   className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
                   style={{ fontFamily: "var(--font-display), Georgia, serif" }}
                 >
-                  {pickTimeHeading({ paid, slot: offered ?? "" })}
+                  {pickTimeHeading({ paid })}
                 </h2>
                 {paid && <p className="mt-2 text-[length:var(--fs-base)] text-[#5d544a]">Your {CALL_FEE_TEXT} is received.</p>}
-                {offered && <p data-clarity-mask="true" className="mt-2 text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{timeLabel(offered)}</p>}
               </div>
             ) : (
             /* Place-held confirmation — unmistakable, then the calendar. */
@@ -598,11 +561,11 @@ export default function SessionBooked() {
                   </svg>
                 </div>
                 <p className="text-[length:var(--fs-3xs)] font-bold" style={{ color: "var(--t1)" }}>
-                  {bookingHeading(step1Data?.name, { fromLink, slot: offered ?? "" })}
+                  {bookingHeading(step1Data?.name, { fromLink })}
                 </p>
               </div>
-              <p data-clarity-mask={offered ? "true" : undefined} className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
-                {offered ? `Confirm your time below: ${timeLabel(offered)}.` : "Pick your call time below."}
+              <p className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
+                Pick your call time below.
               </p>
               <p className="mt-1.5 text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>
                 After booking, send your latest thyroid reports (TSH, T3, T4) on WhatsApp — Swapnil reviews them personally before your call.
@@ -613,12 +576,10 @@ export default function SessionBooked() {
             <CalcomStep
               onBooked={handleBooked}
               prefillName={step1Data?.name || ""}
-              prefillEmail={step1Data?.email || ""}
               prefillPhone={step1Data?.phone || ""}
               recordingOk={recordingOk}
               leadId={ids.leadId}
               orderId={ids.orderId}
-              slot={offered ?? ""}
               headed={!books}
             />
 

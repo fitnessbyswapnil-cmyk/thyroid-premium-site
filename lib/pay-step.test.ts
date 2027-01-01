@@ -33,16 +33,18 @@ const ANDROID_IG = "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrom
 const IPHONE_IG = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/22B83 Instagram 361.0.0.35.82";
 const CHROME = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36";
 const PAY = `Pay ${CALL_FEE_TEXT} and pick your time`;
+const BOOK = `Pay ${CALL_FEE_TEXT} and book my time`;
 const TRY_AGAIN = "Please try again in a minute";
 const READY = { state: "ready", orderId: `fee_${LEAD}_1766900000000`, sessionId: "session_test" };
 
 // ── The two files as modules node can load ──────────────────────────────────
 
-const HOOKS = ["useEffect", "useRef", "useState", "useSyncExternalStore"];
+const HOOKS = ["useCallback", "useEffect", "useRef", "useState", "useSyncExternalStore"];
 const STUBS: Record<string, string> = {
   react: HOOKS.map((h) => `export const ${h} = (...x) => globalThis.__screen.${h}(...x);`).join("\n"),
   "@/app/lib/analytics": "export const pushDL = (e) => globalThis.__screen.did.push(`event ${e.event}`);",
-  "@/app/components/tracking/UserIdentityTracker": "export const persistUserIdentity = () => globalThis.__screen.did.push('identity');",
+  "@/app/lib/booking-signals": 'export const readBookingSignals = () => ({ fbc: "fb.1.1.click", fbp: "", visitor_id: "v_1", utm: { utm_source: "ig" } });',
+  "@/app/components/tracking/UserIdentityTracker": "export const persistUserIdentity = (who) => { globalThis.__screen.did.push('identity'); globalThis.__screen.identities.push(who); };",
   "@/lib/tracking": 'export const getUtmParams = () => ({}); export const getFbclid = () => ""; export const getVisitorId = () => "";',
   "./PayStep": "export default function PayStep() {}",
 };
@@ -97,6 +99,9 @@ class Screen {
   opened: string[] = [];
   copied: string[] = [];
   states: Obj[] = [];
+  identities: Obj[] = [];
+  /** How often an element of the page was given the keyboard. */
+  focused = 0;
   local = memory();
   session = memory();
   location = { origin: "https://www.swapnilumbarkarfitness.in", pathname: "/decode/quiz", href: "" };
@@ -173,6 +178,11 @@ class Screen {
       this.cells[k] = now; this.dirty = true;
     }];
   }
+  useCallback(fn: unknown, deps: unknown[]) {
+    const [k, was] = this.cell(() => ({ fn, deps }));
+    if (!was.deps.every((d, n) => Object.is(d, deps[n]))) this.cells[k] = { fn, deps };
+    return (this.cells[k] as { fn: unknown }).fn;
+  }
   useRef(v: unknown) { return this.cell(() => ({ current: v }))[1]; }
   useEffect(fn: () => unknown, deps?: unknown[]) {
     const [k, was] = this.cell<{ deps?: unknown[] }>(() => ({}));
@@ -187,14 +197,19 @@ class Screen {
       assert.ok(++rounds < 50, "the screen never settles");
       this.dirty = false; this.at = 0;
       this.tree = this.component(this.props);
-      for (const el of this.all()) if (el.props.ref) (el.props.ref as { current: unknown }).current = { focus() {} };
+      for (const el of this.all()) if (el.props.ref) (el.props.ref as { current: unknown }).current = { focus: () => { this.focused++; } };
       for (const e of this.due.splice(0)) e.fn();
     } while (this.dirty);
   }
+  /** Taken off the page and drawn again: its state is gone, the page's own is not. */
+  remount() { this.cells = []; this.render(); }
   async settle() {
     for (let n = 0; n < 12; n++) await new Promise((r) => setImmediate(r));
     this.render();
   }
+
+  /** The parent draws the card again with other props. */
+  give(props: Obj) { this.props = { ...this.props, ...props }; this.render(); }
 
   // Reading the screen.
   all(): El[] { return this.under(this.tree); }
@@ -279,8 +294,9 @@ test("the browser neither sends nor holds an amount of its own", () => {
   }
 });
 
-test("a double tap makes one request, and the button says it is busy", async () => {
-  const v = await payStep();
+test("a double tap makes one request, and the button and the page around it say it is busy", async () => {
+  const said: boolean[] = [];
+  const v = await payStep({}, { onBusy: (b: boolean) => { said.push(b); } });
   v.press(PAY);
   const busy = v.find((el) => el.type === "button" && el.props["aria-busy"] === true, "a busy button");
   assert.notEqual(v.text(busy), PAY);
@@ -288,6 +304,10 @@ test("a double tap makes one request, and the button says it is busy", async () 
   await v.settle();
   assert.equal(v.orders.length, 1);
   assert.equal(v.checkouts.length, 1);
+  assert.deepEqual(said, [false, true], "busy until the payment page is there");
+  v.comeBack();
+  await v.settle();
+  assert.equal(said.at(-1), false, "and not after Back");
 });
 
 test("Back from Cashfree: the button works again", async () => {
@@ -344,6 +364,22 @@ test("a request that fails or a Cashfree that does not open says so, and the nex
   await refused.tap(PAY);
   assert.ok(refused.text().includes(TRY_AGAIN));
   assert.deepEqual(refused.buttons, [PAY]);
+});
+
+test("her time was just taken: the button is free again, and the parent or one line says so", async () => {
+  let told = 0;
+  const v = await payStep({ order: [{ body: { state: "time_taken" } }, { body: READY }] }, { timePicked: true, onTimeTaken: () => { told++; } });
+  await v.tap(BOOK);
+  assert.deepEqual([told, v.states, v.scripts, v.checkouts], [1, [], [], []]);
+  assert.deepEqual(v.buttons, [BOOK]);
+  assert.doesNotMatch(v.text(), /taken|try again/i, "no line of its own");
+  await v.tap(BOOK);
+  assert.deepEqual([told, v.checkouts.length], [1, 1]);
+
+  const alone = await payStep({ order: [{ body: { state: "time_taken" } }] }, { timePicked: true });
+  await alone.tap(BOOK);
+  assert.ok(alone.text().includes("That time was just taken."));
+  assert.deepEqual([alone.states, alone.checkouts, alone.buttons], [[], [], [BOOK]]);
 });
 
 // ── No open time ────────────────────────────────────────────────────────────
@@ -459,6 +495,8 @@ test("her details are saved before a way out too, and a refused form stops it", 
 
 const KEY = "thyroid_native_booking";
 const SLOT = "2026-12-30T05:30:00.000Z";
+const LATER = "2026-12-31T13:30:00.000Z";
+const EMAIL = "test@example.test";
 
 async function card(props: Obj = {}, phone: Phone = {}): Promise<Screen & { step(): Obj }> {
   const component = await load("app/schedule/ScheduleClient.tsx");
@@ -474,7 +512,7 @@ async function card(props: Obj = {}, phone: Phone = {}): Promise<Screen & { step
 const before = (v: { step(): Obj; render(): void }) => { const ok = (v.step().beforePay as () => unknown)(); v.render(); return ok; };
 const answer = (v: { step(): Obj; render(): void }, s: Obj) => { (v.step().onState as (s: Obj) => void)(s); v.render(); };
 
-test("the card asks for nothing: no field and no tick box, only the pay step with her lead id", async () => {
+test("without a time the card asks for nothing: no field and no tick box, only the pay step with her lead id", async () => {
   for (const props of [{}, { bare: true }, { initial: { name: "Test" } }, { initial: undefined }, { presetThyroid: undefined }]) {
     const v = await card(props);
     const fields = v.all().filter((el) => ["input", "select", "textarea"].includes(String(el.type)));
@@ -529,6 +567,124 @@ test("no time goes with the order; an older picked time, order id and amount are
   // Out of this browser to pay: the server forgets her older time too.
   (v.step().beforeLeave as () => void)();
   assert.deepEqual(v.posts.at(-1), { url: "/api/call-fee/pick", body: { leadId: LEAD, slot: "" } });
+});
+
+// ── With the time she picked ────────────────────────────────────────────────
+
+test("with a time the card asks for her email and nothing else, masked; what she types goes to the parent", async () => {
+  for (const initial of [{ name: "Test Woman", phone: "9000000001" }, { name: "Test" }, undefined]) for (const bare of [true, false]) {
+    const typed: string[] = [];
+    const v = await card({ slot: SLOT, bare, initial, email: "a", onEmail: (x: string) => { typed.push(x); } });
+    const fields = v.all().filter((el) => ["input", "select", "textarea"].includes(String(el.type)));
+    assert.deepEqual(fields.map((el) => el.props.id), ["sch-email"]);
+    const { type, autoComplete, value } = fields[0].props;
+    assert.deepEqual([type, autoComplete, value], ["email", "email", "a"]);
+    assert.equal(v.text(v.find((el) => el.props.htmlFor === "sch-email", "its label")), "Your email, for the calendar invite");
+    const masked = v.find((el) => el.props["data-clarity-mask"] === "true", "a masked part");
+    assert.ok(JSON.stringify(masked.props.children).includes('"sch-email"'), "the field is inside it");
+    (fields[0].props.onChange as (e: Obj) => void)({ target: { value: "ab" } });
+    assert.deepEqual(typed, ["ab"]);
+    assert.doesNotMatch(v.text(), /Test|90000/);
+  }
+  const wrong = await card({ slot: "Tuesday" });
+  assert.ok(!wrong.all().some((el) => el.type === "input"), "text that is no time counts as none");
+  assert.equal(wrong.step().chosen, undefined);
+});
+
+test("a missing or wrong email stops the tap: said under the field, which gets the keyboard, and nothing is saved or sent", async () => {
+  for (const email of [undefined, "", "  ", "test", "test@example", "te st@example.test"]) {
+    const v = await card({ slot: SLOT, email });
+    assert.equal(v.id("sch-email").props["aria-invalid"], false);
+    const focused = v.focused;
+    assert.equal(before(v), false, String(email));
+    assert.equal(v.focused, focused + 1);
+    assert.equal(v.id("sch-email").props["aria-invalid"], true);
+    assert.equal(v.text(v.id(String(v.id("sch-email").props["aria-describedby"]))), "Please enter a valid email");
+    assert.deepEqual([v.did, v.local.map.size, v.session.map.size], [[], 0, 0]);
+    v.give({ email: EMAIL });
+    assert.equal(before(v), true);
+    assert.doesNotMatch(v.text(), /valid email/);
+  }
+});
+
+test("her time and email go with the order, to the server when she leaves, and to this device; into no event", async () => {
+  const v = await card({ slot: SLOT, email: ` ${EMAIL.toUpperCase()} ` });
+  assert.equal(before(v), true);
+  const pick = {
+    leadId: LEAD, slot: SLOT, name: "Test Woman", email: EMAIL, phone: "9000000001",
+    signals: { fbc: "fb.1.1.click", fbp: "", visitor_id: "v_1", utm_source: "ig" },
+  };
+  assert.deepEqual((v.step().chosen as () => Obj)(), { pick });
+  assert.deepEqual(v.posts, [], "nothing is posted while she stays here");
+  (v.step().beforeLeave as () => void)();
+  assert.deepEqual(v.posts, [{ url: "/api/call-fee/pick", body: pick }]);
+  const kept = JSON.parse(v.local.map.get(KEY)!) as Obj;
+  assert.deepEqual([kept.leadId, kept.slot, kept.step1], [LEAD, SLOT, { name: "Test Woman", phone: "9000000001", email: EMAIL }]);
+  assert.deepEqual(v.did.slice(0, 3), ["identity", "event schedule_lead_captured", "event schedule_free_booking_started"]);
+  assert.deepEqual(v.identities, [{ first_name: "Test", phone: "9000000001" }], "no email");
+});
+
+test("a changed time or email is kept and sent; the two events are not pushed again, not even by a new card", async () => {
+  const v = await card({ slot: SLOT, email: EMAIL });
+  before(v);
+  const once = [...v.did];
+  for (const [slot, email] of [[LATER, EMAIL], [LATER, "other@example.test"]]) {
+    v.give({ slot, email });
+    assert.equal(before(v), true);
+    const kept = JSON.parse(v.local.map.get(KEY)!) as { slot: string; step1: Obj };
+    assert.deepEqual([kept.slot, kept.step1.email], [slot, email]);
+    const { pick } = (v.step().chosen as () => { pick: Obj })();
+    assert.deepEqual([pick.slot, pick.email], [slot, email]);
+  }
+  // She went back to the times, so the card was taken away and drawn anew.
+  v.remount();
+  assert.equal(before(v), true);
+  assert.deepEqual(v.did, once);
+});
+
+test("no name on this page: her email is kept, never beside an empty name, and a name kept for her stays", async () => {
+  const keep = async (older?: Obj) => {
+    const v = await card({ initial: undefined, slot: SLOT, email: EMAIL });
+    if (older) v.local.setItem(KEY, JSON.stringify(older));
+    assert.equal(before(v), true);
+    assert.equal(((v.step().chosen as () => { pick: Obj })()).pick.name, "", "the server takes it from her row");
+    return (JSON.parse(v.local.map.get(KEY)!) as Obj).step1;
+  };
+  assert.deepEqual(await keep(), { email: EMAIL });
+  const step1 = { name: "Test", phone: "9000000001", email: "" };
+  assert.deepEqual(await keep({ leadId: LEAD, step1 }), { ...step1, email: EMAIL });
+  assert.deepEqual(await keep({ leadId: "dq_1766900000000_bbbbbb", step1 }), { email: EMAIL }, "another lead's name is not hers");
+});
+
+test("the pick that did not reach the server is sent again, twice at most, as it was", async () => {
+  const v = await card({ slot: SLOT, email: EMAIL });
+  before(v);
+  const real = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout };
+  const sent: unknown[] = [];
+  const waits: number[] = [];
+  try {
+    globalThis.fetch = (async (_: string, init: { body: string }) => { sent.push(JSON.parse(init.body)); return new Response("", { status: 503 }); }) as unknown as typeof fetch;
+    globalThis.setTimeout = ((fn: () => void, ms: number) => { waits.push(ms); fn(); }) as unknown as typeof setTimeout;
+    (v.step().beforeLeave as () => void)();
+    for (let n = 0; n < 12; n++) await new Promise((r) => setImmediate(r));
+  } finally {
+    Object.assign(globalThis, real);
+  }
+  assert.equal(sent.length, 3);
+  assert.deepEqual(waits, [1500, 1500]);
+  for (const body of sent) assert.deepEqual(body, sent[0]);
+});
+
+test("no pay button left: her email is not asked any more, and the parent hears of a taken time", async () => {
+  const told: string[] = [];
+  const onTimeTaken = () => {};
+  const v = await card({ slot: SLOT, onTimeTaken, onNoPay: (why: string) => { told.push(why); } });
+  assert.equal(v.step().onTimeTaken, onTimeTaken);
+  (v.step().onNoPay as (why: string) => void)("not_for_me");
+  v.render();
+  assert.ok(!v.all().some((el) => el.type === "input"));
+  v.step();
+  assert.deepEqual(told, ["not_for_me"]);
 });
 
 test("the order request holds the time on her screen, asked for after her details are saved", async () => {
@@ -627,7 +783,8 @@ test("bare: no card, no heading, no cost note, and the pay button keeps the colo
 test("the pay button says she picks her time after paying; only a picked time changes its words", async () => {
   for (const bare of [true, false]) assert.ok(!(await card({ bare })).step().timePicked);
   assert.deepEqual((await payStep()).buttons, [PAY]);
-  assert.deepEqual((await payStep({}, { timePicked: true })).buttons, [`Pay ${CALL_FEE_TEXT} and book`]);
+  for (const bare of [true, false]) assert.equal((await card({ bare, slot: SLOT })).step().timePicked, true);
+  assert.deepEqual((await payStep({}, { timePicked: true })).buttons, [BOOK]);
 });
 
 test("bare: what she saves and sends before paying is the same", async () => {
@@ -652,7 +809,6 @@ test("no pay button left: the parent is told why, once each way", async () => {
   for (const a of [{ body: { times: [], failed: true } }, "offline"] as Answer[]) await payStep({ times: a }, { onNoPay });
   assert.deepEqual(told, [], "a calendar that could not be read keeps the button");
   const v = await card({ onNoPay });
-  assert.equal(v.step().onNoPay, onNoPay);
   answer(v, { state: "try_again" });
   assert.deepEqual(told, []);
   answer(v, { state: "not_now", gate: "nurture_money" });

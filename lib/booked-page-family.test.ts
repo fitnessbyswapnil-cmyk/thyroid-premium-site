@@ -202,11 +202,11 @@ test("decidesTogether: only when she said so, never on an unknown answer", () =>
   for (const v of [YES, "", null, undefined, "something else"]) assert.equal(decidesTogether(v), false, String(v));
 });
 
-test("the score screen says it above the button, in the booking mode only, whatever she said about bringing them", () => {
-  const score = code(readFileSync(join(ROOT, "app/decode/ScoreReport.tsx"), "utf8"));
-  const line = "You decide together. Pick a time when they can join for 15 minutes.";
-  assert.match(score, new RegExp(`mode === "book" && together && \\(\\s*<p className="scale-together">${line}</p>`));
-  assert.ok(score.indexOf(line) < score.indexOf("<span>Book my call</span>"), "above the button");
+test("the call times say it above the times, whatever she said about bringing them", () => {
+  const picker = code(readFileSync(join(ROOT, "app/decode/TimePicker.tsx"), "utf8"));
+  const line = '{together && <p className="tp-together">Pick a time when they can join for 15 minutes.</p>}';
+  assert.ok(picker.includes(line), "word for word");
+  assert.ok(picker.indexOf(line) < picker.indexOf('className="tp-near"'), "above the times");
   const quiz = code(QUIZ);
   assert.match(quiz, /const together = partnerAskedAfter\(a\) !== null \|\| \(resumed && decidesTogether\(recallMoneyDecision\(\)\)\);/);
   // It changes no gate: the booking depends on nothing it reads.

@@ -1,6 +1,6 @@
 /**
  * POST /api/call-fee/pick
- * Body: { leadId, slot, name, email, phone, recordingOk, signals }
+ * Body: { leadId, slot, email, name?, phone?, recordingOk?, signals }
  *
  * She leaves this browser to pay in Chrome or from her WhatsApp link
  * (app/schedule/ScheduleClient.tsx): the time she picked is kept, so the pay

@@ -18,16 +18,18 @@ import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import ts from "typescript";
 import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
-import { HAS_REPORT_KEY } from "./booked-page-family.ts";
+import { HAS_REPORT_KEY, MONEY_DECISION_KEY } from "./booked-page-family.ts";
 import { BOOKS_LEAD_KEY, BOOKS_WAIT_MS } from "./book-shelf.ts";
 import { NATIVE_BOOKING_KEY } from "./booking-key.ts";
 import { isConfirmSentence } from "./business-whatsapp.ts";
 import type { FeeState } from "./fee-state.ts";
+import { longTimeLabel } from "./free-times.ts";
+import { HER_QUESTIONS, KEPT_KEY } from "./her-question.ts";
 import { BOOKING_LEAD_KEY, leadLinkSnippet } from "./lead-link.ts";
 import { isPayLinkAsk } from "./pay-link.ts";
 import {
   ANSWER_MS, CHECK_EVERY_MS, CHECK_FOR_MS, LOADING,
-  expiredText, feeReturnPath, idsToAsk, nextView, noTimeText, payReason, paymentScreen,
+  bookedTime, bookedWords, expiredText, feeReturnPath, idsToAsk, nextView, noTimeText, payReason, paymentScreen,
 } from "./session-booked-view.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -118,12 +120,21 @@ test("/payment-success says 'received' only when Cashfree says paid", () => {
   assert.match(page, /I am checking your payment\. I will message you on WhatsApp\./);
 });
 
+test("the heading of the booked page: her time in long form, or nothing when it is not known", () => {
+  for (const at of ["2027-01-05T13:30:00.000Z", "2027-01-05T18:30:00.000Z", "2026-12-31T06:35:00.000Z"]) {
+    const { date, time } = bookedWords(at);
+    assert.equal(bookedTime(date, time), longTimeLabel(at));
+  }
+  assert.equal(bookedTime("Tuesday, 5 January 2027", "07:00 pm"), "Tuesday, 5 January, 7:00 PM");
+  for (const [date, time] of [["", ""], ["x", "y"], ["Tuesday, 5 January 2027", ""], ["", "07:00 pm"]]) assert.equal(bookedTime(date, time), "");
+});
+
 // ── A page as a module node can load ────────────────────────────────────────
 
 const HOOKS = ["useCallback", "useEffect", "useRef", "useState"];
 /** What each import that is not a lib/ file becomes. */
 const STUBS: Record<string, string> = {
-  react: HOOKS.map((h) => `export const ${h} = (...x) => globalThis.__page.${h}(...x);`).join("\n"),
+  react: [...HOOKS.map((h) => `export const ${h} = (...x) => globalThis.__page.${h}(...x);`), "export const Fragment = ({ children }) => children;"].join("\n"),
   "framer-motion": 'export const motion = { div: "div" }; export const AnimatePresence = ({ children }) => children;',
   "@calcom/embed-react": "export default function Cal() { return null; } export const getCalApi = async () => () => {};",
   "@/lib/tracking": 'export const getFbc = () => ""; export const getFbp = () => ""; export const getVisitorId = () => ""; export const getUtmParams = () => ({});',
@@ -135,16 +146,25 @@ const STUBS: Record<string, string> = {
   "next/font/local": 'export default () => ({ variable: "face", className: "face" });',
 };
 
-function asModule(file: string): string {
+/** What only the booked page may import: the one page that sends an event. */
+const BOOKED_STUBS: Record<string, string> = {
+  react: `${STUBS.react}\nexport const Suspense = ({ children }) => children;`,
+  "next/image": "export default function Image() { return null; }",
+  "../lib/analytics": "export const claimScheduleOnce = () => true; export const trackSchedule = (...x) => void globalThis.__page.schedules.push(x);",
+  "../lib/clarity": "export const clarityTag = () => {};",
+  "../components/VideoTestimonial": "export const STORIES = [];",
+};
+
+function asModule(file: string, stubs: Record<string, string> = STUBS): string {
   const requireFromRoot = createRequire(join(root, "package.json"));
   const resolve = (spec: string): string => {
     if (spec.endsWith(".css")) return "data:text/javascript,";
-    if (spec in STUBS) return `data:text/javascript,${encodeURIComponent(STUBS[spec])}`;
+    if (spec in stubs) return `data:text/javascript,${encodeURIComponent(stubs[spec])}`;
     if (!spec.startsWith(".") && !spec.startsWith("@/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
     const base = spec.startsWith("@/") ? join(root, spec.slice(2)) : join(root, dirname(file), spec);
     const found = [base, `${base}.ts`, `${base}.tsx`].find((f) => /\.tsx?$/.test(f) && existsSync(f));
     assert.ok(found, `${file} imports ${spec}, which this test cannot load`);
-    return found.endsWith(".tsx") ? asModule(found.slice(root.length + 1)) : pathToFileURL(found).href;
+    return found.endsWith(".tsx") ? asModule(found.slice(root.length + 1), stubs) : pathToFileURL(found).href;
   };
   const js = ts
     .transpileModule(read(file), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
@@ -153,6 +173,7 @@ function asModule(file: string): string {
 }
 type Component = (props: Obj) => unknown;
 const CALENDAR_PAGE = (await import(asModule("app/session-booked/page.tsx"))).default as Component;
+const BOOKED_PAGE = (await import(asModule("app/booking-confirmed/page.tsx", { ...STUBS, ...BOOKED_STUBS }))).default as Component;
 const RETURN_PAGE = (await import(asModule("app/payment-success/page.tsx"))).default as Component;
 
 // ── One visit ───────────────────────────────────────────────────────────────
@@ -172,10 +193,10 @@ const same = (x?: unknown[], y?: unknown[]) => !!x && !!y && x.length === y.leng
 type Answer = FeeState | "silent" | "down" | 500 | Obj;
 /** What GET /api/books says: on, off, or nothing until it is given up. */
 type Books = boolean | "silent" | "down";
-type VisitOptions = { books?: Books; /** She said in the quiz on this device that she has no report. */ noReport?: boolean; phone?: string; query?: string; device?: Obj | null; tab?: Record<string, string>; blocked?: boolean; answers?: Answer[]; page?: Component; history?: number; /** What POST /api/call-fee/book says, one a request; the last one stays. */ book?: Answer[] };
+type VisitOptions = { books?: Books; /** She said in the quiz on this device that she has no report. */ noReport?: boolean; /** The stored value of the question she picked on this device. */ question?: string; /** Her answer about who decides. */ decides?: string; phone?: string; query?: string; device?: Obj | null; tab?: Record<string, string>; blocked?: boolean; answers?: Answer[]; page?: Component; history?: number; /** What POST /api/call-fee/book says, one a request; the last one stays. */ book?: Answer[] };
 
 class Visit {
-  asked: string[] = []; askedBooks: string[] = []; drawn: string[] = []; posts: { url: string; body: Obj }[] = []; identities: Obj[] = []; went: string[] = []; opened: string[] = []; backs = 0;
+  asked: string[] = []; askedBooks: string[] = []; drawn: string[] = []; posts: { url: string; body: Obj }[] = []; schedules: unknown[][] = []; identities: Obj[] = []; went: string[] = []; opened: string[] = []; backs = 0;
   private els: El[] = []; private words: string[] = [];
   private instances = new Map<string, Instance>(); private now: Instance = { cells: [] }; private at = 0; private dirty = false; private due: Effect[] = [];
   private page: Component;
@@ -206,6 +227,8 @@ class Visit {
     const store = (kept: Record<string, string>) => (o.blocked ? { getItem: refuses, setItem: refuses, removeItem: refuses } : memory(kept));
     const localStorage = store({
       ...(o.device ? { [NATIVE_BOOKING_KEY]: JSON.stringify(o.device) } : {}),
+      ...(o.question ? { [KEPT_KEY]: JSON.stringify({ leadId: LEAD, at: Date.now(), question: o.question }) } : {}),
+      ...(o.decides ? { [MONEY_DECISION_KEY]: JSON.stringify({ answer: o.decides, at: Date.now() }) } : {}),
       ...(o.noReport === undefined ? {} : { [HAS_REPORT_KEY]: JSON.stringify({ answer: o.noReport ? "no" : "yes", at: Date.now() }) }),
     });
     const sessionStorage = store(o.tab ?? {});
@@ -329,12 +352,14 @@ class Visit {
   }
   named(name: string): Obj | null { return this.els.find((el) => typeof el.type === "function" && el.type.name === name)?.props ?? null; }
   get calendar() { return this.named("Cal") as { config: Record<string, string> } | null; }
-  get pay() { return this.named("PayStep") as { leadId: string; askThyroid?: boolean; onState(s: FeeState): void; onNoPay?(why: string): void } | null; }
+  get pay() { return this.named("PayStep") as { leadId: string; askThyroid?: boolean; onState(s: FeeState): void; onNoPay?(why: string): void; timePicked: boolean; chosen(): Obj; onTimeTaken(): void } | null; }
   private inner(at: unknown): string {
     if (Array.isArray(at)) return at.map((x) => this.inner(x)).join("");
     if (typeof at === "string" || typeof at === "number") return String(at);
     return at && typeof at === "object" && "props" in at ? this.inner((at as El).props.children) : "";
   }
+  /** The words of everything masked in session recordings. */
+  get masked() { return this.els.filter((el) => el.props["data-clarity-mask"]).map((el) => this.inner(el)); }
   /** The words of every button and link. */
   get ways() { return this.els.filter((el) => el.type === "button" || el.type === "a").map((el) => this.inner(el)); }
   tappable(words: string): El | undefined { return this.els.find((el) => (el.type === "button" || el.type === "a") && this.inner(el) === words); }
@@ -378,14 +403,14 @@ test("open, from a link with only the order id: the lead id in the answer goes o
   assert.equal(v.calendar?.config["metadata[orderId]"], ORDER);
 });
 
-test("open, back from paying in the same browser: her stored details, her picked time and the same lead id", async () => {
+test("open, back from paying in the same browser: her stored name and number and the same lead id; her email and picked time go into no address", async () => {
   const slot = "2026-12-30T05:30:00.000Z";
   const device = { leadId: LEAD, slot, recordingOk: true, step1: { name: "Test Woman", phone: "9000000001", email: "test@example.test" } };
   const v = await visit({ query: `${FROM_LINK}&order_id=${ORDER}`, device, answers: [{ state: "open", firstName: "Test" }] });
   const { config } = v.calendar!;
   assert.deepEqual(
     [config.name, config.email, config.attendeePhoneNumber, config.slot, config["metadata[leadId]"], config["metadata[orderId]"], config["metadata[recording_ok]"]],
-    ["Test Woman", "test@example.test", "+919000000001", slot, LEAD, ORDER, "yes"],
+    ["Test Woman", undefined, "+919000000001", undefined, LEAD, ORDER, "yes"],
   );
   assert.deepEqual(v.identities, [{ first_name: "Test Woman", phone: "9000000001" }]);
 });
@@ -550,18 +575,20 @@ test("after 15 minutes the page stops asking, and still shows no calendar", asyn
 test("Cal.com said no: the calendar opens, once, and says that her payment is safe", async () => {
   const taken = await visit({ query: BACK, answers: [BOOKING, { state: "open", paid: true, notBooked: "taken" }], device: { leadId: LEAD, slot: START }, book: [{ state: "none" }] });
   await taken.settle();
-  assert.match(taken.text, /I could not book the time you picked\. Your payment is safe\. Please pick another time below\./);
+  assert.match(taken.text, /That time was just taken\. Your payment is safe\. Pick another time\./);
   assert.ok(taken.calendar);
   assert.equal(taken.calendar.config.slot, undefined, "the refused time is not offered again");
   assert.doesNotMatch(taken.text, /Thu, 31 Dec, 11:00 am/, "nor shown, however late /api/free-times answers");
   assert.equal(books(taken).length, 1);
   // A reload of that page says the same.
   const again = await visit({ query: BACK, answers: [{ state: "open", paid: true, notBooked: "taken" }] });
-  assert.match(again.text, /I could not book the time you picked/);
-  // Refused for another reason: her time may still be free, and is offered for her to confirm.
+  assert.match(again.text, /That time was just taken\. Your payment is safe\./);
+  // Refused for another reason: she picks again.
   const other = await visit({ query: BACK, answers: [{ state: "open", paid: true, notBooked: "other" }], device: { leadId: LEAD, slot: START } });
-  assert.match(other.text, /Your time is not booked yet\. Your payment is safe\. Please confirm it below\./);
-  assert.equal(other.calendar!.config.slot, START);
+  assert.match(other.text, /Your time is not booked yet\. Your payment is safe\. Please pick a time below\./);
+  assert.equal(other.calendar!.config.slot, undefined);
+  const waived = await visit({ query: BACK, answers: [{ state: "open", notBooked: "taken" }] });
+  assert.match(waived.text, /That time was just taken\. Pick another time\./, "no payment, no word about one");
   const bare = await visit({ query: BACK, answers: [{ state: "open", notBooked: "other" }] });
   assert.match(bare.text, /Your time is not booked yet\. Please pick a time below\./);
 });
@@ -618,10 +645,117 @@ test("nothing is booked when the server does not say that a time is being booked
 
 test("the pay screen shows the time she picked in another browser, and the button does not ask for one", async () => {
   const v = await visit({ query: FROM_LINK, answers: [{ ...PAY, picked: START }] });
-  assert.match(v.text, /Thu, 31 Dec, 11:00 am/);
-  assert.equal((v.pay as unknown as { timePicked: boolean }).timePicked, true);
-  assert.deepEqual((v.pay as unknown as { chosen: () => Obj }).chosen(), { slot: START }, "and that time goes with the order");
-  assert.equal(((await visit({ query: FROM_LINK, answers: [PAY] })).pay as unknown as { timePicked: boolean }).timePicked, false);
+  assert.equal(v.named("CallOffer")!.time, "Thursday, 31 December, 11:00 AM");
+  assert.equal(v.pay!.timePicked, true);
+  assert.deepEqual(v.pay!.chosen(), { slot: START }, "and that time goes with the order");
+  const none = await visit({ query: FROM_LINK, answers: [PAY] });
+  assert.deepEqual([none.pay!.timePicked, none.pay!.chosen(), none.named("CallOffer")!.time], [false, { slot: "" }, ""]);
+});
+
+test("the time was taken before she paid: it leaves the screen and the next tap, and one line says so", async () => {
+  const line = "That time was just taken. You pick another after you pay.";
+  for (const books of [true, false]) {
+    const v = await visit({ query: FROM_LINK, books, answers: [{ ...PAY, picked: START }] });
+    assert.ok(!v.text.includes(line));
+    v.pay!.onTimeTaken();
+    await v.settle();
+    assert.ok(v.text.includes(line));
+    assert.ok(!v.text.includes("31 December"), v.text);
+    assert.deepEqual([v.pay!.timePicked, v.pay!.chosen()], [false, { slot: "" }]);
+    assert.equal(v.calendar, null);
+  }
+});
+
+test("the pay screen carries her question and its book, with the books offered or not; unknown, nothing is guessed", async () => {
+  for (const books of [true, false]) {
+    for (const h of HER_QUESTIONS) {
+      const offer: Obj = (await visit({ query: FROM_LINK, books, question: h.stored, answers: [PAY] })).named("CallOffer")!;
+      assert.deepEqual([offer.question, offer.first, offer.books], [h.ask, h.book, books]);
+    }
+    const offer: Obj = (await visit({ query: FROM_LINK, books, answers: [PAY] })).named("CallOffer")!;
+    assert.deepEqual([offer.question, offer.first], [undefined, undefined]);
+  }
+});
+
+test("the booking card stored an email and no name: the name comes from the server and the email goes to no address", async () => {
+  const device = { leadId: LEAD, step1: { name: "", phone: "", email: "test@example.test" } };
+  const v = await visit({ query: BACK, device, answers: [{ state: "open", firstName: "Test" }] });
+  assert.deepEqual([v.calendar!.config.name, v.calendar!.config.email], ["Test", undefined]);
+  assert.deepEqual(v.identities, [{ first_name: "Test" }], "no empty name and no email");
+});
+
+test("her time is booked without a calendar: the booked page still knows whose books and question to show", async () => {
+  for (const answer of [BOOKING, JUST]) {
+    const v = await visit({ query: BACK, answers: [answer], book: [MADE] });
+    assert.deepEqual(v.went, ["/booking-confirmed"]);
+    assert.equal(v.tab.getItem(BOOKS_LEAD_KEY), LEAD);
+  }
+});
+
+// ── /booking-confirmed, run ─────────────────────────────────────────────────
+
+const NEXT = { uid: "bk_Test0001", name: "Test Woman", date: "Tuesday, 5 January 2027", time: "07:00 pm", at: 1_766_991_000_000 - 5_000 };
+const booked = async (o: VisitOptions = {}) => {
+  const v = await visit({ page: BOOKED_PAGE, books: true, tab: { booking_handoff: JSON.stringify(NEXT), [BOOKS_LEAD_KEY]: LEAD }, answers: [{ schedule: "send" }], ...o });
+  return v.wait(500);
+};
+const inOrder = (text: string, parts: string[]) => {
+  const at = parts.map((p) => text.indexOf(p));
+  assert.ok(at[0] >= 0 && at.every((n, i) => i === 0 || n > at[i - 1]), `${at}\n${text}`);
+};
+
+test("the booked page: her time, her first book tonight, her report, her question, then the rest", async () => {
+  for (const h of HER_QUESTIONS) {
+    const v = await booked({ question: h.stored });
+    const text = v.text.replace(/\s+/g, " ");
+    assert.ok(text.startsWith("Booked. Tuesday, 5 January, 7:00 PM"), text);
+    inOrder(text, ["Add to Google Calendar", "Tonight: open your first book.", "Before the call: send your report on WhatsApp.", "Send your thyroid reports", "On the call: we start with your question.", h.ask, "Confirm on WhatsApp"]);
+    assert.equal(openButtons(v), 4);
+    await v.tap("Open");
+    assert.deepEqual(v.opened, [`/api/books/${h.book}?leadId=${LEAD}`], "the first button opens the book for her question");
+    assert.doesNotMatch(text, /₹|Read this first|!/);
+    assert.deepEqual(v.schedules, [["schedule_bk_Test0001", { first_name: "Test" }]], "one Schedule, and nothing of her question in it");
+  }
+});
+
+test("the booked page masks her time and her question", async () => {
+  const [{ stored, ask }] = HER_QUESTIONS;
+  const v = await booked({ question: stored });
+  assert.deepEqual(v.masked, ["Tuesday, 5 January, 7:00 PM", ask]);
+});
+
+test("the booked page with her question unknown: the book to read first, and no third part", async () => {
+  const v = await booked();
+  await v.tap("Open");
+  assert.deepEqual(v.opened, [`/api/books/report?leadId=${LEAD}`]);
+  assert.match(v.text, /Read this first/);
+  assert.doesNotMatch(v.text, /On the call/);
+});
+
+test("the booked page without the books, or when they are not hers: the first part is not there", async () => {
+  const [{ stored, ask }] = HER_QUESTIONS;
+  for (const books of [false, "down"] as Books[]) {
+    const v = await booked({ books, question: stored });
+    assert.doesNotMatch(v.text, /Tonight|book\b/);
+    assert.ok(v.text.includes(ask));
+  }
+  const other = await booked({ tab: { booking_handoff: JSON.stringify(NEXT) }, question: stored });
+  assert.doesNotMatch(other.text, /Tonight|On the call/);
+  assert.match(other.text, /Before the call: send your report on WhatsApp\./);
+});
+
+test("the booked page with no hand-off: 'Booked.', no calendar entry, and no Schedule", async () => {
+  const v = await booked({ tab: {} });
+  assert.match(v.text, /^Booked\.\nYour time and Google Meet link are in your email\./);
+  assert.ok(!v.tappable("Add to Google Calendar"));
+  assert.deepEqual([v.schedules, v.asked], [[], []]);
+});
+
+test("the booked page: the invite for whoever decides with her, and nothing about it when she decides alone", async () => {
+  const together = await booked({ decides: "No, I need to discuss it with my spouse or family" });
+  assert.ok(together.tappable("Send them the invite"));
+  const alone = await booked({ decides: "Yes, I decide on my own" });
+  assert.doesNotMatch(alone.text, /family|invite/);
 });
 
 test("checking: the words, no pay button, and the calendar opens by itself when the payment is through", async () => {
@@ -664,7 +798,7 @@ test("no answer, a refusal or an answer nobody knows: try again in a minute, nev
     if (bad === "silent") {
       await v.wait(ANSWER_MS - 500);
       neither(v, "waiting");
-      assert.match(v.text, /Opening your calendar…/);
+      assert.match(v.text, /One moment…/);
       await v.wait(500);
     }
     assert.match(v.text, /Please try again in a minute/, JSON.stringify(bad));
@@ -711,18 +845,20 @@ test("the page sends no Purchase, and reads no other event", () => {
 
 // ── The 4 books ─────────────────────────────────────────────────────────────
 
-const OLD_PAY = "Your 60-minute call with Swapnil";
+const BARE_PAY = "Your 60-minute call with me";
+/** A page's words on one line. */
+const flat = (v: Visit) => v.text.replace(/\s+/g, " ");
 const OFFER = `${CALL_FEE_TEXT} gets you the 60-minute call and 4 PDF books`;
 const SHELF = "Your 4 PDF books";
 const openButtons = (v: Visit) => v.ways.filter((w) => w === "Open").length;
 
-test("pay with the books offered: the offer with the pay step in it, in place of the old heading, and drawn once", async () => {
+test("pay with the books offered: the offer with the pay step in it, drawn once", async () => {
   const v = await visit({ query: FROM_LINK, books: true, answers: [{ state: "pay", askThyroid: true, why: "call_time" }] });
   assert.ok(v.named("CallOffer"));
   assert.deepEqual([v.pay!.leadId, v.pay!.askThyroid], [LEAD, true]);
-  assert.ok(v.text.replace(/\s+/g, " ").includes(OFFER), v.text);
+  assert.ok(flat(v).includes(OFFER), v.text);
   assert.ok(v.text.includes(payReason("call_time")));
-  for (const text of v.drawn) assert.ok(!text.includes(OLD_PAY), "the old heading was drawn first");
+  for (const text of v.drawn) assert.ok(!text.replace(/\s+/g, " ").includes(BARE_PAY), "the heading without books was drawn first");
 });
 
 test("pay with the books offered: what she said in the quiz about her report picks the first point of the call", async () => {
@@ -736,18 +872,18 @@ test("pay with the books offered: what she said in the quiz about her report pic
 test("pay with the books offered, and hers already: the call alone is sold, and her books stand below", async () => {
   for (const answer of [{ ...PAY, books: true }, { state: "pay", askThyroid: false, why: "call_time", books: true }] as FeeState[]) {
     const v = await visit({ query: FROM_LINK, books: true, answers: [answer] });
-    assert.equal(v.named("CallOffer"), null);
-    assert.ok(v.text.includes(OLD_PAY) && v.pay);
-    assert.doesNotMatch(v.text, /4 books, yours|and 4 PDF books/);
+    assert.equal(v.named("CallOffer")!.books, false);
+    assert.ok(flat(v).includes(BARE_PAY) && v.pay);
+    assert.doesNotMatch(flat(v), /4 books, yours|and 4 PDF books/);
     assert.equal(openButtons(v), 4);
-    assert.ok(v.text.indexOf(OLD_PAY) < v.text.indexOf(SHELF));
+    assert.ok(flat(v).indexOf(BARE_PAY) < flat(v).indexOf(SHELF));
   }
   // The same after a payment that did not go through.
   const again = await visit({ query: FROM_LINK, books: true, answers: [{ state: "not_paid", askThyroid: false, books: true }] });
   assert.equal(openButtons(again), 0);
   await again.tap("Try again");
   await again.settle();
-  assert.deepEqual([again.named("CallOffer"), openButtons(again)], [null, 4]);
+  assert.deepEqual([again.named("CallOffer")!.books, openButtons(again)], [false, 4]);
 });
 
 test("pay with the books offered, and no pay button left: nothing is sold any more", async () => {
@@ -761,20 +897,19 @@ test("pay with the books offered, and no pay button left: nothing is sold any mo
   }
 });
 
-test("pay with the books not offered, or no answer about them: the screen as it was", async () => {
+test("pay with the books not offered, or no answer about them: the call alone", async () => {
   for (const books of [false, "down", "silent"] as Books[]) {
     const v = await visit({ query: FROM_LINK, books, answers: [PAY] });
     if (books === "silent") {
-      assert.match(v.text, /Opening your calendar…/);
+      assert.match(v.text, /One moment…/);
       assert.equal(v.pay, null, "nothing to pay with before the screen is known");
       await v.wait(BOOKS_WAIT_MS);
     }
-    assert.ok(v.text.includes(OLD_PAY), String(books));
-    assert.equal(v.named("CallOffer"), null);
+    assert.ok(flat(v).includes(BARE_PAY), String(books));
+    assert.equal(v.named("CallOffer")!.books, false);
     assert.ok(v.pay);
-    assert.equal(v.pay.onNoPay, undefined, "no offer to take away");
     await v.wait(ANSWER_MS);
-    assert.equal(v.named("CallOffer"), null, "it does not change under her");
+    assert.equal(v.named("CallOffer")!.books, false, "it does not change under her");
     assert.ok(!v.text.includes(SHELF));
   }
 });
@@ -800,7 +935,7 @@ test("open with the books offered: one heading, the calendar, then her 4 books",
     assert.doesNotMatch(text, /\bPaid\b|received/);
   }
   const device = { leadId: LEAD, slot: "2026-12-30T05:30:00.000Z" };
-  assert.match(await says({ state: "open", paid: true }, { device }), /Paid\. Now confirm your time\./);
+  assert.doesNotMatch(await says({ state: "open", paid: true }, { device }), /confirm your time|30 Dec/, "a time on the device is not shown above a calendar that does not hold it");
 });
 
 test("open with the books not offered: the page as it was, also when her fee is paid", async () => {

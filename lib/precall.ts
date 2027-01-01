@@ -38,6 +38,7 @@
  */
 import { SYMPTOM_COLUMNS, clientName, digits10, istDate, type NotesContent } from "./drive.ts";
 import { ageLabel, callDateLabel, cityLabel, clampText, displayName, splitValue, stuckLabel } from "./summary.ts";
+import { startWith, type StartWith } from "./call-snapshot.ts";
 import { citeName, libraryEntry, libraryRank, normalizeMarkerName, type MarkerGroup } from "./precall-markers.ts";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -82,6 +83,8 @@ export type PrecallModel = {
   name: string;
   /** The header's grey line, in order: age band, city, call date. */
   meta: string[];
+  /** Her question from the quiz and his first sentence, or null when it is not one of the five. */
+  question: StartWith | null;
   facts: FactRow[];
   rows: ReportRow[];
   /** How many of `rows` print on page 1. Equal to rows.length for a one-page PDF. */
@@ -429,6 +432,8 @@ export const LAYOUT = {
   page: 1036,
   /** Band, title block and the lead paragraph. */
   head: 170,
+  /** The box with her question, its margin included. */
+  question: 70,
   /** Page 2's slim header. */
   head2: 70,
   /** Section margin and label, less one grid gap. */
@@ -475,12 +480,12 @@ export function agendaHeight(agenda: string[]): number {
 /**
  * How many rows print on page 1. All of them when everything fits one sheet
  * (allowing the fit script a 6% zoom). Otherwise page 1 takes as many rows as
- * fit under the header and her answers, and page 2 carries the rest with the
+ * fit under the header, her question and her answers, and page 2 carries the rest with the
  * call agenda and the doctor box, so the PDF always ends the same way.
  */
-export function splitRows(rows: ReportRow[], facts: FactRow[], agenda: string[]): number {
+export function splitRows(rows: ReportRow[], facts: FactRow[], agenda: string[], question: StartWith | null = null): number {
   const tail = LAYOUT.tableNote + agendaHeight(agenda) + LAYOUT.doctor + LAYOUT.foot;
-  const above = LAYOUT.head + factsHeight(facts) + LAYOUT.tableHead;
+  const above = LAYOUT.head + (question ? LAYOUT.question : 0) + factsHeight(facts) + LAYOUT.tableHead;
   const rowsTotal = rows.reduce((n, r) => n + rowHeight(r), 0);
   if (rows.length <= 1 || above + rowsTotal + tail <= LAYOUT.page / 0.94) return rows.length;
   let room = LAYOUT.page - above - LAYOUT.tableNote - LAYOUT.foot;
@@ -528,14 +533,16 @@ export function buildPrecall(input: {
   const factList = factRows(facts);
   if (!factList.length) warnings.push("None of her quiz answers were found, so the PDF has no “What you told me” section.");
   const agenda = agendaFor(rows, factList, facts.goal ?? "");
+  const question = startWith(facts.challenge);
 
   return {
     model: {
       name,
       meta: metaLine(facts, when),
+      question,
       facts: factList,
       rows,
-      split: splitRows(rows, factList, agenda),
+      split: splitRows(rows, factList, agenda, question),
       agenda,
     },
     warnings,

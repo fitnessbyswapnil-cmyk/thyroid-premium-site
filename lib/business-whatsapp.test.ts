@@ -241,7 +241,7 @@ test("when the full link cannot be opened, the tap keeps the page's own link", (
 test("no href in the booked page is built from her name, date or time", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
   const hrefs = [...page.matchAll(/href=\{([^}]*)\}/g)].map((m) => m[1]);
-  assert.deepEqual(hrefs, ["CHAT_HREF", "CALENDAR_HREF", "CHAT_HREF", "WHATSAPP_HREF"]);
+  assert.deepEqual(hrefs, ["CALENDAR_HREF", "CHAT_HREF", "WHATSAPP_HREF", "CHAT_HREF"]);
   assert.match(page, /const CHAT_HREF = businessChatHref\(process\.env\.NEXT_PUBLIC_WHATSAPP_NUMBER\);/);
-  assert.equal(page.split("openOnTap(e, ").length - 1, 4, "the confirm, the calendar, the reports and the invite");
+  assert.equal(page.split("openOnTap(e, ").length - 1, 4, "the calendar, the reports, the invite and the confirm");
 });

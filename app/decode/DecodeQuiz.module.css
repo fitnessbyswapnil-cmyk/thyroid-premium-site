@@ -166,6 +166,30 @@
   animation: enter 300ms var(--ease) var(--at, 0ms) backwards;
 }
 
+/* Around the question: the part of the quiz she is in, and for a few questions
+   one line above it or under it. */
+.root .part,
+.root .note,
+.root .hint {
+  margin: 0;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--ls-body);
+  color: var(--muted);
+  animation: enter 300ms var(--ease) var(--at, 0ms) backwards;
+}
+.root .part {
+  margin-bottom: 10px;
+  color: var(--clinic-green);
+  font-weight: 700;
+}
+.root .note {
+  margin-bottom: 10px;
+}
+.root .hint {
+  margin-top: 10px;
+}
+
 /* ── Her answers: one card style ─────────────────────────────────────── */
 
 .root .list {

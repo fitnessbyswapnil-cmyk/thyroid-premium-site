@@ -143,6 +143,17 @@ export function bookedWords(start: string): { date: string; time: string } {
   };
 }
 
+/**
+ * A booking's date and time as bookedWords() writes them, in the words of the
+ * booked page's heading: "Tuesday, 5 January, 7:00 PM". "" when either is not
+ * known or reads another way.
+ */
+export function bookedTime(date: string, time: string): string {
+  const d = date.match(/^([A-Za-z]+),? (\d{1,2} [A-Za-z]+)/);
+  const t = time.match(/(\d{1,2}):(\d{2})\s*(am|pm)/i);
+  return d && t ? `${d[1]}, ${d[2]}, ${Number(t[1])}:${t[2]} ${t[3].toUpperCase()}` : "";
+}
+
 // ── The screen ───────────────────────────────────────────────────────────────
 
 const STATES: readonly FeeState["state"][] = [
@@ -193,17 +204,16 @@ export const saysPaid = (answer: FeeState | null): boolean =>
 // ── Words ────────────────────────────────────────────────────────────────────
 
 /** The first line above the calendar when the books are offered. A waived fee is not called paid. */
-export function pickTimeHeading({ paid, slot }: { paid: boolean; slot: string }): string {
-  if (slot) return paid ? "Paid. Now confirm your time." : "Now confirm your time.";
+export function pickTimeHeading({ paid }: { paid: boolean }): string {
   return paid ? "Paid. Now pick your time." : "Now pick your time.";
 }
 
-/** Above the calendar when Cal.com did not book the time she picked. "taken": that time is not offered again. */
-export function notBookedLine(why: "taken" | "other" | undefined, o: { paid: boolean; slot: string }): string {
+/** Above the calendar when Cal.com did not book the time she picked. */
+export function notBookedLine(why: "taken" | "other" | undefined, o: { paid: boolean }): string {
   if (!why) return "";
   const safe = o.paid ? " Your payment is safe." : "";
-  if (why === "taken") return `I could not book the time you picked.${safe} Please pick another time below.`;
-  return `Your time is not booked yet.${safe} Please ${o.slot ? "confirm it" : "pick a time"} below.`;
+  if (why === "taken") return `That time was just taken.${safe} Pick another time.`;
+  return `Your time is not booked yet.${safe} Please pick a time below.`;
 }
 
 /** How her last fee ended, above the pay step. "" when she had none. */

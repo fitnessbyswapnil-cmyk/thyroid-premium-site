@@ -116,10 +116,10 @@ export function openedFromLink(w: LinkWindow = window): boolean {
 /**
  * The first line of /session-booked. The booking card opens the page for a
  * place she has just asked for. A link from WhatsApp opens it for a woman who
- * holds none, so with no time picked it only says that her calendar is open.
+ * holds none, so it only says that her calendar is open.
  */
-export function bookingHeading(fullName: string | undefined, o: { fromLink: boolean; slot: string }): string {
+export function bookingHeading(fullName: string | undefined, o: { fromLink: boolean }): string {
   const first = (fullName ?? "").trim().split(/\s+/)[0];
-  if (o.fromLink && !o.slot) return first ? `Hi ${first}, your calendar is open.` : "Your calendar is open.";
+  if (o.fromLink) return first ? `Hi ${first}, your calendar is open.` : "Your calendar is open.";
   return `Your place is held${first ? `, ${first}` : ""}.`;
 }

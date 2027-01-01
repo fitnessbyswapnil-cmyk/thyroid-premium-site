@@ -36,7 +36,9 @@ const between = (src: string, from: string, to: string): string => {
   return end < 0 ? "" : src.slice(start, end);
 };
 
-const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : offer || noScore ? payPlace : null}");
+/** The last branch: the payment with no list of times, for a woman who can book. */
+const PAY_BRANCH = ") : booking && !askTalk && unread && !cardWaits ? payPlace : null}";
+const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", PAY_BRANCH);
 const NOT_NOW_WITH_SCORE = between(QUIZ, ") : gatedOut && !noScore ? (", ") : gatedOut ? (");
 const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut && !noScore ? (");
 
@@ -53,7 +55,7 @@ test("the not-now screen offers no booking at all", () => {
   assert.match(QUIZ, /const moneyGated = shownGate === "nurture_money";/);
   // Its comment may say what is missing; only its code and copy are checked.
   const live = code(NOT_NOW_SCREEN);
-  assert.doesNotMatch(live, /payPlace|<ScheduleClient\b/);
+  assert.doesNotMatch(live, /payPlace|\bbelow\b|<(?:ScheduleClient|CallOffer|TimePicker|AnswerBlock)\b/);
   assert.doesNotMatch(live, /<BookingPlace\b/);
   assert.doesNotMatch(live, /CALL_FEE|pick your time|#next-step|cal\.com/i);
   // Nothing around it sells the call either: the old no-rush framing is gone
@@ -150,22 +152,31 @@ test("the money screen sits between the booked screen and the not-now screen", (
   const notNow = QUIZ.indexOf(") : gatedOut && !noScore ? (");
   const notNowNoScore = QUIZ.indexOf(") : gatedOut ? (");
   assert.ok(booked > 0 && booked < money && money < notNow && notNow < notNowNoScore, "already booked wins, then money, then not now");
-  // The booking card comes after all of them, and is made only for a woman who
-  // can book, so the score card above is handed none for the others either.
-  assert.ok(notNowNoScore < QUIZ.indexOf(") : offer || noScore ? payPlace : null}"));
-  assert.match(QUIZ, /const payPlace = booking && /);
-  assert.equal((code(QUIZ).match(/<ScheduleClient\b/g) ?? []).length, 1);
-  assert.ok(between(QUIZ, "const payPlace = booking && ", ") : null;").includes("<ScheduleClient"));
+  // The payment comes after all of them. It is drawn in two places, and both ask
+  // for a woman who can book.
+  assert.ok(notNowNoScore < QUIZ.indexOf(PAY_BRANCH));
+  const live = code(QUIZ);
+  assert.deepEqual(live.split("\n").filter((l) => /\bpayPlace\b/.test(l)).map((l) => l.trim()), [
+    "const payPlace = (",
+    "if (booking && paying) return <Shell announce={announce}>{payPlace}</Shell>;",
+    PAY_BRANCH,
+  ]);
+  // So does what stands under the score: the answer to her question and the times.
+  const below = between(live, "const below = booking ? (", "\n    ) : null;");
+  const pay = between(live, "const payPlace = (", "\n    );");
+  for (const [tag, home] of [["AnswerBlock", below], ["TimePicker", below], ["CallOffer", pay], ["ScheduleClient", pay]] as const) {
+    assert.ok(home.includes(`<${tag}`), `${tag} is in its place`);
+    assert.equal(live.split(`<${tag}`).length - 1, 1, `${tag} is nowhere else`);
+  }
 });
 
 test("the money screen offers no booking at all", () => {
   // Its comment may say what is missing; only its code and copy are checked.
   const live = code(MONEY_SCREEN);
-  assert.doesNotMatch(live, /payPlace|<ScheduleClient\b/);
+  assert.doesNotMatch(live, /payPlace|\bbelow\b|<(?:ScheduleClient|CallOffer|TimePicker|AnswerBlock)\b/);
   assert.doesNotMatch(live, /<BookingPlace\b/);
   assert.doesNotMatch(live, /CALL_FEE|pick your time|#next-step|cal\.com/i);
-  // The score picture's own times and button: only "book" mode draws them
-  // (lib/score-screen.test.ts), and only a woman who can book is in it.
+  // Only a woman who can book is in "book" mode.
   assert.match(QUIZ, /const booking = done && !already && !gatedOut && !moneyGated;/);
   assert.match(QUIZ, /const mode = booking \? "book" : gatedOut && !already \? "later" : "plain";/);
   assert.match(QUIZ, /<ScoreReport[^>]*?\n\s+mode=\{mode\}\n/);

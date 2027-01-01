@@ -9,6 +9,7 @@
  * copies identical, so the snapshot never tells her something her score did not.
  */
 import type { LeadAnswers } from "./lead-score-100.ts";
+import { TIRED, herQuestion } from "./her-question.ts";
 
 export type Sign = { label: string; why: string };
 
@@ -27,6 +28,23 @@ export const SIGNS: ReadonlyArray<{ label: string; why: string; hit: (a: LeadAns
 export function signsOf(a: LeadAnswers | null | undefined, max = 4): Sign[] {
   if (!a) return [];
   return SIGNS.filter((s) => s.hit(a)).slice(0, max).map(({ label, why }) => ({ label, why }));
+}
+
+/** His first sentence on the call, by the stored value of her question. */
+const FIRST_SENTENCE: Readonly<Record<string, string>> = {
+  "I eat less, and the weight still goes up": "You asked why your weight goes up when you eat less. Let us start there.",
+  "A little comes off, then it stops": "You asked why it stops after a few kilos. Let us start there.",
+  "It comes off, then comes straight back": "You asked why it comes back every time. Let us start there.",
+  [TIRED]: "You asked why you are too tired to keep going. Let us start there.",
+  "I lose motivation on my own": "You asked why you cannot keep it up on your own. Let us start there.",
+};
+
+export type StartWith = { ask: string; say: string };
+
+/** Her question as she read it and his first sentence, or null for any other stored text. */
+export function startWith(stored: unknown): StartWith | null {
+  const q = herQuestion(stored);
+  return q ? { ask: q.ask, say: FIRST_SENTENCE[q.stored] ?? "" } : null;
 }
 
 /** "What you told me": short lines in her own answers' words. Empty answers are left out. */

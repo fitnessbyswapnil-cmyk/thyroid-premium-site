@@ -21,7 +21,7 @@
   opacity: 1;
 }
 
-/* ── 1. You're booked ─────────────────────────────────────────────────── */
+/* ── Booked ─────────────────────────────────────────────────── */
 .booked .bk-hero {
   text-align: center;
 }
@@ -32,7 +32,7 @@
   position: relative;
   width: 76px;
   height: 76px;
-  margin: 28px auto 0;
+  margin: 0 auto;
 }
 .booked .bk-face__window {
   position: absolute;
@@ -77,130 +77,63 @@
   overflow-wrap: anywhere;
 }
 
-/* The slot: a calendar leaf, the time, and the calendar link under a hairline. */
-.booked .bk-slot {
-  margin-top: 24px;
-  overflow: hidden;
-  text-align: left;
-}
-.booked .bk-slot__row {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 18px;
-}
-.booked .bk-leaf {
-  flex: none;
-  width: 80px;
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--dp-sand);
-  text-align: center;
-}
-.booked .bk-leaf__month {
-  display: block;
-  padding: 5px 0;
-  background: var(--dp-red);
-  color: var(--dp-white);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.booked .bk-leaf__day {
-  display: block;
-  padding: 8px 0 9px;
-  font-family: var(--font-display), system-ui, sans-serif;
-  font-size: 34px;
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.booked .bk-slot__date {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.35;
-  color: var(--dp-muted);
-}
-.booked .bk-slot__time {
-  margin: 2px 0 4px;
-  font-family: var(--font-display), system-ui, sans-serif;
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.booked .bk-slot__time abbr {
-  font-family: var(--font-body), system-ui, sans-serif;
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  color: var(--dp-muted);
-}
-.booked .bk-slot__plain {
-  margin: 0;
-  padding: 20px;
-  font-size: 16px;
-  line-height: 1.5;
-  text-align: center;
-  color: var(--dp-muted);
-}
-.booked .bk-cal {
+/* Add to Google Calendar and Confirm on WhatsApp: an outline each. */
+.booked .bk-line {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 50px;
-  border-top: 1px solid rgba(34, 9, 15, 0.08);
-  font-size: 15px;
+  margin-top: 20px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px rgba(34, 9, 15, 0.28);
+  font-size: 16px;
   font-weight: 600;
   color: var(--dp-ink);
   transition: background-color 160ms var(--dp-ease-out);
 }
-.booked .bk-cal svg {
+.booked .bk-line svg {
   color: var(--dp-red);
-}
-
-/* The one action. */
-.booked .bk-step {
-  margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.theme-clinic.decode-premium.booked .bk-confirm {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 60px;
-  padding: 16px 20px;
-  font-size: 18px;
-  line-height: 1.25;
-  text-align: center;
-  text-transform: none;
-  box-shadow: 0 14px 28px -12px rgba(176, 16, 48, 0.5);
 }
 .booked .bk-note {
   margin: 14px auto 0;
   max-width: 36ch;
+  text-align: center;
   font-size: 15px;
   line-height: 1.5;
   text-wrap: balance;
   color: var(--dp-muted);
 }
 
-/* ── 2. Before the call, and the story ────────────────────────────────── */
+/* ── What she does next, and the story ────────────────────────────────── */
 .booked .bk-more {
-  margin-top: 48px;
+  margin-top: 40px;
+}
+.booked .bk-part {
+  margin-top: 36px;
+}
+.booked .bk-more > :first-child {
+  margin-top: 0;
+}
+.booked .bk-question {
+  margin: 0;
+  padding: 20px 18px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--dp-ink);
 }
 .theme-clinic.decode-premium.booked .bk-h2 {
   margin: 0 0 14px;
   font-size: 22px;
   line-height: 1.2;
   text-align: center;
+  text-wrap: balance;
 }
 .booked .bk-list {
-  margin: 0;
+  margin-bottom: 0;
   padding: 0 18px;
   list-style: none;
 }
@@ -235,8 +168,7 @@
   background: var(--dp-sand);
   color: var(--dp-red);
 }
-/* The invite under the family row: an outline, so the one filled button stays
-   "Confirm on WhatsApp". */
+/* The invite under the family row. */
 .booked .bk-invite {
   display: flex;
   align-items: center;
@@ -316,13 +248,13 @@
 }
 
 /* ── Focus, hover, wide screens, reduced motion ───────────────────────── */
-.booked :is(.bk-cal, .bk-item, .bk-invite, .bk-play):focus-visible {
+.booked :is(.bk-line, .bk-item, .bk-invite, .bk-play):focus-visible {
   outline: 2px solid var(--dp-red);
   outline-offset: -3px;
   border-radius: 12px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .booked .bk-cal:hover {
+  .booked .bk-line:hover {
     background: var(--dp-sand);
   }
 }
@@ -348,7 +280,7 @@
 @media (prefers-reduced-motion: reduce) {
   .booked .bk-wrap,
   .booked [data-show="true"] .bk-tick path,
-  .booked .bk-cal {
+  .booked .bk-line {
     transition: none;
   }
 }

@@ -73,6 +73,12 @@ const CSS = `
 
   .lead{font-size:12.5px;line-height:1.55;color:var(--ink2);margin-top:14px;max-width:600px}
 
+  /* ── her question: two lines that never wrap, so its height is fixed ── */
+  .ask{margin-top:12px;border-left:3px solid var(--gold);background:var(--goldL);padding:8px 16px;white-space:nowrap}
+  .ask p{line-height:24px;font-size:11.5px;color:var(--ink2)}
+  .ask b{font-family:var(--d);font-weight:600;font-size:17px;color:var(--ink);margin-left:6px}
+  .ask i{display:block;font-style:normal;font-size:12.5px;line-height:18px;color:var(--ink2)}
+
   /* ── section furniture, as the summary ── */
   .sec{margin-top:21px}
   .lbl{font-size:9.5px;letter-spacing:.17em;text-transform:uppercase;color:var(--ink3);
@@ -170,6 +176,7 @@ export const PRECALL_COPY = {
     "Before our call I went through your quiz answers and your blood report. Here they are side by side, with what the main markers are and why they matter for energy and weight. On the call we work out what to do about them.",
   leadNoAnswers:
     "Before our call I went through your blood report. Here are your results, with what the main markers are and why they matter for energy and weight. On the call we work out what to do about them.",
+  question: "We start with your question:",
   tableNote: "Values are copied from your report.",
   unexplainedNote: "A marker with no line under it is one we go through together on the call.",
   continued: "Continued on page 2.",
@@ -211,6 +218,12 @@ function headerTwo(m: PrecallModel): string {
       <div class="mt">Page 2</div>
     </div>
   </div>`;
+}
+
+function question(m: PrecallModel): string {
+  if (!m.question) return "";
+  return `
+  <div class="ask"><p>${esc(PRECALL_COPY.question)}<b>${esc(m.question.ask)}</b></p><i>${esc(m.question.say)}</i></div>`;
 }
 
 function facts(m: PrecallModel): string {
@@ -271,7 +284,7 @@ export function precallHtml(m: PrecallModel): string {
   const closing = explainedAll ? PRECALL_COPY.tableNote : `${PRECALL_COPY.tableNote} ${PRECALL_COPY.unexplainedNote}`;
 
   const pageOne = `
-<section class="page">${header(m)}
+<section class="page">${header(m)}${question(m)}
 ${facts(m)}
 ${table(first, "What your report shows", two ? `${PRECALL_COPY.tableNote} ${PRECALL_COPY.continued}` : closing)}
 ${two ? "" : tail(m)}

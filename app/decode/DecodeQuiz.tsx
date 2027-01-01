@@ -18,11 +18,12 @@
  *
  * Free-text Cal questions ("in your own words", city, profession) are tap
  * lists here on purpose — typing on a phone at question nine is where quizzes
- * die. The four "what happens" options are the four patterns that appear in
- * the recorded calls, and the first is a booking-form answer verbatim.
+ * die. The first question is the one she wants answered (lib/her-question.ts):
+ * the score screen, the payment page and the call carry on with it.
  *
- * AFTER HER SCORE. She pays for the 60-minute call (app/lib/pricing.ts) and
- * then picks a time: ScheduleClient under the score takes her there. Every
+ * AFTER HER SCORE. Half the answer to her question, then she picks a time
+ * (TimePicker) and pays for the 60-minute call on a page of its own (CallOffer,
+ * app/lib/pricing.ts). The time is booked once she has paid. Every
  * woman becomes a lead and sees her score. Two answers show her no booking
  * and nothing to pay (lib/decode-gate.ts):
  *  - "Not right now" to the budget question: a thank-you and free help.
@@ -43,9 +44,7 @@
  * look (his photo and name in a bar, earlier questions and her answers kept
  * as a thread, his chapter lines) is gone: the owner found the answer moving
  * into the thread confusing and the name bar a distraction. The "Reading
- * your answers" beat before the score stays. Only the presentation changed:
- * the questions, their order, pick(), the gate, every event, the score report
- * and the booking screens are the same code as before.
+ * your answers" beat before the score stays.
  */
 
 import {
@@ -62,10 +61,12 @@ import {
 import { generateEventId, markOwnerDevice, pushDL, trackLead } from "@/app/lib/analytics";
 import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag } from "@/app/lib/clarity";
-import { CALL_FEE_TEXT } from "@/app/lib/pricing";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
+import AnswerBlock from "./AnswerBlock";
 import ScoreReport, { BookingPlace, COACHING_LINE } from "./ScoreReport";
+import TimePicker from "./TimePicker";
+import { FIRST_QUESTION } from "./first-question";
 import { useTurnstile, TurnstileBox, postWithBotCheck, leadCounted, loadTurnstile } from "@/app/components/TurnstileWidget";
 import { scoreLead } from "@/lib/lead-scoring";
 import {
@@ -93,24 +94,24 @@ import { decidesTogether, recallMoneyDecision, recallNoReport, rememberMoneyDeci
 import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
 import { NUMBER_CHANGE_WINDOW_MINUTES, indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
 import { BOOKS_WAIT_MS, booksOn } from "@/lib/book-shelf";
+import { isSlot, longTimeLabel } from "@/lib/free-times";
+import { HER_QUESTIONS, herQuestion, recallHer, rememberHer, type Kept } from "@/lib/her-question";
 import CallOffer from "@/app/components/CallOffer";
 import type { NoPay } from "@/app/schedule/PayStep";
 import ScheduleClient from "@/app/schedule/ScheduleClient";
 import s from "./DecodeQuiz.module.css";
 
-type Q = { id: string; q: string; options: string[] };
+/** `options` are the stored values. `shown`: the words on the buttons, in the same order, where they differ. */
+type Q = { id: string; q: string; options: string[]; shown?: string[] };
 
 // ORDER IS DELIBERATE, and it is not the order these were written in.
 //
-// Question 1 used to be "What is your age?" — the weakest opener available. It
-// reads as a form, asks for nothing she has to recognise in herself, and gives
-// her nothing back for the first tap. It now opens on how long the weight has
-// been stuck: she sees her own story in one tap, and a long plateau is also
-// the strongest qualifying signal in the whole set, so it arrives first.
+// It opens on the question she wants answered, which the screens after the quiz
+// and the call itself carry on with. Then how long the weight has been stuck:
+// her own story in one tap.
 //
 // The shape of the rest: easy, self-recognising questions first; the two she
-// may not want to answer — budget and who decides about money — in the second
-// half, after she has invested nine taps and has something to finish.
+// may not want to answer, budget and who decides about money, in the last part.
 //
 // NOTHING HERE IS POSITIONAL. Scoring matches on id (lib/lead-score.ts), the
 // sheet writes by key (lib/lead-sheet.ts), the gate reads a.timing and
@@ -119,22 +120,18 @@ type Q = { id: string; q: string; options: string[] };
 // wording and options must NOT be edited to suit an order — every option label
 // is a stored value and a scoring weight.
 const QUESTIONS: Q[] = [
+  {
+    id: "pattern",
+    q: "What do you want answered first?",
+    options: HER_QUESTIONS.map((h) => h.stored),
+    shown: HER_QUESTIONS.map((h) => h.ask),
+  },
   // Also offered on /decode as a one-tap start (./first-question.ts). A test
   // holds the two copies identical; change both or neither.
   {
     id: "stuck",
     q: "How long has your weight been stuck?",
     options: ["Less than 6 months", "6 months to 1 year", "1 to 3 years", "More than 3 years"],
-  },
-  {
-    id: "pattern",
-    q: "What happens when you try to lose weight?",
-    options: [
-      "I eat less, and the weight still goes up",
-      "A little comes off, then it stops",
-      "It comes off, then comes straight back",
-      "I lose motivation on my own",
-    ],
   },
   {
     id: "diagnosis",
@@ -202,12 +199,29 @@ const QUESTIONS: Q[] = [
   },
 ];
 
+/** The question /decode asks with its one-tap start. */
+const ONE_TAP = QUESTIONS.find((x) => x.id === FIRST_QUESTION.id);
+
+/** The quiz's 3 parts, each by the question it starts with. */
+const PARTS: Record<string, string> = { pattern: "Your story", goal: "About you", budget: "Your next step" };
+const partAt = (i: number) => QUESTIONS.slice(0, i + 1).map((x) => PARTS[x.id]).filter(Boolean).pop() ?? "";
+/** One line above a question. */
+const NOTES: Record<string, string> = {
+  diagnosis: "Noted. That is your first question on the call.",
+  budget: "Your answer helps me plan. I tell you the fee on the call.",
+  timing: "Last question.",
+};
+/** One line under a question. */
+const HINTS: Record<string, string> = { pattern: "Pick one. We start your call with it." };
+
 type A = Record<string, string>;
+
+const ON_TABLET = "Yes, hypothyroid and on medication";
 
 /** Her seven markers. Each is TRUE from a tap she made — nothing inferred. */
 function markers(a: A): { label: string; hit: boolean }[] {
   const diagnosed = a.diagnosis?.startsWith("Yes");
-  const onMeds = a.diagnosis === "Yes, hypothyroid and on medication";
+  const onMeds = a.diagnosis === ON_TABLET;
   const stuckLong = a.stuck === "1 to 3 years" || a.stuck === "More than 3 years";
   const eatLess = a.pattern === "I eat less, and the weight still goes up" || a.pattern === "A little comes off, then it stops";
   const paid = !!a.tried && a.tried !== "No, never";
@@ -299,7 +313,7 @@ function recallGateOutcome(leadId: string): GateOutcome | "" {
  *  cities. Every other question is one column of full-width cards. */
 const GRID = new Set(["city"]);
 
-const GATE_ASK = "Where should I send your score?";
+const GATE_ASK = "Your score is ready. Where should I send it?";
 /** Shown when her number fails the rule in lib/phone-check.ts. */
 const PHONE_ERROR = "Please check the number. It should be your 10-digit WhatsApp number.";
 /** The sentence under the gate's button (lib/consent-wording.ts), cut around its link. */
@@ -321,26 +335,6 @@ const welcomeBackLine = (name: string, canBook: boolean) =>
  *  the page cannot know whether she has a report and must not say either way. */
 const RESUME_NOTE =
   "I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp.";
-/**
- * The words of the booking card where it stands on its own: on a return visit
- * with no stored score. Under her score, and in the offer, it has no heading.
- *
- * No step counter above the heading (11-Dec-2026). The empty eyebrow hides
- * the line (ScheduleClient renders no eyebrow when it is "").
- */
-const BOOKING_CARD = {
-  wrapper: "div",
-  eyebrow: "",
-  heading: "Book your 1-to-1 call",
-  subheading: `60 minutes, ${CALL_FEE_TEXT}. You pick your time after you pay.`,
-  ctaBg: "var(--clinic-red)",
-  rationaleTitle: "What does it cost?",
-  rationaleBody:
-    `The 60-minute call is ${CALL_FEE_TEXT}. The 3-month coaching is separate, and you can pay it in 2 parts. The fee depends on your plan. I tell you on the call, before you decide.`,
-} as const;
-/** Under the pay button in her score card. */
-const COACHING_SEPARATE = "The 3-month coaching is separate. I tell you its fee on the call, before you decide.";
-
 /**
  * Timings (normal motion):
  *   her tap  -> the card turns red with a tick and holds 220ms
@@ -377,7 +371,7 @@ const readReducedOnServer = () => false;
 const vars = (v: Record<string, string | number>) => v as CSSProperties;
 
 type Phase = "intro" | "ask" | "gate" | "reading" | "score";
-type Turn = { key: string; line: string; options: string[]; grid: boolean; prev?: string };
+type Turn = { key: string; line: string; options: string[]; shown?: string[]; grid: boolean; prev?: string };
 /** Which way the screens move: "first" rises in place, "next" arrives from
  *  the right, "back" from the left. */
 type Dir = "first" | "next" | "back";
@@ -445,8 +439,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [statusLoaded, setStatusLoaded] = useState(false);
   // First name only: /api/leads/[leadId] hands out nothing else, so a resume
   // link never carries her number or email to whoever holds it. The booking
-  // card asks for neither: her row holds them, and Cal.com asks for her email
-  // after she pays.
+  // card asks for neither: her row holds them.
   const [resumeInit, setResumeInit] = useState<{ name?: string } | undefined>(undefined);
   // What the resume link needs to know before it offers her a booking again:
   // she may already hold a slot. Paid is not read, and /api/lead-status does
@@ -459,13 +452,32 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
   // Her row says "No" to the thyroid question: the pay step asks her once first.
   const [saidNoThyroid, setSaidNoThyroid] = useState(false);
-  // The calendar was read (/api/free-times) and holds no free time.
+  // The open call times (UTC ISO) from /api/free-times, null until they are in.
+  // `noTimes`: the calendar was read and holds no free time. `unread`: it was
+  // asked for and gave no answer she can use.
+  const [times, setTimes] = useState<string[] | null>(null);
   const [noTimes, setNoTimes] = useState(false);
+  const [unread, setUnread] = useState(false);
+  // The time she tapped. `paying`: the payment page is open for it, in place of
+  // her score. `taken`: the server said that the time she had is not free any more.
+  const [picked, setPicked] = useState("");
+  const [paying, setPaying] = useState(false);
+  // The payment is opening: "Change" waits.
+  const [opening, setOpening] = useState(false);
+  const [taken, setTaken] = useState(false);
+  // Her email for the calendar invite. It goes to the server with her time and nowhere else.
+  const [email, setEmail] = useState("");
+  // What this device kept of her quiz, for her link (lib/her-question.ts).
+  const [kept, setKept] = useState<Kept | null>(null);
+  /** Where the next screen change takes her: the payment page or the times. */
+  const goTo = useRef<"next-step" | "pick-time" | null>(null);
   // She has asked to book under "Talk at home first."
   // (talksAtHomeFirst). A fresh quiz starts without it.
   const [talked, setTalked] = useState(false);
   const timesAsked = useRef(false);
-  // The offer with the 4 books around the booking card (CallOffer). `offer`: a
+  // The times the server has called taken: a list read a moment later may still hold them.
+  const gone = useRef(new Set<string>());
+  // The 4 books on the payment page (CallOffer). `offer`: a
   // clear yes from /api/books that came before she reached the card; it then
   // stays for the visit. `offerOver`: she has no pay button any more.
   // `booksHeard`: /api/books has answered, or its time is up.
@@ -487,6 +499,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       if (!id) return;
       const urlScore = parseResumeScore(q.get("s"));
       setLeadId(id);
+      setKept(recallHer(id));
       setResumed(true);
       if (urlScore !== null) setResumeScore(urlScore);
       fetch(`/api/leads/${encodeURIComponent(id)}`)
@@ -576,7 +589,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         setPartnerOpen(true);
         return;
       }
-      setI((n) => n + 1);
+      // The first time she answers a question, one she has answered already (the
+      // one-tap start) is not asked again. After Back every question comes.
+      const open = a[q.id] ? -1 : QUESTIONS.findIndex((x, n) => n > i && !a[x.id]);
+      setI(open > i ? open : i + 1);
     },
     [i, a],
   );
@@ -593,7 +609,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const url = linkParams();
     if (url.get("leadId") || url.get("lead")) return;
     const store = progressStore();
-    if (url.get(QUESTIONS[0].id) || readFirstAnswer(firstAnswerStore(), QUESTIONS)) { clearProgress(store); return; }
+    if (url.get(FIRST_QUESTION.id) || readFirstAnswer(firstAnswerStore(), ONE_TAP)) { clearProgress(store); return; }
     const saved = loadProgress(store, QUESTIONS);
     if (!saved) return;
     // Storage exists only after hydration, so this cannot be initial state.
@@ -613,31 +629,33 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     if (Object.keys(a).length > 0) saveProgress(store, a);
   }, [autostart, a, i, leadId]);
 
-  // One-tap start from /decode (26-Nov): her tap on the page's first-question
-  // buttons arrives in this tab's sessionStorage (lib/first-answer, QZ-07),
-  // with the address bare. Recorded through pick() itself, so it is the same
-  // state change and the same decode_quiz_answer event as tapping it here; an
-  // unknown value is ignored and she simply starts at question 1. The entry is
-  // removed as it is read, so a refresh cannot answer it twice. A link in the
-  // older form (?stuck=<option>, also what the page's form submits without
-  // script) is still accepted, and that param is dropped from the address.
+  // One-tap start from /decode: her tap on the page's question arrives in this
+  // tab's sessionStorage (lib/first-answer, QZ-07), with the address bare. It is
+  // recorded as the same answer and the same decode_quiz_answer event as a tap
+  // here, and she starts at question 1, her own question. An unknown value is
+  // ignored. The entry is removed as it is read, so a refresh cannot answer it
+  // twice. A link in the older form (?stuck=<option>, also what the page's form
+  // submits without script) is still accepted, and that param is dropped from
+  // the address.
   const prefilled = useRef(false);
   useEffect(() => {
     if (prefilled.current || !autostart || i !== 0) return;
     prefilled.current = true;
-    const first = QUESTIONS[0];
     const tapStore = firstAnswerStore();
-    const tapped = readFirstAnswer(tapStore, QUESTIONS);
+    const tapped = readFirstAnswer(tapStore, ONE_TAP);
     clearFirstAnswer(tapStore);
     const url = linkParams();
     // A WhatsApp resume link has its own path (the first effect above).
     if (url.get("leadId") || url.get("lead")) return;
-    const fromUrl = url.get(first.id);
+    const fromUrl = url.get(FIRST_QUESTION.id);
     const v = tapped ?? fromUrl;
-    if (!v || !first.options.includes(v)) return;
+    if (!v || !ONE_TAP?.options.includes(v)) return;
     if (fromUrl) window.history.replaceState(null, "", window.location.pathname);
-    pick(first, v);
-  }, [autostart, i, pick]);
+    pushDL({ event: "decode_quiz_answer", quiz_step: String(QUESTIONS.indexOf(ONE_TAP) + 1), quiz_question: ONE_TAP.id });
+    // The tap is in storage, which exists only after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setA((prev) => withAnswer(prev, ONE_TAP.id, v));
+  }, [autostart, i]);
 
   /** The follow-up's answer. It gates nothing: all three advance identically.
    *  Deliberately not wrapped in useCallback — the compiler already declines to
@@ -697,29 +715,45 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
-  // What sits under the score picture: the pay step, or the button to the offer;
-  // the "when you can start within 30 days" line; or nothing.
+  // What sits under the score picture: half the answer to her question and the
+  // open call times; the "when you can start within 30 days" line; or nothing.
   const mode = booking ? "book" : gatedOut && !already ? "later" : "plain";
-  // Whether any call time is open, asked once: at the gate, so the answer is
-  // there when her score is, or on a return visit when her score is known. Only
-  // for a woman who is offered the booking. Any failure keeps the booking. An
-  // empty list that is not a failure is a full calendar: nothing to pay for yet.
+  // The open call times, asked for once: at the gate, so they are ready when her
+  // score is, or on a return visit once her row has answered. Only for a woman who
+  // is offered the booking. A failure leaves no list: she pays first and picks
+  // after. An empty list that is not a failure is a full calendar.
   const wantTimes = atGate
     ? gateOutcome({ timing: a.timing, budget: a.budget }) === "eligible"
-    : booking && !resumeLoading && !noScore;
-  useEffect(() => {
-    if (!wantTimes || timesAsked.current) return;
-    timesAsked.current = true;
+    : booking && !resumeLoading;
+  /** `again`: the server has just called her time taken. A failed read then changes nothing. */
+  const readTimes = useCallback((again = false) => {
     const stop = new AbortController();
     const limit = window.setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
+    let answered = false;
     fetch("/api/free-times", { signal: stop.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { times?: unknown; failed?: boolean } | null) => {
-        setNoTimes(Array.isArray(d?.times) && d.times.length === 0 && !d.failed);
+        if (!Array.isArray(d?.times) || d.failed) return;
+        const open = d.times.filter(isSlot).filter((t) => !gone.current.has(t));
+        answered = open.length > 0 || d.times.length === 0 || again;
+        if (!answered) return;
+        setTimes(open);
+        setNoTimes(open.length === 0);
+        // Back on her link: the time she had, while it is open.
+        const had = recallHer(leadId)?.slot ?? "";
+        if (!again && open.includes(had)) setPicked(had);
       })
       .catch(() => {})
-      .finally(() => window.clearTimeout(limit));
-  }, [wantTimes]);
+      .finally(() => {
+        window.clearTimeout(limit);
+        if (!again) setUnread(!answered);
+      });
+  }, [leadId]);
+  useEffect(() => {
+    if (!wantTimes || timesAsked.current) return;
+    timesAsked.current = true;
+    readTimes();
+  }, [wantTimes, readTimes]);
   // Whether the 4 books are offered, asked for once: with the call times, or as
   // soon as her link opens.
   const wantBooks = wantTimes || resumed;
@@ -731,15 +765,51 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       setBooksHeard(true);
     });
   }, [wantBooks]);
-  // On her link the booking card waits for that answer, so it is drawn once, with
-  // the offer or without it.
+  // With no list of times the payment stands under her score at once. On her link
+  // it waits for the answer about the books, so it is drawn once.
   const cardWaits = resumed && !booksHeard;
-  // With no open time left her score says so and the card goes. With no score on
-  // the screen the card stays, and its pay step says it.
+  // With no open time left the payment page goes and her score says so.
   const noPay = useCallback((why: NoPay) => {
     setOfferOver(true);
-    if (why === "no_times" && !noScore) setNoTimes(true);
-  }, [noScore]);
+    if (why !== "no_times") return;
+    goTo.current = "pick-time";
+    setPaying(false);
+    setUnread(false);
+    setNoTimes(true);
+  }, []);
+  /** Her tap on a time: the payment page opens with it. */
+  const pickTime = (iso: string) => {
+    goTo.current = "next-step";
+    setPicked(iso);
+    rememberHer(leadId, { slot: iso });
+    setTaken(false);
+    setOfferOver(false);
+    setPaying(true);
+  };
+  const changeTime = () => {
+    goTo.current = "pick-time";
+    setPaying(false);
+  };
+  /** The server found her time passed or taken, before any payment: she picks another. */
+  const timeTaken = () => {
+    gone.current.add(picked);
+    const left = (times ?? []).filter((t) => !gone.current.has(t));
+    goTo.current = "pick-time";
+    setTimes(left);
+    setNoTimes(left.length === 0);
+    setPicked("");
+    rememberHer(leadId, { slot: "" });
+    setTaken(true);
+    setPaying(false);
+    readTimes(true);
+  };
+  // The payment page and the times each open at their top, with the keyboard there.
+  useLayoutEffect(() => {
+    const el = goTo.current && document.getElementById(goTo.current);
+    goTo.current = null;
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [paying]);
   // Someone at home decides with her: the score screen asks her to pick a time
   // they can join. A return visit has no taps, so it reads the answer this
   // device kept at the gate. It changes no gate: she can always book.
@@ -839,6 +909,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision);
     // Whether she has a thyroid report, for the offer on /session-booked.
     if (a.report) rememberReport(a.report.startsWith("Yes"));
+    // Her question, for her link, the payment page and the booked page.
+    rememberHer(id, { question: a.pattern ?? "", tablet: a.diagnosis === ON_TABLET, noReport: !!a.report && !a.report.startsWith("Yes"), slot: "" });
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
     // Clarity session tag (app/lib/clarity): the stage only, never her answers.
     clarityTag("funnel_stage", "quiz_completed");
@@ -870,8 +942,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           grid: false,
           prev: a.partner,
         }
-      : { key: q.id, line: q.q, options: q.options, grid: GRID.has(q.id), prev: a[q.id] };
+      : { key: q.id, line: q.q, options: q.options, shown: q.shown, grid: GRID.has(q.id), prev: a[q.id] };
   const turnKey = `${phase}:${turn?.key ?? ""}`;
+  const note = (turn && NOTES[turn.key]) ?? "";
+  const hint = (turn && HINTS[turn.key]) ?? "";
 
   // "3 of 12" (owner, 6-Dec-2026), counted off the list itself, so adding a
   // question can never leave a stale total. The follow-up shares the place of
@@ -882,16 +956,20 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   const announce =
     phase === "ask" && turn
-      ? turn.line
+      ? [note, turn.line, hint].filter(Boolean).join(" ")
       : phase === "gate"
         ? GATE_ASK
         : phase === "reading" || resumeLoading
           ? READING_LINE
-          : noScore
-            ? welcomeBackLine(resumeInit?.name ?? "", booking)
-            : offerOver && noTimes
-              ? "New times open soon"
-              : scoreSentence(score100, shownHits);
+          : paying
+            ? "Step 3 of 3"
+            : taken && !noTimes
+              ? "That time was just taken. Pick another time."
+            : noScore
+              ? welcomeBackLine(resumeInit?.name ?? "", booking)
+              : (offerOver || taken) && noTimes
+                ? "New times open soon."
+                : scoreSentence(score100, shownHits);
 
   /** The screen she is leaving, copied and slid out over the new one so the
    *  two pass each other. A still copy: inert, hidden from screen readers,
@@ -997,6 +1075,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     focusNext.current = "phone";
     // The pay step starts again with her score, and so does the offer around it.
     setOfferOver(false);
+    setPaying(false);
     setReading(false);
     setDir("back");
     setI(QUESTIONS.length);
@@ -1189,7 +1268,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // On a return visit her taps are gone, so the page cannot know whether she
     // has a report. One line that fits both sits above the booking instead.
     const resumeNote = resumed ? (
-      <p className={`mx-auto mb-6 w-full max-w-[560px] text-left leading-[var(--lh-body)] text-[var(--t2)] ${offer ? "text-[length:var(--fs-xs)]" : "text-[length:var(--fs-2xs)]"}`}>
+      <p className={`tp-note mx-auto mb-6 w-full max-w-[560px] text-left leading-[var(--lh-body)] text-[var(--t2)] text-[length:var(--fs-2xs)]`}>
         {RESUME_NOTE}
       </p>
     ) : null;
@@ -1213,28 +1292,62 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
-    /** The booking card inside the offer, when there is one. Back on her link
-     *  the answer about her report is the one this device kept, if any. */
-    const inOffer = (card: React.ReactNode) =>
-      offer ? (
-        <CallOffer heading="h1" noReport={a.report ? !hasReport : recallNoReport()} over={offerOver}>{card}</CallOffer>
-      ) : card;
-    // Nothing to pay while her score asks her to talk at home first, while no
-    // call time is open, or while the answer about the books is on its way.
-    const payPlace = booking && !askTalk && !noTimes && !cardWaits ? (
+    // Her question: from her tap, or on her link from what this device kept.
+    // Unknown stays unknown: then nothing on the screen speaks of it.
+    const hers = herQuestion(resumed ? kept?.question : a.pattern);
+    const noReport = a.report ? !hasReport : kept?.question ? kept.noReport : recallNoReport();
+    // The payment page: for the time she picked, or with no list of times to pick from.
+    const payPlace = (
       <BookingPlace onReach={reachForm}>
-        {resumeNote}
-        {inOffer(<ScheduleClient
-          {...BOOKING_CARD}
-          presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
-          existingLeadId={leadId || undefined}
-          initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
-          extraAnswers={bookingAnswers}
-          bare={offer || !noScore}
-          onNoPay={noPay}
-        />)}
-        {!offer && !noScore && !offerOver && <p className="co-small">{COACHING_SEPARATE}</p>}
+        <CallOffer
+          heading="h1"
+          step={paying}
+          time={paying ? longTimeLabel(picked) : undefined}
+          onChange={changeTime}
+          locked={opening}
+          question={hers?.ask}
+          first={hers?.book}
+          books={offer}
+          noReport={noReport}
+          over={offerOver}
+        >
+          <ScheduleClient
+            wrapper="div"
+            bare
+            presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : ON_TABLET)}
+            existingLeadId={leadId || undefined}
+            initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
+            extraAnswers={bookingAnswers}
+            slot={paying ? picked : undefined}
+            email={email}
+            onEmail={setEmail}
+            onTimeTaken={timeTaken}
+            onBusy={setOpening}
+            onNoPay={noPay}
+          />
+        </CallOffer>
       </BookingPlace>
+    );
+    if (booking && paying) return <Shell announce={announce}>{payPlace}</Shell>;
+    const below = booking ? (
+      <>
+        {hers && <AnswerBlock question={hers} tablet={resumed ? !!kept?.tablet : a.diagnosis === ON_TABLET} noReport={noReport} />}
+        {!askTalk && !unread && (
+          <>
+            {!noTimes && resumeNote}
+            <TimePicker
+              half={!!hers}
+              state={noTimes ? "none" : times ? "open" : "loading"}
+              times={times ?? []}
+              picked={picked}
+              together={together}
+              taken={taken}
+              onPick={pickTime}
+              onNoneLeft={() => setUnread(true)}
+            />
+          </>
+        )}
+      </>
     ) : null;
     return (
       <Shell announce={announce}>
@@ -1255,11 +1368,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             total={MARKER_COUNT}
             markers={resumed ? null : ms}
             mode={mode}
-            noTimes={noTimes}
-            cardWaits={cardWaits}
-            over={offerOver}
-            pay={offer ? undefined : payPlace}
-            together={together}
+            below={below}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
             range={a.budget}
             under={sentLine}
@@ -1272,6 +1381,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             {COACHING_LINE}
           </p>
         )}
+
+        {noScore && below}
 
         {already ? (
           // Already booked (her resume link, after she booked). No link to
@@ -1396,7 +1507,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               </a>
             </p>
           </div>
-        ) : offer || noScore ? payPlace : null}
+        ) : booking && !askTalk && unread && !cardWaits ? payPlace : null}
       </Shell>
     );
   }
@@ -1429,14 +1540,18 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         <div ref={turnRef} key={turnKey} className={s.turn}>
           {turn ? (
             <>
+              <p className={s.part}>{partAt(i)}</p>
+              {note && <p className={s.note}>{note}</p>}
               <h2 className={s.ask} data-ask>
                 {turn.line}
               </h2>
+              {hint && <p className={s.hint}>{hint}</p>}
               <div
                 className={turn.grid ? s.grid : s.list}
                 role="group"
                 aria-label={turn.line}
                 data-busy={chosen ? "" : undefined}
+                data-clarity-mask={turn.key === "pattern" ? "true" : undefined}
               >
                 {turn.options.map((o, n) => {
                   const isChosen = chosen === o;
@@ -1459,7 +1574,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                           {n + 1}
                         </span>
                       )}
-                      <span className={s.optText}>{o}</span>
+                      <span className={s.optText}>{turn.shown?.[n] ?? o}</span>
                       {isPrev && <span className="sr-only">, your earlier answer</span>}
                       <Check className={s.check} />
                     </button>
