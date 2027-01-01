@@ -9,7 +9,7 @@
  * is the offer with the 4 books around the last one (CallOffer).
  *
  * What it holds:
- *  - the gate sends nothing at all without her tick, and says so by the box;
+ *  - the gate asks for her name and number only, and her tap sends once;
  *  - "Change it" is for the number only: Back is her score, and a second
  *    submission is the same lead, the same answers and no second Lead;
  *  - whatever she can invest, "Can you bring them onto the call?" follows a
@@ -283,7 +283,6 @@ class Visit {
     assert.deepEqual(her.filter((x) => !given.has(x)), [], "never offered to her");
   }
   type(id: string, value: string) { (this.id(id).props.onChange as (e: Obj) => void)({ target: { value } }); this.render(); }
-  tick(checked: boolean) { (this.id("gate-agree").props.onChange as (e: Obj) => void)({ target: { checked } }); this.render(); }
   /** The gate's button. A disabled one submits nothing, as in a browser. */
   async submit() {
     assert.ok(!this.find((el) => el.props.type === "submit", "the gate's button").props.disabled, "the button cannot be tapped");
@@ -294,7 +293,7 @@ class Visit {
   }
   async toScore(her: string[]) {
     this.answerAll(her);
-    this.type("gate-name", "Test"); this.type("gate-phone", "9000000001"); this.tick(true);
+    this.type("gate-name", "Test"); this.type("gate-phone", "9000000001");
     await this.submit();
     if (this.o.reduced === false) this.wait();
     assert.ok(this.card("ScoreReport"), "her score is showing");
@@ -307,36 +306,16 @@ const TIMING = "If we find your blocker, when would you want to start?";
 const SHARED = "No, I need to discuss it with my spouse or family";
 const ALONE = "Yes, I decide on my own";
 const COMES_ALONE = "No, I will come alone";
-const TICK_ERROR = "Please tick the box above to see your score.";
 
-// ── The gate's box ──────────────────────────────────────────────────────────
+// ── The gate ────────────────────────────────────────────────────────────────
 
-test("without her tick the button can be tapped, nothing is sent, and the line by the box says why", async () => {
+test("her name, her number and one tap: no tick box, and it sends once with her yes", async () => {
   for (const bot of [false, true]) {
     const v = new Visit({ bot });
     v.answerAll([]);
+    assert.equal(v.all().filter((el) => el.props.type === "checkbox").length, 0);
     v.type("gate-name", "Test"); v.type("gate-phone", "9000000001");
-    assert.deepEqual(v.alerts, [], "no message before she taps");
-    const before = v.layer.length;
-    await v.submit();
-    await v.submit();
-    assert.deepEqual([v.posts, v.leads, v.identities], [[], [], []], "no post, no Lead, no identity");
-    assert.equal(v.layer.length, before, "no event");
-    assert.deepEqual(v.fetched, ["/api/free-times", "/api/books"], "the public call times and the books switch are the only reads");
-    assert.equal(device.getItem("decode_gate_outcome"), null);
-    assert.equal(v.ask, "Where should I send your score?", "she is still at the gate");
-    // The words, their place, and what a screen reader is told.
-    assert.deepEqual(v.alerts, [TICK_ERROR]);
-    const order = v.all().map((el) => el.props.id ?? el.props.type);
-    assert.ok(order.indexOf("gate-agree") < order.indexOf("gate-agree-error") && order.indexOf("gate-agree-error") < order.indexOf("submit"), "under the box, over the button");
-    assert.equal(v.id("gate-agree").props["aria-invalid"], true);
-    assert.equal(v.id("gate-agree").props["aria-describedby"], "gate-agree-error");
-    assert.equal(v.focused, "#gate-agree");
-    // Her tick takes the message away, and the same button then sends once.
-    v.tick(true);
-    assert.deepEqual(v.alerts, []);
-    assert.equal(v.id("gate-agree").props["aria-invalid"], undefined);
-    assert.equal(v.id("gate-agree").props["aria-describedby"], undefined);
+    assert.deepEqual([v.posts, v.leads], [[], []], "nothing before her tap");
     await v.submit();
     assert.deepEqual([v.posts.length, v.leads.length], [1, 1]);
     assert.equal(v.posts[0].consent, true);
@@ -344,27 +323,23 @@ test("without her tick the button can be tapped, nothing is sent, and the line b
   }
 });
 
-test("several things wrong: the box is asked for first, then her name, then her number, one message at a time", async () => {
+test("something missing: her name first, then her number, one message at a time, and nothing is sent", async () => {
   const v = new Visit();
   v.answerAll([]);
-  await v.submit();
-  assert.deepEqual(v.alerts, [TICK_ERROR]);
-  v.tick(true);
+  const before = v.layer.length;
   await v.submit();
   assert.deepEqual(v.alerts, ["Please enter your name"]);
   v.type("gate-name", "Test"); v.type("gate-phone", "90000");
   await v.submit();
   assert.deepEqual(v.alerts, ["Please check the number. It should be your 10-digit WhatsApp number."]);
-  v.tick(false);
-  await v.submit();
-  assert.deepEqual(v.alerts, [TICK_ERROR], "the box's message replaces the number's");
   assert.deepEqual([v.posts, v.leads, v.identities], [[], [], []]);
+  assert.equal(v.layer.length, before, "no event");
 });
 
 test("while it is sending, neither the button nor Back can be pressed", async () => {
   const v = new Visit();
   v.answerAll([]);
-  v.type("gate-name", "Test"); v.type("gate-phone", "9000000001"); v.tick(true);
+  v.type("gate-name", "Test"); v.type("gate-phone", "9000000001");
   let reply = () => {};
   v.answer = new Promise((r) => { reply = r; });
   await v.submit();
@@ -441,7 +416,7 @@ test("a sent quiz leaves no taps on the phone to reopen; a fresh quiz is allowed
   const v = new Visit();
   v.answerAll([]);
   assert.ok(device.getItem(PROGRESS_KEY), "kept while she is answering");
-  v.type("gate-name", "Test"); v.type("gate-phone", "9000000001"); v.tick(true);
+  v.type("gate-name", "Test"); v.type("gate-phone", "9000000001");
   await v.submit();
   assert.equal(device.getItem(PROGRESS_KEY), null);
   v.press(v.button("Change it"));

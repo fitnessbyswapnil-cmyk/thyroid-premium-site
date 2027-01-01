@@ -3,13 +3,14 @@
  * who may open a book, and the book itself out of the deployed static files.
  *
  * WHERE THE FILES GO: public/<BOOKS_FOLDER>/, under the names in BOOK_FILES,
- * each under 3 MB. The offer shows once all four are deployed and the switch
- * books_offer is on (lib/automation-flags).
+ * each under 3 MB and sealed (lib/book-seal). Only this worker holds the key,
+ * in its secret BOOKS_KEY. The offer shows once all four are deployed, the key
+ * is there and the switch books_offer is on (lib/automation-flags).
  *
- * The folder gets its long random name together with the files. The name is for
- * this file only: no page, answer or log holds it.
+ * No page, answer or log holds the folder's name.
  */
 import { readFlags } from "./automation-flags.ts";
+import { openSealed } from "./book-seal.ts";
 import { BOOKS, feeOpensBooks, type BookKey } from "./books.ts";
 import { DAY_MS, parseFeeOrderId, type FeeRow } from "./call-fee.ts";
 import { feePhoneKey, readFees, settlePaid } from "./call-fee-store.ts";
@@ -17,12 +18,12 @@ import { feeLeadFrom } from "./fee-lead.ts";
 import type { FeeStateDeps } from "./fee-state.ts";
 import { isLeadIdShape } from "./lead-lookup.ts";
 
-const BOOKS_FOLDER = "00000000000000000000000000000000";
+const BOOKS_FOLDER = "95c5827f82acaaef6a2841fb4cfef5de";
 const BOOK_FILES: Record<BookKey, string> = {
-  report: "report.pdf",
-  stuck: "stuck.pdf",
-  kitchen: "kitchen.pdf",
-  diary: "diary.pdf",
+  report: "report.bin",
+  stuck: "stuck.bin",
+  kitchen: "kitchen.bin",
+  diary: "diary.bin",
 };
 
 // ── The files ────────────────────────────────────────────────────────────────
@@ -30,12 +31,12 @@ const BOOK_FILES: Record<BookKey, string> = {
 /** The worker's static files. */
 export type Assets = { fetch(url: string, init?: { method: string }): Promise<Response> };
 
-/** null off Cloudflare (next dev, node --test), where the offer stays hidden. */
-export async function getAssets(): Promise<Assets | null> {
+/** The files and the key. null off Cloudflare (next dev, node --test) and without the key, where the offer stays hidden. */
+async function getLibrary(): Promise<{ assets: Assets; key: string } | null> {
   try {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    const assets = (getCloudflareContext().env as unknown as Record<string, unknown>).ASSETS as Assets | undefined;
-    return assets && typeof assets.fetch === "function" ? assets : null;
+    const env = getCloudflareContext().env as unknown as { ASSETS?: Assets; BOOKS_KEY?: string };
+    return env.BOOKS_KEY && typeof env.ASSETS?.fetch === "function" ? { assets: env.ASSETS, key: env.BOOKS_KEY } : null;
   } catch {
     return null;
   }
@@ -45,7 +46,7 @@ export async function getAssets(): Promise<Assets | null> {
 async function bookFile(assets: Assets, key: BookKey, method: "GET" | "HEAD"): Promise<Response | null> {
   try {
     const res = await assets.fetch(`https://assets.local/${BOOKS_FOLDER}/${BOOK_FILES[key]}`, { method });
-    return res.status === 200 && /^application\/pdf\b/i.test(res.headers.get("content-type") ?? "") ? res : null;
+    return res.status === 200 && !/^text\//i.test(res.headers.get("content-type") ?? "") ? res : null;
   } catch {
     return null;
   }
@@ -66,14 +67,15 @@ async function allFilesThere(assets: Assets, now: number): Promise<boolean> {
 /** Whether the offer with the books shows: the switch is on and all four files are there. */
 export async function booksOffered(now: number): Promise<boolean> {
   if (!(await readFlags()).books_offer) return false;
-  const assets = await getAssets();
-  return assets !== null && (await allFilesThere(assets, now));
+  const library = await getLibrary();
+  return library !== null && (await allFilesThere(library.assets, now));
 }
 
-/** The PDF as a stream, or null. */
-export async function readBook(key: BookKey): Promise<ReadableStream<Uint8Array> | null> {
-  const assets = await getAssets();
-  return (assets && (await bookFile(assets, key, "GET"))?.body) ?? null;
+/** The PDF, or null. */
+export async function readBook(key: BookKey): Promise<ArrayBuffer | null> {
+  const library = await getLibrary();
+  const file = library && (await bookFile(library.assets, key, "GET"));
+  return file ? openSealed(await file.arrayBuffer(), library.key) : null;
 }
 
 // ── Who may open them ────────────────────────────────────────────────────────

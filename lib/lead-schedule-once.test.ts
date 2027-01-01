@@ -183,7 +183,7 @@ function gateFor(answers: Obj = ELIGIBLE, bot: { token?: string | null } = {}) {
   const key = check.enabled ? "test" : "";
   Object.assign(process.env, { TURNSTILE_SECRET_KEY: key, NEXT_PUBLIC_TURNSTILE_SITE_KEY: key });
   /** Built again for every tap, as a render does, from what the last one set. */
-  const submit = (ticked = true) =>
+  const submit = () =>
     (cut(QUIZ, "const submitGate = useCallback(", ", [a, gate, gateBusy, bot, leadId]);", {
       ...analytics, ...phone, ...gateRules, ...commitment, ...family, CONSENT_WORDING, answerSaysOwnerTest,
       a: answers, gate: s.gate, gateBusy: s.gateBusy, bot: check, leadId: s.leadId, leadEventIdRef,
@@ -195,7 +195,7 @@ function gateFor(answers: Obj = ELIGIBLE, bot: { token?: string | null } = {}) {
       leadCounted: leadCountedFrom,
       setGateErr: NOTHING, setSent: NOTHING, setChangeOpen: NOTHING, setI: () => { s.score++; },
       setGateBusy: (v: boolean) => { s.gateBusy = v; }, setLeadId: (v: string) => { s.leadId = v; },
-    }) as (ticked: boolean) => Promise<void>)(ticked);
+    }) as () => Promise<void>)();
   return { s, submit };
 }
 
@@ -238,11 +238,9 @@ test("Lead: one tap is one push and one server send with the same id, whatever s
   }
 });
 
-test("Lead: taps without the tick, and more taps while it is being sent, add nothing", async () => {
+test("Lead: more taps while it is being sent, add nothing", async () => {
   const { s, submit } = gateFor();
-  await submit(false);
-  await submit(false);
-  assert.deepEqual([win.dataLayer, posts, meta], [[], [], []], "nothing at all before the tick");
+  assert.deepEqual([win.dataLayer, posts, meta], [[], [], []], "nothing at all before her tap");
   const first = submit();
   assert.equal(s.gateBusy, true, "busy from the first moment");
   await Promise.all([first, submit(), submit()]);

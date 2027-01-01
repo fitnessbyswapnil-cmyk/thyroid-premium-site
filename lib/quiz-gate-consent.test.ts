@@ -1,6 +1,6 @@
 /**
- * The quiz gate (QZ-04, LEG-04): a number WhatsApp can reach, one box she
- * ticks herself, and her number shown back under the score.
+ * The quiz gate (QZ-04, LEG-04): a number WhatsApp can reach, one
+ * sentence under the button, and her number shown back under the score.
  *
  * The rule itself is tested in lib/phone-check.test.ts and the stored row in
  * lib/consent.test.ts. This file holds the WIRING, read as source text the way
@@ -163,65 +163,38 @@ test("a valid number: the same lead write and the same Lead id as before", () =>
   assert.match(ROUTE, /queuedReply\(quizLeadAnswer\(\{ botCheck: unverified \? UNVERIFIED : undefined, ownerTest: isOwnerRouting\(metaRouting\) \}\), kept\)/);
 });
 
-// ── The one box ─────────────────────────────────────────────────────────────
+// ── The sentence under the button ───────────────────────────────────────────
 
-test("the box starts empty, only her tap fills it, and the button is off only while it sends", () => {
-  assert.match(QUIZ, /const \[agreed, setAgreed\] = useState\(false\);/, "starts unticked");
-  assert.doesNotMatch(QUIZ, /defaultChecked/, "never pre-ticked");
-  assert.equal([...QUIZ.matchAll(/setAgreed\(/g)].length, 1, "set in one place only: her own tap");
-  const box = at(QUIZ, 'id="gate-agree"');
-  const input = QUIZ.slice(QUIZ.lastIndexOf("<input", box), QUIZ.indexOf("/>", box));
-  assert.match(input, /type="checkbox"/);
-  assert.match(input, /checked=\{agreed\}/);
-  assert.match(input, /onChange=\{\(e\) => setAgreed\(e\.target\.checked\)\}/);
-  assert.match(input, /\brequired\b/);
-  // One box in the gate, above the button.
+test("no tick box: one sentence straight under the button, which is off only while it sends", () => {
+  assert.doesNotMatch(QUIZ, /type="checkbox"|tickMissing|TICK_ERROR|GATE_NOTE|ConsentNote|consent-note/);
   const form = QUIZ.slice(at(QUIZ, "<form className={s.form}"), at(QUIZ, "</form>"));
-  assert.equal([...form.matchAll(/type="checkbox"/g)].length, 1, "one tick, not two");
-  assert.ok(form.indexOf('id="gate-agree"') < form.indexOf('type="submit"'));
-  // Without the tick the button can be tapped and says what is missing
-  // (lib/decode-quiz-walk.test.ts taps it), so it never looks off either.
   const button = form.slice(at(form, 'type="submit"'), at(form, "</button>"));
   assert.match(button, /disabled=\{gateBusy\}/);
   assert.match(button, /style=\{\{ opacity: gateBusy \? 0\.7 : 1 \}\}/);
-  assert.match(QUIZ, /const TICK_ERROR = "Please tick the box above to see your score\.";/);
-  assert.match(form, /<\/label>\s*\{tickMissing && <p id="gate-agree-error" className=\{s\.err\} role="alert">\{TICK_ERROR\}<\/p>\}/, "straight under the box");
-  // Its own name. The per-button consent lines were removed on purpose and
-  // do not come back under this change.
-  assert.match(form, /className=\{s\.agree\}/);
-  assert.doesNotMatch(QUIZ, /ConsentNote|consent-note/);
+  assert.match(button, /aria-describedby="gate-agree"/, "a screen reader reads it with the button");
+  assert.match(form, /<\/button>\s*<p id="gate-agree" className=\{s\.gateNote\}>/);
 });
 
-test("the box's words come from the stored wording, with the privacy page one tap away", () => {
+test("its words come from the stored wording and name this button, with the privacy page one tap away", () => {
   assert.match(QUIZ, /const GATE_AGREE = quizGateLabelParts\(\);/);
-  assert.ok(!QUIZ.includes(CONSENT_WORDING.quiz_gate.text), "the sentence is not retyped in the quiz");
-  assert.ok(!QUIZ.includes("I am 18 or older"), "nor any part of it");
+  assert.ok(!QUIZ.includes("18 or older"), "the sentence is not retyped in the quiz");
   const form = QUIZ.slice(at(QUIZ, "<form className={s.form}"), at(QUIZ, "</form>"));
-  const label = form.slice(at(form, "<label className={s.agree}"), form.indexOf("</label>", at(form, "<label className={s.agree}")));
-  assert.match(label, /\{GATE_AGREE\.before\}[\s\S]*\{GATE_AGREE\.link\}[\s\S]*\{GATE_AGREE\.after\}/);
-  const link = label.slice(at(label, "<a"), at(label, "</a>"));
+  assert.ok(form.includes("Show my score") && CONSENT_WORDING.quiz_gate.text.includes("Show my score"));
+  const line = form.slice(at(form, '<p id="gate-agree"'), form.indexOf("</p>", at(form, '<p id="gate-agree"')));
+  assert.match(line, /\{GATE_AGREE\.before\}[\s\S]*\{GATE_AGREE\.link\}[\s\S]*\{GATE_AGREE\.after\}/);
+  const link = line.slice(at(line, "<a"), at(line, "</a>"));
   assert.match(link, /href=\{QUIZ_GATE_PRIVACY_LINK\.href\}/);
   assert.equal(QUIZ_GATE_PRIVACY_LINK.href, "/privacy");
   assert.match(link, /target="_blank"/, "a new tab, so her answers stay on this one");
   assert.match(link, /rel="noopener noreferrer"/);
   // globals.css resets every link, so colour and underline are inline.
   assert.match(link, /style=\{\{ color: "var\(--clinic-red\)", textDecoration: "underline"/);
-  // The one link in the gate: the line under the button carries none.
-  assert.equal([...form.matchAll(/<a\b/g)].length, 1);
-  assert.match(QUIZ, /const GATE_NOTE = "Your answers stay private\. I use them for your score, your call and my WhatsApp messages to you\.";/);
-  assert.match(form, /<p className=\{s\.gateNote\}>\{GATE_NOTE\}<\/p>/);
-  assert.doesNotMatch(QUIZ, /No spam, reply stop any time/);
+  assert.equal([...form.matchAll(/<a\b/g)].length, 1, "the one link in the gate");
 });
 
-test("the post carries her tick and the version she saw, and cannot be made without the tick", () => {
-  // One caller, and it hands over the box's state.
-  assert.deepEqual([...QUIZ.matchAll(/submitGate\(([^)]*)\)/g)].map((m) => m[1]), ["agreed"]);
-  const submit = QUIZ.slice(at(QUIZ, "const onGateSubmit ="), at(QUIZ, "void submitGate(agreed);"));
-  assert.match(submit, /if \(!agreed\) \{[^}]*\breturn;\s*\}/);
-  assert.match(QUIZ, /const submitGate = useCallback\(async \(ticked: boolean\) => \{/);
-  assert.ok(at(GATE, "if (!ticked) return;") < at(GATE, "postWithBotCheck("));
-  assert.ok(at(GATE, "if (!ticked) return;") < at(GATE, 'generateEventId("lead")'), "no Lead id for an unticked box either");
-  assert.match(GATE, /consent: ticked, consentVersion: CONSENT_WORDING\.quiz_gate\.version,/);
+test("the post says yes with the version she saw", () => {
+  assert.equal([...QUIZ.matchAll(/submitGate\(\)/g)].length, 1, "one caller, her tap");
+  assert.match(GATE, /consent: true, consentVersion: CONSENT_WORDING\.quiz_gate\.version,/);
   // The wording file imports nothing, so the quiz pulls no database code into
   // the browser by reading it.
   assert.match(QUIZ, /from "@\/lib\/consent-wording";/);

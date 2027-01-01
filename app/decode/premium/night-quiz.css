@@ -135,48 +135,44 @@
 /* ── The booking card: ivory paper, sand cards ───────────────────────────
    ScheduleClient.tsx sets these inline, so each needs !important. The three
    :has() steps are its outer block, its column and its form card. */
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > div > .recording-ok) {
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > div > .call-pay) {
   --focus-ring: #0e0d0c;
   padding: 32px 16px 16px !important;
   border-radius: 12px;
   background: var(--n-paper) !important;
 }
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > .recording-ok) > h1 {
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > .call-pay) > h1 {
   margin-bottom: 12px !important;
   font-weight: 800 !important;
   line-height: 1.05 !important;
   text-transform: uppercase;
 }
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) {
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .call-pay) {
   padding: 20px 16px 22px !important;
   border: 0 !important;
   border-radius: 12px !important;
   background: var(--n-paper-card) !important;
 }
 /* What it costs, under the form. */
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) + div {
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .call-pay) + div {
   margin-top: 12px !important;
   padding: 18px 16px !important;
   border: 0 !important;
   background: var(--n-paper-card) !important;
 }
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) input:focus-visible {
-  outline: 2px solid #0e0d0c !important;
-  outline-offset: 2px;
-}
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz .recording-ok + div > div > button[aria-busy] {
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz .call-pay > div > button[aria-busy] {
   min-height: 60px;
   font-size: 15px !important;
   text-transform: uppercase;
 }
 @media (min-width: 640px) {
-  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > div > .recording-ok) {
+  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > div > .call-pay) {
     padding: 40px 24px 24px !important;
   }
-  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) {
+  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .call-pay) {
     padding: 24px 24px 26px !important;
   }
-  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) + div {
+  .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .call-pay) + div {
     padding: 20px 24px !important;
   }
 }
@@ -202,6 +198,6 @@
 }
 
 /* The booking card is ivory, so its focus ring is the dark one. */
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) button:focus-visible {
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .call-pay) button:focus-visible {
   outline-color: #0e0d0c;
 }

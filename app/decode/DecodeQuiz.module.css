@@ -443,34 +443,6 @@
 .root .phone .input:focus-visible {
   outline: none;
 }
-/* The one box she ticks before anything is sent. The whole row is the tap
-   target (44px or more); the box itself is 24px so a thumb can see it. */
-.root .agree {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-height: 44px;
-  margin: 18px 0 0;
-  color: var(--ink);
-  font-family: var(--face);
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  line-height: var(--lh-body);
-  letter-spacing: var(--ls-body);
-  cursor: pointer;
-}
-.root .agreeBox {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin: 0;
-  accent-color: var(--red);
-  cursor: pointer;
-}
-.root .agreeBox:focus-visible {
-  outline: 2px solid var(--red);
-  outline-offset: 2px;
-}
 .root .err {
   margin: 12px 0 0;
   color: var(--red);

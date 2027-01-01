@@ -191,7 +191,7 @@ class Visit {
       (this.one((el) => el.props.id === id, `#${id}`).props.onChange as (e: Obj) => void)({ target });
       this.render();
     };
-    set("gate-name", { value: "Test" }); set("gate-phone", { value: "9000000001" }); set("gate-agree", { checked: true });
+    set("gate-name", { value: "Test" }); set("gate-phone", { value: "9000000001" });
     (this.one((el) => el.type === "form", "the gate").props.onSubmit as (e: Obj) => void)({ preventDefault() {} });
     await this.settle();
     assert.ok(this.shows("ScoreReport"), "her score is showing");

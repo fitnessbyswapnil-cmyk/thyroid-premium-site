@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CALL_FEE } from "../app/lib/pricing.ts";
 import { setFlag } from "./automation-flags.ts";
+import { openSealed, sealBook } from "./book-seal.ts";
 import { BOOKS, bookHref, bookOf, feeOpensBooks } from "./books.ts";
 import { DAY_MS, FEE_VALID_MS, HOUR_MS, type FeeStatus } from "./call-fee.ts";
 import { actOnFee, bookFee, cancelFee, feePhoneKey, readFees, recordOrder, settlePaid, waiveFee } from "./call-fee-store.ts";
@@ -30,7 +31,7 @@ const nodeModule = createRequire(import.meta.url)("node:module") as {
 };
 const dataModule = (source: string) => `data:text/javascript,${encodeURIComponent(source)}`;
 const FAKES: Record<string, string> = {
-  "@opennextjs/cloudflare": dataModule(`export function getCloudflareContext() { return { env: { LEDGER: globalThis.__bookFakes.db, ASSETS: globalThis.__bookFakes.assets } }; }`),
+  "@opennextjs/cloudflare": dataModule(`export function getCloudflareContext() { return { env: { LEDGER: globalThis.__bookFakes.db, ASSETS: globalThis.__bookFakes.assets, BOOKS_KEY: globalThis.__bookFakes.key } }; }`),
   "@/lib/google": dataModule(`export const google = { auth: { GoogleAuth: class {} }, sheets: () => globalThis.__bookFakes.sheets };`),
   "next/server": dataModule(`
 export class NextRequest extends Request {}
@@ -50,8 +51,19 @@ nodeModule.registerHooks({
   },
 });
 
+const newKeyPair = async () => {
+  const pair = await crypto.subtle.generateKey(
+    { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["encrypt", "decrypt"]);
+  return {
+    publicJwk: await crypto.subtle.exportKey("jwk", pair.publicKey),
+    privateJwk: JSON.stringify(await crypto.subtle.exportKey("jwk", pair.privateKey)),
+  };
+};
+const keyPair = newKeyPair();
+const otherKeyPair = newKeyPair();
+
 declare global {
-  var __bookFakes: { sheets: unknown; db: D1Database | null; assets: unknown };
+  var __bookFakes: { sheets: unknown; db: D1Database | null; assets: unknown; key?: string };
 }
 Object.assign(process.env, {
   CASHFREE_APP_ID: "aaaa", CASHFREE_SECRET_KEY: "ssss",
@@ -66,7 +78,7 @@ const LEAD = "dq_1766900000000_aaaaaa";
 const OTHER = "dq_1766900000001_bbbbbb";
 const PHONE = "9000000001";
 const KEYS = BOOKS.map((b) => b.key);
-const FILES = KEYS.map((k) => `${k}.pdf`);
+const FILES = KEYS.map((k) => `${k}.bin`);
 
 type Cells = Partial<Record<(typeof FEE_LEAD_COLUMNS)[number], string>>;
 const HER: Cells = { Timestamp: "2026-12-29T06:00:00.000Z", "Lead ID": LEAD, Name: "Test Woman", Phone: PHONE };
@@ -78,7 +90,7 @@ async function world(rows: Cells[] = [HER]) {
   const t = await testDb();
   const at = {
     now: clock, db: t.db as D1Database | null, sheetDown: false,
-    files: new Set(FILES), assetsDown: false, noAssets: false,
+    files: new Set(FILES), assetsDown: false, noAssets: false, key: "right" as string | undefined,
     orders: {} as Record<string, { status: string; amount: number; payment?: string }>, cashfreeDown: false,
   };
   const looks: string[] = [];
@@ -101,6 +113,7 @@ async function world(rows: Cells[] = [HER]) {
       return { data: { valueRanges: o.ranges.map((r) => ({ values: o.majorDimension === "COLUMNS" ? [read(r).map((x) => x[0])] : read(r) })) } };
     },
   };
+  const { publicJwk, privateJwk } = await keyPair;
   const assets = {
     async fetch(url: string, init: { method: string }) {
       const { pathname } = new URL(url);
@@ -110,7 +123,8 @@ async function world(rows: Cells[] = [HER]) {
       looks.push(`${init.method} ${file}`);
       if (at.assetsDown) throw new Error("no answer");
       if (!at.files.has(file)) return new Response("not found", { status: 404, headers: { "content-type": "text/html" } });
-      return new Response(init.method === "HEAD" ? null : `%PDF ${file}`, { headers: { "content-type": "application/pdf", "cache-control": "public, max-age=0" } });
+      const sealed = init.method === "HEAD" ? null : await sealBook(new TextEncoder().encode(`%PDF ${file}`).buffer as ArrayBuffer, publicJwk);
+      return new Response(sealed, { headers: { "content-type": "application/octet-stream", "cache-control": "public, max-age=0" } });
     },
   };
   const fakeFetch = async (input: string | URL) => {
@@ -126,7 +140,7 @@ async function world(rows: Cells[] = [HER]) {
   };
 
   async function call(run: () => Promise<Response>) {
-    globalThis.__bookFakes = { sheets: { spreadsheets: { values } }, db: at.db, assets: at.noAssets ? undefined : assets };
+    globalThis.__bookFakes = { sheets: { spreadsheets: { values } }, db: at.db, assets: at.noAssets ? undefined : assets, key: at.key === "right" ? privateJwk : at.key };
     const realFetch = globalThis.fetch;
     globalThis.fetch = fakeFetch as typeof fetch;
     mock.timers.enable({ apis: ["Date"], now: at.now });
@@ -196,8 +210,13 @@ test("every fee state but an unpaid order opens the books", () => {
 
 test("the folder name is in one server file only, and no page or browser file reaches it", () => {
   assert.match(FOLDER, /^[a-z0-9]{32}$/);
-  // All zeros until the files are added: no file may stand under that name.
-  if (/^0+$/.test(FOLDER)) assert.equal(existsSync(join(ROOT, "public", FOLDER)), false);
+  // The four sealed files stand there, and not one of them reads as a PDF.
+  assert.deepEqual(readdirSync(join(ROOT, "public", FOLDER)).sort(), [...FILES].sort());
+  for (const f of FILES) {
+    const bytes = readFileSync(join(ROOT, "public", FOLDER, f));
+    assert.ok(bytes.length > 100_000 && bytes.length < 3_000_000, f);
+    assert.ok(!bytes.includes("%PDF") && !bytes.includes("%%EOF"), f);
+  }
   const files = ["app", "lib", "public"].flatMap((d) =>
     (readdirSync(join(ROOT, d), { recursive: true, encoding: "utf8" }) as string[]).map((f) => join(d, f)));
   const source = files.filter((f) => /\.(tsx?|css|html|js|json|txt|xml)$|_headers$/.test(f) && statSync(join(ROOT, f)).isFile());
@@ -232,7 +251,7 @@ test("one look at the files is used for a minute, then they are looked at again"
   await w.offered();
   await w.offered();
   assert.equal(w.looks.length, 4);
-  w.at.files.delete("diary.pdf");
+  w.at.files.delete("diary.bin");
   w.at.now += 60_000;
   assert.deepEqual(await w.offered(), { on: false });
   assert.equal(w.looks.length, 8);
@@ -244,6 +263,7 @@ test("no database, a broken one, no static files or files that do not answer: no
     (at: { db: D1Database | null }) => { at.db = brokenDb(); },
     (at: { noAssets: boolean }) => { at.noAssets = true; },
     (at: { assetsDown: boolean }) => { at.assetsDown = true; },
+    (at: { key?: string }) => { at.key = undefined; },
   ] as ((at: object) => void)[]) {
     const w = await world();
     await setFlag("books_offer", true, w.t.db);
@@ -260,7 +280,7 @@ test("a paid woman opens all four, as a PDF in the tab that nobody stores or lis
   for (const b of BOOKS) {
     const r = await w.open(b.key);
     assert.equal(r.status, 200);
-    assert.equal(r.body, `%PDF ${b.key}.pdf`);
+    assert.equal(r.body, `%PDF ${b.key}.bin`);
     assert.deepEqual(
       ["content-type", "content-disposition", "cache-control", "x-robots-tag", "x-content-type-options", "referrer-policy"].map((h) => r.headers.get(h)),
       ["application/pdf", `inline; filename="${b.title}.pdf"`, "private, no-store", "noindex, nofollow", "nosniff", "no-referrer"],
@@ -395,7 +415,7 @@ test("the database is down or missing: try again, never the file, even when Cash
 test("a missing file, or files that do not answer: try again, and the other books still open", async () => {
   const w = await world();
   await w.pay();
-  w.at.files.delete("kitchen.pdf");
+  w.at.files.delete("kitchen.bin");
   const r = await w.open("kitchen");
   assertPage(r, 503, LATER);
   assert.match(r.logs, /file not read: kitchen/);
@@ -405,6 +425,20 @@ test("a missing file, or files that do not answer: try again, and the other book
   w.at.assetsDown = false;
   w.at.noAssets = true;
   assertPage(await w.open("report"), 503, LATER);
+});
+
+test("a wrong key, or a file that was changed, opens nothing", async () => {
+  const w = await world();
+  await w.pay();
+  for (const key of ["{}", "not a key", (await otherKeyPair).privateJwk, undefined]) {
+    w.at.key = key;
+    assertPage(await w.open("report"), 503, LATER);
+  }
+  const { publicJwk, privateJwk } = await keyPair;
+  const sealed = new Uint8Array(await sealBook(new TextEncoder().encode("%PDF one").buffer as ArrayBuffer, publicJwk));
+  assert.equal(new TextDecoder().decode((await openSealed(sealed.buffer as ArrayBuffer, privateJwk))!), "%PDF one");
+  sealed[sealed.length - 1] ^= 1;
+  assert.equal(await openSealed(sealed.buffer as ArrayBuffer, privateJwk), null);
 });
 
 test("the switch turned off hides the offer and takes no book back", async () => {

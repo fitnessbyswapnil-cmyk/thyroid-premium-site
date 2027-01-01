@@ -43,12 +43,12 @@ test("the recording question is the approved sentence, and its version travels w
   });
 });
 
-test("the wording file imports nothing, so the booking card does not pull database code into the browser", () => {
+test("the wording file imports nothing, so the quiz does not pull database code into the browser", () => {
   const wording = read("lib/consent-wording.ts");
   assert.doesNotMatch(code(wording), /^\s*import\s/m);
-  const card = read("app/schedule/ScheduleClient.tsx");
-  assert.match(card, /import \{ CONSENT_WORDING \} from "@\/lib\/consent-wording";/);
-  assert.doesNotMatch(card, /from "@\/lib\/consent"/);
+  const quiz = read("app/decode/DecodeQuiz.tsx");
+  assert.match(quiz, /import \{[^}]*CONSENT_WORDING[^}]*\} from "@\/lib\/consent-wording";/);
+  assert.doesNotMatch(quiz, /from "@\/lib\/consent"/);
 });
 
 // ── The row, both ways ──────────────────────────────────────────────────────
@@ -109,15 +109,14 @@ test("nothing is stored for a bad lead id, an unknown kind, or an answer that is
   assert.equal(await consentRow({ ...base, now: Number.NaN }), null);
 });
 
-// ── The quiz gate's box (QZ-04) ─────────────────────────────────────────────
-// Until the gate had its box this test pinned `quiz_gate: null` ("a kind whose
-// question is not asked yet stores nothing"). The box exists now, so the pin
-// is the sentence itself, its version, and the row it gives.
+// ── The sentence under the quiz gate's button (QZ-04) ───────────────────────
+// Until 1-Jan-2027 it stood beside a tick box. Her tap on the button is the
+// yes now. Pinned: the sentence, its version, and the row it gives.
 
 test("the quiz gate's sentence is the approved one, and its version travels with it", () => {
   assert.deepEqual(CONSENT_WORDING.quiz_gate, {
-    version: "gate-2026-12-a",
-    text: "I am 18 or older. I agree that Swapnil can use my answers and reports to prepare my consultation and message me on WhatsApp. Privacy policy.",
+    version: "gate-2027-01-a",
+    text: "By tapping Show my score, you confirm that you are 18 or older and agree that I can use your answers and reports to prepare your call and message you on WhatsApp. Privacy policy.",
   });
   // The link is found in the sentence by its own words, never by a position.
   assert.deepEqual(QUIZ_GATE_PRIVACY_LINK, { label: "Privacy policy", href: "/privacy" });
@@ -125,7 +124,8 @@ test("the quiz gate's sentence is the approved one, and its version travels with
   assert.equal(parts.link, "Privacy policy");
   assert.equal(parts.before + parts.link + parts.after, CONSENT_WORDING.quiz_gate.text, "nothing added, nothing lost");
   assert.equal(parts.after, ".");
-  assert.ok(parts.before.startsWith("I am 18 or older."), "the age sentence comes first, so she ticks once");
+  assert.ok(parts.before.startsWith("By tapping Show my score,"), "it names the button she taps");
+  assert.ok(parts.before.includes("18 or older"), "her age is part of it");
   // No kind is left without words, so no answer can be dropped for that reason.
   for (const kind of CONSENT_KINDS) assert.ok(CONSENT_WORDING[kind], kind);
 });
@@ -146,7 +146,7 @@ test("quiz gate: a tick gives a row with the version, the time and a phone key, 
     lead_id: LEAD,
     phone_key: await hashKey(`p:${PHONE}`),
     kind: "quiz_gate",
-    wording_version: "gate-2026-12-a",
+    wording_version: "gate-2027-01-a",
     granted: 1,
     at: "2026-12-10T14:32:05+05:30",
     page_url: "https://example.com/decode/quiz",
@@ -161,13 +161,13 @@ test("quiz gate: a tick gives a row with the version, the time and a phone key, 
 test("quiz gate: a page that showed other words stores nothing, and a caller that names no version still can", async () => {
   const gate = { leadId: LEAD, kind: "quiz_gate", granted: true, phone: PHONE, now: NOW };
   // A tab left open from before a wording change posts the version it showed.
-  for (const wordingVersion of ["gate-2026-11-z", "rec-2026-12-a", "", null, 1, true]) {
+  for (const wordingVersion of ["gate-2026-12-a", "rec-2026-12-a", "", null, 1, true]) {
     assert.equal(await consentRow({ ...gate, wordingVersion }), null, `version ${JSON.stringify(wordingVersion)}`);
   }
-  assert.ok(await consentRow({ ...gate, wordingVersion: "gate-2026-12-a" }), "the version in force is stored");
+  assert.ok(await consentRow({ ...gate, wordingVersion: "gate-2027-01-a" }), "the version in force is stored");
   // The booking card names no version; its rows are unchanged by this check.
   assert.equal((await consentRow(base))?.wording_version, "rec-2026-12-a");
-  assert.equal(await consentRow({ ...base, wordingVersion: "gate-2026-12-a" }), null, "one kind's version never vouches for another");
+  assert.equal(await consentRow({ ...base, wordingVersion: "gate-2027-01-a" }), null, "one kind's version never vouches for another");
 });
 
 // ── The insert, on real SQL ─────────────────────────────────────────────────
@@ -247,13 +247,13 @@ test("quiz gate: the tick is stored beside the recording answer, as its own kind
   if (!opened) return t.skip("node:sqlite not available");
   const { db, sqlite } = opened;
   const gate = await consentRow({
-    leadId: LEAD, kind: "quiz_gate", granted: true, wordingVersion: "gate-2026-12-a", phone: PHONE, now: NOW, source: "decode_quiz",
+    leadId: LEAD, kind: "quiz_gate", granted: true, wordingVersion: "gate-2027-01-a", phone: PHONE, now: NOW, source: "decode_quiz",
   });
   assert.equal(await recordConsent(db, gate), true);
   assert.equal(await recordConsent(db, await consentRow({ ...base, source: "booking_card" })), true);
   const rows = rowsOf(sqlite);
   assert.deepEqual(rows.map((r) => [r?.kind, r?.wording_version, r?.granted]), [
-    ["quiz_gate", "gate-2026-12-a", 1],
+    ["quiz_gate", "gate-2027-01-a", 1],
     ["call_recording", "rec-2026-12-a", 1],
   ]);
   const stored = rows.find((r) => r?.kind === "quiz_gate");
@@ -316,70 +316,32 @@ test("recordConsent never throws: no database, no row and a failing database all
 
 const CARD = read("app/schedule/ScheduleClient.tsx");
 
-test("the card shows the question from CONSENT_WORDING, unticked, optional", () => {
-  assert.match(CARD, /<span>\{CONSENT_WORDING\.call_recording\.text\}<\/span>/, "the label is the stored wording, not a second copy");
-  assert.ok(!CARD.includes(CONSENT_WORDING.call_recording.text), "the sentence is not retyped in the card");
-  assert.match(CARD, /const \[recordingOk, setRecordingOk\] = useState\(false\);/, "starts unticked");
-  const at = CARD.indexOf('id="sch-recording-ok"');
-  assert.ok(at > 0, "the checkbox is in the card");
-  const input = CARD.slice(CARD.lastIndexOf("<input", at), CARD.indexOf("/>", at));
-  assert.match(input, /type="checkbox"/);
-  assert.match(input, /checked=\{recordingOk\}/);
-  assert.doesNotMatch(input, /\brequired\b/, "never required");
-  assert.doesNotMatch(CARD, /defaultChecked/, "never pre-ticked");
-  // Above the button, inside the card.
-  assert.ok(at < CARD.indexOf("<PayStep"), "the question sits above the pay step");
-  // Its own name. The per-button consent lines were removed on purpose and
-  // must not come back under this change.
-  assert.match(CARD, /className=\{bare \? undefined : "recording-ok"\}/);
-  assert.doesNotMatch(CARD, /ConsentNote|consent-note/);
+test("the card asks nothing: no tick box, no field, and no answer about recording is stored or sent", () => {
+  const live = code(CARD);
+  assert.doesNotMatch(live, /<(?:input|select|textarea)\b|recording|CONSENT_WORDING|\/api\/consent/i);
 });
 
-test("an unticked box does not stop the booking: what the pay tap saves, run with the box empty and ticked", () => {
+test("the pay tap saves her booking, posts no answer, and lets her go on", () => {
   const from = CARD.indexOf("const save = ");
   const to = CARD.indexOf(";\n\n  /** Runs on every tap", from);
   assert.ok(from > 0 && to > from);
   const js = ts.transpile(CARD.slice(from, to), { target: ts.ScriptTarget.ES2022 });
-  for (const recordingOk of [false, true]) {
-    const posts: { url: string; body: unknown }[] = [];
-    const events: string[] = [];
-    const kept = new Map<string, string>();
-    const env: Record<string, unknown> = {
-      name: "Test", phone: PHONE, leadId: LEAD, existingLeadId: LEAD, recordingOk, extraAnswers: {}, NATIVE_BOOKING_KEY: "booking",
-      setFormErr() {}, persistUserIdentity() {}, keepBookingLead() {}, handoffStore: () => null,
-      getUtmParams: () => ({}), getFbclid: () => "", getVisitorId: () => "",
-      pushDL: (e: { event: string }) => void events.push(e.event),
-      localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) },
-      fetch: async (url: string, init: { body: string }) => void posts.push({ url, body: JSON.parse(init.body) }),
-    };
-    const save = new Function(...Object.keys(env), `${js}\nreturn save;`)(...Object.values(env)) as () => unknown;
-    assert.equal(save(), true, "she goes on to pay");
-    assert.deepEqual(posts, [{ url: "/api/consent", body: { leadId: LEAD, kind: "call_recording", granted: recordingOk, phone: PHONE } }]);
-    assert.equal(JSON.parse(kept.get("booking")!).recordingOk, recordingOk);
-    assert.deepEqual(events, ["schedule_lead_captured", "schedule_free_booking_started"]);
-  }
-  assert.doesNotMatch(code(CARD), /if \(!recordingOk\)/);
-});
-
-test("the recording question is the only field on the card: nothing from the quiz is asked again", () => {
-  const live = code(CARD);
-  assert.equal([...live.matchAll(/<(?:input|select|textarea)\b/g)].length, 1);
-  assert.doesNotMatch(live, /sch-(?:name|email|phone|thyroid)|autoComplete|inputMode/);
-});
-
-test("the card posts her answer both ways, before the calendar opens, and does not wait for it", () => {
-  const at = CARD.indexOf('fetch("/api/consent", {');
-  assert.ok(at > 0);
-  const call = CARD.slice(at, CARD.indexOf("}).catch(() => {});", at));
-  assert.match(call, /method: "POST"/);
-  assert.match(call, /keepalive: true/, "it must survive the navigation");
-  assert.match(call, /kind: "call_recording"/);
-  assert.match(call, /granted: recordingOk\b/, "true or false, never only on a yes");
-  assert.match(call, /leadId\b/);
-  assert.doesNotMatch(CARD.slice(CARD.lastIndexOf("\n", at), at), /await|if \(/, "not awaited, not conditional");
-  assert.ok(at < CARD.indexOf("window.location.href = `/session-booked"), "sent before the navigation");
-  // A tick changed after the first tap is posted again.
-  assert.match(CARD, /const now = JSON\.stringify\(\[name, phone, recordingOk, leadId\]\);/);
+  const posts: string[] = [];
+  const events: string[] = [];
+  const kept = new Map<string, string>();
+  const env: Record<string, unknown> = {
+    name: "Test", phone: PHONE, leadId: LEAD, existingLeadId: LEAD, extraAnswers: {}, NATIVE_BOOKING_KEY: "booking",
+    setFormErr() {}, persistUserIdentity() {}, keepBookingLead() {}, handoffStore: () => null,
+    getUtmParams: () => ({}), getFbclid: () => "", getVisitorId: () => "",
+    pushDL: (e: { event: string }) => void events.push(e.event),
+    localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) },
+    fetch: async (url: string) => void posts.push(url),
+  };
+  const save = new Function(...Object.keys(env), `${js}\nreturn save;`)(...Object.values(env)) as () => unknown;
+  assert.equal(save(), true, "she goes on to pay");
+  assert.deepEqual(posts, []);
+  assert.ok(!("recordingOk" in JSON.parse(kept.get("booking")!)));
+  assert.deepEqual(events, ["schedule_lead_captured", "schedule_free_booking_started"]);
 });
 
 // ── The route ───────────────────────────────────────────────────────────────
@@ -418,7 +380,6 @@ test("her answer rides to the Cal.com booking as recording_ok, and is left out w
   assert.equal(recordingOkLabel(false), "no");
   for (const v of [undefined, null, "", "true", "yes", 1, 0, {}]) assert.equal(recordingOkLabel(v), "", JSON.stringify(v));
 
-  assert.match(CARD, /\n\s+recordingOk,\n\s+startedAt: new Date\(\)\.toISOString\(\),/, "written beside the rest of the stored booking");
   const page = read("app/session-booked/page.tsx");
   assert.match(page, /setRecordingOk\(recordingOkLabel\(\(stored as \{ recordingOk\?: unknown \}\)\.recordingOk\)\);/);
   const at = page.indexOf("...calMetadataConfig({");
