@@ -2,7 +2,7 @@
  * lib/server-tracking.ts  — SERVER-SIDE Meta CAPI utilities
  *
  * Used by:
- *  - app/api/events/route.ts           (PageView)
+ *  - app/api/events/route.ts           (PageView, QuizStart)
  *  - app/api/quiz-lead/route.ts        (Lead, QuizComplete)
  *  - app/api/cal-webhook/route.ts      (Schedule)
  *  - lib/call-held.ts                  (CallHeld)
@@ -301,7 +301,7 @@ export async function sendCAPIEvent(
     // Ignored for every other source. No event uses it today.
     messagingChannel?: MessagingChannel
     // false: straight to Meta, without the D1 ledger (no meta_events row, no
-    // send claim, no retry). For PageView only (/api/events): at real traffic
+    // send claim, no retry). For PageView and QuizStart (/api/events): at real traffic
     // the ledger would be a row and three D1 writes per page view, for an
     // event whose duplicates Meta folds by event_id anyway and whose loss is
     // one uncounted view. Every other sender leaves it unset.

@@ -142,13 +142,13 @@ test("no lead tier reaches Clarity, under any of its names, before or after it l
 const QUIZ = readFileSync(join(import.meta.dirname, "../app/decode/DecodeQuiz.tsx"), "utf8");
 const BOOKED = readFileSync(join(import.meta.dirname, "../app/booking-confirmed/page.tsx"), "utf8");
 
-test("quiz_started is set at both quiz-start moments, next to decode_quiz_start", () => {
+test("quiz_started is set at both quiz-start moments, next to quizStarted()", () => {
   // 25-Dec-2026, changed on purpose: opening her own result is not a quiz start.
   assert.match(
     QUIZ,
-    /const link = linkParams\(\);\s*if \(autostart && !\(link\.get\("leadId"\) \|\| link\.get\("lead"\)\)\) \{\s*pushDL\(\{ event: "decode_quiz_start" \}\);\s*clarityTag\("funnel_stage", "quiz_started"\);\s*\}\s*\}, \[autostart\]\);/,
+    /const link = linkParams\(\);\s*if \(autostart && !\(link\.get\("leadId"\) \|\| link\.get\("lead"\)\)\) \{\s*quizStarted\(\);\s*clarityTag\("funnel_stage", "quiz_started"\);\s*\}\s*\}, \[autostart\]\);/,
   );
-  assert.match(QUIZ, /onClick=\{\(\) => \{ pushDL\(\{ event: "decode_quiz_start" \}\); clarityTag\("funnel_stage", "quiz_started"\); setI\(0\); \}\}/);
+  assert.match(QUIZ, /onClick=\{\(\) => \{ quizStarted\(\); clarityTag\("funnel_stage", "quiz_started"\); setI\(0\); \}\}/);
 });
 
 test("quiz_completed is set when the gate submits, with no tier; the sheet keeps the tier", () => {

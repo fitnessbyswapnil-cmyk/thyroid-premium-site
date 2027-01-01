@@ -22,7 +22,7 @@ code cannot reach GTM or Meta.
 |---|---|---|---|---|---|
 | **PageView**, page load | GTM tag 75; `PageViewServerLeg.tsx` → `/api/events` | Browser + server | `pv_<ms>_<rand>`, the same on both | none | One per page load on each side; the shared id pairs them |
 | **PageView**, move inside the site | `RouteTracker.tsx` → `/api/events` | Server only | a new `pv_…` each time | none | One per move; there is no browser copy to pair with |
-| **QuizStart** | GTM tag 210, on `decode_quiz_start` from `DecodeQuiz.tsx` | Browser only | none | none | Once per page load; not pushed when a result link is opened |
+| **QuizStart** | GTM tag 210, on `decode_quiz_start` from `DecodeQuiz.tsx`; `/api/events`, behind the desk switch "QuizStart server copy", which is off | Browser only while the switch is off | `qs_<ms>_<rand>`, on the push and on the server copy. Tag 210 does not read it until §4-C is published | none | Once per page load; not pushed when a result link is opened. With §4-C done, the shared id pairs the two |
 | **VSLWatch50**, **VSLWatch75** | GTM tags 201 and 202, on `video_progress_50` / `_75` from `HeroVideo.tsx` | Browser only | none | none | Once per page load. Call fee: `/decode` no longer carries this video, so they come from `/` only |
 | **Lead** | GTM tag 96, on `lead` from `DecodeQuiz.tsx`; `/api/quiz-lead` | Browser + server | `lead_<unix>_<rand4>`, made in the browser and posted to the server | ₹0 | A resubmit reuses the id and pushes nothing; tag 96 fires once per tab; claim + ledger |
 | **QuizComplete** | `/api/quiz-lead` | Server only | `quiz_<leadId>` | ₹0 | Claim + ledger |
@@ -36,7 +36,7 @@ keeps the id, and an id that reached Meta is not sent again. A failed send is
 retried by `/api/cron/meta-retry` with its first id and first time, at 15 min,
 30 min, 1 h, 2 h, 4 h, 8 h and then every 12 h, until 6 days after the event.
 Lead and Schedule stop within 48 hours: the browser sends them too, and Meta
-counts the two copies once only when both arrive in that time (§1.2). The desk's Meta check goes red once an event has failed 5 tries. PageView is not in the ledger and is not retried.
+counts the two copies once only when both arrive in that time (§1.2). The desk's Meta check goes red once an event has failed 5 tries. PageView and QuizStart are not in the ledger and are not retried.
 
 **Rules for every event**
 - Only `www.swapnilumbarkarfitness.in` sends (`lib/tracking-host.ts`).
@@ -141,9 +141,17 @@ same value through GTM variable 167, so the two pair. Tag 75 also loads
 `fbevents.js` and starts the pixel, with no advanced matching, so tags 201, 202
 and 210 need it. A move inside the site has no browser PageView, so only the
 server sends, with an id that is never written to `_pageViewId`. `/api/events`
-takes PageView only, from the site itself (`lib/pageview-relay.ts`): Schedule
-gets 409 and any other name 400. The dataLayer `page_view` push is separate, and
-no live tag listens to it.
+takes PageView and QuizStart only, from the site itself
+(`lib/pageview-relay.ts`): Schedule gets 409 and any other name 400. The
+dataLayer `page_view` push is separate, and no live tag listens to it.
+
+**QuizStart** (custom). The `decode_quiz_start` push carries
+`quiz_start_event_id`, and the page posts the same id to `/api/events`, which
+takes a `qs_` id for QuizStart and a `pv_` id for PageView, never the other way
+round. The server copy has the cookies, IP and user agent of her own request and
+no custom_data. It is sent only while the desk switch `quiz_start_server` is on.
+The switch is off, and a switch that cannot be read counts as off. Turn it on
+only in the order of §4-C.
 
 **Lead.** `DecodeQuiz` makes the id, posts it to `/api/quiz-lead` as
 `leadEventId`, and passes it to `trackLead`. No id posted, or one that is not in
@@ -258,15 +266,16 @@ to.
 ### 1.4 Where to look when a count seems wrong
 
 - **The server legs**: the D1 table `meta_events`, one row per event id with its
-  status and attempts. PageView is not there. A row with a `test_code` is one of
-  the owner's own tests.
+  status and attempts. PageView and QuizStart are not there. A row with a
+  `test_code` is one of the owner's own tests.
 - **The owner's own test**: paste the code from Events Manager → Test Events on
   the desk first. It works for 2 hours. If his server events do not show on that
   page, the code's time is over, or Meta shows a new code: save it again. The
   row is `meta_test_code` in the D1 table `settings`; without it the server
   sends nothing of his.
 - **The browser legs**: Events Manager → Test Events → "Test browser events", or
-  GTM Preview. QuizStart and VSLWatch have no server copy.
+  GTM Preview. VSLWatch has no server copy, and QuizStart has one only while its
+  switch is on.
 - **Purchase**: the "Meta Sent" cell on her row holds the time, the event name,
   the amount and the id.
 
@@ -312,8 +321,8 @@ it as a project env var and redeploy.
 
 ## 3. Order of operations
 
-The Purchase part (§4-A) is finished. Only §4-B is left. It is optional and has
-no date. If it is ever done: prepare GTM, deploy with
+The Purchase part (§4-A) is finished. §4-C (QuizStart) has its own order, written
+there. §4-B is optional and has no date. If it is ever done: prepare GTM, deploy with
 `NEXT_PUBLIC_DIRECT_PIXEL=1`, publish GTM within minutes, verify.
 
 > **Plainly: `NEXT_PUBLIC_DIRECT_PIXEL=1` must only be deployed together with the
@@ -379,6 +388,42 @@ Ads Manager.
 **Rollback B.** Publish the previous web GTM version (this reactivates
 `Meta Ads PageView`), then build again without the flag (remove it on Vercel too
 and redeploy). GTM first, for the same reason as B5.
+
+### 4-C. QuizStart id and server copy (not published yet)
+
+Web GTM container `GTM-P3S5BXQB`. Two changes, in one workspace:
+
+1. **New variable.** Type: Data Layer Variable. Name:
+   `DLV - quiz_start_event_id`. Data Layer Variable Name: `quiz_start_event_id`.
+   Data Layer Version: Version 2. No default value.
+2. **Tag 210** (Custom HTML). Its QuizStart line becomes the line below. Change
+   nothing else in the tag and keep its trigger.
+
+   ```js
+   fbq('trackCustom','QuizStart',{}, {eventID: {{DLV - quiz_start_event_id}}});
+   ```
+
+**Check in Preview, after the deploy and before publishing.** Open `/decode/quiz`
+and start the quiz. Tag 210 fires once, on `decode_quiz_start`. In that event the
+variable shows a value like `qs_1767250000000_ab12cd34e`, not `undefined`. In Meta's Test Events
+the browser QuizStart shows the same value as its event id.
+
+**Order on the day:**
+1. Deploy the site. The switch is off, so nothing changes in Meta.
+2. Check in Preview, then publish the GTM workspace. Wait 30 minutes: a browser
+   can keep the old container for a short time.
+3. Desk → Automation → turn on "QuizStart server copy".
+
+Keep this order. If the switch goes on before the GTM change is out, the browser
+copy has no id while the server copy has one, and each start is counted twice.
+
+**Check after.** In Events Manager, QuizStart shows Browser and Server, and the
+two are deduplicated. The QuizStart count in Ads Manager stays in line with the
+days before.
+
+**Undo.** Turn the switch off first. Then publish the previous GTM version, if
+the tag has to go back too. GTM first would leave the server copy with no
+partner.
 
 ---
 

@@ -855,11 +855,14 @@ test("the canvas is drawn at two to three pixels a pixel, with no shadow and no 
 
 test("every event is the one it was: same names, same data, same places", () => {
   const sent = (src: string) =>
-    [...src.matchAll(/\b(?:pushDL|trackLead|trackPurchase|clarityTag|fbq|gtag|sendServerEvent|generateEventId)\((?!\))[^;]*;|dispatchEvent\([^;]*;/g)].map((m) => m[0].replace(/\s+/g, " "));
+    [...src.matchAll(/\b(?:pushDL|trackLead|trackPurchase|clarityTag|fbq|gtag|sendServerEvent|generateEventId|sendQuizStart)\((?!\))[^;]*;|(?<!function )\bquizStarted\(\);|dispatchEvent\([^;]*;/g)].map((m) => m[0].replace(/\s+/g, " "));
   // Taken from the quiz as it was before this screen, less the lead_tier tag (25-Dec-2026),
-  // and with one gate event for both gates (29-Dec-2026).
+  // and with one gate event for both gates (29-Dec-2026). Since 1-Jan-2027 a start is
+  // quizStarted(): the same push with an id, and that id to /api/events (lib/quiz-start.ts).
   assert.deepEqual(sent(QUIZ), [
-    'pushDL({ event: "decode_quiz_start" });',
+    'pushDL({ event: "decode_quiz_start", quiz_start_event_id: id });',
+    "sendQuizStart(id, window);",
+    "quizStarted();",
     'clarityTag("funnel_stage", "quiz_started");',
     'pushDL({ event: "decode_quiz_answer", quiz_step: String(i + 1), quiz_question: q.id });',
     'pushDL({ event: "decode_quiz_answer", quiz_step: String(i + 1), quiz_question: "partner_on_call" });',
@@ -870,7 +873,7 @@ test("every event is the one it was: same names, same data, same places", () => 
     'pushDL({ event: "decode_gate_submitted" });',
     "trackLead(leadUser, leadEventId);",
     'clarityTag("funnel_stage", "quiz_completed");',
-    'pushDL({ event: "decode_quiz_start" });',
+    "quizStarted();",
     'clarityTag("funnel_stage", "quiz_started");',
   ]);
   assert.deepEqual(sent(CARD), ['pushDL({ event: "schedule_lead_captured" });', 'pushDL({ event: "schedule_free_booking_started" });']);

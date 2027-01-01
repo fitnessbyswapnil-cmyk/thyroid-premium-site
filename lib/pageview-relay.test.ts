@@ -1,5 +1,6 @@
 /**
- * POST /api/events relays the browser PageView and nothing else (30-Nov-2026).
+ * POST /api/events relays the browser PageView (30-Nov-2026) and QuizStart, and
+ * nothing else. QuizStart through the real route is in quiz-start-server.test.ts.
  *
  * Before this it was a public browser-to-CAPI relay for eleven events with
  * caller-chosen event_id, user_data and custom_data, so anyone could put a Lead
@@ -36,13 +37,20 @@ const status = (over: Partial<typeof ok> | Record<string, unknown>) => {
 };
 
 test("the relay accepts the browser PageView from the live site", () => {
-  assert.deepEqual(checkPageViewRelay(ok), { ok: true, eventId: PV, sourceUrl: ok.sourceUrl, ownerDevice: false });
+  assert.deepEqual(checkPageViewRelay(ok), { ok: true, eventName: "PageView", eventId: PV, sourceUrl: ok.sourceUrl, ownerDevice: false });
   assert.equal(status({ secFetchSite: null }), 200, "an older browser without Sec-Fetch-Site still counts");
   assert.ok(PAGEVIEW_EVENT_ID.test("pv_1764512345678_a1b2"));
 });
 
-test("the relay refuses every event but PageView", () => {
-  for (const name of ["Lead", "InitiateCheckout", "Purchase", "ViewContent", "CTAClick", "", undefined]) {
+test("the relay accepts QuizStart with a qs_ id, and neither event takes the other's id", () => {
+  const qs = "qs_1764512345678_k3j9x2abc";
+  assert.deepEqual(checkPageViewRelay({ ...ok, eventName: "QuizStart", eventId: qs }), { ok: true, eventName: "QuizStart", eventId: qs, sourceUrl: ok.sourceUrl, ownerDevice: false });
+  assert.equal(status({ eventName: "QuizStart", eventId: PV }), 400);
+  assert.equal(status({ eventName: "PageView", eventId: qs }), 400);
+});
+
+test("the relay refuses every event but PageView and QuizStart", () => {
+  for (const name of ["Lead", "QuizComplete", "quizstart", "constructor", "toString", "InitiateCheckout", "Purchase", "ViewContent", "CTAClick", "", undefined]) {
     assert.equal(status({ eventName: name }), 400, String(name));
   }
   assert.equal(status({ eventName: "Schedule" }), 409);
@@ -65,11 +73,11 @@ test("the relay refuses a caller that is not the live page", () => {
   assert.equal(status({ sourceUrl: "" }), 400);
 });
 
-test("/api/events never reads user_data or custom_data from the body and sends PageView only", () => {
+test("/api/events never reads user_data or custom_data from the body and sends only the event the relay accepted", () => {
   const src = code("app/api/events/route.ts");
   assert.doesNotMatch(src, /user_data|custom_data|customData/);
-  assert.match(src, /sendCAPIEvent\('PageView'/);
-  assert.doesNotMatch(src, /sendCAPIEvent\((?!'PageView')/);
+  assert.match(src, /sendCAPIEvent\(verdict\.eventName,/);
+  assert.doesNotMatch(src, /sendCAPIEvent\((?!verdict\.eventName,)/);
   assert.match(src, /checkPageViewRelay\(/);
 });
 
@@ -116,10 +124,10 @@ test("owner_device counts only as the literal true", () => {
   for (const v of [undefined, null, false, "true", 1, "1", {}, []]) assert.equal(flag(v), false, JSON.stringify(v));
 });
 
-test("/api/events passes owner_device to the rule, and sends PageView without the D1 ledger", () => {
+test("/api/events passes owner_device to the rule, and sends without the D1 ledger", () => {
   const src = code("app/api/events/route.ts");
   assert.match(src, /ownerDevice: body\?\.owner_device,/);
-  const send = src.indexOf("sendCAPIEvent('PageView'");
+  const send = src.indexOf("sendCAPIEvent(verdict.eventName");
   assert.match(src.slice(send, src.indexOf("return NextResponse.json(result)", send)), /\n\s*ledger: false,\n/);
 });
 
