@@ -33,6 +33,7 @@ import { CALL_FEE } from "../app/lib/pricing.ts";
 import { feeOrderId } from "./call-fee.ts";
 import { settlePaid } from "./call-fee-store.ts";
 import type { D1Database } from "./ledger.ts";
+import { bookedWords } from "./session-booked-view.ts";
 import { sqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -301,7 +302,7 @@ function calendarPage(): (e: unknown) => void {
     submittedRef: { current: false }, localStorage: local, NATIVE_BOOKING_KEY: "native", step1Data: { name: "Test" },
     writeHandoff: handoff.writeHandoff, handoffStore: () => session, window: win,
   });
-  return cut(CALENDAR, 'action: "bookingSuccessful",\n        callback: ', "\n      });\n    })();", { bookedRef: { current: false }, onBooked },
+  return cut(CALENDAR, 'action: "bookingSuccessful",\n        callback: ', "\n      });\n    })();", { bookedRef: { current: false }, onBooked, bookedWords },
     // The callback ends at the comma that closes it inside cal("on", { … }).
     (code) => `return (${code.trimEnd().replace(/,$/, "")});`) as (e: unknown) => void;
 }

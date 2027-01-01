@@ -111,6 +111,8 @@ type Props = {
   /** The time she picked, or "". */
   picked: string;
   onPick(iso: string): void;
+  /** Every time in `times` has passed since the page was opened. */
+  onNoneLeft?(): void;
   /** She said someone at home decides with her: one line above the times. */
   together?: boolean;
   /** Set while she is asked to talk at home first ("book" only): that block
@@ -127,7 +129,7 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, onPick, together, talkFirst, range, under }: Props) {
+function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, onPick, onNoneLeft, together, talkFirst, range, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
@@ -227,7 +229,11 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
 
   const stillOpen = (iso: string) => Date.parse(iso) > Date.now();
   const pickTime = (iso: string) => {
-    if (!stillOpen(iso)) { setAfter(Date.now()); return; }
+    if (!stillOpen(iso)) {
+      setAfter(Date.now());
+      if (!times.some(stillOpen)) onNoneLeft?.();
+      return;
+    }
     onPick(iso);
     handleRef.current?.booked();
     setPic((x) => ({ ...x, view: "booked" }));

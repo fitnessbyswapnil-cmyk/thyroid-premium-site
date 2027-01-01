@@ -512,7 +512,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       // Booked already? Then the booking must not be offered again.
       // Failure is silent on purpose: an unknown state falls through to the
       // normal booking rather than telling her something wrong.
-      fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`)
+      // Nor does it hold the booking back for longer than the open times do.
+      const stop = new AbortController();
+      const limit = setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
+      fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`, { signal: stop.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((d: { found?: boolean; booked?: boolean; sessionDate?: string; gate?: string; patternScore?: number | null; markersHit?: number | null; askThyroid?: true } | null) => {
           if (d?.askThyroid) setSaidNoThyroid(true);
@@ -530,7 +533,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           }
         })
         .catch(() => {})
-        .finally(() => setStatusLoaded(true));
+        .finally(() => { clearTimeout(limit); setStatusLoaded(true); });
       // Her answers are gone on a fresh load, so a.timing cannot be consulted.
       // Until the server answers, or when it cannot, this device's copy decides.
       setRemembered(recallGateOutcome(id));
@@ -757,6 +760,11 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // the offer or without it. A picked time, or the button that stands in for the
   // calendar, needs the card at once.
   const cardWaits = resumed && !booksHeard && !picked && !unread;
+  // Her time comes first, then her details and the payment: while there are
+  // times to pick, the card waits for her tap. With no list to pick from
+  // (unread, or no score on the screen) the card stands, and she picks after
+  // paying.
+  const picksFirst = booking && !noScore && !picked && !unread;
   // With no open time left her score says so and the card goes. With no score on
   // the screen the card stays, and its pay step says it.
   const noPay = useCallback((why: NoPay) => {
@@ -1280,6 +1288,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             unread={unread}
             picked={picked}
             onPick={setPicked}
+            onNoneLeft={() => setUnread(true)}
             together={together}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
             range={a.budget}
@@ -1422,7 +1431,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // card comes when she asks for the times. Or it is telling
           // her that new times open soon: there is no booking until then.
           null
-        ) : cardWaits ? null : hasReport ? (
+        ) : cardWaits || picksFirst ? null : hasReport ? (
           <BookingPlace onReach={reachForm}>
             {inOffer(<ScheduleClient
               {...BOOKING_CARD}

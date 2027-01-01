@@ -68,17 +68,20 @@ function loadCashfree(): Promise<Cashfree> {
   return cashfree;
 }
 
+/** The time she has on her screen: `pick` from the booking card, with what Cal.com needs, or `slot`, the kept one the server showed. */
+export type Chosen = { pick?: Record<string, unknown>; slot?: string };
+
 /**
  * Her tap on the pay button. "opened": this window is on its way to Cashfree.
  * "failed": no answer, or Cashfree did not open. Anything else is the server's
  * answer, and no payment page is opened. Never rejects.
  */
-export async function startPayment(leadId: string): Promise<FeeState | "opened" | "failed"> {
+export async function startPayment(leadId: string, chosen: Chosen = {}): Promise<FeeState | "opened" | "failed"> {
   try {
     const answer = (await askServer("/api/call-fee/order", PAY_WAIT_MS, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ leadId, termsAccepted: true, pageUrl: `${window.location.origin}${window.location.pathname}` }),
+      body: JSON.stringify({ leadId, ...chosen, termsAccepted: true, pageUrl: `${window.location.origin}${window.location.pathname}` }),
     })) as OrderStart;
     if (typeof answer?.state !== "string") return "failed";
     if (answer.state !== "ready") return answer;

@@ -9,6 +9,7 @@ import { DAY_MS, FEE_CARD_KINDS, FEE_VALID_MS, HOUR_MS, MINUTE_MS, type FeeCardK
 import {
   actOnFee, bookFee, cancelFee, feeLiveSince, feePhoneKey, markNoTime, moveFee, readFees, readLive, recordOrder, settlePaid, waiveFee,
 } from "./call-fee-store.ts";
+import { unsurePicks } from "./call-pick.ts";
 import {
   FEE_TAP_REFUSALS, FEES_NOT_READ, doFeeTap, feeDesk, parseFeeTap, phoneOfLead, readDeskFees, withCallFee,
   type FeeDesk, type FeeDeskCard, type FeePerson, type FeeTap,
@@ -28,7 +29,7 @@ const ROWS: FeePerson[] = [
 
 const her = async () => ({ leadId: LEAD, phoneKey: await feePhoneKey(PHONE) });
 const desk = async (t: TestDb, now = NOW, rows = ROWS): Promise<FeeDesk> =>
-  feeDesk(await readLive(t.db, now), { rows: () => rows, keyOf: (p) => feePhoneKey(p), now });
+  feeDesk({ ...(await readLive(t.db, now)), unsure: await unsurePicks(t.db, now) }, { rows: () => rows, keyOf: (p) => feePhoneKey(p), now });
 const only = async (t: TestDb, now = NOW): Promise<FeeDeskCard> => {
   const { cards } = await desk(t, now);
   assert.equal(cards.length, 1, `one card, got ${cards.map((c) => c.kind).join() || "none"}`);
@@ -58,6 +59,13 @@ const book = async (t: TestDb, uid: string, startMs: number, now = NOW) => bookF
 
 /** One woman in each case, and the moment his card shows. */
 const CASES: Record<FeeCardKind, () => Promise<{ t: TestDb; now: number }>> = {
+  booking_unsure: async () => {
+    const t = await paid();
+    await unsurePicks(t.db, NOW);
+    t.sqlite.exec(`INSERT INTO call_picks (lead_id, order_id, slot, details, state, picked_at, asked_at, looked_at)
+      VALUES ('${LEAD}', '${ORDER}', '${new Date(NOW + 30 * HOUR_MS).toISOString()}', '{}', 'asked', ${NOW}, ${NOW}, ${NOW})`);
+    return { t, now: NOW + MINUTE_MS };
+  },
   paid_twice: async () => {
     const t = await paid();
     await pay(t, 1);
@@ -98,6 +106,7 @@ const CASES: Record<FeeCardKind, () => Promise<{ t: TestDb; now: number }>> = {
 // ── The cards ───────────────────────────────────────────────────────────────
 
 const WANT: Record<FeeCardKind, { title: string; buttons: string[]; wa: boolean; refund: boolean }> = {
+  booking_unsure: { title: "Paid, booking not confirmed", buttons: ["Done"], wa: true, refund: false },
   paid_twice: { title: `Paid twice, refund ${CALL_FEE_TEXT}`, buttons: ["I refunded it"], wa: false, refund: true },
   no_time_suits: { title: "No open time suits her", buttons: ["I refunded it", "Done (I added a time)"], wa: true, refund: true },
   refund_offer: { title: `Refund ${CALL_FEE_TEXT}`, buttons: ["I refunded it", "Keep it for a new time"], wa: false, refund: true },
@@ -314,6 +323,16 @@ test("actOnFee and the desk agree: a refund he wrote down opens nothing", async 
   assert.deepEqual(await desk(t, NOW + HOUR_MS), { cards: [], calls: [] });
 });
 
+test("a booking nobody can confirm: no card in the first half minute, other words once it is not in Cal.com, none once it is booked", async () => {
+  const { t } = await CASES.booking_unsure();
+  assert.deepEqual((await desk(t, NOW + 29_000)).cards, []);
+  assert.match((await only(t, NOW + 30_000)).why, /^She paid ₹\d+\. Cal\.com has not confirmed her time, tomorrow at 5:30 pm\. She expects it on WhatsApp\./);
+  t.sqlite.exec("UPDATE call_picks SET state = 'not_made'");
+  assert.match((await only(t, NOW + HOUR_MS)).why, /is not in Cal\.com\. Her page shows the calendar again\. Ask her to pick a time\.$/);
+  await book(t, "bk_1", NOW + DAY_MS);
+  assert.deepEqual((await desk(t, NOW + HOUR_MS)).cards, []);
+});
+
 // ── The feed ────────────────────────────────────────────────────────────────
 
 test("her card carries the fee of its own call, and a call booked before the fee says so", async () => {
@@ -365,7 +384,7 @@ test("'I missed this call' is not on the card of a woman who joined", async () =
 test("with no fee on record a card is the very same card, and there is nothing to show", async () => {
   const t = await testDb();
   const fees = await readDeskFees(t.db, NOW);
-  assert.deepEqual(fees, { fees: [], bookings: [], since: 0 });
+  assert.deepEqual(fees, { fees: [], bookings: [], since: 0, unsure: new Map() });
   assert.deepEqual(await desk(t), { cards: [], calls: [] });
   const cards = [{ key: "a", bookingUid: "bk_1", stage: "booked" }, { key: "b", bookingUid: "", stage: "lead" }];
   cards.forEach((c) => assert.equal(withCallFee(c, { calls: new Map(), since: 0, bookedAt: new Date(NOW).toISOString() }), c));

@@ -297,6 +297,15 @@ class Visit {
     await this.submit();
     if (this.o.reduced === false) this.wait();
     assert.ok(this.card("ScoreReport"), "her score is showing");
+    this.pickTime();
+  }
+  /** Taps the first open time, when the calendar is up and none is picked yet. */
+  pickTime() {
+    const score = this.card("ScoreReport");
+    const first = score?.mode === "book" && !score.talkFirst && !score.picked ? (score.times as string[])[0] : undefined;
+    if (!first) return;
+    (score!.onPick as (iso: string) => void)(first);
+    this.render();
   }
 }
 
@@ -453,7 +462,9 @@ test("a sent quiz leaves no taps on the phone to reopen; a fresh quiz is allowed
 
 const talkFirst = (v: Visit) => typeof v.card("ScoreReport")!.talkFirst === "function";
 /** Everything under the score that belongs to the booking. */
-const bookingShown = (v: Visit) => [!!v.card("BookingPlace"), !!v.card("ScheduleClient")];
+const cardsNow = (v: Visit) => [!!v.card("BookingPlace"), !!v.card("ScheduleClient")];
+/** The same, once she has picked a time where there is one to pick. */
+const bookingShown = (v: Visit) => { v.pickTime(); return cardsNow(v); };
 
 // ── What she can invest (28-Dec-2026: three ranges and "Not right now") ─────
 
@@ -557,9 +568,9 @@ test("taps saved before 28-Dec-2026: the budget question is asked again, her oth
 /** What stands under her score: which cards, and what they are told, less her
  *  answers for the sheet and her lead id. */
 const screens = (v: Visit) => {
-  const { score100, hits, markers, onPick, talkFirst: ask, under, ...score } = v.card("ScoreReport")!;
+  const { score100, hits, markers, onPick, onNoneLeft, talkFirst: ask, under, ...score } = v.card("ScoreReport")!;
   const { extraAnswers, existingLeadId, ...card } = v.card("ScheduleClient") ?? {};
-  void [score100, hits, markers, onPick, under, extraAnswers, existingLeadId];
+  void [score100, hits, markers, onPick, onNoneLeft, under, extraAnswers, existingLeadId];
   return { score, asksToTalk: typeof ask === "function", card, shown: bookingShown(v) };
 };
 
@@ -597,6 +608,8 @@ test("her score changes no screen: a low and a high score with the same money an
     for (const n of [20, 90]) {
       const v = new Visit({ link: "dq_1_test", row: { found: true, gate, patternScore: n, score: n } });
       await v.settle();
+      await v.settle();
+      v.pickTime();
       assert.equal(v.card("ScoreReport")!.score100, n);
       seen.push(screens(v));
     }
@@ -619,6 +632,7 @@ test("back on her link: the server's answer replaces what her phone kept, in eit
     if (kept) device.setItem("decode_gate_outcome", JSON.stringify({ leadId: "dq_1_test", outcome: kept }));
     const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43, gate }, samePhone: true });
     await v.settle();
+    await v.settle();
     const said = `${kept} on the phone, "${gate}" from the server`;
     assert.equal(v.card("ScoreReport")!.mode, mode, said);
     assert.deepEqual(bookingShown(v), [mode === "book", mode === "book"], said);
@@ -630,6 +644,8 @@ test("back on her link after 'No' to the thyroid question: the booking card know
   for (const askThyroid of [true, undefined]) {
     const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43, gate: "", ...(askThyroid ? { askThyroid } : {}) } });
     await v.settle();
+    await v.settle();
+    v.pickTime();
     assert.equal(v.card("ScheduleClient")!.presetThyroid === "No", !!askThyroid);
   }
 });
@@ -680,6 +696,33 @@ test("a calendar that could not be read, or holds a time, leaves the booking whe
     assert.equal(v.card("ScoreReport")!.unread, !read, JSON.stringify(calendar));
     assert.deepEqual(bookingShown(v), [true, true], JSON.stringify(calendar));
   }
+});
+
+test("one order of steps: she picks her time, and only then come her details and the payment", async () => {
+  const link = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 } });
+  await link.settle();
+  await link.settle();
+  assert.deepEqual(cardsNow(link), [false, false], "the calendar alone");
+  assert.equal(link.card("ScoreReport")!.picked, "");
+  link.pickTime();
+  assert.deepEqual(cardsNow(link), [true, true]);
+  assert.equal(link.card("ScheduleClient")!.slot, OPEN_TIME);
+  // No list to pick from: the card stands, and she picks after paying.
+  const unread = new Visit({ calendar: "down" });
+  await unread.toScore([]);
+  assert.deepEqual([...cardsNow(unread), unread.card("ScheduleClient")!.slot], [true, true, undefined]);
+  // Every time passed while the page was open: the same.
+  const old = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 } });
+  await old.settle();
+  await old.settle();
+  (old.card("ScoreReport")!.onNoneLeft as () => void)();
+  await old.settle();
+  assert.deepEqual(cardsNow(old), [true, true]);
+  // Her score is not on the screen, so there is no calendar over the card.
+  const plain = new Visit({ link: "dq_1_test", row: { found: true, patternScore: null } });
+  await plain.settle();
+  await plain.settle();
+  assert.deepEqual(cardsNow(plain), [true, true]);
 });
 
 // ── "Talk at home first." ───────────────────────────────────────────────────
@@ -740,6 +783,7 @@ test("back on her link: the booking as today, whatever her row says about a part
   for (const [row, booked] of [[{ found: true, patternScore: 43 }, false], [{ found: true, patternScore: 43, partnerOnCall: "no" }, false], [{ found: true, patternScore: 43, booked: true }, true]] as const) {
     const v = new Visit({ link: "dq_1_test", row });
     await v.settle();
+    await v.settle();
     assert.equal(talkFirst(v), false);
     assert.deepEqual(bookingShown(v), booked ? [false, false] : [true, true]);
   }
@@ -750,6 +794,7 @@ test("back on her link: \"You decide together\" follows the answer her phone kep
     device = memory();
     rememberMoneyDecision(kept, Date.now(), device);
     const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, samePhone: true });
+    await v.settle();
     await v.settle();
     assert.equal(v.card("ScoreReport")!.together, together, kept);
     assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true], kept);
@@ -782,21 +827,20 @@ test("books offered: the offer once, inside the one place a tapped time lands, w
     assert.deepEqual([offer.noReport, offer.over, offer.id], [noReport, false, undefined], report);
     assert.equal((offer.children as El).props, v.card("ScheduleClient"));
     assert.equal(v.card("ScheduleClient")!.bare, true);
-    (v.card("ScoreReport")!.onPick as (iso: string) => void)(OPEN_TIME);
-    await v.settle();
     assert.equal(v.card("ScheduleClient")!.slot, OPEN_TIME);
-    assert.equal(count(v, "CallOffer"), 1);
-    assert.deepEqual([offer.heading, offer.time, v.card("CallOffer")!.time], ["h1", "", timeLabel(OPEN_TIME)]);
+    assert.deepEqual([offer.heading, offer.time], ["h1", timeLabel(OPEN_TIME)]);
   }
   const back = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON });
   await back.settle();
   await back.settle();
+  back.pickTime();
   assert.deepEqual([count(back, "CallOffer"), back.card("CallOffer")!.noReport], [1, false], "on her link, with nothing kept on this device");
   for (const [report, noReport] of [[NO_REPORT, true], ["Yes, but it is older", false]] as const) {
     await new Visit({ books: ON }).toScore([report]);
     const samePhone = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON, samePhone: true });
     await samePhone.settle();
     await samePhone.settle();
+    samePhone.pickTime();
     assert.equal(samePhone.card("CallOffer")!.noReport, noReport, `${report}: kept on this device at the gate`);
   }
 });
@@ -810,6 +854,7 @@ test("no pay button, no offer: both not-nows, talk at home first, no free time, 
     if (!talkFirst(v)) continue;
     (v.card("ScoreReport")!.talkFirst as () => void)();
     await v.settle();
+    v.pickTime();
     assert.equal(count(v, "CallOffer"), 1, "once she has asked for the times");
   }
   const full = new Visit({ books: ON, calendar: { times: [] } });
@@ -862,9 +907,10 @@ test("back on her link: the booking card waits for the books answer, with or wit
       assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1, "asked as the link opens");
       await v.settle();
       await v.settle();
-      assert.deepEqual(bookingShown(v), [false, false], "not drawn before the answer");
+      assert.deepEqual(cardsNow(v), [false, false], "not drawn before the answer");
       say(answer);
       await v.settle();
+      v.pickTime();
       assert.deepEqual([count(v, "BookingPlace"), count(v, "ScheduleClient"), count(v, "CallOffer")], [1, 1, offered], JSON.stringify([row, answer]));
       assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1);
     }
@@ -876,7 +922,7 @@ test("back on her link: a picked time, or no calendar to pick from, does not wai
   const v = new Visit(link);
   await v.settle();
   await v.settle();
-  assert.deepEqual(bookingShown(v), [false, false]);
+  assert.deepEqual(cardsNow(v), [false, false]);
   (v.card("ScoreReport")!.onPick as (iso: string) => void)(OPEN_TIME);
   await v.settle();
   assert.deepEqual(bookingShown(v), [true, true]);

@@ -65,9 +65,10 @@ test("a call fee is told by its order id, after the signature and the plan forms
   const start = at("if (isFeeOrderId(payment.refId)) {");
   const end = at("if (processedOrders.has(payment.refId)) {");
   assert.ok(at("sig === 'mismatch'") < start && at("isPlanEvent(body)") < start);
-  for (const later of ["processedOrders.add(", "recordPaymentInSheet({", "recordPayment(", "sendPaymentSale(", "after("]) assert.ok(end < at(later), later);
+  for (const later of ["processedOrders.add(", "recordPaymentInSheet({", "recordPayment(", "sendPaymentSale("]) assert.ok(end < at(later), later);
   const branch = post.slice(start, end);
   assert.match(branch, /settlePaid\(/);
+  assert.deepEqual(branch.match(/after\(.*/g), ["after(() => bookOnFee(payer.leadId, orderId))"], "after the answer: her call, and nothing else");
   assert.match(branch, /status: 500/, "Cashfree sends it again");
   assert.equal((CODE.match(/status: 500/g) ?? []).length, 1, "nothing else asks for a repeat");
 });

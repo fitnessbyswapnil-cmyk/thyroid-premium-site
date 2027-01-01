@@ -4,22 +4,21 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Cal, { getCalApi } from "@calcom/embed-react";
 import { CAL_UI_CONFIG } from "@/lib/cal-theme";
-import { getFbc as getFbcCookie, getFbp, getVisitorId, getUtmParams } from "@/lib/tracking";
-import { getFbc as getFbcCached } from "../lib/analytics";
+import { readBookingSignals } from "../lib/booking-signals";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import BookShelf from "../components/BookShelf";
 import { CALL_FEE_TEXT } from "../lib/pricing";
 import { BOOKS_WAIT_MS, booksOn, keepBooksLead } from "@/lib/book-shelf";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
-import { calMetadataConfig, calUtmEntries } from "@/lib/cal-metadata";
-import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
+import { calMetadataConfig } from "@/lib/cal-metadata";
+import { handoffStore, readHandoff, writeHandoff } from "@/lib/booking-handoff";
 import { bookingHeading, bookingLinkParams, leadLinkSnippet, openedFromLink } from "@/lib/lead-link";
 import { recordingOkLabel } from "@/lib/consent-wording";
 import { isSlot, timeLabel } from "@/lib/free-times";
 import type { FeeState } from "@/lib/fee-state";
 import {
-  CHECK_EVERY_MS, LOADING, askAccess, booksUnder, idsToAsk, nextView, noTimeText, pickTimeHeading, savedDetailsAreHers, saysPaid,
+  CHECK_EVERY_MS, LOADING, askAccess, bookedWords, booksUnder, followBooking, idsToAsk, nextView, noTimeText, notBookedLine, pickTimeHeading, savedDetailsAreHers, saysPaid,
   type Ids, type View,
 } from "@/lib/session-booked-view";
 import FeeScreen, { ChatLink, Waiting } from "./FeeScreen";
@@ -138,28 +137,8 @@ function CalcomStep({
   // arrives via the Meta pixel but your server is sending an empty fbc", worth
   // an estimated +0.7 on Schedule's match quality.
   //
-  // Read once, on the client. The cookie is the real _fbc; the cached value is
-  // rebuilt from the fbclid she landed with, for the phone that blocks it.
-  //
-  // utm is the ad link she landed with (DATA-02): the five UTM values, each cut
-  // to 200 characters. The booking webhook writes them to her Leads row, and
-  // only into cells that are still empty. No Meta event reads them. Read in its
-  // own try, so a browser that refuses the UTM read still hands over the three
-  // signals above exactly as before.
-  const [adSignals] = useState(() => {
-    if (typeof window === "undefined") return { fbc: "", fbp: "", visitor_id: "", utm: calUtmEntries({}) };
-    let utm = calUtmEntries({});
-    try {
-      utm = calUtmEntries(getUtmParams());
-    } catch {
-      /* blocked storage: no UTM on this booking */
-    }
-    try {
-      return { fbc: getFbcCookie() || getFbcCached(), fbp: getFbp(), visitor_id: getVisitorId(), utm };
-    } catch {
-      return { fbc: "", fbp: "", visitor_id: "", utm };
-    }
-  });
+  // Read once, on the client (app/lib/booking-signals.ts).
+  const [adSignals] = useState(readBookingSignals);
 
   useEffect(() => {
     let cancelled = false;
@@ -199,36 +178,11 @@ function CalcomStep({
             data?.confirmedEvent?.uid ||
             "";
 
-          let dateStr = "";
-          let timeStr = "";
-          // Formatted in India time, not the device's own zone. These strings
-          // are shown on /booking-confirmed under "India Standard Time" and
-          // turned into the Google Calendar link there (pinned to
-          // Asia/Kolkata). A phone set to another zone used to get them in its
-          // own local time.
-          if (startTime) {
-            const dt = new Date(startTime);
-            if (!isNaN(dt.getTime())) {
-              dateStr = dt.toLocaleDateString("en-IN", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-                timeZone: "Asia/Kolkata",
-              });
-              timeStr = dt.toLocaleTimeString("en-IN", {
-                hour: "2-digit",
-                minute: "2-digit",
-                hour12: true,
-                timeZone: "Asia/Kolkata",
-              });
-            }
-          }
-
           // Hand off to the parent, which stores the booking for the booked
           // page (lib/booking-handoff) and opens /booking-confirmed (where
           // Schedule fires on page load). Schedule is NOT fired here.
-          onBooked(dateStr, timeStr, uid);
+          const { date, time } = bookedWords(startTime);
+          onBooked(date, time, uid);
         },
       });
     })();
@@ -364,6 +318,12 @@ export default function SessionBooked() {
   // The time she picked under her score, once the calendar says it is still
   // open. "" when there is none to pass, null while that is being asked.
   const [slot, setSlot] = useState<string | null>(null);
+  // Her booking takes long: she is told that her time is confirmed on WhatsApp.
+  const [late, setLate] = useState(false);
+  // Counts her returns with Back: a booking is followed anew after each.
+  const [returns, setReturns] = useState(0);
+  // A call booked for her minutes ago opens the booked page once in this tab.
+  const [toBookedPage, setToBookedPage] = useState(() => !readHandoff(handoffStore(), Date.now()));
   // She came on a link with her lead id (WhatsApp), not from the booking card.
   const [fromLink, setFromLink] = useState(false);
   // Whether the 4 books are offered. null until the server says so or
@@ -423,6 +383,22 @@ export default function SessionBooked() {
 
     return () => clearTimeout(t);
   }, [ask]);
+
+  // Back from the booked page or from Cashfree, the browser may show this page as
+  // she left it. What she sees then comes from the server again.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      submittedRef.current = false;
+      setLate(false);
+      setToBookedPage(!readHandoff(handoffStore(), Date.now()));
+      setReturns((n) => n + 1);
+      setView(LOADING);
+      void ask(ids);
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, [ids, ask]);
 
   // ── After the answer ─────────────────────────────────────────────────────────
   // A payment on its way is asked about again until it is settled or two
@@ -499,10 +475,43 @@ export default function SessionBooked() {
     window.location.href = "/booking-confirmed";
   }, [step1Data]);
 
+  // ── Her picked time is booked ────────────────────────────────────────────────
+  // While the server says "booking" the page follows it there and shows no
+  // calendar, whatever brought her here: the way back from a payment, her tap
+  // with a fee still open, a reload, a second tab or Back. A call booked for her
+  // minutes ago is asked for once, so that the booked page opens, unless this
+  // tab has shown it already.
+  const justBooked = view.screen === "booked" && view.answer?.state === "booked" && view.answer.justMade === true && toBookedPage;
+  const following = view.screen === "booking" || justBooked;
+  useEffect(() => {
+    if (!following) return;
+    let stopped = false;
+    void followBooking(ids, {
+      late: () => (justBooked ? setToBookedPage(false) : setLate(true)),
+      ended: (answer) => {
+        setToBookedPage(false);
+        take(answer);
+      },
+      stopped: () => stopped,
+    }).then((booking) => {
+      if (!booking || stopped) return;
+      const { date, time } = bookedWords(booking.start);
+      handleBooked(date, time, booking.uid);
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [following, justBooked, returns, ids, take, handleBooked]);
+
   const paid = saysPaid(view.answer);
   const shelf = booksUnder(view);
+  const opened = view.screen === "open";
+  const notBooked = view.answer?.state === "open" ? view.answer.notBooked : undefined;
+  // A time that Cal.com called taken is not offered again.
+  const offered = notBooked === "taken" ? "" : slot;
+  const notBookedWords = notBookedLine(notBooked, { paid, slot: offered ?? "" });
   const waiting = view.screen === "loading" || view.screen === "not_now" ||
-    (view.screen === "pay" && books === null) || (view.screen === "open" && (books === null || slot === null));
+    (view.screen === "pay" && books === null) || (opened && (books === null || slot === null));
 
   return (
     <main
@@ -530,24 +539,25 @@ export default function SessionBooked() {
           transform: show ? "translateY(0)" : "translateY(18px)",
         }}
       >
-        {view.screen !== "booked" && <ProgressStepper activeStep={1} />}
+        {view.screen !== "booked" && view.screen !== "booking" && <ProgressStepper activeStep={1} />}
 
         {waiting && <Waiting>Opening your calendar…</Waiting>}
 
-        <FeeScreen
+        {justBooked ? <Waiting>Booking your time…</Waiting> : <FeeScreen
           view={view}
           leadId={ids.leadId}
           books={books}
+          late={late}
           onState={take}
           onPay={() => setView((was) => ({ ...was, screen: "pay" }))}
           onAskAgain={() => {
             setView(LOADING);
             void ask(ids);
           }}
-        />
+        />}
 
         <AnimatePresence mode="wait">
-          {view.screen === "open" && books !== null && slot !== null && (
+          {opened && books !== null && slot !== null && (
           <motion.div
             key="booking"
             initial={{ opacity: 0, y: 16 }}
@@ -555,6 +565,11 @@ export default function SessionBooked() {
             exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
           >
+            {notBookedWords && (
+              <p role="status" className="mb-5 text-center text-[length:var(--fs-2xs)] font-semibold leading-[var(--lh-body)] text-[#241f1a]">
+                {notBookedWords}
+              </p>
+            )}
             {/* With the books offered: one heading, then the calendar. */}
             {books ? (
               <div className="mb-5 text-center">
@@ -562,10 +577,10 @@ export default function SessionBooked() {
                   className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
                   style={{ fontFamily: "var(--font-display), Georgia, serif" }}
                 >
-                  {pickTimeHeading({ paid, slot })}
+                  {pickTimeHeading({ paid, slot: offered ?? "" })}
                 </h2>
                 {paid && <p className="mt-2 text-[length:var(--fs-base)] text-[#5d544a]">Your {CALL_FEE_TEXT} is received.</p>}
-                {slot && <p data-clarity-mask="true" className="mt-2 text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{timeLabel(slot)}</p>}
+                {offered && <p data-clarity-mask="true" className="mt-2 text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{timeLabel(offered)}</p>}
               </div>
             ) : (
             /* Place-held confirmation — unmistakable, then the calendar. */
@@ -583,11 +598,11 @@ export default function SessionBooked() {
                   </svg>
                 </div>
                 <p className="text-[length:var(--fs-3xs)] font-bold" style={{ color: "var(--t1)" }}>
-                  {bookingHeading(step1Data?.name, { fromLink, slot })}
+                  {bookingHeading(step1Data?.name, { fromLink, slot: offered ?? "" })}
                 </p>
               </div>
-              <p data-clarity-mask={slot ? "true" : undefined} className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
-                {slot ? `Confirm your time below: ${timeLabel(slot)}.` : "Pick your call time below."}
+              <p data-clarity-mask={offered ? "true" : undefined} className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
+                {offered ? `Confirm your time below: ${timeLabel(offered)}.` : "Pick your call time below."}
               </p>
               <p className="mt-1.5 text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>
                 After booking, send your latest thyroid reports (TSH, T3, T4) on WhatsApp — Swapnil reviews them personally before your call.
@@ -603,7 +618,7 @@ export default function SessionBooked() {
               recordingOk={recordingOk}
               leadId={ids.leadId}
               orderId={ids.orderId}
-              slot={slot}
+              slot={offered ?? ""}
               headed={!books}
             />
 

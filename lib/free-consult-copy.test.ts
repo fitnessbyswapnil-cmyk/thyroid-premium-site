@@ -15,6 +15,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { bookedWords } from "./session-booked-view.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -140,11 +141,10 @@ test("the homepage has a footer with the privacy link, in this page's own ink", 
   assert.ok(page.indexOf("<footer") > page.indexOf("<FAQSection />"), "the footer closes the page");
 });
 
-test("the confirmation page lets her move the slot, as Cal.com does", () => {
+test("the confirmation page does not bring up another time, and never says that she cannot move the slot", () => {
   const live = code(read("app/booking-confirmed/page.tsx"));
   assert.doesNotMatch(live, /rescheduling is not\s+possible/);
-  // Since 19-Dec-2026 one short line at the foot of the page.
-  assert.match(live, /Can&rsquo;t make it\? Reschedule from your confirmation email\./);
+  assert.doesNotMatch(live, /reschedul|can&rsquo;t make it|cannot be (moved|changed)/i);
 });
 
 test("the confirmation page carries no untraceable quotes, no em dash, and a video that waits for her tap", () => {
@@ -159,17 +159,11 @@ test("the confirmation page carries no untraceable quotes, no em dash, and a vid
 });
 
 test("the calendar page formats the slot in India time", () => {
-  const sb = read("app/session-booked/page.tsx");
-  const live = code(sb);
-  assert.match(live, /Opening your calendar…/);
-  // Both halves of the slot: shown under "India Standard Time" on
-  // /booking-confirmed and posted to /api/booking.
-  for (const call of ["toLocaleDateString", "toLocaleTimeString"]) {
-    const at = sb.indexOf(`dt.${call}("en-IN", {`);
-    assert.ok(at > -1, `${call} not found`);
-    const opts = sb.slice(at, sb.indexOf("});", at));
-    assert.match(opts, /timeZone: "Asia\/Kolkata"/, `${call} must not use the device's zone`);
-  }
+  assert.match(code(read("app/session-booked/page.tsx")), /Opening your calendar…/);
+  // Both halves of the slot, shown under "India Standard Time" on
+  // /booking-confirmed: 7:30 pm UTC on Thursday is Friday 1 am in India.
+  assert.deepEqual(bookedWords("2026-12-31T19:30:00.000Z"), { date: "Friday, 1 January 2027", time: "01:00 am" });
+  for (const none of ["", "soon"]) assert.deepEqual(bookedWords(none), { date: "", time: "" });
 });
 
 test("one step model from the score to the calendar", () => {

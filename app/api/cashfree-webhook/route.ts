@@ -59,7 +59,8 @@
  *     when the link/form tab issues its own)
  */
 import { NextRequest, NextResponse, after } from 'next/server'
-import { isFeeOrderId } from '@/lib/call-fee'
+import { bookOnFee } from '@/lib/book-on-fee'
+import { isFeeOrderId, parseFeeOrderId } from '@/lib/call-fee'
 import { feePhoneKey, settlePaid } from '@/lib/call-fee-store'
 import { getLedgerDb, recordPayment } from '@/lib/ledger'
 import { PLACEHOLDER_EMAIL } from '@/lib/server-tracking'
@@ -402,6 +403,11 @@ export async function POST(req: NextRequest) {
         const amount = Number((body as { data?: { order?: { order_amount?: unknown } } }).data?.order?.order_amount ?? payment.amount)
         const fee = await settlePaid(db, { orderId: payment.refId, amount, paidAt: now, now, phoneKey: await feePhoneKey(payment.phone) })
         console.log(`[cashfree-webhook] call fee ref=${refForLog(payment.refId)}: ${fee}`)
+        // The time she picked is booked here as well: she may have paid in her
+        // UPI app and never come back to the page.
+        const orderId = payment.refId
+        const payer = fee === 'paid' ? parseFeeOrderId(orderId) : null
+        if (payer) after(() => bookOnFee(payer.leadId, orderId))
         return NextResponse.json({ received: true, fee })
       } catch (err) {
         console.error('[cashfree-webhook] call fee not written, asking Cashfree to send it again:', err instanceof Error ? err.message : String(err))

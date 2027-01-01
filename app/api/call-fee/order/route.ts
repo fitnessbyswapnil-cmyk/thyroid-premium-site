@@ -1,18 +1,24 @@
 /**
  * POST /api/call-fee/order
- * Body: { leadId, termsAccepted: true, pageUrl? }
+ * Body: { leadId, termsAccepted: true, pageUrl?, pick?, slot? }
  *
  * Her tap on the pay button. Answers an OrderStart (lib/fee-state.ts): "ready"
  * with the order id and Cashfree's session id, or the state that stands before
  * a payment. The amount is the server's; nothing in the body sets it. 400 when
  * the Terms were not accepted or there is no lead id.
  *
+ * The time she has on her screen comes with the tap and is tied to this order
+ * before she can pay it (lib/call-pick.ts): `pick` from the booking card, with
+ * what Cal.com needs, or `slot`, the kept time the pay screen shows. One that
+ * cannot be used counts as none.
+ *
  * When an order is ready, her acceptance of the Terms is stored after the
  * answer (lib/legal/acceptance.ts).
  */
 import { NextRequest, NextResponse, after } from "next/server";
+import { readPick } from "@/lib/call-pick";
 import { startOrder } from "@/lib/fee-state";
-import { feeRequestBody, feeStateDeps } from "@/lib/fee-state-live";
+import { MAX_ORDER_CHARS, feeRequestBody, feeStateDeps } from "@/lib/fee-state-live";
 import { getLedgerDb } from "@/lib/ledger";
 import { recordAcceptance } from "@/lib/legal/acceptance";
 
@@ -20,11 +26,13 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   const at = Date.now();
-  const body = await feeRequestBody(req);
+  const body = await feeRequestBody(req, MAX_ORDER_CHARS);
   if (!body) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   if (body.termsAccepted !== true) return NextResponse.json({ error: "terms_not_accepted" }, { status: 400 });
 
-  const start = await startOrder({ leadId: body.leadId }, feeStateDeps());
+  const pick = body.pick && typeof body.pick === "object" ? readPick({ ...body.pick, leadId: body.leadId }, at) : null;
+  const slot = typeof body.slot === "string" ? body.slot : "";
+  const start = await startOrder({ leadId: body.leadId, pick, slot }, feeStateDeps());
   if (start.state === "ready") {
     const accepted = {
       leadId: body.leadId,

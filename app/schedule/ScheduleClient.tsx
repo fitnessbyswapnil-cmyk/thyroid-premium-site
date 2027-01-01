@@ -29,6 +29,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { pushDL } from "@/app/lib/analytics";
+import { readBookingSignals } from "@/app/lib/booking-signals";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
@@ -206,6 +207,10 @@ export default function ScheduleClient({
   const [booked, setBooked] = useState(false);
   // The details of the last save, so a second tap does not send them again.
   const saved = useRef("");
+  // The time she picked, with what Cal.com needs to book it. It goes with the
+  // order she pays, so it is booked when her payment is through and she picks it
+  // once (lib/call-pick.ts). null: she picks on the calendar after paying.
+  const pick = useRef<Record<string, unknown> | null>(null);
   // The recording question. Optional and never pre-ticked: an empty box is a
   // "no", and it never stops the booking.
   const [recordingOk, setRecordingOk] = useState(false);
@@ -301,6 +306,12 @@ export default function ScheduleClient({
       body: JSON.stringify({ leadId, kind: "call_recording", granted: recordingOk, phone: phoneDigits }),
     }).catch(() => {});
 
+    pick.current = null;
+    if (isSlot(slot)) {
+      const { utm, ...adIds } = readBookingSignals();
+      pick.current = { leadId, slot, name: f.name.trim(), email, phone: phoneDigits, recordingOk, signals: { ...adIds, ...utm } };
+    }
+
     // Same sheet contract as the quiz so the dashboard, cron and WhatsApp
     // sequences read identical headers. Unasked fields post as "" rather than
     // being omitted, so the column mapping can never shift. The order is made
@@ -354,6 +365,14 @@ export default function ScheduleClient({
     const ok = save();
     if (ok) saved.current = now;
     return ok;
+  };
+
+  /** She pays in Chrome or from her WhatsApp link: the pay screen there shows the time kept here, or none. */
+  const keepPick = (tries = 3) => {
+    const body = JSON.stringify(pick.current ?? { leadId, slot: "" });
+    const again = () => { if (tries > 1) setTimeout(() => keepPick(tries - 1), 1500); };
+    fetch("/api/call-fee/pick", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body })
+      .then((r) => { if (!r.ok) again(); }, again);
   };
 
   /**
@@ -579,6 +598,8 @@ export default function ScheduleClient({
               askThyroid={presetThyroid === NO_THYROID_ANSWER}
               timePicked={!!pickedTime}
               beforePay={beforePay}
+              chosen={() => (pick.current ? { pick: pick.current } : {})}
+              beforeLeave={() => keepPick()}
               onState={onState}
               onNoPay={onNoPay}
             />

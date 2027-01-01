@@ -40,7 +40,7 @@ export type BookingHandoff = { uid: string; name: string; date: string; time: st
 type HandoffStore = Pick<Storage, "getItem" | "setItem">;
 
 /** This tab's sessionStorage, or null where the browser refuses it. */
-export function handoffStore(): HandoffStore | null {
+export function handoffStore(): (HandoffStore & Pick<Storage, "removeItem">) | null {
   try {
     return typeof window === "undefined" ? null : window.sessionStorage;
   } catch {

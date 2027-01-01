@@ -93,7 +93,9 @@ test("no file that works out money reads the fee, and the feed hands it over bes
 test("his taps reach the fee's own tables and nothing else: no sheet cell, event, message or call to Cashfree", () => {
   const code = ["lib/fee-desk.ts", "app/api/admin/call-fee/route.ts"].map(read).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
   const from = [...code.matchAll(/from "([^"]+)"/g)].map((m) => m[1]).filter((m) => !/fee|pricing|next\/server/.test(m));
-  assert.deepEqual([...new Set(from)].sort(), ["../_lib", "./crm-stage.ts", "./lead-lookup.ts", "./ledger.ts", "./next-action.ts", "@/lib/leads-columns", "@/lib/ledger"]);
+  assert.deepEqual([...new Set(from)].sort(), ["../_lib", "./call-pick.ts", "./crm-stage.ts", "./lead-lookup.ts", "./ledger.ts", "./next-action.ts", "@/lib/leads-columns", "@/lib/ledger"]);
+  // Of the picked times the desk only reads which ones have no booking yet.
+  assert.match(code, /import \{ unsurePicks, type UnsurePick \} from "\.\/call-pick\.ts";/);
   assert.doesNotMatch(code, /\bfetch\(|spreadsheets|recordPayment/);
 });
 

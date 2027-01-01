@@ -262,11 +262,22 @@ test("/api/booking-access answers only the fee's state and allowed, and only an 
   assert.doesNotMatch(src, /Paid|Session Date|Booking Status|Gate Outcome|fetch\(|catch/, "no older rule and no read of its own");
 });
 
+test("the pick is kept and never told; it is booked only behind an open fee of the same lead id", () => {
+  const pick = code("app/api/call-fee/pick/route.ts");
+  assert.deepEqual([...pick.matchAll(/NextResponse\.json\((\{[^}]*\})/g)].map((m) => m[1]).filter((x) => !/^\{ ok: (true|false) \}$/.test(x)), []);
+  const book = code("app/api/call-fee/book/route.ts");
+  assert.match(book, /if \(orderId && parseFeeOrderId\(orderId\)\?\.leadId !== leadId\) return reply\(\{ state: "none" \}\);/);
+  assert.match(book, /const work = bookOnFee\(leadId, orderId\);/);
+  const core = code("lib/book-on-fee.ts");
+  assert.match(core, /const on = await feeToBookOn\(\{ leadId, orderId \}, deps\);\s*if \(!on\) return \{ state: "none" \};\s*if \(on === "unreadable"\) return \{ state: "wait" \};/);
+  assert.match(core, /return bookPick\(on\.db, \{ \.\.\.on\.question, open: on\.open \}, now,/);
+});
+
 test("the two call-fee POST routes take a lead id and her yes to the Terms, never an amount", () => {
   for (const f of ["app/api/call-fee/order/route.ts", "app/api/call-fee/no-time/route.ts"]) {
     const src = code(f);
-    assert.match(src, /await feeRequestBody\(req\)/, f);
+    assert.match(src, /await feeRequestBody\(req(, MAX_ORDER_CHARS)?\)/, f);
     assert.doesNotMatch(src, /amount|req\.json\(/i, f);
-    assert.deepEqual([...src.matchAll(/body\.(\w+)/g)].map((m) => m[1]).filter((k) => !["leadId", "termsAccepted", "pageUrl"].includes(k)), [], f);
+    assert.deepEqual([...src.matchAll(/body\.(\w+)/g)].map((m) => m[1]).filter((k) => !["leadId", "termsAccepted", "pageUrl", ...(f.includes("/order/") ? ["pick", "slot"] : [])].includes(k)), [], f);
   }
 });

@@ -6,6 +6,7 @@
 import { after } from "next/server";
 import { getSheetsClient, SHEET_NAME } from "@/app/api/admin/_lib";
 import { HOUR_MS } from "./call-fee.ts";
+import { pickStanding, pickedSlot, tiePick } from "./call-pick.ts";
 import { createFeeOrder, readFeeOrder } from "./fee-cashfree.ts";
 import { FEE_LEAD_COLUMNS } from "./fee-lead.ts";
 import type { FeeStateDeps } from "./fee-state.ts";
@@ -34,17 +35,22 @@ export const feeStateDeps = (): FeeStateDeps => ({
       await sendOwnerAlert(why, null, { dedupeKey: `${why}:${Math.floor(Date.now() / HOUR_MS)}` });
     }),
   now: () => Date.now(),
+  pickedSlot,
+  pickStanding,
+  tiePick,
 });
 
 /** A real body holds a lead id and one page address. */
 const MAX_BODY_CHARS = 4096;
+/** The order's body also holds the time she picked, with five UTM values and two click ids. */
+export const MAX_ORDER_CHARS = 8192;
 
 /** What a call-fee POST carries, or null when it is too large, malformed or has no lead id. */
-export async function feeRequestBody(req: Request): Promise<(Record<string, unknown> & { leadId: string }) | null> {
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_CHARS) return null;
+export async function feeRequestBody(req: Request, max = MAX_BODY_CHARS): Promise<(Record<string, unknown> & { leadId: string }) | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > max) return null;
   try {
     const raw = await req.text();
-    if (raw.length > MAX_BODY_CHARS) return null;
+    if (raw.length > max) return null;
     const body = JSON.parse(raw) as Record<string, unknown> | null;
     return body && isLeadIdShape(body.leadId) ? { ...body, leadId: body.leadId } : null;
   } catch {

@@ -12,6 +12,7 @@
  */
 import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { FEE_CARD_KINDS, feeCards, type BookingKind, type FeeBookingRow, type FeeCard, type FeeCardKind, type FeeRow } from "./call-fee.ts";
+import { unsurePicks, type UnsurePick } from "./call-pick.ts";
 import { ackCard, actOnFee, feePhoneKey, readFees, readLive, waiveFee, type FeeAction } from "./call-fee-store.ts";
 import type { Stage } from "./crm-stage.ts";
 import type { D1Database } from "./ledger.ts";
@@ -125,7 +126,7 @@ const LET_HER_BOOK = "Let her book without the fee";
 
 type Words = Pick<FeeDeskCard, "title" | "why" | "buttons"> & { refund?: true; chat?: true };
 
-function wordsOf(c: FeeCard, fee: FeeRow | undefined, booking: FeeBookingRow | undefined, leadId: string, now: number): Words {
+function wordsOf(c: FeeCard, fee: FeeRow | undefined, booking: FeeBookingRow | undefined, pick: UnsurePick | undefined, leadId: string, now: number): Words {
   const done = (label = "Done"): FeeButton => ({ label, body: { action: "ack", table: c.table, id: c.id, kind: c.kind } });
   const act = (label: string, action: FeeAction): FeeButton => ({ label, body: { action, orderId: c.id } });
   const refunded = act("I refunded it", "refunded");
@@ -136,6 +137,17 @@ function wordsOf(c: FeeCard, fee: FeeRow | undefined, booking: FeeBookingRow | u
   const paidWhen = fee?.paid_at ? when(fee.paid_at, now) : "";
 
   switch (c.kind) {
+    case "booking_unsure": {
+      const time = pick ? when(Date.parse(pick.slot), now) : "";
+      return {
+        title: sum ? "Paid, booking not confirmed" : "Booking not confirmed",
+        why: pick?.open === false
+          ? `${sum ? `She paid ${sum}. ` : ""}Her time, ${time}, is not in Cal.com. Her page shows the calendar again. Ask her to pick a time.`
+          : `${sum ? `She paid ${sum}. ` : ""}Cal.com has not confirmed her time, ${time}. She expects it on WhatsApp. Look in Cal.com, then message her.`,
+        buttons: [done()],
+        chat: true,
+      };
+    }
     case "paid_twice":
       return { title: `Paid twice, refund ${sum}`, why: `She paid the call fee a second time ${paidWhen}. Only one fee is needed.`, buttons: [refunded], refund: true };
     case "no_time_suits":
@@ -204,15 +216,15 @@ async function readSince(db: D1Database): Promise<number> {
   }
 }
 
-/** `since`: when the fee went live, 0 while that is not on record. */
-export type DeskFees = { fees: FeeRow[]; bookings: FeeBookingRow[]; since: number };
+/** `since`: when the fee went live, 0 while that is not on record. `unsure`: times she paid for whose booking is not known, by order id. */
+export type DeskFees = { fees: FeeRow[]; bookings: FeeBookingRow[]; since: number; unsure: ReadonlyMap<string, UnsurePick> };
 
 /** The fees as the desk reads them, or null when they cannot be read. Never throws. */
 export async function readDeskFees(db: D1Database | null, now: number): Promise<DeskFees | null> {
   try {
     if (!db) throw new Error("no database");
-    const [live, since] = await Promise.all([readLive(db, now), readSince(db)]);
-    return { ...live, since };
+    const [live, since, unsure] = await Promise.all([readLive(db, now), readSince(db), unsurePicks(db, now)]);
+    return { ...live, since, unsure };
   } catch (err) {
     console.error("[call-fee] fees not read:", err instanceof Error ? err.message : String(err));
     return null;
@@ -221,19 +233,19 @@ export async function readDeskFees(db: D1Database | null, now: number): Promise<
 
 /** Every card and every call's fee. `rows` is only asked for when there is a card. */
 export async function feeDesk(
-  live: Pick<DeskFees, "fees" | "bookings">,
+  live: Pick<DeskFees, "fees" | "bookings"> & Partial<Pick<DeskFees, "unsure">>,
   o: { rows: () => readonly FeePerson[]; keyOf: (phone: string) => Promise<string>; now: number },
 ): Promise<FeeDesk> {
   const { now } = o;
   const fees = new Map(live.fees.map((f) => [f.order_id, f]));
   const bookings = new Map(live.bookings.map((b) => [b.uid, b]));
-  const open = feeCards(live.fees, live.bookings, now);
+  const open = feeCards(live.fees, live.bookings, now, live.unsure);
   const personOf = open.length ? await peopleOf(open, o.rows(), o.keyOf) : () => null;
 
   const cards = open.map((c): FeeDeskCard => {
     const her = personOf(c);
     const leadId = c.leadId || her?.leadId || "";
-    const { refund, chat, ...words } = wordsOf(c, fees.get(c.id), bookings.get(c.id), leadId, now);
+    const { refund, chat, ...words } = wordsOf(c, fees.get(c.id), bookings.get(c.id), live.unsure?.get(c.id), leadId, now);
     const [first, ...rest] = words.buttons;
     return {
       key: `fee:${c.id}:${c.kind}`,

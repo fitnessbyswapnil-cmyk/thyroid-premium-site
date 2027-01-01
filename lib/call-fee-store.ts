@@ -353,6 +353,25 @@ export async function readSchedule(db: D1Database, uid: string): Promise<"send" 
   return (await first<{ schedule: "send" | "no" }>(db, `SELECT schedule FROM call_fee_bookings WHERE uid = ?1`, uid))?.schedule ?? null;
 }
 
+/** What we know of one booking, or null while Cal.com has not told us about it. */
+export async function bookingStatus(db: D1Database, uid: string): Promise<FeeBookingRow["status"] | null> {
+  return (await first<FeeBookingRow>(db, `SELECT status FROM call_fee_bookings WHERE uid = ?1`, uid))?.status ?? null;
+}
+
+/** Her live booking at this time, as Cal.com's message told us. "" when there is none. */
+export async function bookedAt(db: D1Database, leadId: string, startMs: number): Promise<string> {
+  return (await first<{ uid: string }>(db, `SELECT uid FROM call_fee_bookings WHERE lead_id = ?1 AND start_ms = ?2 AND status = 'booked' LIMIT 1`, leadId, startMs))?.uid ?? "";
+}
+
+/** A new question to Cal.com: his "Done" on an older unconfirmed booking of this fee does not hide the next one. */
+export async function clearUnsureAck(db: D1Database, orderId: string): Promise<void> {
+  await run(
+    db,
+    `UPDATE call_fees SET acked = TRIM(REPLACE(',' || acked || ',', ',booking_unsure,', ','), ',') WHERE order_id = ?1 AND acked LIKE '%booking_unsure%'`,
+    orderId,
+  );
+}
+
 // ── His taps ─────────────────────────────────────────────────────────────────
 
 /** "Let her book without the fee". False when she already has a fee that counts. */

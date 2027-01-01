@@ -177,7 +177,8 @@ test("with a fee already, no order is made", async () => {
 
 test("the database cannot be read: Cashfree is asked, and if that fails too she waits a minute and he is told", async () => {
   const paid = await world({ db: async () => brokenDb(), answers: { [order()]: PAID } });
-  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, paid.deps)).state, "open");
+  // She has paid, and nobody can read whether her time is booked already: not the calendar.
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, paid.deps)).state, "booking");
   for (const db of [async () => brokenDb(), async () => null]) {
     const w = await world({ db });
     assert.equal((await feeState({ leadId: LEAD }, w.deps)).state, "try_again");
@@ -233,6 +234,17 @@ test("the owner's own test call ahead does not stop his next test payment; a wom
   const hers = await world({ readSheet: sheet(ahead) });
   assert.equal((await startOrder({ leadId: LEAD }, hers.deps)).state, "booked");
   assert.deepEqual(hers.made, []);
+});
+
+test("the time she picked stands beside the pay button only, and a store that has none changes nothing", async () => {
+  const slot = "2026-12-31T05:30:00.000Z";
+  const w = await world({ pickedSlot: async () => slot });
+  assert.equal((await feeState({ leadId: LEAD }, w.deps)).picked, slot);
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, w.deps)).picked, slot, "not paid");
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  assert.equal("picked" in (await feeState({ leadId: LEAD }, w.deps)), false);
+  const none = await world({ pickedSlot: async () => "" });
+  assert.equal("picked" in (await feeState({ leadId: LEAD }, none.deps)), false);
 });
 
 test("after a missed call or a late cancel she is told why a new fee is needed", async () => {
