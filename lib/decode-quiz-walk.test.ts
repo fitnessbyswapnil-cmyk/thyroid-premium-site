@@ -648,7 +648,7 @@ const screens = async (v: Visit) => {
     asksToTalk: talkFirst(v),
   };
   const pays = await canPay(v);
-  return { ...seen, pays, offer: plain(v.card("CallOffer"), "children", "question", "first"), card: plain(v.card("ScheduleClient"), "extraAnswers", "existingLeadId") };
+  return { ...seen, pays, offer: plain(v.card("CallOffer"), "children", "asked", "first"), card: plain(v.card("ScheduleClient"), "extraAnswers", "existingLeadId") };
 };
 
 test("'In a month or two' sees the same screens as a woman who can start this week", async () => {
@@ -878,18 +878,19 @@ test("books not offered, or no clear yes: the same page with no word about the b
   }
 });
 
-test("each of the 5 questions: its stored value in her row, and its book first on the payment page", async () => {
+test("each of the 5 questions: its stored value in her row, and its words and its book on the payment page", async () => {
   for (const h of HER_QUESTIONS) {
     const v = new Visit({ books: ON });
     await v.toScore([h.stored, ALONE]);
     assert.equal(v.posts[0].biggestChallenge, h.stored);
-    assert.equal(v.card("CallOffer")!.first, h.book);
+    const shown = (x: Visit) => [x.card("CallOffer")!.asked, x.card("CallOffer")!.first];
+    assert.deepEqual(shown(v), [h.ask, h.book]);
     const sent = JSON.stringify([v.layer, v.leads, v.identities, v.fetched]);
     for (const secret of [h.stored, h.ask]) assert.ok(!sent.includes(secret), secret);
     const row = { found: true, patternScore: 43 };
     const link = v.posts[0].leadId as string;
-    assert.equal((await onLink({ link, row, books: ON, samePhone: true })).card("CallOffer")!.first, h.book, "on her link, kept on this phone");
-    assert.equal((await onLink({ link, row, books: ON })).card("CallOffer")!.first, undefined, "on another phone nothing is guessed");
+    assert.deepEqual(shown(await onLink({ link, row, books: ON, samePhone: true })), [h.ask, h.book], "on her link, kept on this phone");
+    assert.deepEqual(shown(await onLink({ link, row, books: ON })), [undefined, undefined], "on another phone nothing is guessed");
   }
 });
 

@@ -1,7 +1,7 @@
 /**
- * The call offer (app/components/CallOffer.tsx), RENDERED and read: the owner's words, their order, the
- * amount taken from CALL_FEE_TEXT, each book named once for a screen reader, the
- * pictures of the books, and a stylesheet that stands on its own.
+ * The call offer (app/components/CallOffer.tsx), RENDERED and read: the owner's words, their order, her
+ * question only when it is known, no amount of its own, each book named once for a
+ * screen reader, the pictures of the books, and a stylesheet that stands on its own.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,23 +14,23 @@ import { createElement, type FC, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CALL_FEE, CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { BOOKS, type BookKey } from "./books.ts";
+import { HER_QUESTIONS } from "./her-question.ts";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 const requireFromRoot = createRequire(join(root, "package.json"));
 const stub = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 
-/** A .tsx file as a module node can load. Fonts and stylesheets are stand-ins, and so is the price when `fee` is given. */
-function asModule(file: string, fee?: string): string {
+/** A .tsx file as a module node can load. Fonts and stylesheets are stand-ins. */
+function asModule(file: string): string {
   const resolve = (spec: string): string => {
     if (spec === "next/font/local") return stub('export default () => ({ variable: "face", className: "face" });');
     if (spec.endsWith(".css")) return stub("");
     if (!spec.startsWith(".") && !spec.startsWith("@/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
-    if (fee && /\/lib\/pricing$/.test(spec)) return stub(`export const CALL_FEE_TEXT = ${JSON.stringify(fee)};`);
     const base = spec.startsWith("@/") ? join(root, spec.slice(2)) : join(root, dirname(file), spec);
     const found = [base, `${base}.ts`, `${base}.tsx`].find((f) => /\.tsx?$/.test(f) && existsSync(f));
     assert.ok(found, `${file} imports ${spec}, which this test cannot load`);
-    return found.endsWith(".tsx") ? asModule(found.slice(root.length + 1), fee) : pathToFileURL(found).href;
+    return found.endsWith(".tsx") ? asModule(found.slice(root.length + 1)) : pathToFileURL(found).href;
   };
   const js = ts
     .transpileModule(read(file), {
@@ -41,7 +41,7 @@ function asModule(file: string, fee?: string): string {
 }
 
 type OfferProps = {
-  heading?: "h1" | "h2"; time?: string; first?: BookKey; books?: boolean;
+  heading?: "h1" | "h2"; time?: string; asked?: string; first?: BookKey; books?: boolean;
   noReport?: boolean; over?: boolean; light?: boolean; id?: string;
 };
 const { default: CallOffer } = (await import(asModule("app/components/CallOffer.tsx"))) as {
@@ -51,14 +51,20 @@ const { default: CallOffer } = (await import(asModule("app/components/CallOffer.
 const FORM = "[the form]";
 const TIME = "Tuesday, 5 January, 7:00 PM";
 const PICKED: OfferProps = { heading: "h1", time: TIME, first: "stuck" };
-const CALL = [
-  "1-to-1 call with me",
-  "60 minutes, on Google Meet",
-  "I read your report with you",
-  "You get your Root Cause Map",
+const TITLE = "After this call, you stop guessing.";
+const WITH_REPORT = ["A report you cannot read", "You know what your numbers mean"];
+const NO_REPORT = ["Not sure which test you need", "You know which tests to ask your doctor about"];
+const change = (report = WITH_REPORT) => [
+  "Today", "After our call",
+  "One more diet to try", "You know what to fix first",
+  ...report,
+  "Blaming yourself", "You know why it stopped working",
 ];
-const LAST = "The 3-month coaching is separate.";
-const BOOKS_HEADING = "4 PDF books, yours to keep";
+const CALL = [
+  "60 minutes, 1-to-1 with me",
+  "On Google Meet. Your Root Cause Map is yours to keep, even if you never join my coaching.",
+];
+const BOOKS_HEADING = "Yours as soon as you pay: 4 books";
 const draw = (props: OfferProps = {}) => renderToStaticMarkup(createElement(CallOffer, props, FORM));
 /** The words on the page. */
 const words = (html: string) =>
@@ -76,33 +82,62 @@ const webpSize = (file: string) => {
 
 const CSS = read("app/decode/premium/call-offer.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
-test("without a time: the title, the call, the books by name, the form, the small print", () => {
+test("without a time: the title, today beside after the call, the call, the form, the books by name", () => {
   assert.equal(
     words(draw()),
-    [
-      `${CALL_FEE_TEXT} gets you the 60-minute call and 4 PDF books`,
-      ...CALL,
-      BOOKS_HEADING,
-      ...BOOKS.map((b) => b.title),
-      FORM,
-      `If no time suits you, I return your ${CALL_FEE_TEXT}.`,
-      LAST,
-    ].join(" "),
+    [TITLE, ...change(), ...CALL, FORM, BOOKS_HEADING, ...BOOKS.map((b) => b.title)].join(" "),
   );
-  const html = draw();
-  assert.ok(html.indexOf("co-points") < html.indexOf('class="co-stage"'), "the picture stands after the call");
-  assert.ok(html.indexOf('class="co-stage"') < html.indexOf(BOOKS_HEADING));
 });
 
-test("with a time the server keeps for her: that time in place of the title, and no word on no time", () => {
-  assert.equal(
-    words(draw(PICKED)),
-    [
-      TIME, "This time is yours once you pay.", ...CALL, BOOKS_HEADING,
-      "Why Your Weight Is Stuck", "Read Your Thyroid Report", "Roti, Rice and Thyroid", "The 7-Day Energy Diary",
-      FORM, LAST,
-    ].join(" "),
-  );
+test("her question is known: word for word and masked, above the heading", () => {
+  for (const { ask } of HER_QUESTIONS) {
+    const html = draw({ asked: ask });
+    assert.ok(words(html).startsWith(`You asked ${ask} ${TITLE} Today`), words(html));
+    assert.ok(html.includes(`<p class="co-asked" data-clarity-mask="true">${ask}</p>`), ask);
+    assert.equal(html.split(ask).length, 2, "once");
+    assert.match(html, /<h2 class="co-title">/);
+  }
+});
+
+test("her question is not known: the heading stands first, and no question is shown", () => {
+  for (const asked of [undefined, ""]) {
+    const html = draw({ asked });
+    assert.ok(words(html).startsWith(`${TITLE} Today`), words(html));
+    assert.doesNotMatch(html, /You asked|co-asked|data-clarity-mask/);
+    for (const { ask } of HER_QUESTIONS) assert.ok(!html.includes(ask), ask);
+  }
+});
+
+test("today beside after the call: a real table with two column heads and three rows", () => {
+  for (const noReport of [false, true]) {
+    const html = draw({ noReport });
+    assert.equal(html.match(/<table/g)?.length, 1);
+    const [, head = "", body = ""] = html.match(/<table[^>]*><thead>(.*)<\/thead><tbody>(.*)<\/tbody><\/table>/) ?? [];
+    assert.equal(head, '<tr><th scope="col">Today</th><th scope="col">After our call</th></tr>');
+    const rows = [...body.matchAll(/<tr>(.*?)<\/tr>/g)].map(([, row]) => [...row.matchAll(/<td>(.*?)<\/td>/g)].map(([, cell]) => cell));
+    assert.deepEqual(rows, [
+      ["One more diet to try", "You know what to fix first"],
+      noReport ? NO_REPORT : WITH_REPORT,
+      ["Blaming yourself", "You know why it stopped working"],
+    ]);
+  }
+});
+
+test("the form stands before the picture of the books: head, table, photo, form, books", () => {
+  for (const props of [{}, { asked: HER_QUESTIONS[0].ask }, { noReport: true }, PICKED]) {
+    const html = draw(props);
+    const at = ['class="co-head"', "<table", 'class="co-photo"', FORM, BOOKS_HEADING, 'class="co-stage"', BOOKS[0].title].map((part) => html.indexOf(part));
+    assert.ok(!at.includes(-1), String(at));
+    assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  }
+});
+
+test("with a time the server keeps for her: that time in place of her question and the title", () => {
+  const all = [
+    TIME, "This time is yours once you pay.", ...change(), ...CALL, FORM, BOOKS_HEADING,
+    "Why Your Weight Is Stuck", "Read Your Thyroid Report", "Roti, Rice and Thyroid", "The 7-Day Energy Diary",
+  ].join(" ");
+  for (const asked of [undefined, HER_QUESTIONS[0].ask]) assert.equal(words(draw({ ...PICKED, asked })), all);
 });
 
 test("books off: no picture of them, no list and no word about them", () => {
@@ -113,7 +148,7 @@ test("books off: no picture of them, no list and no word about them", () => {
   }
   assert.equal(
     words(draw({ books: false })),
-    [`${CALL_FEE_TEXT} gets you the 60-minute call`, ...CALL, FORM, `If no time suits you, I return your ${CALL_FEE_TEXT}.`, LAST].join(" "),
+    [TITLE, ...change(), ...CALL, FORM].join(" "),
   );
 });
 
@@ -127,14 +162,15 @@ test("the book that fits her question stands first, and each is there once", () 
 
 test("a woman with no report yet reads about tests, not about her report", () => {
   const text = words(draw({ noReport: true }));
-  assert.ok(text.includes("I tell you which tests to ask your doctor about"));
-  assert.ok(!text.includes("I read your report with you"));
+  assert.ok(text.includes(change(NO_REPORT).join(" ")), text);
+  for (const cell of WITH_REPORT) assert.ok(!text.includes(cell), cell);
+  for (const cell of NO_REPORT) assert.ok(!words(draw()).includes(cell), cell);
 });
 
 test("no pay button any more: only the form is left", () => {
   const html = draw({ ...PICKED, over: true });
   assert.equal(words(html), FORM);
-  assert.doesNotMatch(html, /<svg|<img/);
+  assert.doesNotMatch(html, /<svg|<img|<table/);
 });
 
 test("on a light page the offer is as dark as anywhere, and once over it leaves no dark ground", () => {
@@ -143,20 +179,17 @@ test("on a light page the offer is as dark as anywhere, and once over it leaves 
   assert.equal(CSS.match(/co-light/g)?.length, 1, "no other rule reads it");
 });
 
-test("the amount is read from CALL_FEE_TEXT, never typed", async () => {
+test("the offer names no amount, typed or read: the pay step says it", () => {
   for (const file of ["app/components/CallOffer.tsx", "app/components/BookCover.tsx"]) {
     assert.ok(!read(file).includes("₹"), `${file} types a price`);
     assert.doesNotMatch(read(file), /\b199\b/, `${file} types the fee`);
   }
-  // With another price, every amount she reads is that price and no other word moves.
-  const OTHER = "₹4321";
-  const { default: Other } = (await import(asModule("app/components/CallOffer.tsx", OTHER))) as { default: typeof CallOffer };
-  for (const props of [{}, { books: false }, { noReport: true }, PICKED, { ...PICKED, books: false }]) {
+  assert.doesNotMatch(read("app/components/CallOffer.tsx"), /CALL_FEE|lib\/pricing/);
+  for (const props of [{}, { books: false }, { noReport: true }, { asked: HER_QUESTIONS[0].ask }, PICKED, { ...PICKED, books: false }]) {
     const now = words(draw(props));
-    assert.equal(words(renderToStaticMarkup(createElement(Other, props, FORM))), now.replaceAll(CALL_FEE_TEXT, OTHER));
+    assert.ok(!now.includes("₹") && !now.includes(CALL_FEE_TEXT), now);
     // The fee as a bare number. "1-to-1" is the name of the call.
-    const rest = now.replaceAll(CALL_FEE_TEXT, "").replaceAll("1-to-1", "");
-    assert.doesNotMatch(rest, new RegExp(`\\b${CALL_FEE}\\b`));
+    assert.doesNotMatch(now.replaceAll("1-to-1", ""), new RegExp(`\\b${CALL_FEE}\\b`));
   }
 });
 
@@ -177,7 +210,8 @@ test("the title is an h2, or the h1 of a page that has no other", () => {
 
 test("words with a number and a hyphen are not cut at the end of a line", () => {
   const html = draw();
-  for (const w of ["60-minute", "4 PDF", "3-month"]) assert.ok(html.includes(`<span class="co-keep">${w}</span>`), w);
+  assert.ok(html.includes('<span class="co-keep">1-to-1</span>'));
+  for (const part of ["Tuesday,", "5 January,", "7:00 PM"]) assert.ok(draw(PICKED).includes(`<span class="co-keep">${part}</span>`), part);
 });
 
 test("the books are one picture at the file's real size, and it says nothing to a screen reader", () => {
@@ -203,8 +237,8 @@ test("only these two components load the pictures of the books, 132px wide after
 
 test("his photo is a file that exists, with its size given", () => {
   const img = draw().match(/<img class="co-photo"[^>]*>/)?.[0] ?? "";
-  assert.match(img, /width="64"/);
-  assert.match(img, /height="64"/);
+  assert.match(img, /width="58"/);
+  assert.match(img, /height="58"/);
   assert.ok(existsSync(join(root, "public", img.match(/src="([^"]+)"/)?.[1] ?? "missing")));
 });
 

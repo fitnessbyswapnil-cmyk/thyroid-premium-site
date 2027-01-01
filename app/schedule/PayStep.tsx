@@ -11,7 +11,7 @@
  *  3. Inside Instagram, Facebook and apps like them, the way to her own payment
  *     link in Chrome or on WhatsApp, then the pay button in a quieter look.
  *     Everywhere else the pay button alone.
- *  4. The fee line and the Terms line.
+ *  4. When the fee comes back and when it does not, and the Terms line.
  *
  * beforePay runs before the payment and before every way out; false stops the
  * tap. chosen gives the time she has on her screen, which goes with the order and
@@ -228,8 +228,9 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
         {busy ? "Opening the payment page…" : `Pay ${CALL_FEE_TEXT} and ${timePicked ? "book my time" : "pick your time"}`}
       </button>
       {note ? <p role="status" style={{ ...LINE, color: INK, fontWeight: 600 }}>{note}</p> : null}
+      {timePicked ? null : <p style={STRONG}>No time suits you? You get your {CALL_FEE_TEXT} back.</p>}
       <p style={LINE}>
-        {CALL_FEE_TEXT}, one time. You can change your time up to 12 hours before. It is not returned if you do not join.
+        You can change your time up to 12 hours before. The {CALL_FEE_TEXT} is not returned if you do not join. The <span style={{ whiteSpace: "nowrap" }}>3-month</span> coaching is separate.
       </p>
       <p style={{ ...LINE, margin: 0, fontSize: "var(--pay-line-size, 13px)" }}>
         By paying you accept the{" "}

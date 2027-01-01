@@ -222,9 +222,11 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   // The quiz has no note on the cost: the payment says it, and that the coaching is
   // separate. It types no amount.
   assert.doesNotMatch(live, /rationale(?:Title|Body)|What does it cost/);
-  const offer = code(read("app/components/CallOffer.tsx"));
-  assert.match(offer, /The <span className="co-keep">3-month<\/span> coaching is separate\./);
-  assert.doesNotMatch(offer, /(?:₹|&#8377;|\bRs\.?|\bINR)\s*\d|\b\d+,\d{3}\b/);
+  const pay = code(read("app/schedule/PayStep.tsx"));
+  assert.match(pay, /The <span style=\{\{ whiteSpace: "nowrap" \}\}>3-month<\/span> coaching is separate\./);
+  for (const part of [pay, code(read("app/components/CallOffer.tsx"))]) {
+    assert.doesNotMatch(part, /(?:₹|&#8377;|\bRs\.?|\bINR)\s*\d|\b\d+,\d{3}\b/);
+  }
   assert.doesNotMatch(live, /that is the whole price|Only a few slots open/);
 });
 

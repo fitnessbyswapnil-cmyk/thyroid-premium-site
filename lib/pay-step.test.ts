@@ -34,6 +34,9 @@ const IPHONE_IG = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleW
 const CHROME = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36";
 const PAY = `Pay ${CALL_FEE_TEXT} and pick your time`;
 const BOOK = `Pay ${CALL_FEE_TEXT} and book my time`;
+const NO_TIME_SUITS = `No time suits you? You get your ${CALL_FEE_TEXT} back.`;
+const CHANGE = `You can change your time up to 12 hours before. The ${CALL_FEE_TEXT} is not returned if you do not join. The 3-month coaching is separate.`;
+const TERMS = "By paying you accept the Terms and the refund policy.";
 const TRY_AGAIN = "Please try again in a minute";
 const READY = { state: "ready", orderId: `fee_${LEAD}_1766900000000`, sessionId: "session_test" };
 
@@ -262,11 +265,16 @@ async function payStep(phone: Phone = {}, props: Obj = {}): Promise<Screen> {
 
 // ── The words and the button ────────────────────────────────────────────────
 
-test("the button and the line beside it, word for word, with the Terms and the refund policy linked", async () => {
+/** Every line under a button, top to bottom. */
+const under = (v: Screen, button: string) => {
+  const all = v.all();
+  return all.slice(all.indexOf(v.button(button)) + 1).filter((el) => el.type === "p").map((el) => v.text(el));
+};
+
+test("the button and the lines under it, word for word, with the Terms and the refund policy linked", async () => {
   const v = await payStep();
   assert.deepEqual(v.buttons, [PAY]);
-  assert.ok(v.text().includes(`${CALL_FEE_TEXT}, one time. You can change your time up to 12 hours before. It is not returned if you do not join.`));
-  assert.ok(v.text().includes("By paying you accept the Terms and the refund policy."));
+  assert.deepEqual(under(v, PAY), [NO_TIME_SUITS, CHANGE, TERMS]);
   for (const [words, href] of [["Terms", "/terms-of-service"], ["refund policy", "/refund-policy"]]) {
     const a = v.button(words).props;
     assert.equal(a.href, href);
@@ -274,6 +282,26 @@ test("the button and the line beside it, word for word, with the Terms and the r
     assert.ok((a.style as Obj).color && (a.style as Obj).textDecoration === "underline", words);
   }
   assert.doesNotMatch(v.text(), /\bfree\b|UPI ID|[\u2013\u2014\u2018\u2019\u201c\u201d]/i);
+});
+
+test("the fee comes back when no time suits her: said in bold right after the button and its note, and not once a time is picked", async () => {
+  const v = await payStep({ order: ["offline"] });
+  const line = v.find((el) => el.type === "p" && v.text(el) === NO_TIME_SUITS, "the line");
+  assert.ok(Number((line.props.style as Obj).fontWeight) >= 600);
+  await v.tap(PAY);
+  const [note, ...rest] = under(v, PAY);
+  assert.ok(note.includes(TRY_AGAIN), note);
+  assert.deepEqual(rest, [NO_TIME_SUITS, CHANGE, TERMS]);
+
+  const picked = await payStep({}, { timePicked: true });
+  assert.deepEqual(under(picked, BOOK), [CHANGE, TERMS]);
+  assert.doesNotMatch(picked.text(), /No time suits you/);
+});
+
+test("every amount on the pay step is CALL_FEE_TEXT", async () => {
+  for (const [props, times] of [[{}, 3], [{ timePicked: true }, 2]] as const) {
+    assert.deepEqual((await payStep({}, props)).text().match(/₹[\d,]+/g), Array(times).fill(CALL_FEE_TEXT));
+  }
 });
 
 test("a tap makes one order and opens Cashfree in the same window", async () => {

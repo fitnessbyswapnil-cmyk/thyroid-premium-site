@@ -58,7 +58,7 @@
   max-width: 560px;
   margin-inline: auto;
 }
-.co.co :is(h1, h2, h3, p, ul, li) {
+.co.co :is(h1, h2, h3, p, ul, li, th, td) {
   margin: 0;
   padding: 0;
   color: inherit;
@@ -89,6 +89,14 @@
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
+/* Her own question, above the title. */
+.co.co .co-asked {
+  margin: 2px 0 20px;
+  color: var(--co-gold);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.35;
+}
 .co-keep {
   white-space: nowrap;
 }
@@ -111,26 +119,62 @@
   width: calc(100% + 32px);
   max-width: none;
   height: auto;
-  margin: 0 -16px 14px;
+  margin: 8px -16px 14px;
 }
 
-/* The call: the only box with a border. */
-.co-call {
-  margin-top: 20px;
-  padding: 18px;
-  border: 1.5px solid var(--co-gold);
-  border-radius: 14px;
-  background: var(--co-card);
+/* Today beside after the call: lines between the rows, no box. */
+.co-change {
+  width: 100%;
+  margin-top: 18px;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
-.co-who {
+.co.co .co-change :is(th, td) {
+  padding-block: 11px;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.co.co .co-change th {
+  padding-top: 0;
+  padding-bottom: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.co.co .co-change :is(th, td):first-child {
+  width: 45%;
+  padding-right: 6px;
+  color: var(--co-soft);
+}
+.co.co .co-change th:last-child {
+  color: var(--co-gold);
+}
+.co.co .co-change td:first-child {
+  font-size: 16px;
+}
+.co.co .co-change td:last-child {
+  font-weight: 600;
+}
+.co-change tbody tr {
+  border-top: 1px solid var(--co-line);
+}
+
+/* The call: his photo, and two lines beside it. */
+.co-call {
   display: flex;
   align-items: center;
   gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--co-line);
+}
+.co.co .co-call .co-sub {
+  font-size: 17px;
 }
 .co-photo {
   flex: none;
-  width: 64px;
-  height: 64px;
+  width: 58px;
+  height: 58px;
   border-radius: 50%;
   background: #222;
   object-fit: cover;
@@ -138,7 +182,6 @@
 .co.co .co-points {
   display: grid;
   gap: 9px;
-  margin-top: 14px;
 }
 .co.co .co-points li {
   position: relative;
@@ -158,7 +201,7 @@
 
 /* The books: one picture, and their names. */
 .co-library {
-  margin-top: 20px;
+  margin-top: 32px;
 }
 
 /* The booking card and the pay step (app/schedule/ScheduleClient.tsx, PayStep.tsx). Both
@@ -217,16 +260,6 @@
   --co-soft: #5d544a;
   padding-block: 0;
 }
-.co.co .co-small {
-  margin-top: 14px;
-  color: var(--co-soft);
-  font-size: 15px;
-  text-align: center;
-  text-wrap: balance;
-}
-.co.co .co-small + .co-small {
-  margin-top: 8px;
-}
 
 @media (max-width: 374px) {
   .co.co .co-title {
@@ -255,7 +288,7 @@
   }
   .co-in {
     display: grid;
-    grid-template: "library head" auto "library call" auto "library form" 1fr / minmax(0, 1.08fr) minmax(0, 1fr);
+    grid-template: "library head" auto "library change" auto "library call" auto "library form" 1fr / minmax(0, 1.08fr) minmax(0, 1fr);
     column-gap: 44px;
     max-width: none;
   }
@@ -264,6 +297,9 @@
   }
   .co.co .co-title {
     font-size: 32px;
+  }
+  .co-change {
+    grid-area: change;
   }
   .co-call {
     grid-area: call;

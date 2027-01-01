@@ -677,6 +677,29 @@ test("the pay screen puts the book for her question first, with the books offere
   }
 });
 
+test("the pay screen shows her question when this device knows it, masked, and not otherwise", async () => {
+  for (const books of [true, false]) {
+    for (const { stored, ask } of HER_QUESTIONS) {
+      const v = await visit({ query: FROM_LINK, books, question: stored, answers: [PAY] });
+      assert.equal(v.named("CallOffer")!.asked, ask);
+      assert.ok(v.text.includes(`You asked\n${ask}\n${OFFER}`), v.text);
+      assert.ok(v.masked.includes(ask), ask);
+    }
+    // Nothing kept, a value that is no question, what was kept for another lead id, and a time kept for her.
+    for (const o of [
+      { query: FROM_LINK, answers: [PAY] },
+      { query: FROM_LINK, question: "Something else", answers: [PAY] },
+      { query: `leadId=${OTHER}`, question: HER_QUESTIONS[0].stored, answers: [PAY] },
+      { query: FROM_LINK, question: HER_QUESTIONS[0].stored, answers: [{ ...PAY, picked: START }] },
+    ] as VisitOptions[]) {
+      const v = await visit({ ...o, books });
+      assert.ok(v.pay);
+      assert.ok(!v.text.includes("You asked"), v.text);
+      for (const { ask } of HER_QUESTIONS) assert.ok(!v.text.includes(ask), ask);
+    }
+  }
+});
+
 test("the booking card stored an email and no name: the name comes from the server and the email goes to no address", async () => {
   const device = { leadId: LEAD, step1: { name: "", phone: "", email: "test@example.test" } };
   const v = await visit({ query: BACK, device, answers: [{ state: "open", firstName: "Test" }] });
@@ -845,10 +868,10 @@ test("the page sends no Purchase, and reads no other event", () => {
 
 // ── The 4 books ─────────────────────────────────────────────────────────────
 
-const BARE_PAY = `${CALL_FEE_TEXT} gets you the 60-minute call 1-to-1 call with me`;
 /** A page's words on one line. */
 const flat = (v: Visit) => v.text.replace(/\s+/g, " ");
-const OFFER = `${CALL_FEE_TEXT} gets you the 60-minute call and 4 PDF books`;
+const OFFER = "After this call, you stop guessing.";
+const OFFER_BOOKS = "Yours as soon as you pay: 4 books";
 const SHELF = "Your 4 PDF books";
 const openButtons = (v: Visit) => v.ways.filter((w) => w === "Open").length;
 
@@ -856,16 +879,16 @@ test("pay with the books offered: the offer with the pay step in it, drawn once"
   const v = await visit({ query: FROM_LINK, books: true, answers: [{ state: "pay", askThyroid: true, why: "call_time" }] });
   assert.ok(v.named("CallOffer"));
   assert.deepEqual([v.pay!.leadId, v.pay!.askThyroid], [LEAD, true]);
-  assert.ok(flat(v).includes(OFFER), v.text);
+  assert.ok(flat(v).includes(OFFER) && flat(v).includes(OFFER_BOOKS), v.text);
   assert.ok(v.text.includes(payReason("call_time")));
-  for (const text of v.drawn) assert.ok(!text.replace(/\s+/g, " ").includes(BARE_PAY), "the heading without books was drawn first");
+  for (const text of v.drawn) assert.equal(text.includes(OFFER), text.includes(OFFER_BOOKS), "the offer without books was drawn first");
 });
 
-test("pay with the books offered: what she said in the quiz about her report picks the first point of the call", async () => {
+test("pay with the books offered: what she said in the quiz about her report picks the second row of the table", async () => {
   for (const noReport of [true, false, undefined]) {
     const v = await visit({ query: FROM_LINK, books: true, noReport, answers: [PAY] });
-    assert.equal(v.text.includes("I tell you which tests to ask your doctor about"), noReport === true);
-    assert.equal(v.text.includes("I read your report with you"), noReport !== true);
+    assert.equal(v.text.includes("You know which tests to ask your doctor about"), noReport === true);
+    assert.equal(v.text.includes("You know what your numbers mean"), noReport !== true);
   }
 });
 
@@ -873,10 +896,10 @@ test("pay with the books offered, and hers already: the call alone is sold, and 
   for (const answer of [{ ...PAY, books: true }, { state: "pay", askThyroid: false, why: "call_time", books: true }] as FeeState[]) {
     const v = await visit({ query: FROM_LINK, books: true, answers: [answer] });
     assert.equal(v.named("CallOffer")!.books, false);
-    assert.ok(flat(v).includes(BARE_PAY) && v.pay);
-    assert.doesNotMatch(flat(v), /4 books, yours|and 4 PDF books/);
+    assert.ok(flat(v).includes(OFFER) && v.pay);
+    assert.ok(!flat(v).includes(OFFER_BOOKS), v.text);
     assert.equal(openButtons(v), 4);
-    assert.ok(flat(v).indexOf(BARE_PAY) < flat(v).indexOf(SHELF));
+    assert.ok(flat(v).indexOf(OFFER) < flat(v).indexOf(SHELF));
   }
   // The same after a payment that did not go through.
   const again = await visit({ query: FROM_LINK, books: true, answers: [{ state: "not_paid", askThyroid: false, books: true }] });
@@ -893,7 +916,7 @@ test("pay with the books offered, and no pay button left: nothing is sold any mo
     await v.settle();
     assert.deepEqual([v.named("CallOffer")!.over, v.named("CallOffer")!.light], [true, true]);
     assert.ok(v.pay, "the pay step stays: it says why");
-    assert.ok(!v.text.includes(CALL_FEE_TEXT) && !v.text.includes("1-to-1 call with me"), v.text);
+    assert.ok(!v.text.includes(CALL_FEE_TEXT) && !v.text.includes(OFFER) && !flat(v).includes("1-to-1 with me"), v.text);
   }
 });
 
@@ -905,7 +928,7 @@ test("pay with the books not offered, or no answer about them: the call alone", 
       assert.equal(v.pay, null, "nothing to pay with before the screen is known");
       await v.wait(BOOKS_WAIT_MS);
     }
-    assert.ok(flat(v).includes(BARE_PAY), String(books));
+    assert.ok(flat(v).includes(OFFER) && !flat(v).includes(OFFER_BOOKS), String(books));
     assert.equal(v.named("CallOffer")!.books, false);
     assert.ok(v.pay);
     await v.wait(ANSWER_MS);
