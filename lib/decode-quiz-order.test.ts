@@ -14,39 +14,46 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { scoreBooking } from "./lead-score.ts";
 import { BUDGET_ANSWERS } from "./budget-answers.ts";
+import { HER_QUESTIONS, TIRED } from "./her-question.ts";
 
 const QUIZ = readFileSync(
   join(import.meta.dirname, "..", "app/decode/DecodeQuiz.tsx"),
   "utf8",
 );
 
-/** The question array as the file declares it, in file order. The budget
- *  answers are the one list the quiz imports (lib/budget-answers.ts). */
-function questions(): { id: string; options: string[] }[] {
-  const block = QUIZ.slice(
-    QUIZ.indexOf("const QUESTIONS: Q[] = ["),
-    QUIZ.indexOf("\n];", QUIZ.indexOf("const QUESTIONS: Q[] = [")),
-  );
-  return [...block.matchAll(/id: "([a-z]+)"[\s\S]*?options: \[([^\]]*)\]/g)].map((m) => ({
-    id: m[1],
-    options: m[2] === "...BUDGET_ANSWERS" ? [...BUDGET_ANSWERS] : [...m[2].matchAll(/"([^"]*)"/g)].map((o) => o[1]),
-  }));
-}
+type Question = { id: string; q: string; options: string[]; shown?: string[] };
 
-test("the quiz opens on recognition, not on a form field", () => {
-  const ids = questions().map((q) => q.id);
-  assert.equal(
-    ids[0],
-    "stuck",
-    'Q1 must be "How long has your weight been stuck?" — she sees her own story in one tap, and a long plateau is the strongest qualifying signal in the set',
-  );
-  assert.ok(ids.indexOf("age") >= 3, "age is a form field, not an opener");
+/** The question array as the file declares it, in file order. It is run, with
+ *  the two lists the quiz imports: lib/budget-answers.ts and lib/her-question.ts. */
+const QUESTIONS: Question[] = (() => {
+  const start = QUIZ.indexOf("const QUESTIONS: Q[] = [");
+  const source = QUIZ.slice(start, QUIZ.indexOf("\n];", start) + 3);
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  return new Function("BUDGET_ANSWERS", "HER_QUESTIONS", `${js}; return QUESTIONS;`)(BUDGET_ANSWERS, HER_QUESTIONS);
+})();
+const ids = QUESTIONS.map((q) => q.id);
+const byId = (id: string) => QUESTIONS.find((q) => q.id === id);
+
+test("her question comes first, then her story, about her, and her next step", () => {
+  assert.deepEqual(ids, [
+    "pattern", "stuck", "diagnosis", "age",
+    "goal", "report", "tried", "city", "profession",
+    "budget", "decision", "timing",
+  ]);
+});
+
+test("her question: she reads the 5 questions, and the old answers are what is stored", () => {
+  const pattern = byId("pattern")!;
+  assert.equal(pattern.q, "What do you want answered first?");
+  assert.deepEqual(pattern.options, HER_QUESTIONS.map((h) => h.stored));
+  assert.deepEqual(pattern.shown, HER_QUESTIONS.map((h) => h.ask));
+  assert.deepEqual(QUESTIONS.filter((q) => q.shown).map((q) => q.id), ["pattern"], "every other button shows what it stores");
 });
 
 test("the two questions she may not want to answer sit in the second half", () => {
-  const ids = questions().map((q) => q.id);
   const half = ids.length / 2;
   for (const sensitive of ["budget", "decision"]) {
     assert.ok(
@@ -65,6 +72,7 @@ test("no option label changed when the order did", () => {
       "I eat less, and the weight still goes up",
       "A little comes off, then it stops",
       "It comes off, then comes straight back",
+      TIRED,
       "I lose motivation on my own",
     ],
     diagnosis: [
@@ -85,16 +93,15 @@ test("no option label changed when the order did", () => {
     decision: ["Yes, I decide on my own", "No, I need to discuss it with my spouse or family"],
     timing: ["This week", "This month", "In a month or two", "Just exploring for now"],
   };
-  const found = Object.fromEntries(questions().map((q) => [q.id, q.options]));
+  const found = Object.fromEntries(QUESTIONS.map((q) => [q.id, [...q.options]]));
   for (const [id, options] of Object.entries(EXPECTED)) {
     assert.deepEqual(found[id], options, `${id}'s answers must not change`);
   }
-  assert.equal(questions().length, 12);
+  assert.equal(QUESTIONS.length, 12);
 });
 
-test("the budget question asks how much she can invest, in the tenth place", () => {
-  assert.ok(QUIZ.includes('q: "If the call gives you a clear roadmap, how much can you invest in your coaching?",'));
-  assert.equal(questions().findIndex((q) => q.id === "budget"), 9);
+test("the budget question asks how much she can invest", () => {
+  assert.equal(byId("budget")?.q, "If the call gives you a clear roadmap, how much can you invest in your coaching?");
 });
 
 test("the partner question follows the helper, for the budget and the decision alike", () => {
@@ -103,7 +110,7 @@ test("the partner question follows the helper, for the budget and the decision a
   assert.match(QUIZ, /setA\(\(prev\) => withAnswer\(prev, q\.id, value\)\);/);
   assert.match(QUIZ, /if \(partnerAskedAfter\(\{ \.\.\.a, \[q\.id\]: value \}\) === q\.id\) \{\s*setPartnerOpen\(true\);\s*return;/);
   assert.match(QUIZ, /const showPartner = !!q && partnerOpen && partnerAskedAfter\(a\) === q\.id;/);
-  assert.match(QUIZ, /const toPartner = partnerAskedAfter\(a\) === QUESTIONS\[prev\]\.id && !!a\.partner;/);
+  assert.match(QUIZ, /const toPartner = partnerAskedAfter\(a\) === QUESTIONS\[\w+\]\.id && !!a\.partner;/);
   assert.match(QUIZ, /partnerOnCall: partnerOnCallValue\(a, a\.partner\),/);
   assert.doesNotMatch(QUIZ, /q\.id === "decision"|needsPartnerQuestion/);
   // The event keeps its name and its fields wherever the question is asked.
@@ -137,10 +144,10 @@ test("the money gate reads the budget answer by question id, never by position",
   // quiz answer. The gate takes a.budget and a.timing, so adding an option or
   // moving a question cannot point it at the wrong answer.
   assert.match(QUIZ, /gateOutcome\(\{ timing: a\.timing, budget: a\.budget \}\)/);
-  // QUESTIONS[0] is the one-tap start, by design the first; nothing else is
-  // looked up by a literal position.
-  assert.doesNotMatch(QUIZ, /QUESTIONS\[[1-9]\d*\]/, "no question is looked up by a literal index");
-  const budget = questions().find((q) => q.id === "budget");
+  // The one-tap start from /decode is found by its id too.
+  const code = QUIZ.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert.doesNotMatch(code, /QUESTIONS\[\d+\]/, "no question is looked up by a literal index");
+  const budget = byId("budget");
   assert.ok(budget, "the budget question is found by id");
   assert.equal(budget.options.at(-1), "Not right now");
 });

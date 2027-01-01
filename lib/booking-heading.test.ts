@@ -22,18 +22,17 @@ test("a link with her lead id counts as a link, also after the id left the addre
 });
 
 test("from a link, with no time picked, the line does not say her place is held", () => {
-  assert.equal(bookingHeading("Asha Sample", { fromLink: true, slot: "" }), "Hi Asha, your calendar is open.");
-  assert.equal(bookingHeading("", { fromLink: true, slot: "" }), "Your calendar is open.");
+  assert.equal(bookingHeading("Asha Sample", { fromLink: true }), "Hi Asha, your calendar is open.");
+  assert.equal(bookingHeading("", { fromLink: true }), "Your calendar is open.");
 });
 
 test("from the booking card, or with a time picked, the line stays as it was", () => {
-  assert.equal(bookingHeading("Asha Sample", { fromLink: false, slot: "" }), "Your place is held, Asha.");
-  assert.equal(bookingHeading(undefined, { fromLink: false, slot: "" }), "Your place is held.");
-  assert.equal(bookingHeading("Asha Sample", { fromLink: true, slot: "2026-12-30T05:30:00.000Z" }), "Your place is held, Asha.");
+  assert.equal(bookingHeading("Asha Sample", { fromLink: false }), "Your place is held, Asha.");
+  assert.equal(bookingHeading(undefined, { fromLink: false }), "Your place is held.");
 });
 
 test("the page asks for its first line here, with the link it was opened by", () => {
   assert.match(PAGE, /setFromLink\(openedFromLink\(\)\)/);
-  assert.match(PAGE, /\{bookingHeading\(step1Data\?\.name, \{ fromLink, slot: offered \?\? "" \}\)\}/);
+  assert.match(PAGE, /\{bookingHeading\(step1Data\?\.name, \{ fromLink \}\)\}/);
   assert.doesNotMatch(PAGE, /Your place is held/);
 });

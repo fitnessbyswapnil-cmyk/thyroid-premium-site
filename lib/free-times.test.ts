@@ -1,13 +1,16 @@
 /**
- * The open call times on the score screen: lib/free-times.ts, and the route
- * that reads Cal.com (app/api/free-times/route.ts). Cal.com is replaced by a
- * stand-in here, so no test touches the network.
+ * The open call times: lib/free-times.ts, the read of Cal.com
+ * (lib/cal-free-times.ts) and the route (app/api/free-times/route.ts). Cal.com
+ * is replaced by a stand-in here, so no test touches the network.
  */
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isSlot, noneOpen, openTimes, timeLabel, timeParts } from "./free-times.ts";
+import { readOpenTimes, stillOpen } from "./cal-free-times.ts";
+import {
+  calendarWeeks, clockLabel, isSlot, longTimeLabel, nearTimeLabel, nearTimes, noneOpen, openTimes, timeLabel, timeParts,
+} from "./free-times.ts";
 import { FREE_CALL_BOOKING_URL } from "./whatsapp.ts";
 
 const NOW = Date.parse("2026-12-24T06:00:00.000Z"); // 11:30 am in India
@@ -166,12 +169,146 @@ test("the arithmetic agrees with the platform's own India clock for every hour o
   }
 });
 
+// ── The calendar ────────────────────────────────────────────────────────────
+
+test("the calendar: whole weeks from Monday, each time once under its own day in India", () => {
+  const times = [
+    "2026-12-30T07:30:00.000Z", // Wed 30 Dec, 1 pm
+    "2026-12-31T18:29:00.000Z", // Thu 31 Dec, 11:59 pm
+    "2026-12-31T18:30:00.000Z", // Fri 1 Jan, midnight
+    "2027-01-05T04:30:00.000Z", // Tue 5 Jan
+  ];
+  const weeks = calendarWeeks(times);
+  assert.deepEqual(weeks.map((w) => w.map((d) => d.date)), [[28, 29, 30, 31, 1, 2, 3], [4, 5, 6, 7, 8, 9, 10]]);
+  assert.deepEqual(weeks.map((w) => [w[0].label, w[6].label]), [["Mon, 28 Dec", "Sun, 3 Jan"], ["Mon, 4 Jan", "Sun, 10 Jan"]]);
+  const open = weeks.flat().filter((d) => d.times.length);
+  assert.deepEqual(open.map((d) => [d.label, d.times]), [
+    ["Wed, 30 Dec", [times[0]]], ["Thu, 31 Dec", [times[1]]], ["Fri, 1 Jan", [times[2]]], ["Tue, 5 Jan", [times[3]]],
+  ]);
+  assert.deepEqual(calendarWeeks([]), []);
+});
+
+test("the calendar agrees with timeParts for every hour of a year, whatever the first day is", () => {
+  for (let d = 0; d < 366; d++) {
+    const times = [0, 5, 11, 18, 19, 23, 40, 24 * 9].map((h) => new Date(NOW + d * 86_400_000 + h * 3_600_000).toISOString());
+    const weeks = calendarWeeks(times);
+    assert.ok(weeks.length <= 3 && weeks.every((w) => w.length === 7 && w[0].label.startsWith("Mon") && w[6].label.startsWith("Sun")));
+    assert.ok(weeks[0].some((x) => x.times.length) && weeks.at(-1)!.some((x) => x.times.length), "no empty week at either end");
+    assert.deepEqual(weeks.flat().flatMap((x) => x.times), times);
+    for (const x of weeks.flat()) for (const t of x.times) assert.equal(timeParts(t).day, x.label);
+  }
+});
+
+// ── The long words, and the 3 times offered first ───────────────────────────
+
+/** A time on India's clock, as a slot. */
+const ist = (day: string, clock: string) => new Date(`${day}T${clock}:00.000+05:30`).toISOString();
+
+test("the long words: whole day and month, and AM or PM in capitals", () => {
+  assert.equal(longTimeLabel(ist("2027-01-05", "19:00")), "Tuesday, 5 January, 7:00 PM");
+  assert.equal(clockLabel(ist("2027-01-05", "19:00")), "7:00 PM");
+  assert.equal(longTimeLabel(ist("2026-12-31", "23:59")), "Thursday, 31 December, 11:59 PM");
+  assert.equal(longTimeLabel(ist("2027-01-01", "00:00")), "Friday, 1 January, 12:00 AM");
+});
+
+test("the long words agree with the platform's own India clock for every hour of a year", () => {
+  const clock = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
+  for (let h = 0; h < 366 * 24; h++) {
+    const iso = new Date(NOW + h * 3_600_000).toISOString();
+    const p = Object.fromEntries(clock.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+    assert.equal(longTimeLabel(iso), `${p.weekday}, ${p.day} ${p.month}, ${clockLabel(iso)}`);
+  }
+});
+
+test("Today and Tomorrow turn at India's midnight, also over the end of a year", () => {
+  const eleven = ist("2027-01-01", "11:00");
+  assert.equal(nearTimeLabel(eleven, Date.parse(ist("2026-12-30", "23:59"))), "Friday, 1 January, 11:00 AM");
+  assert.equal(nearTimeLabel(eleven, Date.parse(ist("2026-12-31", "00:00"))), "Tomorrow, 11:00 AM");
+  assert.equal(nearTimeLabel(eleven, Date.parse(ist("2026-12-31", "23:59"))), "Tomorrow, 11:00 AM");
+  assert.equal(nearTimeLabel(eleven, Date.parse(ist("2027-01-01", "00:00"))), "Today, 11:00 AM");
+  // 5:30 AM in India is UTC's midnight: nothing changes there.
+  assert.equal(nearTimeLabel(eleven, Date.parse(ist("2027-01-01", "05:30"))), "Today, 11:00 AM");
+  assert.equal(nearTimeLabel(ist("2027-01-01", "00:00"), Date.parse(ist("2026-12-31", "23:59"))), "Tomorrow, 12:00 AM");
+});
+
+// 4 January 2027 is a Monday.
+const MONDAY = Date.parse(ist("2027-01-04", "09:00"));
+
+test("first the earliest, the earliest from 6 PM and the earliest on a weekend", () => {
+  const times = [
+    ist("2027-01-05", "11:00"), ist("2027-01-05", "12:00"), ist("2027-01-06", "19:00"),
+    ist("2027-01-07", "20:00"), ist("2027-01-09", "11:00"), ist("2027-01-10", "11:00"),
+  ];
+  assert.deepEqual(nearTimes(times, MONDAY), [times[0], times[2], times[4]]);
+});
+
+test("6 PM itself is evening, 5:59 PM is not", () => {
+  const [a, b, before, six, sat] = [
+    ist("2027-01-05", "10:00"), ist("2027-01-05", "11:00"), ist("2027-01-05", "17:59"), ist("2027-01-05", "18:00"), ist("2027-01-09", "10:00"),
+  ];
+  assert.deepEqual(nearTimes([a, b, before, six, sat], MONDAY), [a, six, sat]);
+  assert.deepEqual(nearTimes([a, b, before, sat], MONDAY), [a, b, sat]);
+});
+
+test("the weekend and the evening are India's, on both sides of midnight", () => {
+  const [a, b, c] = [ist("2027-01-05", "10:00"), ist("2027-01-05", "11:00"), ist("2027-01-05", "12:00")];
+  const friday = ist("2027-01-08", "23:59");
+  const saturday = ist("2027-01-09", "00:00"); // still Friday in UTC
+  const sunday = ist("2027-01-10", "23:59");
+  const monday = ist("2027-01-11", "00:00"); // still Sunday in UTC
+  assert.deepEqual(nearTimes([a, b, c, friday, saturday], MONDAY), [a, friday, saturday]);
+  assert.deepEqual(nearTimes([a, b, c, saturday], MONDAY), [a, b, saturday], "midnight is not an evening");
+  assert.deepEqual(nearTimes([a, b, c, sunday], MONDAY), [a, b, sunday], "one time is both evening and weekend");
+  assert.deepEqual(nearTimes([a, b, c, monday], MONDAY), [a, b, c]);
+});
+
+test("where two are the same the next earliest takes the place", () => {
+  const [satEvening, later, last, more] = [
+    ist("2027-01-09", "18:00"), ist("2027-01-09", "19:00"), ist("2027-01-10", "11:00"), ist("2027-01-11", "11:00"),
+  ];
+  assert.deepEqual(nearTimes([satEvening, later, last, more], MONDAY), [satEvening, later, last]);
+  const [satMorning, noon, one, evening] = [
+    ist("2027-01-09", "11:00"), ist("2027-01-09", "12:00"), ist("2027-01-09", "13:00"), ist("2027-01-11", "18:00"),
+  ];
+  assert.deepEqual(nearTimes([satMorning, noon, one, evening], MONDAY), [satMorning, noon, evening]);
+});
+
+test("one time, two times, none", () => {
+  const [a, b] = [ist("2027-01-05", "11:00"), ist("2027-01-06", "11:00")];
+  assert.deepEqual(nearTimes([a], MONDAY), [a]);
+  assert.deepEqual(nearTimes([a, b], MONDAY), [a, b]);
+  assert.deepEqual(nearTimes([], MONDAY), []);
+});
+
+test("a time that has passed, or starts this moment, is not offered", () => {
+  const [passed, now, a, b] = [ist("2027-01-03", "19:00"), ist("2027-01-04", "09:00"), ist("2027-01-04", "10:00"), ist("2027-01-04", "11:00")];
+  assert.deepEqual(nearTimes([passed, now, a, b], MONDAY), [a, b]);
+  assert.deepEqual(nearTimes([passed, now], MONDAY), []);
+});
+
+test("each time once, earliest first, never more than 3, whatever comes in; the list given is left as it was", () => {
+  const [a, b, c, d] = [ist("2027-01-05", "11:00"), ist("2027-01-05", "18:00"), ist("2027-01-06", "11:00"), ist("2027-01-09", "11:00")];
+  const given = [d, a, c, a, b, d, a, b];
+  const copyOf = [...given];
+  assert.deepEqual(nearTimes(given, MONDAY), [a, b, d]);
+  assert.deepEqual(given, copyOf);
+  assert.deepEqual(nearTimes([a, a, a, a], MONDAY), [a]);
+  const month = Array.from({ length: 24 * 30 }, (_, h) => new Date(MONDAY + h * 3_600_000).toISOString());
+  for (let h = 0; h < month.length + 2; h++) {
+    const now = MONDAY + h * 3_600_000 - 1;
+    const got = nearTimes(month, now);
+    assert.equal(got.length, Math.min(3, Math.max(0, month.length - h)));
+    assert.deepEqual(got, [...new Set(got)].sort());
+    assert.equal(got[0], month[h]);
+  }
+});
+
 // ── GET /api/free-times ─────────────────────────────────────────────────────
 
 const ROUTE = "app/api/free-times/route.ts";
-const source = readFileSync(join(import.meta.dirname, "..", ROUTE), "utf8");
-/** The route without its comments, so a word in a comment is not code. */
-const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+/** A file without its comments, so a word in a comment is not code. */
+const codeOf = (path: string) =>
+  readFileSync(join(import.meta.dirname, "..", path), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -214,28 +351,11 @@ test("with fewer open it gives only those", async () => {
   assert.deepEqual(await r.get(), { times: [inHours(2)] });
 });
 
-test("the list is held between two visitors; a check of one time is always a new read", async () => {
+test("the list is held between two visitors", async () => {
   const r = await route(calReply([inHours(1)]));
   await r.get();
   await r.get();
   assert.equal(r.calls.length, 1);
-  const at = `?at=${encodeURIComponent(inHours(1))}`;
-  assert.deepEqual(await r.get(at), { open: true });
-  assert.deepEqual(await r.get(at), { open: true });
-  assert.equal(r.calls.length, 3);
-});
-
-test("only that exact time counts as open", async () => {
-  const r = await route(calReply([inHours(1), inHours(3)]));
-  assert.deepEqual(await r.get(`?at=${encodeURIComponent(inHours(2))}`), { open: false });
-});
-
-test("a bad or past time is answered without a call to Cal.com", async () => {
-  const r = await route(calReply([inHours(1)]));
-  for (const at of ["", "x", "2026-02-31T05:30:00.000Z", "2026-12-26T11:00:00.000%2B05:30", "2020-01-01T00:00:00.000Z"]) {
-    assert.deepEqual(await r.get(`?at=${at}`), { open: false }, at);
-  }
-  assert.equal(r.calls.length, 0);
 });
 
 test("no free time is an empty list, and nothing else", async () => {
@@ -245,7 +365,7 @@ test("no free time is an empty list, and nothing else", async () => {
   }
 });
 
-test("a read that failed says so beside the empty list, is not open for one time, and is not held", async () => {
+test("a read that failed says so beside the empty list, and is not held", async () => {
   const failures: (() => Response | Promise<Response>)[] = [
     () => Promise.reject(new DOMException("late", "TimeoutError")),
     () => new Response("down", { status: 503 }),
@@ -256,7 +376,6 @@ test("a read that failed says so beside the empty list, is not open for one time
   for (const fail of failures) {
     const r = await route(fail);
     assert.deepEqual(await r.get(), { times: [], failed: true });
-    assert.deepEqual(await r.get(`?at=${encodeURIComponent(inHours(1))}`), { open: false });
   }
   let down = true;
   const r = await route(() => (down ? new Response("down", { status: 503 }) : calReply([inHours(1)])()));
@@ -278,13 +397,69 @@ test("Cal.com is asked for the same call the booking page books, with no key", a
   assert.ok(init.signal, "the read has a time limit");
 });
 
-test("the route's source: a 4 s limit, no caching, no secret, no log, one small import", () => {
-  assert.match(code, /CAL_TIMEOUT_MS = 4_000\b/);
-  assert.match(code, /AbortSignal\.timeout\(CAL_TIMEOUT_MS\)/);
-  assert.match(code, /"Cache-Control": "no-store"/);
-  assert.match(code, /cache: "no-store"/);
-  assert.match(code, /dynamic = "force-dynamic"/);
-  assert.doesNotMatch(code, /revalidate|process\.env|Authorization|console\./);
-  assert.deepEqual([...code.matchAll(/^import .* from "(.+)";$/gm)].map((m) => m[1]), ["../../../lib/free-times.ts"]);
-  assert.doesNotMatch(code, /\bimport\(|\brequire\(/);
+// ── stillOpen ───────────────────────────────────────────────────────────────
+
+/** A stand-in for Cal.com that counts its calls. */
+function cal(answer: () => Response | Promise<Response>) {
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    calls.push(url);
+    return answer();
+  }) as typeof fetch;
+  return calls;
+}
+
+test("a listed time is still open, and each question is a new read", async () => {
+  let starts = [inHours(1), inHours(2)];
+  const calls = cal(() => calReply(starts)());
+  assert.equal(await stillOpen(inHours(2), Date.now()), true);
+  starts = [inHours(1)];
+  assert.equal(await stillOpen(inHours(2), Date.now()), false, "taken since");
+  assert.equal(calls.length, 2);
+});
+
+test("a full calendar was read: the time is not open", async () => {
+  cal(calReply([]));
+  assert.equal(await stillOpen(inHours(1), Date.now()), false);
+});
+
+test("a time that has passed, starts now or is no time is not open, without a call to Cal.com", async () => {
+  const calls = cal(calReply([inHours(1)]));
+  const at = inHours(1);
+  assert.equal(await stillOpen(at, Date.parse(at)), false);
+  assert.equal(await stillOpen(at, Date.parse(at) + 1), false);
+  for (const v of ["", "x", "2026-02-31T05:30:00.000Z"]) assert.equal(await stillOpen(v, 0), false, v);
+  assert.equal(calls.length, 0);
+});
+
+test("Cal.com could not be read: null, and readOpenTimes rejects", async () => {
+  for (const fail of [
+    () => Promise.reject(new DOMException("late", "TimeoutError")),
+    () => new Response("down", { status: 503 }),
+    () => new Response("<html>"),
+    () => Response.json({ status: "error" }),
+    () => Response.json(reply({ "2026-12-26": [{ start: "tomorrow" }] })),
+  ]) {
+    cal(fail);
+    assert.equal(await stillOpen(inHours(1), Date.now()), null);
+    await assert.rejects(readOpenTimes());
+  }
+});
+
+// ── The sources ─────────────────────────────────────────────────────────────
+
+test("the sources: a 4 s limit, no caching, no secret, no log, only these small imports", () => {
+  const [read, route] = [codeOf("lib/cal-free-times.ts"), codeOf(ROUTE)];
+  assert.match(read, /CAL_TIMEOUT_MS = 4_000\b/);
+  assert.match(read, /AbortSignal\.timeout\(CAL_TIMEOUT_MS\)/);
+  assert.match(read, /cache: "no-store"/);
+  assert.match(route, /"Cache-Control": "no-store"/);
+  assert.match(route, /dynamic = "force-dynamic"/);
+  const imports = (code: string) => [...code.matchAll(/^import .* from "(.+)";$/gm)].map((m) => m[1]);
+  assert.deepEqual(imports(read), ["./free-times.ts"]);
+  assert.deepEqual(imports(route), ["../../../lib/cal-free-times.ts"]);
+  for (const code of [read, route]) {
+    assert.doesNotMatch(code, /revalidate|process\.env|Authorization|console\./);
+    assert.doesNotMatch(code, /\bimport\(|\brequire\(/);
+  }
 });

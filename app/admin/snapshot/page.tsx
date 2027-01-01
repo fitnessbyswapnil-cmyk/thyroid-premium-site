@@ -17,12 +17,13 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ClientCard } from "@/lib/next-action";
-import { CALL_CHECKLIST, callWhen, questionsFor, sharesDecision, signsOf, storyNameFor, toldOf } from "@/lib/call-snapshot";
+import { CALL_CHECKLIST, callWhen, questionsFor, sharesDecision, signsOf, startWith, storyNameFor, toldOf } from "@/lib/call-snapshot";
 import { moneyLine } from "@/lib/root-cause";
 import { WALL } from "@/app/components/TransformationWall";
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { COACHING_LINE } from "@/app/decode/ScoreReport";
 import { readAdminKey } from "../adminKey";
+import { StartWithQuestion } from "../StartWithQuestion";
 import { FONT } from "../tokens";
 
 const RED = "#B01030";
@@ -133,6 +134,7 @@ export default function SnapshotPage() {
         </div>
         {card ? (
           <div style={{ marginTop: 16, padding: 14, borderRadius: 12, background: "#fff", border: `1px solid ${LINE}` }}>
+            <StartWithQuestion stored={card.answers?.pattern} say />
             {link.state === "loading" ? <p style={{ margin: 0 }}>Checking her booking on Cal.com…</p> : null}
             {link.state === "ok" ? (
               <p style={{ margin: 0, color: GREEN, fontWeight: 600 }}>
@@ -169,6 +171,7 @@ function Snapshot({ card, link }: { card: ClientCard; link: Link }) {
   const startMs = link.state === "ok" && Number.isFinite(link.startMs) ? link.startMs : Date.parse(card.callAt);
   const when = callWhen(startMs);
   const meet = link.state === "ok" ? link.meetUrl : "";
+  const asked = startWith(a?.pattern);
   const told = toldOf(a);
   const signs = signsOf(a, 4);
   const story = WALL.find((w) => w.name === storyNameFor(a)) ?? WALL[0];
@@ -213,6 +216,14 @@ function Snapshot({ card, link }: { card: ClientCard; link: Link }) {
         <h1 style={{ ...h(38), margin: "4mm 0 8mm" }}>
           {name}, I have read <span style={{ background: `linear-gradient(transparent 62%, ${MARK} 62%)` }}>your answers.</span>
         </h1>
+
+        {asked ? (
+          <div data-clarity-mask="true" style={{ background: WASH, borderRadius: 14, padding: "4mm 6mm", marginBottom: "6mm" }}>
+            <p style={{ margin: 0, fontSize: 12, color: INK2 }}>We start with your question:</p>
+            <p style={{ ...h(20), margin: "1mm 0" }}>{asked.ask}</p>
+            <p style={{ margin: 0, fontSize: 13, color: INK2 }}>{asked.say}</p>
+          </div>
+        ) : null}
 
         <div style={{ background: "#fff", borderRadius: 18, padding: "8mm", boxShadow: "0 10px 30px -18px rgba(34,9,15,.35)", borderTop: `5px solid ${RED}` }}>
           <p style={{ ...eyebrow, color: INK2 }}>Your 1-to-1 call with me</p>

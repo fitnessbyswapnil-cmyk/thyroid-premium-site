@@ -26,6 +26,7 @@ import { buildFlow, moneyLine, ROOTS, type Marker, type MarkerRow } from "@/lib/
 import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { BodyMap } from "./BodyMap";
 import { readAdminKey } from "../adminKey";
+import { StartWithQuestion } from "../StartWithQuestion";
 import { FONT } from "../tokens";
 
 const RED = "#B01030";
@@ -350,6 +351,7 @@ export default function RootCausePage() {
                 {card.report ? <a href={card.report.url} target="_blank" rel="noreferrer" style={{ ...btn(false), display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Open her report</a> : null}
               </div>
               <div style={{ background: "#FBEEDD", borderRadius: 14, padding: "12px 18px", marginTop: 14 }}>
+                <StartWithQuestion stored={card.answers?.pattern} say />
                 <b style={{ fontFamily: FONT.serif }}>Your call sheet (only you see this)</b>
                 <ol style={{ margin: "6px 0 0", paddingLeft: 20, fontSize: 14, lineHeight: 1.55 }}>{flow.callSheet.map((s, i) => (
                   <li key={i}>{s === moneyLine(card.answers) ? (

@@ -68,3 +68,83 @@ export function timeLabel(iso: string): string {
   const { day, time } = timeParts(iso);
   return `${day}, ${time}`;
 }
+
+/** One box of the calendar: a day in India, and its open times (none on a day she cannot pick). */
+export type CalendarDay = { label: string; date: number; month: string; times: string[] };
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * The open times laid out as a calendar: whole weeks, Monday first, from the
+ * week of the first open time to the week of the last. `times` are isSlot()
+ * values, earliest first. No times gives no weeks.
+ */
+export function calendarWeeks(times: string[]): CalendarDay[][] {
+  if (!times.length) return [];
+  const dayOf = (iso: string) => Math.floor((Date.parse(iso) + INDIA_OFFSET_MS) / DAY_MS);
+  const byDay = new Map<number, string[]>();
+  for (const iso of times) byDay.set(dayOf(iso), [...(byDay.get(dayOf(iso)) ?? []), iso]);
+  const last = Math.max(...byDay.keys());
+  const first = Math.min(...byDay.keys());
+  const weeks: CalendarDay[][] = [];
+  // Day 0, 1 January 1970, was a Thursday: three days after a Monday.
+  for (let monday = first - ((first + 3) % 7); monday <= last; monday += 7) {
+    weeks.push(Array.from({ length: 7 }, (_, n) => {
+      const d = new Date((monday + n) * DAY_MS);
+      const month = MONTHS[d.getUTCMonth()];
+      return {
+        label: `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${month}`,
+        date: d.getUTCDate(),
+        month,
+        times: byDay.get(monday + n) ?? [],
+      };
+    }));
+  }
+  return weeks;
+}
+
+const LONG_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** The day number in India, and the clock there. */
+const inIndia = (ms: number) => {
+  const d = new Date(ms + INDIA_OFFSET_MS);
+  return { dayNo: Math.floor((ms + INDIA_OFFSET_MS) / DAY_MS), weekday: d.getUTCDay(), hour: d.getUTCHours(), date: d.getUTCDate(), month: d.getUTCMonth() };
+};
+
+/** "7:00 PM" in India time. */
+export const clockLabel = (iso: string): string => timeParts(iso).time.toUpperCase();
+
+/** "Tuesday, 5 January, 7:00 PM" in India time. */
+export function longTimeLabel(iso: string): string {
+  const t = inIndia(Date.parse(iso));
+  return `${LONG_DAYS[t.weekday]}, ${t.date} ${LONG_MONTHS[t.month]}, ${clockLabel(iso)}`;
+}
+
+/** "Today, 11:00 AM", "Tomorrow, 11:00 AM", or the long label for a later day. */
+export function nearTimeLabel(iso: string, nowMs: number): string {
+  const away = inIndia(Date.parse(iso)).dayNo - inIndia(nowMs).dayNo;
+  return away === 0 ? `Today, ${clockLabel(iso)}` : away === 1 ? `Tomorrow, ${clockLabel(iso)}` : longTimeLabel(iso);
+}
+
+/**
+ * Up to 3 open times to offer first, earliest first: the earliest, the earliest
+ * from 6 PM, and the earliest on a weekend, all in India time. Where two are the
+ * same, or there is none, the next earliest takes the place. `times` are
+ * isSlot() values in any order; those not after `nowMs` are left out.
+ */
+export function nearTimes(times: string[], nowMs: number): string[] {
+  const open = [...new Set(times)].filter((t) => Date.parse(t) > nowMs).sort();
+  const at = (t: string) => inIndia(Date.parse(t));
+  const wanted = [
+    open[0],
+    open.find((t) => at(t).hour >= 18),
+    open.find((t) => at(t).weekday === 0 || at(t).weekday === 6),
+  ];
+  const chosen = new Set(wanted.filter((t) => t !== undefined));
+  for (const t of open) {
+    if (chosen.size >= 3) break;
+    chosen.add(t);
+  }
+  return open.filter((t) => chosen.has(t));
+}

@@ -6,8 +6,9 @@
  * No element of a page holds her lead id. It goes into the address of a book
  * only on her tap, on a link that is never added to the page (openOnTap).
  */
-import { bookHref, type BookKey } from "./books.ts";
+import { BOOKS, bookHref, type Book, type BookKey } from "./books.ts";
 import { openOnTap } from "./business-whatsapp.ts";
+import { herQuestion, recallHer } from "./her-question.ts";
 import { chromeIntent, inAppBrowser } from "./in-app-browser.ts";
 
 /** How long the question may take. */
@@ -30,9 +31,20 @@ export async function booksOn(waitMs = ASK_MS): Promise<boolean> {
   }
 }
 
-// ── From the calendar to the booked page ─────────────────────────────────────
+/**
+ * Her 4 books, the one for her question first. When this device does not hold
+ * her question they stand in their own order. Only the book that stands first
+ * may say "Read this first".
+ */
+export function herBooks(leadId: string): Book[] {
+  const first = herQuestion(recallHer(leadId)?.question)?.book ?? BOOKS[0].key;
+  const order = [...BOOKS.filter((b) => b.key === first), ...BOOKS.filter((b) => b.key !== first)];
+  return order.map((b, i) => (i > 0 && b.key === BOOKS[0].key ? { ...b, note: undefined } : b));
+}
 
-/** This tab's lead id, written once her fee has opened the calendar. */
+// ── To the booked page ───────────────────────────────────────────────────────
+
+/** This tab's lead id, written once her fee has opened the calendar or her time is booked on it. */
 export const BOOKS_LEAD_KEY = "books_lead_id";
 type Store = Pick<Storage, "getItem" | "setItem">;
 

@@ -23,6 +23,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ClientCard } from "@/lib/next-action";
 import { answerLinesOf, duetCallsOf, duetListOf, duetMoveOf, type DuetMove } from "@/lib/duet-desk";
 import { readAdminKey } from "../adminKey";
+import { StartWithQuestion } from "../StartWithQuestion";
 import { LIGHT, FONT, FS, RADIUS, type Tokens } from "../tokens";
 
 const STORE = "duet_desk_key";
@@ -214,6 +215,7 @@ export default function DuetDesk() {
           {mode === "call" ? callLine(c.callAt) : c.context}
           {c.status?.label ? ` · ${c.status.label}` : ""}
         </p>
+        {mode === "call" ? <StartWithQuestion stored={c.answers?.pattern} /> : null}
         <p style={{ margin: "0 0 8px" }}>
           <strong>Lead score:</strong>{" "}
           {c.score !== null && c.lead ? `${c.score}/100 · ${c.lead.band}` : "none (fewer than 3 quiz answers)"}

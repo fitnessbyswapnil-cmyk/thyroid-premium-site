@@ -22,7 +22,12 @@ const QUIZ = read("app/decode/DecodeQuiz.tsx");
 test("the /decode quiz books through one scheduler, drawn only for a woman who can book", () => {
   const uses = QUIZ.match(/<ScheduleClient\b/g) ?? [];
   assert.equal(uses.length, 1, `expected one booking card (found ${uses.length})`);
-  assert.match(QUIZ, /const payPlace = booking && [^?]*\? \(\s*<BookingPlace\b[\s\S]*?<ScheduleClient\b/);
+  const pay = QUIZ.slice(QUIZ.indexOf("const payPlace = ("), QUIZ.indexOf("</BookingPlace>"));
+  assert.match(pay, /^const payPlace = \(\s*<BookingPlace\b[\s\S]*?<ScheduleClient\b/);
+  // Every place that draws it asks for a woman who can book.
+  const drawn = QUIZ.split("\n").filter((l) => /\bpayPlace\b/.test(l) && !l.includes("const payPlace"));
+  assert.equal(drawn.length, 2);
+  for (const line of drawn) assert.match(line, /\bbooking && [^|]*\bpayPlace\b/, line);
   assert.ok(!/Pay ₹?299|Pay Rs ?299/i.test(QUIZ), "the old price is not on the quiz");
 });
 

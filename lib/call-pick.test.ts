@@ -46,7 +46,8 @@ async function tied(form: object = FORM, at = NOW) {
   assert.equal(await tiePick(t.db, { leadId: LEAD, orderId: ORDER, pick: pickOf(form, at), now: at }), "tied");
   return t;
 }
-const noPhone = async () => "";
+const noPhone = async () => ({ name: "", phone: "" });
+const HER_ROW = { name: "Row Woman", phone: "9000000001" };
 
 test("the table in code is the table in the migration", () => {
   const flat = (s: string) => s.replace(/--.*$/gm, "").replace(/\s+/g, " ").replace(/;\s*$/, "").trim();
@@ -120,8 +121,8 @@ test("ten requests at once ask Cal.com once", async () => {
 test("a tab that was slow to ask finds that the other one has booked, and asks nothing", async () => {
   const t = await tied({ ...FORM, phone: "" });
   const c = cal(OK);
-  const other = () => bookPick(t.db, OPEN, NOW, async () => "9000000001", c.deps);
-  const slow = await bookPick(t.db, OPEN, NOW, async () => { assert.equal((await other()).state, "booked"); return "9000000001"; }, c.deps);
+  const other = () => bookPick(t.db, OPEN, NOW, async () => HER_ROW, c.deps);
+  const slow = await bookPick(t.db, OPEN, NOW, async () => { assert.equal((await other()).state, "booked"); return HER_ROW; }, c.deps);
   assert.deepEqual(slow, { state: "wait" });
   assert.equal(c.made.length, 1);
 });
@@ -183,4 +184,33 @@ test("no number on the form and none on her row: Cal.com is not asked, and she p
   assert.deepEqual(await bookPick(t.db, OPEN, NOW, noPhone, c.deps), { state: "none" });
   assert.deepEqual(await pickStanding(t.db, Q, NOW), { kind: "not_booked", why: "other" });
   assert.equal(c.made.length, 0);
+});
+
+test("the recording question: yes or no goes to Cal.com, and nothing does when she was not asked", async () => {
+  const { recordingOk: _, ...notAsked } = FORM;
+  for (const [form, kept, sent] of [
+    [{ ...FORM, recordingOk: true }, "yes", "yes"], [FORM, "no", "no"],
+    [notAsked, "", undefined], [{ ...FORM, recordingOk: "true" }, "", undefined], [{ ...FORM, recordingOk: null }, "", undefined],
+  ] as const) {
+    assert.equal(pickOf(form).recordingOk, kept);
+    const t = await tied(form);
+    const c = cal(OK);
+    await bookPick(t.db, OPEN, NOW, noPhone, c.deps);
+    const { metadata } = c.made[0] as { metadata: Record<string, string> };
+    assert.deepEqual([metadata.recording_ok, "recording_ok" in metadata], [sent, sent !== undefined], JSON.stringify(form));
+  }
+});
+
+test("no name on the form: the one on her row is booked, and with none there either she is booked all the same", async () => {
+  assert.equal(readPick({ ...FORM, email: "" }, NOW), null, "an email is still needed");
+  for (const [form, row, name] of [
+    [{ ...FORM, name: "" }, HER_ROW, "Row Woman"], [{ ...FORM, name: undefined, phone: "" }, HER_ROW, "Row Woman"],
+    [{ ...FORM, name: " " }, { ...HER_ROW, name: " " }, "there"], [FORM, HER_ROW, "Test Woman"],
+  ] as const) {
+    const t = await tied(form);
+    const c = cal(OK);
+    assert.equal((await bookPick(t.db, OPEN, NOW, async () => row, c.deps)).state, "booked");
+    const { attendee } = c.made[0] as { attendee: { name: string; phoneNumber: string } };
+    assert.deepEqual([attendee.name, attendee.phoneNumber], [name, "+919000000001"]);
+  }
 });

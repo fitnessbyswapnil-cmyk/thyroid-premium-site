@@ -298,3 +298,81 @@ test("she said no doctor told her of a thyroid problem: the page asks first", as
   const s = await feeState({ leadId: LEAD }, w.deps);
   assert.equal(s.state === "pay" && s.askThyroid, true);
 });
+
+// ── Is her time still free? Asked before an order ───────────────────────────
+
+const SLOT = "2026-12-31T05:30:00.000Z";
+const PICK = { leadId: LEAD, slot: SLOT, name: "", email: "test@example.test", phone: "", recordingOk: "", signals: {} };
+/** A world in which `free` is what Cal.com's list says about a time, and every tie is written down. */
+async function timed(free: boolean | null | "fails", over: Partial<FeeStateDeps> = {}) {
+  const asked: string[] = [];
+  const ties: { orderId: string; pick?: { name: string; phone: string } | null }[] = [];
+  const forgotten: string[] = [];
+  const w = await world({
+    timeOpen: async (slot) => { asked.push(slot); if (free === "fails") throw new Error("down"); return free; },
+    tiePick: async (_db, q) => { ties.push(q); return q.pick || q.slot ? "tied" : "none"; },
+    forgetPick: async (_db, leadId) => { forgotten.push(leadId); },
+    ...over,
+  });
+  return { ...w, times: asked, ties, forgotten };
+}
+
+test("her time was taken before she pays: no order is made, and an open one is not handed out again", async () => {
+  const w = await timed(false);
+  assert.deepEqual(await startOrder({ leadId: LEAD, pick: PICK }, w.deps), { state: "time_taken" });
+  assert.deepEqual([w.made, w.ties, await readFees(w.t.db, await her())], [[], [], []]);
+  await recordOrder(w.t.db, { orderId: order(), ...(await her()), amount: CALL_FEE, now: NOW, sessionId: "s" });
+  assert.deepEqual(await startOrder({ leadId: LEAD, pick: PICK }, w.deps), { state: "time_taken" });
+  assert.deepEqual([w.made, w.ties], [[], []]);
+  // With no time on her screen nothing is asked, and she can pay.
+  assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, "ready");
+  assert.deepEqual(w.times, [SLOT, SLOT]);
+});
+
+test("her time is free, or nobody can read whether it is: the order is made, with the name and number of her row", async () => {
+  for (const free of [true, null, "fails"] as const) {
+    const w = await timed(free);
+    assert.equal((await startOrder({ leadId: LEAD, pick: PICK }, w.deps)).state, "ready", String(free));
+    assert.deepEqual([w.ties.length, w.ties[0].pick?.name, w.ties[0].pick?.phone], [1, "Test Woman", PHONE]);
+  }
+});
+
+test("the time kept for her is checked too, and dropped once it is taken; one that is not hers is answered like a taken one", async () => {
+  const taken = await timed(false, { pickedSlot: async () => SLOT });
+  assert.equal((await startOrder({ leadId: LEAD, slot: SLOT }, taken.deps)).state, "time_taken");
+  assert.deepEqual([taken.made, taken.forgotten], [[], [LEAD]]);
+  const old = await timed(true, { pickedSlot: async () => "" });
+  assert.equal((await startOrder({ leadId: LEAD, slot: SLOT }, old.deps)).state, "time_taken");
+  assert.deepEqual([old.made, old.forgotten], [[], []]);
+  for (const slot of ["soon", ""]) {
+    const w = await timed(false, { pickedSlot: async () => "" });
+    assert.equal((await startOrder({ leadId: LEAD, slot }, w.deps)).state, "ready", slot);
+    assert.deepEqual(w.forgotten, []);
+  }
+});
+
+test("a time that has passed gets no order, whatever Cal.com's list says", async () => {
+  const late = () => Date.parse(SLOT);
+  for (const ask of [{ slot: SLOT }, { pick: PICK }]) {
+    const w = await timed(null);
+    assert.equal((await startOrder({ leadId: LEAD, ...ask }, { ...w.deps, now: late })).state, "time_taken");
+    assert.deepEqual(w.made, []);
+  }
+});
+
+test("with a fee already open, or a payment on its way, the check changes nothing", async () => {
+  const paid = await timed(false);
+  await settlePaid(paid.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  assert.equal((await startOrder({ leadId: LEAD, pick: PICK }, paid.deps)).state, "booking");
+  const pending = await timed(false, { readOrder: async () => ({ status: "pending" }) });
+  await recordOrder(pending.t.db, { orderId: order(), ...(await her()), amount: CALL_FEE, now: NOW, sessionId: "s" });
+  assert.equal((await startOrder({ leadId: LEAD, pick: PICK }, pending.deps)).state, "checking");
+});
+
+test("the time is asked about beside the sheet, not after it", async () => {
+  let askedFirst = false;
+  const w = await timed(true);
+  const readSheet = async () => { await new Promise((r) => setTimeout(r, 5)); askedFirst = w.times.length === 1; return sheet(HER)(); };
+  assert.equal((await startOrder({ leadId: LEAD, pick: PICK }, { ...w.deps, readSheet })).state, "ready");
+  assert.equal(askedFirst, true);
+});

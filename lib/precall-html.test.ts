@@ -240,3 +240,24 @@ test("visibly a different document from the summary: its own headline, band and 
   assert.match(html, /<title>Pre-call Analysis &middot; Meera Kulkarni<\/title>/);
   assert.ok(!html.includes("Root-Cause Review") && !html.includes("Consultation Summary"));
 });
+
+// ── Her question ─────────────────────────────────────────────────────────────
+
+test("her question and his first sentence stand above everything else on page 1, once", () => {
+  for (const markers of [TYPICAL, FULL_PANEL]) {
+    const t = text(precallHtml(model(markers)));
+    const at = ["We start with your question:", "Why does it stop after a few kilos?", "You asked why it stops after a few kilos. Let us start there.", "What you told me"].map((s) => t.indexOf(s));
+    assert.ok(at[0] > 0 && at.every((n, i) => i === 0 || n > at[i - 1]), at.join());
+    assert.equal(count(t, "We start with your question:"), 1);
+  }
+  const tired = text(precallHtml(model(TYPICAL, { ...FACTS, challenge: "I am too tired to keep going" })));
+  assert.match(tired, /Why am I too tired to keep going\?[\s\S]*You asked why you are too tired to keep going\. Let us start there\./);
+});
+
+test("any other stored answer adds nothing to the page", () => {
+  for (const challenge of ["", "Hair fall, Brain fog"]) {
+    const m = model(TYPICAL, { ...FACTS, challenge });
+    assert.equal(m.question, null);
+    assert.doesNotMatch(precallHtml(m), /class="ask"|We start with/);
+  }
+});

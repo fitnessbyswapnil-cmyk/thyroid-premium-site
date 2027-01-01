@@ -41,6 +41,7 @@ import { CALL_FEE } from "@/app/lib/pricing";
 import { ROW_CHANGED_ERROR, ROW_CHANGED_WORDS, markRequestBody } from "@/lib/mark-identity";
 import { judgeAd, namesAd } from "@/lib/ad-outcomes";
 import { budgetRank, budgetShort } from "@/lib/budget-rank";
+import { TIRED } from "@/lib/her-question";
 
 type WaMsg = { ts: string; phone: string; direction: "in" | "out"; text: string; name: string; read: boolean;
   // /api/admin/messages has always returned these; the type simply never
@@ -309,6 +310,9 @@ function painLine(l: Lead): string {
     tried && !tried.includes("nothing")
       ? " What you tried before wasn't wrong effort — those plans were built for a body without hypothyroidism."
       : "";
+  const plain = `I've read your form carefully — on the call we'll get to the root of what's been holding your progress back.${effort}`;
+  // The quiz's own tired answer gets the plain line: no cause is named for it.
+  if (l.challenge.trim() === TIRED) return plain;
   if (c.includes("won't move") || c.includes("weight"))
     return `You mentioned the weight won't move no matter what — that's exactly what we'll decode on the call. It's not a willpower problem.${effort}`;
   if (c.includes("hair") || c.includes("skin"))
@@ -317,7 +321,7 @@ function painLine(l: Lead): string {
     return `You mentioned the bloating and puffiness — that's usually the first thing we can calm down. We'll map it on the call.${effort}`;
   if (c.includes("energy") || c.includes("tired") || c.includes("exhaust"))
     return `You mentioned the exhaustion — that's your thyroid talking, not laziness. We'll find what it actually needs.${effort}`;
-  return `I've read your form carefully — on the call we'll get to the root of what's been holding your progress back.${effort}`;
+  return plain;
 }
 
 // Session Date arrives from Make as "09 Aug 2026 4:00 PM" — parse it into a

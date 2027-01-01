@@ -33,6 +33,7 @@ import { StepChips } from "./ui/JourneySteps";
 import { ConfirmSales, SalesNotInMeta } from "./ConfirmSaleCard";
 import { PaidControl, type CardHooks } from "./JourneyCard";
 import { CallPrep, FeeItem, FeeTap } from "./CallFee";
+import { StartWithQuestion } from "./StartWithQuestion";
 import { markOwnerDevice } from "./adminKey";
 import { useOnce } from "./RowTools";
 import { callOutcomeBody, deskPost } from "./desk-post";
@@ -265,6 +266,7 @@ function Calls({ t, calls, nowMs }: { t: Tokens; calls: AajCard[]; nowMs: number
                 <span style={{ fontFamily: FONT.serif, fontSize: FS.lg, fontWeight: 700, letterSpacing: "-0.01em", lineHeight: 1.25, overflowWrap: "anywhere" }}>{c.name || "No name"}</span>
                 <ScoreChip t={t} score={c.score} band={c.lead?.band} parts={c.lead?.parts} />
               </div>
+              <StartWithQuestion stored={c.answers?.pattern} />
               {/* Her money answer from the quiz, in her words (owner, 28-Dec-2026). */}
               {c.answers?.budget ? <div style={{ fontSize: FS.sm, lineHeight: 1.4, color: t.ink2 }}>Can invest: {c.answers.budget}</div> : null}
               <CallPrep t={t} card={c} />

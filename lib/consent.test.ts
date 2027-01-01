@@ -316,9 +316,9 @@ test("recordConsent never throws: no database, no row and a failing database all
 
 const CARD = read("app/schedule/ScheduleClient.tsx");
 
-test("the card asks nothing: no tick box, no field, and no answer about recording is stored or sent", () => {
+test("the card does not ask about recording: no tick box, and no answer is stored or sent", () => {
   const live = code(CARD);
-  assert.doesNotMatch(live, /<(?:input|select|textarea)\b|recording|CONSENT_WORDING|\/api\/consent/i);
+  assert.doesNotMatch(live, /checkbox|<(?:select|textarea)\b|recording|CONSENT_WORDING|\/api\/consent/i);
 });
 
 test("the pay tap saves her booking, posts no answer, and lets her go on", () => {
@@ -330,7 +330,7 @@ test("the pay tap saves her booking, posts no answer, and lets her go on", () =>
   const events: string[] = [];
   const kept = new Map<string, string>();
   const env: Record<string, unknown> = {
-    name: "Test", phone: PHONE, leadId: LEAD, existingLeadId: LEAD, extraAnswers: {}, NATIVE_BOOKING_KEY: "booking",
+    name: "Test", phone: PHONE, leadId: LEAD, existingLeadId: LEAD, extraAnswers: {}, time: "", mail: "", sentFor: "", NATIVE_BOOKING_KEY: "booking",
     setFormErr() {}, persistUserIdentity() {}, keepBookingLead() {}, handoffStore: () => null,
     getUtmParams: () => ({}), getFbclid: () => "", getVisitorId: () => "",
     pushDL: (e: { event: string }) => void events.push(e.event),

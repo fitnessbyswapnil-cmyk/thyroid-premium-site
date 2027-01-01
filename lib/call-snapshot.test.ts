@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BUDGET_ANSWERS, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
-import { bookingIsHers, callWhen, CALL_CHECKLIST, questionsFor, sharesDecision, SIGNS, signsOf, storyNameFor, toldOf } from "./call-snapshot.ts";
+import { bookingIsHers, callWhen, CALL_CHECKLIST, questionsFor, sharesDecision, SIGNS, signsOf, startWith, storyNameFor, toldOf } from "./call-snapshot.ts";
+import { HER_QUESTIONS, TIRED } from "./her-question.ts";
 
 const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 
@@ -87,4 +88,31 @@ test("SOURCE: the snapshot never shows a price or asks for a report, and the lin
   assert.match(route, /if \(!checkAdminKey\(req\)\) return NextResponse\.json\(\{ error: "unauthorized" \}, \{ status: 401 \}\);/);
   assert.match(route, /if \(!check\.ok\) return/);
   assert.ok(!read("lib/admin-key.ts").includes("/api/admin/booking-link"), "the Duet key cannot use it");
+});
+
+test("BEHAVIOUR: each of her five questions has his first sentence; any other stored text has none", () => {
+  for (const q of HER_QUESTIONS) {
+    const s = startWith(` ${q.stored} `);
+    assert.equal(s?.ask, q.ask);
+    assert.match(s?.say ?? "", /^You asked why [^!]+\. Let us start there\.$/, q.stored);
+  }
+  assert.equal(new Set(HER_QUESTIONS.map((q) => startWith(q.stored)?.say)).size, 5);
+  assert.equal(startWith(HER_QUESTIONS[0].stored)?.say, "You asked why your weight goes up when you eat less. Let us start there.");
+  for (const other of ["", undefined, null, "Hair fall, Brain fog", "I eat less and it won't move"]) assert.equal(startWith(other), null, String(other));
+});
+
+test("BEHAVIOUR: the tired answer is quoted as she gave it and is no sign of anything", () => {
+  assert.deepEqual(toldOf({ pattern: TIRED }), [{ label: "What happens", value: `“${TIRED}”` }]);
+  assert.deepEqual(signsOf({ pattern: TIRED }), []);
+});
+
+test("SOURCE: her question stands on the desk cards, the notes page and the snapshot, masked in Clarity", () => {
+  const block = read("app/admin/StartWithQuestion.tsx");
+  assert.match(block, /data-clarity-mask="true"[\s\S]*Start with her question:/);
+  for (const f of ["JourneyCard", "Aaj", "PrecallTools", "snapshot/page", "root-cause/page", "duet/page"]) {
+    assert.match(read(`app/admin/${f}.tsx`), /<StartWithQuestion stored=/, f);
+  }
+  const sheets = read("app/admin/snapshot/page.tsx").split("function Snapshot(")[1];
+  assert.match(sheets, /data-clarity-mask="true"[\s\S]*We start with your question:[\s\S]*asked\.ask[\s\S]*asked\.say/);
+  assert.doesNotMatch(sheets, /Start with her question/, "the sheets speak to her");
 });

@@ -32,6 +32,7 @@ import { StatusPill } from "./ui/StatusPill";
 import { ReportButton, ScoreChip } from "./ui/LeadExtras";
 import { JourneySteps } from "./ui/JourneySteps";
 import { PrecallTools } from "./PrecallTools";
+import { StartWithQuestion } from "./StartWithQuestion";
 import { DriveStatus, useDriveTools, useOnce, type DriveTools, type Ink } from "./RowTools";
 import { ThyroWellInvite } from "./ThyroWellInvite";
 import { saleRecorded } from "@/lib/thyrowell-invite-words";
@@ -664,7 +665,7 @@ function ActionView({ t, card, action, hooks, tools, nowMs, role }: {
     case "summary":
       return <SummaryAction t={t} action={action} tools={tools} full={full} />;
     case "precall":
-      return <PrecallTools t={t} name={card.name} phone={card.phone} when={card.callAt} apiKey={hooks.adminKey} mediaId={card.report?.mediaId} />;
+      return <PrecallTools t={t} name={card.name} phone={card.phone} when={card.callAt} apiKey={hooks.adminKey} mediaId={card.report?.mediaId} question={card.answers?.pattern} />;
     case "thanks":
       return <ThanksAction t={t} card={card} action={action} hooks={hooks} variant={variant} full={full} />;
     case "onboard":
@@ -757,6 +758,8 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
             </div>
             <ScoreChip t={t} score={card.score} band={card.lead?.band} parts={card.lead?.parts} />
           </div>
+          {/* Her question, until her call is over. */}
+          {postCall ? null : <StartWithQuestion stored={card.answers?.pattern} />}
           <div style={{ fontSize: FS.sm, color: t.ink2, marginTop: 4, lineHeight: 1.5 }}>{card.context}</div>
           {/* Her money answer from the quiz, in her words (owner, 28-Dec-2026). */}
           {card.answers?.budget ? <div style={{ fontSize: FS.sm, color: t.ink2, lineHeight: 1.5 }}>Can invest: {card.answers.budget}</div> : null}
@@ -831,7 +834,7 @@ export default function JourneyCard({ t, ink, card, hooks, nowMs, missedMost, ch
           when it is the next thing to do it already sits in the primary slot. */}
       {beforeCall && p?.kind !== "precall" && card.phone ? (
         <div style={{ marginTop: 12 }}>
-          <PrecallTools t={t} name={card.name} phone={card.phone} when={card.callAt} apiKey={hooks.adminKey} mediaId={card.report?.mediaId} />
+          <PrecallTools t={t} name={card.name} phone={card.phone} when={card.callAt} apiKey={hooks.adminKey} mediaId={card.report?.mediaId} question={card.answers?.pattern} />
         </div>
       ) : null}
 

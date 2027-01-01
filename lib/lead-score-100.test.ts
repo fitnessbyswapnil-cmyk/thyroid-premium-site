@@ -195,3 +195,9 @@ test("leadScore100 uses the cutoffs and the cap for the band, not the score", ()
   assert.equal(no.band, "Warm");
   assert.equal(leadScore100({ ...shared, partner: "yes" }, acts)!.band, "Hot");
 });
+
+test("the tired answer scores what the motivation answer scores", () => {
+  const at = (pattern: string) => leadScore100({ ...best, pattern }, none);
+  assert.deepEqual(at("I am too tired to keep going"), at("I lose motivation on my own"));
+  assert.ok(at("I eat less, and the weight still goes up")!.score > at("I am too tired to keep going")!.score);
+});

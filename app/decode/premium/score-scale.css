@@ -1,6 +1,6 @@
 /* ── /decode/quiz: the score screen ──────────────────────────────────────────
    The dial and flame (a canvas, app/decode/score-scale.ts), the two faces, the
-   headline, the signs and the booking button. Words and taps are in
+   headline, the signs and the cards under them. Words and taps are in
    app/decode/ScoreReport.tsx and TalkFirst.tsx.
 
    A phone column of at most 430px, edge to edge on a phone: the quiz's column
@@ -221,7 +221,7 @@
   outline-color: var(--n-ink);
 }
 
-/* ── The button to the booking card ───────────────────────────────────────── */
+/* ── The card under the signs, and the button of "Book when I am ready" ────── */
 .theme-clinic.decode-premium.look-night .scale-call {
   margin-top: 10px;
   padding: 15px 16px 6px;
@@ -282,12 +282,6 @@
   width: 100%;
   max-height: 70vh;
 }
-/* She decides with someone at home: the line above the button, a step brighter. */
-.theme-clinic.decode-premium.look-night .scale-screen .scale-call .scale-together {
-  margin-top: 8px;
-  font-weight: 600;
-  color: var(--n-ink);
-}
 .theme-clinic.decode-premium.look-night .scale-go {
   position: sticky;
   bottom: 0;
@@ -296,46 +290,6 @@
   padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
   background: var(--n-card);
   box-shadow: 0 0 0 1px var(--n-card);
-}
-/* The pay step in the card (.co-form, call-offer.css, gives its colours). */
-.theme-clinic.decode-premium.look-night .scale-pay {
-  --co-ink: var(--n-ink);
-  --co-soft: var(--n-soft);
-  --co-card: #2e2b26;
-  --co-gold: var(--n-accent);
-  margin-top: -1px;
-  padding: 12px 16px 14px;
-  background: var(--n-card);
-  visibility: hidden;
-  opacity: 0;
-}
-.theme-clinic.decode-premium.look-night .is-in .scale-pay {
-  visibility: visible;
-  opacity: 1;
-  transition: opacity 0.3s;
-}
-.theme-clinic.decode-premium.look-night .scale-pay > #next-step {
-  margin-top: 0;
-}
-/* The line about her report, on her return link. */
-.theme-clinic.decode-premium.look-night .scale-screen .scale-pay > #next-step > p:first-child {
-  margin-bottom: 16px;
-}
-.theme-clinic.decode-premium.look-night .scale-pay label span {
-  text-wrap: balance;
-}
-/* With no heading over it the card starts here. */
-.theme-clinic.decode-premium.look-night .scale-screen > :not(.scale-call) + .scale-pay {
-  margin-top: 10px;
-  padding-top: 18px;
-  border-radius: 22px 22px 0 0;
-}
-.theme-clinic.decode-premium.look-night .scale-screen .scale-pay .co-small {
-  margin-top: 10px;
-  font-size: 15px;
-  line-height: 1.45;
-  text-align: center;
-  color: var(--n-soft);
 }
 .theme-clinic.decode-premium.look-night .scale-cta {
   display: flex;
@@ -374,15 +328,6 @@
   border: 0;
   font-family: inherit;
   cursor: pointer;
-}
-/* A phone held upright: both buttons are on the screen, like the booking button. */
-@media (min-height: 520px) and (max-width: 759px) {
-  .theme-clinic.decode-premium.look-night .scale-talk {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    padding-bottom: calc(12px + env(safe-area-inset-bottom));
-  }
 }
 
 /* ── The small print ──────────────────────────────────────────────────── */
@@ -447,20 +392,8 @@
   .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-call p {
     line-height: 1.35;
   }
-  .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-go {
-    padding-top: 4px;
-  }
   .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-cta {
     min-height: 50px;
-  }
-  .theme-clinic.decode-premium.look-night .scale-pay {
-    padding-top: 4px;
-  }
-  .theme-clinic.decode-premium.look-night .scale-pay label {
-    margin-bottom: 10px !important;
-  }
-  .theme-clinic.decode-premium.look-night .scale-talk {
-    padding-bottom: calc(10px + env(safe-area-inset-bottom));
   }
   .theme-clinic.decode-premium.look-night .scale-talk .scale-cta {
     margin-top: 10px;

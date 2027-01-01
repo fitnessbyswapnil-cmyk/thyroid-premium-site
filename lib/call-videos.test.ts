@@ -38,12 +38,10 @@ test("the booked page: three cards in his order, drawn only from the list, no em
   assert.equal(BOOKED.split("<video").length - 1, 1, "every card is the same card");
 });
 
-test("Confirm on WhatsApp comes before everything else on the booked page", () => {
-  const hero = BOOKED.slice(BOOKED.indexOf('className="bk-hero"'));
-  const button = hero.indexOf("Confirm on WhatsApp");
-  for (const later of ['className="bk-face"', "<h1", "bk-slot", "Before our call", "WATCH.map"]) {
-    assert.ok(button > 0 && button < hero.indexOf(later), later);
-  }
+test("the booked page says what she does next before Confirm on WhatsApp, and the videos come last", () => {
+  const page = BOOKED.slice(BOOKED.indexOf('className="bk-hero"'));
+  const at = ["<h1", "Before the call: send your report on WhatsApp.", "Confirm on WhatsApp", "WATCH.map"].map((x) => page.indexOf(x));
+  assert.ok(at[0] > 0 && at.every((n, i) => i === 0 || n > at[i - 1]), String(at));
 });
 
 test("the offer video on the score screen: only for a woman who can book, above the times, never by itself", () => {

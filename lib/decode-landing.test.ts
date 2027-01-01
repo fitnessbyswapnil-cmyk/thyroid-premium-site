@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COST_LINE } from "../app/decode/cost-line.ts";
+import { FIRST_QUESTION } from "../app/decode/first-question.ts";
 import { CALL_FEE, CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -123,7 +124,7 @@ test("every link goes to the quiz; the policies live once, in the site footer", 
   for (const [, src] of certs.matchAll(/src: "([^"]+)"/g)) assert.match(src, /^\/certifications\/hd\/[a-z-]+\.webp$/);
 });
 
-test("the one-tap start is the quiz's own first question, posted to the quiz", () => {
+test("the one-tap start is one of the quiz's own questions, posted to the quiz", () => {
   // 26-Nov. The page must not carry its own copy of the wording: every option
   // is a stored value and a scoring weight.
   // 9-Dec-2026 (QZ-07), changed on purpose with the page: the <form> is now
@@ -135,14 +136,14 @@ test("the one-tap start is the quiz's own first question, posted to the quiz", (
   assert.ok(PAGE.includes("FIRST_QUESTION.options.map"), "options come from the shared module");
   // 29-Dec-2026: it follows a video, not a button, so nothing stands before "or".
   assert.equal(plain(PAGE.match(/<p className="one-tap-kicker[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? ""), "Start with one tap");
-  // The quiz keeps its own literal (lib/decode-quiz-order.test.ts parses it);
-  // this copy must match it exactly, wording and options.
+  // The quiz keeps its own literal of the question with this id, wherever it
+  // stands in the list; this copy must match it exactly, wording and options.
   const quiz = read("app/decode/DecodeQuiz.tsx");
-  const q1 = quiz.slice(quiz.indexOf("const QUESTIONS: Q[] = ["), quiz.indexOf("id: \"pattern\""));
-  const first = read("app/decode/first-question.ts");
-  for (const piece of [...first.matchAll(/"([^"]+)"/g)].map((m) => m[1])) {
-    assert.ok(q1.includes(`"${piece}"`), `"${piece}" on the page is not in the quiz's first question`);
-  }
+  const list = quiz.slice(quiz.indexOf("const QUESTIONS: Q[] = ["));
+  const entry = list.slice(list.indexOf(`id: "${FIRST_QUESTION.id}"`)).match(/^id: "\w+",\s*q: "([^"]+)",\s*options: \[([^\]]*)\]/);
+  assert.ok(entry, `the quiz has no question "${FIRST_QUESTION.id}"`);
+  assert.equal(entry[1], FIRST_QUESTION.q);
+  assert.deepEqual([...entry[2].matchAll(/"([^"]*)"/g)].map((m) => m[1]), FIRST_QUESTION.options);
   for (const m of (PAGE + read("app/decode/OneTapForm.tsx")).matchAll(/<form action="([^"]+)"/g)) assert.equal(m[1], "/decode/quiz");
 });
 

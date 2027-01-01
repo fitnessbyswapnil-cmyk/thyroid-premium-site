@@ -8,8 +8,9 @@
  *
  *  - the quiz gate (submitGate, cut out of app/decode/DecodeQuiz.tsx) into the
  *    real POST /api/quiz-lead: Lead and QuizComplete;
- *  - the booking card (save, cut out of app/schedule/ScheduleClient.tsx),
- *    then what app/session-booked/page.tsx hands Cal.com;
+ *  - the booking card (save and pick, cut out of app/schedule/ScheduleClient.tsx),
+ *    once with no time and once with the time she picked and her email, then what
+ *    app/session-booked/page.tsx hands Cal.com;
  *  - what Cal.com hands back, with her call fee paid, into the real POST
  *    /api/cal-webhook: Schedule, the ideal-client check and the owner's own
  *    WhatsApp alert; then the booked page, which asks whether Schedule is due;
@@ -19,6 +20,9 @@
  *
  * The clock and the ids are the same on every run, and her lead score is not,
  * so the five runs must send Meta the same bytes.
+ *
+ * Her question, her picked time and her email are checked on the same path: none
+ * of them is in a request to Meta, a dataLayer push, an address or the ledger.
  *
  * Replaced: the Cloudflare binding (SQLite stands in for D1), next/server's
  * after(), the Leads tab, and fetch. Nothing leaves the machine. Not repeated
@@ -108,6 +112,7 @@ const phoneRules = await import("./phone-check.ts");
 const gateRules = await import("./decode-gate.ts");
 const commitment = await import("./decode-commitment.ts");
 const family = await import("./booked-page-family.ts");
+const { HER_QUESTIONS, KEPT_KEY, rememberHer } = await import("./her-question.ts");
 const { BUDGET_ANSWERS, BUDGET_DISCUSS } = await import("./budget-answers.ts");
 const { CONSENT_WORDING } = await import("./consent-wording.ts");
 const { NATIVE_BOOKING_KEY } = await import("./booking-key.ts");
@@ -224,13 +229,16 @@ const NOTHING = () => {};
 const MINUTE = 60_000;
 const NOW = Date.parse("2026-12-28T04:00:00.000Z");
 const SLOT = "2026-12-29T05:30:00.000Z";
+/** Picked on an older visit. */
+const OLDER_SLOT = "2026-12-28T12:30:00.000Z";
+const QUESTION = HER_QUESTIONS[0];
 const UID = "bk_Test0001";
 const PHONE = "9000000001";
 const EMAIL = "test@example.test";
 /** What she paid. In no answer's range, so it cannot be mistaken for one. */
 const PAID = 14999;
 
-type Sent = { posted: Obj; meta: string[]; whatsapp: string[]; layer: string; cal: string; addresses: string[]; ledger: string[] };
+type Sent = { posted: Obj; meta: string[]; whatsapp: string[]; layer: string; cal: string; pick: string; addresses: string[]; ledger: string[] };
 
 async function journey(budget: string, score: number): Promise<Sent> {
   mock.timers.reset();
@@ -246,11 +254,12 @@ async function journey(budget: string, score: number): Promise<Sent> {
   const ads = { getUtmParams: () => ({ utm_source: "ig" }), getFbclid: () => "TestClick01", getVisitorId: () => "v_test01", getFbc: () => "fb.1.1798430000000.TestClick01", getFbp: () => "fb.1.1798430000000.1111111111" };
 
   // The gate: Lead and QuizComplete.
-  const a = { stuck: "1 to 3 years", budget, decision: "Yes, I decide on my own", timing: "This week" };
+  const a = { pattern: QUESTION.stored, stuck: "1 to 3 years", diagnosis: "Yes, hypothyroid and on medication", report: "No", budget, decision: "Yes, I decide on my own", timing: "This week" };
   await (cut(QUIZ, "const submitGate = useCallback(", ", [a, gate, gateBusy, bot, leadId]);", {
     ...analytics, ...phoneRules, ...gateRules, ...commitment, ...family, ...ads, CONSENT_WORDING, answerSaysOwnerTest,
     a, gate: { name: "Test", phone: PHONE }, gateBusy: false, leadId: "", leadEventIdRef: { current: "" }, bot: { enabled: false },
     markers: () => [], MARKER_COUNT: 7, toLeadAnswers: (x: unknown) => x, scoreLead: () => ({ score, tier: "A" }),
+    ON_TABLET: a.diagnosis, rememberHer, rememberReport: NOTHING,
     rememberGateOutcome: NOTHING, persistUserIdentity: NOTHING, clarityTag: NOTHING, PHONE_ERROR: "",
     postWithBotCheck: (_: unknown, url: string, body: Obj) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     leadCounted: async () => true, setGateErr: NOTHING, setSent: NOTHING, setChangeOpen: NOTHING, setI: NOTHING, setGateBusy: NOTHING, setLeadId: NOTHING,
@@ -258,6 +267,8 @@ async function journey(budget: string, score: number): Promise<Sent> {
   const posted = toSite[0].body;
   const leadId = String(posted.leadId);
   addresses.push(`/decode/quiz?leadId=${leadId}`);
+  assert.equal(posted.biggestChallenge, QUESTION.stored, "her question did go to the desk");
+  assert.equal((JSON.parse(local.getItem(KEPT_KEY)!) as Obj).question, QUESTION.stored, "and is kept on her device");
 
   // Her row is on the sheet from here on.
   const cells: Record<string, string> = {
@@ -268,32 +279,41 @@ async function journey(budget: string, score: number): Promise<Sent> {
   const sheet = { sheets: leadsTab(cells), sheetId: "sheet-test" };
   g.__private.sheet = () => sheet;
 
-  // The booking card, with this tab's storage and without it: what it keeps before
-  // she pays, then where the server's answer sends her. A time picked on an older
-  // visit is on this device.
-  local.setItem(NATIVE_BOOKING_KEY, JSON.stringify({ slot: SLOT }));
-  for (const store of [session, null]) {
+  // The booking card: with no list of times she pays first, and a time kept on an
+  // older visit is dropped. Then with the time she picked and her email. Each is
+  // what the card keeps before she pays, then where the server's answer sends her,
+  // with this tab's storage and without it.
+  type Kept = { step1: Obj; leadId: string; slot?: string };
+  const kept = () => JSON.parse(local.getItem(NATIVE_BOOKING_KEY)!) as Kept;
+  let pick = "";
+  local.setItem(NATIVE_BOOKING_KEY, JSON.stringify({ slot: OLDER_SLOT }));
+  for (const [store, time, mail] of [[session, "", ""], [null, SLOT, EMAIL]] as const) {
     const card = {
-      name: "Test", phone: PHONE, existingLeadId: leadId, leadId, extraAnswers: posted,
+      name: "Test", phone: PHONE, existingLeadId: leadId, leadId, extraAnswers: posted, time, mail, sentFor: "",
       NATIVE_BOOKING_KEY, keepBookingLead, handoffStore: () => store, pushDL: analytics.pushDL, ...ads, window: win,
-      persistUserIdentity: NOTHING, setFormErr: NOTHING, setOpening: NOTHING, setNotNow: NOTHING, TRY_AGAIN_TEXT: "",
+      readBookingSignals: () => ({ fbc: ads.getFbc(), fbp: ads.getFbp(), visitor_id: "v_test01", utm: calUtmEntries(ads.getUtmParams()) }),
+      persistUserIdentity: NOTHING, setFormErr: NOTHING, setOpening: NOTHING, setNotNow: NOTHING, setBooked: NOTHING, TRY_AGAIN_TEXT: "",
     };
     assert.equal((cut(CARD, "const save = ", ";\n\n  /** Runs on every tap", card) as () => unknown)(), true);
+    assert.deepEqual(kept().step1, { name: "Test", phone: PHONE, email: mail }, "from the gate, and the email she typed with her time");
+    assert.equal(kept().slot, time || undefined, "the time she has now, never the older one");
+    if (time) pick = JSON.stringify((cut(CARD, "const pick = ", ";\n\n  /** She pays in Chrome", card) as () => Obj)());
     (cut(CARD, "const onState = ", ";\n\n  const look", card) as (s: Obj) => void)({ state: "open" });
     addresses.push(win.location.href);
   }
+  const { slot: sentSlot, email: sentEmail } = JSON.parse(pick) as Obj;
+  assert.deepEqual([sentSlot, sentEmail], [SLOT, EMAIL], "what goes with her order");
 
   // The calendar page: what Cal.com is handed, then the booked page's Schedule.
-  const kept = JSON.parse(local.getItem(NATIVE_BOOKING_KEY)!) as { step1: Obj; leadId: string; slot?: string };
-  assert.deepEqual(kept.step1, { name: "Test", phone: PHONE, email: "" }, "from the gate; Cal.com asks for her email");
-  assert.equal(kept.slot, undefined, "the older picked time is dropped");
+  const { step1, leadId: keptLead } = kept();
   const cal = cut(CALENDAR, "config={", "\n        />", {
-    slot: kept.slot ?? "", prefillName: kept.step1.name, prefillEmail: kept.step1.email, prefillPhone: kept.step1.phone, leadId: kept.leadId, orderId: "", recordingOk: "yes",
+    prefillName: step1.name, prefillPhone: step1.phone, leadId: keptLead, orderId: "", recordingOk: "yes",
     adSignals: { fbc: ads.getFbc(), fbp: ads.getFbp(), visitor_id: "v_test01", utm: calUtmEntries(ads.getUtmParams()) },
     toIndianE164: (p: string) => `+91${p}`, calMetadataConfig,
   }, (code) => `return (${code.trimEnd().replace(/\}$/, "")});`) as Record<string, string>;
+  for (const mine of [SLOT, EMAIL]) assert.ok(!JSON.stringify(cal).includes(mine), "the embed puts every key in an address");
   (cut(CALENDAR, "const handleBooked = useCallback(", ", [step1Data]);", {
-    submittedRef: { current: false }, localStorage: local, NATIVE_BOOKING_KEY, step1Data: kept.step1,
+    submittedRef: { current: false }, localStorage: local, NATIVE_BOOKING_KEY, step1Data: step1,
     writeHandoff: handoff.writeHandoff, handoffStore: () => session, window: win,
   }) as (date: string, time: string, uid: string) => void)("Tuesday, 29 December 2026", "11:00 am", UID);
   addresses.push(win.location.href);
@@ -342,7 +362,7 @@ async function journey(budget: string, score: number): Promise<Sent> {
     { open: async () => sheet as never, sheetName: "Leads" },
   );
   assert.equal((sale.body.meta as Obj | undefined)?.status, "sent", JSON.stringify(sale.body));
-  return { posted, meta: toMeta, whatsapp: toWhatsApp, layer: JSON.stringify(win.dataLayer), cal: JSON.stringify(cal), addresses, ledger: [...ledger, ...stored()] };
+  return { posted, meta: toMeta, whatsapp: toWhatsApp, layer: JSON.stringify(win.dataLayer), cal: JSON.stringify(cal), pick, addresses, ledger: [...ledger, ...stored()] };
 }
 
 // ── What may not be there ───────────────────────────────────────────────────
@@ -380,15 +400,25 @@ test("her answer is in no request to Meta, no dataLayer push, no address and no 
     assert.equal(names.filter((name) => name === "CallHeld").length, 2, "refused, then sent again");
     assert.deepEqual(sent.addresses.slice(3), ["/session-booked", `/session-booked?leadId=${sent.posted.leadId}`, "/booking-confirmed"]);
     assert.equal(sent.ledger.length, 4 + 5, "Lead, QuizComplete, Schedule and CallHeld; then those and the Purchase");
-    for (const text of [...sent.meta, ...sent.whatsapp, ...sent.addresses, ...sent.ledger, sent.layer, sent.cal]) assert.ok(!says(text, budget), `${budget}: ${text}`);
+    for (const text of [...sent.meta, ...sent.whatsapp, ...sent.addresses, ...sent.ledger, sent.layer, sent.cal, sent.pick]) assert.ok(!says(text, budget), `${budget}: ${text}`);
   }
 });
 
-test("Meta, the dataLayer, Cal.com, the addresses and the ledger get the same bytes for every answer", async () => {
+test("her question, her picked time and her email are in no request to Meta, no dataLayer push, no address and no ledger row", async () => {
+  for (const n of ANSWERS.keys()) {
+    const sent = await run(n);
+    for (const text of [...sent.meta, ...sent.addresses, ...sent.ledger, sent.layer]) {
+      const plain = `${text}\n${decodeURIComponent(text)}`;
+      for (const hers of [QUESTION.stored, QUESTION.ask, SLOT, OLDER_SLOT, EMAIL]) assert.ok(!plain.includes(hers), `${hers}: ${text}`);
+    }
+  }
+});
+
+test("Meta, the dataLayer, Cal.com, her pick, the addresses and the ledger get the same bytes for every answer", async () => {
   const first = await run(0);
   for (const [n, budget] of ANSWERS.entries()) {
     const sent = await run(n);
-    for (const part of ["meta", "layer", "cal", "addresses", "ledger"] as const) assert.deepEqual(sent[part], first[part], `${budget}: ${part}`);
+    for (const part of ["meta", "layer", "cal", "pick", "addresses", "ledger"] as const) assert.deepEqual(sent[part], first[part], `${budget}: ${part}`);
   }
 });
 

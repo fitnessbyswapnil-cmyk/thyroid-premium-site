@@ -96,6 +96,7 @@ const phone = await import("./phone-check.ts");
 const gateRules = await import("./decode-gate.ts");
 const commitment = await import("./decode-commitment.ts");
 const family = await import("./booked-page-family.ts");
+const { HER_QUESTIONS, recallHer, rememberHer } = await import("./her-question.ts");
 const { BUDGET_20_TO_30, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } = await import("./budget-answers.ts");
 const { CONSENT_WORDING } = await import("./consent-wording.ts");
 const handoff = await import("./booking-handoff.ts");
@@ -157,6 +158,12 @@ function amountStaysHere(budget: string) {
   assert.ok(!out.includes(budget) && !/₹|\\u20b9|budget|invest/i.test(out), budget);
 }
 
+/** Her question, as stored and as she reads it, is in nothing Meta was sent and nothing the dataLayer holds. */
+function questionStaysHere() {
+  const out = [...metaText, JSON.stringify(win.dataLayer)].join("\n");
+  for (const words of [HERS.stored, HERS.ask]) assert.ok(!out.includes(words), words);
+}
+
 /** Code cut out of a page, as JavaScript that sees only the names it is handed. */
 function cut(source: string, from: string, to: string, names: Obj, shape = (code: string) => `return (${code});`): unknown {
   const at = source.indexOf(from);
@@ -171,7 +178,10 @@ function cut(source: string, from: string, to: string, names: Obj, shape = (code
 // ── Lead ────────────────────────────────────────────────────────────────────
 
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
-const ELIGIBLE = { stuck: "1 to 3 years", budget: BUDGET_20_TO_30, decision: "Yes, I decide on my own", timing: "This week" };
+const HERS = HER_QUESTIONS[0];
+const ON_TABLET = /^const ON_TABLET = "([^"]+)";$/m.exec(QUIZ)?.[1] ?? "";
+assert.ok(ON_TABLET, "ON_TABLET was not found in DecodeQuiz.tsx; point this test at it again");
+const ELIGIBLE = { pattern: HERS.stored, diagnosis: ON_TABLET, report: "No", stuck: "1 to 3 years", budget: BUDGET_20_TO_30, decision: "Yes, I decide on my own", timing: "This week" };
 const NOTHING = () => {};
 
 /** The gate for one woman: her answers and fields, and the quiz's own submitGate over them. */
@@ -185,7 +195,7 @@ function gateFor(answers: Obj = ELIGIBLE, bot: { token?: string | null } = {}) {
   /** Built again for every tap, as a render does, from what the last one set. */
   const submit = () =>
     (cut(QUIZ, "const submitGate = useCallback(", ", [a, gate, gateBusy, bot, leadId]);", {
-      ...analytics, ...phone, ...gateRules, ...commitment, ...family, CONSENT_WORDING, answerSaysOwnerTest,
+      ...analytics, ...phone, ...gateRules, ...commitment, ...family, rememberHer, ON_TABLET, CONSENT_WORDING, answerSaysOwnerTest,
       a: answers, gate: s.gate, gateBusy: s.gateBusy, bot: check, leadId: s.leadId, leadEventIdRef,
       // Her score and her ad signals: nothing below looks at them.
       markers: () => [], MARKER_COUNT: 7, toLeadAnswers: (x: unknown) => x, scoreLead: () => ({ score: 1, tier: "C" }),
@@ -234,6 +244,9 @@ test("Lead: one tap is one push and one server send with the same id, whatever s
       assert.equal(s.score, 1, who);
       assert.deepEqual([posts[0].budget, posts[0].partnerOnCall], [answers.budget, "partner" in answers ? "no" : ""], who);
       amountStaysHere(answers.budget);
+      questionStaysHere();
+      assert.equal(posts[0].biggestChallenge, HERS.stored, "her row holds the stored value");
+      assert.deepEqual(recallHer(String(posts[0].leadId)), { question: HERS.stored, tablet: true, noReport: true, slot: "" }, "kept on this device under the lead id she posted");
     }
   }
 });

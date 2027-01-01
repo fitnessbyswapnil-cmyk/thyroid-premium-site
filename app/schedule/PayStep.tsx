@@ -1,9 +1,8 @@
 "use client";
 
 /**
- * The pay step: the fee for the 60-minute call, paid on Cashfree before she
- * picks a time. Drawn by the booking card under her score (ScheduleClient.tsx)
- * and by /session-booked.
+ * The pay step: the fee for the 60-minute call, paid on Cashfree. Drawn by the
+ * booking card (ScheduleClient.tsx) and by /session-booked.
  *
  * What she sees, in this order:
  *  1. "New times open soon" and no button, when the calendar holds no open time.
@@ -18,9 +17,10 @@
  * tap. chosen gives the time she has on her screen, which goes with the order and
  * is the only time that is booked on it. beforeLeave runs when she goes out of
  * this browser to pay. The server makes the order and sets the amount. onState gets each answer
- * of the server that is not an order to pay. onNoPay runs when no pay button is
- * left: no open time, or "Not for me". Her lead id is put into a link only
- * when she taps, so no element of the page holds it.
+ * of the server that is not an order to pay, but for one: when her time was just
+ * taken, onTimeTaken runs, and without it a line says so. onNoPay runs when no
+ * pay button is left: no open time, or "Not for me". Her lead id is put into a
+ * link only when she taps, so no element of the page holds it.
  *
  * The parent may set the colour of the main button with --pay-bg, and for a dark
  * ground --pay-ink, --pay-soft and --pay-line-size.
@@ -68,7 +68,7 @@ export type PayStepProps = {
   leadId: string;
   /** She answered "No" to the thyroid question. */
   askThyroid?: boolean;
-  /** She has picked an open time already: the button does not ask her to pick one. */
+  /** She has picked an open time already: the button books it. */
   timePicked?: boolean;
   /** Checks and saves what the parent holds. false stops the tap. */
   beforePay?: () => boolean | Promise<boolean>;
@@ -77,11 +77,15 @@ export type PayStepProps = {
   /** She leaves this browser to pay: what the other one must know is kept. */
   beforeLeave?: () => void;
   onState: (s: FeeState) => void;
+  /** true from her tap until the payment page opens or an answer comes: her time must not change then. */
+  onBusy?: (busy: boolean) => void;
+  /** Her time was just taken and nothing was ordered: the parent says so. */
+  onTimeTaken?: () => void;
   /** No pay button is left for her, and why. */
   onNoPay?: (why: NoPay) => void;
 };
 
-export default function PayStep({ leadId, askThyroid = false, timePicked = false, beforePay, chosen, beforeLeave, onState, onNoPay }: PayStepProps) {
+export default function PayStep({ leadId, askThyroid = false, timePicked = false, beforePay, chosen, beforeLeave, onState, onBusy, onTimeTaken, onNoPay }: PayStepProps) {
   const inApp = useSyncExternalStore(never, readBrowser, noBrowser);
   const [thyroid, setThyroid] = useState<"ask" | "yes" | "no">("ask");
   const [noTime, setNoTime] = useState(false);
@@ -104,6 +108,8 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
     return () => window.removeEventListener("pageshow", back);
   }, []);
 
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
+
   useEffect(() => {
     if (noTime) onNoPay?.("no_times");
   }, [noTime, onNoPay]);
@@ -119,7 +125,7 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
     tapped.current = true;
     setBusy(true);
     setNote("");
-    let got: FeeState | "opened" | "failed" | null = null;
+    let got: FeeState | "opened" | "failed" | "time_taken" | null = null;
     try {
       if ((!beforePay || (await beforePay())) && !(await times.current)) {
         keepLeadInPage(leadId);
@@ -133,7 +139,10 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
     tapped.current = false;
     setBusy(false);
     if (got === "failed") setNote(TRY_AGAIN_TEXT);
-    else if (got) onState(got);
+    else if (got === "time_taken") {
+      if (onTimeTaken) onTimeTaken();
+      else setNote("That time was just taken.");
+    } else if (got) onState(got);
   };
 
   /** Goes once her details are saved: inside her tap when beforePay answers at once. Returns whether it did. */
@@ -216,7 +225,7 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
         type="button" aria-busy={busy} onClick={pay}
         style={{ ...(inApp ? QUIET : MAIN), opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}
       >
-        {busy ? "Opening the payment page…" : `Pay ${CALL_FEE_TEXT} and ${timePicked ? "book" : "pick your time"}`}
+        {busy ? "Opening the payment page…" : `Pay ${CALL_FEE_TEXT} and ${timePicked ? "book my time" : "pick your time"}`}
       </button>
       {note ? <p role="status" style={{ ...LINE, color: INK, fontWeight: 600 }}>{note}</p> : null}
       <p style={LINE}>

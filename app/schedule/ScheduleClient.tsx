@@ -1,29 +1,32 @@
 "use client";
 
 /**
- * The booking card: the call fee, and nothing to fill in or tick.
+ * The booking card: the call fee, and with a picked time one field, her email.
  *
  * Its only caller is the /decode quiz result screen (app/decode/DecodeQuiz.tsx),
  * for every result that may book. The last step on the card is the pay step
  * (PayStep.tsx), which asks our server for the order and opens Cashfree.
  *
- * She types nothing here. Her name and WhatsApp number come from the quiz gate
- * and are on her row; Cal.com asks for her email once, when she confirms the
- * time she picks after paying.
+ * Her name and WhatsApp number are never asked: they come from the quiz gate
+ * and are on her row. With `slot`, the time she picked, she types her email, and
+ * the time goes with the order she pays (lib/call-pick.ts). Without it there is
+ * no field: she picks after paying, and Cal.com asks for her email there.
  *
  * What it does before she pays, or leaves for Chrome or WhatsApp to pay, in
  * order (save): writes NATIVE_BOOKING_KEY so /session-booked can prefill the
  * Cal.com embed, writes the sheet row unless the quiz gate already did (existingLeadId), and
  * keeps her lead id for this tab (lib/lead-link.ts). It sends no Lead of its
  * own: the quiz gate's Lead is the only one, and /api/events relays PageView
- * only. Schedule comes from /api/cal-webhook on the booking.
+ * only. Schedule comes from /api/cal-webhook on the booking. Her email and her
+ * time go into that key, the order and the pick, and into no event.
  *
  * Cashfree sends her back to /session-booked. This card opens that page itself
  * when the server says there is nothing to pay now (onState).
  */
 
-import { useRef, useState, type CSSProperties } from "react";
+import { useCallback, useRef, useState, type CSSProperties } from "react";
 import { pushDL } from "@/app/lib/analytics";
+import { readBookingSignals } from "@/app/lib/booking-signals";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
@@ -31,6 +34,7 @@ import { handoffStore } from "@/lib/booking-handoff";
 import { keepBookingLead } from "@/lib/lead-link";
 import { businessChatHref } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
+import { isSlot } from "@/lib/free-times";
 import { TRY_AGAIN_TEXT } from "@/lib/pay-step";
 import { indianMobileDigits, isIndianMobile } from "@/lib/phone-check";
 import PayStep, { type NoPay } from "./PayStep";
@@ -48,8 +52,8 @@ const CORAL = "#b8322b";
  * dark ground of the score or the offer. The offer's stylesheet sets the --pay-*
  * values (app/decode/premium/call-offer.css).
  */
-const OWN = { ink: INK1, soft: INK2, wrong: CORAL };
-const BARE = { ink: "var(--pay-ink)", soft: "var(--pay-soft)", wrong: "var(--pay-wrong)" };
+const OWN = { ink: INK1, soft: INK2, wrong: CORAL, edge: "#928b7e" };
+const BARE = { ink: "var(--pay-ink)", soft: "var(--pay-soft)", wrong: "var(--pay-wrong)", edge: "var(--pay-edge, #928b7e)" };
 
 const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 
@@ -68,9 +72,12 @@ const NOT_NOW = {
   },
 } as const;
 
+/** The woman whose two events and sheet row have gone since this page was loaded. */
+let sentFor = "";
+
 /**
- * Copy overrides. /decode passes all of them; the defaults are only a safe
- * fallback. `wrapper` exists because /decode already owns a <main> and nesting
+ * Copy overrides, for the card on its own. /decode draws it `bare`, inside
+ * CallOffer, and passes none of them. `wrapper` exists because /decode already owns a <main> and nesting
  * a second one is invalid.
  */
 export type ScheduleClientProps = {
@@ -97,9 +104,21 @@ export type ScheduleClientProps = {
   /**
    * What is already known about her: the name and number she typed at the
    * quiz gate, or her first name alone when she came back on her link. Kept
-   * for the calendar after she pays, and not shown or asked here.
+   * for the calendar, and not shown or asked here.
    */
   initial?: { name?: string; phone?: string };
+  /**
+   * The open time she picked, as UTC ISO. The card then asks for her email, and
+   * the time goes with the order. Without it she picks after paying.
+   */
+  slot?: string;
+  /** The value of the email field, held by the parent. */
+  email?: string;
+  onEmail?: (v: string) => void;
+  /** The server says that her time was just taken: nothing was ordered. */
+  onTimeTaken?: () => void;
+  /** The payment is opening: her time must not change now. */
+  onBusy?: (busy: boolean) => void;
   /**
    * The question and the pay step alone, for the inside of the score card or
    * of the offer with the 4 books (CallOffer): no card, no heading, no cost
@@ -135,6 +154,11 @@ export default function ScheduleClient({
   presetThyroid,
   existingLeadId,
   initial,
+  slot,
+  email = "",
+  onEmail,
+  onTimeTaken,
+  onBusy,
   bare = false,
   onNoPay,
 }: ScheduleClientProps = {}) {
@@ -144,6 +168,11 @@ export default function ScheduleClient({
   const name = (initial?.name ?? "").trim();
   const digits = indianMobileDigits(initial?.phone);
   const phone = isIndianMobile(digits) ? digits : "";
+  /** The time that goes with the order, or "". */
+  const time = isSlot(slot) ? slot : "";
+  const mail = time ? email.trim().toLowerCase() : "";
+  const [mailErr, setMailErr] = useState("");
+  const mailField = useRef<HTMLInputElement>(null);
   const [formErr, setFormErr] = useState("");
   // Her lead id when the caller has none.
   const [ownLeadId] = useState(() => `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
@@ -153,12 +182,53 @@ export default function ScheduleClient({
   const [notNow, setNotNow] = useState<keyof typeof NOT_NOW | null>(null);
   /** She has a call ahead: said here, in place of the pay step. */
   const [booked, setBooked] = useState(false);
+  /** No pay button is left: the email is not asked any more. */
+  const [over, setOver] = useState(false);
+  const noPay = useCallback((why: NoPay) => {
+    setOver(true);
+    onNoPay?.(why);
+  }, [onNoPay]);
   // The details of the last save, so a second tap does not send them again.
   const saved = useRef("");
 
   /** Keeps and posts what the calendar and his records need. */
   const save = (): boolean | Promise<boolean> => {
     setFormErr("");
+    // /session-booked reads { step1: {name, phone, email}, leadId, slot } from
+    // this key and hands it to the Cal.com embed as prefill, so the calendar
+    // does not ask again for what she has given.
+    try {
+      const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
+      const prev = raw ? JSON.parse(raw) : {};
+      // An order id or amount kept here by an older checkout belongs to another
+      // payment, so both are always dropped. The order for this call is known
+      // to the server and comes back in Cashfree's return address.
+      delete (prev as { orderId?: string }).orderId; delete (prev as { amount?: number }).amount;
+      // An older picked time goes too: only the one she has now is kept.
+      delete (prev as { slot?: string }).slot;
+      // No name on this page: the one kept for this same lead id stays. With none
+      // there either, no name is written, and /session-booked takes it from the
+      // server's answer.
+      const older = (prev as { leadId?: string }).leadId === leadId ? (prev as { step1?: object }).step1 : undefined;
+      delete (prev as { step1?: unknown }).step1;
+      const step1 = name ? { name, phone, email: mail } : mail ? { ...older, email: mail } : null;
+      localStorage.setItem(NATIVE_BOOKING_KEY, JSON.stringify({
+        ...prev,
+        ...(step1 && { step1 }),
+        leadId,
+        ...(time && { slot: time }),
+        // Her lead score, kept with the booking on this device.
+        qscore: extraAnswers?.leadScore,
+        startedAt: new Date().toISOString(),
+      }));
+    } catch { /* non-critical */ }
+
+    // After a changed time or email only the key above is written again: the two
+    // events and the row below go once for her.
+    const her = JSON.stringify([name, phone, leadId]);
+    if (sentFor === her) return true;
+    sentFor = her;
+
     const firstName = name.split(/\s+/)[0];
     persistUserIdentity({
       ...(firstName && { first_name: firstName }),
@@ -182,30 +252,6 @@ export default function ScheduleClient({
       visitorId = getVisitorId();
     } catch { /* blocked storage: she books without them */ }
 
-    // /session-booked reads { step1: {name, phone, email}, leadId } from this key
-    // and hands it to the Cal.com embed as prefill, so the calendar does not ask
-    // for the name and number she has just typed. It asks for her email.
-    try {
-      const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
-      const prev = raw ? JSON.parse(raw) : {};
-      // An order id or amount kept here by an older checkout belongs to another
-      // payment, so both are always dropped. The order for this call is known
-      // to the server and comes back in Cashfree's return address.
-      delete (prev as { orderId?: string }).orderId; delete (prev as { amount?: number }).amount;
-      // An older picked time goes too: she picks one after paying.
-      delete (prev as { slot?: string }).slot;
-      // No name on this device: /session-booked takes it from the server's answer.
-      delete (prev as { step1?: unknown }).step1;
-      localStorage.setItem(NATIVE_BOOKING_KEY, JSON.stringify({
-        ...prev,
-        ...(name && { step1: { name, phone, email: "" } }),
-        leadId,
-        // Her lead score, kept with the booking on this device.
-        qscore: extraAnswers?.leadScore,
-        startedAt: new Date().toISOString(),
-      }));
-    } catch { /* non-critical */ }
-
     // Same sheet contract as the quiz so the dashboard, cron and WhatsApp
     // sequences read identical headers. Unasked fields post as "" rather than
     // being omitted, so the column mapping can never shift. The order is made
@@ -217,7 +263,7 @@ export default function ScheduleClient({
         leadId,
         name,
         phone,
-        email: "",
+        email: mail,
         city: "",
         age: "",
         diagnosis: presetThyroid ?? "",
@@ -251,7 +297,14 @@ export default function ScheduleClient({
   /** Runs on every tap that pays or leaves to pay. Unchanged details are saved once. */
   const beforePay = () => {
     setOpening(false);
-    const now = JSON.stringify([name, phone, leadId]);
+    if (time && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+      setFormErr("");
+      setMailErr("Please enter a valid email");
+      mailField.current?.focus();
+      return false;
+    }
+    setMailErr("");
+    const now = JSON.stringify([name, phone, leadId, time, mail]);
     if (saved.current === now) {
       setFormErr("");
       return true;
@@ -261,10 +314,15 @@ export default function ScheduleClient({
     return ok;
   };
 
-  /** She pays in Chrome or from her WhatsApp link: an older picked time of hers is not shown on the pay screen there. */
-  const forgetPick = (tries = 3) => {
-    const body = JSON.stringify({ leadId, slot: "" });
-    const again = () => { if (tries > 1) setTimeout(() => forgetPick(tries - 1), 1500); };
+  /** Her time with what Cal.com needs to book it. An empty name is taken from her row by the server. */
+  const pick = () => {
+    const { utm, ...adIds } = readBookingSignals();
+    return { leadId, slot: time, name, email: mail, phone, signals: { ...adIds, ...utm } };
+  };
+
+  /** She pays in Chrome or from her WhatsApp link: the pay screen there shows the time kept here, or none. */
+  const keepPick = (body = JSON.stringify(time ? pick() : { leadId, slot: "" }), tries = 3) => {
+    const again = () => { if (tries > 1) setTimeout(() => keepPick(body, tries - 1), 1500); };
     fetch("/api/call-fee/pick", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body })
       .then((r) => { if (!r.ok) again(); }, again);
   };
@@ -362,14 +420,40 @@ export default function ScheduleClient({
           background: CARD, border: `1px solid ${GRID}`, borderRadius: 16,
           padding: "24px 22px 26px",
         }}>
+          {time && !over ? (
+            <div data-clarity-mask="true" style={{ marginBottom: 18 }}>
+              <label htmlFor="sch-email" style={{ display: "block", marginBottom: 6, fontSize: 15, lineHeight: 1.4, color: look.ink }}>
+                Your email, for the calendar invite
+              </label>
+              <input
+                ref={mailField} id="sch-email" name="email" type="email" autoComplete="email"
+                autoCapitalize="none" spellCheck={false}
+                value={email} onChange={(ev) => { onEmail?.(ev.target.value); setMailErr(""); }}
+                aria-invalid={!!mailErr} aria-describedby={mailErr ? "sch-email-error" : undefined}
+                style={{
+                  width: "100%", minHeight: 50, padding: "12px 14px", borderRadius: 10,
+                  border: `1px solid ${mailErr ? look.wrong : look.edge}`,
+                  fontSize: 17, color: look.ink, background: "transparent",
+                }}
+              />
+              {mailErr ? (
+                <p id="sch-email-error" role="alert" style={{ margin: "6px 0 0", fontSize: 15, lineHeight: 1.4, color: look.wrong }}>{mailErr}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className={bare ? undefined : "call-pay"} style={bare ? undefined : { "--pay-bg": ctaBg ?? CORAL } as CSSProperties}>
             <PayStep
               leadId={leadId}
               askThyroid={presetThyroid === NO_THYROID_ANSWER}
+              timePicked={!!time}
               beforePay={beforePay}
-              beforeLeave={() => forgetPick()}
+              chosen={time ? () => ({ pick: pick() }) : undefined}
+              beforeLeave={() => keepPick()}
               onState={onState}
-              onNoPay={onNoPay}
+              onTimeTaken={onTimeTaken}
+              onBusy={onBusy}
+              onNoPay={noPay}
             />
           </div>
 
