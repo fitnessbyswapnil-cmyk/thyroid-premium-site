@@ -342,6 +342,12 @@
   padding-top: 10px;
   background: none;
 }
+/* No card over it: the small print stands on the page's own ground. */
+.theme-clinic.decode-premium.look-night [data-mode="book"] .scale-why + .scale-foot {
+  padding-top: 18px;
+  padding-bottom: 8px;
+  background: none;
+}
 .theme-clinic.decode-premium.look-night .scale-screen .scale-foot p {
   max-width: none;
   margin: 0;

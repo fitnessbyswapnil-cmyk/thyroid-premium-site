@@ -98,7 +98,7 @@ test("a return visit draws no number until her row has answered, and none at all
   const loading = QUIZ.indexOf("if (resumeLoading) {");
   const report = QUIZ.indexOf("<ScoreReport");
   assert.ok(loading > 0 && loading < report, "the waiting screen returns before the report can be drawn");
-  assert.doesNotMatch(between(QUIZ, "if (resumeLoading) {", "const resumeNote"), /ScoreReport|score100|shownHits/);
+  assert.doesNotMatch(between(QUIZ, "if (resumeLoading) {", "const bookingAnswers"), /ScoreReport|score100|shownHits/);
   assert.match(QUIZ, /\{!noScore && \(\s*<ScoreReport/, "no stored score: no picture and no count");
   // Her taps are gone on a return visit, so the list of signs is not drawn.
   assert.match(QUIZ, /markers=\{resumed \? null : ms\}/);
@@ -108,13 +108,6 @@ test("a return visit draws no number until her row has answered, and none at all
 
 test("the words a returning woman reads", () => {
   // No stored score. With her name, and without it.
-  assert.ok(QUIZ.includes("`${name ? `Welcome back, ${name}.` : \"Welcome back.\"} Your result is saved.${canBook ? \" Pick a time for your call.\" : \"\"}`"));
+  assert.ok(QUIZ.includes("`${name ? `Welcome back, ${name}.` : \"Welcome back.\"} Your result is saved.${canBook ? \" Book your call below.\" : \"\"}`"));
   assert.match(QUIZ, /\{noScore && \(\s*<h2 className=\{s\.ask\} data-ask>\s*\{welcomeBackLine\(resumeInit\?\.name \?\? "", booking\)\}\s*<\/h2>\s*\)\}/);
-  // Above the booking: one line that fits a woman with a report and one without.
-  assert.ok(
-    QUIZ.includes('"I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp."'),
-  );
-  assert.match(QUIZ, /const resumeNote = resumed \? \(\s*<p [^>]*>\s*\{RESUME_NOTE\}\s*<\/p>\s*\) : null;/, "on a return visit only");
-  assert.match(QUIZ, /\{!noTimes && resumeNote\}\s*<TimePicker\b/, "straight above the times she picks from, and not when no time is open");
-  assert.equal((QUIZ.match(/\bresumeNote\b/g) ?? []).length, 2, "made once and drawn once");
 });

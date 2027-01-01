@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import DecodeQuiz from "../DecodeQuiz";
-import s from "../DecodeQuiz.module.css";
 
 /**
  * /decode/quiz — the quiz on a page of its own.
@@ -14,9 +13,8 @@ import s from "../DecodeQuiz.module.css";
  * Ad traffic goes to /decode; this is only ever reached from a CTA there, so it
  * is noindex like the other funnel steps.
  */
-// 9-Dec-2026 (WP-A14, QZ-06): the title carries no step count. It said
-// "Step 1 of 2" while the booking card counted three. The one count in the funnel is
-// "Step 2 of 3" above the call times and "Step 3 of 3" on the payment page.
+// 9-Dec-2026 (WP-A14, QZ-06): the title carries no step count. The one count in
+// the funnel is FunnelSteps, on top of this page and of /session-booked.
 export const metadata: Metadata = {
   title: "Book your consultation | Swapnil Umbarkar",
   robots: { index: false, follow: false },
@@ -31,26 +29,15 @@ export default function DecodeQuizPage() {
     // she is actually deciding. theme-clinic carries the same rule forward.
     //
     // Cream to the edges (5-Dec-2026): the quiz used to sit in a white block
-    // on this page. The header holds the session's name and a quiet close;
-    // its old "Back" link (which left the quiz and lost every answer) no
-    // longer sits beside the quiz's own Back. Since 6-Dec-2026 the coach's
-    // name and photo appear nowhere on the question screens (owner: "it is a
-    // distraction"), so each question has the screen to itself.
+    // on this page. The header (DecodeQuiz.tsx) holds the steps and a quiet
+    // close; its old "Back" link (which left the quiz and lost every answer) no
+    // longer sits beside the quiz's own Back. The coach's name and photo appear
+    // nowhere on the question screens (owner: "it is a distraction").
     //
     // Premium look (6-Dec-2026): the session's name is a sentence-case label in
     // muted ink, the page's label voice, rather than tiny tracked capitals.
     // decode-quiz-page lets app/decode/premium/quiz.css reach this page alone.
     <main className="theme-decode theme-clinic decode-premium look-night decode-quiz-page min-h-screen" style={{ background: "var(--clinic-cream)" }}>
-      <header className="mx-auto flex w-full max-w-[600px] items-center justify-between gap-3 pl-5 pr-5 pt-3">
-        <p className="m-0 text-[length:var(--fs-2xs)] font-bold text-[var(--dp-muted)]">
-          Your Thyroid Root Cause Session
-        </p>
-        <a href="/decode" className={s.close} aria-label="Leave the quiz and go back to the page">
-          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-            <path d="M1.5 1.5l11 11M12.5 1.5l-11 11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-        </a>
-      </header>
       <DecodeQuiz autostart />
     </main>
   );

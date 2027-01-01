@@ -7,7 +7,6 @@ import { CAL_UI_CONFIG } from "@/lib/cal-theme";
 import { readBookingSignals } from "../lib/booking-signals";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import BookShelf from "../components/BookShelf";
-import { CALL_FEE_TEXT } from "../lib/pricing";
 import { BOOKS_WAIT_MS, booksOn, keepBooksLead } from "@/lib/book-shelf";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
@@ -20,73 +19,10 @@ import {
   CHECK_EVERY_MS, LOADING, askAccess, bookedWords, booksUnder, followBooking, idsToAsk, nextView, noTimeText, notBookedLine, pickTimeHeading, savedDetailsAreHers, saysPaid,
   type Ids, type View,
 } from "@/lib/session-booked-view";
+import FunnelSteps from "@/app/components/FunnelSteps";
 import FeeScreen, { ChatLink, Waiting } from "./FeeScreen";
 
-// ── Progress Stepper ──────────────────────────────────────────────────────────
-
-// The three steps from here: this calendar is the first of them, picking her
-// time. Until 30-Nov this page showed a four-step bar (profile, details, time,
-// confirmed) left over from the paid flow, with her on step 3.
-// The booking card before the calendar carries no step counter of its own
-// (removed 11-Dec-2026).
-const STEPS = [
-  { id: 1, label: "Pick your time" },
-  { id: 2, label: "Send your report" },
-  { id: 3, label: "Get your answer" },
-];
-
-function ProgressStepper({ activeStep }: { activeStep: number }) {
-  return (
-    <div className="mb-8 flex items-center justify-center gap-0">
-      {STEPS.map((step, i) => {
-        const done = step.id < activeStep;
-        const active = step.id === activeStep;
-        return (
-          <div key={step.id} className="flex items-center">
-            <div className="flex flex-col items-center">
-              <div
-                className={`relative flex h-7 w-7 items-center justify-center rounded-full border text-[length:var(--fs-3xs)] font-bold transition-all duration-500 ${
-                  done
-                    ? "border-[#96661a]/60 bg-[#96661a]/20 text-[#96661a]"
-                    : active
-                    ? "border-[#96661a]/80 bg-[#96661a]/25 text-[#96661a] shadow-[0_0_14px_rgba(163, 114, 32,0.4)]"
-                    : "border-[#96661a]/10 bg-white text-[#9c9384]"
-                }`}
-              >
-                {done ? (
-                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                    <path d="M2 5l2.5 2.5 3.5-4" stroke="#96661a" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                ) : (
-                  <span>{step.id}</span>
-                )}
-                {active && (
-                  <span className="absolute inset-0 animate-ping rounded-full bg-[#96661a]/20" />
-                )}
-              </div>
-              <span
-                className={`mt-1.5 hidden text-[length:var(--fs-3xs)] font-semibold uppercase tracking-[var(--ls-caps)] sm:block ${
-                  done ? "text-[#96661a]/60" : active ? "text-[#96661a]/80" : "text-[#c9c0af]"
-                }`}
-              >
-                {step.label}
-              </span>
-            </div>
-            {i < STEPS.length - 1 && (
-              <div
-                className={`mx-2 h-px w-8 sm:w-12 transition-all duration-700 ${
-                  step.id < activeStep ? "bg-[#96661a]/40" : "bg-[#96661a]/30"
-                }`}
-              />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ── Cal.com Step (step 1: pick your time) ────────────────────────────────────
+// ── Cal.com Step ────────────────────────────────────
 
 // Normalise an Indian mobile number to E.164 (+91XXXXXXXXXX). Handles bare
 // 10-digit input, 91-prefixed 12-digit input, and passes anything else
@@ -211,11 +147,8 @@ function CalcomStep({
           single out the women who answered one way in the quiz. It asks for
           nothing: no field, no checkbox, no second contact to capture. */}
       <div className="mx-auto mb-4 max-w-[var(--measure-prose)] border-t pt-3" style={{ borderColor: "rgba(36,31,26,0.10)" }}>
-        <p className="text-[length:var(--fs-3xs)] font-medium text-[#241f1a]">Choosing your time</p>
-        <p className="mt-1 text-[length:var(--fs-3xs)] leading-[var(--lh-tight)] text-[#6b6157]">
-          If you make health decisions together with someone at home, please pick a slot
-          when they are also free for 15 minutes. I would rather explain it once, to both
-          of you, than have you relay it afterwards.
+        <p className="text-center text-[length:var(--fs-2xs)] leading-[var(--lh-tight)] text-[#6b6157]">
+          If someone at home decides with you, pick a time when they can join for 15 minutes.
         </p>
       </div>
 
@@ -503,7 +436,8 @@ export default function SessionBooked() {
           transform: show ? "translateY(0)" : "translateY(18px)",
         }}
       >
-        {opened && <ProgressStepper activeStep={1} />}
+        {(opened || justBooked || (view.screen === "booking" && !late)) && <FunnelSteps at={3} light />}
+        {(view.screen === "pay" || view.screen === "not_paid" || view.screen === "checking") && <FunnelSteps at={2} light />}
 
         {waiting && <Waiting>One moment…</Waiting>}
 
@@ -543,7 +477,6 @@ export default function SessionBooked() {
                 >
                   {pickTimeHeading({ paid })}
                 </h2>
-                {paid && <p className="mt-2 text-[length:var(--fs-base)] text-[#5d544a]">Your {CALL_FEE_TEXT} is received.</p>}
               </div>
             ) : (
             /* Place-held confirmation — unmistakable, then the calendar. */

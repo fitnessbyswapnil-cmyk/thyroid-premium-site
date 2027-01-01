@@ -184,42 +184,28 @@ test("one step model from the score to the calendar", () => {
   const card = quiz.slice(cardAt, quiz.indexOf("/>", cardAt));
   assert.match(card, /\n\s+bare\n/);
   assert.doesNotMatch(card, /\b(?:eyebrow|heading|subheading|rationaleTitle|rationaleBody)=|\{\.\.\./);
-  // The payment counts as step 3 only with the time she picked in step 2.
-  assert.match(quiz, /\n\s+step=\{paying\}\n\s+time=\{paying \? longTimeLabel\(picked\) : undefined\}\n/);
-  assert.match(card, /\n\s+slot=\{paying \? picked : undefined\}\n/);
+  assert.doesNotMatch(card, /slot=/, "she picks her time after paying");
   // The tab title carries no count at all.
   const quizPage = code(read("app/decode/quiz/page.tsx"));
   assert.match(quizPage, /title: "Book your consultation \| Swapnil Umbarkar",/);
   assert.doesNotMatch(quizPage, /Step \d/);
-  // One count, of 3: the times are step 2 and the payment is step 3. The quiz says
-  // step 3 once more, to a screen reader. No other file on the way counts.
-  const COUNTS: Record<string, string[]> = {
-    "app/decode/TimePicker.tsx": ["Step 2 of 3"],
-    "app/components/CallOffer.tsx": ["Step 3 of 3"],
-    "app/decode/DecodeQuiz.tsx": ["Step 3 of 3"],
-  };
-  assert.match(quiz, /: paying\s*\? "Step 3 of 3"/, "said on the payment page only");
-  const counted = [...filesUnder("app/decode"), ...filesUnder("app/schedule"), "app/components/CallOffer.tsx"];
-  for (const must of [...Object.keys(COUNTS), "app/decode/page.tsx", "app/decode/quiz/page.tsx", "app/decode/ScoreReport.tsx", "app/decode/AnswerBlock.tsx", "app/schedule/ScheduleClient.tsx", "app/schedule/PayStep.tsx"]) {
-    assert.ok(counted.includes(must), `${must} must be read`);
-  }
-  for (const f of counted) {
-    const live = code(read(f));
-    assert.doesNotMatch(live, /\bsteps?\s*\d+\s*(?:of|\/)\s*2\b/i, `${f}: a step counter that says "of 2"`);
-    assert.deepEqual(live.match(/\bStep \d+ of \d+/gi) ?? [], COUNTS[f] ?? [], `${f}: its step counters`);
+  // One count: FunnelSteps, on top of the quiz page and of the calendar page. No
+  // other file on the way counts.
+  const steps = read("app/components/FunnelSteps.tsx");
+  assert.match(steps, /const STEPS = \["Quiz", "Pay", "Pick time"\];/);
+  assert.match(quiz, /at=\{booking \? 2 : null\}/, "the payment is step 2, and with nothing to book there are no steps");
+  for (const f of [...filesUnder("app/decode"), ...filesUnder("app/schedule"), "app/components/CallOffer.tsx"]) {
+    assert.doesNotMatch(code(read(f)), /\bsteps?\s*\d+\s*(?:of|\/)\s*\d/i, f);
   }
   const schedule = code(read("app/schedule/ScheduleClient.tsx"));
   assert.doesNotMatch(schedule, /Step \d/);
   // Bare, the card draws no heading part; an empty eyebrow draws nothing either.
   assert.match(schedule, /\{bare \? null : <>\s*\{eyebrow \? \(/);
 
-  // /session-booked: the three steps from the calendar on, with her on the
-  // first, as before.
+  // /session-booked: the same three steps, with the calendar as the last.
   const sb = read("app/session-booked/page.tsx");
-  const block = sb.slice(sb.indexOf("const STEPS = ["), sb.indexOf("];", sb.indexOf("const STEPS = [")));
-  const labels = [...block.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(labels, ["Pick your time", "Send your report", "Get your answer"]);
-  assert.match(sb, /<ProgressStepper activeStep=\{1\} \/>/);
+  assert.match(sb, /\{\(opened \|\| [^}]*\) && <FunnelSteps at=\{3\} light \/>\}/);
+  assert.match(sb, /\{\(view\.screen === "pay" \|\| [^}]*\) && <FunnelSteps at=\{2\} light \/>\}/);
   assert.doesNotMatch(code(sb), /Last step: pick your call time/);
 });
 
@@ -233,14 +219,12 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   assert.doesNotMatch(live, /payment is already received|session is already paid for|Nothing more to pay/i);
   assert.doesNotMatch(live, /cal\.com\//, "no direct cal.com links on the site (C6)");
   assert.doesNotMatch(live, /d\.paid/, "the resume screen does not read Paid");
-  // The quiz has no note on the cost. The times say what the call costs, and the
-  // payment page says that the coaching is separate. Neither types an amount.
+  // The quiz has no note on the cost: the payment says it, and that the coaching is
+  // separate. It types no amount.
   assert.doesNotMatch(live, /rationale(?:Title|Body)|What does it cost/);
-  const times = code(read("app/decode/TimePicker.tsx"));
   const offer = code(read("app/components/CallOffer.tsx"));
-  assert.match(times, />60 minutes with me on Google Meet\. \{CALL_FEE_TEXT\}\.</);
-  assert.match(offer, />After the call, you decide\. The <span className="co-keep">3-month<\/span> coaching is separate\.</);
-  for (const src of [times, offer]) assert.doesNotMatch(src, /(?:₹|&#8377;|\bRs\.?|\bINR)\s*\d|\b\d+,\d{3}\b/);
+  assert.match(offer, /The <span className="co-keep">3-month<\/span> coaching is separate\./);
+  assert.doesNotMatch(offer, /(?:₹|&#8377;|\bRs\.?|\bINR)\s*\d|\b\d+,\d{3}\b/);
   assert.doesNotMatch(live, /that is the whole price|Only a few slots open/);
 });
 

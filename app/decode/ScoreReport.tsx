@@ -94,10 +94,10 @@ type Props = {
   /** "book": she can book a call. "later": the way back for when she
    *  can start. "plain": the picture alone. */
   mode: "book" | "later" | "plain";
-  /** Straight under the signs: her question's answer and the call times. */
-  below?: ReactNode;
+  /** The calendar holds no free time: one line says so, and no payment follows. */
+  noTimes?: boolean;
   /** Set while she is asked to talk at home first ("book" only): that block
-   *  stands after `below`. Called when she asks for the times. */
+   *  stands here, and the payment waits. Called when she asks to book. */
   talkFirst?: () => void;
   /** Her budget answer, for the message that block opens. Not shown here. */
   range?: string;
@@ -110,7 +110,7 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, below, talkFirst, range, under }: Props) {
+function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
@@ -178,9 +178,8 @@ function Scale({ score100, hits, markers, mode, below, talkFirst, range, under }
     });
   }, [pic.sel]);
 
-  // The times take the place of "Talk at home first." when she asks for them (the
-  // booking card, where there is no list of times): they get the focus, and the
-  // page glides until they are at the top.
+  // The payment comes when she asks to book under "Talk at home first.": it gets
+  // the focus, and the page glides until it is at the top.
   const asking = mode === "book" && !!talkFirst;
   const wasAsking = useRef(false);
   useEffect(() => {
@@ -188,9 +187,9 @@ function Scale({ score100, hits, markers, mode, below, talkFirst, range, under }
     if (!wasAsking.current) return;
     wasAsking.current = false;
     if (mode !== "book") return;
-    const times = document.getElementById("pick-time") ?? document.getElementById("next-step");
-    times?.focus({ preventScroll: true });
-    times?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+    const pay = document.getElementById("next-step");
+    pay?.focus({ preventScroll: true });
+    pay?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }, [asking, mode]);
 
   const hold = (on: boolean) => {
@@ -296,7 +295,11 @@ function Scale({ score100, hits, markers, mode, below, talkFirst, range, under }
         </details>
       )}
 
-      {below}
+      {mode === "book" && noTimes && !asking && (
+        <div className="scale-call">
+          <h3>New times open soon.</h3>
+        </div>
+      )}
 
       {asking && <TalkFirst range={range} onTimes={talkFirst} />}
       {mode === "later" && (
