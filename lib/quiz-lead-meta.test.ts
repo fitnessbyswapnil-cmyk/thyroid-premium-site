@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { saveMetaTestCode } from "./meta-test-code.ts";
 import { sqliteD1, type SqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -91,7 +92,6 @@ beforeEach(() => {
   g.__meta = { db: d1.db, write: WRITTEN };
   meta = []; metaAnswers = Promise.resolve(); human = true;
   botCheck(false);
-  delete process.env.META_TEST_EVENT_CODE;
   console.log = console.warn = console.error = () => {};
   g.fetch = (async (url: string, init: RequestInit) => {
     const { hostname } = new URL(url);
@@ -264,7 +264,7 @@ test("A1 the bot check and the owner's own test are decided before anything is s
   const owner = { ...BODY, name: "Swapnil Test" };
   assert.equal((await submitWhole(owner)).body.ownerTest, true);
   assert.deepEqual([meta, ledger()], [[], []]);
-  process.env.META_TEST_EVENT_CODE = "TEST12345";
+  await saveMetaTestCode("TEST12345", d1.db);
   await submitWhole(owner);
   assert.deepEqual(sentIds(), BOTH);
   assert.deepEqual(meta.map((e) => e.test_event_code), ["TEST12345", "TEST12345"]);

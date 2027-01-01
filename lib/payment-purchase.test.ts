@@ -154,7 +154,6 @@ process.env.GOOGLE_PRIVATE_KEY = "none";
 process.env.GOOGLE_SHEETS_ID = "sheet-one";
 process.env.META_PIXEL_ID = "1111111111";
 process.env.OWNER_TEST_EMAILS = "owner@mail.in";
-delete process.env.META_TEST_EVENT_CODE;
 delete process.env.OWNER_TEST_PHONES;
 delete process.env.CASHFREE_LINK_WEBHOOK_SECRET;
 delete process.env.AUTOMATION_JOBS;
@@ -578,14 +577,11 @@ test("without the ledger, or with a sheet read that fails, a sale he marks is se
 
 test("the owner's own test under a Test Events code goes out from each new row of his", async () => {
   const his = { ...ASHA, Email: "owner@mail.in" };
-  process.env.META_TEST_EVENT_CODE = "TEST11111";
-  try {
-    const w = world([{ ...his, "Meta Sent": "2026-12-01T00:00:00.000Z|Purchase|20000|program_dq_asha" }, { ...his, "Lead ID": "dq_asha2" }]);
-    assert.equal(await w.mark(3, ASHA2, 20000), "sent");
-    assert.deepEqual(w.asked, ["program_dq_asha2"]);
-  } finally {
-    delete process.env.META_TEST_EVENT_CODE;
-  }
+  const w = world([{ ...his, "Meta Sent": "2026-12-01T00:00:00.000Z|Purchase|20000|program_dq_asha" }, { ...his, "Lead ID": "dq_asha2" }]);
+  const { saveMetaTestCode } = await import("./meta-test-code.ts");
+  await saveMetaTestCode("TEST11111", w.ledger.db as never, NOW);
+  assert.equal(await w.mark(3, ASHA2, 20000), "sent");
+  assert.deepEqual(w.asked, ["program_dq_asha2"]);
 });
 
 // ── The retry job and the sheet ─────────────────────────────────────────────

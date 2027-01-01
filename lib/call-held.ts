@@ -33,13 +33,14 @@
  *  - she did not attend (no-show, or "not attended" chosen);
  *  - no booking uid (there would be no id to deduplicate on);
  *  - no email and no phone (Meta could not match it to anyone);
- *  - the owner's own test identity with no Test Events code
- *    (lib/owner-filter metaRoutingFor; with a code it goes as a test event);
+ *  - the owner's own test identity with no Test Events code saved on the desk
+ *    (lib/meta-test-code; with a code it goes as a test event);
  *  - a call older than Meta accepts. event_time may be at most 7 days old, and
  *    one stale event fails Meta's whole request, so a call marked more than
  *    ~7 days late is skipped rather than sent to fail and be retried until dead.
  */
 import { buildUserData, sendCAPIEvent, type CAPIResult } from './server-tracking.ts'
+import { testCodeFor, type ReadTestCode } from './meta-test-code.ts'
 import { metaRoutingFor } from './owner-filter.ts'
 import { isTooOldForMeta } from './ledger.ts'
 import { cleanFbc, cleanFbp } from './booking-hints.ts'
@@ -80,10 +81,10 @@ const FUTURE_SLACK_MS = 60 * 60 * 1000
 
 /**
  * PURE. Whether this outcome becomes a CallHeld, and with which id, time and
- * routing. `testCodeEnv` is the worker's META_TEST_EVENT_CODE (passed in so
- * tests do not depend on the environment).
+ * routing. `testCode` is the Test Events code saved on the desk, or undefined
+ * when there is none. It is used only when the person is the owner.
  */
-export function planCallHeld(input: CallHeldInput, nowMs: number, testCodeEnv?: string): CallHeldPlan {
+export function planCallHeld(input: CallHeldInput, nowMs: number, testCode?: string): CallHeldPlan {
   if (!input.attended) return { send: false, reason: 'not_attended' }
   const uid = String(input.bookingUid ?? '').trim()
   if (!uid) return { send: false, reason: 'no_booking_uid' }
@@ -91,7 +92,7 @@ export function planCallHeld(input: CallHeldInput, nowMs: number, testCodeEnv?: 
   const phone = String(input.phone ?? '').trim()
   if (!email && !phone) return { send: false, reason: 'no_identity' }
 
-  const routing = metaRoutingFor({ name: input.name, email, phone }, testCodeEnv)
+  const routing = metaRoutingFor({ name: input.name, email, phone }, testCode)
   if (!routing.send) return { send: false, reason: 'owner_test' }
 
   const at = Date.parse(String(input.occurredAt ?? ''))
@@ -109,10 +110,16 @@ export type CallHeldOutcome = { plan: CallHeldPlan; result?: CAPIResult }
 
 /**
  * The plan sendCallHeld would make at this moment, with nothing sent: what a
- * dry run reports.
+ * dry run reports. The saved test code is read only when the person is the
+ * owner (lib/meta-test-code testCodeFor).
  */
-export function previewCallHeld(input: CallHeldInput, nowMs: number = Date.now()): CallHeldPlan {
-  return planCallHeld(input, nowMs, process.env.META_TEST_EVENT_CODE)
+export async function previewCallHeld(
+  input: CallHeldInput,
+  nowMs: number = Date.now(),
+  readTestCode?: ReadTestCode,
+): Promise<CallHeldPlan> {
+  const who = { name: input.name, email: input.email, phone: input.phone }
+  return planCallHeld(input, nowMs, await testCodeFor(who, readTestCode))
 }
 
 /**
@@ -157,8 +164,8 @@ type Deps = {
   send?: typeof sendCAPIEvent
   signalsTimeoutMs?: number
   now?: () => number
-  /** Defaults to the worker's META_TEST_EVENT_CODE. */
-  testCodeEnv?: string
+  /** Defaults to the code saved on the desk. Called only when the person is the owner. */
+  readTestCode?: ReadTestCode
 }
 
 /**
@@ -168,10 +175,9 @@ type Deps = {
 export async function sendCallHeld(input: CallHeldInput, deps: Deps = {}): Promise<CallHeldOutcome> {
   const send = deps.send ?? sendCAPIEvent
   const now = (deps.now ?? Date.now)()
-  const testCodeEnv = 'testCodeEnv' in deps ? deps.testCodeEnv : process.env.META_TEST_EVENT_CODE
   let plan: CallHeldPlan
   try {
-    plan = planCallHeld(input, now, testCodeEnv)
+    plan = await previewCallHeld(input, now, deps.readTestCode)
   } catch (e) {
     console.error('[call-held] plan failed (swallowed):', e instanceof Error ? e.message : String(e))
     return { plan: { send: false, reason: 'no_identity' } }

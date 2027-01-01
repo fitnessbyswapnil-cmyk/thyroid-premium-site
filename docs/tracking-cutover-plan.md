@@ -51,12 +51,18 @@ counts the two copies once only when both arrive in that time (§1.2). The desk'
 - Call fee: only the first booking of a paid fee is a Schedule. The ₹199 itself
   sends nothing: no event, no value, and it is never a Purchase.
 - An event older than 7 days is never sent, and never given a newer date.
-- The owner's own tests: server events carry the test code when
-  `META_TEST_EVENT_CODE` is set and are not sent when it is not
-  (`lib/owner-filter.ts`). A test code does not keep an event out of the live
-  data: Meta says events sent with `test_event_code` are not dropped, and are
-  used for targeting and measurement. For a test that must stay out, unset the
-  code or use a separate test dataset. On his own devices the browser pushes
+- The owner's own tests: he pastes the code from Meta's Test Events page on the
+  desk. It works for 2 hours, and for that time his server events carry it.
+  Without a working code (none saved, its time over, or the row cannot be read)
+  the server sends nothing of his. The code is one row in the D1 table
+  `settings`, key `meta_test_code` (`lib/meta-test-code.ts`). Who he is comes
+  first (`lib/owner-filter.ts`), and the row is read only for him: a visitor's
+  event never reads it and never carries a code. A test event that fails is not
+  retried. There is no worker secret for the code any more. A test code does not
+  keep an event out of the live data: Meta says events sent with
+  `test_event_code` are not dropped, and are used for targeting and measurement.
+  For a test that must stay out, save no code (Stop on the desk removes a saved
+  one) or use a separate test dataset. On his own devices the browser pushes
   `owner_test` in place of `lead` and `schedule`.
 - `custom_data` never holds a quiz answer, a score or a city.
 - Her city goes only as the hashed `ct` match key, cleaned in one place
@@ -179,7 +185,7 @@ uid, so one call is one event:
   body says `live: true`.
 
 Not sent for a no-show, with no booking uid, with no email and no phone, for the
-owner's own test without a test code, or for a call more than 7 days old. No
+owner's own test without a working test code (§0), or for a call more than 7 days old. No
 custom_data. All three also send her stored fbc, fbp and visitor id
 (`lib/call-signals.ts` for the two Fathom ones).
 
@@ -252,7 +258,13 @@ to.
 ### 1.4 Where to look when a count seems wrong
 
 - **The server legs**: the D1 table `meta_events`, one row per event id with its
-  status and attempts. PageView is not there.
+  status and attempts. PageView is not there. A row with a `test_code` is one of
+  the owner's own tests.
+- **The owner's own test**: paste the code from Events Manager → Test Events on
+  the desk first. It works for 2 hours. If his server events do not show on that
+  page, the code's time is over, or Meta shows a new code: save it again. The
+  row is `meta_test_code` in the D1 table `settings`; without it the server
+  sends nothing of his.
 - **The browser legs**: Events Manager → Test Events → "Test browser events", or
   GTM Preview. QuizStart and VSLWatch have no server copy.
 - **Purchase**: the "Meta Sent" cell on her row holds the time, the event name,

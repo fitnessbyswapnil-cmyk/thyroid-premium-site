@@ -81,7 +81,6 @@ Object.assign(process.env, {
   META_PIXEL_ID: "1", META_CAPI_TOKEN: "test", CAL_WEBHOOK_SECRET: "test", TURNSTILE_SECRET_KEY: "", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
   WHATSAPP_TOKEN: "test", WHATSAPP_PHONE_NUMBER_ID: "2", OWNER_ALERT_PHONE: "9000000009",
 });
-delete process.env.META_TEST_EVENT_CODE;
 
 // ── Her browser ─────────────────────────────────────────────────────────────
 

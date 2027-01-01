@@ -70,7 +70,7 @@ Object.assign(process.env, {
   META_PIXEL_ID: "1", META_CAPI_TOKEN: "mmmm",
   GOOGLE_SERVICE_ACCOUNT_EMAIL: "bot@sheets.invalid", GOOGLE_PRIVATE_KEY: "none", GOOGLE_SHEETS_ID: "sheet-one",
 });
-for (const k of ["OWNER_ALERT_PHONE", "OWNER_TEST_PHONES", "OWNER_TEST_EMAILS", "META_TEST_EVENT_CODE"]) delete process.env[k];
+for (const k of ["OWNER_ALERT_PHONE", "OWNER_TEST_PHONES", "OWNER_TEST_EMAILS"]) delete process.env[k];
 
 // ── The world ───────────────────────────────────────────────────────────────
 

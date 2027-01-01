@@ -72,7 +72,6 @@ nodeModule.registerHooks({
 
 // Read by server-tracking and turnstile. Made up.
 Object.assign(process.env, { META_PIXEL_ID: "1", META_CAPI_TOKEN: "test", CAL_WEBHOOK_SECRET: "test" });
-delete process.env.META_TEST_EVENT_CODE;
 
 // ── Her browser ─────────────────────────────────────────────────────────────
 

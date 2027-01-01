@@ -55,7 +55,7 @@ export type BackfillDeps = {
   writeCall: (fields: CallFields, opts: { force: boolean }) => Promise<{ action: "append" | "update" | "skip"; skipReason?: string }>;
   sendCallHeld: (input: CallHeldInput) => Promise<CallHeldOutcome>;
   /** What sendCallHeld would decide now, with nothing sent. */
-  previewCallHeld: (input: CallHeldInput) => CallHeldPlan;
+  previewCallHeld: (input: CallHeldInput) => Promise<CallHeldPlan>;
   /** Her stored fbc, fbp and visitor id (lib/call-signals storedSignals). */
   readSignals: (who: { phone?: string; email?: string }) => Promise<CallHeldSignals | null>;
   now: () => number;
@@ -152,7 +152,7 @@ export async function runFathomBackfill(
       const detail = `attendance from transcript (${heard.basis})`;
 
       if (!live) {
-        const plan = deps.previewCallHeld(held);
+        const plan = await deps.previewCallHeld(held);
         results.push({ ...base, status: "would_write", uid: match.uid, occurredAt, attended, callHeld: plan.send ? "would_send" : plan.reason, detail });
         done.add(match.uid);
         continue;

@@ -9,13 +9,15 @@
  * real ₹20,000 sale, into Test Events. His 28-Nov 11:20 test reached Meta as a
  * counted Lead, Schedule and QuizComplete.
  *
- * Now every server sender asks lib/owner-filter metaRoutingFor(): a real woman
- * is sent with no code, whatever the env says; the owner is sent under a valid
- * TEST code, or not sent at all. Event ids, the ledger and dedup are untouched.
+ * Now every server sender asks lib/meta-test-code routeMetaSend(): a real woman
+ * is sent with no code, and nothing is read for her; the owner is sent under the
+ * code he saved on his desk, or not sent at all. Event ids, the ledger and dedup
+ * are untouched. The worker secret of that name is read nowhere. Lead and
+ * Schedule through the real routes: lib/meta-test-code-senders.test.ts.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   BUILT_IN_OWNER_PHONES,
@@ -23,10 +25,10 @@ import {
   isOwnerRouting,
   isOwnerTestIdentity,
   metaRoutingFor,
-  metaRoutingForDevice,
   metaTestRouting,
   ownerTestListCounts,
 } from "./owner-filter.ts";
+import { routeMetaDevice, routeMetaSend } from "./meta-test-code.ts";
 import { quizLeadAnswer } from "./quiz-lead-answer.ts";
 import { queuedReply } from "./lead-outbox.ts";
 import { PLACEHOLDER_EMAIL as METRICS_PLACEHOLDER, isTestIdentity } from "./metrics.ts";
@@ -77,7 +79,7 @@ test("a woman with his name as her MIDDLE name is not him (Maharashtrian naming)
 
 // ── Where the send goes ─────────────────────────────────────────────────────
 
-test("a real woman is sent with NO test code, even when a code is configured", () => {
+test("a real woman is sent with NO test code, even when a code is saved", () => {
   assert.deepEqual(metaTestRouting(false, "TEST12345"), { send: true });
   assert.deepEqual(metaRoutingFor(WOMAN, "TEST12345"), { send: true });
 });
@@ -93,19 +95,40 @@ test("the owner with no code, or a malformed one, is not sent at all", () => {
   }
 });
 
-test("metaRoutingFor reads META_TEST_EVENT_CODE itself when no code is passed", () => {
+/** A saved code, and how often it was asked for. */
+function savedCode(code: string | undefined) {
+  const s = { reads: 0, read: async () => { s.reads++; return code; } };
+  return s;
+}
+
+test("routeMetaSend reads the saved code itself, for the owner and never for a real woman", async () => {
+  const code = savedCode("TEST4242");
+  assert.deepEqual(await routeMetaSend(WOMAN, code.read), { send: true });
+  assert.equal(code.reads, 0, "nothing is read for her");
+  assert.deepEqual(await routeMetaSend({ phone: OWNER_PHONE }, code.read), { send: true, testCode: "TEST4242" });
+  assert.equal(code.reads, 1);
+  assert.deepEqual(await routeMetaSend({ phone: OWNER_PHONE }, savedCode(undefined).read), { send: false, reason: "owner_test" });
+});
+
+test("the old worker secret, still set, changes nothing: no code is saved, so the owner is not sent", async () => {
+  await withOldSecret("TEST4242", async () => {
+    assert.deepEqual(metaRoutingFor({ phone: OWNER_PHONE }, undefined), { send: false, reason: "owner_test" });
+    assert.deepEqual(await routeMetaSend({ phone: OWNER_PHONE }), { send: false, reason: "owner_test" });
+    assert.deepEqual(await routeMetaDevice(true), { send: false, reason: "owner_test" });
+    assert.deepEqual(await routeMetaSend(WOMAN), { send: true });
+  });
+});
+
+async function withOldSecret(value: string, fn: () => Promise<void>) {
   const saved = process.env.META_TEST_EVENT_CODE;
   try {
-    process.env.META_TEST_EVENT_CODE = "TEST4242";
-    assert.deepEqual(metaRoutingFor({ phone: OWNER_PHONE }), { send: true, testCode: "TEST4242" });
-    assert.deepEqual(metaRoutingFor(WOMAN), { send: true });
-    delete process.env.META_TEST_EVENT_CODE;
-    assert.deepEqual(metaRoutingFor({ phone: OWNER_PHONE }), { send: false, reason: "owner_test" });
+    process.env.META_TEST_EVENT_CODE = value;
+    await fn();
   } finally {
     if (saved === undefined) delete process.env.META_TEST_EVENT_CODE;
     else process.env.META_TEST_EVENT_CODE = saved;
   }
-});
+}
 
 test("the CRM test rule is unchanged by the move of the owner phone list", () => {
   assert.equal(isTestIdentity({ name: "Anyone", phone: OWNER_PHONE }), true);
@@ -148,7 +171,7 @@ test("owner + code: test_event_code is on the request and the event_id is unchan
   assert.equal(posted[0].data[0].event_id, "schedule_uid_test_9");
 });
 
-test("real woman + code configured: no test_event_code, same event_id", async () => {
+test("real woman + code saved: no test_event_code, same event_id", async () => {
   posted.length = 0;
   assert.equal(await sendAs(WOMAN, "TEST777"), "sent");
   assert.equal(posted.length, 1);
@@ -162,10 +185,8 @@ test("owner + no code: nothing is fetched", async () => {
   assert.equal(posted.length, 0);
 });
 
-test("the programme Purchase no longer reads META_TEST_EVENT_CODE itself", async () => {
-  const saved = process.env.META_TEST_EVENT_CODE;
-  try {
-    process.env.META_TEST_EVENT_CODE = "TEST5555";
+test("the programme Purchase carries the code its caller hands it and looks none up itself", async () => {
+  await withOldSecret("TEST5555", async () => {
     posted.length = 0;
     const real = await sendProgramConversion({ seed: "lead_test_1", amount: 20000, name: "Asha Example", phone: "9000000001" });
     assert.ok(!("skipped" in real), "a sale dated now is sent, not skipped");
@@ -177,10 +198,7 @@ test("the programme Purchase no longer reads META_TEST_EVENT_CODE itself", async
     await sendProgramConversion({ seed: "lead_test_2", amount: 1, name: "Swapnil", testCode: "TEST5555" });
     assert.equal(posted[0].test_event_code, "TEST5555", "the caller's code is used");
     assert.equal(posted[0].data[0].event_id, "program_lead_test_2");
-  } finally {
-    if (saved === undefined) delete process.env.META_TEST_EVENT_CODE;
-    else process.env.META_TEST_EVENT_CODE = saved;
-  }
+  });
 });
 
 // ── Every server sender is wired through the helper ──────────────────────────
@@ -195,14 +213,29 @@ const MARK = read("app/api/admin/mark/route.ts");
 const SALE = read("lib/record-sale-core.ts");
 const CONVERSION = read("lib/meta-conversion.ts");
 
-test("no sender reads META_TEST_EVENT_CODE directly any more", () => {
-  for (const [f, src] of Object.entries({ QUIZ, CAL, FEE_SCHEDULE, EVENTS, MARK, SALE, CONVERSION })) {
-    assert.doesNotMatch(src, /process\.env\.META_TEST_EVENT_CODE/, `${f} must ask metaRoutingFor, not read the env`);
+/** Every source file of the site that is not a test. */
+function sourceFiles(): string[] {
+  const inside = ["app", "lib", "workers"].flatMap((dir) => readdirSync(root(dir), { recursive: true, encoding: "utf8" }).map((f) => join(dir, f)));
+  return [...inside, "custom-worker.js", "middleware.ts", "next.config.ts"].filter((f) => /\.(ts|tsx|js|mjs)$/.test(f) && !/\.(test|testkit)\.ts$/.test(f));
+}
+
+test("no file of the site reads the worker secret META_TEST_EVENT_CODE, or names it at all", () => {
+  const files = sourceFiles();
+  for (const f of ["lib/meta-test-code.ts", "lib/owner-filter.ts", "app/api/quiz-lead/route.ts", "app/admin/Today.tsx"]) assert.ok(files.includes(f), `${f} is looked at`);
+  assert.deepEqual(files.filter((f) => read(f).includes("META_TEST_EVENT_CODE")), []);
+});
+
+test("every server sender asks lib/meta-test-code, which reads the code only for the owner", () => {
+  for (const [f, src] of Object.entries({ QUIZ, CAL, FEE_SCHEDULE, SALE })) {
+    assert.match(src, /await routeMetaSend\(\{/, f);
+    assert.doesNotMatch(src, /metaRoutingFor\(|metaTestRouting\(|readMetaTestCode|loadMetaTestCode/, `${f} does not look the code up itself`);
   }
+  assert.match(EVENTS, /await routeMetaDevice\(/);
+  for (const [f, src] of Object.entries({ MARK, CONVERSION })) assert.doesNotMatch(src, /from ["'][^"']*meta-test-code/, `${f} is handed its code`);
 });
 
 test("/api/quiz-lead decides once, before after(), and applies it to QuizComplete and Lead", () => {
-  const decide = QUIZ.indexOf("const metaRouting = metaRoutingFor({");
+  const decide = QUIZ.indexOf("const metaRouting = await routeMetaSend({");
   const fence = QUIZ.indexOf("if (str(payload.phone) && !unverified) {");
   assert.ok(decide > 0 && decide < fence, "decided before the after() block");
   for (const name of ["QuizComplete", "Lead"]) {
@@ -215,14 +248,14 @@ test("/api/quiz-lead decides once, before after(), and applies it to QuizComplet
 });
 
 test("/api/cal-webhook returns 200 for the owner without sending, and routes its Schedule", () => {
-  const decide = CAL.indexOf("const routing = metaRoutingFor({ name, email, phone })");
+  const decide = CAL.indexOf("const routing = await routeMetaSend({ name, email, phone })");
   const skip = CAL.indexOf("if (!routing.send) {", decide);
   const schedule = CAL.indexOf("await sendSchedule(payload");
   assert.ok(decide > 0 && skip > decide && skip < schedule, "owner check happens before the Schedule send");
   assert.match(CAL.slice(skip, schedule), /return NextResponse\.json\(\{ received: true,/, "still a 200 for Cal.com");
   assert.doesNotMatch(CAL, /\/swapnil\/i\.test\(email\)/, "the email substring rule is gone");
   // The sender asks again, so the five-minute job cannot send his either.
-  const asked = FEE_SCHEDULE.indexOf("const routing = metaRoutingFor({ name, email, phone })");
+  const asked = FEE_SCHEDULE.indexOf("const routing = await routeMetaSend({ name, email, phone })");
   const send = FEE_SCHEDULE.indexOf("sendCAPIEvent('Schedule'");
   assert.ok(asked > 0 && FEE_SCHEDULE.indexOf("if (!routing.send) {", asked) < send);
   assert.match(FEE_SCHEDULE.slice(send, FEE_SCHEDULE.indexOf("})", send)), /\n\s*testCode,\n/);
@@ -232,17 +265,19 @@ test("/api/cal-webhook returns 200 for the owner without sending, and routes its
 // ignores user_data, so there is no identity to route on. Since the site calls
 // it on every page (3-Dec-2026, lib/pageview-beacon), the owner's own devices
 // say so with owner_device (the browser holds the dashboard key), and the
-// route asks metaRoutingForDevice, which is metaTestRouting like every other
+// route asks routeMetaDevice, which is metaTestRouting like every other
 // sender. Without that flag a PageView is a real one and never carries a test
-// code, whatever META_TEST_EVENT_CODE says.
-test("/api/events: a real visitor's PageView never carries a test code; the owner's device goes to Test Events or nowhere", () => {
+// code, whatever is saved on the desk.
+test("/api/events: a real visitor's PageView never carries a test code; the owner's device goes to Test Events or nowhere", async () => {
   assert.deepEqual(metaRoutingFor({}, "TEST12345"), { send: true }, "no identity is never the owner");
-  assert.deepEqual(metaRoutingForDevice(false, "TEST12345"), { send: true }, "no owner_device: real, no code");
-  assert.deepEqual(metaRoutingForDevice(true, "TEST16993"), { send: true, testCode: "TEST16993" });
-  assert.deepEqual(metaRoutingForDevice(true, undefined), { send: false, reason: "owner_test" });
-  assert.deepEqual(metaRoutingForDevice(true, "LIVE1"), { send: false, reason: "owner_test" });
+  const visitors = savedCode("TEST12345");
+  assert.deepEqual(await routeMetaDevice(false, visitors.read), { send: true }, "no owner_device: real, no code");
+  assert.equal(visitors.reads, 0, "and nothing is read");
+  assert.deepEqual(await routeMetaDevice(true, savedCode("TEST16993").read), { send: true, testCode: "TEST16993" });
+  assert.deepEqual(await routeMetaDevice(true, savedCode(undefined).read), { send: false, reason: "owner_test" });
+  assert.deepEqual(await routeMetaDevice(true, savedCode("LIVE1").read), { send: false, reason: "owner_test" });
 
-  const decide = EVENTS.indexOf("const routing = metaRoutingForDevice(verdict.ownerDevice)");
+  const decide = EVENTS.indexOf("const routing = await routeMetaDevice(verdict.ownerDevice)");
   const skip = EVENTS.indexOf("if (!routing.send) {", decide);
   const send = EVENTS.indexOf("sendCAPIEvent('PageView'");
   assert.ok(decide > 0 && skip > decide && send > skip, "decided, and the owner skipped, before the PageView send");
@@ -262,7 +297,7 @@ test("admin/mark skips the owner's own sale without stamping, and passes the cod
   assert.ok(skip > 0, "owner rows are skipped");
   assert.ok(skip < SALE.indexOf("return sendProgramConversion({"), "before the send");
   assert.ok(SALE.lastIndexOf("send: async (lead) => {", skip) > 0, "inside sendWinOnce's send, so the stamp never runs for it");
-  assert.match(SALE, /metaRoutingFor\(\{\s*name: lead\.name,\s*phone: normalizeSheetPhone\(lead\.phone\) \|\| lead\.phone,\s*email: lead\.email,/);
+  assert.match(SALE, /await routeMetaSend\(\{\s*name: lead\.name,\s*phone: normalizeSheetPhone\(lead\.phone\) \|\| lead\.phone,\s*email: lead\.email,/);
   assert.match(SALE, /\.\.\.\(routing\.testCode \? \{ testCode: routing\.testCode \} : \{\}\),/);
 });
 
@@ -345,8 +380,8 @@ test("/api/quiz-lead answers through quizLeadAnswer, with the routing it already
   assert.equal(JSON.stringify(queuedReply(visitor, false)), '{"ok":true}');
   assert.deepEqual(queuedReply(quizLeadAnswer({ botCheck: undefined, ownerTest: true }), true), { ok: true, ownerTest: true, queued: true });
   assert.ok(!("ownerTest" in queuedReply(visitor, true)), "kept: a visitor's answer still has no ownerTest key");
-  assert.ok(QUIZ.indexOf("const metaRouting = metaRoutingFor({") < QUIZ.indexOf("quizLeadAnswer({"), "decided before it answers");
-  assert.equal([...QUIZ.matchAll(/metaRoutingFor\(/g)].length, 1, "one decision per submission, shared by the sends and the answer");
+  assert.ok(QUIZ.indexOf("const metaRouting = await routeMetaSend({") < QUIZ.indexOf("quizLeadAnswer({"), "decided before it answers");
+  assert.equal([...QUIZ.matchAll(/routeMetaSend\(\{/g)].length, 1, "one decision per submission, shared by the sends and the answer");
 });
 
 // ── The desk line: counts only ───────────────────────────────────────────────

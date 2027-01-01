@@ -14,7 +14,7 @@
  *     an earlier payment of that size. A fee paid in parts is therefore one
  *     Purchase, on the first part;
  *   - she is not test data. The owner's own test goes to Test Events or
- *     nowhere (lib/owner-filter metaRoutingFor, inside sendWinToMeta).
+ *     nowhere (lib/meta-test-code routeMetaSend, inside sendWinToMeta).
  *
  * The value is the amount she really paid. The send itself is
  * lib/record-sale-core sendWinToMeta, the one the desk's button uses: same

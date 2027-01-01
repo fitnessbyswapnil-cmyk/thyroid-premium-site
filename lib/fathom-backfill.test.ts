@@ -14,7 +14,6 @@ import type { CallFields } from "./crm-calls.ts";
 import type { BackfillDeps, BackfillBooking } from "./fathom-backfill.ts";
 
 process.env.OWNER_TEST_PHONES = "9999900009";
-delete process.env.META_TEST_EVENT_CODE;
 
 const { runFathomBackfill, LIVE_BATCH, DRY_BATCH } = await import("./fathom-backfill.ts");
 const { sendCallHeld, planCallHeld } = await import("./call-held.ts");
@@ -94,14 +93,14 @@ function fakes(over: Partial<BackfillDeps> = {}) {
     sendCallHeld: (input) =>
       sendCallHeld(input, {
         now: () => NOW,
-        testCodeEnv: undefined,
+        readTestCode: async () => undefined,
         send: (async (name: string, opts: { eventId: string; testCode?: string; userData: Record<string, string> }) => {
           seen.wire.push({ name, eventId: opts.eventId, testCode: opts.testCode });
           seen.userData.push(opts.userData);
           return { success: true };
         }) as never,
       }),
-    previewCallHeld: (input) => planCallHeld(input, NOW, undefined),
+    previewCallHeld: async (input) => planCallHeld(input, NOW, undefined),
     readSignals: async (who) => {
       seen.lookups.push(who);
       return SIGNALS;

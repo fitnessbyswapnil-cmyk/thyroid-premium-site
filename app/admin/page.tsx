@@ -28,6 +28,7 @@ import Letters from "./Letters";
 import Aaj from "./Aaj";
 import Numbers from "./Numbers";
 import { AutomationToggles } from "./AutomationToggles";
+import { MetaTestCard } from "./MetaTestCard";
 import { PaymentLinksCard } from "./PaymentLinksCard";
 import { ConnectClaude } from "./ConnectClaude";
 import { LIGHT, DARK, FONT, FS, RADIUS, type Tokens } from "./tokens";
@@ -207,8 +208,9 @@ function Settings({ t, adminKey, dark, onTheme }: { t: Tokens; adminKey: string;
   return (
     <div style={{ display: "grid", gap: 36 }}>
       <h1 style={{ margin: 0, fontFamily: FONT.serif, fontSize: FS.x2, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.15, color: t.ink1 }}>Settings</h1>
-      {/* Both bring their own card and heading. */}
+      {/* These bring their own card and heading. */}
       <AutomationToggles t={t} apiKey={adminKey} />
+      <MetaTestCard t={t} apiKey={adminKey} />
       <PaymentLinksCard t={t} apiKey={adminKey} />
       <ConnectClaude t={t} apiKey={adminKey} />
       <section aria-label="This device" style={{ display: "grid", gap: 14 }}>

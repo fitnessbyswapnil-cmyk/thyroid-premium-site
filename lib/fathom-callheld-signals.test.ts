@@ -73,7 +73,7 @@ Object.assign(process.env, {
   GOOGLE_PRIVATE_KEY: crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
   OWNER_TEST_PHONES: "9999900009",
 });
-for (const k of ["ANTHROPIC_API_KEY", "META_TEST_EVENT_CODE", "OWNER_TEST_EMAILS", "DUET_DESK_KEY"]) delete process.env[k];
+for (const k of ["ANTHROPIC_API_KEY", "OWNER_TEST_EMAILS", "DUET_DESK_KEY"]) delete process.env[k];
 
 type Handler = (req: Request) => Promise<Response>;
 const webhook = (await import("../app/api/fathom-webhook/route.ts")) as unknown as { POST: Handler };
