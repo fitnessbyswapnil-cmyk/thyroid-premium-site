@@ -267,9 +267,10 @@ test("the pick is kept and never told; it is booked only behind an open fee of t
   assert.deepEqual([...pick.matchAll(/NextResponse\.json\((\{[^}]*\})/g)].map((m) => m[1]).filter((x) => !/^\{ ok: (true|false) \}$/.test(x)), []);
   const book = code("app/api/call-fee/book/route.ts");
   assert.match(book, /if \(orderId && parseFeeOrderId\(orderId\)\?\.leadId !== leadId\) return reply\(\{ state: "none" \}\);/);
-  assert.match(book, /const on = await feeToBookOn\(\{ leadId, orderId \}, deps\);\s*if \(!on\) return reply\(\{ state: "none" \}\);\s*if \(on === "unreadable"\) return reply\(\{ state: "wait" \}\);/);
-  assert.match(book, /bookPick\(on\.db, \{ \.\.\.on\.question, open: on\.open \}, now,/);
-  assert.ok(book.indexOf("if (!on)") < book.indexOf("bookPick(on.db"));
+  assert.match(book, /const work = bookOnFee\(leadId, orderId\);/);
+  const core = code("lib/book-on-fee.ts");
+  assert.match(core, /const on = await feeToBookOn\(\{ leadId, orderId \}, deps\);\s*if \(!on\) return \{ state: "none" \};\s*if \(on === "unreadable"\) return \{ state: "wait" \};/);
+  assert.match(core, /return bookPick\(on\.db, \{ \.\.\.on\.question, open: on\.open \}, now,/);
 });
 
 test("the two call-fee POST routes take a lead id and her yes to the Terms, never an amount", () => {

@@ -5,7 +5,8 @@
  * Each run, in this order:
  *  1. The first run writes down when the fee went live (feeLiveSince).
  *  2. Unpaid orders are asked about at Cashfree, a few a run, and a paid one is
- *     counted as paid now (settlePaid, which counts one payment once).
+ *     counted as paid now (settlePaid, which counts one payment once), and the
+ *     time she picked is booked on it (lib/book-on-fee).
  *  3. The Cal.com bookings this run already read are compared with the fee
  *     table (lib/fee-schedule reconcileBookings; null when not readable).
  *  4. A time she paid for whose booking is not known is looked for once more,
@@ -63,6 +64,8 @@ export type CallFeeDeps = {
   readOrder: (orderId: string) => Promise<FeeOrderAnswer>;
   /** The booking check. `decided`: how many bookings it settled this run. */
   reconcile: (r: { db: D1Database; now: number; bookings: readonly RawCalBooking[] | null }) => Promise<{ decided: number; sent: number; failed: number }>;
+  /** Books the time she picked on a fee that was just counted. */
+  bookPicked: (leadId: string, orderId: string) => Promise<PickAnswer["state"]>;
   /** Looks for one booking that is not known yet. */
   settleUnsure: (db: D1Database, orderId: string, now: number) => Promise<PickAnswer["state"]>;
   /** Sends the template (mirrored into the Messages tab). Her lead id ends the button's address. */
@@ -77,6 +80,7 @@ const liveDeps: CallFeeDeps = {
     const { reconcileBookings, sendSchedule } = await import("../fee-schedule.ts");
     return reconcileBookings({ ...r, sendSchedule });
   },
+  bookPicked: async (leadId, orderId) => (await (await import("../book-on-fee.ts")).bookOnFee(leadId, orderId)).state,
   settleUnsure: (db, orderId, now) => settleUnsure(db, orderId, now),
   send: (phone, params, leadId) =>
     sendTryingLanguages((lang) => sendWhatsAppTemplate(phone, CALL_FEE_RECEIVED_TEMPLATE, params, lang, leadId)),
@@ -153,6 +157,10 @@ export async function runCallFeeJobs(ctx: JobCtx, deps: CallFeeDeps = liveDeps):
       });
       const action = { paid: "payment found: her fee counts now", extra: "payment found: a second fee", already: "payment already counted", wrong_amount: "payment of another amount: not counted", not_a_fee: "not a call fee" }[settled];
       result.items.push({ who: maskPhone(her?.phone ?? ""), action });
+      if (settled === "paid") {
+        const call = await deps.bookPicked(order.lead_id, order.order_id);
+        if (call !== "none") note(`the time she picked: ${call === "booked" ? "booked" : "being booked"}`);
+      }
       enough ||= settled === "paid" || settled === "extra";
       if (settled === "wrong_amount") console.warn("[call-fee] a paid order has another amount than the fee: not counted");
     }

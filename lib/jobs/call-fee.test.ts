@@ -43,6 +43,7 @@ async function setup(
     order?: (orderId: string) => FeeOrderAnswer;
     reconcile?: CallFeeDeps["reconcile"];
     settleUnsure?: CallFeeDeps["settleUnsure"];
+    bookPicked?: CallFeeDeps["bookPicked"];
     db?: D1Database | null;
     budget?: number;
     dryRun?: boolean;
@@ -61,6 +62,7 @@ async function setup(
     },
     reconcile: o.reconcile ?? (async (r) => { checked.push({ now: r.now, bookings: r.bookings }); return { decided: 0, sent: 0, failed: 0 }; }),
     settleUnsure: o.settleUnsure ?? (async () => "late"),
+    bookPicked: o.bookPicked ?? (async () => "none"),
     send: async (phone, params, leadId) => {
       sends.push({ phone, params, leadId });
       return set.send ? set.send() : { sent: true, messageId: "wamid.T" };
@@ -234,6 +236,17 @@ test("a payment nobody told us about: one fee, counted from now, and one message
   assert.equal(s.sends.length, 1);
   assert.equal(s.rows("SELECT * FROM call_fees").length, 1);
   assert.deepEqual(s.asked, [orderId], "a paid order is not asked about again");
+});
+
+test("a payment nobody told us about also books the time she picked; another amount books nothing", async () => {
+  for (const amount of [199, 2]) {
+    const booked: string[][] = [];
+    const s = await setup({ order: () => ({ status: "paid", amount }), bookPicked: async (...a) => { booked.push(a); return "booked"; } });
+    const orderId = await s.order(HER, PAID);
+    await s.run(PAID + 10 * MINUTE_MS);
+    await s.run(PAID + 40 * MINUTE_MS);
+    assert.deepEqual(booked, amount === 199 ? [[HER.leadId, orderId]] : [], String(amount));
+  }
 });
 
 test("an order with no phone key gets it from her row, so her next quiz finds the fee", async () => {

@@ -483,7 +483,8 @@ test("a paid fee is one fee row and nothing else: no sheet, no payment, no sale,
   const before = w.sheet.all();
   w.sheet.at.down = true;
   const r = await w.webhook(payment(orderId()));
-  assert.deepEqual([r.status, r.later, r.logs.length], [200, 0, 1]);
+  assert.deepEqual([r.status, r.later, r.logs.length], [200, 1, 1], "the one job after the answer finds no time to book");
+  assert.equal(w.calls.length, 0);
   assert.doesNotMatch(r.logs[0], /Test|Woman|900000000[12]|mail\.invalid/);
   assert.deepEqual(w.statuses(), ["paid"]);
   assert.equal(w.fees()[0].phone_key, await feePhoneKey(PHONE));
@@ -623,6 +624,47 @@ test("she picks a time, pays, and that time is booked once with her details and 
     metadata: { leadId: LEAD, ...SIGNALS, recording_ok: "yes" },
   }], "her number comes from her row when the form held none");
   assert.deepEqual(w.t.rows("SELECT details FROM call_picks"), [{ details: "{}" }], "her details are gone once it is booked");
+});
+
+test("she pays in her UPI app and never comes back: Cashfree's message books the time she picked, once", async () => {
+  const w = await world();
+  const { orderId } = (await w.order({ ...TAP, pick: PICK })).reply;
+  await w.webhook(payment(orderId, { status: "FAILED" }));
+  await w.webhook(payment(orderId, { amount: CALL_FEE + 1 }));
+  assert.equal(w.calls.length, 0, "nothing is paid yet");
+  const r = await w.webhook(payment(orderId));
+  assert.deepEqual([r.status, r.reply.fee], [200, "paid"]);
+  assert.deepEqual([w.calls.length, w.calls[0].start], [1, SLOT]);
+  assert.doesNotMatch(r.logs.join(" "), /Test|Woman|900000000[12]|mail\.invalid|example\.test/);
+  await w.webhook(payment(orderId));
+  w.at.now += 3 * HOUR_MS;
+  assert.equal(await w.state(), "booked", "her link shows the call, hours later");
+  oneBooking(w);
+});
+
+test("Cashfree's message and her page come at the same moment: one booking", async () => {
+  const w = await world();
+  const back = await paidFor(w);
+  const { POST } = await import("../app/api/call-fee/book/route.ts");
+  await w.call(async () => {
+    const page = (POST as unknown as (r: Request) => Promise<Response>)(new Request("https://site.invalid/api/call-fee/book", { method: "POST", body: JSON.stringify(back) }));
+    await Promise.all([w.hook(payment(back.orderId)), page]);
+    return Response.json({});
+  });
+  w.at.now += 5 * SECOND;
+  assert.equal(await w.state(back), "booked");
+  oneBooking(w);
+});
+
+test("Cal.com is silent after Cashfree's message: nothing is asked twice, and her page waits", async () => {
+  const w = await world();
+  w.cal.says = "silent";
+  w.cal.makes = false;
+  const { orderId } = (await w.order({ ...TAP, pick: PICK })).reply;
+  await w.webhook(payment(orderId));
+  assert.equal(await w.state(), "booking");
+  await w.book(ask);
+  assert.equal(w.calls.length, 1);
 });
 
 test("a reload, a second tab and Back after the booking hear of the same booking, before and after Cal.com's message", async () => {
