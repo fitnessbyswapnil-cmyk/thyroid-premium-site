@@ -50,7 +50,7 @@ const { default: CallOffer } = (await import(asModule("app/components/CallOffer.
 
 const FORM = "[the form]";
 const TIME = "Tuesday, 5 January, 7:00 PM";
-const PICKED: OfferProps = { heading: "h1", time: TIME, first: "stuck" };
+const PICKED: OfferProps = { heading: "h1", time: TIME, first: "back" };
 const TITLE = "After this call, you stop guessing.";
 const WITH_REPORT = ["A report you cannot read", "You know what your numbers mean"];
 const NO_REPORT = ["Not sure which test you need", "You know which tests to ask your doctor about"];
@@ -64,7 +64,8 @@ const CALL = [
   "60 minutes, 1-to-1 with me",
   "On Google Meet. Your Root Cause Map is yours to keep, even if you never join my coaching.",
 ];
-const BOOKS_HEADING = "Yours as soon as you pay: 4 books";
+const BOOKS_HEADING = "Yours as soon as you pay: 4 PDF books";
+const BOOKS_LINE = "They open on your phone. One page in each book we fill together on your call.";
 const draw = (props: OfferProps = {}) => renderToStaticMarkup(createElement(CallOffer, props, FORM));
 /** The words on the page. */
 const words = (html: string) =>
@@ -85,7 +86,7 @@ const CSS = read("app/decode/premium/call-offer.css").replace(/\/\*[\s\S]*?\*\//
 test("without a time: the title, today beside after the call, the call, the form, the books by name", () => {
   assert.equal(
     words(draw()),
-    [TITLE, ...change(), ...CALL, FORM, BOOKS_HEADING, ...BOOKS.map((b) => b.title)].join(" "),
+    [TITLE, ...change(), ...CALL, FORM, BOOKS_HEADING, BOOKS_LINE, ...BOOKS.map((b) => b.title)].join(" "),
   );
 });
 
@@ -134,8 +135,8 @@ test("the form stands before the picture of the books: head, table, photo, form,
 
 test("with a time the server keeps for her: that time in place of her question and the title", () => {
   const all = [
-    TIME, "This time is yours once you pay.", ...change(), ...CALL, FORM, BOOKS_HEADING,
-    "Why Your Weight Is Stuck", "Read Your Thyroid Report", "Roti, Rice and Thyroid", "The 7-Day Energy Diary",
+    TIME, "This time is yours once you pay.", ...change(), ...CALL, FORM, BOOKS_HEADING, BOOKS_LINE,
+    "Before Your Weight Comes Back Again", "I Eat So Little. Nobody Believes Me.", "How Many More Mondays?", "Report Says Normal. Body Says No.",
   ].join(" ");
   for (const asked of [undefined, HER_QUESTIONS[0].ask]) assert.equal(words(draw({ ...PICKED, asked })), all);
 });
@@ -155,7 +156,7 @@ test("books off: no picture of them, no list and no word about them", () => {
 test("the book that fits her question stands first, and each is there once", () => {
   for (const { key, title } of BOOKS) {
     const text = words(draw({ first: key }));
-    assert.ok(text.includes(`${BOOKS_HEADING} ${title}`));
+    assert.ok(text.includes(`${BOOKS_HEADING} ${BOOKS_LINE} ${title}`));
     for (const b of BOOKS) assert.equal(text.split(b.title).length, 2, b.title);
   }
 });

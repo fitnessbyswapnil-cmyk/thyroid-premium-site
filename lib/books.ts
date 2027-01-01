@@ -5,38 +5,36 @@
  */
 import type { FeeStatus } from "./call-fee.ts";
 
-export type BookKey = "report" | "stuck" | "kitchen" | "diary";
+export type BookKey = "little" | "back" | "mondays" | "normal";
 
 export type Book = {
   key: BookKey;
   title: string;
   line: string;
-  /** Said under its cover once she has paid. */
+  /** Said under its cover once she has paid: herBooks (lib/book-shelf) gives one to the book that stands first. */
   note?: string;
 };
 
 export const BOOKS: readonly Book[] = [
   {
-    key: "report",
-    title: "Read Your Thyroid Report",
-    line: "Know what TSH, T3 and T4 are telling you, and what to ask your doctor.",
-    note: "Read this first",
+    key: "little",
+    title: "I Eat So Little. Nobody Believes Me.",
+    line: "3 hidden reasons your weight goes up, and how to find yours.",
   },
   {
-    key: "stuck",
-    title: "Why Your Weight Is Stuck",
-    line: "7 common reasons, with a 2-minute check to spot yours.",
+    key: "back",
+    title: "Before Your Weight Comes Back Again",
+    line: "Why it comes back after a diet, and what to do before the next one.",
   },
   {
-    key: "kitchen",
-    title: "Roti, Rice and Thyroid",
-    line: "Which food fears you can drop, in your own kitchen.",
+    key: "mondays",
+    title: "How Many More Mondays?",
+    line: "Why you stop by Thursday, and one small plan that fits your day.",
   },
   {
-    key: "diary",
-    title: "The 7-Day Energy Diary",
-    line: "One small change a day. Bring the filled page to your call.",
-    note: "Bring this to the call",
+    key: "normal",
+    title: "Report Says Normal. Body Says No.",
+    line: "6 things your thyroid report does not check, and what to ask your doctor.",
   },
 ];
 

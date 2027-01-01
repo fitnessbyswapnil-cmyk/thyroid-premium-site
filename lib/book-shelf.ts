@@ -33,13 +33,13 @@ export async function booksOn(waitMs = ASK_MS): Promise<boolean> {
 
 /**
  * Her 4 books, the one for her question first. When this device does not hold
- * her question they stand in their own order. Only the book that stands first
- * may say "Read this first".
+ * her question they stand in their own order. The book that stands first says
+ * "Read this first", and no other does.
  */
 export function herBooks(leadId: string): Book[] {
   const first = herQuestion(recallHer(leadId)?.question)?.book ?? BOOKS[0].key;
   const order = [...BOOKS.filter((b) => b.key === first), ...BOOKS.filter((b) => b.key !== first)];
-  return order.map((b, i) => (i > 0 && b.key === BOOKS[0].key ? { ...b, note: undefined } : b));
+  return order.map((b, i) => (i === 0 ? { ...b, note: "Read this first" } : b));
 }
 
 // ── To the booked page ───────────────────────────────────────────────────────

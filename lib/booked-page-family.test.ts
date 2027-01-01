@@ -355,7 +355,7 @@ const BOOK = (title: string) => ["Read your first book tonight", title, "Open Re
 test("all three rows, word for word: her report, her family, the book for her question", async () => {
   const [{ stored, ask }] = HER_QUESTIONS;
   const v = await booked({ decides: SPOUSE, question: stored });
-  assert.deepEqual(v.rows, [REPORT, ["Invite your family", "For the last 15 minutes", "Invite Invite your family"], BOOK("Why Your Weight Is Stuck")]);
+  assert.deepEqual(v.rows, [REPORT, ["Invite your family", "For the last 15 minutes", "Invite Invite your family"], BOOK("I Eat So Little. Nobody Believes Me.")]);
   assert.deepEqual(v.masked, ["Mon 4 Jan, 7:00 PM", ask]);
   assert.ok(v.text.includes(`We start with your question${ask}`));
   assert.doesNotMatch(v.text, /₹|!|—|\bfree\b|pen and paper/i);
@@ -394,7 +394,7 @@ test("while the server is asked about the books, the row holds its place unseen,
   const v = await booked({ books: "asked", question: HER_QUESTIONS[0].stored });
   const row = v.els.filter((el) => el.type === "li").at(-1)!;
   assert.equal(row.props.className, "bk-row bk-row--wait");
-  assert.match(row.text, /^Read your first book tonightWhy Your Weight Is Stuck/);
+  assert.match(row.text, /^Read your first book tonightI Eat So Little\. Nobody Believes Me\./);
   assert.ok(!v.els.some((el) => el.type === "img" && /books\//.test(String(el.props.src))), "no cover yet");
   assert.match(readFileSync(join(import.meta.dirname, "../app/booking-confirmed/booked.css"), "utf8"), /\.bk-row--wait \{\s*visibility: hidden;/);
 });

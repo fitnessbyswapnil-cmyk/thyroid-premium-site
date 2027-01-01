@@ -99,10 +99,11 @@ export default function CallOffer({ heading: Heading = "h2", time, asked, first,
         <div className="co-form">{children}</div>
 
         {!over && books && <div className="co-library">
-          <h3 className="co-sub">Yours as soon as you pay: 4 books</h3>
+          <h3 className="co-sub">Yours as soon as you pay: 4 PDF books</h3>
+          <p className="co-soft">They open on your phone. One page in each book we fill together on your call.</p>
           {/* The 4 books in one picture. Each is named in the list below, so it has no words of its own. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="co-stage" src="/books/books-set.webp" alt="" width={1170} height={1040} decoding="async" />
+          <img className="co-stage" src="/books/books-set.webp" alt="" width={1170} height={1500} loading="lazy" decoding="async" />
           <ul className="co-points">
             {shelf.map((b) => <li key={b.key}>{b.title}</li>)}
           </ul>
