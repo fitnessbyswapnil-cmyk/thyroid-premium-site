@@ -2,9 +2,7 @@
 
 import { useEffect, useState, useRef, Suspense, type ReactNode } from "react";
 import localFont from "next/font/local";
-import Image from "next/image";
-import "../decode/premium/base.css";
-import "../decode/premium/video.css";
+import "../components/after-pay.css";
 import "./booked.css";
 import { claimScheduleOnce, trackSchedule } from "../lib/analytics";
 import { clarityTag } from "../lib/clarity";
@@ -12,14 +10,14 @@ import {
   WHATSAPP_HREF, businessChatHref, confirmCallWhatsAppHref, openOnTap, partnerInviteHref, reportsWhatsAppHref,
 } from "@/lib/business-whatsapp";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
-import BookShelf from "../components/BookShelf";
+import { OtherBooks, useHerBooks } from "../components/BookShelf";
+import FunnelSteps from "../components/FunnelSteps";
 import { STORIES } from "../components/VideoTestimonial";
 import { OFFER_VIDEO, STUCK_VIDEO, withVideo, type CallVideo } from "@/lib/call-videos";
-import { decidesTogether, recallMoneyDecision, showFamilyBlock } from "@/lib/booked-page-family";
-import { booksLead } from "@/lib/book-shelf";
+import { decidesTogether, recallMoneyDecision, recallNoReport, showFamilyBlock } from "@/lib/booked-page-family";
+import { booksLead, herBooks, openBook } from "@/lib/book-shelf";
 import { herQuestion, recallHer } from "@/lib/her-question";
 import { bookedTime } from "@/lib/session-booked-view";
-import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
 import { handoffStore, readHandoff, scheduleDecision, scheduleIsDue, type BookingHandoff } from "@/lib/booking-handoff";
 
 // ── Show-up commitment page ──────────────────────────────────────────────────
@@ -29,13 +27,14 @@ import { handoffStore, readHandoff, scheduleDecision, scheduleIsDue, type Bookin
 //
 // This page's job is converting the booking into a COMMITMENT: she confirms,
 // shows up, and arrives ready. In this order: her time with the calendar link,
-// the book to open tonight, her report, her question, who to bring, Confirm on
-// WhatsApp (her message also opens WhatsApp's reply window, so the prep can
-// reach her), and the videos to watch. PRICE-NEUTRAL: zero pricing language.
+// her question, up to three rows (her report, who to bring, the book to open
+// tonight), Confirm on WhatsApp, the page's one main button (her message also
+// opens WhatsApp's reply window, so the prep can reach her), the other books,
+// and the videos to watch. PRICE-NEUTRAL: zero pricing language.
 //
-// THE LOOK: the classes `theme-clinic decode-premium` and the three faces are
-// /decode's own (app/decode/layout.tsx, app/decode/premium/base.css); what is
-// particular to this page is in booked.css, scoped to `.booked`.
+// THE LOOK: the dark ground, the heading and the yellow button it shares with
+// /session-booked are in app/components/after-pay.css; what is particular to
+// this page is in booked.css, scoped to `.after-pay.booked`.
 //
 // WHO SEES IT: every booking. Every CTA on the site, the homepage's included,
 // goes to /decode/quiz (app/context/ScarcityProvider), whose booking card
@@ -150,36 +149,26 @@ function gcalHref(dateStr: string, timeStr: string): string {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-// /decode's faces, declared with the options app/decode/layout.tsx uses for the
-// same files so the build emits one copy of each.
-const poppins = localFont({
-  src: [{ path: "../fonts/poppins-700.woff2", weight: "700", style: "normal" }],
+/** The heading's face: the file and options /decode uses, so the page loads the same one. */
+const wide = localFont({
+  src: [{ path: "../fonts/archivo-expanded-800.woff2", weight: "800", style: "normal" }],
   display: "swap",
-  variable: "--font-dp-head",
-  adjustFontFallback: "Arial",
-});
-const inter = localFont({
-  src: [{ path: "../fonts/inter-var.woff2", weight: "400 700", style: "normal" }],
-  display: "swap",
-  variable: "--font-dp-body",
+  variable: "--font-dp-wide",
+  adjustFontFallback: false,
 });
 
-/** 24px line icons, one stroke weight. */
-function Icon({ d, size = 22 }: { d: string; size?: number }) {
+/** One thing to do: its title, a line under it, and its button on the right when it has one. */
+function Row({ id, title, line, waiting, children }: { id: string; title: string; line: string; /** Holds its place, unseen. */ waiting?: boolean; children?: ReactNode }) {
   return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} />
-    </svg>
+    <li className={waiting ? "bk-row bk-row--wait" : "bk-row"}>
+      <div>
+        <p id={id} className="bk-row__title">{title}</p>
+        <p className="bk-row__line">{line}</p>
+      </div>
+      {children}
+    </li>
   );
 }
-const ICON = {
-  calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
-  chat: "M4 20l1.3-4A8 8 0 1 1 8 18.7z",
-  report: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
-  pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
-  family: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c0-3 2.5-5 6-5s6 2 6 5M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.9.7 3 2.4 3 4.6",
-  go: "M9 5l7 7-7 7",
-} as const;
 
 // Kshama's story: the same file, poster and words as on /decode
 // (app/components/VideoTestimonial).
@@ -194,7 +183,7 @@ const WATCH = withVideo([
     title: "Kshama\u2019s story",
     video: KSHAMA,
     quote: KSHAMA?.headlineSentence,
-    foot: KSHAMA && <><span className="vt-p-name">{KSHAMA.name}</span>{" · "}{KSHAMA.detail}</>,
+    foot: KSHAMA && <><b>{KSHAMA.name}</b>{" · "}{KSHAMA.detail}</>,
   },
 ]);
 
@@ -204,12 +193,10 @@ function WatchCard({ title, video, quote, foot }: { title: string; video: CallVi
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   return (
-    <div className="vt-p-card bk-watch">
-      <div className="vt-p-head">
-        <h3 className="bk-watch__title">{title}</h3>
-        {quote && <p className="vt-p-headline">&ldquo;{quote}&rdquo;</p>}
-      </div>
-      <div className="vt-p-media bk-media" data-playing={playing}>
+    <div className="bk-video">
+      <h3 className="bk-video__title">{title}</h3>
+      {quote && <p className="bk-video__quote">&ldquo;{quote}&rdquo;</p>}
+      <div className="bk-video__frame" data-playing={playing}>
         <video
           ref={ref}
           src={video.src}
@@ -227,13 +214,13 @@ function WatchCard({ title, video, quote, foot }: { title: string; video: CallVi
             aria-label="Play this video"
             onClick={() => { void ref.current?.play().catch(() => setPlaying(true)); }}
           >
-            <span className="vt-p-play" aria-hidden="true">
+            <span aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
             </span>
           </button>
         )}
       </div>
-      {foot && <div className="vt-p-foot"><p className="vt-p-caption">{foot}</p></div>}
+      {foot && <p className="bk-video__who">{foot}</p>}
     </div>
   );
 }
@@ -251,22 +238,33 @@ function BookingConfirmedInner() {
   const callTime = bookedTime(dispDate, dispTime);
   const scheduleFiredRef = useRef(false);
 
-  // Her 4 books, for the lead id whose fee opened the calendar in this tab.
+  // Her 4 books, for the lead id whose fee opened the calendar in this tab. The
+  // first one is a row; the other three stand lower down.
   const [booksFor] = useState(() => booksLead(handoffStore()));
+  // While the server is asked, the row holds its place, so the button under it
+  // does not move.
+  const books = useHerBooks(booksFor);
+  const [firstBook] = books ?? (show && booksFor ? herBooks(booksFor) : []);
+  const otherBooks = books?.slice(1) ?? [];
   // The question she picked first in the quiz, as she read it. "" when this
   // device does not hold it. Shown after mount, like the booking.
   const [asked] = useState(() => herQuestion(recallHer(booksFor)?.question)?.ask ?? "");
   const question = show ? asked : "";
 
-  // "Bring your family" only when someone decides the money with her: her
-  // /decode quiz answer, kept on this device (lib/booked-page-family). Unknown
-  // shows it. Display only; read after mount, before the 80 ms reveal.
+  // The family row goes only when she decides the money alone: her /decode quiz
+  // answer, kept on this device (lib/booked-page-family). Unknown shows it.
+  // Display only; read after mount, before the 80 ms reveal.
   const [familyBlock, setFamilyBlock] = useState(true);
-  // She said she decides with someone: that row also carries the invite.
+  // She said she decides with someone. With a slot the row is the invite to them:
+  // the message is the date and the time.
   const [together, setTogether] = useState(false);
+  const invite = together && !!dispDate && !!dispTime;
+  // She said she has no thyroid report: nothing to send.
+  const [noReport, setNoReport] = useState(false);
   useEffect(() => {
     setFamilyBlock(showFamilyBlock(recallMoneyDecision()));
     setTogether(decidesTogether(recallMoneyDecision()));
+    setNoReport(recallNoReport());
   }, []);
 
   useEffect(() => {
@@ -306,112 +304,92 @@ function BookingConfirmedInner() {
   }, []);
 
   return (
-    <main className={`theme-clinic decode-premium booked ${poppins.variable} ${inter.variable}`}>
+    <main className={`after-pay booked ${wide.variable}`}>
       <div className="bk-wrap" data-show={show}>
-        {/* ── Her time ── */}
-        <section className="bk-hero">
-          <div className="bk-face">
-            <span className="bk-face__window">
-              <Image src={COACH_IMAGE} alt={COACH_NAME} width={118} height={118} priority />
-            </span>
-            <span className="bk-tick" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M2 6.5l2.5 2.5 5.5-5.5" />
-              </svg>
-            </span>
-          </div>
+        <div>
+          <FunnelSteps at={4} />
 
-          <h1 className="bk-h1">
-            <span className="decode-gold">Booked.</span>
-            {callTime && <>{" "}<span data-clarity-mask="true">{callTime}</span></>}
+          {/* ── Her time ── */}
+          <h1 className="ap-title">
+            Booked.
+            {callTime && <>{" "}<span className="bk-time" data-clarity-mask="true">{callTime}</span></>}
           </h1>
 
           {/* Only with a time: without one the entry would carry no date. */}
           {callTime ? (
-            <a className="bk-line" href={CALENDAR_HREF} onClick={(e) => openOnTap(e, gcalHref(dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
-              <Icon d={ICON.calendar} size={18} />
+            <a className="bk-cal" href={CALENDAR_HREF} onClick={(e) => openOnTap(e, gcalHref(dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
               Add to Google Calendar
             </a>
           ) : (
             <p className="bk-note">Your time and Google Meet link are in your email.</p>
           )}
-        </section>
 
-        <div className="bk-more">
-          {/* ── 1. Her first book tonight, when the books are offered and hers ── */}
-          <BookShelf leadId={booksFor} tonight />
-
-          {/* ── 2. Before the call ── */}
-          <section className="bk-part" aria-labelledby="bk-before">
-            <h2 id="bk-before" className="bk-h2">Before the call: send your report on WhatsApp.</h2>
-            <div className="decode-card bk-list">
-              <a className="bk-item" href={CHAT_HREF} onClick={(e) => openOnTap(e, reportsHref(dispName, dispDate))} target="_blank" rel="noopener noreferrer">
-                <span className="bk-item__icon"><Icon d={ICON.report} /></span>
-                <span>
-                  Send your thyroid reports
-                  <small>No reports? Come anyway.</small>
-                </span>
-                <span className="bk-item__go"><Icon d={ICON.go} size={18} /></span>
-              </a>
-            </div>
-          </section>
-
-          {/* ── 3. On the call, when her question is known on this device ── */}
+          {/* ── Her question, when this device knows it ── */}
           {question && (
-            <section className="bk-part" aria-labelledby="bk-call">
-              <h2 id="bk-call" className="bk-h2">On the call: we start with your question.</h2>
-              <p className="decode-card bk-question" data-clarity-mask="true">{question}</p>
-            </section>
+            <div className="bk-asked">
+              <p className="bk-asked__line">We start with your question</p>
+              <p className="bk-question" data-clarity-mask="true">{question}</p>
+            </div>
           )}
 
-          <ul className="decode-card bk-list bk-part">
-            <li className="bk-item">
-              <span className="bk-item__icon"><Icon d={ICON.pen} /></span>
-              <span>Quiet place, pen and paper</span>
-            </li>
-            {/* Whoever decides with her (hidden when she decides alone). */}
+          {/* ── What she does before the call ── */}
+          <ul className="bk-rows">
+            {noReport ? (
+              <Row id="bk-report" title="No report yet? That is fine." line="I tell you which tests to ask your doctor about" />
+            ) : (
+              <Row id="bk-report" title="Send your thyroid report" line="I read it before we talk">
+                <a id="bk-report-go" className="bk-pill" aria-labelledby="bk-report-go bk-report" href={CHAT_HREF} onClick={(e) => openOnTap(e, reportsHref(dispName, dispDate))} target="_blank" rel="noopener noreferrer">
+                  Send
+                </a>
+              </Row>
+            )}
+            {/* Whoever decides with her (no row when she decides alone). */}
             {familyBlock && (
-              <li>
-                <div className="bk-item">
-                  <span className="bk-item__icon"><Icon d={ICON.family} /></span>
-                  <span>
-                    {together ? "You decide together, so bring them" : "Bring your husband or family"}
-                    <small>{together ? "15 minutes at the end is enough." : "If they decide with you."}</small>
-                  </span>
-                </div>
-                {/* Only with a slot: the message is the date and the time. */}
-                {together && dispDate && dispTime && (
-                  <a className="bk-invite" href={WHATSAPP_HREF} onClick={(e) => openOnTap(e, partnerInviteHref(dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
-                    <Icon d={ICON.chat} size={18} />
-                    Send them the invite
+              <Row
+                id="bk-family"
+                title={invite ? "Invite your family" : "Does someone at home decide with you?"}
+                line={invite ? "For the last 15 minutes" : "Bring them for the last 15 minutes"}
+              >
+                {invite && (
+                  <a id="bk-family-go" className="bk-pill" aria-labelledby="bk-family-go bk-family" href={WHATSAPP_HREF} onClick={(e) => openOnTap(e, partnerInviteHref(dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
+                    Invite
                   </a>
                 )}
-              </li>
+              </Row>
+            )}
+            {/* When the books are offered and hers. */}
+            {firstBook && (
+              <Row id="bk-book" title="Read your first book tonight" line={firstBook.title} waiting={!books}>
+                <button type="button" id="bk-book-go" className="bk-pill" aria-labelledby="bk-book-go bk-book" onClick={() => openBook(firstBook.key, booksFor)}>
+                  Open
+                </button>
+              </Row>
             )}
           </ul>
 
-          <a className="bk-line" href={CHAT_HREF} onClick={(e) => openOnTap(e, confirmHref(dispName, dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
-            <Icon d={ICON.chat} size={18} />
+          <a className="ap-main" href={CHAT_HREF} onClick={(e) => openOnTap(e, confirmHref(dispName, dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
             Confirm on WhatsApp
           </a>
           {/* Where the join link comes (BK-01). */}
           <p className="bk-note">
-            Your Meet link reaches you on WhatsApp 1 hour before. It is also in your email.
+            Your Meet link comes on WhatsApp 1 hour before. It is also in your email.
           </p>
+        </div>
+
+        <div className="bk-more">
+          {otherBooks.length > 0 && <OtherBooks books={otherBooks} leadId={booksFor} />}
 
           {/* ── The videos that exist ── */}
           {WATCH.length > 0 && (
-            <section className="bk-story" aria-labelledby="bk-story">
-              <h2 id="bk-story" className="bk-h2">Watch before our call</h2>
+            <section className="bk-videos" aria-labelledby="bk-videos">
+              <h2 id="bk-videos" className="bk-h2">Watch before our call</h2>
               {WATCH.map((card) => <WatchCard key={card.title} {...card} />)}
             </section>
           )}
         </div>
 
         {/* ── Who he is ── */}
-        <div className="bk-end">
-          <p className="bk-foot">{["100+ thyroid women coached", "ACE & INFS qualified"].join(" · ")}</p>
-        </div>
+        <p className="bk-foot">{["100+ thyroid women coached", "ACE & INFS qualified"].join(" · ")}</p>
       </div>
     </main>
   );

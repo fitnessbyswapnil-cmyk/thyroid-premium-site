@@ -107,19 +107,3 @@ export function bookingLinkParams(store: LeadStore | null | undefined, w: LinkWi
   }
   return params;
 }
-
-/** Opened from a link that carries her lead id, not by the booking card's bare address. */
-export function openedFromLink(w: LinkWindow = window): boolean {
-  return !!linkParams(w).get("leadId");
-}
-
-/**
- * The first line of /session-booked. The booking card opens the page for a
- * place she has just asked for. A link from WhatsApp opens it for a woman who
- * holds none, so it only says that her calendar is open.
- */
-export function bookingHeading(fullName: string | undefined, o: { fromLink: boolean }): string {
-  const first = (fullName ?? "").trim().split(/\s+/)[0];
-  if (o.fromLink) return first ? `Hi ${first}, your calendar is open.` : "Your calendar is open.";
-  return `Your place is held${first ? `, ${first}` : ""}.`;
-}

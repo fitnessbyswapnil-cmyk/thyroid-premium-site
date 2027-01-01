@@ -173,10 +173,10 @@ test("no pay button any more: only the form is left", () => {
   assert.doesNotMatch(html, /<svg|<img|<table/);
 });
 
-test("on a light page the offer is as dark as anywhere, and once over it leaves no dark ground", () => {
-  assert.match(draw({ light: true, over: true }), /<section class="co co-over co-light /);
-  assert.match(CSS, /\.co\.co-over\.co-light \{\s*--co-ground: transparent;\s*--co-ink: #241f1a;/);
-  assert.equal(CSS.match(/co-light/g)?.length, 1, "no other rule reads it");
+test("one dark look on every page: there is no light offer, and once over it keeps its colours", () => {
+  assert.match(draw({ over: true }), /<section class="co co-over /);
+  assert.match(CSS, /--co-ground: #0b0b0c;/);
+  assert.doesNotMatch(CSS + read("app/components/CallOffer.tsx"), /co-light|\blight\b/);
 });
 
 test("the offer names no amount, typed or read: the pay step says it", () => {

@@ -106,6 +106,8 @@ export function readPick(body: unknown, now: number): Pick | null {
     const v = text(given[key], key.startsWith("utm_") ? CAL_UTM_MAX_LENGTH : 500);
     if (v) signals[key] = v;
   }
+  // One of the owner's own devices: lib/fee-schedule.ts sendSchedule treats the booking as his test.
+  if (given.owner_device === "1") signals.owner_device = "1";
   return {
     leadId: b.leadId, slot: b.slot, name, email,
     phone: isIndianMobile(phone) ? phone : "",

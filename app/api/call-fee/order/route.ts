@@ -1,11 +1,17 @@
 /**
  * POST /api/call-fee/order
  * Body: { leadId, termsAccepted: true, pageUrl?, pick?, slot? }
+ *   or: { leadId, bookOnly: true, pick }
  *
  * Her tap on the pay button. Answers an OrderStart (lib/fee-state.ts): "ready"
  * with the order id and Cashfree's session id, or the state that stands before
  * a payment. The amount is the server's; nothing in the body sets it. 400 when
  * the Terms were not accepted or there is no lead id.
+ *
+ * With `bookOnly` it is her tap in the time picker of /session-booked. The time
+ * is tied to the fee she has open and the answer is "booking". Without an open
+ * fee, or with a pick that cannot be used, the answer is the state she is in.
+ * Nothing is paid, so no order is made and the Terms are not asked for.
  *
  * The time she has on her screen comes with the tap and is tied to this order
  * before she can pay it (lib/call-pick.ts): `pick` from the booking card, with
@@ -30,13 +36,14 @@ export async function POST(req: NextRequest) {
   const at = Date.now();
   const body = await feeRequestBody(req, MAX_ORDER_CHARS);
   if (!body) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
-  if (body.termsAccepted !== true) return NextResponse.json({ error: "terms_not_accepted" }, { status: 400 });
+  const bookOnly = body.bookOnly === true;
+  if (!bookOnly && body.termsAccepted !== true) return NextResponse.json({ error: "terms_not_accepted" }, { status: 400 });
 
   const sent = (body.pick && typeof body.pick === "object" ? body.pick : {}) as Record<string, unknown>;
   const pick = readPick({ ...sent, leadId: body.leadId }, at);
   // A time that has passed makes no pick: startOrder is told of it as a slot.
   const slot = [body.slot, sent.slot].find(isSlot);
-  const start = await startOrder({ leadId: body.leadId, pick, slot }, feeStateDeps());
+  const start = await startOrder({ leadId: body.leadId, pick, slot, bookOnly }, feeStateDeps());
   if (start.state === "ready") {
     const accepted = {
       leadId: body.leadId,

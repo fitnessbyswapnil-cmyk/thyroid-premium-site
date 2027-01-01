@@ -858,8 +858,15 @@ test("the booking card: her time and email go into no event and no address, and 
   assert.deepEqual(posts, ["/api/quiz-lead", "/api/call-fee/pick"]);
 });
 
-test("the calendar page reads no picked time and asks for none: the normal calendar, behind the server's answer about her fee", () => {
-  assert.doesNotMatch(BOOKED, /\/api\/free-times|\bslot\b(?=[:,}])|prefillEmail|email: p/);
+test("the calendar page reads no picked time and asks for none: the times come behind the server's answer about her fee, and a slot goes only to the booking", () => {
+  assert.doesNotMatch(BOOKED, /\/api\/free-times|prefillEmail|email: p/);
+  // Cal.com's calendar gets neither a time nor her email.
+  const embed = between(BOOKED, "function CalcomStep({", "export default function SessionBooked()");
+  assert.match(embed, /<Cal\n/);
+  assert.doesNotMatch(embed, /\bslot\b(?=[:,}])|\bemail\b/);
+  // The one place that hands a slot on: the request of her tap on "Book".
+  assert.match(between(BOOKED, "await bookTime(leadId, {", "});"), /^\s*slot,$/m);
+  assert.equal(BOOKED.match(/\bslot\b(?=[:,}])/g)?.length, 2, "the tap's own slot, and the request");
   assert.match(BOOKED, /const opened = view\.screen === "open";/);
   assert.match(BOOKED, /\{opened && books !== null && \(/);
 });

@@ -5,12 +5,12 @@ const STEPS = ["Quiz", "Pay", "Pick time"];
 
 /**
  * Where she is: the steps done, the one she is on, and what comes next. On top
- * of /decode/quiz and of /session-booked. `at` counts from 1. The colours are
- * the ground's own: `light` for dark words.
+ * of /decode/quiz, /session-booked and /booking-confirmed. `at` counts from 1;
+ * 4 is all done. For a dark ground.
  */
-export default function FunnelSteps({ at, light = false }: { at: 1 | 2 | 3; light?: boolean }) {
+export default function FunnelSteps({ at }: { at: 1 | 2 | 3 | 4 }) {
   return (
-    <ol className={`${s.steps}${light ? ` ${s.light}` : ""}`} aria-label="Steps">
+    <ol className={s.steps} aria-label="Steps">
       {STEPS.map((name, n) => {
         const state = n + 1 < at ? "done" : n + 1 === at ? "now" : "next";
         return (

@@ -152,7 +152,7 @@ test("the confirmation page carries no untraceable quotes, no em dash, and a vid
   // Priya M. (Pune) and Rekha S. (Mumbai) could not be traced to a real client.
   assert.doesNotMatch(live, /Priya M\.|Rekha S\.|QUOTES/);
   assert.doesNotMatch(live, /—/, "no em dash in the page's copy");
-  assert.match(live, /openOnTap\(e, confirmHref\(dispName, dispDate, dispTime\)\)[^>]*>\s*<Icon[^>]*\/>\s*Confirm on WhatsApp\s*<\/a>/);
+  assert.match(live, /openOnTap\(e, confirmHref\(dispName, dispDate, dispTime\)\)[^>]*>\s*Confirm on WhatsApp\s*<\/a>/);
   const video = live.slice(live.indexOf("<video"), live.indexOf("/>", live.indexOf("<video")));
   assert.match(video, /preload="none"/);
   assert.doesNotMatch(video, /autoPlay/);
@@ -202,10 +202,12 @@ test("one step model from the score to the calendar", () => {
   // Bare, the card draws no heading part; an empty eyebrow draws nothing either.
   assert.match(schedule, /\{bare \? null : <>\s*\{eyebrow \? \(/);
 
-  // /session-booked: the same three steps, with the calendar as the last.
+  // /session-booked: the same three steps, with the times as the last. All three
+  // are done on the booked page.
   const sb = read("app/session-booked/page.tsx");
-  assert.match(sb, /\{\(opened \|\| [^}]*\) && <FunnelSteps at=\{3\} light \/>\}/);
-  assert.match(sb, /\{\(view\.screen === "pay" \|\| [^}]*\) && <FunnelSteps at=\{2\} light \/>\}/);
+  assert.match(sb, /\{\(opened \|\| [^}]*\) && <FunnelSteps at=\{3\} \/>\}/);
+  assert.match(sb, /\{\(view\.screen === "pay" \|\| [^}]*\) && <FunnelSteps at=\{2\} \/>\}/);
+  assert.match(code(read("app/booking-confirmed/page.tsx")), /<FunnelSteps at=\{4\} \/>/);
   assert.doesNotMatch(code(sb), /Last step: pick your call time/);
 });
 

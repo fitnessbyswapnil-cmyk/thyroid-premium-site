@@ -1,286 +1,263 @@
-/* /booking-confirmed in the /decode look (19-Dec-2026, owner's request).
-   Colours, type, card and button tokens come from app/decode/premium/base.css
-   and the story card from video.css beside it; this file adds only the booked
-   page's own layout. Every rule is scoped to .theme-clinic.decode-premium.booked,
-   so no other page can pick one up. */
-
-.theme-clinic.decode-premium.booked {
-  flex: 1 0 auto;
-  width: 100%;
-  background: var(--dp-cream);
-}
-
-.booked .bk-wrap {
+/* ── /booking-confirmed ──────────────────────────────────────────────────────
+   The colours, the heading, the yellow button and the focus ring come from
+   app/components/after-pay.css. This file adds the page's own layout. Every rule
+   starts from .after-pay.booked, which also outranks the link, heading and text
+   rules of globals.css. */
+.after-pay.booked .bk-wrap {
   max-width: 480px;
   margin-inline: auto;
-  padding: 32px 20px 48px;
+  padding: 20px 20px 48px;
   opacity: 0;
-  transition: opacity 320ms var(--dp-ease-out);
+  transition: opacity 320ms ease-out;
 }
-.booked .bk-wrap[data-show="true"] {
+.after-pay.booked .bk-wrap[data-show="true"] {
   opacity: 1;
 }
 
-/* ── Booked ─────────────────────────────────────────────────── */
-.booked .bk-hero {
-  text-align: center;
+/* ── Her time ─────────────────────────────────────────────────────────── */
+/* The size follows the width of a phone, so that her time stays on one line from about 340px. */
+.after-pay.after-pay.booked .ap-title {
+  margin-top: 30px;
+  font-size: clamp(20px, 6.5vw, 30px);
+  line-height: 1.16;
 }
-
-/* His face with a green tick: the person she is about to meet. The photo is a
-   square studio portrait, so the crop matches hero-media.css's coach avatar. */
-.booked .bk-face {
-  position: relative;
-  width: 76px;
-  height: 76px;
-  margin: 0 auto;
+.after-pay.booked .bk-time {
+  display: block;
 }
-.booked .bk-face__window {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--dp-ink);
-}
-.booked .bk-face__window img {
-  position: absolute;
-  top: 0;
-  left: -34%;
-  width: 155%;
-  max-width: none;
-  height: 155%;
-}
-.booked .bk-tick {
-  position: absolute;
-  right: -4px;
-  bottom: -2px;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 3px solid var(--dp-cream);
-  border-radius: 999px;
-  background: var(--dp-green);
-  color: var(--dp-white);
-}
-.booked .bk-tick path {
-  stroke-dasharray: 14;
-  stroke-dashoffset: 14;
-}
-.booked [data-show="true"] .bk-tick path {
-  stroke-dashoffset: 0;
-  transition: stroke-dashoffset 360ms var(--dp-ease-out) 260ms;
-}
-
-.theme-clinic.decode-premium.booked .bk-h1 {
-  margin: 16px 0 0;
-  font-size: clamp(32px, 1.2vw + 27px, 40px);
-  overflow-wrap: anywhere;
-}
-
-/* Add to Google Calendar and Confirm on WhatsApp: an outline each. */
-.booked .bk-line {
-  display: flex;
+.after-pay.booked .bk-cal {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 50px;
-  margin-top: 20px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1.5px rgba(34, 9, 15, 0.28);
+  min-height: 48px;
+  color: var(--ap-soft);
   font-size: 16px;
-  font-weight: 600;
-  color: var(--dp-ink);
-  transition: background-color 160ms var(--dp-ease-out);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
-.booked .bk-line svg {
-  color: var(--dp-red);
-}
-.booked .bk-note {
-  margin: 14px auto 0;
-  max-width: 36ch;
-  text-align: center;
+.after-pay.booked .bk-note {
+  margin: 14px 0 0;
+  color: var(--ap-soft);
   font-size: 15px;
   line-height: 1.5;
-  text-wrap: balance;
-  color: var(--dp-muted);
 }
 
-/* ── What she does next, and the story ────────────────────────────────── */
-.booked .bk-more {
-  margin-top: 40px;
+/* ── Her question ─────────────────────────────────────────────────────── */
+.after-pay.booked .bk-asked {
+  margin-top: 12px;
+  padding: 18px 18px 20px;
+  border-radius: 16px;
+  background: var(--ap-card);
 }
-.booked .bk-part {
-  margin-top: 36px;
-}
-.booked .bk-more > :first-child {
-  margin-top: 0;
-}
-.booked .bk-question {
+.after-pay.booked .bk-asked__line {
   margin: 0;
-  padding: 20px 18px;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.4;
-  text-align: center;
-  text-wrap: balance;
-  color: var(--dp-ink);
+  color: var(--ap-soft);
+  font-size: 15px;
 }
-.theme-clinic.decode-premium.booked .bk-h2 {
-  margin: 0 0 14px;
-  font-size: 22px;
-  line-height: 1.2;
-  text-align: center;
-  text-wrap: balance;
-}
-.booked .bk-list {
-  margin-bottom: 0;
-  padding: 0 18px;
-  list-style: none;
-}
-.booked .bk-list > li + li {
-  border-top: 1px solid rgba(34, 9, 15, 0.08);
-}
-.booked .bk-item {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 72px;
-  padding: 14px 0;
-  font-size: 16px;
+.after-pay.booked .bk-question {
+  margin: 4px 0 0;
+  color: var(--ap-gold);
+  font-size: 19px;
   font-weight: 600;
   line-height: 1.35;
-  color: var(--dp-ink);
-}
-.booked .bk-item small {
-  display: block;
-  margin-top: 2px;
-  font-size: 14px;
-  font-weight: 400;
-  color: var(--dp-muted);
-}
-.booked .bk-item__icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  background: var(--dp-sand);
-  color: var(--dp-red);
-}
-/* The invite under the family row. */
-.booked .bk-invite {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 50px;
-  margin: 0 0 18px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1.5px var(--dp-red);
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--dp-red);
-}
-.booked .bk-item__go {
-  flex: none;
-  margin-left: auto;
-  color: var(--dp-red);
 }
 
-.booked .bk-story {
-  margin-top: 40px;
+/* ── What she does next ───────────────────────────────────────────────── */
+.after-pay.booked .bk-rows {
+  margin: 22px 0 26px;
+  padding: 0;
+  border-top: 1px solid var(--ap-line);
+  list-style: none;
 }
-.booked .bk-watch + .bk-watch {
-  margin-top: 16px;
-}
-.theme-clinic.decode-premium.booked .bk-media:last-child {
-  margin-bottom: 12px;
-}
-.theme-clinic.decode-premium.booked .bk-watch__title {
+.after-pay.booked .bk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   margin: 0;
-  font-size: 18px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--ap-line);
+}
+.after-pay.booked .bk-row--wait {
+  visibility: hidden;
+}
+.after-pay.booked .bk-row__title {
+  margin: 0;
+  color: var(--ap-ink);
+  font-size: 17px;
+  font-weight: 700;
   line-height: 1.3;
 }
-.theme-clinic.decode-premium.booked .bk-watch__title + .vt-p-headline {
+.after-pay.booked .bk-row__line {
+  margin: 3px 0 0;
+  color: var(--ap-soft);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.after-pay.booked .bk-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 76px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 1.5px solid var(--ap-gold);
+  border-radius: 999px;
+  background: none;
+  color: var(--ap-gold);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.after-pay.booked .bk-pill:active {
+  background: var(--ap-line);
+}
+.after-pay.booked .ap-main + .bk-note {
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* ── The videos ───────────────────────────────────────────────────────── */
+.after-pay.booked .bk-videos {
+  margin-top: 44px;
+}
+.after-pay.booked .bk-h2 {
+  margin: 0 0 14px;
+  color: var(--ap-ink);
+  font-family: var(--ap-wide);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.after-pay.booked .bk-video {
+  padding: 18px 8px 8px;
+  border-radius: 16px;
+  background: var(--ap-card);
+}
+.after-pay.booked .bk-video + .bk-video {
+  margin-top: 16px;
+}
+.after-pay.booked :is(.bk-video__title, .bk-video__quote, .bk-video__who) {
+  margin: 0;
+  padding-inline: 10px;
+}
+.after-pay.booked .bk-video__title {
+  color: var(--ap-ink);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+.after-pay.booked .bk-video__quote {
   margin-top: 6px;
+  color: var(--ap-soft);
+  font-size: 16px;
+  line-height: 1.4;
 }
-/* Waiting: /decode's 16:9 frame, the top of her square picture. Playing: the
-   frame opens to the video's own square, so nothing is cropped while it runs. */
-.theme-clinic.decode-premium.booked .bk-media {
+/* Waiting: a 16:9 frame, the top of her square picture. Playing: the frame opens
+   to the video's own square, so nothing is cropped while it runs. */
+.after-pay.booked .bk-video__frame {
   position: relative;
+  aspect-ratio: 16 / 9;
+  margin-top: 14px;
   overflow: hidden;
+  border-radius: 10px;
+  background: var(--ap-ground);
+  isolation: isolate;
 }
-.theme-clinic.decode-premium.booked .bk-media video {
-  object-position: 50% 25%;
-}
-.theme-clinic.decode-premium.booked .bk-media[data-playing="true"] {
+.after-pay.booked .bk-video__frame[data-playing="true"] {
   aspect-ratio: 1 / 1;
 }
-.booked .bk-media video {
+.after-pay.booked .bk-video__frame video {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+  object-position: 50% 25%;
 }
-.booked .bk-play {
+.after-pay.booked .bk-video__who {
+  padding-block: 12px 10px;
+  color: var(--ap-soft);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.after-pay.booked .bk-video__who b {
+  color: var(--ap-ink);
+  font-weight: 700;
+}
+.after-pay.booked .bk-play {
   position: absolute;
   inset: 0;
+  display: grid;
+  place-items: center;
   width: 100%;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
 }
-.booked .bk-play:hover .vt-p-play {
-  transform: scale(1.06);
+.after-pay.booked .bk-play > span {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--ap-ink);
+  color: var(--ap-ground);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  transition: transform 200ms ease-out;
+}
+/* The frame clips what stands outside it, so this ring is drawn inside. */
+.after-pay.after-pay.booked .bk-play:focus-visible {
+  outline-width: 3px;
+  outline-offset: -3px;
+  border-radius: 10px;
 }
 
-.booked .bk-foot {
+.after-pay.booked .bk-foot {
   margin: 36px 0 0;
+  color: var(--ap-soft);
   font-size: 14px;
   line-height: 1.6;
   text-align: center;
   text-wrap: balance;
-  color: var(--dp-muted);
-}
-.booked .bk-foot + .bk-foot {
-  margin-top: 8px;
 }
 
-/* ── Focus, hover, wide screens, reduced motion ───────────────────────── */
-.booked :is(.bk-line, .bk-item, .bk-invite, .bk-play):focus-visible {
-  outline: 2px solid var(--dp-red);
-  outline-offset: -3px;
-  border-radius: 12px;
-}
 @media (hover: hover) and (pointer: fine) {
-  .booked .bk-line:hover {
-    background: var(--dp-sand);
+  .after-pay.booked .bk-pill:hover {
+    background: var(--ap-card);
+  }
+  .after-pay.booked .bk-cal:hover {
+    color: var(--ap-ink);
+  }
+  .after-pay.booked .bk-play:hover > span {
+    transform: scale(1.06);
   }
 }
 
-/* Laptop: her booking on the left, the prep and the story on the right. */
+/* Laptop: her booking and what she does on the left, the books and the videos on the right. */
 @media (min-width: 960px) {
-  .booked .bk-wrap {
+  .after-pay.booked .bk-wrap {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 72px;
     align-items: start;
-    max-width: 1000px;
-    padding: 64px 32px 72px;
+    max-width: 1040px;
+    padding: 48px 32px 64px;
   }
-  .booked .bk-more {
+  .after-pay.booked .bk-more > :first-child {
     margin-top: 0;
   }
-  .booked .bk-end {
+  .after-pay.booked .bk-foot {
     grid-column: 1 / -1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .booked .bk-wrap,
-  .booked [data-show="true"] .bk-tick path,
-  .booked .bk-line {
+  .after-pay.booked :is(.bk-wrap, .bk-play > span) {
     transition: none;
   }
 }

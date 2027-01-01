@@ -14,14 +14,6 @@
   padding: 0;
   list-style: none;
 }
-.steps.light {
-  --ink: #241f1a;
-  --soft: #6b6157;
-  --gold: #8a5d15;
-  --on: #ffffff;
-  --line: #d9cfbf;
-  margin: 0 auto 28px;
-}
 .steps li {
   display: flex;
   align-items: center;

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useState, useRef, useCallback, type ReactNode } from "react";
+import localFont from "next/font/local";
 import Cal, { getCalApi } from "@calcom/embed-react";
 import { CAL_UI_CONFIG } from "@/lib/cal-theme";
 import { readBookingSignals } from "../lib/booking-signals";
 import { ownerDevice } from "../lib/analytics";
+import { CALL_FEE_TEXT } from "../lib/pricing";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import BookShelf from "../components/BookShelf";
 import { BOOKS_WAIT_MS, booksOn, keepBooksLead } from "@/lib/book-shelf";
@@ -13,17 +14,56 @@ import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig } from "@/lib/cal-metadata";
 import { handoffStore, readHandoff, writeHandoff } from "@/lib/booking-handoff";
-import { bookingHeading, bookingLinkParams, leadLinkSnippet, openedFromLink } from "@/lib/lead-link";
+import { parseFeeOrderId } from "@/lib/call-fee";
+import { bookingLinkParams, leadLinkSnippet } from "@/lib/lead-link";
+import { bookTime } from "@/lib/pay-step";
 import { recordingOkLabel } from "@/lib/consent-wording";
 import type { FeeState } from "@/lib/fee-state";
 import {
-  CHECK_EVERY_MS, LOADING, askAccess, bookedWords, booksUnder, followBooking, idsToAsk, nextView, noTimeText, notBookedLine, pickTimeHeading, savedDetailsAreHers, saysPaid,
+  CHECK_EVERY_MS, LOADING, TOGETHER_LINE, afterPick, askAccess, bookedWords, booksUnder, followBooking, idsToAsk, nextView, noTimeText, notBookedLine, pickTimeHeading, savedDetailsAreHers, saysPaid,
   type Ids, type View,
 } from "@/lib/session-booked-view";
 import FunnelSteps from "@/app/components/FunnelSteps";
 import FeeScreen, { ChatLink, Waiting } from "./FeeScreen";
+import TimePicker from "./TimePicker";
+import "../components/after-pay.css";
+import "./session-booked.css";
+
+/** The heading's face: the file and options of app/components/CallOffer.tsx. */
+const wide = localFont({
+  src: [{ path: "../fonts/archivo-expanded-800.woff2", weight: "800", style: "normal" }],
+  display: "swap",
+  variable: "--font-dp-wide",
+  adjustFontFallback: false,
+});
+
+/**
+ * Opens his WhatsApp with the sentence that no open time suits her. He gets a
+ * card on his desk too.
+ */
+function NoTime({ leadId, className, children }: { leadId: string; className: string; children: ReactNode }) {
+  return (
+    <ChatLink
+      words={noTimeText(leadId)}
+      className={className}
+      onTap={() => {
+        fetch("/api/call-fee/no-time", {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ leadId }),
+        }).catch(() => { /* her message in WhatsApp still says it */ });
+      }}
+    >
+      {children}
+    </ChatLink>
+  );
+}
 
 // ── Cal.com Step ────────────────────────────────────
+// Cal.com's own calendar. It stands in place of our time picker when that one
+// cannot be used: the open times could not be read, or the server could not
+// book the time she picked.
 
 // Normalise an Indian mobile number to E.164 (+91XXXXXXXXXX). Handles bare
 // 10-digit input, 91-prefixed 12-digit input, and passes anything else
@@ -41,7 +81,6 @@ function CalcomStep({
   recordingOk = "",
   leadId = "",
   orderId = "",
-  headed = true,
 }: {
   onBooked: (date: string, time: string, uid: string) => void;
   /** Her answer to the recording question on the booking card: "yes", "no", or "" when unknown. */
@@ -50,8 +89,6 @@ function CalcomStep({
   prefillPhone?: string;
   leadId?: string;
   orderId?: string;
-  /** Whether it draws its own heading. */
-  headed?: boolean;
 }) {
   // Idempotency: redirect fires AT MOST once per mount, even if Cal.com emits
   // bookingSuccessful more than once.
@@ -77,9 +114,8 @@ function CalcomStep({
       const cal = await getCalApi({ namespace: "60min" });
       if (cancelled) return;
 
-      // Premium, on-brand styling. month_view = calendar with date picker and
-      // time slots side-by-side (the wide container gives it room). cal-brand
-      // (plum-rose) drives the selected day + chosen slot highlight.
+      // The dark look (lib/cal-theme.ts). month_view = calendar with date picker
+      // and time slots side-by-side (the wide container gives it room).
       cal("ui", CAL_UI_CONFIG);
 
       cal("on", {
@@ -123,57 +159,20 @@ function CalcomStep({
   }, [onBooked]);
 
   return (
-    <div className="mx-auto w-full">
-      {/* Heading — Fraunces display (site --font-display), Inter subline */}
-      {headed && <div className="mb-3.5 text-center">
-        <h2
-          className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
-          style={{ fontFamily: "var(--font-display), Georgia, serif" }}
-        >
-          Choose a time that works for you
-        </h2>
-        <p className="mx-auto mt-2.5 max-w-[var(--measure-caption)] text-[length:var(--fs-3xs)] leading-[var(--lh-body)] text-[#6b6157]">
-          Swapnil personally reviews your intake before the call. Pick any open slot below.
-        </p>
-      </div>}
+    <>
+      {/* Shown to every woman alike: it depends on no answer of hers. */}
+      <p className="sb-line">{TOGETHER_LINE}</p>
 
-      {/* The most common reason a good call ends in "let me talk to my husband"
-          is that the person she shares the decision with was never on it. The
-          fix costs nothing here: ask before the slot is chosen, when moving an
-          hour is still free.
-
-          Deliberately calm and shown to EVERYONE — no amber, no clock, no
-          "spots left". A warning box would read as a hurdle in front of the
-          calendar she has already paid to reach, and a conditional note would
-          single out the women who answered one way in the quiz. It asks for
-          nothing: no field, no checkbox, no second contact to capture. */}
-      <div className="mx-auto mb-4 max-w-[var(--measure-prose)] border-t pt-3" style={{ borderColor: "rgba(36,31,26,0.10)" }}>
-        <p className="text-center text-[length:var(--fs-2xs)] leading-[var(--lh-tight)] text-[#6b6157]">
-          If someone at home decides with you, pick a time when they can join for 15 minutes.
-        </p>
-      </div>
-
-      {/* Elevated dark card wrapping the embed — blends into the dark page */}
-      <div
-        className="overflow-hidden rounded-[24px] p-2 sm:p-3"
-        style={{
-          background: "var(--bg-elevated)",
-          boxShadow:
-            "0 24px 70px rgba(36, 31, 26,0.14), inset 0 0 0 1px rgba(163, 114, 32,0.09)",
-        }}
-      >
+      <div className="sb-cal">
         {prefillPhone ? (
           // Cal.com prefills the number but lets her type over it, and a woman
           // who does gets her confirmation on a phone the funnel has never
           // messaged. The embed has no read-only option, so the next best thing
           // is to make an override deliberate rather than accidental — and
           // lib/booking-state confirms to both numbers when they differ.
-          <p
-            className="mb-3 text-center text-[length:var(--fs-3xs)] leading-[var(--lh-body)]"
-            style={{ color: "var(--t3)" }}
-          >
+          <p className="sb-phone">
             Your confirmation and call reminders go to{" "}
-            <strong style={{ color: "var(--t2)" }}>
+            <strong>
               +91 {String(prefillPhone).replace(/\D/g, "").slice(-10)}
             </strong>
             . Change the number below only if you want them somewhere else.
@@ -225,7 +224,7 @@ function CalcomStep({
           }}
         />
       </div>
-    </div>
+    </>
   );
 }
 
@@ -234,12 +233,14 @@ function CalcomStep({
 export default function SessionBooked() {
   const [show, setShow] = useState(false);
   // What the server says about her call fee, and the screen for it
-  // (lib/session-booked-view.ts). Only "open" shows the calendar.
+  // (lib/session-booked-view.ts). Only "open" shows the times.
   const [view, setView] = useState<View>(LOADING);
-  // The ids she is asked about by. They also thread into the Cal.com embed as
-  // metadata, so the BOOKING_CREATED webhook can tie a booking back to her.
+  // The ids she is asked about by. They also go with her booking, so the
+  // BOOKING_CREATED webhook can tie it back to her.
   const [ids, setIds] = useState<Ids>({ leadId: "", orderId: "" });
   const [step1Data, setStep1Data] = useState<Step1Data | null>(null);
+  // Her name as this device holds it. The server's answer tells the first name only.
+  const [heldName, setHeldName] = useState("");
   // Her answer to the recording question ("yes" / "no"), read from the booking
   // card's stored state. "" when this device holds none.
   const [recordingOk, setRecordingOk] = useState("");
@@ -249,16 +250,21 @@ export default function SessionBooked() {
   const [returns, setReturns] = useState(0);
   // A call booked for her minutes ago opens the booked page once in this tab.
   const [toBookedPage, setToBookedPage] = useState(() => !readHandoff(handoffStore(), Date.now()));
-  // She came on a link with her lead id (WhatsApp), not from the booking card.
-  const [fromLink, setFromLink] = useState(false);
+  // What she typed as her email. Until then it is the one this device holds.
+  const [typed, setTyped] = useState<string | null>(null);
+  // The last time the server began to book for her. Left out of the list when it
+  // was taken.
+  const [tapped, setTapped] = useState("");
+  // Our picker cannot be used: Cal.com's calendar stands in its place.
+  const [calendar, setCalendar] = useState(false);
   // Whether the 4 books are offered. null until the server says so or
   // BOOKS_WAIT_MS are over; after that it does not change on this page.
   const [books, setBooks] = useState<boolean | null>(null);
   const submittedRef = useRef(false);     // guards the booking redirect (once)
   const namedRef = useRef(false);         // her name is known on this page
 
-  // One answer from the server, asked for here or heard by the pay step.
-  const take = useCallback((answer: FeeState | null) => {
+  // Who she is, when an answer says it.
+  const know = useCallback((answer: FeeState | null) => {
     if (answer?.leadId) {
       const { leadId } = answer;
       setIds((was) => ({ ...was, leadId }));
@@ -270,9 +276,13 @@ export default function SessionBooked() {
       setStep1Data((was) => ({ phone: "", email: "", thyroidCondition: "", thyroidDuration: "", mainGoal: "", ...was, name: firstName }));
       persistUserIdentity({ first_name: firstName });
     }
+  }, []);
+  // One answer from the server, asked for here or heard by the pay step.
+  const take = useCallback((answer: FeeState | null) => {
+    know(answer);
     const now = Date.now();
     setView((was) => nextView(was, answer, now));
-  }, []);
+  }, [know]);
   const ask = useCallback(async (who: Ids) => take(await askAccess(who)), [take]);
 
   // Entrance animation + detect native flow
@@ -284,18 +294,19 @@ export default function SessionBooked() {
       stored = JSON.parse(localStorage.getItem(NATIVE_BOOKING_KEY) || "{}") || {};
     } catch { /* blocked storage: her link says who she is */ }
 
-    setFromLink(openedFromLink());
     const asked = idsToAsk(bookingLinkParams(handoffStore()), stored);
     setIds(asked);
 
-    // What this device holds about her prefills the calendar. Details saved for
-    // another lead id do not. With none, Cal.com asks for them, and her first
-    // name comes with the server's answer (take, above).
+    // What this device holds about her goes with her booking and prefills her
+    // email. Details saved for another lead id do not. With none, the server
+    // takes her name and number from her row, and her first name comes with its
+    // answer (know, above).
     if (savedDetailsAreHers(asked, stored.leadId)) {
       setRecordingOk(recordingOkLabel((stored as { recordingOk?: unknown }).recordingOk));
       if (stored.step1) {
         namedRef.current = !!stored.step1.name;
         setStep1Data(stored.step1);
+        setHeldName(stored.step1.name || "");
         // Her number only when the booking card stored one. A woman who
         // came back on her link is not asked for it again (9-Dec-2026,
         // WP-A14), and an empty value here would overwrite a number this
@@ -341,12 +352,12 @@ export default function SessionBooked() {
   }, [view, ids, ask]);
 
   // ── The 4 books ──────────────────────────────────────────────────────────────
-  // Asked beside her fee, so the pay screen and the calendar are drawn once,
-  // with the books or as they are without them.
+  // Asked beside her fee, so the pay screen is drawn once, with the books or as
+  // it is without them.
   useEffect(() => {
     void booksOn(BOOKS_WAIT_MS).then(setBooks);
   }, []);
-  // Her fee has opened the calendar, or her time is booked on it: the booked page
+  // Her fee has opened the times, or one is booked on it: the booked page
   // shows her books and her question too.
   const toBooked = view.screen === "open" || view.screen === "booking" || (view.answer?.state === "booked" && view.answer.justMade === true);
   useEffect(() => {
@@ -378,12 +389,45 @@ export default function SessionBooked() {
     window.location.href = "/booking-confirmed";
   }, [step1Data]);
 
+  // ── Her tap on "Book" ────────────────────────────────────────────────────────
+  // Books the time on the fee she has. Her ad click travels in `signals`, as it
+  // does in Cal.com's metadata above. The screen after the answer is set as it is:
+  // nextView() keeps an open calendar open. false: nothing was booked, she stays.
+  const book = useCallback(async (slot: string, email: string): Promise<boolean> => {
+    const leadId = ids.leadId || parseFeeOrderId(ids.orderId)?.leadId;
+    if (!leadId) {
+      setCalendar(true);
+      return true;
+    }
+    const { utm, ...adIds } = readBookingSignals();
+    const answer = await bookTime(leadId, {
+      slot,
+      email,
+      name: heldName, // none: the server takes her full name from her row
+      phone: step1Data?.phone ?? "",
+      ...(recordingOk && { recordingOk: recordingOk === "yes" }),
+      // owner_device only on one of the owner's own devices, as in the metadata above.
+      signals: { ...adIds, ...utm, ...(ownerDevice() && { owner_device: "1" }) },
+    });
+    if (answer !== "failed") know(answer);
+    const next = afterPick(answer, Date.now());
+    if (next.calendar) setCalendar(true);
+    if (next.view) {
+      setTapped(slot);
+      setLate(false);
+      setToBookedPage(!readHandoff(handoffStore(), Date.now()));
+      setView(next.view);
+    }
+    return next.calendar || !!next.view;
+  }, [ids, step1Data, heldName, recordingOk, know]);
+  const showCalendar = useCallback(() => setCalendar(true), []);
+
   // ── Her picked time is booked ────────────────────────────────────────────────
   // While the server says "booking" the page follows it there and shows no
-  // calendar, whatever brought her here: the way back from a payment, her tap
-  // with a fee still open, a reload, a second tab or Back. A call booked for her
-  // minutes ago is asked for once, so that the booked page opens, unless this
-  // tab has shown it already.
+  // times, whatever brought her here: her tap on "Book", the way back from a
+  // payment, a reload, a second tab or Back. A call booked for her minutes ago is
+  // asked for once, so that the booked page opens, unless this tab has shown it
+  // already.
   const justBooked = view.screen === "booked" && view.answer?.state === "booked" && view.answer.justMade === true && toBookedPage;
   const following = view.screen === "booking" || justBooked;
   useEffect(() => {
@@ -413,35 +457,23 @@ export default function SessionBooked() {
   const notBookedWords = notBookedLine(notBooked, { paid });
   const waiting = view.screen === "loading" || view.screen === "not_now" ||
     (view.screen === "pay" && books === null) || (opened && books === null);
+  const noneSuits = <p className="sb-none-suits"><NoTime leadId={ids.leadId} className="sb-link">None of these times suit me</NoTime></p>;
 
   return (
-    <main
-      className="relative min-h-screen overflow-hidden"
-      style={{ background: "var(--bg-page)", color: "var(--t1)" }}
-    >
+    <main className={`after-pay sb ${wide.variable}`}>
       {/* Takes her lead id and the order id out of the address while the page
           is still being parsed, before GTM runs (lib/lead-link.ts). */}
       <script dangerouslySetInnerHTML={{ __html: leadLinkSnippet() }} />
 
-      {/* Ambient brand tints (plum-rose) */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 z-0">
-        <div
-          className="absolute left-1/2 top-0 h-[500px] w-[700px] -translate-x-1/2 rounded-full blur-[120px]"
-          style={{ background: "radial-gradient(ellipse, rgba(163, 114, 32,0.10) 0%, transparent 70%)" }}
-        />
-        <div className="absolute bottom-0 left-0 h-[300px] w-[300px] rounded-full blur-[110px]" style={{ background: "rgba(163, 114, 32,0.09)" }} />
-        <div className="absolute bottom-0 right-0 h-[300px] w-[300px] rounded-full blur-[110px]" style={{ background: "rgba(184,147,74,0.08)" }} />
-      </div>
-
       <div
-        className="relative z-10 mx-auto max-w-[920px] px-5 pb-20 pt-12 transition-all duration-700"
+        className="sb-in"
         style={{
           opacity: show ? 1 : 0,
           transform: show ? "translateY(0)" : "translateY(18px)",
         }}
       >
-        {(opened || justBooked || (view.screen === "booking" && !late)) && <FunnelSteps at={3} light />}
-        {(view.screen === "pay" || view.screen === "not_paid" || view.screen === "checking") && <FunnelSteps at={2} light />}
+        {(opened || justBooked || (view.screen === "booking" && !late)) && <FunnelSteps at={3} />}
+        {(view.screen === "pay" || view.screen === "not_paid" || view.screen === "checking") && <FunnelSteps at={2} />}
 
         {waiting && <Waiting>One moment…</Waiting>}
 
@@ -458,88 +490,43 @@ export default function SessionBooked() {
           }}
         />}
 
-        <AnimatePresence mode="wait">
-          {opened && books !== null && (
-          <motion.div
-            key="booking"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -16 }}
-            transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-          >
-            {notBookedWords && (
-              <p role="status" className="mb-5 text-center text-[length:var(--fs-2xs)] font-semibold leading-[var(--lh-body)] text-[#241f1a]">
-                {notBookedWords}
-              </p>
-            )}
-            {/* With the books offered: one heading, then the calendar. */}
-            {books ? (
-              <div className="mb-5 text-center">
-                <h2
-                  className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
-                  style={{ fontFamily: "var(--font-display), Georgia, serif" }}
-                >
-                  {pickTimeHeading({ paid })}
-                </h2>
-              </div>
+        {opened && books !== null && (
+          <>
+            <h2 className="ap-title">{pickTimeHeading({ paid })}</h2>
+            {notBookedWords && <p role="status" className="sb-status">{notBookedWords}</p>}
+            {calendar || notBooked === "other" ? (
+              <>
+                <CalcomStep
+                  onBooked={handleBooked}
+                  prefillName={step1Data?.name || ""}
+                  prefillPhone={step1Data?.phone || ""}
+                  recordingOk={recordingOk}
+                  leadId={ids.leadId}
+                  orderId={ids.orderId}
+                />
+                {noneSuits}
+              </>
             ) : (
-            /* Place-held confirmation — unmistakable, then the calendar. */
-            <div
-              className="mb-6 rounded-2xl border p-4 text-center"
-              style={{ borderColor: "rgba(160,124,51,0.45)", background: "rgba(160,124,51,0.08)" }}
-            >
-              <div className="mb-1.5 flex items-center justify-center gap-2">
-                <div
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border"
-                  style={{ borderColor: "rgba(163, 114, 32,0.45)", background: "rgba(163, 114, 32,0.12)" }}
-                >
-                  <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
-                    <path d="M2 7l3 3 7-7" stroke="#96661a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
-                <p className="text-[length:var(--fs-3xs)] font-bold" style={{ color: "var(--t1)" }}>
-                  {bookingHeading(step1Data?.name, { fromLink })}
-                </p>
-              </div>
-              <p className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
-                Pick your call time below.
-              </p>
-              <p className="mt-1.5 text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>
-                After booking, send your latest thyroid reports (TSH, T3, T4) on WhatsApp — Swapnil reviews them personally before your call.
-              </p>
-            </div>
-            )}
-
-            <CalcomStep
-              onBooked={handleBooked}
-              prefillName={step1Data?.name || ""}
-              prefillPhone={step1Data?.phone || ""}
-              recordingOk={recordingOk}
-              leadId={ids.leadId}
-              orderId={ids.orderId}
-              headed={!books}
-            />
-
-            {/* He gets a card on his desk and her message in WhatsApp. */}
-            <p className="mt-4 text-center text-[length:var(--fs-2xs)]">
-              <ChatLink
-                words={noTimeText(ids.leadId)}
-                style={{ display: "inline-block", padding: "12px 8px", color: "#6b6157", textDecoration: "underline", textUnderlineOffset: 3 }}
-                onTap={() => {
-                  fetch("/api/call-fee/no-time", {
-                    method: "POST",
-                    keepalive: true,
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ leadId: ids.leadId }),
-                  }).catch(() => { /* her message in WhatsApp still says it */ });
-                }}
+              // Gone while a booking is made, so it reads the list again when it comes back.
+              <TimePicker
+                taken={notBooked === "taken" ? tapped : ""}
+                email={typed ?? step1Data?.email ?? ""}
+                onEmail={setTyped}
+                onBook={book}
+                onUnread={showCalendar}
+                none={
+                  <div className="sb-none">
+                    <p>No open time right now.</p>
+                    <p>{paid ? `Message me and I will fix a time with you, or return your ${CALL_FEE_TEXT}.` : "Message me and I will fix a time with you."}</p>
+                    <NoTime leadId={ids.leadId} className="ap-main">Message me on WhatsApp</NoTime>
+                  </div>
+                }
               >
-                None of these times suit me
-              </ChatLink>
-            </p>
-          </motion.div>
-          )}
-        </AnimatePresence>
+                {noneSuits}
+              </TimePicker>
+            )}
+          </>
+        )}
 
         {shelf && !waiting && <BookShelf leadId={ids.leadId} />}
       </div>

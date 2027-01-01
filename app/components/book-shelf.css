@@ -1,33 +1,32 @@
-/* ── Her 4 books on the light pages ──────────────────────────────────────────
+/* ── Her 4 books after the payment ───────────────────────────────────────────
    For app/components/BookShelf.tsx on /session-booked and /booking-confirmed.
-   Every rule starts from .shelf; the doubled class outranks the heading rules
-   of either page. */
+   The colours are those of after-pay.css, which both pages load. Every rule
+   starts from .shelf; the doubled class outranks globals.css. */
 .shelf {
   margin-top: 44px;
   container-type: inline-size;
-  color: #241f1a;
-  text-align: center;
+  color: var(--ap-ink);
 }
 .shelf.shelf .shelf-title {
   margin: 0;
-  font-family: var(--font-display), system-ui, sans-serif;
-  font-size: 22px;
-  font-weight: 700;
+  font-family: var(--ap-wide);
+  font-size: 20px;
+  font-weight: 800;
   line-height: 1.2;
+  letter-spacing: -0.01em;
   color: inherit;
 }
 .shelf.shelf .shelf-line {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   font-size: 16px;
   line-height: 1.5;
-  color: #5d544a;
+  color: var(--ap-soft);
 }
 .shelf-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 26px 14px;
-  max-width: 400px;
-  margin: 22px auto 0;
+  gap: 28px 16px;
+  margin: 22px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -40,90 +39,55 @@
   width: 132px;
   height: auto;
 }
-.shelf-open {
+.shelf-open.shelf-open {
   width: 100%;
+  max-width: 160px;
   min-height: 48px;
-  margin-top: 18px;
+  margin-top: 16px;
   padding: 11px 0;
-  border: 1.5px solid #241f1a;
+  border: 1.5px solid var(--ap-gold);
   border-radius: 999px;
   background: none;
-  color: #241f1a;
+  color: var(--ap-gold);
   font: inherit;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.4;
   cursor: pointer;
 }
-.shelf-open:active {
-  background: rgba(36, 31, 26, 0.1);
-}
-.shelf-open:focus-visible {
-  outline: 2px solid #241f1a;
-  outline-offset: 3px;
+.shelf-open.shelf-open:active {
+  background: var(--ap-line);
 }
 .shelf.shelf .shelf-note {
   margin: 8px 0 0;
   font-size: 15px;
-  line-height: 1.4;
-  color: #5d544a;
-}
-/* /booking-confirmed: the first book beside its button, the other three below. */
-.shelf-first {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  max-width: 400px;
-  margin: 20px auto 0;
-  text-align: left;
-}
-.shelf-first .cvr {
-  flex: none;
-}
-.shelf-first > div {
-  flex: 1;
-  min-width: 0;
-}
-.shelf-first .shelf-note {
+  line-height: 1.35;
   text-align: center;
-}
-.shelf.shelf .shelf-name {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.3;
-  color: inherit;
-}
-.shelf-first .shelf-open {
-  border-color: #b01030;
-  background: #b01030;
-  color: #ffffff;
-}
-.shelf-tonight .shelf-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.shelf-tonight .shelf-grid .cvr {
-  width: 84px;
-}
-.shelf-tonight .shelf-grid .shelf-open {
-  margin-top: 12px;
-}
-.shelf-first .shelf-open:active {
-  background: #860b23;
+  color: var(--ap-soft);
 }
 @media (hover: hover) and (pointer: fine) {
-  .shelf-open:hover {
-    background: rgba(36, 31, 26, 0.06);
-  }
-  .shelf-first .shelf-open:hover {
-    background: #9a0d29;
+  .shelf-open.shelf-open:hover {
+    background: var(--ap-card);
   }
 }
-@container (min-width: 640px) {
+@container (min-width: 500px) {
   .shelf-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 26px 24px;
-    max-width: 760px;
   }
+}
+
+/* /booking-confirmed: three small ones in a row. */
+.shelf-small .shelf-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 0;
+}
+.shelf-small .cvr {
+  width: 84px;
+}
+.shelf-small .shelf-open {
+  margin-top: 12px;
+}
+.shelf-small.shelf-small .shelf-note {
+  font-size: 14px;
 }

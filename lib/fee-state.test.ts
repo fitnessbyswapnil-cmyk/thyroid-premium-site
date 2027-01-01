@@ -376,3 +376,56 @@ test("the time is asked about beside the sheet, not after it", async () => {
   assert.equal((await startOrder({ leadId: LEAD, pick: PICK }, { ...w.deps, readSheet })).state, "ready");
   assert.equal(askedFirst, true);
 });
+
+// ── The time picker: it books, and never pays ───────────────────────────────
+
+test("bookOnly without an open fee: the state she is in, and no order, no Cashfree order, no alert", async () => {
+  const fee = async (w: Awaited<ReturnType<typeof timed>>) =>
+    settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW, phoneKey: (await her()).phoneKey });
+  const unpaid = async (w: Awaited<ReturnType<typeof timed>>) =>
+    recordOrder(w.t.db, { orderId: order(), ...(await her()), amount: CALL_FEE, now: NOW, sessionId: "s" });
+  const cases: [string, Partial<FeeStateDeps>, ((w: Awaited<ReturnType<typeof timed>>) => Promise<unknown>)?][] = [
+    ["pay", {}],
+    // An order still open is not handed out again either.
+    ["pay", {}, unpaid],
+    ["booked", {}, async (w) => { await fee(w); await bookFee(w.t.db, { uid: "bk_1", ...(await her()), startMs: NOW + DAY_MS, now: NOW }); }],
+    ["expired", { now: () => NOW + FEE_VALID_MS }, fee],
+    ["checking", { readOrder: async () => ({ status: "pending" }) }, unpaid],
+    ["booking", { pickStanding: async () => ({ kind: "booking", slot: SLOT }) }, fee],
+    ["not_now", { readSheet: sheet({ ...HER, Budget: "Not right now", "Gate Outcome": "nurture_money" }) }],
+    ["no_quiz", { readSheet: sheet() }],
+  ];
+  for (const [state, over, before] of cases) {
+    const w = await timed(true, over);
+    await before?.(w);
+    const fees = await readFees(w.t.db, await her());
+    assert.equal((await startOrder({ leadId: LEAD, pick: PICK, bookOnly: true }, w.deps)).state, state);
+    assert.deepEqual(await readFees(w.t.db, await her()), fees, `${state}: no order recorded`);
+    assert.deepEqual([w.made, w.alerts], [[], []], state);
+    // While a time of hers is being booked, the one she has now may take its place.
+    assert.deepEqual(w.ties.map((t) => (t as { pick?: { slot: string } }).pick?.slot), state === "booking" ? [PICK.slot] : [], state);
+  }
+});
+
+test("bookOnly when nothing can be read: try again, with the alert that reading raises and no order", async () => {
+  for (const over of [{ db: async () => brokenDb() }, { readSheet: async () => { throw new Error("503"); } }]) {
+    const [w, page] = [await timed(true, over), await timed(true, over)];
+    assert.equal((await startOrder({ leadId: LEAD, pick: PICK, bookOnly: true }, w.deps)).state, "try_again");
+    await feeState({ leadId: LEAD }, page.deps);
+    assert.deepEqual([w.made, w.ties, w.alerts], [[], [], page.alerts], "the alert the page's own question raises, and no other");
+    assert.ok(!w.alerts.includes("fee_order_failed"));
+  }
+});
+
+test("bookOnly with an open fee: the time is tied to it; a time that cannot be tied leaves her on open", async () => {
+  const w = await timed(true);
+  await settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW });
+  assert.deepEqual(await startOrder({ leadId: LEAD, pick: PICK, bookOnly: true }, w.deps), { state: "booking", paid: true, firstName: "Test" });
+  assert.deepEqual([w.ties.length, w.ties[0].orderId, w.ties[0].pick?.name, w.ties[0].pick?.phone], [1, order(), "Test Woman", PHONE]);
+  const none = { ...w.deps, tiePick: async () => "none" as const };
+  assert.equal((await startOrder({ leadId: LEAD, pick: null, slot: SLOT, bookOnly: true }, none)).state, "open");
+  assert.equal((await startOrder({ leadId: LEAD, pick: null, bookOnly: true }, none)).state, "open");
+  const fails = { ...w.deps, tiePick: async () => { throw new Error("down"); } };
+  assert.equal((await startOrder({ leadId: LEAD, pick: PICK, bookOnly: true }, fails)).state, "try_again");
+  assert.deepEqual([w.made, w.alerts], [[], []]);
+});

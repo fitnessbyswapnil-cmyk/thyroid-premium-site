@@ -73,7 +73,7 @@ by opening the image.
 | `/` | Landing page. Hero + VSL, symptom chips, certifications, 3 pillars, transformation wall, video testimonials, WhatsApp proof, written testimonials, fit filter, FAQ, sticky booking bar. |
 | `/decode` | The page the ads open: his photo, proof, the steps to the call. The 6-minute video leaves this page with the call fee |
 | `/decode/quiz` | The quiz: 12 questions, the name and WhatsApp gate, the score screen |
-| `/session-booked` | She pays the ₹199 call fee, then picks a time (Cal.com embed). The calendar opens only for a paid or waived fee |
+| `/session-booked` | After the call fee she picks a day and a time here. The picker opens only for a paid or waived fee. Cal.com's calendar stands in when the open times cannot be read |
 | `/booking-confirmed` | The slot is booked |
 | `/payment-success` | Where an older Cashfree link can return her: it checks the order, then opens `/session-booked` |
 | `/map/<token>`, `/r/<token>` | One client's private pages: her Blocker Map and her roadmap |
@@ -89,7 +89,7 @@ The ₹299 pages (`/assessment`, `/book`, `/book-confirmed`, `/payment`,
 | Group | Routes |
 |---|---|
 | Payments | `/api/cashfree-webhook`, and `/api/verify-payment` (used by `/payment-success`) |
-| Call fee | `/api/call-fee/order`, `/api/call-fee/no-time`, `/api/call-fee/schedule`, and `/api/admin/call-fee` for the desk |
+| Call fee | `/api/call-fee/order`, `/api/call-fee/book`, `/api/call-fee/pick`, `/api/call-fee/no-time`, `/api/call-fee/schedule`, and `/api/admin/call-fee` for the desk |
 | Booking | `/api/booking-access`, `/api/free-times`, `/api/booking-activity`, `/api/cal-webhook` |
 | Leads | `/api/leads/[leadId]`, `/api/quiz-lead` (`/api/lead` and `/api/leads` were retired: 410 on 30-Nov-2026, removed 9-Dec-2026) |
 | Tracking | `/api/events` — the server copy of PageView, nothing else |
@@ -110,7 +110,7 @@ Meta ad
   → two filters: money, timing            "Not right now" and "Just exploring for now" get no pay button
   → score, and under it the payment with the 4 books
   → pays ₹199 on Cashfree                 nothing goes to Meta
-  → /session-booked → Cal.com embed       she picks a time
+  → /session-booked → our own picker      she picks a time; the server books it at Cal.com
   → /booking-confirmed + /api/cal-webhook Schedule (browser + server), first booking of a paid fee
   → WhatsApp reminders + her Google Sheet row
   → the call                              CallHeld
@@ -122,7 +122,12 @@ Every landing-page button goes to the quiz (`ScarcityProvider.tsx`). The call is
 offered on the score screen, once she has a score and a reason to book, rather
 than blind on first click.
 
-The ₹199 call fee stands in front of the calendar (29-Dec-2026, valid once the
+The picker (`app/session-booked/TimePicker.tsx`) reads the open times from
+`/api/free-times`. Her tap asks `/api/call-fee/order` with `bookOnly`, which ties
+the time to the fee she has open and never makes an order. The page then asks
+`/api/call-fee/book`, which books it at Cal.com. Cal.com's embed stands in when the times cannot be read or the booking needs the calendar.
+
+The ₹199 call fee stands in front of the picker (29-Dec-2026, valid once the
 call fee is live). Her quiz score turns nobody away, and "In a month or two" may
 pay and book. The fee is kept apart from coaching money: it is never revenue, a
 part payment or a sale. The rules are in `lib/call-fee.ts`, the amount is
