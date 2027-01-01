@@ -168,7 +168,7 @@ export function isOwnerTestIdentity(
 }
 
 /** A Meta Test Events code looks like TEST12345. Anything else is not one. */
-const TEST_EVENT_CODE = /^TEST\d+$/;
+export const TEST_EVENT_CODE = /^TEST\d+$/;
 
 export type MetaRouting =
   /** Send it. testCode is set only for the owner, and only when a code exists. */
@@ -179,13 +179,12 @@ export type MetaRouting =
 /**
  * Where one server Meta send goes.
  *
- *  - A real woman: sent with NO test code, even when META_TEST_EVENT_CODE is
- *    set. A forgotten code must never move a real conversion into Test Events
+ *  - A real woman: sent with NO test code, even when one is saved. A forgotten code must never move a real conversion into Test Events
  *    (it did on 28-Aug: a client's Schedule vanished from ads reporting).
  *  - The owner, with a valid code: sent under that code, so it shows in Test
  *    Events. Meta does not drop an event for carrying a code: it also reaches
- *    the dataset and its measurement. To send nothing of his, leave the code
- *    unset.
+ *    the dataset and its measurement. To send nothing of his, save no
+ *    code.
  *  - The owner, with no code: not sent. His 28-Nov 11:20 test reached Meta as a
  *    counted Lead, Schedule and QuizComplete.
  *
@@ -201,12 +200,13 @@ export function metaTestRouting(isOwner: boolean, code: string | undefined): Met
 }
 
 /**
- * The one call every server Meta sender makes. Reads META_TEST_EVENT_CODE here,
- * so no sender reads it directly and none can apply it to everybody.
+ * metaTestRouting for a person. PURE: the code is passed in. The senders reach
+ * it through lib/meta-test-code's routeMetaSend, which reads the code the owner
+ * saved on his desk, and only when the event is his.
  */
 export function metaRoutingFor(
   who: { name?: string; email?: string; phone?: string },
-  code: string | undefined = typeof process !== "undefined" ? process.env.META_TEST_EVENT_CODE : undefined,
+  code: string | undefined,
 ): MetaRouting {
   return metaTestRouting(isOwnerTestIdentity(who), code);
 }
@@ -220,22 +220,4 @@ export function metaRoutingFor(
  */
 export function isOwnerRouting(routing: MetaRouting): boolean {
   return !routing.send || !!routing.testCode;
-}
-
-/**
- * metaRoutingFor for a send that carries no identity at all: /api/events'
- * PageView (PageView is anonymous; app/lib/analytics.ts). Its one owner signal
- * is the browser's own word that it is one of his devices, i.e. it holds the
- * dashboard key (lib/pageview-beacon owner_device). That word is not verified
- * and need not be: as the owner it can only carry the test code or not be sent
- * at all, so it can never add a visitor.
- * Without it the send is a real visitor's, with no test code, exactly as
- * metaRoutingFor({}) answers. Reads META_TEST_EVENT_CODE here for the same
- * reason metaRoutingFor does.
- */
-export function metaRoutingForDevice(
-  ownerDevice: boolean,
-  code: string | undefined = typeof process !== "undefined" ? process.env.META_TEST_EVENT_CODE : undefined,
-): MetaRouting {
-  return metaTestRouting(ownerDevice === true, code);
 }

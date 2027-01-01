@@ -26,7 +26,7 @@ import {
   getCookieFromReq,
 } from '@/lib/server-tracking'
 import { checkPageViewRelay } from '@/lib/pageview-relay'
-import { metaRoutingForDevice } from '@/lib/owner-filter'
+import { routeMetaDevice } from '@/lib/meta-test-code'
 
 export async function POST(req: NextRequest) {
   try {
@@ -52,14 +52,11 @@ export async function POST(req: NextRequest) {
     }
 
     // The owner, routed the way every server sender routes him
-    // (lib/owner-filter). A PageView carries no identity, so his one signal is
-    // owner_device: the browser says it holds the dashboard key. With it, the
-    // PageView goes to Test Events under META_TEST_EVENT_CODE, or is not sent
-    // when no code is set. Without it, it is a real visitor's PageView with NO
-    // test code, whatever the env says. (This route used to pass
-    // META_TEST_EVENT_CODE on every request, so setting it for one test would
-    // have moved every real PageView into Test Events while it stayed set.)
-    const routing = metaRoutingForDevice(verdict.ownerDevice)
+    // (lib/meta-test-code). A PageView carries no identity, so his one signal is
+    // owner_device: the browser says it is one of his. With it, the PageView
+    // carries the test code saved on the desk, or is not sent when none is
+    // active. Without it, it is a real visitor's: no test code, and no read.
+    const routing = await routeMetaDevice(verdict.ownerDevice)
     if (!routing.send) {
       return NextResponse.json({ success: true, skipped: routing.reason })
     }
