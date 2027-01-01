@@ -15,7 +15,7 @@
  *     "Meta Sent" stamp in that same write for a record-only sale.
  *  5. Purchase through lib/leads-mark sendWinOnce, which reads her row again,
  *     refuses a row already stamped, and stamps only after Meta accepted.
- *     The owner's own row goes to Test Events or nowhere (metaRoutingFor).
+ *     The owner's own row goes to Test Events or nowhere (routeMetaSend).
  *     One Purchase per woman: a sale another row of hers already sent, or is
  *     still sending, is not sent again, and a sent one is stamped on every row
  *     of hers (lib/program-sent).
@@ -48,7 +48,7 @@ import {
   type RowIdentityCheck,
 } from "./leads-mark.ts";
 import { ROW_CHANGED_ERROR, type RowIdentity } from "./mark-identity.ts";
-import { metaRoutingFor } from "./owner-filter.ts";
+import { routeMetaSend } from "./meta-test-code.ts";
 import { heldByOtherRow, otherRowsOf, stampHerRows, writeStamps, type Her, type LeadsTab } from "./program-sent.ts";
 import { planSaleWrite, RECORD_ONLY_STATUS, saleRefusal, SALE_REFUSAL_REPLY } from "./record-only-sale.ts";
 import { NO_QUIZ_ROW_ERROR, NO_QUIZ_ROW_MESSAGE } from "./sale-place.ts";
@@ -141,13 +141,13 @@ export async function sendWinToMeta(
     cols,
     identity,
     send: async (lead) => {
-      // His own test row: Test Events when a valid code is set, otherwise not
+      // His own test row: Test Events when a code is saved, otherwise not
       // sent and NOT stamped (sendWinOnce stamps only after a real send), so
       // the row never claims Meta has it. A real client's sale never carries a
-      // test code (lib/owner-filter metaRoutingFor).
+      // test code (lib/meta-test-code routeMetaSend).
       // normalizeSheetPhone: Sheets can hand back "98xxxxxxxx.0", which would
       // hide his test phone from the match.
-      const routing = metaRoutingFor({
+      const routing = await routeMetaSend({
         name: lead.name,
         phone: normalizeSheetPhone(lead.phone) || lead.phone,
         email: lead.email,

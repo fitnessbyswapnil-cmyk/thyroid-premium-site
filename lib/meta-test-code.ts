@@ -58,19 +58,6 @@ export function activeTestCode(value: unknown, now: number): MetaTestCode | null
   }
 }
 
-const tableReady = new WeakMap<D1Database, Promise<void>>();
-
-function ensureTable(db: D1Database): Promise<void> {
-  let ready = tableReady.get(db);
-  if (!ready) {
-    ready = db.prepare(SETTINGS_TABLE_SQL).run().then(() => undefined);
-    // A failed attempt is not remembered: the next call tries again.
-    ready.catch(() => tableReady.delete(db));
-    tableReady.set(db, ready);
-  }
-  return ready;
-}
-
 /** undefined: the worker's binding. null: no database, as off Cloudflare. */
 async function codeDb(db: D1Database | null | undefined): Promise<D1Database | null> {
   return db === undefined ? getLedgerDb() : db;
@@ -86,9 +73,14 @@ export async function loadMetaTestCode(
 ): Promise<{ active: MetaTestCode | null; stored: boolean }> {
   const d = await codeDb(db);
   if (!d) return { active: null, stored: false };
-  await ensureTable(d);
-  const row = await d.prepare("SELECT value FROM settings WHERE key = ?1").bind(META_TEST_CODE_KEY).first<{ value: string }>();
-  return { active: activeTestCode(row?.value, now), stored: true };
+  try {
+    const row = await d.prepare("SELECT value FROM settings WHERE key = ?1").bind(META_TEST_CODE_KEY).first<{ value: string }>();
+    return { active: activeTestCode(row?.value, now), stored: true };
+  } catch (err) {
+    // A database whose settings table was never made holds no code.
+    if (/no such table/i.test(err instanceof Error ? err.message : String(err))) return { active: null, stored: true };
+    throw err;
+  }
 }
 
 /** Saves a code for TTL_MS from `now`, in place of any before it. Throws on a bad code, no database or a failed write. */
@@ -97,7 +89,7 @@ export async function saveMetaTestCode(raw: unknown, db?: D1Database | null, now
   if (!code) throw new Error("not a Test Events code");
   const d = await codeDb(db);
   if (!d) throw new Error(NO_DATABASE_HINT);
-  await ensureTable(d);
+  await d.prepare(SETTINGS_TABLE_SQL).run();
   const saved: MetaTestCode = { code, until: now + TTL_MS };
   await d
     .prepare(
@@ -113,7 +105,7 @@ export async function saveMetaTestCode(raw: unknown, db?: D1Database | null, now
 export async function clearMetaTestCode(db?: D1Database | null): Promise<void> {
   const d = await codeDb(db);
   if (!d) throw new Error(NO_DATABASE_HINT);
-  await ensureTable(d);
+  await d.prepare(SETTINGS_TABLE_SQL).run();
   await d.prepare("DELETE FROM settings WHERE key = ?1").bind(META_TEST_CODE_KEY).run();
 }
 

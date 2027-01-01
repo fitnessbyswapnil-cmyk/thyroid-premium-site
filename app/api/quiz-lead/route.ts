@@ -16,7 +16,8 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { sendCAPIEvent, buildUserData, getClientIp, getUserAgent, getCookieFromReq } from "@/lib/server-tracking";
 import { quizCompleteCustomData } from "@/lib/meta-custom-data";
-import { isOwnerRouting, metaRoutingFor } from "@/lib/owner-filter";
+import { routeMetaSend } from "@/lib/meta-test-code";
+import { isOwnerRouting } from "@/lib/owner-filter";
 import { quizLeadAnswer } from "@/lib/quiz-lead-answer";
 import { getSheetsClient, SHEET_NAME } from "../admin/_lib";
 import { sendQuizResult } from "@/lib/whatsapp";
@@ -221,13 +222,14 @@ export async function POST(req: NextRequest) {
   }
 
   // Is this the owner testing his own quiz? Decided once, here, from the name,
-  // email and phone on the submission (lib/owner-filter metaRoutingFor): his
-  // phone, his email, or a name that starts with his. A real woman's QuizComplete and Lead always go out
-  // with no test code, even if META_TEST_EVENT_CODE is set. His go out under
-  // that code when it is a valid TEST code, and are not sent at all when it is
-  // not, so his own run-throughs stop counting as real conversions. Event ids
+  // email and phone on the submission (lib/meta-test-code routeMetaSend): his
+  // phone, his email, or a name that starts with his. A real woman's
+  // QuizComplete and Lead always go out with no test code, even while one is
+  // saved on the desk, and nothing is read for her. His go out under the saved
+  // code, read once here for both, and are not sent at all when none is active,
+  // so his own run-throughs stop counting as real conversions. Event ids
   // and the ledger are unchanged. The sheet row and WhatsApp are not affected.
-  const metaRouting = metaRoutingFor({ name: str(payload.name), email: str(payload.email), phone: str(payload.phone) });
+  const metaRouting = await routeMetaSend({ name: str(payload.name), email: str(payload.email), phone: str(payload.phone) });
   const metaTestCode = metaRouting.send && metaRouting.testCode ? { testCode: metaRouting.testCode } : {};
 
   // QuizComplete and Lead → Meta, for this one submission. Called in one of

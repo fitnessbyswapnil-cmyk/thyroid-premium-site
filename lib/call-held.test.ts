@@ -98,9 +98,12 @@ test("a blank, unreadable or future call time is sent as now", () => {
 
 // ── The send ─────────────────────────────────────────────────────────────────
 
+/** The desk holds no Test Events code. */
+const noCode = async () => undefined;
+
 test("sends exactly one CallHeld, phone_call, with only match keys and no custom data", async () => {
   const { sent, send } = recorder();
-  const out = await sendCallHeld(WOMAN, { send, now: () => NOW, testCodeEnv: undefined });
+  const out = await sendCallHeld(WOMAN, { send, now: () => NOW, readTestCode: noCode });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].name, "CallHeld");
   assert.equal(sent[0].opts.eventId, "call_rwmrKxPqbTZpfry6KKoYmW");
@@ -115,19 +118,19 @@ test("sends exactly one CallHeld, phone_call, with only match keys and no custom
 
 test("a no-show or an owner test without a code never reaches the sender", async () => {
   const { sent, send } = recorder();
-  await sendCallHeld({ ...WOMAN, attended: false }, { send, now: () => NOW, testCodeEnv: undefined });
-  await sendCallHeld({ ...WOMAN, email: "", phone: OWNER_PHONE }, { send, now: () => NOW, testCodeEnv: undefined });
+  await sendCallHeld({ ...WOMAN, attended: false }, { send, now: () => NOW, readTestCode: noCode });
+  await sendCallHeld({ ...WOMAN, email: "", phone: OWNER_PHONE }, { send, now: () => NOW, readTestCode: noCode });
   assert.equal(sent.length, 0);
 });
 
 test("Meta failing or the sender throwing never throws out of sendCallHeld", async () => {
   const failed = recorder({ success: false, error: "Meta 500" });
-  const a = await sendCallHeld(WOMAN, { send: failed.send, now: () => NOW, testCodeEnv: undefined });
+  const a = await sendCallHeld(WOMAN, { send: failed.send, now: () => NOW, readTestCode: noCode });
   assert.equal(a.result?.success, false);
   const throwing = (async () => {
     throw new Error("network down");
   }) as unknown as NonNullable<Parameters<typeof sendCallHeld>[1]>["send"];
-  const b = await sendCallHeld(WOMAN, { send: throwing, now: () => NOW, testCodeEnv: undefined });
+  const b = await sendCallHeld(WOMAN, { send: throwing, now: () => NOW, readTestCode: noCode });
   assert.equal(b.result?.success, false);
   assert.match(String(b.result?.error), /network down/);
 });
@@ -166,7 +169,7 @@ test("call-outcome sends it only after the outcome is saved, only when she atten
 const FBC = "fb.1.1765000000000.TESTclick0001";
 const FBP = "fb.1.1765000000000.1234567890";
 const VISITOR = "visitor-test-0001";
-const quiet = { now: () => NOW, testCodeEnv: undefined as string | undefined };
+const quiet = { now: () => NOW, readTestCode: noCode };
 
 test("signals present → fbc, fbp, external_id are in user data; signals absent → payload equals today's", async () => {
   const without = recorder();
@@ -317,16 +320,20 @@ test("Fathom input for an owner identity → not sent (owner_test)", async () =>
     assert.deepEqual(out.plan, { send: false, reason: "owner_test" });
     assert.equal(sent.length, 0);
     // The other way: with a Test Events code it goes there, and only there.
-    const coded = await sendCallHeld(owner, { send, now: () => NOW, testCodeEnv: "TEST00000" });
+    let reads = 0;
+    const saved = { send, now: () => NOW, readTestCode: async () => { reads++; return "TEST00000"; } };
+    const coded = await sendCallHeld(owner, saved);
     assert.equal(coded.plan.send, true);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].opts.testCode, "TEST00000");
+    assert.equal(reads, 1);
     // And a real lead is a real send under call_<uid>, code or no code.
-    const real = await sendCallHeld(fathomInput(), { send, now: () => NOW, testCodeEnv: "TEST00000" });
+    const real = await sendCallHeld(fathomInput(), saved);
     assert.equal(real.plan.send, true);
     assert.equal(sent.length, 2);
     assert.equal(sent[1].opts.eventId, "call_TESTuidCallHeld0001");
     assert.equal(sent[1].opts.testCode, undefined);
+    assert.equal(reads, 1, "the saved code is not read for her");
   });
 });
 

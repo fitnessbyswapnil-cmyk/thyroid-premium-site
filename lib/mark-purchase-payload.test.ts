@@ -269,7 +269,6 @@ declare global {
 
 process.env.META_PIXEL_ID = "1111111111";
 process.env.OWNER_TEST_EMAILS = "owner@example.com";
-delete process.env.META_TEST_EVENT_CODE;
 delete process.env.OWNER_TEST_PHONES;
 
 type Trace = {
@@ -485,9 +484,12 @@ test("a sale on instalments: Purchase carries what she really paid, the sheet ke
   assert.equal(JSON.parse(BODY_INSTALMENT).data[0].custom_data.value, 20000);
 });
 
-test("the owner's own sale: Test Events under a valid code, and nothing at all without one", async () => {
+test("the owner's own sale: Test Events under the saved code, and nothing at all without one", async () => {
   const ownerBody = saleBody({ row: OWNER_ROW, leadId: OWNER["Lead ID"], phoneLast4: "0009" });
-  const withCode = await post(newWorld(), ownerBody, { META_TEST_EVENT_CODE: "TEST11111" });
+  const { saveMetaTestCode } = await import("./meta-test-code.ts");
+  const coded = newWorld();
+  await saveMetaTestCode("TEST11111", coded.ledger.db as never, NOW);
+  const withCode = await post(coded, ownerBody);
   assert.deepEqual(withCode, {
     status: 200,
     reply: { ok: true, meta: { status: "sent", tooOld: false, detail: sentDetail("program_dq_testowner01", ["em", "ph", "fn", "ln", "ct"], 1) } },

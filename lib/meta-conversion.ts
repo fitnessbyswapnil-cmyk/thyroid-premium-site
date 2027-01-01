@@ -143,9 +143,8 @@ export type ProgramConversionInput = {
   closedAtMs?: number
   /**
    * Meta Test Events code, from the caller. Only the owner's own test row ever
-   * has one (admin/mark asks lib/owner-filter metaRoutingFor). This used to
-   * read META_TEST_EVENT_CODE itself for every sale, so a code left set for a
-   * test would have moved a real ₹20,000 Purchase into Test Events.
+   * has one (lib/record-sale-core asks lib/meta-test-code routeMetaSend). This
+   * file never looks a code up itself.
    */
   testCode?: string
 }

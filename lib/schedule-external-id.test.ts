@@ -53,7 +53,6 @@ nodeModule.registerHooks({
 });
 
 Object.assign(process.env, { META_PIXEL_ID: "1", META_CAPI_TOKEN: "test", CAL_WEBHOOK_SECRET: "test" });
-delete process.env.META_TEST_EVENT_CODE;
 
 type Route = { POST: (req: Request) => Promise<Response> };
 /** The webhook as one server process holds it. A new name is a new process, with an empty memory. */

@@ -55,6 +55,7 @@ import type { FeeDeskCard } from "@/lib/fee-desk";
 import { Button } from "./ui/Button";
 import { StageFunnel } from "./charts/StageFunnel";
 import { AutomationToggles } from "./AutomationToggles";
+import { MetaTestCard } from "./MetaTestCard";
 import { PaymentLinksCard } from "./PaymentLinksCard";
 import { RetentionCard } from "./RetentionCard";
 import { markOwnerDevice } from "./adminKey";
@@ -807,9 +808,10 @@ export default function Today({ adminKey, dark = false }: { adminKey: string; da
         {showSettings ? (
           <div id="payment-links" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 16 }}>
             <div style={{ minWidth: 0 }}><AutomationToggles t={t} apiKey={adminKey} /></div>
+            <div style={{ minWidth: 0 }}><MetaTestCard t={t} apiKey={adminKey} /></div>
             <div style={{ minWidth: 0 }}><PaymentLinksCard t={t} apiKey={adminKey} /></div>
             <div style={box}><RetentionCard t={t} apiKey={adminKey} /></div>
-            {/* AutomationToggles and PaymentLinksCard are cards of their own; Retention still sits in one here. */}
+            {/* AutomationToggles, MetaTestCard and PaymentLinksCard are cards of their own; Retention still sits in one here. */}
             {/* Shows only while THYROWELL_INVITE is "owner": his own test of the invite. */}
             <ThyroWellInviteTest t={t} adminKey={adminKey} nowMs={nowMs} box={box} />
           </div>

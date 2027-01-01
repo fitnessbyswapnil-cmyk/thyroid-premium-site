@@ -19,7 +19,6 @@ import { join } from "node:path";
 
 process.env.OWNER_TEST_PHONES = "9999900009";
 delete process.env.OWNER_TEST_EMAILS;
-delete process.env.META_TEST_EVENT_CODE;
 
 const NOW = Date.parse("2026-12-12T06:00:00.000Z");
 const SLOT = NOW - 2 * 3_600_000;
@@ -81,7 +80,7 @@ const OWNER_BOOKING: Booking = {
 type Sent = { name: string; eventId: string; eventTime: number; actionSource: string; testCode?: string };
 
 /** What the route does after the delivery is accepted, with Meta's request replaced. */
-async function deliver(body: string, headers: { id: string; timestamp: string; signature: string }, testCodeEnv?: string, calBookings: Booking[] = [OWNER_BOOKING]) {
+async function deliver(body: string, headers: { id: string; timestamp: string; signature: string }, savedCode?: string, calBookings: Booking[] = [OWNER_BOOKING]) {
   const sig = verifyFathomSignature(body, headers, SECRET, NOW);
   const status = refusalStatus(sig);
   const sent: Sent[] = [];
@@ -107,7 +106,7 @@ async function deliver(body: string, headers: { id: string; timestamp: string; s
     { attended, bookingUid: match.uid, occurredAt: fields.occurredAt ?? "", name: fields.name ?? "", email: fields.email ?? "", phone: fields.phone ?? "" },
     {
       now: () => NOW,
-      testCodeEnv,
+      readTestCode: async () => savedCode,
       send: (async (name: string, o: { eventId: string; eventTime: number; actionSource: string; testCode?: string }) => {
         sent.push({ name, eventId: o.eventId, eventTime: o.eventTime, actionSource: o.actionSource, testCode: o.testCode });
         return { success: true };
@@ -135,7 +134,7 @@ test("a signed delivery of the owner's test call → CallHeld through the one se
   assert.equal(calls.length, 0, "nothing went over the network");
 });
 
-test("the same delivery with no Test Events code on the worker: the owner's test is not sent at all", async () => {
+test("the same delivery with no Test Events code saved on the desk: the owner's test is not sent at all", async () => {
   const r = await deliver(BODY, signed(BODY), undefined);
   assert.equal(r.attended, true);
   assert.deepEqual(r.plan, { send: false, reason: "owner_test" });

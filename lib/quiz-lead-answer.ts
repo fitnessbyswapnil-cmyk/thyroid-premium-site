@@ -4,7 +4,7 @@
  *
  * WHY
  * When the owner tests his own funnel, the server already knows it is him
- * (lib/owner-filter metaRoutingFor) and routes the server Lead to Test Events
+ * (lib/meta-test-code routeMetaSend) and routes the server Lead to Test Events
  * or does not send it. The browser did not know, so the browser Lead still
  * went out as a real one. His desk browser carries the owner-device marker
  * (lib/pageview-beacon), but an in-app browser (Instagram, Facebook) shares no

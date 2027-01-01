@@ -56,9 +56,9 @@
  *  - The owner's own devices: a browser that holds the owner-device marker
  *    (OWNER_DEVICE_MARKER) or the dashboard key (ADMIN_KEY_STORE) says
  *    owner_device: true, and /api/events routes it the way every server sender
- *    routes the owner (lib/owner-filter): Test Events under
- *    META_TEST_EVENT_CODE, or not sent. Only PRESENCE is read; neither value
- *    leaves the device.
+ *    routes the owner (lib/meta-test-code): Test Events under the code saved
+ *    on the desk, or not sent. Only PRESENCE is read; neither value leaves the
+ *    device.
  *
  * WHAT IS SENT
  * { event_name: "PageView", event_id, source_url, owner_device? }. Nothing

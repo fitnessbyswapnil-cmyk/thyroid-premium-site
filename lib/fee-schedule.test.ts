@@ -25,6 +25,7 @@ import { CALL_FEE } from "../app/lib/pricing.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS, feeOrderId } from "./call-fee.ts";
 import { feePhoneKey, readSchedule, settlePaid, waiveFee } from "./call-fee-store.ts";
 import type { D1Database } from "./ledger.ts";
+import { saveMetaTestCode } from "./meta-test-code.ts";
 import { sqliteD1 } from "./sqlite-d1.testkit.ts";
 import { brokenDb } from "./test-support/d1.ts";
 
@@ -132,7 +133,6 @@ beforeEach(() => {
   g.__fee = { db, jobs: [], sheet: [], asked: 0, row: null };
   d1Calls = 0; meta = []; metaText = []; logged = [];
   win.dataLayer = []; local.clear(); session.clear();
-  delete process.env.META_TEST_EVENT_CODE;
   console.log = console.warn = console.error = (...x: unknown[]) => void logged.push(x.map(String).join(" "));
   g.fetch = (async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, SITE);
@@ -280,7 +280,7 @@ test("a booking of another event on the account takes no fee and sends nothing",
   assert.deepEqual([server(), fee().booking_uid], [[], null]);
 });
 
-test("his own test booking: no Schedule without a test code, a test event with one, never a real one", async () => {
+test("his own test booking: no Schedule without a saved test code, a test event with one, never a real one", async () => {
   const mine = { attendees: [{ ...HER, name: "Swapnil Test" }] };
   await pays();
   await books("bk_Fee0051", mine);
@@ -288,7 +288,7 @@ test("his own test booking: no Schedule without a test code, a test event with o
   assert.equal(await readSchedule(db, "bk_Fee0051"), "send", "the fee is tied to it as for anyone");
   await cancels("bk_Fee0051", { cancelledBy: HIM.email });
   sql.exec("DELETE FROM call_fees; DELETE FROM call_fee_bookings");
-  process.env.META_TEST_EVENT_CODE = "TEST1";
+  await saveMetaTestCode("TEST1", db);
   await pays();
   await books("bk_Fee0052", mine);
   assert.deepEqual(server(), ["Schedule schedule_bk_Fee0052"]);

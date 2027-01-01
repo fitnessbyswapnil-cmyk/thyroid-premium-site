@@ -191,10 +191,16 @@ The full table, with ids, values and what stops a second send, is
 `CRON_SECRET`,
 `GOOGLE_PRIVATE_KEY`, `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SHEETS_ID`,
 `META_ADS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_CAPI_TOKEN`, `META_PIXEL_ID`,
-`META_TEST_EVENT_CODE`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_GTM_ID`,
+`NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_GTM_ID`,
 `NEXT_PUBLIC_VSL_URL`, `NEXT_PUBLIC_WHATSAPP_NUMBER`, `WHATSAPP_PHONE_NUMBER_ID`,
 `WHATSAPP_TEMPLATE_LANG`, `WHATSAPP_TOKEN`, `WHATSAPP_VERIFY_TOKEN`,
 `WHATSAPP_WABA_ID`, `WINDSOR_API_KEY`
+
+Meta's Test Events code is not an environment variable. The owner pastes it on
+the desk, it works for 2 hours, and it is stored in D1 (table `settings`, key
+`meta_test_code`). Without it the server sends none of his own test events to
+Meta. Meta does not drop an event for carrying a code: it still counts in the
+dataset (`docs/tracking-cutover-plan.md` §0).
 
 ---
 

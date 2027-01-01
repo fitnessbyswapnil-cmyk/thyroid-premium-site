@@ -5,8 +5,8 @@
  *
  * Every guard is tested both ways, and the pairs are named:
  *
- *   OWNER      an owner identity is not sent (or goes to Test Events when the
- *              worker holds a code); a real lead is a real send, call_<uid>.
+ *   OWNER      an owner identity is not sent (or goes to Test Events when a
+ *              code is saved on the desk); a real lead is a real send, call_<uid>.
  *   AGE        a call older than 7 days is not sent; one inside 7 days is.
  *   ATTENDED   not attended is not sent; attended is.
  *   SIGNALS    stored click ids ride along when given; without them the
@@ -34,7 +34,6 @@ process.env.META_CAPI_TOKEN = "TOKEN_TEST";
 // A made-up owner identity, added the way the worker's own list is extended.
 const OWNER_TEST_PHONE = "9999900009";
 process.env.OWNER_TEST_PHONES = OWNER_TEST_PHONE;
-delete process.env.META_TEST_EVENT_CODE;
 
 globalThis.fetch = (async (url: string, init: Init) => {
   calls.push({ url: String(url), init });
@@ -46,6 +45,7 @@ const { buildUserData, sendThroughLedger, sendToCAPI } = await import("./server-
 
 beforeEach(() => {
   calls.length = 0;
+  codeReads = 0;
 });
 
 const NOW = Date.parse("2026-12-09T06:30:00.000Z");
@@ -64,7 +64,10 @@ const fathomInput = (over: Partial<CallHeldInput> = {}): CallHeldInput => ({
   ...over,
 });
 
-const at = { now: () => NOW, testCodeEnv: undefined as string | undefined };
+/** The Test Events code saved on the desk, and how often it was asked for. */
+let codeReads = 0;
+const codeSaved = (code?: string) => async () => { codeReads++; return code; };
+const at = { now: () => NOW, readTestCode: codeSaved() };
 type Posted = { data: Record<string, unknown>[]; test_event_code?: string };
 const posted = (i = 0) => JSON.parse(String(calls[i].init.body)) as Posted;
 
@@ -78,10 +81,10 @@ test("OWNER: Fathom input for an owner identity → not sent (owner_test)", asyn
   assert.equal(calls.length, 0, "no request at all");
 });
 
-test("OWNER: Fathom input for an owner identity, with a Test Events code on the worker → one Test Events request, call_<uid>", async () => {
+test("OWNER: Fathom input for an owner identity, with a Test Events code saved on the desk → one Test Events request, call_<uid>", async () => {
   const out = await sendCallHeld(fathomInput({ name: "Owner Test", email: "", phone: OWNER_TEST_PHONE }), {
     ...at,
-    testCodeEnv: "TEST00000",
+    readTestCode: codeSaved("TEST00000"),
   });
   assert.equal(out.plan.send, true);
   assert.equal(calls.length, 1);
@@ -89,14 +92,15 @@ test("OWNER: Fathom input for an owner identity, with a Test Events code on the 
   assert.equal(posted().data[0].event_id, `call_${UID}`);
 });
 
-test("OWNER: Fathom input for a real lead → a real send with call_<uid>, never a test event even when the worker holds a code", async () => {
-  const out = await sendCallHeld(fathomInput(), { ...at, testCodeEnv: "TEST00000" });
+test("OWNER: Fathom input for a real lead → a real send with call_<uid>, never a test event even when a code is saved", async () => {
+  const out = await sendCallHeld(fathomInput(), { ...at, readTestCode: codeSaved("TEST00000") });
   assert.equal(out.plan.send, true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://graph.facebook.com/v19.0/PIXEL_TEST/events");
   assert.equal(posted().data[0].event_name, "CallHeld");
   assert.equal(posted().data[0].event_id, `call_${UID}`);
   assert.equal("test_event_code" in posted(), false);
+  assert.equal(codeReads, 0, "the code is not even read for her");
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -153,15 +157,22 @@ test("a booking with no email and no phone is not sent; either one is enough", a
   assert.equal(calls.length, 2);
 });
 
-test("a dry run's preview is the plan the send would make, and sends nothing", () => {
-  assert.deepEqual(previewCallHeld(fathomInput(), NOW), {
+test("a dry run's preview is the plan the send would make, and sends nothing", async () => {
+  assert.deepEqual(await previewCallHeld(fathomInput(), NOW, codeSaved()), {
     send: true,
     eventId: `call_${UID}`,
     eventTime: Math.floor((NOW - DAY) / 1000),
   });
-  assert.deepEqual(previewCallHeld(fathomInput({ occurredAt: AT(8 * DAY) }), NOW), { send: false, reason: "too_old" });
-  assert.deepEqual(previewCallHeld(fathomInput({ attended: false }), NOW), { send: false, reason: "not_attended" });
-  assert.deepEqual(previewCallHeld(fathomInput({ email: "", phone: OWNER_TEST_PHONE }), NOW), { send: false, reason: "owner_test" });
+  assert.deepEqual(await previewCallHeld(fathomInput({ occurredAt: AT(8 * DAY) }), NOW, codeSaved()), { send: false, reason: "too_old" });
+  assert.deepEqual(await previewCallHeld(fathomInput({ attended: false }), NOW, codeSaved()), { send: false, reason: "not_attended" });
+  assert.deepEqual(await previewCallHeld(fathomInput({ email: "", phone: OWNER_TEST_PHONE }), NOW, codeSaved()), { send: false, reason: "owner_test" });
+  assert.deepEqual(await previewCallHeld(fathomInput({ email: "", phone: OWNER_TEST_PHONE }), NOW, codeSaved("TEST00000")), {
+    send: true,
+    eventId: `call_${UID}`,
+    eventTime: Math.floor((NOW - DAY) / 1000),
+    testCode: "TEST00000",
+  });
+  assert.equal(codeReads, 2, "read for the owner only");
   assert.equal(calls.length, 0);
 });
 

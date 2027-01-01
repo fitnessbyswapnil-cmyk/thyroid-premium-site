@@ -52,7 +52,7 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { getCookieFromReq, type CAPIResult } from '@/lib/server-tracking'
 import { feeForBooking, followFee, sendSchedule } from '@/lib/fee-schedule'
-import { metaRoutingFor } from '@/lib/owner-filter'
+import { routeMetaSend } from '@/lib/meta-test-code'
 import { lookupSheetAnswers } from '@/lib/booking-lead-score-sheet'
 import { idealClientVerdict } from '@/lib/ideal-client'
 import { stampIdealClientOnSheet } from '@/lib/ideal-client-stamp-sheet'
@@ -165,8 +165,8 @@ export async function POST(req: NextRequest) {
     const schedule = await feeForBooking(payload)
 
     // The owner's own test booking: with a Test Events code everything below
-    // runs, without one it ends here (lib/owner-filter).
-    const routing = metaRoutingFor({ name, email, phone })
+    // runs, without one it ends here (lib/meta-test-code).
+    const routing = await routeMetaSend({ name, email, phone })
     const testCode = routing.send ? routing.testCode : undefined
     if (!routing.send) {
       console.log(`[cal-webhook] 200 — owner test, not sent: Schedule uid=${uid}`)

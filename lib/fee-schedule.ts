@@ -33,7 +33,7 @@ import { bookerFrom, cancelIsReschedule, fieldText, type CalBookingPayload } fro
 import { describeHint, firstSignal, readBookingHint } from './booking-hints.ts'
 import { getLedgerDb, type D1Database } from './ledger.ts'
 import { scheduleCustomData } from './meta-custom-data.ts'
-import { metaRoutingFor } from './owner-filter.ts'
+import { routeMetaSend } from './meta-test-code.ts'
 import type { RawCalBooking } from './precall-story.ts'
 import { isFreeCallEvent } from './reminder-plan.ts'
 import { buildUserData, sendCAPIEvent, type CAPIResult } from './server-tracking.ts'
@@ -63,12 +63,12 @@ export async function sendSchedule(
   const lastName = name.split(' ').slice(1).join(' ') || ''
 
   const eventId = `schedule_${uid}`
-  // META_TEST_EVENT_CODE applies ONLY to the owner's own test bookings: a
-  // client's Schedule never carries it. While no code is set, his booking is
-  // not sent at all. Who counts as him is lib/owner-filter's metaRoutingFor: his
-  // email or domain (never the shared placeholder), his test phone, or a name
-  // whose first word is his.
-  const routing = metaRoutingFor({ name, email, phone })
+  // The test code saved on the desk applies ONLY to the owner's own test
+  // bookings: a client's Schedule never carries it. While none is active, his
+  // booking is not sent at all. Who counts as him is lib/owner-filter's
+  // isOwnerTestIdentity: his email or domain (never the shared placeholder),
+  // his test phone, or a name whose first word is his.
+  const routing = await routeMetaSend({ name, email, phone })
   if (!routing.send) {
     console.log(`[schedule] owner test, not sent uid=${uid} event_id=${eventId}`)
     return { success: true, events_received: 0 }
@@ -129,7 +129,7 @@ export async function sendSchedule(
   console.log(
     `[schedule] Schedule match keys present: [${matchKeys.join(',')}] metadataPresent=${!!metadata} external_id_source=${externalId ? 'visitor_id' : 'none'}`,
   )
-  console.log(`[schedule] sending Schedule CAPI: uid=${uid} event_id=${eventId} test_event_code=${testCode || '(unset)'}`)
+  console.log(`[schedule] sending Schedule CAPI: uid=${uid} event_id=${eventId} test=${testCode ? 'yes' : 'no'}`)
 
   const result = await sendCAPIEvent('Schedule', {
     eventId, // SAME id as the browser Pixel → Meta dedup

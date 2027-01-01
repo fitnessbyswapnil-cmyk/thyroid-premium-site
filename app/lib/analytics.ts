@@ -34,7 +34,7 @@ export function pushDL(payload: DLPayload) {
 
 // ── The owner's own devices ─────────────────────────────────────────────────
 // When the owner tests his own funnel, the server legs already go to Test
-// Events or are not sent (lib/owner-filter metaRoutingFor). The browser legs
+// Events or are not sent (lib/meta-test-code routeMetaSend). The browser legs
 // are GTM tags that fire on the `lead` and `schedule` pushes below, and they
 // cannot tell it is him. So on one of his own devices those two pushes,
 // `purchase` and persistUserIdentity's metaUserDataReady are withheld: the push

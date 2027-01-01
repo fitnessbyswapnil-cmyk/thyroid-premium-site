@@ -39,7 +39,7 @@
  *  - owner_device: the one field read from the body besides the event itself,
  *    and only as the literal `true`. It says the browser holds the dashboard
  *    key, so the route can send the owner's own PageView the way every server
- *    sender sends his (lib/owner-filter: Test Events, or not at all). It is
+ *    sender sends his (lib/meta-test-code: Test Events, or not at all). It is
  *    not verified and need not be: it can only move that one request out of
  *    the real counts, never put anything into them.
  *
