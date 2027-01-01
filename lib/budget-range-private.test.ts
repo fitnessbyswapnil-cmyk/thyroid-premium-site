@@ -8,7 +8,7 @@
  *
  *  - the quiz gate (submitGate, cut out of app/decode/DecodeQuiz.tsx) into the
  *    real POST /api/quiz-lead: Lead and QuizComplete;
- *  - the booking card (submit, cut out of app/schedule/ScheduleClient.tsx),
+ *  - the booking card (save, cut out of app/schedule/ScheduleClient.tsx),
  *    then what app/session-booked/page.tsx hands Cal.com;
  *  - what Cal.com hands back, with her call fee paid, into the real POST
  *    /api/cal-webhook: Schedule, the ideal-client check and the owner's own
@@ -112,7 +112,6 @@ const { BUDGET_ANSWERS, BUDGET_DISCUSS } = await import("./budget-answers.ts");
 const { CONSENT_WORDING } = await import("./consent-wording.ts");
 const { NATIVE_BOOKING_KEY } = await import("./booking-key.ts");
 const { calMetadataConfig, calUtmEntries } = await import("./cal-metadata.ts");
-const { isSlot } = await import("./free-times.ts");
 const { keepBookingLead } = await import("./lead-link.ts");
 const handoff = await import("./booking-handoff.ts");
 const { sendCallHeld } = await import("./call-held.ts");
@@ -270,22 +269,26 @@ async function journey(budget: string, score: number): Promise<Sent> {
   g.__private.sheet = () => sheet;
 
   // The booking card, with this tab's storage and without it: what it keeps before
-  // she pays, then where the server's answer sends her.
+  // she pays, then where the server's answer sends her. A time picked on an older
+  // visit is on this device.
+  local.setItem(NATIVE_BOOKING_KEY, JSON.stringify({ slot: SLOT }));
   for (const store of [session, null]) {
     const card = {
-      f: { name: "Test", phone: PHONE, email: EMAIL, thyroid: "Yes" }, phoneOnCard: true, existingLeadId: leadId, leadId, extraAnswers: posted,
-      slot: SLOT, isSlot, recordingOk: true, NATIVE_BOOKING_KEY, keepBookingLead, pick: { current: null }, handoffStore: () => store, pushDL: analytics.pushDL, ...ads, window: win, readBookingSignals: () => ({ fbc: ads.getFbc(), fbp: ads.getFbp(), visitor_id: "v_test01", utm: calUtmEntries(ads.getUtmParams()) }),
-      persistUserIdentity: NOTHING, setErrs: NOTHING, setEditing: NOTHING, setFormErr: NOTHING, setOpening: NOTHING, setNotNow: NOTHING, TRY_AGAIN_TEXT: "",
+      name: "Test", phone: PHONE, existingLeadId: leadId, leadId, extraAnswers: posted,
+      recordingOk: true, NATIVE_BOOKING_KEY, keepBookingLead, handoffStore: () => store, pushDL: analytics.pushDL, ...ads, window: win,
+      persistUserIdentity: NOTHING, setFormErr: NOTHING, setOpening: NOTHING, setNotNow: NOTHING, TRY_AGAIN_TEXT: "",
     };
     assert.equal((cut(CARD, "const save = ", ";\n\n  /** Runs on every tap", card) as () => unknown)(), true);
-    (cut(CARD, "const onState = ", ";\n\n  /", card) as (s: Obj) => void)({ state: "open" });
+    (cut(CARD, "const onState = ", ";\n\n  const look", card) as (s: Obj) => void)({ state: "open" });
     addresses.push(win.location.href);
   }
 
   // The calendar page: what Cal.com is handed, then the booked page's Schedule.
-  const kept = JSON.parse(local.getItem(NATIVE_BOOKING_KEY)!) as { step1: Obj; leadId: string; slot: string };
+  const kept = JSON.parse(local.getItem(NATIVE_BOOKING_KEY)!) as { step1: Obj; leadId: string; slot?: string };
+  assert.deepEqual(kept.step1, { name: "Test", phone: PHONE, email: "" }, "from the gate; Cal.com asks for her email");
+  assert.equal(kept.slot, undefined, "the older picked time is dropped");
   const cal = cut(CALENDAR, "config={", "\n        />", {
-    slot: kept.slot, prefillName: kept.step1.name, prefillEmail: kept.step1.email, prefillPhone: kept.step1.phone, leadId: kept.leadId, orderId: "", recordingOk: "yes",
+    slot: kept.slot ?? "", prefillName: kept.step1.name, prefillEmail: kept.step1.email, prefillPhone: kept.step1.phone, leadId: kept.leadId, orderId: "", recordingOk: "yes",
     adSignals: { fbc: ads.getFbc(), fbp: ads.getFbp(), visitor_id: "v_test01", utm: calUtmEntries(ads.getUtmParams()) },
     toIndianE164: (p: string) => `+91${p}`, calMetadataConfig,
   }, (code) => `return (${code.trimEnd().replace(/\}$/, "")});`) as Record<string, string>;

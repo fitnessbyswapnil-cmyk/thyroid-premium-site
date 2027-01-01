@@ -1,14 +1,15 @@
 /**
  * The score screen of /decode/quiz (24-Dec-2026, the owner's brief): the dial
- * and flame, the signs and the booking button.
+ * and flame, the signs and the booking card, or the button to it.
  *
- * Three ways of checking it, strongest first:
+ * Four ways of checking it:
  *  - app/decode/ScoreReport.tsx is RENDERED (as lib/legal/footer.test.ts does),
  *    in each mode and at each moment of the picture, and its words are read.
  *  - app/decode/score-scale.ts is RUN on a stand-in canvas and a hand-moved
  *    clock, so its timing and its final number are read, not guessed.
+ *  - The booking card is RENDERED too: what it asks, and what it does not.
  *  - The quiz, the booking card and /session-booked are read as source text:
- *    who is given which mode, and where the picked time may go.
+ *    who is given which mode, and where a call time may go.
  *
  * The two "not now" groups must never get a booking button. The rule
  * is lib/decode-gate.ts; what it opens on the page is held here and in
@@ -60,7 +61,7 @@ type Marker = { label: string; hit: boolean };
 type Picture = { sign: number; landed: number; ended: boolean; sel: number; view: "score" | "goal" | "after" };
 type Props = {
   score100: number; hits: number; total: number; markers: Marker[] | null; mode: Mode;
-  noTimes?: boolean; cardWaits?: boolean; over?: boolean; together?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
+  noTimes?: boolean; cardWaits?: boolean; over?: boolean; pay?: ReactNode; together?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
 };
 
 const slot = globalThis as { __scorePicture?: Picture };
@@ -92,6 +93,9 @@ async function loadReport(): Promise<{ default: FC<Props>; BookingPlace: FC<{ ch
   }));
 }
 const { default: ScoreReport, BookingPlace } = await loadReport();
+const { default: BookingCard } = (await import(asModule("app/schedule/ScheduleClient.tsx"))) as {
+  default: FC<{ bare?: boolean; existingLeadId?: string; presetThyroid?: string; initial?: { name?: string; phone?: string } }>;
+};
 
 /** The quiz's marker labels, in its order, read off its own list. */
 const LABELS = [...between(QUIZ, "function markers(a: A)", "\n}\n").matchAll(/\{ label: "([^"]+)"/g)].map((m) => m[1]);
@@ -375,13 +379,58 @@ test("no price but the call's own over the button, no promise, no fake urgency, 
   assert.doesNotMatch("when you can start within 30 days", PROMISE);
 });
 
-test("the booking card is where the button lands, with no heading of its own", () => {
-  const html = renderToStaticMarkup(createElement(BookingPlace, null, "the form"));
+/** The booking card in its place, as the quiz hands it to the score. */
+const PAY = createElement(BookingPlace, null, "the card");
+
+test("the booking card's place: where the button lands, with no heading of its own", () => {
+  const html = renderToStaticMarkup(PAY);
   assert.match(html, /^<div id="next-step" tabindex="-1" role="group" aria-label="Book your call"/);
-  assert.equal(words(html), "the form");
+  assert.equal(words(html), "the card");
   assert.match(draw(), /<a href="#next-step" class="scale-cta">/);
-  assert.equal((QUIZ.match(/<BookingPlace onReach=\{reachForm\}>\s*(?:\{resumeNote\}\s*)?\{inOffer\(<ScheduleClient\b/g) ?? []).length, 2, "around each booking card");
-  assert.ok(QUIZ.indexOf("<BookingPlace") > QUIZ.indexOf(") : gatedOut ? ("), "after both not-now branches");
+});
+
+test("she pays in her score card: the card stands there in place of the button, for a woman who can book", () => {
+  for (const at of [undefined, ...moments(3)]) {
+    const html = draw({ pay: PAY }, at);
+    assert.match(html, /<div class="scale-pay co-form"><div id="next-step"/);
+    assert.equal(html.split('id="next-step"').length - 1, 1);
+    assert.doesNotMatch(html, /scale-cta|"scale-go"|href="#next-step"/, "no button that leads to what is there already");
+    assert.ok(words(html).includes(`Book your 1-to-1 call ${CALL_LINE} the card`), "the heading, the cost, then the card");
+  }
+  // Once it sells nothing its own words stay, without the heading over them.
+  const over = draw({ pay: PAY, over: true }, ENDED(3));
+  assert.match(over, /scale-pay/);
+  assert.doesNotMatch(over, /scale-call|scale-cta/);
+  // Nobody else gets it, and it waits for a free time and for the talk at home.
+  for (const mode of ["later", "plain"] as const) assert.equal(draw({ mode, pay: PAY }), draw({ mode }), mode);
+  assert.equal(draw({ pay: PAY, noTimes: true }), draw({ noTimes: true }));
+  assert.equal(draw({ pay: PAY, talkFirst: () => {} }), draw({ talkFirst: () => {} }));
+});
+
+test("the quiz draws one booking card, in one place: her score card, or below it with the offer or with no score", () => {
+  assert.equal((QUIZ.match(/<ScheduleClient\b/g) ?? []).length, 1);
+  assert.equal((QUIZ.match(/<BookingPlace\b/g) ?? []).length, 1);
+  assert.match(QUIZ, /<BookingPlace onReach=\{reachForm\}>\s*\{resumeNote\}\s*\{inOffer\(<ScheduleClient\b/);
+  // The page's own three conditions, run for every combination.
+  const first = (re: RegExp) => {
+    const m = QUIZ.match(re);
+    assert.ok(m, `not found: ${re}`);
+    return m[1];
+  };
+  const when = first(/const payPlace = ([^?]+) \? \(\s*<BookingPlace/);
+  const above = first(/\n\s+pay=\{([^}]+)\}\n/);
+  const below = first(/\) : (offer[^\n]*payPlace : null)\}\n/);
+  assert.match(QUIZ, /\{!noScore && \(\s*<ScoreReport\b/, "the score card is there only with a score");
+  const places = new Function("booking", "askTalk", "noTimes", "cardWaits", "offer", "noScore",
+    `const payPlace = ${when} ? "card" : null; return [noScore ? null : ${above}, ${below}].filter(Boolean).length;`) as (...on: boolean[]) => number;
+  for (let n = 0; n < 64; n++) {
+    const on = Array.from({ length: 6 }, (_, i) => !!(n & (1 << i)));
+    const [booking, askTalk, noTimes, cardWaits] = on;
+    assert.equal(places(...on), booking && !askTalk && !noTimes && !cardWaits ? 1 : 0, JSON.stringify(on));
+  }
+  // Under the pay button in her score card, and nowhere else: the offer and the card alone say it themselves.
+  assert.match(QUIZ, /const COACHING_SEPARATE = "The 3-month coaching is separate\. I tell you its fee on the call, before you decide\.";/);
+  assert.match(QUIZ, /\{!offer && !noScore && !offerOver && <p className="co-small">\{COACHING_SEPARATE\}<\/p>\}/);
 });
 
 test("the button goes straight to the booking card, and there is no time to pick on the way", () => {
@@ -808,7 +857,7 @@ test("the canvas is drawn at two to three pixels a pixel, with no shadow and no 
   assert.doesNotMatch(SCALE, /shadowBlur|\.filter\s*=|^\s*import\b/m);
 });
 
-// ── Tracking, and where the picked time may go ──────────────────────────────
+// ── Tracking, and where a call time may go ──────────────────────────────
 
 test("every event is the one it was: same names, same data, same places", () => {
   const sent = (src: string) =>
@@ -847,32 +896,46 @@ test("the quiz holds no call time: none for the picture, the offer, the booking 
   assert.doesNotMatch(between(QUIZ, 'postWithBotCheck(bot, "/api/quiz-lead", {', "});"), /times/);
 });
 
-test("the booking card keeps the picked time on this device and posts it to be booked: not in an address, an event or another post", () => {
-  for (const m of CARD.matchAll(/pushDL\([^;]*;|persistUserIdentity\([^;]*;|window\.location[^;]*;/g)) assert.doesNotMatch(m[0], /slot|picked/i, m[0]);
-  const posts = [...CARD.matchAll(/fetch\([\s\S]*?\}\)\.catch/g)].map((m) => m[0]);
-  assert.equal(posts.length, 2, "the consent post and the lead post");
-  for (const p of posts) assert.doesNotMatch(p, /\bslot\b|pickedTime/);
-  // It goes with the order she pays, and is kept by itself only when she leaves this browser to pay.
-  assert.match(CARD, /pick\.current = null;\s*if \(isSlot\(slot\)\) \{\s*const \{ utm, \.\.\.adIds \} = readBookingSignals\(\);\s*pick\.current = \{ leadId, slot,/);
-  assert.match(CARD, /chosen=\{\(\) => \(pick\.current \? \{ pick: pick\.current \} : \{\}\)\}\s*beforeLeave=\{\(\) => keepPick\(\)\}/);
-  assert.equal(CARD.split('"/api/call-fee/pick"').length - 1, 1);
-  assert.match(CARD, /window\.location\.href = `\/session-booked\$\{kept \? "" : `\?leadId=\$\{encodeURIComponent\(leadId\)\}`\}`;/);
-  // The one place it is written, and an older one always goes first.
-  const write = between(CARD, "const raw = localStorage.getItem(NATIVE_BOOKING_KEY);", "} catch");
-  assert.ok(write.indexOf("delete (prev as { slot?: string }).slot;") > -1);
-  assert.ok(write.indexOf("delete (prev as { slot?: string }).slot;") < write.indexOf("localStorage.setItem"));
-  assert.match(write, /\.\.\.\(isSlot\(slot\) && \{ slot \}\),/);
-  // A tap on another time after the form was filled is the one that is stored.
-  assert.match(CARD, /const now = JSON\.stringify\(\[f, recordingOk, slot, leadId\]\);\s*if \(saved\.current === now\) \{/);
+test("the booking card asks for nothing she has given: one optional box, never ticked, then the pay button", () => {
+  const given = { name: "Test Name", phone: "9000000000" };
+  // From the quiz, on her link (a first name alone), and with nothing known.
+  for (const initial of [given, { name: "Test" }, undefined]) for (const bare of [true, false]) {
+    const html = renderToStaticMarkup(createElement(BookingCard, { bare, existingLeadId: "dq_test", initial }));
+    const label = JSON.stringify({ initial, bare });
+    const inputs = html.match(/<input\b[^>]*>/g) ?? [];
+    assert.equal(inputs.length, 1, label);
+    assert.match(inputs[0], /type="checkbox"/, label);
+    assert.doesNotMatch(inputs[0], /\bchecked\b|\brequired\b/, label);
+    assert.doesNotMatch(html, /<(?:select|textarea|form)\b|contenteditable/i, label);
+    assert.deepEqual([...html.matchAll(/<button\b[^>]*>([^<]*)/g)].map((m) => m[1]), ["Pay ₹199 and pick your time"], label);
+    assert.doesNotMatch(words(html), /\bname\b|\bnumber\b|e-?mail/i, label);
+    assert.doesNotMatch(html, />\s*Change\s*</, `${label}: no line to correct`);
+    // What is known about her is not shown, nor put in an element of the page.
+    assert.doesNotMatch(html, /Test|9000000000|90x+|dq_test/, label);
+  }
+  // The guard: the text pattern does match a field's label.
+  assert.match("Your name", /\bname\b/i);
 });
 
-test("the booking card's words: her time is its title once she has picked one", () => {
-  assert.match(CARD, /const pickedTime = isSlot\(slot\) \? timeLabel\(slot\) : "";/);
-  assert.match(CARD, /<h1 data-clarity-mask=\{pickedTime \? "true" : undefined\}[^>]*>\s*\{pickedTime \|\| heading\}/, "masked in recordings");
-  assert.match(CARD, /\{pickedTime \? "60 minutes, one to one with Swapnil" : subheading\}/);
-  assert.match(CARD, /timePicked=\{!!pickedTime\}/);
-  assert.match(code(read("app/schedule/PayStep.tsx")), /`Pay \$\{CALL_FEE_TEXT\} and \$\{timePicked \? "book" : "pick your time"\}`/);
-  assert.doesNotMatch(CARD, /Confirm your time|confirm this time/);
+test("the booking card holds no call time: an older one is dropped here and on the server, and none is sent", () => {
+  assert.doesNotMatch(CARD, /pickedTime|isSlot|timeLabel|timePicked|chosen=/);
+  // The two places it names a slot, both to forget one.
+  assert.deepEqual(CARD.match(/^.*\bslot\b.*$/gm)?.map((l) => l.trim()), [
+    "delete (prev as { slot?: string }).slot;",
+    'const body = JSON.stringify({ leadId, slot: "" });',
+  ]);
+  const write = between(CARD, "const raw = localStorage.getItem(NATIVE_BOOKING_KEY);", "} catch");
+  const dropped = write.indexOf("delete (prev as { slot?: string }).slot;");
+  assert.ok(dropped > -1 && dropped < write.indexOf("localStorage.setItem"), "before the key is written");
+  assert.match(write, /\.\.\.\(name && \{ step1: \{ name, phone, email: "" \} \}\),\s*leadId,/, "no email: Cal.com asks for it once");
+  // The server forgets it when she leaves this browser to pay.
+  assert.match(CARD, /beforeLeave=\{\(\) => forgetPick\(\)\}/);
+  assert.equal(CARD.split('"/api/call-fee/pick"').length - 1, 1);
+  const posts = [...CARD.matchAll(/fetch\("([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(posts, ["/api/consent", "/api/quiz-lead", "/api/call-fee/pick"]);
+  assert.match(CARD, /window\.location\.href = `\/session-booked\$\{kept \? "" : `\?leadId=\$\{encodeURIComponent\(leadId\)\}`\}`;/);
+  // Another answer to the recording question is saved again; the same details are not.
+  assert.match(CARD, /const now = JSON\.stringify\(\[name, phone, recordingOk, leadId\]\);\s*if \(saved\.current === now\) \{/);
 });
 
 test("the calendar page asks again before it uses the picked time, and falls back to the normal calendar", () => {

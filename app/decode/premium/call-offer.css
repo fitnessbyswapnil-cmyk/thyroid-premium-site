@@ -183,7 +183,7 @@
   line-height: 1.25;
 }
 
-/* The form or the pay step (app/schedule/ScheduleClient.tsx, PayStep.tsx). Both
+/* The booking card and the pay step (app/schedule/ScheduleClient.tsx, PayStep.tsx). Both
    read the colours named here. The pay step sets its colours inline: the yellow
    comes from --pay-bg, and its dark words from the rule under this one. */
 .co-form {
@@ -191,8 +191,6 @@
   --pay-on: #0b0b0c;
   --pay-ink: var(--co-ink);
   --pay-soft: var(--co-soft);
-  --pay-field: var(--co-card);
-  --pay-edge: #47423a;
   --pay-wrong: #ff9d8f;
   --pay-line-size: 15px;
   margin-top: 18px;
@@ -205,17 +203,7 @@
   min-height: 60px !important;
   font-size: 18px !important;
 }
-.co-form input::placeholder {
-  color: #928b7e;
-  opacity: 1;
-}
-.co-form input:-webkit-autofill {
-  -webkit-text-fill-color: var(--co-ink);
-  caret-color: var(--co-ink);
-  -webkit-box-shadow: 0 0 0 100px var(--co-card) inset;
-  box-shadow: 0 0 0 100px var(--co-card) inset;
-}
-.co-form :is(input, select):focus-visible {
+.co-form input:focus-visible {
   outline: 2px solid var(--co-gold) !important;
   outline-offset: 2px;
 }

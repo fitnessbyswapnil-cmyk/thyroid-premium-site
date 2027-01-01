@@ -18,6 +18,8 @@
  *  - back on her link, her newest quiz as the server reads it decides, and what
  *    her phone kept only while the server has no answer;
  *  - with no free time in the calendar there is nothing to pay for;
+ *  - the pay step stands once: inside her score card, or below it in the offer
+ *    with the 4 books, or alone when she came back with no stored score;
  *  - "Talk at home first." is asked only of a woman who can book and said she
  *    will come alone, and hides the booking until she asks to book;
  *  - the offer with the 4 books stands around the booking card only on a clear
@@ -223,8 +225,8 @@ class Visit {
     if (Array.isArray(at)) return at.flatMap((x) => this.under(x));
     if (!at || typeof at !== "object" || !("props" in at)) return [];
     const el = at as El;
-    // `under` is the line the quiz hands to the score screen ("Change it").
-    return [el, ...this.under(el.props.children), ...this.under(el.props.under)];
+    // Handed to the score screen: `pay`, the pay step, and `under`, "Change it".
+    return [el, ...this.under(el.props.children), ...this.under(el.props.pay), ...this.under(el.props.under)];
   }
   text(at: unknown): string {
     if (Array.isArray(at)) return at.map((x) => this.text(x)).join("");
@@ -553,9 +555,9 @@ test("taps saved before 28-Dec-2026: the budget question is asked again, her oth
 /** What stands under her score: which cards, and what they are told, less her
  *  answers for the sheet and her lead id. */
 const screens = (v: Visit) => {
-  const { score100, hits, markers, talkFirst: ask, under, ...score } = v.card("ScoreReport")!;
+  const { score100, hits, markers, talkFirst: ask, under, pay, ...score } = v.card("ScoreReport")!;
   const { extraAnswers, existingLeadId, onNoPay, ...card } = v.card("ScheduleClient") ?? {};
-  void [score100, hits, markers, under, extraAnswers, existingLeadId, onNoPay];
+  void [score100, hits, markers, under, pay, extraAnswers, existingLeadId, onNoPay];
   return { score, asksToTalk: typeof ask === "function", card, shown: bookingShown(v) };
 };
 
@@ -791,14 +793,31 @@ const ON = { on: true };
 const NO_REPORT = "No, I have not done one";
 const count = (v: Visit, name: string) => v.all().filter((el) => typeof el.type === "function" && el.type.name === name).length;
 
-test("books not offered, or no clear yes: the booking card alone, told nothing about an offer", async () => {
+/** Where the booking card stands: in her score card, or below it. */
+const inScore = (v: Visit) => !!v.card("ScoreReport")?.pay;
+
+test("books not offered, or no clear yes: the pay step alone, inside her score card, told nothing about an offer", async () => {
   for (const books of [{ on: false }, { on: "true" }, { on: 1 }, {}, null, 500, "down", new Promise(() => {})]) {
     const v = new Visit({ books });
     await v.toScore([]);
     assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 0, 1]);
     const card = v.card("ScheduleClient")!;
-    assert.deepEqual([card.bare, typeof card.onNoPay, card.heading, card.rationaleTitle], [false, "function", "Your details", "What does it cost?"]);
+    assert.deepEqual([inScore(v), card.bare, typeof card.onNoPay], [true, true, "function"], "the score card has the heading and the price");
+    assert.match(v.text(v.card("ScoreReport")!.pay), /The 3-month coaching is separate\./);
     assert.equal(v.fetched.filter((u) => u === "/api/books").length, 1);
+  }
+});
+
+test("back on her link: in her score card with a stored score, alone with its own heading without one", async () => {
+  for (const [patternScore, stored] of [[43, true], [null, false]] as const) {
+    const v = new Visit({ link: "dq_1_test", row: { found: true, patternScore } });
+    await v.settle();
+    await v.settle();
+    assert.deepEqual([count(v, "ScoreReport"), count(v, "BookingPlace"), count(v, "ScheduleClient")], [stored ? 1 : 0, 1, 1]);
+    const card = v.card("ScheduleClient")!;
+    assert.deepEqual([inScore(v), card.bare], [stored, stored]);
+    assert.deepEqual([card.heading, card.rationaleTitle], ["Book your 1-to-1 call", "What does it cost?"]);
+    assert.equal(card.existingLeadId, "dq_1_test", "the lead she already is");
   }
 });
 
@@ -811,6 +830,7 @@ test("books offered: the offer once, inside the one place the button lands, with
     assert.deepEqual([offer.noReport, offer.over, offer.id], [noReport, false, undefined], report);
     assert.equal((offer.children as El).props, v.card("ScheduleClient"));
     assert.equal(v.card("ScheduleClient")!.bare, true);
+    assert.equal(inScore(v), false, "below the score, which keeps its button");
     assert.deepEqual([offer.heading, offer.time], ["h1", undefined]);
   }
   const back = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON });
@@ -876,7 +896,7 @@ test("a late yes: the offer comes only while she has not reached the booking car
     if (reached) (v.card("BookingPlace")!.onReach as () => void)();
     say(ON);
     await v.settle();
-    assert.equal(count(v, "CallOffer"), reached ? 0 : 1);
+    assert.deepEqual([count(v, "CallOffer"), count(v, "ScheduleClient"), inScore(v)], reached ? [0, 1, true] : [1, 1, false]);
   }
 });
 

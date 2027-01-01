@@ -167,25 +167,22 @@ test("the calendar page formats the slot in India time", () => {
 });
 
 test("one step model from the score to the calendar", () => {
-  // The place of the booking card. The calendar under her score leads to it,
-  // so it has no heading and counts no steps.
+  // The place of the booking card, in her score card or below it: it has no
+  // heading and counts no steps.
   const score = code(read("app/decode/ScoreReport.tsx"));
   const at = score.indexOf("export function BookingPlace(");
   assert.ok(at > -1, "BookingPlace was not found; rewrite this test, do not delete it");
   // Read to the end of the function: its closing brace is the first one in column 0.
   const next = score.slice(at, score.indexOf("\n}", at));
-  assert.match(next, /id="next-step"/, "a tapped time lands here");
+  assert.match(next, /id="next-step"/, "the button lands here");
   assert.doesNotMatch(next, /<ol|<ul|<li|\.map\(|You are here|Send your report|Get your answer/);
 
-  // The booking card on every result screen: the same words on each, and no
-  // counter. It said "Step 1 of 3" until 9-Dec-2026, then "Step 2 of 3" until
-  // 11-Dec-2026.
+  // One booking card for every result that may book, and no counter on it. It
+  // said "Step 1 of 3" until 9-Dec-2026, then "Step 2 of 3" until 11-Dec-2026.
   const quiz = code(read("app/decode/DecodeQuiz.tsx"));
   const uses = (quiz.match(/<ScheduleClient\b/g) ?? []).length;
-  // Two since 24-Dec-2026: the "not now" screen offers no booking any more.
-  assert.equal(uses, 2, "the two eligible result screens each carry a booking card");
-  // Every card takes its shared words from the one object, and none sets a
-  // counter of its own, so the counter cannot differ between results.
+  assert.equal(uses, 1, "one booking card");
+  // It takes its words from the one object and sets no counter of its own.
   assert.equal((quiz.match(/<ScheduleClient\s+\{\.\.\.BOOKING_CARD\}/g) ?? []).length, uses);
   assert.doesNotMatch(quiz, /\beyebrow=/, "no booking card passes its own eyebrow");
   const cardAt = quiz.indexOf("const BOOKING_CARD = {");
@@ -193,7 +190,10 @@ test("one step model from the score to the calendar", () => {
   const card = quiz.slice(cardAt, quiz.indexOf("} as const;", cardAt));
   // Since 11-Dec-2026 the card carries no counter.
   assert.match(card, /\n  eyebrow: "",\n/);
-  assert.match(card, /\n  heading: "Your details",\n/);
+  assert.match(card, /\n  heading: "Book your 1-to-1 call",\n/);
+  // It asks for no details, so it does not send her to check any.
+  assert.doesNotMatch(card, /details|name|number|e-?mail/i);
+  assert.match(card, /You pick your time after you pay\./);
   // And no second count anywhere in the quiz: that line is the only
   // "Step N of M". The question screens said "Step 1 of 2" until 30-Nov.
   assert.equal(quiz.match(/Step \d+ of \d+/g), null, "the quiz carries no step counter");
@@ -243,8 +243,8 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   assert.doesNotMatch(live, /payment is already received|session is already paid for|Nothing more to pay/i);
   assert.doesNotMatch(live, /cal\.com\//, "no direct cal.com links on the site (C6)");
   assert.doesNotMatch(live, /d\.paid/, "the resume screen does not read Paid");
-  // Both booking cards say what the call costs and that the coaching is
-  // separate, from the one shared object. They name no coaching amount: that
+  // The booking card says what the call costs and that the coaching is
+  // separate. It names no coaching amount: that
   // fee depends on her plan, and he tells her on the call. The words are held
   // in lib/score-screen.test.ts.
   const card = live.slice(live.indexOf("const BOOKING_CARD = {"), live.indexOf("} as const;", live.indexOf("const BOOKING_CARD = {")));

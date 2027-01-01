@@ -153,7 +153,8 @@ class Visit {
     if (Array.isArray(at)) return at.flatMap((x) => this.under(x));
     if (!at || typeof at !== "object" || !("props" in at)) return [];
     const el = at as El;
-    return [el, ...this.under(el.props.children)];
+    // `pay`: the booking card, handed to the score card as a prop.
+    return [el, ...this.under(el.props.children), ...this.under(el.props.pay)];
   }
   private text(at: unknown): string {
     if (Array.isArray(at)) return at.map((x) => this.text(x)).join("");
@@ -210,10 +211,12 @@ test("not now for money and not now for timing give the same dataLayer, event fo
   const money = new Visit();
   await money.toScore(MONEY);
   assert.deepEqual(gateEvents(money), [{ event: "decode_gate_nurture" }], "once, with nothing beside the name");
+  assert.ok(!money.shows("ScheduleClient") && !money.shows("BookingPlace"), "she is not offered the call");
   for (const answer of NURTURE_TIMING_ANSWERS) {
     const timing = new Visit();
     await timing.toScore([answer]);
     assert.deepEqual(timing.layer, money.layer, answer);
+    assert.ok(!timing.shows("ScheduleClient") && !timing.shows("BookingPlace"), answer);
   }
   const both = new Visit();
   await both.toScore([...MONEY, NURTURE_TIMING_ANSWERS[0]]);

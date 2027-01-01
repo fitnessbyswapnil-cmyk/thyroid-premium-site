@@ -27,7 +27,7 @@ const kept = (line: string) =>
  * own width from the window, so its parent must be centred in the window.
  *
  * Once she cannot pay (over), only the children are left, in the same place, so
- * what she typed there stays.
+ * what they show stays.
  *
  * The look is in app/decode/premium/call-offer.css. It needs no other
  * stylesheet, and sets the colours the pay step reads (--pay-*).

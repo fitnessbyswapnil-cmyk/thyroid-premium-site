@@ -132,7 +132,7 @@
   box-shadow: 0 0 0 100px var(--n-card) inset;
 }
 
-/* ── The booking card: ivory paper, sand cards, white fields ──────────────
+/* ── The booking card: ivory paper, sand cards ───────────────────────────
    ScheduleClient.tsx sets these inline, so each needs !important. The three
    :has() steps are its outer block, its column and its form card. */
 .theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> div > div > .recording-ok) {
@@ -160,15 +160,7 @@
   border: 0 !important;
   background: var(--n-paper-card) !important;
 }
-/* Her name and number, already given: one quiet line on the paper. */
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) > div:has(> [data-clarity-mask]) {
-  border-color: transparent !important;
-  background: var(--n-paper);
-}
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) input::placeholder {
-  color: #756a60;
-}
-.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) :is(input, select):focus-visible {
+.theme-clinic.decode-premium.look-night.decode-quiz-page #quiz div:has(> .recording-ok) input:focus-visible {
   outline: 2px solid #0e0d0c !important;
   outline-offset: 2px;
 }

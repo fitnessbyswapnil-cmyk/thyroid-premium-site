@@ -2,12 +2,13 @@
  * lib/consent.ts and the recording question on the booking card (CALL-02).
  *
  * The row builder and the insert run for real, the insert on the real SQL
- * against node:sqlite. The card, the route and the booked page are read as
- * source text, as every app/ file is. Fake identities only. Run: `npm test`
+ * against node:sqlite. What the card saves at the pay tap is cut out and run;
+ * the rest of the card, the route and the booked page are read as source text. Fake identities only. Run: `npm test`
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import type { D1Database, D1PreparedStatement } from "./ledger.ts";
 import {
   CONSENTS_DDL,
@@ -334,12 +335,36 @@ test("the card shows the question from CONSENT_WORDING, unticked, optional", () 
   assert.doesNotMatch(CARD, /ConsentNote|consent-note/);
 });
 
-test("an unticked box does not stop the booking", () => {
-  const from = CARD.indexOf("const e: Partial<Record<keyof Form, string>> = {};");
-  const to = CARD.indexOf('setFormErr("");', from);
+test("an unticked box does not stop the booking: what the pay tap saves, run with the box empty and ticked", () => {
+  const from = CARD.indexOf("const save = ");
+  const to = CARD.indexOf(";\n\n  /** Runs on every tap", from);
   assert.ok(from > 0 && to > from);
-  assert.doesNotMatch(CARD.slice(from, to), /recordingOk/, "the answer is not part of validation");
+  const js = ts.transpile(CARD.slice(from, to), { target: ts.ScriptTarget.ES2022 });
+  for (const recordingOk of [false, true]) {
+    const posts: { url: string; body: unknown }[] = [];
+    const events: string[] = [];
+    const kept = new Map<string, string>();
+    const env: Record<string, unknown> = {
+      name: "Test", phone: PHONE, leadId: LEAD, existingLeadId: LEAD, recordingOk, extraAnswers: {}, NATIVE_BOOKING_KEY: "booking",
+      setFormErr() {}, persistUserIdentity() {}, keepBookingLead() {}, handoffStore: () => null,
+      getUtmParams: () => ({}), getFbclid: () => "", getVisitorId: () => "",
+      pushDL: (e: { event: string }) => void events.push(e.event),
+      localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) },
+      fetch: async (url: string, init: { body: string }) => void posts.push({ url, body: JSON.parse(init.body) }),
+    };
+    const save = new Function(...Object.keys(env), `${js}\nreturn save;`)(...Object.values(env)) as () => unknown;
+    assert.equal(save(), true, "she goes on to pay");
+    assert.deepEqual(posts, [{ url: "/api/consent", body: { leadId: LEAD, kind: "call_recording", granted: recordingOk, phone: PHONE } }]);
+    assert.equal(JSON.parse(kept.get("booking")!).recordingOk, recordingOk);
+    assert.deepEqual(events, ["schedule_lead_captured", "schedule_free_booking_started"]);
+  }
   assert.doesNotMatch(code(CARD), /if \(!recordingOk\)/);
+});
+
+test("the recording question is the only field on the card: nothing from the quiz is asked again", () => {
+  const live = code(CARD);
+  assert.equal([...live.matchAll(/<(?:input|select|textarea)\b/g)].length, 1);
+  assert.doesNotMatch(live, /sch-(?:name|email|phone|thyroid)|autoComplete|inputMode/);
 });
 
 test("the card posts her answer both ways, before the calendar opens, and does not wait for it", () => {
@@ -354,7 +379,7 @@ test("the card posts her answer both ways, before the calendar opens, and does n
   assert.doesNotMatch(CARD.slice(CARD.lastIndexOf("\n", at), at), /await|if \(/, "not awaited, not conditional");
   assert.ok(at < CARD.indexOf("window.location.href = `/session-booked"), "sent before the navigation");
   // A tick changed after the first tap is posted again.
-  assert.match(CARD, /const now = JSON\.stringify\(\[f, recordingOk, slot, leadId\]\);/);
+  assert.match(CARD, /const now = JSON\.stringify\(\[name, phone, recordingOk, leadId\]\);/);
 });
 
 // ── The route ───────────────────────────────────────────────────────────────
