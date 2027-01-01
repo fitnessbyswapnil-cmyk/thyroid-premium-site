@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { NURTURE_INSTAGRAM_URL, NURTURE_MONEY_RETURN_PATH } from "../../lib/decode-gate";
 import { OFFER_VIDEO } from "../../lib/call-videos";
-import { calendarWeeks, timeParts } from "../../lib/free-times";
 import { CALL_FEE_TEXT } from "../lib/pricing";
 import TalkFirst from "./TalkFirst";
 import { startScale, type ScaleHandle } from "./score-scale";
@@ -15,11 +14,10 @@ import { startScale, type ScaleHandle } from "./score-scale";
  * answers shows its name, pushes the pointer to the right and shrinks the
  * flame. The pointer stops at her score. Holding the flame shows the goal.
  * Under the picture come the signs as chips with one line each, then, when she
- * can book, a calendar of the open call times. One tap on a time takes her to
- * the booking form, where she pays. Only when the times could not be read is
- * there a button to that form instead. Where the quiz asks for it, "Talk at home
- * first." (TalkFirst.tsx) stands there until she asks for the times. With no free
- * time in the calendar there is neither: "New times open soon".
+ * can book, one button to the booking card below, where the offer stands and she
+ * pays. She picks her time after paying. Where the quiz asks for it, "Talk at home
+ * first." (TalkFirst.tsx) stands there until she asks to book. With no free time
+ * in the calendar there is neither: "New times open soon".
  *
  * The canvas is drawn by score-scale.ts. This file holds the words and what
  * she can tap. The look is in premium/score-scale.css.
@@ -67,13 +65,13 @@ type Picture = {
   landed: number;
   ended: boolean;
   sel: number;
-  view: "score" | "goal" | "after" | "booked";
+  view: "score" | "goal" | "after";
 };
 const START: Picture = { sign: -1, landed: 0, ended: false, sel: -1, view: "score" };
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** To the booking form (BookingPlace), with the keyboard's place in it. False when it is not on the page. */
+/** To the booking card (BookingPlace), with the keyboard's place in it. False when it is not on the page. */
 function goToForm(): boolean {
   const el = document.getElementById("next-step");
   el?.focus({ preventScroll: true });
@@ -99,24 +97,19 @@ type Props = {
   total: number;
   /** null when she came back from the WhatsApp link: the score survives, her taps do not. */
   markers: Marker[] | null;
-  /** "book": the calendar. "later": the way back for when she
+  /** "book": the button to the booking card. "later": the way back for when she
    *  can start. "plain": the picture only. */
   mode: "book" | "later" | "plain";
-  /** The open call times, UTC ISO, earliest first. */
-  times: string[];
-  /** The calendar holds no free time: one line in place of it. */
+  /** The calendar holds no free time: one line in place of the button. */
   noTimes?: boolean;
-  /** The times could not be read: a button to the booking form in place of the calendar. */
-  unread?: boolean;
-  /** The time she picked, or "". */
-  picked: string;
-  onPick(iso: string): void;
-  /** Every time in `times` has passed since the page was opened. */
-  onNoneLeft?(): void;
-  /** She said someone at home decides with her: one line above the times. */
+  /** The booking card is not on the page yet: no button to it. */
+  cardWaits?: boolean;
+  /** She has no pay button any more, and the booking card says why: nothing here books. */
+  over?: boolean;
+  /** She said someone at home decides with her: one line above the button. */
   together?: boolean;
   /** Set while she is asked to talk at home first ("book" only): that block
-   *  stands in place of the calendar. Called when she asks for the times. */
+   *  stands in place of the button. Called when she asks to book. */
   talkFirst?: () => void;
   /** Her budget answer, for the message that block opens. Not shown here. */
   range?: string;
@@ -129,21 +122,14 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, onPick, onNoneLeft, together, talkFirst, range, under }: Props) {
+function Scale({ score100, hits, markers, mode, noTimes, cardWaits, over, together, talkFirst, range, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const callRef = useRef<HTMLDivElement>(null);
-  const byArrow = useRef(false);
   const handleRef = useRef<ScaleHandle | null>(null);
   const [pic, setPic] = useState(START);
-  // The calendar day she tapped, and how often a tap has asked for the form.
-  const [tappedDay, setTappedDay] = useState("");
-  const [goes, setGoes] = useState(0);
-  // Set when she taps a time that has passed since the page was opened: only
-  // later times are shown from then on.
-  const [after, setAfter] = useState(0);
 
   // The signs found, in the order the picture reveals them: last in the list first.
   const found = markers ? markers.filter((m) => m.hit).reverse() : null;
@@ -200,9 +186,8 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
     });
   }, [pic.sel]);
 
-  // The times take the place of "Talk at home first." when she asks for them:
-  // the chosen day (or, with none, the booking button) gets the focus, and the
-  // page glides until the calendar is at the top.
+  // The booking button takes the place of "Talk at home first." when she asks to
+  // book: it gets the focus, and the page glides until its card is at the top.
   const asking = mode === "book" && !!talkFirst;
   const wasAsking = useRef(false);
   useEffect(() => {
@@ -211,15 +196,9 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
     wasAsking.current = false;
     if (mode !== "book") return;
     const call = callRef.current;
-    const first = call?.querySelector<HTMLElement>(".scale-day input:checked") ?? call?.nextElementSibling?.querySelector("a");
-    first?.focus({ preventScroll: true });
+    call?.nextElementSibling?.querySelector("a")?.focus({ preventScroll: true });
     call?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }, [asking, mode]);
-
-  // A tapped time: the page glides to the booking form, which now shows it.
-  useEffect(() => {
-    if (goes) goToForm();
-  }, [goes]);
 
   const hold = (on: boolean) => {
     if (!pic.ended || !signs || on === (pic.view === "goal")) return;
@@ -227,34 +206,15 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
     setPic((x) => ({ ...x, view: on ? "goal" : "after" }));
   };
 
-  const stillOpen = (iso: string) => Date.parse(iso) > Date.now();
-  const pickTime = (iso: string) => {
-    if (!stillOpen(iso)) {
-      setAfter(Date.now());
-      if (!times.some(stillOpen)) onNoneLeft?.();
-      return;
-    }
-    onPick(iso);
-    handleRef.current?.booked();
-    setPic((x) => ({ ...x, view: "booked" }));
-  };
-
-  const weeks = calendarWeeks(times.filter((t) => Date.parse(t) > after));
-  const openDays = weeks.flat().filter((d) => d.times.length > 0);
-  const day = openDays.find((d) => d.label === tappedDay) ?? openDays.find((d) => d.times.includes(picked)) ?? openDays[0];
-
-  // With no open time left, a time she picked is not hers any more.
-  const booked = pic.view === "booked" && !noTimes;
   const count = pic.sign + 1;
   const head =
     pic.view === "goal" ? "This is the goal."
-    : booked ? "Your time is picked."
     : pic.ended ? (signs === 0 ? "No signs found." : signs === 1 ? "1 sign slows fat loss." : `${signs} signs slow fat loss.`)
     : pic.sign < 0 ? "Full fat burning."
     : names ? names[pic.sign]
     : `${count} ${count === 1 ? "sign" : "signs"} found.`;
   const sub =
-    !pic.ended || !signs || booked ? ""
+    !pic.ended || !signs ? ""
     : pic.view === "goal" ? "Healthy thyroid. More fat burning."
     : pic.view === "after" && mode !== "plain" ? "The call is where we plan the way there."
     : "Hold the flame to see the goal.";
@@ -304,14 +264,14 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
       {/* The quiz's own live region speaks the score once, so this moving copy is silent. */}
       <div className="scale-say scale-rise" aria-hidden="true" data-clarity-mask="true">
         {/* A new key replays the entrance for each new headline. */}
-        <p key={`${head}${booked ? picked : ""}`} className="scale-head">{head}</p>
+        <p key={head} className="scale-head">{head}</p>
         <p className="scale-sub">{sub}</p>
       </div>
       <p className="sr-only" aria-live="polite">
         {pic.view === "goal" ? "This is the goal. Healthy thyroid. More fat burning." : ""}
       </p>
 
-      {/* Signs and times are radios, drawn as chips. */}
+      {/* Signs are radios, drawn as chips. */}
       {names && lines && signs > 0 && (
         <>
           <div ref={railRef} className="scale-signs scale-rise" role="radiogroup" aria-label="Signs found in your answers" data-clarity-mask="true">
@@ -335,7 +295,7 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
       )}
 
       {/* His offer video, when the file exists: one closed row between the
-          score and the times. Nothing loads or plays until she opens it. */}
+          score and the booking button. Nothing loads or plays until she opens it. */}
       {mode === "book" && OFFER_VIDEO && (
         <details className="scale-video">
           <summary>How the 90 days work</summary>
@@ -343,67 +303,21 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
         </details>
       )}
 
-      {asking && <TalkFirst range={range} onTimes={talkFirst} />}
-      {!asking && mode !== "plain" && (
+      {asking && <TalkFirst range={range} onBook={talkFirst} />}
+      {!asking && mode !== "plain" && !(mode === "book" && over && !noTimes) && (
         <>
           <div ref={callRef} className="scale-call">
-            <h3>{mode === "book" ? (noTimes ? "New times open soon" : "Pick your call time") : signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
+            <h3>{mode === "book" ? (noTimes ? "New times open soon" : "Book your 1-to-1 call") : signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
             {mode === "later" && <p>I answer that on the call, when you can start within 30 days.</p>}
             {mode === "book" && !noTimes && <p>60 minutes, {CALL_FEE_TEXT}</p>}
             {!noTimes && mode === "book" && together && (
               <p className="scale-together">You decide together. Pick a time when they can join for 15 minutes.</p>
             )}
-            {mode === "book" && day && (
-              <div className="scale-cal" data-clarity-mask="true">
-                <div className="scale-week" aria-hidden="true">
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <span key={d}>{d}</span>)}
-                </div>
-                <div className="scale-days" role="radiogroup" aria-label="Days">
-                  {weeks.flat().map((d, n) => (
-                    <label key={d.label} className="scale-day">
-                      <input
-                        type="radio"
-                        name="scale-day"
-                        value={n}
-                        aria-label={d.label}
-                        disabled={!d.times.length}
-                        checked={d === day}
-                        onChange={() => setTappedDay(d.label)}
-                      />
-                      <span>{(n === 0 || d.date === 1) && <small>{d.month}</small>}{d.date}</span>
-                    </label>
-                  ))}
-                </div>
-                <div className="scale-times" role="radiogroup" aria-label={`Open call times, ${day.label}`}>
-                  {day.times.map((iso, n) => (
-                    <label key={iso} className="scale-time">
-                      {/* A tap goes to the form. The arrow keys only move the choice; Enter or Space goes. */}
-                      <input
-                        type="radio"
-                        name="scale-time"
-                        value={n}
-                        checked={picked === iso}
-                        onChange={() => pickTime(iso)}
-                        onKeyDown={(e) => {
-                          byArrow.current = e.key.startsWith("Arrow");
-                          if (e.key !== "Enter") return;
-                          pickTime(iso);
-                          if (stillOpen(iso)) setGoes((x) => x + 1);
-                        }}
-                        onKeyUp={() => { byArrow.current = false; }}
-                        onClick={() => { if (!byArrow.current && stillOpen(iso)) setGoes((x) => x + 1); }}
-                      />
-                      <span>{timeParts(iso).time}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
-          {(mode === "later" || (!noTimes && !day && (unread || after > 0))) && <div className="scale-go">
+          {(mode === "later" || (!noTimes && !cardWaits)) && <div className="scale-go">
             {mode === "book" ? (
               <a href="#next-step" className="scale-cta" onClick={(e) => { if (goToForm()) e.preventDefault(); }}>
-                <span>Pay {CALL_FEE_TEXT} and pick your time</span>
+                <span>Book my call</span>
               </a>
             ) : (
               <a href={NURTURE_MONEY_RETURN_PATH} className="scale-cta scale-cta--quiet">
@@ -433,10 +347,10 @@ function Scale({ score100, hits, markers, mode, times, noTimes, unread, picked, 
   );
 }
 
-/** Around the booking form: where a tapped time and the score screen's button land.
+/** Around the booking card: where the score screen's button lands.
  *  Drawn only for a booking: a gated woman (lib/decode-gate.ts) sees none.
  *  onReach runs when it has come up to the middle of her screen, or the focus is
- *  in it. Before the times are in, its top already shows at the foot of the screen. */
+ *  in it. */
 export function BookingPlace({ onReach, children }: { onReach?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

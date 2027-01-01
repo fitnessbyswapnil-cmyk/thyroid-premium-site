@@ -84,7 +84,6 @@ import {
   normalizeGateOutcome,
   type GateOutcome,
 } from "@/lib/decode-gate";
-import { isSlot, timeLabel } from "@/lib/free-times";
 import { STORIES } from "@/app/components/VideoTestimonial";
 import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-progress";
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
@@ -337,7 +336,7 @@ const RESUME_NOTE =
 const BOOKING_CARD = {
   wrapper: "div",
   eyebrow: "",
-  heading: "Pick your time",
+  heading: "Your details",
   subheading: `Check your name and number, then pay ${CALL_FEE_TEXT}. Your calendar opens next, with them already filled in.`,
   ctaBg: "var(--clinic-red)",
   rationaleTitle: "What does it cost?",
@@ -469,15 +468,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [remembered, setRemembered] = useState<GateOutcome | "">("");
   // Her row says "No" to the thyroid question: the pay step asks her once first.
   const [saidNoThyroid, setSaidNoThyroid] = useState(false);
-  // The open call times (UTC ISO) from /api/free-times, and the one she
-  // tapped under her score. `picked` goes to the booking card and nowhere else.
-  // `noTimes`: the calendar was read and holds no free time.
-  // `unread`: it was asked for and gave no answer she can use.
-  const [times, setTimes] = useState<string[]>([]);
+  // The calendar was read (/api/free-times) and holds no free time.
   const [noTimes, setNoTimes] = useState(false);
-  const [unread, setUnread] = useState(false);
-  const [picked, setPicked] = useState("");
-  // She has asked for the times under "Talk at home first."
+  // She has asked to book under "Talk at home first."
   // (talksAtHomeFirst). A fresh quiz starts without it.
   const [talked, setTalked] = useState(false);
   const timesAsked = useRef(false);
@@ -713,14 +706,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
-  // What sits under the score picture: the calendar of open call times;
+  // What sits under the score picture: the button to the booking card;
   // the "when you can start within 30 days" line; or nothing.
   const mode = booking ? "book" : gatedOut && !already ? "later" : "plain";
-  // Open call times, asked for once: at the gate, so they are ready when her
-  // score is, or on a return visit when her score is known. Only for a woman
-  // who is offered the booking. Any failure leaves the list empty, which hides
-  // the calendar and keeps the booking. An empty list that is not a failure is a
-  // full calendar: nothing to pay for yet.
+  // Whether any call time is open, asked once: at the gate, so the answer is
+  // there when her score is, or on a return visit when her score is known. Only
+  // for a woman who is offered the booking. Any failure keeps the booking. An
+  // empty list that is not a failure is a full calendar: nothing to pay for yet.
   const wantTimes = atGate
     ? gateOutcome({ timing: a.timing, budget: a.budget }) === "eligible"
     : booking && !resumeLoading && !noScore;
@@ -729,21 +721,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     timesAsked.current = true;
     const stop = new AbortController();
     const limit = window.setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
-    let answered = false;
     fetch("/api/free-times", { signal: stop.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { times?: unknown; failed?: boolean } | null) => {
-        const open = Array.isArray(d?.times) ? d.times.filter(isSlot) : [];
-        const full = Array.isArray(d?.times) && d.times.length === 0 && !d.failed;
-        answered = open.length > 0 || full;
-        setTimes(open);
-        setNoTimes(full);
+        setNoTimes(Array.isArray(d?.times) && d.times.length === 0 && !d.failed);
       })
       .catch(() => {})
-      .finally(() => {
-        window.clearTimeout(limit);
-        setUnread(!answered);
-      });
+      .finally(() => window.clearTimeout(limit));
   }, [wantTimes]);
   // Whether the 4 books are offered, asked for once: with the call times, or as
   // soon as her link opens.
@@ -757,27 +741,21 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     });
   }, [wantBooks]);
   // On her link the booking card waits for that answer, so it is drawn once, with
-  // the offer or without it. A picked time, or the button that stands in for the
-  // calendar, needs the card at once.
-  const cardWaits = resumed && !booksHeard && !picked && !unread;
-  // Her time comes first, then her details and the payment: while there are
-  // times to pick, the card waits for her tap. With no list to pick from
-  // (unread, or no score on the screen) the card stands, and she picks after
-  // paying.
-  const picksFirst = booking && !noScore && !picked && !unread;
+  // the offer or without it.
+  const cardWaits = resumed && !booksHeard;
   // With no open time left her score says so and the card goes. With no score on
   // the screen the card stays, and its pay step says it.
   const noPay = useCallback((why: NoPay) => {
     setOfferOver(true);
-    if (why === "no_times" && !noScore) { setTimes([]); setNoTimes(true); }
+    if (why === "no_times" && !noScore) setNoTimes(true);
   }, [noScore]);
   // Someone at home decides with her: the score screen asks her to pick a time
   // they can join. A return visit has no taps, so it reads the answer this
   // device kept at the gate. It changes no gate: she can always book.
   const together = partnerAskedAfter(a) !== null || (resumed && decidesTogether(recallMoneyDecision()));
   // She can book and said she will come alone: her score asks her to talk at
-  // home first, and everything under it that books waits until she asks for
-  // the times. A return visit has no taps, so it is never asked there.
+  // home first, and everything under it that books waits until she asks to
+  // book. A return visit has no taps, so it is never asked there.
   const askTalk = talksAtHomeFirst({ canBook: booking, asked: a, answer: a.partner, talked });
   // `ticked`: the gate's box, handed in by the form. Nothing below runs
   // without it, and it is what the post reports as her consent.
@@ -1262,7 +1240,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
      *  the answer about her report is the one this device kept, if any. */
     const inOffer = (card: React.ReactNode) =>
       offer ? (
-        <CallOffer heading="h1" time={picked && timeLabel(picked)} noReport={a.report ? !hasReport : recallNoReport()} over={offerOver}>{card}</CallOffer>
+        <CallOffer heading="h1" noReport={a.report ? !hasReport : recallNoReport()} over={offerOver}>{card}</CallOffer>
       ) : card;
     return (
       <Shell announce={announce}>
@@ -1283,12 +1261,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             total={MARKER_COUNT}
             markers={resumed ? null : ms}
             mode={mode}
-            times={times}
             noTimes={noTimes}
-            unread={unread}
-            picked={picked}
-            onPick={setPicked}
-            onNoneLeft={() => setUnread(true)}
+            cardWaits={cardWaits}
+            over={offerOver}
             together={together}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
             range={a.budget}
@@ -1332,7 +1307,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           // "Not right now" to the budget question (lib/decode-gate.ts). The
           // coaching is paid and she has said she cannot invest now, so there
           // is no booking here at all: no scheduler, nothing to pay, and
-          // ScoreReport's "plain" mode shows no times and no button. She
+          // ScoreReport's "plain" mode shows no button. She
           // gets a thank-you, free help, and the way back to /decode for when
           // she is ready. No price.
           // Links carry colour and underline in style (globals.css link reset);
@@ -1428,10 +1403,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           </div>
         ) : askTalk || noTimes ? (
           // ScoreReport is asking her to talk at home first: the booking
-          // card comes when she asks for the times. Or it is telling
+          // card comes when she asks to book. Or it is telling
           // her that new times open soon: there is no booking until then.
           null
-        ) : cardWaits || picksFirst ? null : hasReport ? (
+        ) : cardWaits ? null : hasReport ? (
           <BookingPlace onReach={reachForm}>
             {inOffer(<ScheduleClient
               {...BOOKING_CARD}
@@ -1439,9 +1414,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               existingLeadId={leadId || undefined}
               initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
               extraAnswers={bookingAnswers}
-              slot={picked || undefined}
               bare={offer}
-              onNoPay={offer ? noPay : undefined}
+              onNoPay={noPay}
             />)}
           </BookingPlace>
         ) : (
@@ -1453,9 +1427,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               existingLeadId={leadId || undefined}
               initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
               extraAnswers={bookingAnswers}
-              slot={picked || undefined}
               bare={offer}
-              onNoPay={offer ? noPay : undefined}
+              onNoPay={noPay}
             />)}
           </BookingPlace>
         )}
