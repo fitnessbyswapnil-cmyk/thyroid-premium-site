@@ -275,7 +275,7 @@ async function journey(budget: string, score: number): Promise<Sent> {
   for (const store of [session, null]) {
     const card = {
       name: "Test", phone: PHONE, existingLeadId: leadId, leadId, extraAnswers: posted,
-      recordingOk: true, NATIVE_BOOKING_KEY, keepBookingLead, handoffStore: () => store, pushDL: analytics.pushDL, ...ads, window: win,
+      NATIVE_BOOKING_KEY, keepBookingLead, handoffStore: () => store, pushDL: analytics.pushDL, ...ads, window: win,
       persistUserIdentity: NOTHING, setFormErr: NOTHING, setOpening: NOTHING, setNotNow: NOTHING, TRY_AGAIN_TEXT: "",
     };
     assert.equal((cut(CARD, "const save = ", ";\n\n  /** Runs on every tap", card) as () => unknown)(), true);

@@ -460,7 +460,7 @@ test("her details are saved before a way out too, and a refused form stops it", 
 const KEY = "thyroid_native_booking";
 const SLOT = "2026-12-30T05:30:00.000Z";
 
-async function card(props: Obj = {}, phone: Phone = {}): Promise<Screen & { step(): Obj; tick(ok: boolean): void }> {
+async function card(props: Obj = {}, phone: Phone = {}): Promise<Screen & { step(): Obj }> {
   const component = await load("app/schedule/ScheduleClient.tsx");
   const screen = new Screen(component, {
     wrapper: "div", eyebrow: "", existingLeadId: LEAD, presetThyroid: "Yes, hypothyroid and on medication",
@@ -469,18 +469,16 @@ async function card(props: Obj = {}, phone: Phone = {}): Promise<Screen & { step
   return Object.assign(screen, {
     /** What the card hands to the pay step. */
     step: () => screen.find((el) => typeof el.type === "function" && el.type.name === "PayStep", "the pay step").props,
-/** Her answer to the recording question. */
-    tick: (ok: boolean) => { (screen.id("sch-recording-ok").props.onChange as (e: Obj) => void)({ target: { checked: ok } }); screen.render(); },
   });
 }
 const before = (v: { step(): Obj; render(): void }) => { const ok = (v.step().beforePay as () => unknown)(); v.render(); return ok; };
 const answer = (v: { step(): Obj; render(): void }, s: Obj) => { (v.step().onState as (s: Obj) => void)(s); v.render(); };
 
-test("the card asks for nothing she has given: one unticked recording question, then the pay step with her lead id", async () => {
+test("the card asks for nothing: no field and no tick box, only the pay step with her lead id", async () => {
   for (const props of [{}, { bare: true }, { initial: { name: "Test" } }, { initial: undefined }, { presetThyroid: undefined }]) {
     const v = await card(props);
     const fields = v.all().filter((el) => ["input", "select", "textarea"].includes(String(el.type)));
-    assert.deepEqual(fields.map((el) => [el.props.id, el.props.type, el.props.checked]), [["sch-recording-ok", "checkbox", false]], JSON.stringify(props));
+    assert.deepEqual(fields, [], JSON.stringify(props));
     assert.deepEqual(v.buttons, [], "no Change, and no button before the pay step's own");
     assert.doesNotMatch(v.text(), /Test|90000|email|WhatsApp number/i);
     assert.equal(v.step().leadId, LEAD);
@@ -491,20 +489,16 @@ test("the card asks for nothing she has given: one unticked recording question, 
 });
 
 test("before she pays the card saves what it always saved, in the same order, and opens nothing", async () => {
-  for (const ok of [false, true]) {
-    const v = await card();
-    if (ok) v.tick(true);
-    assert.equal(before(v), true);
-    assert.deepEqual(v.did, ["identity", "event schedule_lead_captured", "POST /api/consent", "event schedule_free_booking_started"]);
-    assert.deepEqual(v.posts, [
-      { url: "/api/consent", body: { leadId: LEAD, kind: "call_recording", granted: ok, phone: "9000000001" } },
-    ]);
-    const kept = JSON.parse(v.local.map.get(KEY)!) as Obj;
-    assert.deepEqual(kept.step1, { name: "Test Woman", phone: "9000000001", email: "" });
-    assert.deepEqual([kept.leadId, kept.recordingOk], [LEAD, ok]);
-    assert.equal(v.session.map.get("booking_lead_id"), LEAD);
-    assert.equal(v.location.href, "", "the calendar opens only on the server's answer");
-  }
+  const v = await card();
+  assert.equal(before(v), true);
+  assert.deepEqual(v.did, ["identity", "event schedule_lead_captured", "event schedule_free_booking_started"]);
+  assert.deepEqual(v.posts, []);
+  const kept = JSON.parse(v.local.map.get(KEY)!) as Obj;
+  assert.deepEqual(kept.step1, { name: "Test Woman", phone: "9000000001", email: "" });
+  assert.equal(kept.leadId, LEAD);
+  assert.ok(!("recordingOk" in kept), "she was not asked, so no answer is kept");
+  assert.equal(v.session.map.get("booking_lead_id"), LEAD);
+  assert.equal(v.location.href, "", "the calendar opens only on the server's answer");
 });
 
 test("with no name known the card keeps none, so the calendar page takes it from the server", async () => {
@@ -521,7 +515,6 @@ test("on her link the card keeps her first name alone; a number that is not a mo
     const v = await card({ initial });
     assert.equal(before(v), true);
     assert.deepEqual((JSON.parse(v.local.map.get(KEY)!) as Obj).step1, { name: "Test", phone: "", email: "" });
-    assert.equal(v.posts[0].body.phone, "");
   }
 });
 
@@ -558,16 +551,12 @@ test("what the other browser must know is kept when she leaves, and not when the
   }
 });
 
-test("a second tap with the same details sends nothing twice; a changed answer is saved again", async () => {
+test("a second tap with the same details saves and sends nothing twice", async () => {
   const v = await card();
   before(v);
   const once = v.did.length;
   assert.equal(before(v), true);
   assert.equal(v.did.length, once);
-  v.tick(true);
-  assert.equal(before(v), true);
-  assert.deepEqual(v.posts.map((p) => p.body.granted), [false, true]);
-  assert.equal((JSON.parse(v.local.map.get(KEY)!) as Obj).recordingOk, true);
 });
 
 test("without a lead id the card posts her row, and the order waits for it", async () => {
@@ -627,12 +616,12 @@ test("bare: no card, no heading, no cost note, and the pay button keeps the colo
 
   const v = await card({ ...HEADINGS, bare: true });
   assert.doesNotMatch(v.text(), /Pick your time|Check your name|What does it cost|The cost/);
-  assert.ok(!v.all().some((el) => el.type === "h1" || el.props.className === "recording-ok"));
+  assert.ok(!v.all().some((el) => el.type === "h1" || el.props.className === "call-pay"));
   const styles = v.all().map((el) => el.props.style as Obj | undefined).filter((x) => x !== undefined);
   assert.ok(!styles.some((x) => "--pay-bg" in x));
   for (const x of styles) if (typeof x.fontSize === "number") assert.ok(x.fontSize >= 15, `${x.fontSize}px`);
   assert.doesNotMatch(JSON.stringify(styles.map(({ accentColor, ...x }) => (void accentColor, x))), /#ffffff|#241f1a|#6b6154|#ede7dd/i, "a colour of the light card");
-  assert.ok(v.text().includes("Is that okay?"), "the recording question stays");
+  assert.ok(!v.text().includes("Is that okay?"), "no recording question");
 });
 
 test("the pay button says she picks her time after paying; only a picked time changes its words", async () => {

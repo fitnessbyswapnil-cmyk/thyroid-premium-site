@@ -896,16 +896,14 @@ test("the quiz holds no call time: none for the picture, the offer, the booking 
   assert.doesNotMatch(between(QUIZ, 'postWithBotCheck(bot, "/api/quiz-lead", {', "});"), /times/);
 });
 
-test("the booking card asks for nothing she has given: one optional box, never ticked, then the pay button", () => {
+test("the booking card asks for nothing she has given: no field and no box, only the pay button", () => {
   const given = { name: "Test Name", phone: "9000000000" };
   // From the quiz, on her link (a first name alone), and with nothing known.
   for (const initial of [given, { name: "Test" }, undefined]) for (const bare of [true, false]) {
     const html = renderToStaticMarkup(createElement(BookingCard, { bare, existingLeadId: "dq_test", initial }));
     const label = JSON.stringify({ initial, bare });
     const inputs = html.match(/<input\b[^>]*>/g) ?? [];
-    assert.equal(inputs.length, 1, label);
-    assert.match(inputs[0], /type="checkbox"/, label);
-    assert.doesNotMatch(inputs[0], /\bchecked\b|\brequired\b/, label);
+    assert.deepEqual(inputs, [], label);
     assert.doesNotMatch(html, /<(?:select|textarea|form)\b|contenteditable/i, label);
     assert.deepEqual([...html.matchAll(/<button\b[^>]*>([^<]*)/g)].map((m) => m[1]), ["Pay ₹199 and pick your time"], label);
     assert.doesNotMatch(words(html), /\bname\b|\bnumber\b|e-?mail/i, label);
@@ -932,10 +930,10 @@ test("the booking card holds no call time: an older one is dropped here and on t
   assert.match(CARD, /beforeLeave=\{\(\) => forgetPick\(\)\}/);
   assert.equal(CARD.split('"/api/call-fee/pick"').length - 1, 1);
   const posts = [...CARD.matchAll(/fetch\("([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(posts, ["/api/consent", "/api/quiz-lead", "/api/call-fee/pick"]);
+  assert.deepEqual(posts, ["/api/quiz-lead", "/api/call-fee/pick"]);
   assert.match(CARD, /window\.location\.href = `\/session-booked\$\{kept \? "" : `\?leadId=\$\{encodeURIComponent\(leadId\)\}`\}`;/);
-  // Another answer to the recording question is saved again; the same details are not.
-  assert.match(CARD, /const now = JSON\.stringify\(\[name, phone, recordingOk, leadId\]\);\s*if \(saved\.current === now\) \{/);
+  // The same details are saved once.
+  assert.match(CARD, /const now = JSON\.stringify\(\[name, phone, leadId\]\);\s*if \(saved\.current === now\) \{/);
 });
 
 test("the calendar page asks again before it uses the picked time, and falls back to the normal calendar", () => {

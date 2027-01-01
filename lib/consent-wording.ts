@@ -25,18 +25,20 @@ export type ConsentWording = { version: string; text: string };
  * would prove nothing.
  */
 export const CONSENT_WORDING = {
-  // The tick box on the booking card (app/schedule/ScheduleClient.tsx).
-  // Optional, never pre-ticked. Her answer is stored whether she ticks or not.
+  // Not asked on any page since 1-Jan-2027 (owner): he asks at the start of the
+  // call. Until then a tick box on the booking card held it, and a page still
+  // open from before may post an answer.
   call_recording: {
     version: "rec-2026-12-a",
     text: "I record these calls for my own notes. It stays private, and I delete it if you don't join. Is that okay?",
   },
-  // The one box on the quiz gate (app/decode/DecodeQuiz.tsx), ticked before
-  // she can see her score. Never pre-ticked. Its last two words are the link
-  // to the privacy page (QUIZ_GATE_PRIVACY_LINK below).
+  // The sentence under the quiz gate's button (app/decode/DecodeQuiz.tsx). Her
+  // tap on the button is the yes. Until 1-Jan-2027 it stood beside a tick box
+  // (gate-2026-12-a). Its last two words are the link to the privacy page
+  // (QUIZ_GATE_PRIVACY_LINK below).
   quiz_gate: {
-    version: "gate-2026-12-a",
-    text: "I am 18 or older. I agree that Swapnil can use my answers and reports to prepare my consultation and message me on WhatsApp. Privacy policy.",
+    version: "gate-2027-01-a",
+    text: "By tapping Show my score, you confirm that you are 18 or older and agree that I can use your answers and reports to prepare your call and message you on WhatsApp. Privacy policy.",
   },
   // One sentence inside the WhatsApp message that asks for her report
   // (lib/confirm-reply.ts). A report she sends after that message went out is

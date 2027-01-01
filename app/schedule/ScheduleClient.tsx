@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The booking card: the recording question, then the call fee.
+ * The booking card: the call fee, and nothing to fill in or tick.
  *
  * Its only caller is the /decode quiz result screen (app/decode/DecodeQuiz.tsx),
  * for every result that may book. The last step on the card is the pay step
@@ -13,8 +13,7 @@
  *
  * What it does before she pays, or leaves for Chrome or WhatsApp to pay, in
  * order (save): writes NATIVE_BOOKING_KEY so /session-booked can prefill the
- * Cal.com embed, posts her answer to the recording question to /api/consent,
- * writes the sheet row unless the quiz gate already did (existingLeadId), and
+ * Cal.com embed, writes the sheet row unless the quiz gate already did (existingLeadId), and
  * keeps her lead id for this tab (lib/lead-link.ts). It sends no Lead of its
  * own: the quiz gate's Lead is the only one, and /api/events relays PageView
  * only. Schedule comes from /api/cal-webhook on the booking.
@@ -30,7 +29,6 @@ import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import { handoffStore } from "@/lib/booking-handoff";
 import { keepBookingLead } from "@/lib/lead-link";
-import { CONSENT_WORDING } from "@/lib/consent-wording";
 import { businessChatHref } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
 import { TRY_AGAIN_TEXT } from "@/lib/pay-step";
@@ -157,9 +155,6 @@ export default function ScheduleClient({
   const [booked, setBooked] = useState(false);
   // The details of the last save, so a second tap does not send them again.
   const saved = useRef("");
-  // The recording question. Optional and never pre-ticked: an empty box is a
-  // "no", and it never stops the booking.
-  const [recordingOk, setRecordingOk] = useState(false);
 
   /** Keeps and posts what the calendar and his records need. */
   const save = (): boolean | Promise<boolean> => {
@@ -207,22 +202,9 @@ export default function ScheduleClient({
         leadId,
         // Her lead score, kept with the booking on this device.
         qscore: extraAnswers?.leadScore,
-        // Her answer to the recording question, so /session-booked can put it
-        // on the Cal.com booking where it is seen before the call.
-        recordingOk,
         startedAt: new Date().toISOString(),
       }));
     } catch { /* non-critical */ }
-
-    // Her answer to the recording question, stored yes OR no: "she did not
-    // agree" has to be a fact on record, not a missing row. keepalive lets it
-    // finish after the page is left; the payment never waits for it.
-    fetch("/api/consent", {
-      method: "POST",
-      keepalive: true,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ leadId, kind: "call_recording", granted: recordingOk, phone }),
-    }).catch(() => {});
 
     // Same sheet contract as the quiz so the dashboard, cron and WhatsApp
     // sequences read identical headers. Unasked fields post as "" rather than
@@ -269,7 +251,7 @@ export default function ScheduleClient({
   /** Runs on every tap that pays or leaves to pay. Unchanged details are saved once. */
   const beforePay = () => {
     setOpening(false);
-    const now = JSON.stringify([name, phone, recordingOk, leadId]);
+    const now = JSON.stringify([name, phone, leadId]);
     if (saved.current === now) {
       setFormErr("");
       return true;
@@ -380,22 +362,7 @@ export default function ScheduleClient({
           background: CARD, border: `1px solid ${GRID}`, borderRadius: 16,
           padding: "24px 22px 26px",
         }}>
-          <label
-            className={bare ? undefined : "recording-ok"} htmlFor="sch-recording-ok"
-            style={{
-              display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 20,
-              fontSize: small(14), lineHeight: 1.5, color: look.soft, cursor: "pointer",
-            }}
-          >
-            <input
-              id="sch-recording-ok" type="checkbox"
-              checked={recordingOk} onChange={(ev) => setRecordingOk(ev.target.checked)}
-              style={{ flex: "0 0 auto", width: 22, height: 22, margin: "1px 0 0", accentColor: INK1, cursor: "pointer" }}
-            />
-            <span>{CONSENT_WORDING.call_recording.text}</span>
-          </label>
-
-          <div style={bare ? undefined : { "--pay-bg": ctaBg ?? CORAL } as CSSProperties}>
+          <div className={bare ? undefined : "call-pay"} style={bare ? undefined : { "--pay-bg": ctaBg ?? CORAL } as CSSProperties}>
             <PayStep
               leadId={leadId}
               askThyroid={presetThyroid === NO_THYROID_ANSWER}

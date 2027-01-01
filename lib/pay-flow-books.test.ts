@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CALL_FEE } from "../app/lib/pricing.ts";
 import { setFlag } from "./automation-flags.ts";
+import { sealBook } from "./book-seal.ts";
 import { BOOKS } from "./books.ts";
 import { DAY_MS, FEE_VALID_MS, HOUR_MS, MINUTE_MS } from "./call-fee.ts";
 import { actOnFee } from "./call-fee-store.ts";
@@ -32,6 +33,16 @@ import { testDb } from "./test-support/d1.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
+/** One sealed book and the key that opens it, both made for this run. */
+const sealed = (async () => {
+  const pair = await crypto.subtle.generateKey(
+    { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["encrypt", "decrypt"]);
+  return {
+    key: JSON.stringify(await crypto.subtle.exportKey("jwk", pair.privateKey)),
+    file: await sealBook(new TextEncoder().encode("%PDF").buffer as ArrayBuffer, await crypto.subtle.exportKey("jwk", pair.publicKey)),
+  };
+})();
+
 type ResolveResult = { url: string; shortCircuit?: boolean };
 type ResolveFn = (specifier: string, context: { parentURL?: string }) => ResolveResult;
 const nodeModule = createRequire(import.meta.url)("node:module") as {
@@ -39,7 +50,7 @@ const nodeModule = createRequire(import.meta.url)("node:module") as {
 };
 const dataModule = (source: string) => `data:text/javascript,${encodeURIComponent(source)}`;
 const FAKES: Record<string, string> = {
-  "@opennextjs/cloudflare": dataModule(`export function getCloudflareContext() { return { env: { LEDGER: globalThis.__payFlow.db, ASSETS: globalThis.__payFlow.assets } }; }`),
+  "@opennextjs/cloudflare": dataModule(`export function getCloudflareContext() { return { env: { LEDGER: globalThis.__payFlow.db, ASSETS: globalThis.__payFlow.assets, BOOKS_KEY: globalThis.__payFlow.key } }; }`),
   "@/lib/google": dataModule(`export const google = { auth: { GoogleAuth: class {} }, sheets: () => globalThis.__payFlow.sheets };`),
   "next/server": dataModule(`
 export class NextRequest extends Request {}
@@ -63,7 +74,7 @@ nodeModule.registerHooks({
 });
 
 declare global {
-  var __payFlow: { db: unknown; assets: unknown; sheets: unknown; after: (() => unknown)[] };
+  var __payFlow: { db: unknown; assets: unknown; sheets: unknown; after: (() => unknown)[]; key: string };
 }
 Object.assign(process.env, {
   CASHFREE_WEBHOOK_SECRET: "kkkk", CASHFREE_APP_ID: "aaaa", CASHFREE_SECRET_KEY: "ssss", CAL_WEBHOOK_SECRET: "cccc",
@@ -117,7 +128,7 @@ async function world(booksOn: boolean) {
   };
   const assets = {
     fetch: async (_url: string, init: { method: string }) =>
-      new Response(init.method === "HEAD" ? null : "%PDF", { headers: { "content-type": "application/pdf" } }),
+      new Response(init.method === "HEAD" ? null : (await sealed).file, { headers: { "content-type": "application/octet-stream" } }),
   };
   const fakeFetch = async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
@@ -142,7 +153,7 @@ async function world(booksOn: boolean) {
 
   /** Runs one request, then what it left for after the answer. */
   async function hit(file: string, method: "GET" | "POST", query = "", init: RequestInit = {}, book = ""): Promise<{ status: number; body: Obj | null }> {
-    globalThis.__payFlow = { db: t.db, assets, sheets: { spreadsheets: { values } }, after: [] };
+    globalThis.__payFlow = { db: t.db, assets, sheets: { spreadsheets: { values } }, after: [], key: (await sealed).key };
     const realFetch = globalThis.fetch;
     globalThis.fetch = fakeFetch as typeof fetch;
     mock.timers.enable({ apis: ["Date"], now });

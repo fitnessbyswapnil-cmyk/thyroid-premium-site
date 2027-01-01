@@ -302,11 +302,7 @@ const GRID = new Set(["city"]);
 const GATE_ASK = "Where should I send your score?";
 /** Shown when her number fails the rule in lib/phone-check.ts. */
 const PHONE_ERROR = "Please check the number. It should be your 10-digit WhatsApp number.";
-/** Shown under the box when she taps the button without ticking it. */
-const TICK_ERROR = "Please tick the box above to see your score.";
-/** Under the gate's button. The privacy link is in the box above it, once. */
-const GATE_NOTE = "Your answers stay private. I use them for your score, your call and my WhatsApp messages to you.";
-/** The gate's one box: the sentence (lib/consent-wording.ts) cut around its link. */
+/** The sentence under the gate's button (lib/consent-wording.ts), cut around its link. */
 const GATE_AGREE = quizGateLabelParts();
 /** How long "Change it" stays under her score (lib/phone-check.ts). */
 const NUMBER_CHANGE_WINDOW_MS = NUMBER_CHANGE_WINDOW_MINUTES * 60_000;
@@ -418,12 +414,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [gate, setGate] = useState<{ name: string; phone: string }>({ name: "", phone: "" });
   const [gateErr, setGateErr] = useState("");
   const [gateBusy, setGateBusy] = useState(false);
-  // The gate's one box (lib/consent-wording.ts, "quiz_gate"). It starts empty
-  // and only her own tap fills it; without it the button sends nothing.
-  // `tickAsked`: she tapped the button without it, so the line under the box
-  // shows until she ticks.
-  const [agreed, setAgreed] = useState(false);
-  const [tickAsked, setTickAsked] = useState(false);
   // The number her result is going to, shown back under her score so a slip
   // is caught while it can still be put right. Set only when the server saved
   // and counted the submission, so the line is never drawn for a result that
@@ -758,9 +748,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // home first, and everything under it that books waits until she asks to
   // book. A return visit has no taps, so it is never asked there.
   const askTalk = talksAtHomeFirst({ canBook: booking, asked: a, answer: a.partner, talked });
-  // `ticked`: the gate's box, handed in by the form. Nothing below runs
-  // without it, and it is what the post reports as her consent.
-  const submitGate = useCallback(async (ticked: boolean) => {
+  const submitGate = useCallback(async () => {
     if (gateBusy) return;
     // Her number, read and checked by the one rule the server also applies
     // (lib/phone-check.ts). For a number that passes, phone10 is the same ten
@@ -768,7 +756,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const phone10 = indianMobileDigits(gate.phone);
     if (!gate.name.trim()) { setGateErr("Please enter your name"); return; }
     if (!isIndianMobile(phone10)) { setGateErr(PHONE_ERROR); return; }
-    if (!ticked) return;
     setGateErr(""); setGateBusy(true);
     // Before the post: "Change it" is timed from here, so it always closes
     // ahead of the clock the server starts when it saves her row.
@@ -833,8 +820,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         patternScore: scoreNow, markersHit: hitsNow, decidesAlone: a.decision === "Yes, I decide on my own",
         source: "decode_quiz",
         attribution: { ...utms, ...(fbclid && { fbclid }), ...(visitorId && { visitor_id: visitorId }), ...(fbcCookie && { fbc: fbcCookie }), ...(fbpCookie && { fbp: fbpCookie }) },
-        // The box she ticked, and the version of the words beside it.
-        consent: ticked, consentVersion: CONSENT_WORDING.quiz_gate.version,
+        // Her tap on the button, and the version of the words under it.
+        consent: true, consentVersion: CONSENT_WORDING.quiz_gate.version,
       });
       saved = res.ok;
       if (bot.enabled) counted = await leadCounted(res);
@@ -990,21 +977,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
 
   const onGateSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // The box comes first. Without her tick nothing below runs: the line under
-    // the box says what is missing and focus goes to the box. Her name and
-    // then her number are checked after it (submitGate).
-    setTickAsked(!agreed);
-    if (!agreed) {
-      setGateErr("");
-      turnRef.current?.querySelector<HTMLElement>("#gate-agree")?.focus();
-      return;
-    }
     // The reading beat shows only once submitGate has moved her past the
     // gate; a name or number it rejects leaves her here with the message.
     if (!reduced) setReading(true);
     moved.current = true;
     setDir("first");
-    void submitGate(agreed);
+    void submitGate();
   };
 
   /** "Change it" under her score: back to the gate with her name and number
@@ -1098,7 +1076,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // quiet close now, so there are no longer two "Back"s that do different
   // things.
   const backHidden = phase === "ask" && i === 0 && !showPartner;
-  const tickMissing = tickAsked && !agreed;
   const backRow = (
     <div className={s.backRow}>
       <button
@@ -1497,9 +1474,9 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               </h2>
               {/* A form, so Enter submits. The privacy link was taken out of
                   here on 5-Dec-2026 (owner's call). It is back in ONE place,
-                  inside the box she ticks (QZ-04, LEG-04): she is agreeing to
-                  how her answers are used, so the policy has to be one tap
-                  away from the tick. The line under each Book button stays
+                  in the sentence under the button (QZ-04, LEG-04): her tap
+                  agrees to how her answers are used, so the policy has to be
+                  one tap away from it. The line under each Book button stays
                   removed. */}
               <form className={s.form} onSubmit={onGateSubmit} noValidate data-gate>
                 <div className={s.field}>
@@ -1513,43 +1490,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                     <input id="gate-phone" className={s.input} value={gate.phone} onChange={(e) => setGate((g) => ({ ...g, phone: e.target.value }))} placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel" />
                   </div>
                 </div>
-                {/* The one box. Empty until she ticks it herself; the words
-                    and their version are in lib/consent-wording.ts, and the
-                    version she saw is stored with her tick. The link's colour
-                    and underline are inline because globals.css resets every
-                    link with a rule no utility class can beat; it opens in a
-                    new tab so her answers stay on this one. */}
-                <label className={s.agree} htmlFor="gate-agree">
-                  <input
-                    id="gate-agree"
-                    type="checkbox"
-                    className={s.agreeBox}
-                    checked={agreed}
-                    onChange={(e) => setAgreed(e.target.checked)}
-                    aria-invalid={tickMissing || undefined}
-                    aria-describedby={tickMissing ? "gate-agree-error" : undefined}
-                    required
-                  />
-                  <span id="gate-agree-text">
-                    {GATE_AGREE.before}
-                    <a
-                      href={QUIZ_GATE_PRIVACY_LINK.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ color: "var(--clinic-red)", textDecoration: "underline", textUnderlineOffset: "2px" }}
-                    >
-                      {GATE_AGREE.link}
-                    </a>
-                    {GATE_AGREE.after}
-                  </span>
-                </label>
-                {tickMissing && <p id="gate-agree-error" className={s.err} role="alert">{TICK_ERROR}</p>}
                 {gateErr && <p className={s.err} role="alert">{gateErr}</p>}
                 <TurnstileBox bot={bot} hint="One quick check. Tap the box to see your score." hintColor="var(--t2)" />
                 <button
                   type="submit"
                   disabled={gateBusy}
-                  aria-describedby="gate-agree-text"
+                  aria-describedby="gate-agree"
                   className={`cta-button w-full ${s.submit}`}
                   style={{ opacity: gateBusy ? 0.7 : 1 }}
                 >
@@ -1557,7 +1503,23 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
                 </button>
                 {/* Under the button, not inside it: two lines inside a pill
                     turned the button into an oval on phones. */}
-                <p className={s.gateNote}>{GATE_NOTE}</p>
+                {/* Her tap is the yes, so it stands right at the button. The
+                    words and their version are in lib/consent-wording.ts. The
+                    link's colour and underline are inline because globals.css
+                    resets every link with a rule no utility class can beat; it
+                    opens in a new tab so her answers stay on this one. */}
+                <p id="gate-agree" className={s.gateNote}>
+                  {GATE_AGREE.before}
+                  <a
+                    href={QUIZ_GATE_PRIVACY_LINK.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "var(--clinic-red)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+                  >
+                    {GATE_AGREE.link}
+                  </a>
+                  {GATE_AGREE.after}
+                </p>
               </form>
             </>
           )}
