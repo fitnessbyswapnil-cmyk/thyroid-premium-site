@@ -1188,15 +1188,15 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
-    // The book that fits the question she picked stands first. On her link it is
-    // read from what this device kept.
-    const first = herQuestion(resumed ? kept?.question : a.pattern)?.book;
+    // The question she picked, and the book that fits it stands first. On her link
+    // it is read from what this device kept.
+    const q = herQuestion(resumed ? kept?.question : a.pattern);
     const noReport = a.report ? !hasReport : kept?.question ? kept.noReport : recallNoReport();
     // Nothing to pay while her score asks her to talk at home first, while no
     // call time is open, or while the answer about the books is on its way.
     const payPlace = booking && !askTalk && !noTimes && !cardWaits ? (
       <BookingPlace onReach={reachForm}>
-        <CallOffer heading="h1" first={first} books={offer} noReport={noReport} over={offerOver}>
+        <CallOffer heading="h1" asked={q?.ask} first={q?.book} books={offer} noReport={noReport} over={offerOver}>
           <ScheduleClient
             wrapper="div"
             bare

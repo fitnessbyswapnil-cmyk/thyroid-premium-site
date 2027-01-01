@@ -1,7 +1,6 @@
 import localFont from "next/font/local";
 import { Fragment, type ReactNode } from "react";
 import { COACH_NAME } from "@/app/lib/authority";
-import { CALL_FEE_TEXT } from "@/app/lib/pricing";
 import { BOOKS, type BookKey } from "@/lib/books";
 import "@/app/decode/premium/call-offer.css";
 
@@ -20,8 +19,9 @@ const inPieces = (time: string) =>
   ));
 
 /**
- * What the call fee gets her: the 60-minute call and the 4 books, then the form
- * or the pay button handed in as children, then the small print.
+ * What the call changes for her: her own question, today beside after the call,
+ * who she talks to, then the form or the pay button handed in as children, and
+ * the 4 books that come with it.
  *
  * On a phone it is one column in that order, edge to edge. From 960px the books
  * stand on the left, and everything else on the right. It sets its own width
@@ -33,11 +33,13 @@ const inPieces = (time: string) =>
  * The look is in app/decode/premium/call-offer.css. It needs no other
  * stylesheet, and sets the colours the pay step reads (--pay-*).
  */
-export default function CallOffer({ heading: Heading = "h2", time, first, books = true, noReport = false, over = false, light = false, id, children }: {
+export default function CallOffer({ heading: Heading = "h2", time, asked, first, books = true, noReport = false, over = false, light = false, id, children }: {
   /** "h1" where the offer is the main heading of its page. */
   heading?: "h1" | "h2";
   /** A call time the server keeps for her, in words. It is the heading then. */
   time?: string;
+  /** The question she picked in the quiz, as she read it. Masked in session recordings. */
+  asked?: string;
   /** The book that stands first. */
   first?: BookKey;
   /** false: no picture, no list and no words about the books. */
@@ -63,47 +65,50 @@ export default function CallOffer({ heading: Heading = "h2", time, first, books 
               <Heading className="co-clock" data-clarity-mask="true">{inPieces(time)}</Heading>
               <p className="co-soft">This time is yours once you pay.</p>
             </div>
-          ) : books ? (
-            <Heading className="co-title">{CALL_FEE_TEXT} gets you the <span className="co-keep">60-minute</span> call and <span className="co-keep">4 PDF</span> books</Heading>
           ) : (
-            <Heading className="co-title">{CALL_FEE_TEXT} gets you the <span className="co-keep">60-minute</span> call</Heading>
+            <>
+              {asked && <p className="co-soft">You asked</p>}
+              {asked && <p className="co-asked" data-clarity-mask="true">{asked}</p>}
+              <Heading className="co-title">After this call, you stop guessing.</Heading>
+            </>
           )}
         </div>}
 
+        {!over && <table className="co-change">
+          <thead>
+            <tr><th scope="col">Today</th><th scope="col">After our call</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>One more diet to try</td><td>You know what to fix first</td></tr>
+            {noReport ? (
+              <tr><td>Not sure which test you need</td><td>You know which tests to ask your doctor about</td></tr>
+            ) : (
+              <tr><td>A report you cannot read</td><td>You know what your numbers mean</td></tr>
+            )}
+            <tr><td>Blaming yourself</td><td>You know why it stopped working</td></tr>
+          </tbody>
+        </table>}
+
         {!over && <div className="co-call">
-          <div className="co-who">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="co-photo" src="/avatars/coach-192.webp" alt={COACH_NAME} width={64} height={64} decoding="async" />
-            <div>
-              <h3 className="co-sub">1-to-1 call with me</h3>
-              <p className="co-soft">60 minutes, on Google Meet</p>
-            </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="co-photo" src="/avatars/coach-192.webp" alt={COACH_NAME} width={58} height={58} decoding="async" />
+          <div>
+            <h3 className="co-sub">60 minutes, <span className="co-keep">1-to-1</span> with me</h3>
+            <p className="co-soft">On Google Meet. Your Root Cause Map is yours to keep, even if you never join my coaching.</p>
           </div>
-          <ul className="co-points">
-            <li>{noReport ? "I tell you which tests to ask your doctor about" : "I read your report with you"}</li>
-            <li>You get your Root Cause Map</li>
-          </ul>
         </div>}
 
+        <div className="co-form">{children}</div>
+
         {!over && books && <div className="co-library">
+          <h3 className="co-sub">Yours as soon as you pay: 4 books</h3>
           {/* The 4 books in one picture. Each is named in the list below, so it has no words of its own. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="co-stage" src="/books/books-set.webp" alt="" width={1170} height={1040} decoding="async" />
-          <h3 className="co-sub">4 PDF books, yours to keep</h3>
           <ul className="co-points">
             {shelf.map((b) => <li key={b.key}>{b.title}</li>)}
           </ul>
         </div>}
-
-        <div className="co-form">
-          {children}
-          {!over && (
-            <p className="co-small">
-              {!time && `If no time suits you, I return your ${CALL_FEE_TEXT}. `}
-              The <span className="co-keep">3-month</span> coaching is separate.
-            </p>
-          )}
-        </div>
       </div>
     </section>
   );
