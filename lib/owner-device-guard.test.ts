@@ -350,3 +350,65 @@ test("the booked page still claims before it tracks", () => {
   const claim = BOOKED.indexOf("const decision = scheduleDecision({ handoff, alreadyClaimed: !claimScheduleOnce(uid) });");
   assert.ok(claim > 0 && claim < BOOKED.indexOf("trackSchedule("));
 });
+
+// ── The quiz post: owner_device, on his own devices only ─────────────────────
+
+/** Every key of a visitor's body, in order. */
+const VISITOR_KEYS = [
+  "leadId", "name", "phone", "email", "leadEventId",
+  "city", "age", "diagnosis", "onMedication",
+  "struggleDuration", "biggestChallenge", "triedBefore", "amountSpent",
+  "goal", "budget", "timing", "decisionMaker", "profession",
+  "partnerOnCall", "gateOutcome", "symptoms",
+  "leadScore", "leadTier", "patternScore", "markersHit", "decidesAlone",
+  "source", "attribution", "consent", "consentVersion",
+];
+
+/** The body object cut out of submitGate, as a function that builds it from stand-ins and the real ownerDevice. */
+function quizBody(): () => DL {
+  const from = 'const res = await postWithBotCheck(bot, "/api/quiz-lead", ';
+  const at = QUIZ.indexOf(from);
+  const end = QUIZ.indexOf(");\n      saved = res.ok;", at);
+  assert.ok(at > 0 && end > at, "the quiz post is where this test looks for it");
+  const names: DL = {
+    id: LEAD_ID, gate: { name: " Asha " }, phone10: HER.phone, leadEventId: LEAD_ID, a: {},
+    partnerOnCallValue: () => "", outcome: "ok", scoreNow: 50, hitsNow: 3, MARKER_COUNT: 6,
+    leadNow: { score: 1, tier: "C" }, utms: {}, fbclid: "", visitorId: "v_test_1", fbcCookie: "", fbpCookie: "",
+    CONSENT_WORDING: { quiz_gate: { version: "v-test" } },
+    ownerDevice: A.ownerDevice,
+  };
+  const build = new Function(...Object.keys(names), `return (${QUIZ.slice(at + from.length, end)});`);
+  return () => build(...Object.values(names)) as DL;
+}
+
+test("a visitor's quiz body has the same keys in the same order, and no owner_device", () => {
+  const body = quizBody();
+  assert.deepEqual(Object.keys(body()), VISITOR_KEYS);
+  assert.ok(!JSON.stringify(body()).includes("owner_device"));
+  storageBlocked = true;
+  assert.deepEqual(Object.keys(body()), VISITOR_KEYS, "storage that cannot be read is a visitor's");
+});
+
+test("on an owner device the quiz body is the same plus owner_device: true, the last key", () => {
+  const body = quizBody();
+  const visitor = body();
+  for (const [state, enter] of OWNER_STATES) {
+    local.clear();
+    session.clear();
+    enter();
+    const his = body();
+    assert.deepEqual(Object.keys(his), [...VISITOR_KEYS, "owner_device"], state);
+    assert.deepEqual(his, { ...visitor, owner_device: true }, state);
+  }
+});
+
+test("the quiz reads ownerDevice() as it posts, not earlier", () => {
+  const body = quizBody();
+  assert.ok(!("owner_device" in body()));
+  local.set(OWNER_DEVICE_MARKER, "1");
+  assert.equal(body().owner_device, true, "marked since the last post");
+  local.clear();
+  assert.ok(!("owner_device" in body()), "and unmarked again");
+  // The one call in the file is the one inside the body that was run above.
+  assert.equal([...QUIZ.matchAll(/\bownerDevice\(/g)].length, 1);
+});

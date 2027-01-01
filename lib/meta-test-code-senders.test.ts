@@ -4,7 +4,8 @@
  *
  * The real POST /api/quiz-lead, the real POST /api/cal-webhook and the real
  * GET /api/cron/meta-retry run here over one database, with the code in its
- * settings row: saved, past its time, unreadable, or not answered.
+ * settings row: saved, past its time, unreadable, or not answered. So does the
+ * five-minute job's reconcileBookings, the other sender of Schedule.
  *
  * Replaced: the Cloudflare binding (SQLite stands in for D1), next/server's
  * after(), the sheet, the report job, the clock and fetch. Nothing leaves the
@@ -76,6 +77,7 @@ const quizLead = (await import("../app/api/quiz-lead/route.ts")) as unknown as R
 /** The webhook as a new server process holds it: it has seen no booking yet. */
 let processes = 0;
 const calWebhook = async () => (await import(`../app/api/cal-webhook/route.ts?${++processes}`)) as unknown as Route<"POST">;
+const { reconcileBookings, sendSchedule } = await import("./fee-schedule.ts");
 const metaRetry = (await import("../app/api/cron/meta-retry/route.ts")) as unknown as Route<"GET">;
 
 // ── The database, Meta and the clock ────────────────────────────────────────
@@ -190,13 +192,13 @@ async function submitsQuiz(who: Person, bare = false) {
 const pays = async (who: Person) =>
   assert.equal(await settlePaid(db, { orderId: feeOrderId(who.leadId, NOW)!, amount: CALL_FEE, paidAt: NOW, now: NOW }), "paid");
 
-/** Cal.com tells the site about the booking, signed. */
-async function books(who: Person, bare = false) {
+/** Cal.com tells the site about the booking, signed. `more`: extra booking metadata. */
+async function books(who: Person, bare = false, more: Obj = {}) {
   const body = JSON.stringify({
     triggerEvent: "BOOKING_CREATED",
     payload: {
       uid: who.uid, type: "60min", startTime: new Date(NOW + 3 * DAY_MS).toISOString(),
-      metadata: { leadId: who.leadId, ...(bare ? {} : { visitor_id: "v_test01", city: "Pune" }) },
+      metadata: { leadId: who.leadId, ...(bare ? {} : { visitor_id: "v_test01", city: "Pune" }), ...more },
       attendees: [{ name: who.name, email: who.email, phoneNumber: `+91${who.phone}` }],
     },
   });
@@ -334,3 +336,61 @@ test("his test event, failed and then sent without a code: still nothing goes ou
   await retryJob(30 * MINUTE_MS);
   assert.deepEqual(bodies, []);
 });
+
+// ── A booking made on his own device, under any details ─────────────────────
+
+const STRANGER: Person = { name: "Demo Visitor", phone: "9000000005", email: "demo@example.test", leadId: "dq_1798439400000_test05", leadEventId: "lead_1798439400_ef56", uid: "bk_Code0005" };
+
+/** The five-minute job, with the booking as Cal.com's list gives it. */
+const jobFinds = (who: Person, metadata: Obj) =>
+  reconcileBookings({
+    db, now: Date.now(), sendSchedule,
+    bookings: [{
+      uid: who.uid, status: "accepted", start: new Date(NOW + 3 * DAY_MS).toISOString(), createdAt: new Date(NOW + 5 * MINUTE_MS).toISOString(),
+      eventType: { slug: "60min" }, attendees: [{ name: who.name, email: who.email, phoneNumber: `+91${who.phone}` }],
+      metadata: { leadId: who.leadId, ...metadata },
+    } as never],
+  });
+
+/** Both senders of Schedule. */
+const SENDERS: Record<string, (metadata: Obj) => Promise<unknown>> = {
+  "the webhook": (metadata) => books(STRANGER, false, metadata),
+  "the five-minute job": (metadata) => jobFinds(STRANGER, metadata),
+};
+
+/** A new world with her fee paid, then the same booking handed to one sender twice. */
+async function bookedTwice(send: (metadata: Obj) => Promise<unknown>, metadata: Obj, code: boolean) {
+  newWorld();
+  if (code) saveCode();
+  // The job's first run stores the date the fee went live.
+  await reconcileBookings({ db, now: NOW, bookings: [], sendSchedule });
+  await pays(STRANGER);
+  mock.timers.setTime(NOW + 7 * MINUTE_MS);
+  asked = [];
+  await send(metadata);
+  await send(metadata);
+  assert.equal(sql.prepare("SELECT uid FROM call_fee_bookings").all().length, 1, "the booking was decided");
+}
+
+for (const [sender, send] of Object.entries(SENDERS)) {
+  test(`${sender}: a booking from his device under another name is a test: sent once with the code, not sent without one`, async () => {
+    await bookedTwice(send, { owner_device: "1" }, true);
+    assert.deepEqual(sent(), [`Schedule schedule_${STRANGER.uid} ${CODE}`]);
+    assert.doesNotMatch(bodies.join(), /owner_device/);
+
+    await bookedTwice(send, { owner_device: "1" }, false);
+    assert.deepEqual(bodies, []);
+    assert.deepEqual(ledger(), []);
+  });
+
+  test(`${sender}: any other owner_device is not him: a real Schedule, and the saved code is not read`, async () => {
+    await bookedTwice(send, {}, true);
+    const plain = bodies;
+    assert.deepEqual(sent(), [`Schedule schedule_${STRANGER.uid} real`]);
+    for (const odd of ["true", true, 1, "yes", "", " 1", null, {}, ["1"]]) {
+      await bookedTwice(send, { owner_device: odd }, true);
+      assert.deepEqual(bodies, plain, `${JSON.stringify(odd)}: the same text as with no owner_device`);
+      assert.deepEqual(asked.filter((q) => q.includes("meta_test_code")), [], JSON.stringify(odd));
+    }
+  });
+}

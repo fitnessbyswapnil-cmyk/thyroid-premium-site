@@ -18,7 +18,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 import { saveMetaTestCode } from "./meta-test-code.ts";
+import { leadRowPayload } from "./quiz-lead-row.ts";
 import { sqliteD1, type SqliteD1 } from "./sqlite-d1.testkit.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -268,6 +270,50 @@ test("A1 the bot check and the owner's own test are decided before anything is s
   await submitWhole(owner);
   assert.deepEqual(sentIds(), BOTH);
   assert.deepEqual(meta.map((e) => e.test_event_code), ["TEST12345", "TEST12345"]);
+});
+
+// ── The owner's own device: owner_device in the post ────────────────────────
+
+/** A submission under a name and number that are not the owner's, with its own ids. */
+const demo = (n: number, extra: Obj = {}): Obj => ({ ...BODY, name: "Demo", phone: "9000000002", leadId: `dq_1796800000000_own${n}`, leadEventId: `lead_1796800000_ow${n}`, ...extra });
+/** Both of that submission's events as Meta got them: name, id and test code. */
+const bothWith = (n: number, code?: string) => [["QuizComplete", `quiz_dq_1796800000000_own${n}`, code], ["Lead", `lead_1796800000_ow${n}`, code]];
+const sentWith = () => meta.map((e) => [e.event_name, e.event_id, e.test_event_code]);
+
+test("owner_device true, another name and number: both events once each with the saved code, neither with no code, ownerTest in both answers", { timeout: 20_000 }, async () => {
+  assert.deepEqual(await submitWhole(demo(1, { owner_device: true })), { status: 200, body: { ok: true, ownerTest: true } });
+  assert.deepEqual([meta, ledger()], [[], []], "no code: nothing sent, nothing recorded");
+  await saveMetaTestCode("TEST12345", d1.db);
+  assert.deepEqual(await submitWhole(demo(2, { owner_device: true })), { status: 200, body: { ok: true, ownerTest: true } });
+  assert.deepEqual(sentWith(), bothWith(2, "TEST12345"));
+  assert.equal(ledger().length, 2);
+});
+
+test("owner_device missing or anything but true, while a code is saved: both events once each with no code, and no ownerTest in the answer", { timeout: 20_000 }, async () => {
+  await saveMetaTestCode("TEST12345", d1.db);
+  for (const [n, extra] of [{}, ...["true", 1, "yes", null, {}, [true], false].map((owner_device) => ({ owner_device }))].entries()) {
+    meta = [];
+    assert.deepEqual(await submitWhole(demo(n, extra)), { status: 200, body: { ok: true } }, JSON.stringify(extra));
+    assert.deepEqual(sentWith(), bothWith(n), JSON.stringify(extra));
+  }
+});
+
+test("owner_device is in no Meta payload, sheet payload, stored row or console line", { timeout: 20_000 }, async () => {
+  const printed: unknown[][] = [];
+  console.log = console.warn = console.error = (...args: unknown[]) => void printed.push(args);
+  // The sheet fails, so the stored row keeps its payload.
+  g.__meta.write = SHEET_DOWN;
+  const body = demo(1, { owner_device: true });
+  await submitWhole(body);
+  await saveMetaTestCode("TEST12345", d1.db);
+  await submitWhole({ ...body, ...demo(2) });
+  const stored = d1.sql.prepare("SELECT * FROM lead_outbox").all();
+  const sheet = leadRowPayload(body as Parameters<typeof leadRowPayload>[0]);
+  for (const [what, seen, known] of [["Meta", meta, "TEST12345"], ["sheet", sheet, "Demo"], ["lead_outbox", stored, "Demo"], ["console", printed, "QuizComplete"]] as const) {
+    const text = inspect(seen, { depth: null, maxStringLength: null, maxArrayLength: null });
+    assert.ok(text.includes(known), `${what} holds what this test reads`);
+    assert.doesNotMatch(text, /owner_?device/i, what);
+  }
 });
 
 // ── B1: the Lead id is the browser's, or there is no server Lead ────────────

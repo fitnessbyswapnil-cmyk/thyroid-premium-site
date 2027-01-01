@@ -309,7 +309,7 @@ async function journey(budget: string, score: number): Promise<Sent> {
   const cal = cut(CALENDAR, "config={", "\n        />", {
     prefillName: step1.name, prefillPhone: step1.phone, leadId: keptLead, orderId: "", recordingOk: "yes",
     adSignals: { fbc: ads.getFbc(), fbp: ads.getFbp(), visitor_id: "v_test01", utm: calUtmEntries(ads.getUtmParams()) },
-    toIndianE164: (p: string) => `+91${p}`, calMetadataConfig,
+    toIndianE164: (p: string) => `+91${p}`, calMetadataConfig, ownerDevice: () => false,
   }, (code) => `return (${code.trimEnd().replace(/\}$/, "")});`) as Record<string, string>;
   for (const mine of [SLOT, EMAIL]) assert.ok(!JSON.stringify(cal).includes(mine), "the embed puts every key in an address");
   (cut(CALENDAR, "const handleBooked = useCallback(", ", [step1Data]);", {

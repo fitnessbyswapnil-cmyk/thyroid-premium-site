@@ -225,6 +225,44 @@ test("the owner's event makes exactly one read: sent under the code, or held bac
   }
 });
 
+// ── The browser's word that it is his device ────────────────────────────────
+
+/** A test under a name, number and email that are not his. */
+const DEMO = { name: "Demo", email: "demo@mail.invalid", phone: "9000000002" };
+
+test("his device under any name, number and email: one read, sent under the code, or held back with none", async () => {
+  for (const who of [DEMO, ...VISITORS]) {
+    const withCode = counting(CODE);
+    assert.deepEqual(await routeMetaSend({ ...who, ownerDevice: true }, withCode.read), { send: true, testCode: CODE }, JSON.stringify(who));
+    assert.equal(withCode.reads, 1);
+    const without = counting(undefined);
+    assert.deepEqual(await routeMetaSend({ ...who, ownerDevice: true }, without.read), { send: false, reason: "owner_test" }, JSON.stringify(who));
+    assert.equal(without.reads, 1);
+  }
+});
+
+test("any word but true itself is not his device: sent with no code and no read, even with a broken reader", async () => {
+  const broken = async (): Promise<string | undefined> => { throw new Error("must not be asked"); };
+  const unmarked = [DEMO, ...["true", 1, "1", "yes", null, {}, undefined, false].map((ownerDevice) => ({ ...DEMO, ownerDevice }))];
+  for (const who of unmarked) {
+    const c = counting(CODE);
+    assert.deepEqual(await routeMetaSend(who, c.read), { send: true }, JSON.stringify(who));
+    assert.equal(c.reads, 0, JSON.stringify(who));
+    assert.deepEqual(await routeMetaSend(who, broken), { send: true }, JSON.stringify(who));
+  }
+});
+
+test("his own name, number or email is his whatever the device says", async () => {
+  for (const him of HIM) {
+    for (const who of [him, ...[false, undefined, null, "true", true].map((ownerDevice) => ({ ...him, ownerDevice }))]) {
+      const c = counting(CODE);
+      assert.deepEqual(await routeMetaSend(who, c.read), { send: true, testCode: CODE });
+      assert.equal(c.reads, 1);
+      assert.deepEqual(await routeMetaSend(who, counting(undefined).read), { send: false, reason: "owner_test" });
+    }
+  }
+});
+
 test("through the database: his event carries the code until it ends, then is held back", async () => {
   const d = sqliteD1({ schema: [SETTINGS] });
   await saveMetaTestCode(CODE, d.db, NOW);

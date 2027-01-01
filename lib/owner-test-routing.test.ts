@@ -255,10 +255,14 @@ test("/api/cal-webhook returns 200 for the owner without sending, and routes its
   assert.match(CAL.slice(skip, schedule), /return NextResponse\.json\(\{ received: true,/, "still a 200 for Cal.com");
   assert.doesNotMatch(CAL, /\/swapnil\/i\.test\(email\)/, "the email substring rule is gone");
   // The sender asks again, so the five-minute job cannot send his either.
-  const asked = FEE_SCHEDULE.indexOf("const routing = await routeMetaSend({ name, email, phone })");
+  const asked = FEE_SCHEDULE.indexOf("const routing = await routeMetaSend({ name, email, phone, ownerDevice })");
   const send = FEE_SCHEDULE.indexOf("sendCAPIEvent('Schedule'");
   assert.ok(asked > 0 && FEE_SCHEDULE.indexOf("if (!routing.send) {", asked) < send);
   assert.match(FEE_SCHEDULE.slice(send, FEE_SCHEDULE.indexOf("})", send)), /\n\s*testCode,\n/);
+  // The word of his own device is read there too, and nowhere else: what else
+  // the webhook does goes by who booked.
+  assert.match(FEE_SCHEDULE, /const ownerDevice = metaValue\(payload\.metadata, 'owner_device'\) === '1'/);
+  assert.doesNotMatch(CAL, /owner_?device/i);
 });
 
 // Integration of #218 with #220: /api/events is the PageView-only relay and
