@@ -12,7 +12,7 @@ import { BOOKS_WAIT_MS, booksOn, keepBooksLead } from "@/lib/book-shelf";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig } from "@/lib/cal-metadata";
-import { handoffStore, writeHandoff } from "@/lib/booking-handoff";
+import { askedToBookNow, forgetBookNow, handoffStore, writeHandoff } from "@/lib/booking-handoff";
 import { bookingHeading, bookingLinkParams, leadLinkSnippet, openedFromLink } from "@/lib/lead-link";
 import { recordingOkLabel } from "@/lib/consent-wording";
 import { isSlot, timeLabel } from "@/lib/free-times";
@@ -460,12 +460,15 @@ export default function SessionBooked() {
   }, [step1Data]);
 
   // ── Paid: her picked time is booked ─────────────────────────────────────────
-  // Only on the way back from a payment (the order id is in her address), once.
+  // Only on the way back from a payment (the order id is in her address), or
+  // straight from her tap on the pay button when her fee was already open. Once.
   // Anything but a booking leaves her with the calendar below.
-  const backFromPaying = view.screen === "open" && isFeeOrderId(ids.orderId);
+  const [tapped] = useState(() => (typeof window === "undefined" ? "" : askedToBookNow(handoffStore())));
+  const bookNow = view.screen === "open" && (isFeeOrderId(ids.orderId) || (!!tapped && tapped === ids.leadId));
   useEffect(() => {
-    if (!backFromPaying || askedToBook.current) return;
+    if (!bookNow || askedToBook.current) return;
     askedToBook.current = true;
+    forgetBookNow(handoffStore());
     void askBooking(ids).then((a) => {
       if (a?.state === "booked") {
         const { date, time } = bookedWords(a.start);
@@ -475,9 +478,9 @@ export default function SessionBooked() {
       if (a?.state === "taken") setSlot("");
       setMadeBooking(a);
     });
-  }, [backFromPaying, ids, handleBooked]);
+  }, [bookNow, ids, handleBooked]);
   /** Her booking is being made: no calendar and no books until it is known. */
-  const making = backFromPaying && madeBooking === undefined;
+  const making = bookNow && madeBooking === undefined;
 
   const paid = saysPaid(view.answer);
   const shelf = booksUnder(view);
@@ -514,7 +517,7 @@ export default function SessionBooked() {
         {view.screen !== "booked" && <ProgressStepper activeStep={1} />}
 
         {waiting && <Waiting>Opening your calendar…</Waiting>}
-        {making && <Waiting>Payment received. Booking your time…</Waiting>}
+        {making && <Waiting>Booking your time…</Waiting>}
 
         <FeeScreen
           view={view}

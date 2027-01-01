@@ -30,7 +30,7 @@ import { handoffStore, readHandoff, scheduleDecision, scheduleIsDue, type Bookin
 // little text) it is one screen and a short tail: the one red button first (since
 // 25-Dec-2026; confirming on WhatsApp also opens WhatsApp's reply window so the
 // prep can reach her), her slot with the calendar link, three things to do
-// before the call, the videos to watch, and where to move the slot. PRICE-NEUTRAL: zero pricing
+// before the call, and the videos to watch. PRICE-NEUTRAL: zero pricing
 // language.
 //
 // THE LOOK: the classes `theme-clinic decode-premium` and the three faces are
@@ -48,8 +48,9 @@ import { handoffStore, readHandoff, scheduleDecision, scheduleIsDue, type Bookin
 // Mumbai) were removed on 7-Dec-2026: neither can be traced to a real client.
 //
 // The slot CAN be moved: Cal.com puts a reschedule and a cancel link in her
-// confirmation email, and /api/cal-webhook handles both. This page used to
-// say "rescheduling is not possible", written for the old paid booking.
+// confirmation email, and /api/cal-webhook handles both. Since 1-Jan-2027
+// (owner) this page does not bring it up right after she has booked. It must
+// never say that the slot cannot be moved.
 //
 // THE HAND-OFF: her name and slot, and the booking uid Schedule is keyed on,
 // come from readHandoff and from nowhere else. Nothing in the page address is
@@ -439,9 +440,8 @@ function BookingConfirmedInner() {
           )}
         </div>
 
-        {/* ── 5. Where to move the slot, and who he is ── */}
+        {/* ── 5. Who he is ── */}
         <div className="bk-end">
-          <p className="bk-foot">Can&rsquo;t make it? Reschedule from your confirmation email.</p>
           <p className="bk-foot">{["100+ thyroid women coached", "ACE & INFS qualified"].join(" · ")}</p>
         </div>
       </div>

@@ -33,7 +33,7 @@ import { readBookingSignals } from "@/app/lib/booking-signals";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
-import { handoffStore } from "@/lib/booking-handoff";
+import { askToBookNow, handoffStore } from "@/lib/booking-handoff";
 import { keepBookingLead } from "@/lib/lead-link";
 import { CONSENT_WORDING } from "@/lib/consent-wording";
 import { bookingFieldsToAsk } from "@/lib/booking-fields";
@@ -394,6 +394,7 @@ export default function ScheduleClient({
       return;
     }
     setOpening(true);
+    if (s.state === "open" && isSlot(slot)) askToBookNow(handoffStore(), leadId);
     const kept = keepBookingLead(handoffStore(), leadId);
     window.location.href = `/session-booked${kept ? "" : `?leadId=${encodeURIComponent(leadId)}`}`;
   };

@@ -571,7 +571,8 @@ test("she picks a time, pays, and that time is booked once with her details and 
   const { orderId } = (await w.order(TAP)).reply;
   const back = { leadId: LEAD, orderId };
   assert.deepEqual((await w.book(back)).reply, { state: "none" }, "not paid: nothing is booked");
-  assert.deepEqual((await w.book({ leadId: LEAD })).reply, { state: "none" }, "no order named");
+  assert.deepEqual((await w.book({ leadId: LEAD })).reply, { state: "none" }, "no fee of hers is open");
+  assert.deepEqual((await w.book({ leadId: LEAD, orderId: "thyroid_x" })).reply, { state: "none" }, "another order");
   assert.equal(w.calls.length, 0);
 
   w.orders[orderId].status = "PAID";

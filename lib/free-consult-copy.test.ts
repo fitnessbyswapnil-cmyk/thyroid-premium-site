@@ -141,11 +141,10 @@ test("the homepage has a footer with the privacy link, in this page's own ink", 
   assert.ok(page.indexOf("<footer") > page.indexOf("<FAQSection />"), "the footer closes the page");
 });
 
-test("the confirmation page lets her move the slot, as Cal.com does", () => {
+test("the confirmation page does not bring up another time, and never says that she cannot move the slot", () => {
   const live = code(read("app/booking-confirmed/page.tsx"));
   assert.doesNotMatch(live, /rescheduling is not\s+possible/);
-  // Since 19-Dec-2026 one short line at the foot of the page.
-  assert.match(live, /Can&rsquo;t make it\? Reschedule from your confirmation email\./);
+  assert.doesNotMatch(live, /reschedul|can&rsquo;t make it|cannot be (moved|changed)/i);
 });
 
 test("the confirmation page carries no untraceable quotes, no em dash, and a video that waits for her tap", () => {

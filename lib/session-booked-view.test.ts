@@ -440,7 +440,7 @@ const books = (v: Visit) => v.posts.filter((p) => p.url === "/api/call-fee/book"
 
 test("back from paying: her picked time is booked, and she never sees a second calendar", async () => {
   const v = await visit({ query: BACK, answers: [{ state: "open", paid: true, firstName: "Test" }], book: [{ state: "wait" }, { state: "booked", uid: "bk_Test0001", start: START }] });
-  assert.match(v.text, /Payment received\. Booking your time…/);
+  assert.match(v.text, /Booking your time…/);
   assert.equal(v.calendar, null);
   await v.wait(2500);
   assert.deepEqual(books(v).map((p) => p.body), Array(2).fill({ leadId: LEAD, orderId: ORDER }));
@@ -472,6 +472,16 @@ test("her time could not be booked: the calendar opens, once, and says that her 
   assert.equal(silent.calendar, null);
   await silent.wait(1_500);
   assert.ok(silent.calendar, "after 30 seconds she picks by herself");
+});
+
+test("her fee was still open when she tapped the pay button: the time she picked is booked, once", async () => {
+  const tapped = await visit({ query: FROM_LINK, tab: { book_pick_now: LEAD }, answers: [{ state: "open", paid: true }], book: [{ state: "booked", uid: "bk_Test0001", start: START }] });
+  assert.deepEqual(books(tapped).map((p) => p.body), [{ leadId: LEAD, orderId: "" }]);
+  assert.deepEqual(tapped.went, ["/booking-confirmed"]);
+  assert.equal(tapped.tab.getItem("book_pick_now"), null);
+  const other = await visit({ query: FROM_LINK, tab: { book_pick_now: "dq_1766900000000_zzzzzz" }, answers: [{ state: "open" }] });
+  assert.equal(books(other).length, 0, "another woman's tap on this phone");
+  assert.ok(other.calendar);
 });
 
 test("nothing is booked by itself without a payment behind it", async () => {

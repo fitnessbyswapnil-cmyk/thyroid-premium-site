@@ -40,7 +40,7 @@ export type BookingHandoff = { uid: string; name: string; date: string; time: st
 type HandoffStore = Pick<Storage, "getItem" | "setItem">;
 
 /** This tab's sessionStorage, or null where the browser refuses it. */
-export function handoffStore(): HandoffStore | null {
+export function handoffStore(): (HandoffStore & Pick<Storage, "removeItem">) | null {
   try {
     return typeof window === "undefined" ? null : window.sessionStorage;
   } catch {
@@ -147,4 +147,24 @@ export function scheduleDecision(input: {
   if (!uid || !UID_SHAPE.test(uid)) return { fire: false, reason: "no_handoff" };
   if (input.alreadyClaimed) return { fire: false, reason: "already_claimed" };
   return { fire: true, eventId: `schedule_${uid}` };
+}
+
+// ── Book the picked time without a payment ───────────────────────────────────
+
+/** Her lead id, kept in this tab when she tapped the pay button with a time picked and her fee was already open. */
+const BOOK_NOW_KEY = "book_pick_now";
+
+/** Tells /session-booked to book the time she picked: she has just asked for it. */
+export function askToBookNow(store: HandoffStore | null, leadId: string): void {
+  try { store?.setItem(BOOK_NOW_KEY, leadId); } catch { /* she confirms the time on the calendar */ }
+}
+
+/** The lead id askToBookNow kept, or "". */
+export function askedToBookNow(store: HandoffStore | null): string {
+  try { return store?.getItem(BOOK_NOW_KEY) ?? ""; } catch { return ""; }
+}
+
+/** Once asked, never again: a later visit opens the calendar. */
+export function forgetBookNow(store: Pick<Storage, "removeItem"> | null): void {
+  try { store?.removeItem(BOOK_NOW_KEY); } catch { /* nothing was kept */ }
 }

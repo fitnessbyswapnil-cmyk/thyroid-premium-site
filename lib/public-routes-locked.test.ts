@@ -266,7 +266,7 @@ test("the pick is kept and never told; it is booked only behind an open fee of t
   const pick = code("app/api/call-fee/pick/route.ts");
   assert.deepEqual([...pick.matchAll(/NextResponse\.json\((\{[^}]*\})/g)].map((m) => m[1]).filter((x) => !/^\{ ok: (true|false) \}$/.test(x)), []);
   const book = code("app/api/call-fee/book/route.ts");
-  assert.match(book, /if \(parseFeeOrderId\(orderId\)\?\.leadId !== leadId\) return reply\(\{ state: "none" \}\);/);
+  assert.match(book, /if \(orderId && parseFeeOrderId\(orderId\)\?\.leadId !== leadId\) return reply\(\{ state: "none" \}\);/);
   assert.match(book, /if \(\(await feeState\(\{ leadId, orderId \}, deps\)\)\.state !== "open"\) return reply\(\{ state: "none" \}\);/);
   assert.ok(book.indexOf('!== "open"') < book.indexOf("return reply(await bookPick("));
 });

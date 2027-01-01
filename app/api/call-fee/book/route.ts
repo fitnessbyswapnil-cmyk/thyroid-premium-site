@@ -1,9 +1,10 @@
 /**
  * POST /api/call-fee/book
- * Body: { leadId, orderId }
+ * Body: { leadId, orderId? }
  *
- * She is back from a payment: books the time she picked before it, once her fee
- * opens the calendar (lib/fee-state.ts) and not before. Answers a PickAnswer
+ * She is back from a payment, or tapped the pay button while a fee of hers was
+ * still open: books the time she picked, once her fee opens the calendar
+ * (lib/fee-state.ts) and not before. Answers a PickAnswer
  * (lib/call-pick.ts). Only the booking's id and its time are told.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
   if (!body) return NextResponse.json({ state: "none" }, { status: 400 });
   const { leadId } = body;
   const orderId = typeof body.orderId === "string" ? body.orderId : "";
-  if (parseFeeOrderId(orderId)?.leadId !== leadId) return reply({ state: "none" });
+  if (orderId && parseFeeOrderId(orderId)?.leadId !== leadId) return reply({ state: "none" });
   const deps = feeStateDeps();
   if ((await feeState({ leadId, orderId }, deps)).state !== "open") return reply({ state: "none" });
   const now = deps.now();
