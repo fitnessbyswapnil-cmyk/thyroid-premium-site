@@ -297,6 +297,46 @@
   background: var(--n-card);
   box-shadow: 0 0 0 1px var(--n-card);
 }
+/* The pay step in the card (.co-form, call-offer.css, gives its colours). */
+.theme-clinic.decode-premium.look-night .scale-pay {
+  --co-ink: var(--n-ink);
+  --co-soft: var(--n-soft);
+  --co-card: #2e2b26;
+  --co-gold: var(--n-accent);
+  margin-top: -1px;
+  padding: 12px 16px 14px;
+  background: var(--n-card);
+  visibility: hidden;
+  opacity: 0;
+}
+.theme-clinic.decode-premium.look-night .is-in .scale-pay {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.3s;
+}
+.theme-clinic.decode-premium.look-night .scale-pay > #next-step {
+  margin-top: 0;
+}
+/* The line about her report, on her return link. */
+.theme-clinic.decode-premium.look-night .scale-screen .scale-pay > #next-step > p:first-child {
+  margin-bottom: 16px;
+}
+.theme-clinic.decode-premium.look-night .scale-pay label span {
+  text-wrap: balance;
+}
+/* With no heading over it the card starts here. */
+.theme-clinic.decode-premium.look-night .scale-screen > :not(.scale-call) + .scale-pay {
+  margin-top: 10px;
+  padding-top: 18px;
+  border-radius: 22px 22px 0 0;
+}
+.theme-clinic.decode-premium.look-night .scale-screen .scale-pay .co-small {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--n-soft);
+}
 .theme-clinic.decode-premium.look-night .scale-cta {
   display: flex;
   align-items: center;
@@ -412,6 +452,12 @@
   }
   .theme-clinic.decode-premium.look-night [data-mode="book"] .scale-cta {
     min-height: 50px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-pay {
+    padding-top: 4px;
+  }
+  .theme-clinic.decode-premium.look-night .scale-pay label {
+    margin-bottom: 10px !important;
   }
   .theme-clinic.decode-premium.look-night .scale-talk {
     padding-bottom: calc(10px + env(safe-area-inset-bottom));

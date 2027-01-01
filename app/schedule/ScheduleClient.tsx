@@ -1,19 +1,15 @@
 "use client";
 
 /**
- * The booking card: her email and the recording question, then the call fee.
+ * The booking card: the recording question, then the call fee.
  *
  * Its only caller is the /decode quiz result screen (app/decode/DecodeQuiz.tsx),
- * once for each result that may book: with a report, and without one. The last
- * step on the card is the pay step (PayStep.tsx), which asks our server for the
- * order and opens Cashfree.
+ * for every result that may book. The last step on the card is the pay step
+ * (PayStep.tsx), which asks our server for the order and opens Cashfree.
  *
- * It asks only for what is still missing (9-Dec-2026, WP-A14, QZ-06). She has
- * just typed her name and WhatsApp number at the quiz gate, so the card shows
- * them back on one line with a "Change" control and asks for her email alone.
- * A woman who comes back on her link is shown her first name and asked for her
- * email; her number is not asked again, because her row already holds it.
- * lib/booking-fields.ts holds the rule.
+ * She types nothing here. Her name and WhatsApp number come from the quiz gate
+ * and are on her row; Cal.com asks for her email once, when she confirms the
+ * time she picks after paying.
  *
  * What it does before she pays, or leaves for Chrome or WhatsApp to pay, in
  * order (save): writes NATIVE_BOOKING_KEY so /session-booked can prefill the
@@ -27,21 +23,18 @@
  * when the server says there is nothing to pay now (onState).
  */
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { pushDL } from "@/app/lib/analytics";
-import { readBookingSignals } from "@/app/lib/booking-signals";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import { handoffStore } from "@/lib/booking-handoff";
 import { keepBookingLead } from "@/lib/lead-link";
 import { CONSENT_WORDING } from "@/lib/consent-wording";
-import { bookingFieldsToAsk } from "@/lib/booking-fields";
 import { businessChatHref } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
-import { isSlot, timeLabel } from "@/lib/free-times";
 import { TRY_AGAIN_TEXT } from "@/lib/pay-step";
-import { indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
+import { indianMobileDigits, isIndianMobile } from "@/lib/phone-check";
 import PayStep, { type NoPay } from "./PayStep";
 
 const BG = "#ffffff";
@@ -53,25 +46,14 @@ const TEAL = "#a37220";
 const CORAL = "#b8322b";
 
 /**
- * The colours of the card on its own, and of the bare form, which stands on the
- * dark ground of the offer around it. That offer's stylesheet sets the --pay-*
+ * The colours of the card on its own, and of the bare one, which stands on the
+ * dark ground of the score or the offer. The offer's stylesheet sets the --pay-*
  * values (app/decode/premium/call-offer.css).
  */
-const OWN = { ink: INK1, soft: INK2, label: INK1, line: GRID, field: "#fff", wrong: CORAL };
-const BARE = {
-  ink: "var(--pay-ink)", soft: "var(--pay-soft)", label: "var(--pay-soft)",
-  line: "var(--pay-edge)", field: "var(--pay-field)", wrong: "var(--pay-wrong)",
-};
-
-const THYROID_OPTIONS = [
-  "Yes, I take thyroid medicine daily",
-  "Diagnosed, not on medicine right now",
-  "Not diagnosed, but I suspect it",
-];
+const OWN = { ink: INK1, soft: INK2, wrong: CORAL };
+const BARE = { ink: "var(--pay-ink)", soft: "var(--pay-soft)", wrong: "var(--pay-wrong)" };
 
 const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
-
-type Form = { name: string; email: string; phone: string; thyroid: string };
 
 /** The quiz answer that brings the thyroid line before the pay button. */
 const NO_THYROID_ANSWER = "No";
@@ -100,15 +82,14 @@ export type ScheduleClientProps = {
   /** Colour of the pay step's main button. Defaults to coral; /decode's quiz
    *  passes its own so the button matches the page around it. */
   ctaBg?: string;
-  /** The note under the form. Not rendered when no title is given. */
+  /** The note under the pay step. Not rendered when no title is given. */
   rationaleTitle?: string;
   rationaleBody?: React.ReactNode;
   wrapper?: "main" | "div";
   /**
    * Her thyroid answer, when something upstream already asked for it (the
-   * /decode quiz asks it as question 3). Supplying it removes the select
-   * entirely rather than pre-filling it — a field she has already answered is
-   * worse than no field, because re-asking reads as "you were not listening".
+   * /decode quiz asks it as question 3). "No" brings the thyroid line before
+   * the pay button.
    */
   presetThyroid?: string;
   /** Lead already minted upstream (the /decode phone gate). When present this
@@ -117,21 +98,14 @@ export type ScheduleClientProps = {
   existingLeadId?: string;
   /**
    * What is already known about her: the name and number she typed at the
-   * quiz gate, or her first name alone when she came back on her link. A name
-   * or a usable number given here is shown back read-only and not asked again
-   * (lib/booking-fields.ts).
+   * quiz gate, or her first name alone when she came back on her link. Kept
+   * for the calendar after she pays, and not shown or asked here.
    */
-  initial?: { name?: string; phone?: string; email?: string };
+  initial?: { name?: string; phone?: string };
   /**
-   * The open time she picked under her score, as UTC ISO, or "" for none. The
-   * card then shows that time, and stores it on this device for
-   * /session-booked, which hands it to the calendar if it is still open.
-   */
-  slot?: string;
-  /**
-   * The form alone, for the inside of the offer with the 4 books (CallOffer):
-   * no card, no heading, no cost note, and the pay button in the offer's own
-   * colour. The offer shows her picked time.
+   * The question and the pay step alone, for the inside of the score card or
+   * of the offer with the 4 books (CallOffer): no card, no heading, no cost
+   * note, and the pay button in the colour of what is around it.
    */
   bare?: boolean;
   /** She has no pay button any more: said by the pay step, or by the server's
@@ -163,39 +137,15 @@ export default function ScheduleClient({
   presetThyroid,
   existingLeadId,
   initial,
-  slot,
   bare = false,
   onNoPay,
 }: ScheduleClientProps = {}) {
   const Wrapper = wrapper;
-  const pickedTime = isSlot(slot) ? timeLabel(slot) : "";
-  // What the caller already holds for her. "Known" is read from `initial`,
-  // never from what she is typing, so a field cannot fold away mid-word. A
-  // number counts only when it passes the gate's own rule (lib/phone-check.ts).
-  const knownName = (initial?.name ?? "").trim();
-  const hasPhone = isIndianMobile(indianMobileDigits(initial?.phone));
-  const ask = bookingFieldsToAsk({ hasName: !!knownName, hasPhone, hasLeadId: !!existingLeadId });
-  // The card holds a number when it shows one back or asks for one. On her
-  // link it does neither: her row has her number, and the card carries none.
-  const phoneOnCard = hasPhone || ask.includes("phone");
-  const [f, setF] = useState<Form>({
-    name: initial?.name ?? "",
-    email: initial?.email ?? "",
-    phone: phoneOnCard ? (initial?.phone ?? "") : "",
-    thyroid: presetThyroid ?? "",
-  });
-  // "Change" was tapped, or she typed in a name or number field: the inputs
-  // stay open from then on.
-  const [editing, setEditing] = useState(false);
-  const showName = editing || ask.includes("name");
-  const showPhone = ask.includes("phone") || (editing && hasPhone);
-  // On her link the first name arrives a moment after the card does. Take it
-  // then, unless she has already typed one.
-  useEffect(() => {
-    if (!knownName) return;
-    setF((p) => (p.name.trim() ? p : { ...p, name: knownName }));
-  }, [knownName]);
-  const [errs, setErrs] = useState<Partial<Record<keyof Form, string>>>({});
+  // A number counts only when it passes the gate's own rule (lib/phone-check.ts).
+  // On her link there is none here: her row has it.
+  const name = (initial?.name ?? "").trim();
+  const digits = indianMobileDigits(initial?.phone);
+  const phone = isIndianMobile(digits) ? digits : "";
   const [formErr, setFormErr] = useState("");
   // Her lead id when the caller has none.
   const [ownLeadId] = useState(() => `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
@@ -203,59 +153,26 @@ export default function ScheduleClient({
   // The server's answer, when it was not an order: her calendar page is opening, or no call for now.
   const [opening, setOpening] = useState(false);
   const [notNow, setNotNow] = useState<keyof typeof NOT_NOW | null>(null);
-  /** She has a call ahead: said here, in place of the form. */
+  /** She has a call ahead: said here, in place of the pay step. */
   const [booked, setBooked] = useState(false);
   // The details of the last save, so a second tap does not send them again.
   const saved = useRef("");
-  // The time she picked, with what Cal.com needs to book it. It goes with the
-  // order she pays, so it is booked when her payment is through and she picks it
-  // once (lib/call-pick.ts). null: she picks on the calendar after paying.
-  const pick = useRef<Record<string, unknown> | null>(null);
   // The recording question. Optional and never pre-ticked: an empty box is a
   // "no", and it never stops the booking.
   const [recordingOk, setRecordingOk] = useState(false);
 
-  const set = (k: keyof Form, v: string) => {
-    setF((p) => ({ ...p, [k]: v }));
-    if (k === "name" || k === "phone") setEditing(true);
-    if (errs[k]) setErrs((p) => ({ ...p, [k]: undefined }));
-  };
-
-  /** Checks the form, then keeps and posts it. False when a field is wrong. */
+  /** Keeps and posts what the calendar and his records need. */
   const save = (): boolean | Promise<boolean> => {
-    const e: Partial<Record<keyof Form, string>> = {};
-    if (!f.name.trim()) e.name = "Please enter your name";
-    // Cal.com requires an email to book. Asking it here, once, is what lets
-    // the calendar step arrive with name, email and number already filled.
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "Please enter a valid email";
-    // Her number is checked whenever the card holds one. On her link it holds
-    // none (her row has it), so a missing number is not an error there.
-    const digits = f.phone.replace(/\D/g, "");
-    if (phoneOnCard && digits.length < 10) e.phone = "Enter a 10-digit WhatsApp number";
-    if (!f.thyroid) e.thyroid = "Please choose one";
-    if (Object.keys(e).length) {
-      // A problem in a field that is folded away opens it.
-      if (e.name || e.phone) setEditing(true);
-      setErrs(e);
-      setFormErr("Please check the highlighted fields.");
-      return false;
-    }
-    setErrs({});
     setFormErr("");
-
-    const firstName = f.name.trim().split(/\s+/)[0] || "";
-    const phoneDigits = digits.length === 12 ? digits.slice(2) : digits;
-
-    const email = f.email.trim().toLowerCase();
+    const firstName = name.split(/\s+/)[0];
     persistUserIdentity({
       ...(firstName && { first_name: firstName }),
-      ...(phoneDigits && { phone: phoneDigits }),
-      ...(email && { email }),
+      ...(phone && { phone }),
     });
 
     // No Lead is sent from here. On /decode, the only page that renders this
     // form, the quiz gate has already created the lead and handled its Lead
-    // event before this form appears, so existingLeadId is always set. The
+    // event before this card appears, so existingLeadId is always set. The
     // browser Lead and the /api/events Lead that used to sit here ran only
     // without a lead id, which could no longer happen, and /api/events now
     // relays PageView only.
@@ -271,8 +188,8 @@ export default function ScheduleClient({
     } catch { /* blocked storage: she books without them */ }
 
     // /session-booked reads { step1: {name, phone, email}, leadId } from this key
-    // and hands it to the Cal.com embed as prefill. Without it the calendar
-    // asked for all three again, thirty seconds after she had typed them.
+    // and hands it to the Cal.com embed as prefill, so the calendar does not ask
+    // for the name and number she has just typed. It asks for her email.
     try {
       const raw = localStorage.getItem(NATIVE_BOOKING_KEY);
       const prev = raw ? JSON.parse(raw) : {};
@@ -280,15 +197,16 @@ export default function ScheduleClient({
       // payment, so both are always dropped. The order for this call is known
       // to the server and comes back in Cashfree's return address.
       delete (prev as { orderId?: string }).orderId; delete (prev as { amount?: number }).amount;
-      // An older picked time goes too: only the one she has now is stored.
+      // An older picked time goes too: she picks one after paying.
       delete (prev as { slot?: string }).slot;
+      // No name on this device: /session-booked takes it from the server's answer.
+      delete (prev as { step1?: unknown }).step1;
       localStorage.setItem(NATIVE_BOOKING_KEY, JSON.stringify({
         ...prev,
-        step1: { name: f.name.trim(), phone: phoneDigits, email },
+        ...(name && { step1: { name, phone, email: "" } }),
         leadId,
         // Her lead score, kept with the booking on this device.
         qscore: extraAnswers?.leadScore,
-        ...(isSlot(slot) && { slot }),
         // Her answer to the recording question, so /session-booked can put it
         // on the Cal.com booking where it is seen before the call.
         recordingOk,
@@ -303,14 +221,8 @@ export default function ScheduleClient({
       method: "POST",
       keepalive: true,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ leadId, kind: "call_recording", granted: recordingOk, phone: phoneDigits }),
+      body: JSON.stringify({ leadId, kind: "call_recording", granted: recordingOk, phone }),
     }).catch(() => {});
-
-    pick.current = null;
-    if (isSlot(slot)) {
-      const { utm, ...adIds } = readBookingSignals();
-      pick.current = { leadId, slot, name: f.name.trim(), email, phone: phoneDigits, recordingOk, signals: { ...adIds, ...utm } };
-    }
 
     // Same sheet contract as the quiz so the dashboard, cron and WhatsApp
     // sequences read identical headers. Unasked fields post as "" rather than
@@ -321,13 +233,13 @@ export default function ScheduleClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         leadId,
-        name: f.name.trim(),
-        phone: phoneDigits,
-        email,
+        name,
+        phone,
+        email: "",
         city: "",
         age: "",
-        diagnosis: f.thyroid,
-        onMedication: f.thyroid,
+        diagnosis: presetThyroid ?? "",
+        onMedication: presetThyroid ?? "",
         struggleDuration: "",
         symptoms: "",
         biggestChallenge: "",
@@ -357,7 +269,7 @@ export default function ScheduleClient({
   /** Runs on every tap that pays or leaves to pay. Unchanged details are saved once. */
   const beforePay = () => {
     setOpening(false);
-    const now = JSON.stringify([f, recordingOk, slot, leadId]);
+    const now = JSON.stringify([name, phone, recordingOk, leadId]);
     if (saved.current === now) {
       setFormErr("");
       return true;
@@ -367,10 +279,10 @@ export default function ScheduleClient({
     return ok;
   };
 
-  /** She pays in Chrome or from her WhatsApp link: the pay screen there shows the time kept here, or none. */
-  const keepPick = (tries = 3) => {
-    const body = JSON.stringify(pick.current ?? { leadId, slot: "" });
-    const again = () => { if (tries > 1) setTimeout(() => keepPick(tries - 1), 1500); };
+  /** She pays in Chrome or from her WhatsApp link: an older picked time of hers is not shown on the pay screen there. */
+  const forgetPick = (tries = 3) => {
+    const body = JSON.stringify({ leadId, slot: "" });
+    const again = () => { if (tries > 1) setTimeout(() => forgetPick(tries - 1), 1500); };
     fetch("/api/call-fee/pick", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body })
       .then((r) => { if (!r.ok) again(); }, again);
   };
@@ -403,23 +315,9 @@ export default function ScheduleClient({
     window.location.href = `/session-booked${kept ? "" : `?leadId=${encodeURIComponent(leadId)}`}`;
   };
 
-  // The read-only line: whatever she has given that no input is showing. Her
-  // number shows as it does under her score, first two and last two digits.
-  const heldLine = [
-    showName ? "" : f.name.trim(),
-    hasPhone && !showPhone ? maskIndianMobile(indianMobileDigits(f.phone)) : "",
-  ].filter(Boolean).join(" · ");
-
   const look = bare ? BARE : OWN;
-  /** A small line's size. The bare form has none under 15px. */
+  /** A small line's size. The bare card has none under 15px. */
   const small = (px: number) => (bare ? 15 : px);
-  const field: React.CSSProperties = {
-    width: "100%", padding: bare ? "13px 14px" : "14px 16px", borderRadius: 10, border: `1px solid ${look.line}`,
-    fontSize: bare ? 17 : 16, color: look.ink, background: look.field, outline: "none",
-  };
-  const labelCss: React.CSSProperties = {
-    display: "block", fontSize: small(14), fontWeight: bare ? 400 : 600, color: look.label, marginBottom: bare ? 5 : 7,
-  };
 
   if (booked) {
     return (
@@ -464,18 +362,17 @@ export default function ScheduleClient({
           </p>
         ) : null}
 
-        {/* Her picked time is masked in session recordings, like her name. */}
-        <h1 data-clarity-mask={pickedTime ? "true" : undefined} style={{
+        <h1 style={{
           fontFamily: "var(--font-display), Georgia, serif", fontSize: "clamp(27px,6.6vw,38px)",
           lineHeight: 1.16, color: INK1, textAlign: "center", margin: "0 0 14px", fontWeight: 600,
         }}>
-          {pickedTime || heading}
+          {heading}
         </h1>
 
         <p style={{
           fontSize: 16, lineHeight: 1.55, color: INK2, textAlign: "center", margin: "0 0 26px",
         }}>
-          {pickedTime ? "60 minutes, one to one with Swapnil" : subheading}
+          {subheading}
         </p>
         </>}
 
@@ -483,100 +380,6 @@ export default function ScheduleClient({
           background: CARD, border: `1px solid ${GRID}`, borderRadius: 16,
           padding: "24px 22px 26px",
         }}>
-          {/* What she has already given, on one line, with a way to correct
-              it. The text is marked to be masked in session recordings
-              (data-clarity-mask): it is her name and part of her number. */}
-          {heldLine ? (
-            <div style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
-              marginBottom: 18, padding: "4px 8px 4px 16px", borderRadius: 10, border: `1px solid ${look.line}`,
-              ...(bare && { background: look.field }),
-            }}>
-              <p data-clarity-mask="true" style={{ margin: 0, minWidth: 0, fontSize: bare ? 17 : 16, lineHeight: 1.4, color: look.ink, overflowWrap: "anywhere" }}>
-                {heldLine}
-              </p>
-              <button
-                type="button" onClick={() => setEditing(true)}
-                style={{
-                  flex: "0 0 auto", minHeight: 44, padding: "0 8px", border: "none", background: "none",
-                  color: look.ink, fontSize: small(14), fontWeight: 600, textDecoration: "underline",
-                  textUnderlineOffset: 2, cursor: "pointer",
-                }}
-              >
-                Change
-              </button>
-            </div>
-          ) : null}
-
-          {showName ? (
-            <div style={{ marginBottom: 18 }}>
-              <label style={labelCss} htmlFor="sch-name">Your name</label>
-              {/* autoFocus acts only when this field appears because she
-                  tapped "Change": the button she tapped is gone by then, and
-                  the keyboard has to land somewhere. A name field that is on
-                  the card from the start is never focused for her. */}
-              <input
-                id="sch-name" style={{ ...field, borderColor: errs.name ? look.wrong : look.line }}
-                value={f.name} onChange={(ev) => set("name", ev.target.value)}
-                placeholder="First name" autoComplete="given-name" autoFocus={editing}
-              />
-              {errs.name && <p style={{ color: look.wrong, fontSize: small(13), marginTop: 6 }}>{errs.name}</p>}
-            </div>
-          ) : null}
-
-          <div style={{ marginBottom: 18 }}>
-            <label style={labelCss} htmlFor="sch-email">Email for your calendar invite</label>
-            <input
-              id="sch-email" style={{ ...field, borderColor: errs.email ? look.wrong : look.line }}
-              value={f.email} onChange={(ev) => set("email", ev.target.value)}
-              placeholder="you@example.com" inputMode="email" autoComplete="email"
-            />
-            {errs.email && <p style={{ color: look.wrong, fontSize: small(13), marginTop: 6 }}>{errs.email}</p>}
-          </div>
-
-          {showPhone ? (
-            <div style={{ marginBottom: 18 }}>
-              <label style={labelCss} htmlFor="sch-phone">WhatsApp number</label>
-              <div style={{ display: "flex", alignItems: "stretch" }}>
-                <span
-                  aria-hidden="true"
-                  style={{
-                    ...field, width: "auto", flex: "0 0 auto", display: "flex", alignItems: "center",
-                    borderColor: errs.phone ? look.wrong : look.line, borderRight: "none",
-                    borderTopRightRadius: 0, borderBottomRightRadius: 0,
-                    paddingRight: 10, color: look.soft, userSelect: "none",
-                  }}
-                >
-                  +91
-                </span>
-                <input
-                  id="sch-phone"
-                  style={{ ...field, flex: 1, minWidth: 0, borderColor: errs.phone ? look.wrong : look.line, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
-                  value={f.phone} onChange={(ev) => set("phone", ev.target.value)}
-                  placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel"
-                />
-              </div>
-              {errs.phone && <p style={{ color: look.wrong, fontSize: small(13), marginTop: 6 }}>{errs.phone}</p>}
-              <p style={{ fontSize: small(12.5), color: look.soft, marginTop: 6 }}>
-                Your session details and reminders come here.
-              </p>
-            </div>
-          ) : null}
-
-          {presetThyroid ? null : (
-            <div style={{ marginBottom: 22 }}>
-              <label style={labelCss} htmlFor="sch-thyroid">Your thyroid status</label>
-              <select
-                id="sch-thyroid" style={{ ...field, borderColor: errs.thyroid ? look.wrong : look.line }}
-                value={f.thyroid} onChange={(ev) => set("thyroid", ev.target.value)}
-              >
-                <option value="">Select one</option>
-                {THYROID_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-              {errs.thyroid && <p style={{ color: look.wrong, fontSize: small(13), marginTop: 6 }}>{errs.thyroid}</p>}
-            </div>
-          )}
-
           <label
             className={bare ? undefined : "recording-ok"} htmlFor="sch-recording-ok"
             style={{
@@ -596,10 +399,8 @@ export default function ScheduleClient({
             <PayStep
               leadId={leadId}
               askThyroid={presetThyroid === NO_THYROID_ANSWER}
-              timePicked={!!pickedTime}
               beforePay={beforePay}
-              chosen={() => (pick.current ? { pick: pick.current } : {})}
-              beforeLeave={() => keepPick()}
+              beforeLeave={() => forgetPick()}
               onState={onState}
               onNoPay={onNoPay}
             />

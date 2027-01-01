@@ -326,9 +326,8 @@ const welcomeBackLine = (name: string, canBook: boolean) =>
 const RESUME_NOTE =
   "I prepare from your answers before we speak. If you have a blood report, keep it ready to send on WhatsApp.";
 /**
- * What both booking cards on the result screen share (with a report, and
- * without one). One object, spread into each card, so the counter and the
- * button cannot differ from one result to the next.
+ * The words of the booking card where it stands on its own: on a return visit
+ * with no stored score. Under her score, and in the offer, it has no heading.
  *
  * No step counter above the heading (11-Dec-2026). The empty eyebrow hides
  * the line (ScheduleClient renders no eyebrow when it is "").
@@ -336,13 +335,15 @@ const RESUME_NOTE =
 const BOOKING_CARD = {
   wrapper: "div",
   eyebrow: "",
-  heading: "Your details",
-  subheading: `Check your name and number, then pay ${CALL_FEE_TEXT}. Your calendar opens next, with them already filled in.`,
+  heading: "Book your 1-to-1 call",
+  subheading: `60 minutes, ${CALL_FEE_TEXT}. You pick your time after you pay.`,
   ctaBg: "var(--clinic-red)",
   rationaleTitle: "What does it cost?",
   rationaleBody:
     `The 60-minute call is ${CALL_FEE_TEXT}. The 3-month coaching is separate, and you can pay it in 2 parts. The fee depends on your plan. I tell you on the call, before you decide.`,
 } as const;
+/** Under the pay button in her score card. */
+const COACHING_SEPARATE = "The 3-month coaching is separate. I tell you its fee on the call, before you decide.";
 
 /**
  * Timings (normal motion):
@@ -454,8 +455,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [statusLoaded, setStatusLoaded] = useState(false);
   // First name only: /api/leads/[leadId] hands out nothing else, so a resume
   // link never carries her number or email to whoever holds it. The booking
-  // card does not ask for her number again (her row holds it); it shows her
-  // first name and asks for her email (lib/booking-fields.ts).
+  // card asks for neither: her row holds them, and Cal.com asks for her email
+  // after she pays.
   const [resumeInit, setResumeInit] = useState<{ name?: string } | undefined>(undefined);
   // What the resume link needs to know before it offers her a booking again:
   // she may already hold a slot. Paid is not read, and /api/lead-status does
@@ -706,7 +707,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
-  // What sits under the score picture: the button to the booking card;
+  // What sits under the score picture: the pay step, or the button to the offer;
   // the "when you can start within 30 days" line; or nothing.
   const mode = booking ? "book" : gatedOut && !already ? "later" : "plain";
   // Whether any call time is open, asked once: at the gate, so the answer is
@@ -1215,8 +1216,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         {RESUME_NOTE}
       </p>
     ) : null;
-    // Both booking cards (with a report, and without one) carry the same
-    // answers into the same sheet columns.
+    // Her quiz answers, for the sheet columns.
     const bookingAnswers = {
       age: a.age ?? "",
       diagnosis: a.diagnosis ?? "",
@@ -1242,6 +1242,23 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       offer ? (
         <CallOffer heading="h1" noReport={a.report ? !hasReport : recallNoReport()} over={offerOver}>{card}</CallOffer>
       ) : card;
+    // Nothing to pay while her score asks her to talk at home first, while no
+    // call time is open, or while the answer about the books is on its way.
+    const payPlace = booking && !askTalk && !noTimes && !cardWaits ? (
+      <BookingPlace onReach={reachForm}>
+        {resumeNote}
+        {inOffer(<ScheduleClient
+          {...BOOKING_CARD}
+          presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
+          existingLeadId={leadId || undefined}
+          initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
+          extraAnswers={bookingAnswers}
+          bare={offer || !noScore}
+          onNoPay={noPay}
+        />)}
+        {!offer && !noScore && !offerOver && <p className="co-small">{COACHING_SEPARATE}</p>}
+      </BookingPlace>
+    ) : null;
     return (
       <Shell announce={announce}>
         {/* With a score this is only the point the page scrolls to: the top of
@@ -1264,6 +1281,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             noTimes={noTimes}
             cardWaits={cardWaits}
             over={offerOver}
+            pay={offer ? undefined : payPlace}
             together={together}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
             range={a.budget}
@@ -1401,37 +1419,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
               </a>
             </p>
           </div>
-        ) : askTalk || noTimes ? (
-          // ScoreReport is asking her to talk at home first: the booking
-          // card comes when she asks to book. Or it is telling
-          // her that new times open soon: there is no booking until then.
-          null
-        ) : cardWaits ? null : hasReport ? (
-          <BookingPlace onReach={reachForm}>
-            {inOffer(<ScheduleClient
-              {...BOOKING_CARD}
-              presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
-              existingLeadId={leadId || undefined}
-              initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
-              extraAnswers={bookingAnswers}
-              bare={offer}
-              onNoPay={noPay}
-            />)}
-          </BookingPlace>
-        ) : (
-          <BookingPlace onReach={reachForm}>
-            {resumeNote}
-            {inOffer(<ScheduleClient
-              {...BOOKING_CARD}
-              presetThyroid={a.diagnosis || (saidNoThyroid ? "No" : "Yes, hypothyroid and on medication")}
-              existingLeadId={leadId || undefined}
-              initial={resumeInit ?? { name: gate.name, phone: gate.phone }}
-              extraAnswers={bookingAnswers}
-              bare={offer}
-              onNoPay={noPay}
-            />)}
-          </BookingPlace>
-        )}
+        ) : offer || noScore ? payPlace : null}
       </Shell>
     );
   }

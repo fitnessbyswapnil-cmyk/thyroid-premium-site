@@ -36,7 +36,7 @@ const between = (src: string, from: string, to: string): string => {
   return end < 0 ? "" : src.slice(start, end);
 };
 
-const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : askTalk || noTimes ? (");
+const NOT_NOW_SCREEN = between(QUIZ, ") : gatedOut ? (", ") : offer || noScore ? payPlace : null}");
 const NOT_NOW_WITH_SCORE = between(QUIZ, ") : gatedOut && !noScore ? (", ") : gatedOut ? (");
 const MONEY_SCREEN = between(QUIZ, ") : moneyGated ? (", ") : gatedOut && !noScore ? (");
 
@@ -53,7 +53,7 @@ test("the not-now screen offers no booking at all", () => {
   assert.match(QUIZ, /const moneyGated = shownGate === "nurture_money";/);
   // Its comment may say what is missing; only its code and copy are checked.
   const live = code(NOT_NOW_SCREEN);
-  assert.doesNotMatch(live, /<ScheduleClient\b/);
+  assert.doesNotMatch(live, /payPlace|<ScheduleClient\b/);
   assert.doesNotMatch(live, /<BookingPlace\b/);
   assert.doesNotMatch(live, /CALL_FEE|pick your time|#next-step|cal\.com/i);
   // Nothing around it sells the call either: the old no-rush framing is gone
@@ -150,14 +150,18 @@ test("the money screen sits between the booked screen and the not-now screen", (
   const notNow = QUIZ.indexOf(") : gatedOut && !noScore ? (");
   const notNowNoScore = QUIZ.indexOf(") : gatedOut ? (");
   assert.ok(booked > 0 && booked < money && money < notNow && notNow < notNowNoScore, "already booked wins, then money, then not now");
-  // The booking cards come after all of them.
-  assert.ok(notNowNoScore < QUIZ.indexOf("<ScheduleClient"));
+  // The booking card comes after all of them, and is made only for a woman who
+  // can book, so the score card above is handed none for the others either.
+  assert.ok(notNowNoScore < QUIZ.indexOf(") : offer || noScore ? payPlace : null}"));
+  assert.match(QUIZ, /const payPlace = booking && /);
+  assert.equal((code(QUIZ).match(/<ScheduleClient\b/g) ?? []).length, 1);
+  assert.ok(between(QUIZ, "const payPlace = booking && ", ") : null;").includes("<ScheduleClient"));
 });
 
 test("the money screen offers no booking at all", () => {
   // Its comment may say what is missing; only its code and copy are checked.
   const live = code(MONEY_SCREEN);
-  assert.doesNotMatch(live, /<ScheduleClient\b/);
+  assert.doesNotMatch(live, /payPlace|<ScheduleClient\b/);
   assert.doesNotMatch(live, /<BookingPlace\b/);
   assert.doesNotMatch(live, /CALL_FEE|pick your time|#next-step|cal\.com/i);
   // The score picture's own times and button: only "book" mode draws them

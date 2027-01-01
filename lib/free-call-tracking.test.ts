@@ -19,12 +19,18 @@ const PAY = ["app/schedule/PayStep.tsx", "lib/pay-step.ts", "lib/in-app-browser.
 const SESSION_BOOKED = read("app/session-booked/page.tsx");
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
 
-test("the /decode quiz books through the scheduler on both eligible result screens", () => {
-  // Two screens: with a report, and without one. "Not now" was a third from
-  // D7 until 24-Dec-2026; it offers no booking since (lib/decode-not-now.test.ts).
+test("the /decode quiz books through one scheduler, drawn only for a woman who can book", () => {
   const uses = QUIZ.match(/<ScheduleClient\b/g) ?? [];
-  assert.equal(uses.length, 2, `expected the two eligible result screens to book (found ${uses.length})`);
+  assert.equal(uses.length, 1, `expected one booking card (found ${uses.length})`);
+  assert.match(QUIZ, /const payPlace = booking && [^?]*\? \(\s*<BookingPlace\b[\s\S]*?<ScheduleClient\b/);
   assert.ok(!/Pay ₹?299|Pay Rs ?299/i.test(QUIZ), "the old price is not on the quiz");
+});
+
+test("the card's two events, once each and in this order, carry nothing about her", () => {
+  assert.deepEqual(SCHEDULE.match(/pushDL\([^;]*;/g), [
+    'pushDL({ event: "schedule_lead_captured" });',
+    'pushDL({ event: "schedule_free_booking_started" });',
+  ]);
 });
 
 test("the card's one way to pay is the pay step: no checkout event, no old order route, no hosted form", () => {
