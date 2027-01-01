@@ -1,41 +1,49 @@
 /**
- * lib/call-pick.ts: the time she picked before paying, kept and then booked.
- * The real SQL on an in-memory database, a stand-in for Cal.com. Fake women only.
+ * lib/call-pick.ts: the time she picked before paying, tied to her order and
+ * then booked. The real SQL on an in-memory database, a stand-in for Cal.com.
+ * The same rules through the site's own routes: lib/fee-state-live.test.ts.
+ * Fake women only.
  */
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CALL_PICK_DDL, PICK_VALID_MS, SAME_BOOKING_MS, TRY_AGAIN_MS, bookPick, pickedSlot, readPick, savePick } from "./call-pick.ts";
+import {
+  CALL_PICK_DDL, LATE_MS, LOOK_EVERY_MS, PICK_VALID_MS, SURE_MS,
+  bookPick, dropOldPicks, pickStanding, pickedSlot, readPick, savePick, settleUnsure, tiePick, unsurePicks,
+} from "./call-pick.ts";
+import { readFees } from "./call-fee-store.ts";
 import { brokenDb, testDb } from "./test-support/d1.ts";
 
 const LEAD = "dq_1766900000000_aaaaaa";
+const OTHER = "dq_1766900000000_bbbbbb";
 const NOW = Date.parse("2026-12-30T06:00:00.000Z");
 const HOUR = 3_600_000;
+const ORDER = `fee_${LEAD}_${NOW}`;
 const SLOT = new Date(NOW + 24 * HOUR).toISOString();
-const PHONE = "9000000001";
-const FORM = { leadId: LEAD, slot: SLOT, name: "Test Woman", email: "test@example.test", phone: PHONE, recordingOk: false, signals: {} };
+const FORM = { leadId: LEAD, slot: SLOT, name: "Test Woman", email: "test@example.test", phone: "9000000001", recordingOk: false, signals: {} };
+const Q = { leadId: LEAD, orderId: ORDER, otherOrderAt: 0 };
+const OPEN = { ...Q, open: true };
 mock.method(console, "error", () => {});
 
 type Reply = { status: number; body?: unknown } | "silent";
-/** Cal.com: what it says to a new booking, and the bookings it lists. */
-function cal(make: Reply[], list: unknown[] = []) {
+function cal(make: Reply, list: unknown[] | null = [], apiKey = "test") {
   const made: unknown[] = [];
-  const looked: string[] = [];
-  const fetchImpl = (async (url: string, init: RequestInit) => {
-    if (init.method !== "POST") { looked.push(url); return Response.json({ status: "success", data: list }); }
+  let looks = 0;
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    if (init.method !== "POST") { looks++; return list ? Response.json({ status: "success", data: list }) : Response.json({}, { status: 503 }); }
     made.push(JSON.parse(String(init.body)));
-    const r = make.length > 1 ? make.shift()! : make[0];
-    if (r === "silent") throw new DOMException("timed out", "TimeoutError");
-    return Response.json(r.body ?? {}, { status: r.status });
+    if (make === "silent") throw new DOMException("timed out", "TimeoutError");
+    return Response.json(make.body ?? {}, { status: make.status });
   }) as unknown as typeof fetch;
-  return { made, looked, deps: { fetchImpl, apiKey: "test" } };
+  return { made, looks: () => looks, deps: { fetchImpl, apiKey } };
 }
 const OK: Reply = { status: 201, body: { status: "success", data: { uid: "bk_Test0001" } } };
-const NO: Reply = { status: 400, body: { status: "error" } };
 const HERS = { uid: "bk_Early001", start: SLOT, metadata: { leadId: LEAD } };
-async function kept(form: object = FORM, at = NOW) {
+const pickOf = (form: object = FORM, at = NOW) => readPick(form, at)!;
+async function tied(form: object = FORM, at = NOW) {
   const t = await testDb();
-  await savePick(t.db, readPick(form, at)!, at);
+  await readFees(t.db, { leadId: LEAD, phoneKey: "" });
+  assert.equal(await tiePick(t.db, { leadId: LEAD, orderId: ORDER, pick: pickOf(form, at), now: at }), "tied");
   return t;
 }
 const noPhone = async () => "";
@@ -45,67 +53,134 @@ test("the table in code is the table in the migration", () => {
   assert.equal(flat(readFileSync(new URL("../migrations/0039_call_picks.sql", import.meta.url), "utf8")), flat(CALL_PICK_DDL));
 });
 
-test("a newer pick replaces the older one, and old rows are deleted", async () => {
-  const t = await kept();
-  const later = new Date(NOW + 30 * HOUR).toISOString();
-  await savePick(t.db, readPick({ ...FORM, slot: later }, NOW + 1000)!, NOW + 1000);
-  assert.equal(await pickedSlot(t.db, LEAD, NOW + 1000), later);
-  await savePick(t.db, readPick({ ...FORM, leadId: "dq_1766900000000_bbbbbb", slot: new Date(NOW + 90 * HOUR).toISOString() }, NOW)!, NOW + 50 * HOUR);
-  assert.deepEqual(t.rows("SELECT lead_id FROM call_picks").map((r) => r.lead_id), ["dq_1766900000000_bbbbbb"]);
+test("old rows are deleted after two days; a time still waited for, or booked and ahead, stays until it has begun", async () => {
+  const t = await testDb();
+  const far = new Date(NOW + 90 * HOUR).toISOString();
+  for (const [i, state] of ["new", "asked", "booked", "taken", "not_made"].entries()) {
+    await tiePick(t.db, { leadId: `${LEAD}${i}`, orderId: `o_${i}`, pick: pickOf({ ...FORM, slot: far }), now: NOW });
+    t.sqlite.exec(`UPDATE call_picks SET state = '${state}' WHERE order_id = 'o_${i}'`);
+  }
+  const left = () => t.rows("SELECT state FROM call_picks ORDER BY state").map((r) => r.state);
+  await dropOldPicks(t.db, NOW + 47 * HOUR);
+  assert.equal(left().length, 10, "five picks, and each as her link shows it");
+  await dropOldPicks(t.db, NOW + 49 * HOUR);
+  assert.deepEqual(left(), ["asked", "booked"]);
+  await dropOldPicks(t.db, NOW + 91 * HOUR);
+  assert.deepEqual(left(), []);
 });
 
-test("a pick a day old, a time that has begun, no pick and no database: nothing to book, and Cal.com is not asked", async () => {
-  const c = cal([OK]);
-  const far = await kept({ ...FORM, slot: new Date(NOW + 90 * HOUR).toISOString() });
-  assert.deepEqual(await bookPick(far.db, LEAD, NOW + PICK_VALID_MS, noPhone, c.deps), { state: "none" });
-  const soon = await kept({ ...FORM, slot: new Date(NOW + HOUR).toISOString() });
-  assert.deepEqual(await bookPick(soon.db, LEAD, NOW + HOUR, noPhone, c.deps), { state: "none" });
-  assert.deepEqual(await bookPick((await testDb()).db, LEAD, NOW, noPhone, c.deps), { state: "none" });
-  assert.deepEqual(await bookPick(null, LEAD, NOW, noPhone, c.deps), { state: "none" });
-  assert.deepEqual(await bookPick(brokenDb(), LEAD, NOW, noPhone, c.deps), { state: "none" });
+test("a pick a day old, a time that has begun and no pick at all: nothing to book, and Cal.com is not asked", async () => {
+  const c = cal(OK);
+  const far = await tied({ ...FORM, slot: new Date(NOW + 90 * HOUR).toISOString() });
+  assert.deepEqual(await bookPick(far.db, OPEN, NOW + PICK_VALID_MS, noPhone, c.deps), { state: "none" });
+  const soon = await tied({ ...FORM, slot: new Date(NOW + HOUR).toISOString() });
+  assert.deepEqual(await bookPick(soon.db, OPEN, NOW + HOUR, noPhone, c.deps), { state: "none" });
+  assert.deepEqual(await bookPick((await testDb()).db, OPEN, NOW, noPhone, c.deps), { state: "none" });
+  assert.equal(c.made.length, 0);
+});
+
+test("a database that fails is never 'nothing to book'", async () => {
+  for (const db of [null, brokenDb()]) assert.deepEqual(await bookPick(db, OPEN, NOW, noPhone, cal(OK).deps), { state: "wait" });
+  await assert.rejects(pickStanding(brokenDb(), Q, NOW));
+  await assert.rejects(tiePick(brokenDb(), { ...Q, now: NOW, pick: pickOf() }));
   assert.equal(await pickedSlot(brokenDb(), LEAD, NOW), "");
+});
+
+test("a pick is booked on its own order only, and not once she has made another order", async () => {
+  const c = cal(OK);
+  const t = await tied();
+  const stands = async (q: object) => (await pickStanding(t.db, { ...Q, ...q }, NOW)).kind;
+  assert.equal(await stands({}), "booking");
+  assert.equal(await stands({ orderId: `fee_${LEAD}_${NOW + 1}` }), "none");
+  assert.equal(await stands({ otherOrderAt: NOW + 1 }), "none");
+  assert.equal(await stands({ leadId: OTHER, orderId: "fee_x" }), "none");
+  assert.deepEqual(await bookPick(t.db, { ...OPEN, orderId: `fee_${LEAD}_${NOW + 1}` }, NOW, noPhone, c.deps), { state: "none" });
+  assert.deepEqual(await bookPick(t.db, { ...OPEN, open: false }, NOW, noPhone, c.deps), { state: "none" }, "the fee covers a call already");
   assert.equal(c.made.length, 0);
 });
 
-test("two requests at once make one booking; the other waits and then hears of it", async () => {
-  const t = await kept();
-  const c = cal([OK]);
-  const both = await Promise.all([1, 2].map(() => bookPick(t.db, LEAD, NOW, noPhone, c.deps)));
-  assert.deepEqual(both.map((b) => b.state).sort(), ["booked", "wait"]);
-  assert.equal(c.made.length, 1);
-  assert.deepEqual(await bookPick(t.db, LEAD, NOW + 2000, noPhone, c.deps), { state: "booked", uid: "bk_Test0001", start: SLOT });
-  // Later than that a cancelled booking is not brought back.
-  assert.deepEqual(await bookPick(t.db, LEAD, NOW + SAME_BOOKING_MS, noPhone, c.deps), { state: "none" });
-  assert.equal(c.made.length, 1);
-});
-
-test("Cal.com refuses the time: she is told, and it is not tried again", async () => {
-  const t = await kept();
-  const c = cal([NO], [{ ...HERS, metadata: { leadId: "dq_1766900000000_bbbbbb" } }, { ...HERS, start: new Date(NOW).toISOString() }]);
-  assert.deepEqual(await bookPick(t.db, LEAD, NOW, noPhone, c.deps), { state: "taken" });
-  assert.equal(await pickedSlot(t.db, LEAD, NOW), "");
-  assert.deepEqual(await bookPick(t.db, LEAD, NOW + 1, noPhone, c.deps), { state: "none" });
-  assert.equal(c.made.length, 1);
-});
-
-test("no answer from Cal.com: her booking is looked up before anyone is asked to pick again", async () => {
-  const made = await kept();
-  assert.deepEqual(await bookPick(made.db, LEAD, NOW, noPhone, cal(["silent"], [HERS]).deps), { state: "booked", uid: "bk_Early001", start: SLOT });
-  const not = await kept();
-  assert.deepEqual(await bookPick(not.db, LEAD, NOW, noPhone, cal(["silent"]).deps), { state: "none" }, "nobody knows: no word that the time is taken");
-});
-
-test("a try that died half way is made again after a minute, and finds what it had booked", async () => {
-  const t = await kept();
-  t.sqlite.exec(`UPDATE call_picks SET tried_at = ${NOW}`);
-  const c = cal([OK], [HERS]);
-  assert.deepEqual(await bookPick(t.db, LEAD, NOW + TRY_AGAIN_MS - 1, noPhone, c.deps), { state: "wait" });
-  assert.deepEqual(await bookPick(t.db, LEAD, NOW + TRY_AGAIN_MS, noPhone, c.deps), { state: "booked", uid: "bk_Early001", start: SLOT });
+test("a fee that took a booking meanwhile is not booked on again", async () => {
+  const t = await tied();
+  const c = cal(OK);
+  t.sqlite.exec(`INSERT INTO call_fees (order_id, lead_id, status, amount, created_at, booking_uid, updated_at) VALUES ('${ORDER}', '${LEAD}', 'paid', 199, 1, 'bk_Other01', 1)`);
+  assert.deepEqual(await bookPick(t.db, OPEN, NOW, noPhone, c.deps), { state: "wait" });
   assert.equal(c.made.length, 0);
 });
 
-test("no number on the form and none on her row: she picks on the calendar", async () => {
-  const c = cal([OK]);
-  assert.deepEqual(await bookPick((await kept({ ...FORM, phone: "" })).db, LEAD, NOW, noPhone, c.deps), { state: "none" });
+test("ten requests at once ask Cal.com once", async () => {
+  const t = await tied();
+  const c = cal(OK);
+  const all = await Promise.all(Array.from({ length: 10 }, () => bookPick(t.db, OPEN, NOW, noPhone, c.deps)));
+  assert.equal(c.made.length, 1);
+  assert.equal(all.filter((a) => a.state === "booked").length, 1);
+  assert.ok(all.every((a) => a.state === "booked" || a.state === "wait"));
+  assert.deepEqual(await bookPick(t.db, OPEN, NOW + 2000, noPhone, c.deps), { state: "booked", uid: "bk_Test0001", start: SLOT });
+});
+
+test("a tab that was slow to ask finds that the other one has booked, and asks nothing", async () => {
+  const t = await tied({ ...FORM, phone: "" });
+  const c = cal(OK);
+  const other = () => bookPick(t.db, OPEN, NOW, async () => "9000000001", c.deps);
+  const slow = await bookPick(t.db, OPEN, NOW, async () => { assert.equal((await other()).state, "booked"); return "9000000001"; }, c.deps);
+  assert.deepEqual(slow, { state: "wait" });
+  assert.equal(c.made.length, 1);
+});
+
+test("without an answer all her tabs together look once in a while, and another woman's booking is not hers", async () => {
+  const t = await tied();
+  const c = cal("silent", [{ ...HERS, metadata: { leadId: OTHER } }, { ...HERS, start: new Date(NOW).toISOString() }, { ...HERS, metadata: null }]);
+  assert.deepEqual(await bookPick(t.db, OPEN, NOW, noPhone, c.deps), { state: "wait" });
+  for (let i = 0; i < 5; i++) assert.deepEqual(await bookPick(t.db, OPEN, NOW + LOOK_EVERY_MS - 1, noPhone, c.deps), { state: "wait" });
+  assert.equal(c.looks(), 0);
+  await Promise.all([1, 2, 3].map(() => bookPick(t.db, OPEN, NOW + LOOK_EVERY_MS, noPhone, c.deps)));
+  assert.equal(c.looks(), 1);
+  assert.deepEqual(await bookPick(t.db, OPEN, NOW + LATE_MS, noPhone, c.deps), { state: "late" });
+  assert.deepEqual(await bookPick(t.db, OPEN, NOW + SURE_MS - 1, noPhone, c.deps), { state: "late" });
+  assert.deepEqual(await bookPick(t.db, OPEN, NOW + SURE_MS + LOOK_EVERY_MS, noPhone, c.deps), { state: "none" });
+  assert.deepEqual(await pickStanding(t.db, Q, NOW + SURE_MS + LOOK_EVERY_MS), { kind: "not_booked", why: "other" });
+  assert.equal(c.made.length, 1);
+});
+
+test("with no key for Cal.com's list nobody can be sure, so it never says that there is no booking", async () => {
+  const t = await tied();
+  const c = cal("silent", [], "");
+  await bookPick(t.db, OPEN, NOW, noPhone, c.deps);
+  assert.deepEqual(await bookPick(t.db, OPEN, NOW + 3 * SURE_MS, noPhone, c.deps), { state: "late" });
+  assert.equal((await pickStanding(t.db, Q, NOW + 3 * SURE_MS)).kind, "booking");
+  assert.equal((await pickStanding(t.db, Q, Date.parse(SLOT))).kind, "none", "until the time itself has begun");
+});
+
+test("the five-minute job finds a booking, or learns that there is none, after she has closed the page", async () => {
+  for (const [list, state] of [[[HERS], "booked"], [[], "none"], [null, "late"]] as const) {
+    const t = await tied();
+    await bookPick(t.db, OPEN, NOW, noPhone, cal("silent").deps);
+    assert.deepEqual([...(await unsurePicks(t.db, NOW + LATE_MS - 1))], []);
+    assert.deepEqual([...(await unsurePicks(t.db, NOW + LATE_MS))], [[ORDER, { orderId: ORDER, slot: SLOT, askedAt: NOW, open: true }]]);
+    const c = cal(OK, list as unknown[] | null);
+    assert.equal(await settleUnsure(t.db, ORDER, NOW + SURE_MS, c.deps), state);
+    assert.equal(c.made.length, 0, "it books nothing");
+    const left = [...(await unsurePicks(t.db, NOW + SURE_MS)).values()].map((p) => p.open);
+    assert.deepEqual(left, state === "booked" ? [] : [state === "late"]);
+  }
+});
+
+test("a time that is being booked is not replaced; one that is over is", async () => {
+  const t = await tied();
+  const later = pickOf({ ...FORM, slot: new Date(NOW + 30 * HOUR).toISOString() });
+  await bookPick(t.db, OPEN, NOW, noPhone, cal("silent").deps);
+  assert.equal(await tiePick(t.db, { ...Q, pick: later, now: NOW + 1 }), "busy");
+  await bookPick(t.db, OPEN, NOW + LOOK_EVERY_MS, noPhone, cal(OK, [HERS]).deps);
+  assert.equal(await tiePick(t.db, { ...Q, pick: later, now: NOW + LOOK_EVERY_MS }), "busy", "booked, and Cal.com has not told us that it is over");
+  const no = await tied();
+  await bookPick(no.db, OPEN, NOW, noPhone, cal({ status: 409 }).deps);
+  assert.equal(await tiePick(no.db, { ...Q, pick: later, now: NOW + 1 }), "tied");
+  assert.deepEqual(await pickStanding(no.db, Q, NOW + 1), { kind: "booking", slot: later.slot });
+});
+
+test("no number on the form and none on her row: Cal.com is not asked, and she picks on the calendar", async () => {
+  const c = cal(OK);
+  const t = await tied({ ...FORM, phone: "" });
+  assert.deepEqual(await bookPick(t.db, OPEN, NOW, noPhone, c.deps), { state: "none" });
+  assert.deepEqual(await pickStanding(t.db, Q, NOW), { kind: "not_booked", why: "other" });
   assert.equal(c.made.length, 0);
 });

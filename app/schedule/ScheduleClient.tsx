@@ -33,7 +33,7 @@ import { readBookingSignals } from "@/app/lib/booking-signals";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId } from "@/lib/tracking";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
-import { askToBookNow, handoffStore } from "@/lib/booking-handoff";
+import { handoffStore } from "@/lib/booking-handoff";
 import { keepBookingLead } from "@/lib/lead-link";
 import { CONSENT_WORDING } from "@/lib/consent-wording";
 import { bookingFieldsToAsk } from "@/lib/booking-fields";
@@ -207,6 +207,10 @@ export default function ScheduleClient({
   const [booked, setBooked] = useState(false);
   // The details of the last save, so a second tap does not send them again.
   const saved = useRef("");
+  // The time she picked, with what Cal.com needs to book it. It goes with the
+  // order she pays, so it is booked when her payment is through and she picks it
+  // once (lib/call-pick.ts). null: she picks on the calendar after paying.
+  const pick = useRef<Record<string, unknown> | null>(null);
   // The recording question. Optional and never pre-ticked: an empty box is a
   // "no", and it never stops the booking.
   const [recordingOk, setRecordingOk] = useState(false);
@@ -302,17 +306,10 @@ export default function ScheduleClient({
       body: JSON.stringify({ leadId, kind: "call_recording", granted: recordingOk, phone: phoneDigits }),
     }).catch(() => {});
 
-    // The time she picked, with what Cal.com needs to book it, so it is booked
-    // when her payment is through and she picks it once (lib/call-pick.ts).
-    // Without it she picks on the calendar after paying.
+    pick.current = null;
     if (isSlot(slot)) {
-      const { utm, ...ids } = readBookingSignals();
-      fetch("/api/call-fee/pick", {
-        method: "POST",
-        keepalive: true,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leadId, slot, name: f.name.trim(), email, phone: phoneDigits, recordingOk, signals: { ...ids, ...utm } }),
-      }).catch(() => {});
+      const { utm, ...adIds } = readBookingSignals();
+      pick.current = { leadId, slot, name: f.name.trim(), email, phone: phoneDigits, recordingOk, signals: { ...adIds, ...utm } };
     }
 
     // Same sheet contract as the quiz so the dashboard, cron and WhatsApp
@@ -370,6 +367,14 @@ export default function ScheduleClient({
     return ok;
   };
 
+  /** She pays in Chrome or from her WhatsApp link: the pay screen there shows the time kept here, or none. */
+  const keepPick = (tries = 3) => {
+    const body = JSON.stringify(pick.current ?? { leadId, slot: "" });
+    const again = () => { if (tries > 1) setTimeout(() => keepPick(tries - 1), 1500); };
+    fetch("/api/call-fee/pick", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body })
+      .then((r) => { if (!r.ok) again(); }, again);
+  };
+
   /**
    * The server's answer when there is no order to pay. /session-booked shows
    * every other state: the calendar, a payment being checked. Three stay here.
@@ -394,7 +399,6 @@ export default function ScheduleClient({
       return;
     }
     setOpening(true);
-    if (s.state === "open" && isSlot(slot)) askToBookNow(handoffStore(), leadId);
     const kept = keepBookingLead(handoffStore(), leadId);
     window.location.href = `/session-booked${kept ? "" : `?leadId=${encodeURIComponent(leadId)}`}`;
   };
@@ -594,6 +598,8 @@ export default function ScheduleClient({
               askThyroid={presetThyroid === NO_THYROID_ANSWER}
               timePicked={!!pickedTime}
               beforePay={beforePay}
+              chosen={() => (pick.current ? { pick: pick.current } : {})}
+              beforeLeave={() => keepPick()}
               onState={onState}
               onNoPay={onNoPay}
             />

@@ -62,27 +62,70 @@ export async function askAccess(ids: Ids): Promise<FeeState | null> {
 
 // ── The time she picked ──────────────────────────────────────────────────────
 
-/** How long the page waits for her booking, and how often it asks while another request makes it. */
-export const BOOK_WAIT_MS = 30_000;
+/** How long the page waits for one answer: the server may be waiting for Cal.com. */
+const BOOK_ANSWER_MS = 25_000;
+/** How often it asks, and how often once she has read that her time comes on WhatsApp. */
 const BOOK_EVERY_MS = 2_000;
+const BOOK_SLOWLY_MS = 10_000;
+/** From here on the page says that her time is confirmed on WhatsApp. */
+export const BOOK_LATE_MS = 30_000;
+/** After this the page stops asking. Cal.com's own message and the five-minute job still bring her booking. */
+export const BOOK_FOLLOW_MS = 15 * 60_000;
 
-/** Asks the server to book the time she picked before she paid. null: no answer. Never rejects. */
-export async function askBooking(ids: Ids): Promise<PickAnswer | null> {
-  const until = Date.now() + BOOK_WAIT_MS;
+async function askBook(ids: Ids): Promise<PickAnswer | null> {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), BOOK_WAIT_MS);
+  const timer = setTimeout(() => ctl.abort(), BOOK_ANSWER_MS);
   try {
-    for (;;) {
-      const res = await fetch("/api/call-fee/book", {
-        method: "POST", cache: "no-store", signal: ctl.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leadId: ids.leadId || parseFeeOrderId(ids.orderId)?.leadId, orderId: ids.orderId }),
-      });
-      const answer = res.ok ? ((await res.json()) as PickAnswer | null) : null;
-      if (answer?.state !== "wait" || Date.now() + BOOK_EVERY_MS > until) return answer;
-      await new Promise((r) => setTimeout(r, BOOK_EVERY_MS));
-    }
+    const res = await fetch("/api/call-fee/book", {
+      method: "POST", cache: "no-store", signal: ctl.signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leadId: ids.leadId || parseFeeOrderId(ids.orderId)?.leadId, orderId: ids.orderId }),
+    });
+    return res.ok ? ((await res.json()) as PickAnswer | null) : null;
   } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** An answer that says nothing about a booking that is being made. */
+const saysNothing = (a: FeeState | null): boolean => !a || a.state === "booking" || a.state === "checking" || a.state === "try_again";
+
+/**
+ * Follows her booking until the server knows how it ended. Returns the booking,
+ * or null once `ended` was given the server's other answer, or nobody knew for
+ * BOOK_FOLLOW_MS. No answer, an error and a dropped connection are asked again:
+ * they never mean that there is no booking. `late` runs once. Never rejects.
+ */
+export async function followBooking(
+  ids: Ids,
+  on: { late: () => void; ended: (a: FeeState) => void; stopped: () => boolean },
+): Promise<{ uid: string; start: string } | null> {
+  const until = Date.now() + BOOK_FOLLOW_MS;
+  let isLate = false;
+  const late = () => {
+    if (isLate || on.stopped()) return;
+    isLate = true;
+    on.late();
+  };
+  const timer = setTimeout(late, BOOK_LATE_MS);
+  try {
+    while (!on.stopped() && Date.now() < until) {
+      const a = await askBook(ids);
+      if (on.stopped()) return null;
+      if (a?.state === "booked") return { uid: a.uid, start: a.start };
+      if (a?.state === "late") late();
+      if (a?.state === "none") {
+        const now = await askAccess(ids);
+        if (on.stopped()) return null;
+        if (now && !saysNothing(now)) {
+          on.ended(now);
+          return null;
+        }
+      }
+      await new Promise((r) => setTimeout(r, isLate ? BOOK_SLOWLY_MS : BOOK_EVERY_MS));
+    }
     return null;
   } finally {
     clearTimeout(timer);
@@ -103,7 +146,7 @@ export function bookedWords(start: string): { date: string; time: string } {
 // ── The screen ───────────────────────────────────────────────────────────────
 
 const STATES: readonly FeeState["state"][] = [
-  "open", "booked", "pay", "checking", "not_paid", "not_now", "expired", "no_quiz", "try_again",
+  "open", "booking", "booked", "pay", "checking", "not_paid", "not_now", "expired", "no_quiz", "try_again",
 ];
 
 export type View = {
@@ -116,9 +159,13 @@ export type View = {
 
 export const LOADING: View = { screen: "loading", answer: null, since: null };
 
-/** The screen after an answer. An open calendar stays open: she may be booking on it. */
+/**
+ * The screen after an answer. An open calendar stays open: she may be booking on
+ * it. A booking that is being made stays so until an answer says how it ended.
+ */
 export function nextView(was: View, answer: FeeState | null, now: number): View {
   if (was.screen === "open") return was;
+  if (was.screen === "booking" && saysNothing(answer)) return was;
   if (answer?.state === "checking" || (!answer && was.screen === "checking")) {
     const since = was.since ?? now;
     return { screen: now - since < CHECK_FOR_MS ? "checking" : "still_checking", answer: answer ?? was.answer, since };
@@ -140,7 +187,8 @@ export function booksUnder({ screen, answer }: View): boolean {
 }
 
 /** Whether the server said that the fee behind this answer is paid, not waived. */
-export const saysPaid = (answer: FeeState | null): boolean => answer?.state === "open" && answer.paid === true;
+export const saysPaid = (answer: FeeState | null): boolean =>
+  (answer?.state === "open" || answer?.state === "booking") && answer.paid === true;
 
 // ── Words ────────────────────────────────────────────────────────────────────
 
@@ -148,6 +196,14 @@ export const saysPaid = (answer: FeeState | null): boolean => answer?.state === 
 export function pickTimeHeading({ paid, slot }: { paid: boolean; slot: string }): string {
   if (slot) return paid ? "Paid. Now confirm your time." : "Now confirm your time.";
   return paid ? "Paid. Now pick your time." : "Now pick your time.";
+}
+
+/** Above the calendar when Cal.com did not book the time she picked. "taken": that time is not offered again. */
+export function notBookedLine(why: "taken" | "other" | undefined, o: { paid: boolean; slot: string }): string {
+  if (!why) return "";
+  const safe = o.paid ? " Your payment is safe." : "";
+  if (why === "taken") return `I could not book the time you picked.${safe} Please pick another time below.`;
+  return `Your time is not booked yet.${safe} Please ${o.slot ? "confirm it" : "pick a time"} below.`;
 }
 
 /** How her last fee ended, above the pay step. "" when she had none. */

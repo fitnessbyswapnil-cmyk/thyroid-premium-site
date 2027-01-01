@@ -903,9 +903,12 @@ test("the quiz passes the picked time to the picture, the offer and the booking 
 test("the booking card keeps the picked time on this device and posts it to be booked: not in an address, an event or another post", () => {
   for (const m of CARD.matchAll(/pushDL\([^;]*;|persistUserIdentity\([^;]*;|window\.location[^;]*;/g)) assert.doesNotMatch(m[0], /slot|picked/i, m[0]);
   const posts = [...CARD.matchAll(/fetch\([\s\S]*?\}\)\.catch/g)].map((m) => m[0]);
-  assert.equal(posts.length, 3, "the consent post, the pick and the lead post");
-  for (const p of posts) if (!p.includes('"/api/call-fee/pick"')) assert.doesNotMatch(p, /\bslot\b|pickedTime/);
-  assert.match(CARD, /if \(isSlot\(slot\)\) \{\s*const \{ utm, \.\.\.ids \} = readBookingSignals\(\);\s*fetch\("\/api\/call-fee\/pick"/);
+  assert.equal(posts.length, 2, "the consent post and the lead post");
+  for (const p of posts) assert.doesNotMatch(p, /\bslot\b|pickedTime/);
+  // It goes with the order she pays, and is kept by itself only when she leaves this browser to pay.
+  assert.match(CARD, /pick\.current = null;\s*if \(isSlot\(slot\)\) \{\s*const \{ utm, \.\.\.adIds \} = readBookingSignals\(\);\s*pick\.current = \{ leadId, slot,/);
+  assert.match(CARD, /chosen=\{\(\) => \(pick\.current \? \{ pick: pick\.current \} : \{\}\)\}\s*beforeLeave=\{\(\) => keepPick\(\)\}/);
+  assert.equal(CARD.split('"/api/call-fee/pick"').length - 1, 1);
   assert.match(CARD, /window\.location\.href = `\/session-booked\$\{kept \? "" : `\?leadId=\$\{encodeURIComponent\(leadId\)\}`\}`;/);
   // The one place it is written, and an older one always goes first.
   const write = between(CARD, "const raw = localStorage.getItem(NATIVE_BOOKING_KEY);", "} catch");
@@ -936,10 +939,10 @@ test("the calendar page asks again before it uses the picked time, and falls bac
   // Held until the answer, and the calendar is still behind the server's answer about her fee.
   assert.match(BOOKED, /const waiting = [^;]*\(opened && \(books === null \|\| slot === null\)\);/);
   assert.match(BOOKED, /\{opened && books !== null && slot !== null && \(/);
-  assert.match(BOOKED, /const opened = view\.screen === "open" && !making;/);
+  assert.match(BOOKED, /const opened = view\.screen === "open";/);
   // Two lines change with a time; without one they are today's.
   assert.match(BOOKED, /\{slot \? "Confirm your time" : "Choose a time that works for you"\}/);
-  assert.match(BOOKED, /\{slot \? `Confirm your time below: \$\{timeLabel\(slot\)\}\.` : "Pick your call time below\."\}/);
+  assert.match(BOOKED, /\{offered \? `Confirm your time below: \$\{timeLabel\(offered\)\}\.` : "Pick your call time below\."\}/);
   assert.match(BOOKED, /\.\.\.\(slot \? \{ slot \} : \{\}\),/);
 });
 

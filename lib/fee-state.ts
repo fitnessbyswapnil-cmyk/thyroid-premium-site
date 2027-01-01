@@ -14,11 +14,17 @@
  *
  * What cannot be read is never read as "no fee": she is asked to try again in a
  * minute and he gets an alert.
+ *
+ * A fee opens the calendar only when no booking is being made on it
+ * (lib/call-pick.ts). While one is, and while that cannot be read, the answer
+ * is "booking". It comes from the database alone, so a reload, a second tab and
+ * Back all hear the same.
  */
 import { CALL_FEE } from "../app/lib/pricing.ts";
 import { feeOpensBooks } from "./books.ts";
 import { DAY_MS, MINUTE_MS, feeOrderId, feePosition, parseFeeOrderId, type FeeRow, type NoFeeWhy } from "./call-fee.ts";
 import { feePhoneKey, openOrder, readFees, recordOrder, settlePaid } from "./call-fee-store.ts";
+import type { Pick, PickQuestion, Standing, TieQuestion } from "./call-pick.ts";
 import type { GateOutcome } from "./decode-gate.ts";
 import type { FeeOrderAnswer } from "./fee-cashfree.ts";
 import { feeLeadFrom, type FeeLead } from "./fee-lead.ts";
@@ -40,13 +46,19 @@ export type FeeStateDeps = {
   now: () => number;
   /** The time she picked and has not booked (lib/call-pick.ts), or "". Must not throw. */
   pickedSlot?: (db: D1Database, leadId: string, now: number) => Promise<string>;
+  /** Where the pick that belongs to her fee stands. Rejects when it cannot be read. */
+  pickStanding?: (db: D1Database, q: PickQuestion, now: number) => Promise<Standing>;
+  /** Ties the time she has now to the order she is about to pay. Rejects when it was not written. */
+  tiePick?: (db: D1Database, q: TieQuestion) => Promise<"tied" | "none" | "busy">;
 };
 
 export type FeeState = (
-  /** Show the calendar. `paid`: her fee is paid, not waived. */
-  | { state: "open"; paid?: true }
-  /** She has a call ahead. */
-  | { state: "booked" }
+  /** Show the calendar. `paid`: her fee is paid, not waived. `notBooked`: Cal.com did not book the time she picked. */
+  | { state: "open"; paid?: true; notBooked?: "taken" | "other" }
+  /** The time she picked is being booked, or nobody knows yet whether it was. Never the calendar. */
+  | { state: "booking"; paid?: true }
+  /** She has a call ahead. `justMade`: booked for her minutes ago, at `at`. */
+  | { state: "booked"; justMade?: true; at?: string }
   /** Show the pay button. `why` says how her last fee ended. */
   | { state: "pay"; askThyroid: boolean; why: NoFeeWhy }
   /** Her payment is on its way, or Cashfree has not answered yet. Ask again; never a second payment. */
@@ -82,10 +94,16 @@ type Look = {
   phoneKey: string;
   fees: FeeRow[];
   db: D1Database | null;
+  /** The fee behind "open", "booking" and "booked". */
+  fee: FeeRow | null;
 };
 
-/** The calendar, and whether the fee that opens it is paid: a waived one is not. */
-const openFor = (fee: FeeRow): FeeState => (fee.status === "paid" ? { state: "open", paid: true } : { state: "open" });
+/** The pick that may be booked on this fee: not one from before another order of hers. */
+const questionFor = (leadId: string, orderId: string, fees: readonly FeeRow[]): PickQuestion => ({
+  leadId,
+  orderId,
+  otherOrderAt: Math.max(0, ...fees.filter((f) => f.order_id !== orderId && f.status === "created").map((f) => f.created_at)),
+});
 
 async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDeps): Promise<Look> {
   const now = deps.now();
@@ -94,7 +112,7 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
   const leadId = given || order?.leadId || "";
   /** Only an order made for this lead id counts. */
   const orderId = order && order.leadId === leadId ? String(ids.orderId) : "";
-  const out: Look = { state: { state: "no_quiz" }, lead: null, phoneKey: "", fees: [], db: null };
+  const out: Look = { state: { state: "no_quiz" }, lead: null, phoneKey: "", fees: [], db: null, fee: null };
   const answer = (state: FeeState): Look => {
     const firstName = leadFirstNameOf(out.lead?.name);
     const books = out.fees.some((f) => feeOpensBooks(f.status));
@@ -102,6 +120,32 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
     return out;
   };
   if (!isLeadIdShape(leadId)) return out;
+
+  /** A fee with no booking on it: the calendar, unless a booking is being made. `id`: an order Cashfree calls paid, when no row could be read. */
+  const withFee = async (fee: FeeRow | null, id = ""): Promise<Look> => {
+    out.fee = fee;
+    const paid = !fee || fee.status === "paid" ? { paid: true as const } : {};
+    let pick: Standing = { kind: "none" };
+    try {
+      if (!out.db) throw new Error("no database");
+      if (deps.pickStanding) pick = await deps.pickStanding(out.db, questionFor(leadId, fee?.order_id ?? id, out.fees), now);
+      else if (!readable) throw new Error("fees not read");
+    } catch (err) {
+      console.error("[call-fee] her pick not read:", err instanceof Error ? err.message : String(err));
+      deps.alert("fee_db_unreadable");
+      return answer({ state: "booking", ...paid });
+    }
+    if (pick.kind === "booking") return answer({ state: "booking", ...paid });
+    if (pick.kind === "booked") return answer({ state: "booked", ...(pick.fresh ? { justMade: true, at: pick.slot } : {}) });
+    return answer({ state: "open", ...paid, ...(pick.kind === "not_booked" ? { notBooked: pick.why } : {}) });
+  };
+  /** A call ahead on her fee, and whether it is the one just booked for her. */
+  const withCall = async (fee: FeeRow): Promise<Look> => {
+    out.fee = fee;
+    const pick = await (out.db && deps.pickStanding?.(out.db, questionFor(leadId, fee.order_id, out.fees), now).catch(() => null));
+    const made = pick?.kind === "booked" ? pick.fresh && pick.uid === fee.booking_uid : pick?.kind === "booking" && Date.parse(pick.slot) === fee.booking_at;
+    return answer({ state: "booked", ...(made && fee.booking_at ? { justMade: true, at: new Date(fee.booking_at).toISOString() } : {}) });
+  };
 
   const readHer = () => deps.readSheet().then(
     (read) => ({ ok: true as const, lead: feeLeadFrom(read, leadId, now) }),
@@ -152,8 +196,8 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
       readable = false;
     }
   }
-  if (pos.kind === "open") return answer(openFor(pos.fee));
-  if (pos.kind === "booked") return answer({ state: "booked" });
+  if (pos.kind === "open") return withFee(pos.fee);
+  if (pos.kind === "booked") return withCall(pos.fee);
 
   // 2. Her orders that we do not know to be paid: the one in the address, and the newest she made.
   const unpaid = out.fees.filter((f) => f.status === "created" && now - f.created_at < LOOK_BACK_MS).map((f) => f.order_id);
@@ -165,17 +209,17 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
     if (id === orderId) returned = a.status;
     if (waiting(a)) onItsWay = true;
     if (a.status !== "paid" || a.amount !== (out.fees.find((f) => f.order_id === id)?.amount ?? CALL_FEE)) continue;
-    if (!out.db || !readable) return answer({ state: "open", paid: true });
+    if (!out.db || !readable) return withFee(null, id);
     try {
       const settled = await settlePaid(out.db, { orderId: id, amount: a.amount, paidAt: now, now, phoneKey: out.phoneKey });
       pos = await position(out.phoneKey);
       if (settled === "paid" || pos.kind === "open") {
-        return answer(pos.kind === "booked" ? { state: "booked" } : pos.kind === "open" ? openFor(pos.fee) : { state: "open", paid: true });
+        return pos.kind === "booked" ? withCall(pos.fee) : withFee(pos.kind === "open" ? pos.fee : null, id);
       }
     } catch (err) {
       // Cashfree says she paid. Its own message, or the timed job, writes the fee.
       console.error("[call-fee] paid order not written:", err instanceof Error ? err.message : String(err));
-      return answer({ state: "open", paid: true });
+      return withFee(null, id);
     }
   }
   if (onItsWay) return checking();
@@ -212,28 +256,86 @@ export async function feeState(ids: { leadId?: string; orderId?: string }, deps:
   return (await look(ids, deps)).state;
 }
 
-/** Her tap on the pay button: one order, or the state that stands in its way. */
-export async function startOrder(ids: { leadId: string }, deps: FeeStateDeps): Promise<OrderStart> {
-  const { state, lead, phoneKey, fees, db } = await look(ids, deps);
-  if ((state.state !== "pay" && state.state !== "not_paid") || !lead || !db) return state;
-  const now = deps.now();
-  const again = openOrder(fees, now);
-  if (again?.session_id) return { state: "ready", orderId: again.order_id, sessionId: again.session_id };
+/** What POST /api/call-fee/book needs: the fee her time is booked on. */
+export type FeeToBookOn = { db: D1Database; question: PickQuestion; open: boolean };
 
-  const orderId = feeOrderId(ids.leadId, now);
+/**
+ * The fee that may be booked on, or that covers her call now. null: no fee of
+ * hers does either. "unreadable": ask again. Found by her lead id it needs no
+ * sheet: her page asks every few seconds.
+ */
+export async function feeToBookOn(ids: { leadId: string; orderId?: string }, deps: FeeStateDeps): Promise<FeeToBookOn | "unreadable" | null> {
+  const { leadId } = ids;
+  const found = (db: D1Database, fee: FeeRow, fees: readonly FeeRow[]): FeeToBookOn => ({
+    db, open: !fee.booking_uid, question: questionFor(leadId, fee.order_id, fees),
+  });
+  try {
+    const db = await deps.db();
+    if (!db) return "unreadable";
+    const fees = await readFees(db, { leadId, phoneKey: "" });
+    const pos = feePosition(fees, deps.now());
+    if (pos.kind === "open" || pos.kind === "booked") return found(db, pos.fee, fees);
+    const all = await look(ids, deps);
+    if (all.fee && all.db) return found(all.db, all.fee, all.fees);
+    return all.state.state === "booking" ? "unreadable" : null;
+  } catch (err) {
+    console.error("[call-fee] fee to book on not read:", err instanceof Error ? err.message : String(err));
+    return "unreadable";
+  }
+}
+
+/** Her tap on the pay button. `pick` or `slot`: the time she has on her screen (lib/call-pick.ts tiePick). */
+export type OrderAsk = { leadId: string; pick?: Pick | null; slot?: string };
+
+/**
+ * One order, or the state that stands in its way. The time she has now is tied
+ * to the order before she can pay it. When that cannot be written, an order
+ * that may hold an older time is not used again, and a new one holds none: she
+ * picks on the calendar after paying.
+ */
+export async function startOrder(ask: OrderAsk, deps: FeeStateDeps): Promise<OrderStart> {
+  const { leadId } = ask;
+  const { state, lead, phoneKey, fees, db, fee } = await look({ leadId }, deps);
+  const now = deps.now();
+  const tie = async (on: D1Database, orderId: string) => (await deps.tiePick?.(on, { ...ask, orderId, now })) ?? "none";
+  const notTied = (err: unknown) => console.error("[call-pick] not tied to the order:", err instanceof Error ? err.message : String(err));
+
+  // Nothing to pay: the time she has just tapped is booked on the fee she has.
+  if (state.state === "open" && fee && db && (ask.pick || ask.slot)) {
+    try {
+      if ((await tie(db, fee.order_id)) === "none") return state;
+      return { state: "booking", ...(state.paid ? { paid: true } : {}), ...(state.firstName ? { firstName: state.firstName } : {}) };
+    } catch (err) {
+      notTied(err);
+      return { state: "try_again" };
+    }
+  }
+  if ((state.state !== "pay" && state.state !== "not_paid") || !lead || !db) return state;
+  const again = openOrder(fees, now);
+  if (again?.session_id) {
+    try {
+      await tie(db, again.order_id);
+      return { state: "ready", orderId: again.order_id, sessionId: again.session_id };
+    } catch (err) {
+      notTied(err);
+    }
+  }
+
+  const orderId = feeOrderId(leadId, now);
   const fail = (): OrderStart => {
     deps.alert("fee_order_failed");
     return { state: "try_again" };
   };
   if (!orderId || !lead.phone) return fail();
-  const row = { orderId, leadId: ids.leadId, phoneKey, amount: CALL_FEE, now };
+  const row = { orderId, leadId, phoneKey, amount: CALL_FEE, now };
   try {
     await recordOrder(db, row);
   } catch (err) {
     console.error("[call-fee] order not written:", err instanceof Error ? err.message : String(err));
     return fail();
   }
-  const made = await deps.createOrder({ orderId, leadId: ids.leadId, name: lead.name, phone: lead.phone, email: lead.email });
+  await tie(db, orderId).catch(notTied);
+  const made = await deps.createOrder({ orderId, leadId, name: lead.name, phone: lead.phone, email: lead.email });
   if (!made.ok) return fail();
   // Only needed to open the same payment page again: her payment does not wait for it.
   await recordOrder(db, { ...row, sessionId: made.sessionId }).catch(() => undefined);

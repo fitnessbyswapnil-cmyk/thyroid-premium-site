@@ -15,7 +15,9 @@
  *  4. The fee line and the Terms line.
  *
  * beforePay runs before the payment and before every way out; false stops the
- * tap. The server makes the order and sets the amount. onState gets each answer
+ * tap. chosen gives the time she has on her screen, which goes with the order and
+ * is the only time that is booked on it. beforeLeave runs when she goes out of
+ * this browser to pay. The server makes the order and sets the amount. onState gets each answer
  * of the server that is not an order to pay. onNoPay runs when no pay button is
  * left: no open time, or "Not for me". Her lead id is put into a link only
  * when she taps, so no element of the page holds it.
@@ -31,7 +33,7 @@ import type { FeeState } from "@/lib/fee-state";
 import { chromeIntent, inAppBrowser } from "@/lib/in-app-browser";
 import { keepLeadInPage } from "@/lib/lead-link";
 import { payLink, payLinkAsk } from "@/lib/pay-link";
-import { TRY_AGAIN_TEXT, noOpenTime, startPayment } from "@/lib/pay-step";
+import { TRY_AGAIN_TEXT, noOpenTime, startPayment, type Chosen } from "@/lib/pay-step";
 
 const INK1 = "#241f1a";
 /** The words outside the buttons, dark on light unless the parent sets them. */
@@ -70,12 +72,16 @@ export type PayStepProps = {
   timePicked?: boolean;
   /** Checks and saves what the parent holds. false stops the tap. */
   beforePay?: () => boolean | Promise<boolean>;
+  /** The time she has now, asked for after beforePay. */
+  chosen?: () => Chosen;
+  /** She leaves this browser to pay: what the other one must know is kept. */
+  beforeLeave?: () => void;
   onState: (s: FeeState) => void;
   /** No pay button is left for her, and why. */
   onNoPay?: (why: NoPay) => void;
 };
 
-export default function PayStep({ leadId, askThyroid = false, timePicked = false, beforePay, onState, onNoPay }: PayStepProps) {
+export default function PayStep({ leadId, askThyroid = false, timePicked = false, beforePay, chosen, beforeLeave, onState, onNoPay }: PayStepProps) {
   const inApp = useSyncExternalStore(never, readBrowser, noBrowser);
   const [thyroid, setThyroid] = useState<"ask" | "yes" | "no">("ask");
   const [noTime, setNoTime] = useState(false);
@@ -117,7 +123,7 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
     try {
       if ((!beforePay || (await beforePay())) && !(await times.current)) {
         keepLeadInPage(leadId);
-        got = await startPayment(leadId);
+        got = await startPayment(leadId, chosen?.());
       }
     } catch {
       got = "failed";
@@ -134,11 +140,15 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
   const leave = (go: () => void): boolean => {
     setNote("");
     const saved = beforePay ? beforePay() : true;
-    if (saved === true) {
+    const out = () => {
+      beforeLeave?.();
       go();
+    };
+    if (saved === true) {
+      out();
       return true;
     }
-    if (saved) void saved.then((ok) => { if (ok) go(); }, () => setNote(TRY_AGAIN_TEXT));
+    if (saved) void saved.then((ok) => { if (ok) out(); }, () => setNote(TRY_AGAIN_TEXT));
     return false;
   };
 

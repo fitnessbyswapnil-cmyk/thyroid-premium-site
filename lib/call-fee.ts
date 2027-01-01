@@ -207,7 +207,7 @@ export function feeMessagesDue(fees: readonly FeeRow[], now: number): FeeMessage
 // ── Desk cards ───────────────────────────────────────────────────────────────
 
 export const FEE_CARD_KINDS = [
-  "paid_twice", "no_time_suits", "refund_offer", "expired", "paid_no_time", "late_cancel", "moved_twice", "fee_not_paid",
+  "booking_unsure", "paid_twice", "no_time_suits", "refund_offer", "expired", "paid_no_time", "late_cancel", "moved_twice", "fee_not_paid",
 ] as const;
 export type FeeCardKind = (typeof FEE_CARD_KINDS)[number];
 
@@ -227,7 +227,8 @@ const LATE_CANCEL_CARD_MS = 7 * DAY_MS;
 
 const answered = (acked: string, kind: FeeCardKind) => acked.split(",").includes(kind);
 
-function feeCardKind(f: FeeRow, now: number): { kind: FeeCardKind; at: number } | null {
+/** `unsureSince`: when Cal.com was asked for the time she paid for, while nobody knows that it was booked. */
+function feeCardKind(f: FeeRow, now: number, unsureSince?: number): { kind: FeeCardKind; at: number } | null {
   if (f.status === "extra") return { kind: "paid_twice", at: f.paid_at ?? f.updated_at };
   if (f.status === "used") {
     return now - f.updated_at < LATE_CANCEL_CARD_MS
@@ -235,6 +236,7 @@ function feeCardKind(f: FeeRow, now: number): { kind: FeeCardKind; at: number } 
       : null;
   }
   if (!counts(f)) return null;
+  if (!f.booking_uid && unsureSince !== undefined && !answered(f.acked, "booking_unsure")) return { kind: "booking_unsure", at: unsureSince };
   if (f.booking_uid) {
     return f.moves >= 2 && f.booking_at !== null && f.booking_at > now ? { kind: "moved_twice", at: f.updated_at } : null;
   }
@@ -252,10 +254,16 @@ function feeCardKind(f: FeeRow, now: number): { kind: FeeCardKind; at: number } 
 }
 
 /** What needs him, oldest first: at most one card for each fee and each booking. */
-export function feeCards(fees: readonly FeeRow[], bookings: readonly FeeBookingRow[], now: number): FeeCard[] {
+export function feeCards(
+  fees: readonly FeeRow[],
+  bookings: readonly FeeBookingRow[],
+  now: number,
+  /** By order id: the times she paid for whose booking is not known (lib/call-pick.ts unsurePicks). */
+  unsure: ReadonlyMap<string, { askedAt: number }> = new Map(),
+): FeeCard[] {
   const out: FeeCard[] = [];
   for (const f of fees) {
-    const c = feeCardKind(f, now);
+    const c = feeCardKind(f, now, unsure.get(f.order_id)?.askedAt);
     if (c && !answered(f.acked, c.kind)) {
       out.push({ ...c, table: "fee", id: f.order_id, leadId: f.lead_id, phoneKey: f.phone_key });
     }

@@ -17,6 +17,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS, feeOrderId } from "../call-fee.ts";
 import { bookFee, feePhoneKey, recordOrder, settlePaid } from "../call-fee-store.ts";
 import type { FeeOrderAnswer } from "../fee-cashfree.ts";
 import { defaultFlags } from "../automation-flags.ts";
+import { unsurePicks } from "../call-pick.ts";
 import type { SendOutcome } from "../reminder-plan.ts";
 import type { D1Database } from "../ledger.ts";
 import { brokenDb, testDb } from "../test-support/d1.ts";
@@ -41,6 +42,7 @@ async function setup(
     send?: () => Promise<SendOutcome>;
     order?: (orderId: string) => FeeOrderAnswer;
     reconcile?: CallFeeDeps["reconcile"];
+    settleUnsure?: CallFeeDeps["settleUnsure"];
     db?: D1Database | null;
     budget?: number;
     dryRun?: boolean;
@@ -58,6 +60,7 @@ async function setup(
       return o.order ? o.order(id) : { status: "pending" };
     },
     reconcile: o.reconcile ?? (async (r) => { checked.push({ now: r.now, bookings: r.bookings }); return { decided: 0, sent: 0, failed: 0 }; }),
+    settleUnsure: o.settleUnsure ?? (async () => "late"),
     send: async (phone, params, leadId) => {
       sends.push({ phone, params, leadId });
       return set.send ? set.send() : { sent: true, messageId: "wamid.T" };
@@ -379,7 +382,7 @@ test("a run that counted a payment or decided a booking leaves the rest to the n
   assert.equal(booked.sends.length, 1);
 });
 
-test("what a run asks of D1, without the booking check: six statements when nothing is due, at most 22 when much is", async () => {
+test("what a run asks of D1, without the booking check: eight statements when nothing is due, at most 22 when much is", async () => {
   let statements = 0;
   const t = await testDb();
   const counting = { ...t.db, prepare: (sql: string) => { statements++; return t.db.prepare(sql); } } as D1Database;
@@ -403,5 +406,21 @@ test("what a run asks of D1, without the booking check: six statements when noth
   statements = 0;
   const idle = await setup({ db: counting });
   await idle.run(PAID - 10 * DAY_MS);
-  assert.equal(statements, 6);
+  assert.equal(statements, 8);
+});
+
+test("a booking nobody can confirm is looked for once a run, and she is not told meanwhile that she picked no time", async () => {
+  const asked: string[] = [];
+  let found: "late" | "booked" | "none" = "late";
+  const s = await setup({ settleUnsure: async (_db, orderId) => { asked.push(orderId); return found; } });
+  await s.pay(HER);
+  await unsurePicks(s.db, PAID);
+  const [{ order_id }] = s.rows("SELECT order_id FROM call_fees");
+  s.sqlite.exec(`INSERT INTO call_picks (lead_id, order_id, slot, details, state, picked_at, asked_at, looked_at)
+    VALUES ('${HER.leadId}', '${order_id}', '${new Date(PAID + DAY_MS).toISOString()}', '{}', 'asked', ${PAID}, ${PAID}, ${PAID})`);
+  await s.run(PAID + 11 * MINUTE_MS);
+  assert.deepEqual([asked, s.sends.length], [[order_id], 0]);
+  found = "none";
+  await s.run(PAID + 16 * MINUTE_MS);
+  assert.deepEqual([asked.length, s.sends.length], [2, 1], "it was not made: she is asked to pick a time");
 });

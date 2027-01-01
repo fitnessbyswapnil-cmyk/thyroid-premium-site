@@ -490,19 +490,52 @@ test("before she pays the card saves what it always saved, in the same order, an
   const v = await card({ slot: "2026-12-30T05:30:00.000Z" });
   v.type("sch-email", ` ${EMAIL.toUpperCase()} `);
   assert.equal(before(v), true);
-  assert.deepEqual(v.did, ["identity", "event schedule_lead_captured", "POST /api/consent", "POST /api/call-fee/pick", "event schedule_free_booking_started"]);
+  assert.deepEqual(v.did, ["identity", "event schedule_lead_captured", "POST /api/consent", "event schedule_free_booking_started"]);
   assert.deepEqual(v.posts, [
     { url: "/api/consent", body: { leadId: LEAD, kind: "call_recording", granted: false, phone: "9000000001" } },
-    { url: "/api/call-fee/pick", body: {
-      leadId: LEAD, slot: "2026-12-30T05:30:00.000Z", name: "Test Woman", email: EMAIL, phone: "9000000001", recordingOk: false,
-      signals: { fbc: "fb.1.1.click", fbp: "", visitor_id: "v_1", utm_source: "ig" },
-    } },
   ]);
+  const pick = {
+    leadId: LEAD, slot: "2026-12-30T05:30:00.000Z", name: "Test Woman", email: EMAIL, phone: "9000000001", recordingOk: false,
+    signals: { fbc: "fb.1.1.click", fbp: "", visitor_id: "v_1", utm_source: "ig" },
+  };
+  assert.deepEqual((v.step().chosen as () => Obj)(), { pick }, "her time goes with the order she pays");
+  // Out of this browser to pay: the pay screen there reads it from the server.
+  (v.step().beforeLeave as () => void)();
+  assert.deepEqual(v.posts.at(-1), { url: "/api/call-fee/pick", body: pick });
   const kept = JSON.parse(v.local.map.get(KEY)!) as Obj;
   assert.deepEqual(kept.step1, { name: "Test Woman", phone: "9000000001", email: EMAIL });
   assert.deepEqual([kept.leadId, kept.slot, kept.recordingOk], [LEAD, "2026-12-30T05:30:00.000Z", false]);
   assert.equal(v.session.map.get("booking_lead_id"), LEAD);
   assert.equal(v.location.href, "", "the calendar opens only on the server's answer");
+});
+
+test("with no time picked nothing goes with the order, and an older kept time is forgotten when she leaves", async () => {
+  const v = await card();
+  v.type("sch-email", EMAIL);
+  before(v);
+  assert.deepEqual((v.step().chosen as () => Obj)(), {});
+  (v.step().beforeLeave as () => void)();
+  assert.deepEqual(v.posts.at(-1), { url: "/api/call-fee/pick", body: { leadId: LEAD, slot: "" } });
+});
+
+test("the order request holds the time on her screen, asked for after the form is checked", async () => {
+  const did: string[] = [];
+  const v = await payStep({}, { beforePay: () => { did.push("checked"); return true; }, chosen: () => { did.push("chosen"); return { slot: "2026-12-30T05:30:00.000Z" }; } });
+  await v.tap(PAY);
+  assert.deepEqual(did, ["checked", "chosen"]);
+  assert.equal(v.orders[0].body.slot, "2026-12-30T05:30:00.000Z");
+  const none = await payStep();
+  await none.tap(PAY);
+  assert.deepEqual(Object.keys(none.orders[0].body).sort(), ["leadId", "pageUrl", "termsAccepted"]);
+});
+
+test("what the other browser must know is kept when she leaves, and not when the form is refused", async () => {
+  for (const ok of [true, false]) {
+    let kept = 0;
+    const v = await payStep({ ua: ANDROID_IG }, { beforePay: () => ok, beforeLeave: () => { kept++; } });
+    await v.tap("Open in Chrome to pay");
+    assert.equal(kept, ok ? 1 : 0);
+  }
 });
 
 test("a second tap with the same details sends nothing twice; a changed one is saved again", async () => {

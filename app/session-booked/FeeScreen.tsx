@@ -5,7 +5,7 @@ import { recallNoReport } from "@/lib/booked-page-family";
 import { businessChatHref, openOnTap } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
 import { isSlot, timeLabel } from "@/lib/free-times";
-import { FEE_DAYS, expiredText, payReason, type View } from "@/lib/session-booked-view";
+import { FEE_DAYS, bookedWords, expiredText, payReason, saysPaid, type View } from "@/lib/session-booked-view";
 
 /**
  * Every screen of /session-booked except the calendar: one for each answer of
@@ -69,13 +69,14 @@ export function Waiting({ children }: { children: ReactNode }) {
   );
 }
 
-function Card({ title, line, note, children }: { title: string; line?: string; note?: string; children?: ReactNode }) {
+function Card({ title, time, line, note, children }: { title: string; /** Her call time, masked in session recordings. */ time?: string; line?: string; note?: string; children?: ReactNode }) {
   return (
     <div
       className="mx-auto max-w-[520px] rounded-2xl border p-6 text-center sm:p-7"
       style={{ borderColor: "rgba(160,124,51,0.45)", background: "rgba(160,124,51,0.08)" }}
     >
       <h2 className="text-[length:var(--fs-base)] font-bold" style={{ color: "var(--t1)" }}>{title}</h2>
+      {time && <p data-clarity-mask="true" className="mt-3 text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{time}</p>}
       {line && (
         <p className="mt-3 text-[length:var(--fs-2xs)] leading-[var(--lh-body)]" style={{ color: "#423b33" }}>{line}</p>
       )}
@@ -98,11 +99,13 @@ function PayOffer({ why, time, ...pay }: { why: ReactNode; time: string } & PayS
   return <>{!over && why}<CallOffer light time={time} noReport={noReport} over={over}><PayStep {...pay} onNoPay={noPay} /></CallOffer></>;
 }
 
-export default function FeeScreen({ view, leadId, books, onState, onPay, onAskAgain }: {
+export default function FeeScreen({ view, leadId, books, late, onState, onPay, onAskAgain }: {
   view: View;
   leadId: string;
   /** Whether the 4 books are offered. null while the server is asked: the pay screen waits for it. */
   books: boolean | null;
+  /** Her booking takes so long that she is told to expect her time on WhatsApp. */
+  late: boolean;
   /** What the pay step hears from the server. */
   onState: (s: FeeState) => void;
   /** "Try again" after a payment that did not go through. */
@@ -122,6 +125,8 @@ export default function FeeScreen({ view, leadId, books, onState, onPay, onAskAg
       leadId,
       askThyroid: (answer?.state === "pay" || answer?.state === "not_paid") && answer.askThyroid,
       timePicked: !!answer?.picked,
+      // The time on this screen is the one that is booked, and no other.
+      chosen: () => (answer?.picked ? { slot: answer.picked } : {}),
       onState,
     };
     // Books that a fee of hers opens already are not offered again: they stand below (page.tsx).
@@ -139,6 +144,16 @@ export default function FeeScreen({ view, leadId, books, onState, onPay, onAskAg
         {why}
         <PayStep {...pay} />
       </div>
+    );
+  }
+
+  if (screen === "booking") {
+    if (!late) return <Waiting>Booking your time…</Waiting>;
+    return (
+      <Card
+        title={saysPaid(answer) ? "Your payment is received." : "Your time is being booked."}
+        line="Your call time will be confirmed on WhatsApp. Please do not pay or book again. You can close this page."
+      />
     );
   }
 
@@ -162,8 +177,13 @@ export default function FeeScreen({ view, leadId, books, onState, onPay, onAskAg
   }
 
   if (screen === "booked") {
+    const { date, time } = bookedWords((answer?.state === "booked" && answer.at) || "");
     return (
-      <Card title="You already have a call booked." line="To change the time, use the link in your Cal.com confirmation email.">
+      <Card
+        title={date ? "Your call is booked." : "You already have a call booked."}
+        time={date && `${date}, ${time}`}
+        line="To change the time, use the link in your Cal.com confirmation email."
+      >
         <ChatLink style={button}>Message me on WhatsApp</ChatLink>
       </Card>
     );

@@ -12,15 +12,13 @@ import { BOOKS_WAIT_MS, booksOn, keepBooksLead } from "@/lib/book-shelf";
 import { NATIVE_BOOKING_KEY } from "@/lib/booking-key";
 import type { Step1Data } from "@/lib/booking-key";
 import { calMetadataConfig } from "@/lib/cal-metadata";
-import { askedToBookNow, forgetBookNow, handoffStore, writeHandoff } from "@/lib/booking-handoff";
+import { handoffStore, readHandoff, writeHandoff } from "@/lib/booking-handoff";
 import { bookingHeading, bookingLinkParams, leadLinkSnippet, openedFromLink } from "@/lib/lead-link";
 import { recordingOkLabel } from "@/lib/consent-wording";
 import { isSlot, timeLabel } from "@/lib/free-times";
-import { isFeeOrderId } from "@/lib/call-fee";
-import type { PickAnswer } from "@/lib/call-pick";
 import type { FeeState } from "@/lib/fee-state";
 import {
-  CHECK_EVERY_MS, LOADING, askAccess, askBooking, bookedWords, booksUnder, idsToAsk, nextView, noTimeText, pickTimeHeading, savedDetailsAreHers, saysPaid,
+  CHECK_EVERY_MS, LOADING, askAccess, bookedWords, booksUnder, followBooking, idsToAsk, nextView, noTimeText, notBookedLine, pickTimeHeading, savedDetailsAreHers, saysPaid,
   type Ids, type View,
 } from "@/lib/session-booked-view";
 import FeeScreen, { ChatLink, Waiting } from "./FeeScreen";
@@ -320,10 +318,12 @@ export default function SessionBooked() {
   // The time she picked under her score, once the calendar says it is still
   // open. "" when there is none to pass, null while that is being asked.
   const [slot, setSlot] = useState<string | null>(null);
-  // Back from a payment, the time she picked before it is booked for her. What
-  // came of it: undefined until then, null when there was no answer.
-  const [madeBooking, setMadeBooking] = useState<PickAnswer | null | undefined>(undefined);
-  const askedToBook = useRef(false);
+  // Her booking takes long: she is told that her time is confirmed on WhatsApp.
+  const [late, setLate] = useState(false);
+  // Counts her returns with Back: a booking is followed anew after each.
+  const [returns, setReturns] = useState(0);
+  // A call booked for her minutes ago opens the booked page once in this tab.
+  const [toBookedPage, setToBookedPage] = useState(() => !readHandoff(handoffStore(), Date.now()));
   // She came on a link with her lead id (WhatsApp), not from the booking card.
   const [fromLink, setFromLink] = useState(false);
   // Whether the 4 books are offered. null until the server says so or
@@ -383,6 +383,22 @@ export default function SessionBooked() {
 
     return () => clearTimeout(t);
   }, [ask]);
+
+  // Back from the booked page or from Cashfree, the browser may show this page as
+  // she left it. What she sees then comes from the server again.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      submittedRef.current = false;
+      setLate(false);
+      setToBookedPage(!readHandoff(handoffStore(), Date.now()));
+      setReturns((n) => n + 1);
+      setView(LOADING);
+      void ask(ids);
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, [ids, ask]);
 
   // ── After the answer ─────────────────────────────────────────────────────────
   // A payment on its way is asked about again until it is settled or two
@@ -459,32 +475,41 @@ export default function SessionBooked() {
     window.location.href = "/booking-confirmed";
   }, [step1Data]);
 
-  // ── Paid: her picked time is booked ─────────────────────────────────────────
-  // Only on the way back from a payment (the order id is in her address), or
-  // straight from her tap on the pay button when her fee was already open. Once.
-  // Anything but a booking leaves her with the calendar below.
-  const [tapped] = useState(() => (typeof window === "undefined" ? "" : askedToBookNow(handoffStore())));
-  const bookNow = view.screen === "open" && (isFeeOrderId(ids.orderId) || (!!tapped && tapped === ids.leadId));
+  // ── Her picked time is booked ────────────────────────────────────────────────
+  // While the server says "booking" the page follows it there and shows no
+  // calendar, whatever brought her here: the way back from a payment, her tap
+  // with a fee still open, a reload, a second tab or Back. A call booked for her
+  // minutes ago is asked for once, so that the booked page opens, unless this
+  // tab has shown it already.
+  const justBooked = view.screen === "booked" && view.answer?.state === "booked" && view.answer.justMade === true && toBookedPage;
+  const following = view.screen === "booking" || justBooked;
   useEffect(() => {
-    if (!bookNow || askedToBook.current) return;
-    askedToBook.current = true;
-    forgetBookNow(handoffStore());
-    void askBooking(ids).then((a) => {
-      if (a?.state === "booked") {
-        const { date, time } = bookedWords(a.start);
-        handleBooked(date, time, a.uid);
-        return;
-      }
-      if (a?.state === "taken") setSlot("");
-      setMadeBooking(a);
+    if (!following) return;
+    let stopped = false;
+    void followBooking(ids, {
+      late: () => (justBooked ? setToBookedPage(false) : setLate(true)),
+      ended: (answer) => {
+        setToBookedPage(false);
+        take(answer);
+      },
+      stopped: () => stopped,
+    }).then((booking) => {
+      if (!booking || stopped) return;
+      const { date, time } = bookedWords(booking.start);
+      handleBooked(date, time, booking.uid);
     });
-  }, [bookNow, ids, handleBooked]);
-  /** Her booking is being made: no calendar and no books until it is known. */
-  const making = bookNow && madeBooking === undefined;
+    return () => {
+      stopped = true;
+    };
+  }, [following, justBooked, returns, ids, take, handleBooked]);
 
   const paid = saysPaid(view.answer);
   const shelf = booksUnder(view);
-  const opened = view.screen === "open" && !making;
+  const opened = view.screen === "open";
+  const notBooked = view.answer?.state === "open" ? view.answer.notBooked : undefined;
+  // A time that Cal.com called taken is not offered again.
+  const offered = notBooked === "taken" ? "" : slot;
+  const notBookedWords = notBookedLine(notBooked, { paid, slot: offered ?? "" });
   const waiting = view.screen === "loading" || view.screen === "not_now" ||
     (view.screen === "pay" && books === null) || (opened && (books === null || slot === null));
 
@@ -514,22 +539,22 @@ export default function SessionBooked() {
           transform: show ? "translateY(0)" : "translateY(18px)",
         }}
       >
-        {view.screen !== "booked" && <ProgressStepper activeStep={1} />}
+        {view.screen !== "booked" && view.screen !== "booking" && <ProgressStepper activeStep={1} />}
 
         {waiting && <Waiting>Opening your calendar…</Waiting>}
-        {making && <Waiting>Booking your time…</Waiting>}
 
-        <FeeScreen
+        {justBooked ? <Waiting>Booking your time…</Waiting> : <FeeScreen
           view={view}
           leadId={ids.leadId}
           books={books}
+          late={late}
           onState={take}
           onPay={() => setView((was) => ({ ...was, screen: "pay" }))}
           onAskAgain={() => {
             setView(LOADING);
             void ask(ids);
           }}
-        />
+        />}
 
         <AnimatePresence mode="wait">
           {opened && books !== null && slot !== null && (
@@ -540,9 +565,9 @@ export default function SessionBooked() {
             exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
           >
-            {madeBooking?.state === "taken" && (
+            {notBookedWords && (
               <p role="status" className="mb-5 text-center text-[length:var(--fs-2xs)] font-semibold leading-[var(--lh-body)] text-[#241f1a]">
-                I could not book the time you picked. Your payment is safe. Please pick another time below.
+                {notBookedWords}
               </p>
             )}
             {/* With the books offered: one heading, then the calendar. */}
@@ -552,10 +577,10 @@ export default function SessionBooked() {
                   className="text-[length:var(--fs-xl)] font-bold leading-[var(--lh-heading)] tracking-[var(--ls-heading)] text-[#241f1a]"
                   style={{ fontFamily: "var(--font-display), Georgia, serif" }}
                 >
-                  {pickTimeHeading({ paid, slot })}
+                  {pickTimeHeading({ paid, slot: offered ?? "" })}
                 </h2>
                 {paid && <p className="mt-2 text-[length:var(--fs-base)] text-[#5d544a]">Your {CALL_FEE_TEXT} is received.</p>}
-                {slot && <p data-clarity-mask="true" className="mt-2 text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{timeLabel(slot)}</p>}
+                {offered && <p data-clarity-mask="true" className="mt-2 text-[length:var(--fs-base)] font-semibold text-[#241f1a]">{timeLabel(offered)}</p>}
               </div>
             ) : (
             /* Place-held confirmation — unmistakable, then the calendar. */
@@ -573,11 +598,11 @@ export default function SessionBooked() {
                   </svg>
                 </div>
                 <p className="text-[length:var(--fs-3xs)] font-bold" style={{ color: "var(--t1)" }}>
-                  {bookingHeading(step1Data?.name, { fromLink, slot })}
+                  {bookingHeading(step1Data?.name, { fromLink, slot: offered ?? "" })}
                 </p>
               </div>
-              <p data-clarity-mask={slot ? "true" : undefined} className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
-                {slot ? `Confirm your time below: ${timeLabel(slot)}.` : "Pick your call time below."}
+              <p data-clarity-mask={offered ? "true" : undefined} className="text-[length:var(--fs-3xs)]" style={{ color: "#96661a" }}>
+                {offered ? `Confirm your time below: ${timeLabel(offered)}.` : "Pick your call time below."}
               </p>
               <p className="mt-1.5 text-[length:var(--fs-3xs)]" style={{ color: "#6b6157" }}>
                 After booking, send your latest thyroid reports (TSH, T3, T4) on WhatsApp — Swapnil reviews them personally before your call.
@@ -593,7 +618,7 @@ export default function SessionBooked() {
               recordingOk={recordingOk}
               leadId={ids.leadId}
               orderId={ids.orderId}
-              slot={slot}
+              slot={offered ?? ""}
               headed={!books}
             />
 
@@ -618,7 +643,7 @@ export default function SessionBooked() {
           )}
         </AnimatePresence>
 
-        {shelf && !waiting && !making && <BookShelf leadId={ids.leadId} />}
+        {shelf && !waiting && <BookShelf leadId={ids.leadId} />}
       </div>
     </main>
   );

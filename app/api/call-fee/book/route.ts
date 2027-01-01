@@ -2,16 +2,17 @@
  * POST /api/call-fee/book
  * Body: { leadId, orderId? }
  *
- * She is back from a payment, or tapped the pay button while a fee of hers was
- * still open: books the time she picked, once her fee opens the calendar
- * (lib/fee-state.ts) and not before. Answers a PickAnswer
- * (lib/call-pick.ts). Only the booking's id and its time are told.
+ * Asked by /session-booked while GET /api/booking-access answers "booking", and
+ * once for a call booked minutes ago. Books the time she picked on the fee that
+ * is open (lib/fee-state.ts feeToBookOn), or says how far that booking is. Her
+ * page asks again until the answer is a booking or "none". Answers a
+ * PickAnswer (lib/call-pick.ts): only the booking's id and its time are told.
  */
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { parseFeeOrderId } from "@/lib/call-fee";
 import { bookPick, type PickAnswer } from "@/lib/call-pick";
 import { feeLeadFrom } from "@/lib/fee-lead";
-import { feeState } from "@/lib/fee-state";
+import { feeToBookOn } from "@/lib/fee-state";
 import { feeRequestBody, feeStateDeps } from "@/lib/fee-state-live";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +26,13 @@ export async function POST(req: NextRequest) {
   const orderId = typeof body.orderId === "string" ? body.orderId : "";
   if (orderId && parseFeeOrderId(orderId)?.leadId !== leadId) return reply({ state: "none" });
   const deps = feeStateDeps();
-  if ((await feeState({ leadId, orderId }, deps)).state !== "open") return reply({ state: "none" });
+  const on = await feeToBookOn({ leadId, orderId }, deps);
+  if (!on) return reply({ state: "none" });
+  if (on === "unreadable") return reply({ state: "wait" });
   const now = deps.now();
-  return reply(await bookPick(await deps.db().catch(() => null), leadId, now, () =>
-    deps.readSheet().then((read) => feeLeadFrom(read, leadId, now)?.phone ?? "", () => "")));
+  const work = bookPick(on.db, { ...on.question, open: on.open }, now, () =>
+    deps.readSheet().then((read) => feeLeadFrom(read, leadId, now)?.phone ?? "", () => ""));
+  // She may close the page or reload it: the question to Cal.com is finished anyway.
+  after(() => work);
+  return reply(await work);
 }

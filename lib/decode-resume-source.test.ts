@@ -52,7 +52,8 @@ test("the score she is shown comes from her row, and the sheet outranks the addr
   assert.match(status, /if \(typeof d\?\.markersHit === "number"\) setResumeHits\(d\.markersHit\);/);
   // The page learns the lookup has settled whether it worked or not, so a
   // failed lookup ends in the welcome-back screen and not in a spinner.
-  assert.match(RESUME_EFFECT, /\.catch\(\(\) => \{\}\)\s*\.finally\(\(\) => setStatusLoaded\(true\)\);/);
+  assert.match(RESUME_EFFECT, /\.catch\(\(\) => \{\}\)\s*\.finally\(\(\) => \{ clearTimeout\(limit\); setStatusLoaded\(true\); \}\);/);
+  assert.match(RESUME_EFFECT, /const limit = setTimeout\(\(\) => stop\.abort\(\), FREE_TIMES_TIMEOUT_MS\);/, "a lookup that hangs settles too");
 });
 
 test("the resume effect no longer answers the report question for her", () => {

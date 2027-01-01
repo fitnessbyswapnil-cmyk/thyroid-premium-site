@@ -177,7 +177,8 @@ test("with a fee already, no order is made", async () => {
 
 test("the database cannot be read: Cashfree is asked, and if that fails too she waits a minute and he is told", async () => {
   const paid = await world({ db: async () => brokenDb(), answers: { [order()]: PAID } });
-  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, paid.deps)).state, "open");
+  // She has paid, and nobody can read whether her time is booked already: not the calendar.
+  assert.equal((await feeState({ leadId: LEAD, orderId: order() }, paid.deps)).state, "booking");
   for (const db of [async () => brokenDb(), async () => null]) {
     const w = await world({ db });
     assert.equal((await feeState({ leadId: LEAD }, w.deps)).state, "try_again");

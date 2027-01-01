@@ -154,6 +154,14 @@ amount is `CALL_FEE` in `app/lib/pricing.ts`; the rules are in `lib/call-fee.ts`
   away. Her newest finished quiz decides.
 - **The gate.** `/session-booked` opens the calendar only for a paid or waived fee
   (`lib/fee-state.ts`). Bookings made before the fee stay valid.
+- **Her picked time is booked on the fee she pays** (`lib/call-pick.ts`, D1
+  `call_picks`). The time goes with the order she pays, so an older one is never
+  booked. Cal.com is asked once. Without an answer in 12 seconds nobody knows, and
+  the page does not show the calendar: her booking is looked for in Cal.com's list
+  and in `/api/cal-webhook`'s bookings, by her page and by the five-minute job.
+  After 30 seconds she reads that her time is confirmed on WhatsApp, and he has
+  the card "Paid, booking not confirmed". The calendar opens when Cal.com says no,
+  or when its list, read 10 minutes later, does not hold the booking.
 - **One fee covers one call** and is valid for 30 days. A cancel 12 hours or more
   before the call keeps it for one more booking. A later cancel, a second cancel
   or a no-show uses it. When he cancels or misses the call it stays valid and the
@@ -178,7 +186,7 @@ amount is `CALL_FEE` in `app/lib/pricing.ts`; the rules are in `lib/call-fee.ts`
 - The two call nudges replace `free_booking_nudge_v2` and
   `free_booking_nudge_day3_v2`, at the same times, never both within 24 hours.
   Their button "Pick a time" opens `/decode/quiz?leadId={{1}}`, her result page.
-- **Desk cards** (`FEE_CARD_KINDS`): paid twice, no time suits her, refund offer,
+- **Desk cards** (`FEE_CARD_KINDS`): booking not confirmed, paid twice, no time suits her, refund offer,
   fee past 30 days, paid but no time picked, late cancel, call moved twice, and a
   booking with no fee. "Let her book without the fee" waives it for one woman.
 

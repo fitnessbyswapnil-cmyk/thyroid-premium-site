@@ -8,9 +8,11 @@
  *     counted as paid now (settlePaid, which counts one payment once).
  *  3. The Cal.com bookings this run already read are compared with the fee
  *     table (lib/fee-schedule reconcileBookings; null when not readable).
- *  4. A woman who paid and picked no time gets CALL_FEE_RECEIVED_TEMPLATE, 10
+ *  4. A time she paid for whose booking is not known is looked for once more,
+ *     one a run (lib/call-pick settleUnsure), and old picks are deleted.
+ *  5. A woman who paid and picked no time gets CALL_FEE_RECEIVED_TEMPLATE, 10
  *     minutes after the payment and once more the next morning at 10
- *     (feeMessagesDue).
+ *     (feeMessagesDue). Not while the time she picked may still be booked.
  *
  * GATES of the message, in order: the flag fee_received_template_approved;
  * Cal.com readable, and no call of hers ahead in it; the STOP list and the
@@ -23,7 +25,7 @@
  * MAX_FEE_STEPS_PER_RUN together, MAX_FEE_ORDERS_PER_RUN of them orders, and
  * each takes one send from the run's budget. A run that counted a payment or
  * decided a booking stops there. The rest wait for the next poll. A run with
- * nothing due makes six D1 statements here, and those of the booking check.
+ * nothing due makes eight D1 statements here, and those of the booking check.
  *
  * A dry run lists the messages only: it asks Cashfree nothing, counts no
  * payment and claims nothing. Never throws. Items and logs carry the last four
@@ -34,6 +36,7 @@ import { feeMessagesDue, type FeeMessage } from "../call-fee.ts";
 import {
   claimNudge, feeLiveSince, feePhoneKey, readLive, releaseNudge, settlePaid, takeOrdersToCheck,
 } from "../call-fee-store.ts";
+import { dropOldPicks, settleUnsure, unsurePicks, type PickAnswer } from "../call-pick.ts";
 import { readFeeOrder, type FeeOrderAnswer } from "../fee-cashfree.ts";
 import { readFlags, type Flags } from "../automation-flags.ts";
 import { MATCH_COLUMNS } from "../lead-sheet.ts";
@@ -60,6 +63,8 @@ export type CallFeeDeps = {
   readOrder: (orderId: string) => Promise<FeeOrderAnswer>;
   /** The booking check. `decided`: how many bookings it settled this run. */
   reconcile: (r: { db: D1Database; now: number; bookings: readonly RawCalBooking[] | null }) => Promise<{ decided: number; sent: number; failed: number }>;
+  /** Looks for one booking that is not known yet. */
+  settleUnsure: (db: D1Database, orderId: string, now: number) => Promise<PickAnswer["state"]>;
   /** Sends the template (mirrored into the Messages tab). Her lead id ends the button's address. */
   send: (phone: string, params: string[], leadId: string) => Promise<SendOutcome>;
   isConfigError: (error: string | undefined) => boolean;
@@ -72,6 +77,7 @@ const liveDeps: CallFeeDeps = {
     const { reconcileBookings, sendSchedule } = await import("../fee-schedule.ts");
     return reconcileBookings({ ...r, sendSchedule });
   },
+  settleUnsure: (db, orderId, now) => settleUnsure(db, orderId, now),
   send: (phone, params, leadId) =>
     sendTryingLanguages((lang) => sendWhatsAppTemplate(phone, CALL_FEE_RECEIVED_TEMPLATE, params, lang, leadId)),
   isConfigError: isTemplateConfigError,
@@ -158,8 +164,20 @@ export async function runCallFeeJobs(ctx: JobCtx, deps: CallFeeDeps = liveDeps):
     enough = r.decided > 0;
   };
 
+  /** Orders whose booking is not known after this run has looked. */
+  const waiting = new Set<string>();
+  const checkPicks = async (db: D1Database) => {
+    await dropOldPicks(db, ctx.now);
+    const open = [...(await unsurePicks(db, ctx.now)).values()].filter((p) => p.open).sort((a, b) => a.askedAt - b.askedAt);
+    for (const p of open) waiting.add(p.orderId);
+    if (!open.length || !takeStep()) return;
+    const found = await deps.settleUnsure(db, open[0].orderId, ctx.now);
+    if (found === "booked" || found === "none") waiting.delete(open[0].orderId);
+    note(`a booking not confirmed: ${found === "booked" ? "found" : found === "none" ? "not made, she picks again" : "not known yet"}`);
+  };
+
   const sendMessages = async (db: D1Database) => {
-    const due = feeMessagesDue((await readLive(db, ctx.now)).fees, ctx.now);
+    const due = feeMessagesDue((await readLive(db, ctx.now)).fees, ctx.now).filter((m) => !waiting.has(m.fee.order_id));
     if (!due.length) return;
     if (!(await deps.readFlags(db)).fee_received_template_approved) return note("template switch off");
     if (!ctx.calBookings) return note("Cal.com unreadable: nothing sent");
@@ -214,7 +232,15 @@ export async function runCallFeeJobs(ctx: JobCtx, deps: CallFeeDeps = liveDeps):
       await part(() => checkOrders(db));
       if (!enough) await part(() => checkBookings(db));
     }
-    if (!enough) await part(() => sendMessages(db));
+    let known = true;
+    if (!enough && !ctx.dryRun) {
+      known = false;
+      await part(async () => {
+        await checkPicks(db);
+        known = true;
+      });
+    }
+    if (!enough && known) await part(() => sendMessages(db));
   });
   return result;
 }

@@ -512,7 +512,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       // Booked already? Then the booking must not be offered again.
       // Failure is silent on purpose: an unknown state falls through to the
       // normal booking rather than telling her something wrong.
-      fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`)
+      // Nor does it hold the booking back for longer than the open times do.
+      const stop = new AbortController();
+      const limit = setTimeout(() => stop.abort(), FREE_TIMES_TIMEOUT_MS);
+      fetch(`/api/lead-status?leadId=${encodeURIComponent(id)}`, { signal: stop.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((d: { found?: boolean; booked?: boolean; sessionDate?: string; gate?: string; patternScore?: number | null; markersHit?: number | null; askThyroid?: true } | null) => {
           if (d?.askThyroid) setSaidNoThyroid(true);
@@ -530,7 +533,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           }
         })
         .catch(() => {})
-        .finally(() => setStatusLoaded(true));
+        .finally(() => { clearTimeout(limit); setStatusLoaded(true); });
       // Her answers are gone on a fresh load, so a.timing cannot be consulted.
       // Until the server answers, or when it cannot, this device's copy decides.
       setRemembered(recallGateOutcome(id));
