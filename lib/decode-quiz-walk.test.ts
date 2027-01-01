@@ -54,7 +54,7 @@ const HOOKS = ["useCallback", "useEffect", "useEffectEvent", "useLayoutEffect", 
 /** What each import that is not a lib/ file becomes. Functions go to __walk. */
 const STUBS: Record<string, string> = {
   react: HOOKS.map((h) => `export const ${h} = (...x) => globalThis.__walk.${h}(...x);`).join("\n"),
-  "@/app/lib/analytics": ["generateEventId", "markOwnerDevice", "pushDL", "trackLead"].map((f) => `export const ${f} = (...x) => globalThis.__walk.${f}(...x);`).join("\n"),
+  "@/app/lib/analytics": ["generateEventId", "markOwnerDevice", "ownerDevice", "pushDL", "trackLead"].map((f) => `export const ${f} = (...x) => globalThis.__walk.${f}(...x);`).join("\n"),
   "@/app/lib/clarity": "export const clarityTag = () => {};",
   "@/app/components/tracking/UserIdentityTracker": "export const persistUserIdentity = (x) => globalThis.__walk.identities.push(x);",
   "@/lib/tracking": 'export const getUtmParams = () => ({}); export const getFbclid = () => ""; export const getVisitorId = () => ""; export const getFbc = () => ""; export const getFbp = () => "";',
@@ -196,6 +196,7 @@ class Visit {
   // What the quiz calls outside itself.
   generateEventId(name: string) { return `${name}_${++this.made}`; }
   markOwnerDevice() {}
+  ownerDevice() { return false; }
   pushDL(e: Obj) { this.layer.push(e); }
   trackLead(user: Obj, id: string) { this.leads.push({ user, id }); }
   async post(_: unknown, url: string, body: Obj) {

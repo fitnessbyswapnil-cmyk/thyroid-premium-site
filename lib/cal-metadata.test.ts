@@ -82,7 +82,7 @@ function metadataKeys(call: string): string[] {
   return [...call.matchAll(/^\s*([A-Za-z_]+)\s*[:,]/gm)].map((m) => m[1]);
 }
 
-test("the booking page hands Cal.com the lead id, the order id, her three ad signals, her five UTM values and her recording answer, and no score", () => {
+test("the booking page hands Cal.com the lead id, the order id, her three ad signals, her five UTM values, her recording answer and the owner-device mark, and no score", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/session-booked/page.tsx"), "utf8");
   const calls = metadataCalls(page);
   assert.equal(calls.length, 1, "one Cal.com embed, one metadata call");
@@ -93,10 +93,11 @@ test("the booking page hands Cal.com the lead id, the order id, her three ad sig
   // Changed on purpose for DATA-02: the five UTM values follow the five keys
   // that were already there, which keep their names and their order.
   // Changed on purpose for CALL-02: her recording answer follows them.
+  // The owner-device mark is the last key.
   assert.deepEqual(metadataKeys(calls[0]), [
     "leadId", "orderId", "fbc", "fbp", "visitor_id",
     "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
-    "recording_ok",
+    "recording_ok", "owner_device",
   ]);
   assert.deepEqual(metadataKeys(calls[0]).slice(5, 10), [...CAL_UTM_KEYS]);
   // Read from the UTM cookies through the one helper, and cut to length there,
@@ -138,10 +139,47 @@ test("a visitor with no UTM adds no metadata key at all", () => {
   });
 });
 
-test("ten keys, each within Cal.com's limits for booking metadata", () => {
+test("every key is within Cal.com's limits for booking metadata", () => {
   // Cal.com: at most 50 keys, a key of at most 40 characters, a value of at most 500.
-  const keys = ["leadId", "orderId", "fbc", "fbp", "visitor_id", ...CAL_UTM_KEYS];
+  const keys = ["leadId", "orderId", "fbc", "fbp", "visitor_id", ...CAL_UTM_KEYS, "recording_ok", "owner_device"];
   assert.ok(keys.length <= 50);
   for (const k of keys) assert.ok(k.length <= 40, k);
   assert.ok(CAL_UTM_MAX_LENGTH <= 500);
+});
+
+// ── The owner's own device on the booking ────────────────────────────────────
+
+/** The config the page's own metadata call builds, with made-up values. */
+function pageConfig(marked: boolean): Record<string, string> {
+  const page = readFileSync(join(import.meta.dirname, "..", "app/session-booked/page.tsx"), "utf8");
+  const build = new Function(
+    "calMetadataConfig", "ownerDevice", "leadId", "orderId", "adSignals", "recordingOk",
+    `return calMetadataConfig({${metadataCalls(page)[0]}});`,
+  );
+  const adSignals = { fbc: "fb.1.123.abc", fbp: "fb.1.123.999", visitor_id: "v_1", utm: calUtmEntries({ utm_source: "ig" }) };
+  return build(calMetadataConfig, () => marked, "l_1", "order_1", adSignals, "yes");
+}
+
+test("a visitor's booking config is key by key what it was, with no owner_device", () => {
+  const config = pageConfig(false);
+  assert.deepEqual(Object.entries(config), [
+    ["metadata[leadId]", "l_1"],
+    ["metadata[orderId]", "order_1"],
+    ["metadata[fbc]", "fb.1.123.abc"],
+    ["metadata[fbp]", "fb.1.123.999"],
+    ["metadata[visitor_id]", "v_1"],
+    ["metadata[utm_source]", "ig"],
+    ["metadata[recording_ok]", "yes"],
+  ]);
+  assert.ok(!("metadata[owner_device]" in config));
+});
+
+test("a marked device adds exactly metadata[owner_device] = \"1\"", () => {
+  assert.deepEqual(pageConfig(true), { ...pageConfig(false), "metadata[owner_device]": "1" });
+});
+
+test("the page reads the mark from ownerDevice() of app/lib/analytics", () => {
+  const page = readFileSync(join(import.meta.dirname, "..", "app/session-booked/page.tsx"), "utf8");
+  assert.match(page, /import \{[^}]*\bownerDevice\b[^}]*\} from "\.\.\/lib\/analytics";/);
+  assert.match(metadataCalls(page)[0], /owner_device: ownerDevice\(\) \? "1" : "",/);
 });

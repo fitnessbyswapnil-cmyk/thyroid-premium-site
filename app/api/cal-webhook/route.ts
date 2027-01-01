@@ -165,7 +165,8 @@ export async function POST(req: NextRequest) {
     const schedule = await feeForBooking(payload)
 
     // The owner's own test booking: with a Test Events code everything below
-    // runs, without one it ends here (lib/meta-test-code).
+    // runs, without one it ends here (lib/meta-test-code). Known here by name,
+    // email or phone only: sendSchedule also reads the word of his own device.
     const routing = await routeMetaSend({ name, email, phone })
     const testCode = routing.send ? routing.testCode : undefined
     if (!routing.send) {

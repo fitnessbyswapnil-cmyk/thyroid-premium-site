@@ -12,7 +12,8 @@
  * milliseconds.
  *
  * A REAL VISITOR NEVER DEPENDS ON IT. Who is the owner is decided first, from
- * the event's own identity (lib/owner-filter). Only when the answer is "him"
+ * the event's own identity (lib/owner-filter) or the browser's word that it is
+ * one of his devices (routeMetaSend). Only when the answer is "him"
  * is the row read, so a visitor's request makes no read and cannot carry a
  * code. A read that fails or gives no answer in READ_TIMEOUT_MS is no code.
  *
@@ -165,11 +166,21 @@ export async function testCodeFor(
   return isOwnerTestIdentity(who) ? read() : undefined;
 }
 
-/** The one call a server Meta sender makes: lib/owner-filter's metaRoutingFor with the stored code. */
+/**
+ * The one call a server Meta sender makes: lib/owner-filter's metaRoutingFor
+ * with the stored code.
+ *
+ * `ownerDevice` is the browser's word that it is one of his devices
+ * (lib/pageview-beacon isOwnerDevice), for a test under another name, number
+ * and email. Only the literal true counts. The word is not checked and need not
+ * be: all it can do is mark or hold back the sender's own event. It opens
+ * nothing.
+ */
 export async function routeMetaSend(
-  who: { name?: string; email?: string; phone?: string },
+  who: { name?: string; email?: string; phone?: string; ownerDevice?: unknown },
   read: ReadTestCode = fromD1,
 ): Promise<MetaRouting> {
+  if (who.ownerDevice === true) return routeMetaDevice(true, read);
   return metaRoutingFor(who, await testCodeFor(who, read));
 }
 

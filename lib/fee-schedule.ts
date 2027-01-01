@@ -67,8 +67,12 @@ export async function sendSchedule(
   // bookings: a client's Schedule never carries it. While none is active, his
   // booking is not sent at all. Who counts as him is lib/owner-filter's
   // isOwnerTestIdentity: his email or domain (never the shared placeholder),
-  // his test phone, or a name whose first word is his.
-  const routing = await routeMetaSend({ name, email, phone })
+  // his test phone, or a name whose first word is his. A booking made on one of
+  // his own devices is his too, under any details: /session-booked puts
+  // owner_device "1" in its metadata, which BOOKING_CREATED and Cal.com's list
+  // (asPayload) carry. BOOKING_RESCHEDULED carries the move's own metadata.
+  const ownerDevice = metaValue(payload.metadata, 'owner_device') === '1'
+  const routing = await routeMetaSend({ name, email, phone, ownerDevice })
   if (!routing.send) {
     console.log(`[schedule] owner test, not sent uid=${uid} event_id=${eventId}`)
     return { success: true, events_received: 0 }

@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import Cal, { getCalApi } from "@calcom/embed-react";
 import { CAL_UI_CONFIG } from "@/lib/cal-theme";
 import { readBookingSignals } from "../lib/booking-signals";
+import { ownerDevice } from "../lib/analytics";
 import { persistUserIdentity } from "../components/tracking/UserIdentityTracker";
 import BookShelf from "../components/BookShelf";
 import { BOOKS_WAIT_MS, booksOn, keepBooksLead } from "@/lib/book-shelf";
@@ -217,6 +218,9 @@ function CalcomStep({
               // Her answer to the recording question, so it shows on the
               // Cal.com booking before the call. Dropped when unknown.
               recording_ok: recordingOk,
+              // Only on one of the owner's own devices: his test booking
+              // (lib/fee-schedule sendSchedule). Dropped on any other.
+              owner_device: ownerDevice() ? "1" : "",
             }),
           }}
         />

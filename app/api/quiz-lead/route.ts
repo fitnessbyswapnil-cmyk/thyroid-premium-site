@@ -100,6 +100,12 @@ type QuizLeadPayload = {
   leadEventId?: string;
   markersHit?: number;
   decidesAlone?: boolean;
+  /**
+   * `true` from one of the owner's own devices (app/lib/analytics ownerDevice),
+   * absent from any other. Read only for where the Meta events go; never
+   * stored, logged or sent on.
+   */
+  owner_device?: unknown;
   /** Cloudflare Turnstile token from the browser. Verified, never stored. */
   turnstileToken?: unknown;
   /**
@@ -223,13 +229,14 @@ export async function POST(req: NextRequest) {
 
   // Is this the owner testing his own quiz? Decided once, here, from the name,
   // email and phone on the submission (lib/meta-test-code routeMetaSend): his
-  // phone, his email, or a name that starts with his. A real woman's
+  // phone, his email, a name that starts with his, or the word of his own
+  // device (owner_device), whatever he typed. A real woman's
   // QuizComplete and Lead always go out with no test code, even while one is
   // saved on the desk, and nothing is read for her. His go out under the saved
   // code, read once here for both, and are not sent at all when none is active,
   // so his own run-throughs stop counting as real conversions. Event ids
   // and the ledger are unchanged. The sheet row and WhatsApp are not affected.
-  const metaRouting = await routeMetaSend({ name: str(payload.name), email: str(payload.email), phone: str(payload.phone) });
+  const metaRouting = await routeMetaSend({ name: str(payload.name), email: str(payload.email), phone: str(payload.phone), ownerDevice: payload.owner_device });
   const metaTestCode = metaRouting.send && metaRouting.testCode ? { testCode: metaRouting.testCode } : {};
 
   // QuizComplete and Lead → Meta, for this one submission. Called in one of

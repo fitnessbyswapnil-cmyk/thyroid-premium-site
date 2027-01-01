@@ -56,7 +56,9 @@ counts the two copies once only when both arrive in that time (§1.2). The desk'
   Without a working code (none saved, its time over, or the row cannot be read)
   the server sends nothing of his. The code is one row in the D1 table
   `settings`, key `meta_test_code` (`lib/meta-test-code.ts`). Who he is comes
-  first (`lib/owner-filter.ts`), and the row is read only for him: a visitor's
+  first: his name, number or email (`lib/owner-filter.ts`), or the word of his
+  own device (`owner_device` on the quiz post and in the booking's metadata),
+  whatever he typed. The row is read only for him: a visitor's
   event never reads it and never carries a code. A test event that fails is not
   retried. There is no worker secret for the code any more. A test code does not
   keep an event out of the live data: Meta says events sent with

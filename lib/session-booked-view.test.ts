@@ -140,7 +140,7 @@ const STUBS: Record<string, string> = {
   "@/lib/tracking": 'export const getFbc = () => ""; export const getFbp = () => ""; export const getVisitorId = () => ""; export const getUtmParams = () => ({});',
   "../lib/booking-signals": 'export const readBookingSignals = () => ({ fbc: "", fbp: "", visitor_id: "", utm: {} });',
   // Nothing else of the analytics file is there, so a page that imports an event from it does not load.
-  "../lib/analytics": 'export const getFbc = () => "";',
+  "../lib/analytics": 'export const getFbc = () => ""; export const ownerDevice = () => false;',
   "../components/tracking/UserIdentityTracker": "export const persistUserIdentity = (x) => globalThis.__page.identities.push(x);",
   "@/app/schedule/PayStep": "export default function PayStep() { return null; }",
   "next/font/local": 'export default () => ({ variable: "face", className: "face" });',

@@ -35,7 +35,7 @@ const HOOKS = ["useCallback", "useEffect", "useLayoutEffect", "useRef", "useStat
 const STUBS: Record<string, string> = {
   react: HOOKS.map((h) => `export const ${h} = (...x) => globalThis.__gate.${h}(...x);`).join("\n") + "\nexport const useEffectEvent = (fn) => fn;",
   "@/app/lib/analytics":
-    "let n = 0; export const generateEventId = (name) => `${name}_${++n}`; export const markOwnerDevice = () => {}; export const trackLead = () => {};" +
+    "let n = 0; export const generateEventId = (name) => `${name}_${++n}`; export const markOwnerDevice = () => {}; export const ownerDevice = () => false; export const trackLead = () => {};" +
     "export const pushDL = (e) => globalThis.__gate.layer.push(e);",
   "@/app/lib/clarity": "export const clarityTag = () => {};",
   "@/app/components/tracking/UserIdentityTracker": "export const persistUserIdentity = () => {};",

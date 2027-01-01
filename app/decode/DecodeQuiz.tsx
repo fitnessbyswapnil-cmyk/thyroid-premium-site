@@ -58,7 +58,7 @@ import {
   type CSSProperties,
   type FormEvent,
 } from "react";
-import { generateEventId, markOwnerDevice, pushDL, trackLead } from "@/app/lib/analytics";
+import { generateEventId, markOwnerDevice, ownerDevice, pushDL, trackLead } from "@/app/lib/analytics";
 import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
@@ -800,6 +800,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         attribution: { ...utms, ...(fbclid && { fbclid }), ...(visitorId && { visitor_id: visitorId }), ...(fbcCookie && { fbc: fbcCookie }), ...(fbpCookie && { fbp: fbpCookie }) },
         // Her tap on the button, and the version of the words under it.
         consent: true, consentVersion: CONSENT_WORDING.quiz_gate.version,
+        // Only on one of the owner's own devices: his test, whatever he typed.
+        ...(ownerDevice() && { owner_device: true }),
       });
       saved = res.ok;
       if (bot.enabled) counted = await leadCounted(res);
