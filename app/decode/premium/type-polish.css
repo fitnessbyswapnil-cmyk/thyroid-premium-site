@@ -1,0 +1,187 @@
+/* ── /decode NIGHT LOOK: type and alignment ──────────────────────────────────
+   2-Jan-2027 (owner: the type looked flat). Loaded after hero-first.css, for
+   /decode only: every rule leaves the quiz out.
+
+   Three voices: a serif in sentence case for the headline and the section
+   titles, Inter for everything she reads, and the wide Archivo for results and
+   big numbers. Capitals are left to the small labels and the buttons. The
+   headline is the largest title on the page. */
+
+/* Stand-in faces while Newsreader downloads, sized so a title keeps its lines:
+   Georgia on iPhones and laptops, Noto Serif on Android. */
+@font-face {
+  font-family: "Night Serif Georgia";
+  src: local("Georgia Bold"), local("Georgia-Bold");
+  font-weight: 600;
+  size-adjust: 86.6%;
+}
+@font-face {
+  font-family: "Night Serif Noto";
+  src: local("Noto Serif Bold"), local("NotoSerif-Bold"), local("Noto Serif");
+  font-weight: 600;
+  size-adjust: 82%;
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) {
+  --n-serif: var(--font-dp-serif), "Night Serif Georgia", "Night Serif Noto", Georgia, serif;
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) :is(.decode-hero .hero-h1, .section-title, .dp-subhead) {
+  font-family: var(--n-serif);
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.06;
+  text-transform: none;
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .decode-hero .hero-h1 {
+  font-size: clamp(35px, 10.9vw, 72px);
+  line-height: 1;
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) :is(.band-sand, .band-clinic) .section-title {
+  max-width: 17ch;
+  font-size: clamp(34px, 4vw + 20px, 58px);
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .dp-subhead {
+  font-size: clamp(30px, 2.2vw + 21px, 44px);
+}
+/* The last title keeps its gold bar across the screen. */
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .band-sand .dp-close .section-title {
+  max-width: none;
+  font-size: calc(var(--full) * 0.166);
+  line-height: 1;
+}
+/* A gold bar is as wide as its words. */
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .band-clinic .section-title .decode-gold {
+  padding: 0 0.16em 0.04em;
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .band-clinic :is(#video-first-heading, #video-c-heading) {
+  max-width: none;
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .band-clinic :is(#video-first-heading, #video-c-heading) .decode-gold {
+  width: fit-content;
+  max-width: 100%;
+}
+
+/* ── Labels: quiet. Card heads: Inter, one step over the text ─────────── */
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) :is(.section-label, .dp-head .section-label) {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) :is(.dp-list-card__title, .start-now .one-tap-form > .one-tap-q) {
+  font-family: var(--n-body), sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  text-transform: none;
+}
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .wall-c .wall-c-headline:not(.wall-c-headline-quote) {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ── Two dark bands in a row share one gap ────────────────────────────── */
+.theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .band-sand + .band-sand > section:first-child:not(.button-row) {
+  padding-top: 0;
+}
+
+/* ── Phone: a name and its details never end on a loose dot ───────────── */
+@media (max-width: 767px) {
+  .theme-clinic.decode-premium.look-night .video-c[data-show="first"] .video-c-sep {
+    display: none;
+  }
+  .theme-clinic.decode-premium.look-night .video-c[data-show="first"] .video-c-detail {
+    display: block;
+  }
+}
+
+/* ── WhatsApp shots shown whole: centred on black, with no fade over them ── */
+@media (min-width: 720px) {
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-grid-chat .wall-c-shot {
+    display: grid;
+    align-content: center;
+    align-self: stretch;
+    background: var(--n-ground);
+  }
+  .theme-clinic.decode-premium.look-night .wall-c .wall-c-shot::after {
+    content: none;
+  }
+}
+
+/* ── Tablet ───────────────────────────────────────────────────────────── */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .theme-clinic.decode-premium.look-night:not(.decode-quiz-page) :is(.band-sand, .band-clinic) :is(#wall-c-heading, #method-heading) {
+    --head-w: calc(100vw - 96px);
+    width: var(--head-w);
+    max-width: none;
+    margin-inline: calc((100% - var(--head-w)) / 2);
+  }
+  .theme-clinic.decode-premium.look-night .fit-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .theme-clinic.decode-premium.look-night .fit-grid .dp-list-card[data-good] .dp-marks {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(3, auto);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 32px;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__grid {
+    --coach-photo: 340px;
+    column-gap: 40px;
+  }
+  .theme-clinic.decode-premium.look-night .coach-intro__photo {
+    border-radius: 0;
+    background: none;
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18%, #000 82%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 14%, #000 70%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0, #000 18%, #000 82%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 14%, #000 70%, transparent 100%);
+    mask-composite: intersect;
+  }
+}
+
+/* ── Laptop: one left and one right edge for every block of cards ─────── */
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium.look-night:not(.decode-quiz-page) {
+    --block-w: min(1104px, 100vw - 64px);
+  }
+  .theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .decode-hero .hero-h1 {
+    font-size: min(72px, 5.6vw);
+  }
+  .theme-clinic.decode-premium.look-night:not(.decode-quiz-page) :is(.compare-grid, .steps-card, .fit-grid, .lean-method, .offer-card, .video-c[data-show="rest"] .video-c-grid) {
+    width: var(--block-w);
+    max-width: none;
+    margin-inline: calc((100% - var(--block-w)) / 2);
+  }
+  .theme-clinic.decode-premium.look-night:not(.decode-quiz-page) :is(.band-sand, .band-clinic) :is(#wall-c-heading, #video-first-heading, #video-c-heading, #method-heading, #coach-heading) {
+    max-width: none;
+    font-size: min(58px, 5.2vw);
+  }
+  .theme-clinic.decode-premium.look-night:not(.decode-quiz-page) #report-heading {
+    max-width: none;
+  }
+  .theme-clinic.decode-premium.look-night .fit-grid .dp-list-card:not([data-good]) .dp-marks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+  .theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .dp-list-card__title {
+    font-size: 24px;
+  }
+  .theme-clinic.decode-premium.look-night:not(.decode-quiz-page) .start-now .one-tap {
+    font-size: 16px;
+    letter-spacing: 0;
+  }
+  .theme-clinic.decode-premium.look-night .start-now .hero-stats {
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+  }
+  /* Her words stand in the middle of the card's height, beside her video. */
+  .theme-clinic.decode-premium.look-night .video-c[data-show="first"] .video-c-side .video-c-quote {
+    margin-block: auto;
+  }
+  .theme-clinic.decode-premium.look-night .video-c[data-show="first"] .video-c-by {
+    margin-top: 24px;
+  }
+  .theme-clinic.decode-premium.look-night .offer-promise {
+    max-width: none;
+  }
+}

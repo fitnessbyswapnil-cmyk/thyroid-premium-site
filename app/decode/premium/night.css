@@ -70,7 +70,7 @@
 }
 /* A low gold glow behind the title of each dark band. */
 .theme-clinic.decode-premium.look-night .band-sand {
-  background-image: radial-gradient(120% 620px at 50% 0, #2b2417 0, rgba(43, 36, 23, 0) 100%);
+  background-image: radial-gradient(90% 420px at 50% 420px, #1a1711 0, rgba(26, 23, 17, 0) 100%);
   background-repeat: no-repeat;
 }
 .theme-clinic.decode-premium.look-night .band-clinic {
@@ -719,7 +719,7 @@
 }
 /* Two dark bands in a row: the glow starts under the seam, not on it. */
 .theme-clinic.decode-premium.look-night .band-sand + .band-sand {
-  background-image: radial-gradient(110% 380px at 50% 380px, #2b2417 0, rgba(43, 36, 23, 0) 100%);
+  background-image: radial-gradient(110% 290px at 50% 290px, #1a1711 0, rgba(26, 23, 17, 0) 100%);
 }
 
 /* ── Results cards: the lines that vanished on dark come back ─────────── */
@@ -740,7 +740,7 @@
 
 /* ── Client videos: one padding, one play button ──────────────────────── */
 .theme-clinic.decode-premium.look-night .video-c .video-c-play {
-  background: rgba(11, 11, 12, 0.72);
+  background: #0b0b0c;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
