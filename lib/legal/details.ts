@@ -10,7 +10,7 @@
  * lib/legal/legal.test.ts fails while any value is still TODO, so nothing
  * with a bracket left in it can be deployed.
  */
-export const LEGAL_VERSION = "1.3";
+export const LEGAL_VERSION = "1.4";
 
 /**
  * The Effective Date of each published version, keyed by its version number.
@@ -30,6 +30,8 @@ export const LEGAL_EFFECTIVE_DATES = {
   "1.2": "29 December 2026",
   // Version 1.3: the four PDF books. The day it goes live.
   "1.3": "30 December 2026",
+  // Version 1.4: when each PDF book opens (clause 15.3). The day it goes live.
+  "1.4": "2 January 2027",
 } as const;
 
 export type LegalVersion = keyof typeof LEGAL_EFFECTIVE_DATES;

@@ -9,7 +9,7 @@ type OtherVersion = { lead: string; href: string; label: string };
 
 /**
  * One published policy as a reading page: /terms-of-service, /refund-policy
- * and their per-version copies, /v1-0 to /v1-3 (developer instructions §1,
+ * and their per-version copies, /v1-0 to /v1-4 (developer instructions §1,
  * 6-Dec-2026).
  *
  * The policy text is published EXACTLY as supplied. Only its [square-bracket]
