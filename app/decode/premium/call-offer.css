@@ -316,14 +316,52 @@
   }
 }
 
+/* ── The 4 covers over the pay button, on a phone ─────────────────────── */
+.co-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.co.co .co-row p {
+  margin: 0;
+  color: var(--co-ink);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.co-covers {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.co-covers .cvr {
+  width: 42px;
+  height: auto;
+}
+@media (max-width: 374px) {
+  .co-covers {
+    gap: 6px;
+  }
+  .co-covers .cvr {
+    width: 36px;
+  }
+}
+@media (min-width: 960px) {
+  .co-row {
+    display: none;
+  }
+}
+
 /* ── What happens next ────────────────────────────────────────────────── */
 .co.co .co-next {
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 .co.co .co-next ol {
   display: grid;
-  gap: 10px;
-  margin: 14px 0 0;
+  gap: 6px;
+  margin: 10px 0 0;
   padding: 0;
   list-style: none;
   counter-reset: next;

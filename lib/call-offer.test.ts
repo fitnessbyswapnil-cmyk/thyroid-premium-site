@@ -66,6 +66,8 @@ const CALL = [
 ];
 const NEXT = ["What happens next", "Pay for your call", "Pick your day and time", "We talk for 60 minutes"];
 const BOOKS_HEADING = "With your call: 4 PDF books";
+/** Over the pay button: the same words beside the 4 covers, small. */
+const ROW = BOOKS_HEADING;
 const BOOKS_LINE = "They open on your phone. The first one opens when your time is booked. The other 3 open after our call.";
 const draw = (props: OfferProps = {}) => renderToStaticMarkup(createElement(CallOffer, props, FORM));
 /** The words on the page. */
@@ -84,10 +86,10 @@ const webpSize = (file: string) => {
 
 const CSS = read("app/decode/premium/call-offer.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
-test("without a time: the title, today beside after the call, the call, what happens next, the form, the books by name", () => {
+test("without a time: the title, today beside after the call, the call, what happens next, the small covers, the form, the books by name", () => {
   assert.equal(
     words(draw()),
-    [TITLE, ...change(), ...CALL, ...NEXT, FORM, BOOKS_HEADING, BOOKS_LINE, ...BOOKS.map((b) => b.title)].join(" "),
+    [TITLE, ...change(), ...CALL, ...NEXT, ROW, FORM, BOOKS_HEADING, BOOKS_LINE, ...BOOKS.map((b) => b.title)].join(" "),
   );
 });
 
@@ -125,10 +127,10 @@ test("today beside after the call: a real table with two column heads and three 
   }
 });
 
-test("the form stands before the picture of the books: head, table, photo, what happens next, form, books", () => {
+test("the pay button stands between the small covers and the books in full: head, table, photo, what happens next, covers, form, books", () => {
   for (const props of [{}, { asked: HER_QUESTIONS[0].ask }, { noReport: true }]) {
     const html = draw(props);
-    const at = ['class="co-head"', "<table", 'class="co-photo"', NEXT[0], FORM, BOOKS_HEADING, 'class="co-stage"', BOOKS[0].title].map((part) => html.indexOf(part));
+    const at = ['class="co-head"', "<table", 'class="co-photo"', NEXT[0], 'class="co-row"', FORM, `>${BOOKS_HEADING}`, 'class="co-stage"', BOOKS[0].title].map((part) => html.indexOf(part));
     assert.ok(!at.includes(-1), String(at));
     assert.deepEqual(at, [...at].sort((a, b) => a - b));
   }
@@ -141,7 +143,7 @@ test("what happens next: three numbered steps, and none once her time is kept or
 
 test("with a time the server keeps for her: that time in place of her question and the title", () => {
   const all = [
-    TIME, "This time is yours once you pay.", ...change(), ...CALL, FORM, BOOKS_HEADING, BOOKS_LINE,
+    TIME, "This time is yours once you pay.", ...change(), ...CALL, ROW, FORM, BOOKS_HEADING, BOOKS_LINE,
     "Before Your Weight Comes Back Again", "I Eat So Little. Nobody Believes Me.", "How Many More Mondays?", "Report Says Normal. Body Says No.",
   ].join(" ");
   for (const asked of [undefined, HER_QUESTIONS[0].ask]) assert.equal(words(draw({ ...PICKED, asked })), all);
@@ -221,16 +223,30 @@ test("words with a number and a hyphen are not cut at the end of a line", () => 
   for (const part of ["Tuesday,", "5 January,", "7:00 PM"]) assert.ok(draw(PICKED).includes(`<span class="co-keep">${part}</span>`), part);
 });
 
-test("the books are one picture at the file's real size, and it says nothing to a screen reader", () => {
+test("under the button the books are one picture at the file's real size, and it says nothing to a screen reader", () => {
   const html = draw({ id: "next-step" });
   assert.match(html, /<section[^>]*id="next-step"/);
   assert.doesNotMatch(html, /aria-label|role="img"|<svg/);
-  const [set = "", ...more] = pictures(html);
-  assert.deepEqual(more, []);
+  const set = pictures(html).at(-1) ?? "";
+  assert.equal(pictures(html).length, BOOKS.length + 1);
   assert.match(set, /class="co-stage" src="\/books\/books-set\.webp"/);
   assert.match(set, /alt=""/);
   const said = [Number(set.match(/width="(\d+)"/)?.[1]), Number(set.match(/height="(\d+)"/)?.[1])];
   assert.deepEqual(said, webpSize("public/books/books-set.webp"));
+});
+
+test("over the button: the 4 covers small, her book first, without a word for a screen reader, and hidden beside the books on desktop", () => {
+  for (const { key, title } of BOOKS) {
+    const row = draw({ first: key }).match(/<div class="co-covers">(.*?)<\/div>/)?.[1] ?? "";
+    const covers = row.match(/<img class="cvr"[^>]*>/g) ?? [];
+    assert.equal(covers.length, 4);
+    assert.ok(covers.every((c) => c.includes('alt=""')));
+    assert.equal(new Set(covers).size, 4);
+    const file = covers[0]?.match(/\/books\/book-([\w-]+)\.webp/)?.[1] ?? "missing";
+    assert.ok(title.toLowerCase().replace(/[^a-z]+/g, "-").startsWith(file), `${title}: ${file}`);
+  }
+  assert.match(CSS, /@media \(min-width: 960px\) \{\s*\.co-row \{\s*display: none;/);
+  for (const props of [{ books: false }, { over: true }]) assert.doesNotMatch(draw(props), /co-row/);
 });
 
 test("only these two components load the pictures of the books, 132px wide after payment", () => {
