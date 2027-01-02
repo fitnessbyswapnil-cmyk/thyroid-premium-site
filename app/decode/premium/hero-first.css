@@ -6,6 +6,18 @@
    On a phone his photo takes the height that is left between the words above it
    and the button with its two lines, so all of them are on the first screen. */
 
+/* What he does and for whom, on one line. */
+.theme-clinic.decode-premium.look-night .decode-hero .hero-for {
+  font-family: var(--n-body), sans-serif;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+@media (max-width: 374px) {
+  .theme-clinic.decode-premium.look-night .decode-hero .hero-for {
+    font-size: 14px;
+  }
+}
 .theme-clinic.decode-premium.look-night .decode-hero .hero-h1 {
   display: block;
   width: auto;
@@ -64,14 +76,6 @@
     height: clamp(170px, calc(100svh - 428px), 80vw);
     margin-top: 6px;
   }
-  /* The picture itself fades out at the top and the bottom of its window. */
-  .theme-clinic.decode-premium.look-night .decode-hero .hero-photo img {
-    -webkit-mask-image: linear-gradient(to bottom, transparent 1%, #000 18%, #000 46%, transparent 73%);
-    mask-image: linear-gradient(to bottom, transparent 1%, #000 18%, #000 46%, transparent 73%);
-  }
-  .theme-clinic.decode-premium.look-night .decode-hero .hero-photo::after {
-    content: none;
-  }
   .theme-clinic.decode-premium.look-night .decode-hero .hero-cta {
     margin-top: 4px;
   }
@@ -110,9 +114,6 @@
     grid-row: 1 / 6;
     aspect-ratio: 1 / 1;
     margin: 0;
-  }
-  .theme-clinic.decode-premium.look-night .decode-hero .hero-photo img {
-    right: 0;
   }
 }
 
@@ -162,6 +163,15 @@
   max-width: 9.2em;
   margin-top: 0.1em;
   padding: 0.1em 0.2em 0.06em;
+}
+/* The first client video starts soon after the first screen. */
+.theme-clinic.decode-premium.look-night .band-clinic > .video-c[data-show="first"] {
+  padding-top: 44px;
+}
+@media (min-width: 1024px) {
+  .theme-clinic.decode-premium.look-night .band-clinic > .video-c[data-show="first"] {
+    padding-top: 64px;
+  }
 }
 /* This title is on a laptop's first screen, so it is in full ink from the
    start: no scroll fade (night-motion.css). */

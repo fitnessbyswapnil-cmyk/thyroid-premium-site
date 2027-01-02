@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import Image from "next/image";
-import { COACH_IMAGE, COACH_NAME } from "@/app/lib/authority";
+import { COACH_NAME } from "@/app/lib/authority";
 import { COACH_CERTS } from "./certificates";
 
 /**
@@ -51,7 +51,7 @@ export default function CoachIntro() {
       <div className="coach-intro__grid">
         <div className="coach-intro__photo">
           <Image
-            src={COACH_IMAGE}
+            src="/hero/swapnil-coach-blazer.webp"
             alt={`${COACH_NAME}, thyroid fat-loss coach`}
             fill
             sizes="(max-width: 767px) 100vw, 480px"

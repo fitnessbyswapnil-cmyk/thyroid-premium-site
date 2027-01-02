@@ -83,7 +83,7 @@
       view-timeline: --n-hero block;
     }
     .theme-clinic.decode-premium.look-night .hero-photo img {
-      transform-origin: 78% 40%;
+      transform-origin: 50% 40%;
       animation: night-lean linear both;
       animation-timeline: --n-hero;
       animation-range: cover 38% cover 100%;

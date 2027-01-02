@@ -4,8 +4,8 @@
    1. The proof strip (HeroProofStrip, `premium`): the container and the
       small row of faces above the stat tiles. The tiles themselves are in
       stats.css.
-   2. His photo: it melts into the dark ground, edge to edge on a phone and a
-      tablet, beside the copy on a laptop.
+   2. His photo: edge to edge on a phone and a tablet, beside the copy on a
+      laptop. The files fade into the dark ground themselves.
 
    Avatar sizes are the photo; the 2px cream ring sits outside them
    (content-box). */
@@ -102,9 +102,7 @@
 
 /* ── 2. His photo ─────────────────────────────────────────────────────── */
 
-/* The picture is 16:9 with him in its right half. Each frame is a crop that
-   keeps the picture's right edge and puts him in the middle: the height sets
-   how close he stands. */
+/* The whole picture always shows, standing on the bottom of its window. */
 .theme-clinic.decode-premium .hero-photo {
   position: relative;
   aspect-ratio: 1 / 0.8;
@@ -113,19 +111,12 @@
 }
 .theme-clinic.decode-premium .hero-photo img {
   position: absolute;
-  top: 0;
-  right: 0;
-  width: auto;
+  inset: 0;
+  width: 100%;
   max-width: none;
-  height: 130%;
-}
-/* The top and the bottom fade into the ground; 1px past the edge, so no light
-   line shows under it. */
-.theme-clinic.decode-premium .hero-photo::after {
-  position: absolute;
-  inset: 0 0 -1px;
-  background: linear-gradient(to bottom, var(--n-ground) 0, rgba(11, 11, 12, 0) 22%, rgba(11, 11, 12, 0) 62%, var(--n-ground) 100%);
-  content: "";
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
 }
 @media (min-width: 768px) {
   .theme-clinic.decode-premium .hero-photo {
@@ -140,16 +131,5 @@
     align-self: center;
     aspect-ratio: 1 / 0.88;
     margin: 16px 0 0;
-    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 16%, #000 70%, transparent 100%);
-    -webkit-mask-composite: source-in;
-    mask-image: linear-gradient(to right, transparent 0, #000 24%, #000 90%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 16%, #000 70%, transparent 100%);
-    mask-composite: intersect;
-  }
-  .theme-clinic.decode-premium .hero-photo img {
-    right: -5%;
-    height: 100%;
-  }
-  .theme-clinic.decode-premium .hero-photo::after {
-    content: none;
   }
 }

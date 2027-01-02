@@ -484,7 +484,7 @@ export default function DecodePage() {
           Look: premium/hero-first.css. */}
       <section className="decode-hero">
         <div className="decode-hero__inner container-default">
-          <p className="hero-for">For busy working women 35+</p>
+          <p className="hero-for">Thyroid fat loss for busy working women 35+</p>
           <h1 className="hero-h1 text-[var(--t1)]">
             I&rsquo;ll help you lose <span className="hero-kg">10+ kg</span> and get your energy back
           </h1>
@@ -559,18 +559,21 @@ export default function DecodePage() {
               first screen. The one-tap start and the stat tiles moved under the
               first client video. */}
 
-          {/* His photo: the frame that was the video's poster. Its crop and its
-              soft edges are in premium/hero-media.css. */}
+          {/* His photo: one file for a phone and a tablet, one for a laptop. Both
+              already fade to the page's black. Its window is in
+              premium/hero-media.css and premium/hero-first.css. */}
           <div className="hero-photo">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/videos/posters/vsl-2026-11-10.jpg"
-              alt={`${COACH_NAME}, thyroid fat-loss coach`}
-              width={1920}
-              height={1080}
-              decoding="async"
-              fetchPriority="high"
-            />
+            <picture>
+              <source media="(min-width: 1024px)" srcSet="/hero/swapnil-hero-laptop.webp" width={1100} height={1100} />
+              <img
+                src="/hero/swapnil-hero-phone.webp"
+                alt={`${COACH_NAME}, thyroid fat-loss coach`}
+                width={1000}
+                height={742}
+                decoding="async"
+                fetchPriority="high"
+              />
+            </picture>
           </div>
 
           <div className="hero-cta">
