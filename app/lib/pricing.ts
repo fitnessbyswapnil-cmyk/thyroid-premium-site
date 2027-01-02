@@ -11,7 +11,7 @@ export const SESSION_PRICE = 299;
  * The fee for the 60-minute consultation call, in rupees. The server charges
  * this amount and every page, message and term reads it from here.
  */
-export const CALL_FEE = 1;
+export const CALL_FEE = 199;
 
 /** The fee as a visitor reads it: "₹199". */
 export const CALL_FEE_TEXT = `₹${CALL_FEE}`;
