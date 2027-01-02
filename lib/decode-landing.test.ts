@@ -273,13 +273,13 @@ test("the coaching block says how the 3 months work, and where the fee is told, 
   // The block's look, and only on this look. After it come the bold look's
   // sheet, the first screen's, and the quiz's score screen.
   const imports = [...read("app/decode/layout.tsx").matchAll(/^import "(\.\/premium\/[^"]+)";$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports.slice(-4), ["./premium/night-offer.css", "./premium/night-bold.css", "./premium/hero-first.css", "./premium/score-scale.css"]);
+  assert.deepEqual(imports.slice(-5), ["./premium/night-offer.css", "./premium/night-bold.css", "./premium/hero-first.css", "./premium/type-polish.css", "./premium/score-scale.css"]);
   const css = uncommented(read("app/decode/premium/night-offer.css"));
   for (const [, selector] of css.matchAll(/([^{};]+)\{/g)) {
     if (selector.trim().startsWith("@")) continue;
     assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night "), `${selector.trim()} reaches past /decode`);
   }
-  for (const sheet of ["night-bold.css", "hero-first.css"]) {
+  for (const sheet of ["night-bold.css", "hero-first.css", "type-polish.css"]) {
     for (const [, selector] of uncommented(read(`app/decode/premium/${sheet}`)).matchAll(/([^{};]+)\{/g)) {
       if (selector.trim().startsWith("@")) continue;
       assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night"), `${sheet}: ${selector.trim()} reaches past /decode`);
