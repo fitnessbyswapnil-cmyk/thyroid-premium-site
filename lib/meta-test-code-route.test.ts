@@ -110,7 +110,7 @@ test("GET with nothing saved", async () => {
   assert.deepEqual(await call("GET"), { status: 200, body: { active: null, stored: true, events: [] } });
 });
 
-test("POST saves for two hours and answers like GET; a second one replaces it; DELETE removes it", async () => {
+test("POST saves for 24 hours and answers like GET; a second one replaces it; DELETE removes it", async () => {
   const before = Date.now();
   const saved = await call("POST", { code: ` ${CODE} ` });
   const after = Date.now();

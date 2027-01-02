@@ -28,7 +28,7 @@ import { TEST_EVENT_CODE, isOwnerTestIdentity, metaRoutingFor, metaTestRouting, 
 
 export const META_TEST_CODE_KEY = "meta_test_code";
 /** How long a saved code works. */
-export const TTL_MS = 2 * 60 * 60 * 1000;
+export const TTL_MS = 24 * 60 * 60 * 1000;
 /** The longest a send waits for the row. */
 const READ_TIMEOUT_MS = 2000;
 /** Two servers' clocks may differ by this much. */

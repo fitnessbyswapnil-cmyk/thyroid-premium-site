@@ -3,8 +3,8 @@
 /**
  * The code from Meta's Test Events page, pasted on the desk.
  *
- * A saved code works for 2 hours; his own server events carry it and show on
- * that page. Use for 2 hours saves the code, Stop removes it. When its time
+ * A saved code works for 24 hours; his own server events carry it and show on
+ * that page. Use for 24 hours saves the code, Stop removes it. When its time
  * passes while this card is open, the card shows it as ended by itself.
  *
  * Below it, his last test events from the ledger: the event's name, its time
@@ -176,7 +176,7 @@ export function MetaTestCard(p: { t: Tokens; apiKey?: string }) {
               style={{ flex: "none", minHeight: 46, background: t.action, color: t.onAction, border: 0, borderRadius: RADIUS.chip, padding: "0 22px",
                 boxShadow: `0 6px 16px -8px ${t.shadow}`, fontFamily: FONT.sans, fontSize: FS.base, fontWeight: 600, whiteSpace: "nowrap",
                 cursor: busy === "save" ? "wait" : "pointer", opacity: busy === "save" || (code && busy === null && stored) ? 1 : 0.5 }}>
-              {busy === "save" ? "Saving…" : "Use for 2 hours"}
+              {busy === "save" ? "Saving…" : "Use for 24 hours"}
             </button>
             {on && (
               <button type="button" onClick={() => run("stop")} disabled={busy !== null} aria-busy={busy === "stop"}
@@ -193,11 +193,11 @@ export function MetaTestCard(p: { t: Tokens; apiKey?: string }) {
                 {done === "save" && on && <span style={{ color: t.won, fontWeight: 600 }}>Saved. </span>}
                 {done === "stop" && !active && <span style={{ color: t.won, fontWeight: 600 }}>Stopped. </span>}
                 {on && active ? (
-                  <><span style={{ fontWeight: 600, color: t.ink1, overflowWrap: "anywhere" }}>{active.code}</span> is on. Works until {clock(active.until)}.</>
+                  <><span style={{ fontWeight: 600, color: t.ink1, overflowWrap: "anywhere" }}>{active.code}</span> is on. Works until {dayAndClock(active.until)}.</>
                 ) : ended && active ? (
-                  <span style={{ color: t.amber }}>The code ended at {clock(active.until)}. Paste the code Meta shows now.</span>
+                  <span style={{ color: t.amber }}>The code ended at {dayAndClock(active.until)}. Paste the code Meta shows now.</span>
                 ) : (
-                  <>No code is on.</>
+                  <>No code is on. Your own test events are not sent to Meta.</>
                 )}
               </div>
             )}

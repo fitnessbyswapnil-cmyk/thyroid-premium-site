@@ -52,7 +52,7 @@ counts the two copies once only when both arrive in that time (§1.2). The desk'
   sends nothing: no event, no value, and it is never a Purchase.
 - An event older than 7 days is never sent, and never given a newer date.
 - The owner's own tests: he pastes the code from Meta's Test Events page on the
-  desk. It works for 2 hours, and for that time his server events carry it.
+  desk. It works for 24 hours, and for that time his server events carry it.
   Without a working code (none saved, its time over, or the row cannot be read)
   the server sends nothing of his. The code is one row in the D1 table
   `settings`, key `meta_test_code` (`lib/meta-test-code.ts`). Who he is comes
@@ -263,7 +263,7 @@ to.
   status and attempts. PageView is not there. A row with a `test_code` is one of
   the owner's own tests.
 - **The owner's own test**: paste the code from Events Manager → Test Events on
-  the desk first. It works for 2 hours. If his server events do not show on that
+  the desk first. It works for 24 hours. If his server events do not show on that
   page, the code's time is over, or Meta shows a new code: save it again. The
   row is `meta_test_code` in the D1 table `settings`; without it the server
   sends nothing of his.
