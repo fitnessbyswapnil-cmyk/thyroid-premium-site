@@ -64,7 +64,7 @@ import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
-import ScoreReport, { BookingPlace, COACHING_LINE, ScoreFoot } from "./ScoreReport";
+import ScoreReport, { BookingPlace, ScoreFoot } from "./ScoreReport";
 import { FIRST_QUESTION } from "./first-question";
 import { useTurnstile, TurnstileBox, postWithBotCheck, leadCounted, loadTurnstile } from "@/app/components/TurnstileWidget";
 import { scoreLead } from "@/lib/lead-scoring";
@@ -314,7 +314,7 @@ const scoreSentence = (score100: number) =>
   `Your score is ${score100} of 100, ${zoneOf(score100).toLowerCase()}. Lower is better.`;
 /** How long the page waits for the open call times before it shows none. */
 const FREE_TIMES_TIMEOUT_MS = 6000;
-/** A returning woman whose row holds no score: no gauge, no count, these
+/** A returning woman whose row holds no score: no card, no count, these
  *  words instead. The last sentence is said only when a booking follows. */
 const welcomeBackLine = (name: string, canBook: boolean) =>
   `${name ? `Welcome back, ${name}.` : "Welcome back."} Your result is saved.${canBook ? " Book your call below." : ""}`;
@@ -672,7 +672,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     : resumeHits != null && resumeHits <= MARKER_COUNT ? resumeHits
     : Math.round((resumeScore / 100) * MARKER_COUNT);
   // A return visit, split three ways: her row has not answered yet (draw no
-  // number), it answered with no score (the welcome-back line, no gauge), or
+  // number), it answered with no score (the welcome-back line, no card), or
   // the score is known (the report, as on the day).
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
@@ -815,7 +815,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // home", offered until 28-Dec-2026, was kept in its place; none of
     // today's budget answers is. Display only; never sent anywhere.
     rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision);
-    // Whether she has a thyroid report, for the offer on /session-booked.
+    // Whether she has a thyroid report, for the booked page.
     if (a.report) rememberReport(a.report.startsWith("Yes"));
     // Her question, for her link, the payment page and the booked page.
     rememberHer(id, { question: a.pattern ?? "" });
@@ -1015,13 +1015,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     return () => window.clearTimeout(t);
   }, [phase]);
 
-  // A resume link with a stored score: open at the top of the score card, so
-  // the calendar comes into view on a short phone. Not if she has scrolled.
-  const showsSavedScore = resumed && statusLoaded && !noScore;
-  useLayoutEffect(() => {
-    if (showsSavedScore && window.scrollY === 0) stageRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
-  }, [showsSavedScore]);
-
   // After each new screen: bring its top into view if she had scrolled down
   // to tap, and put keyboard focus somewhere useful.
   useLayoutEffect(() => {
@@ -1030,7 +1023,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const behavior: ScrollBehavior = reduced ? "instant" : "smooth";
     const stage = stageRef.current;
     if (phase === "score") {
-      stage?.scrollIntoView({ block: "start", behavior });
+      // The whole screen, from the steps to the pay button.
+      window.scrollTo({ top: 0, behavior });
     } else {
       const top = topRef.current ?? stage;
       if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start", behavior });
@@ -1186,6 +1180,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
+    // Whether a pay button is hers now.
+    const canBook = booking && !noTimes && !offerOver;
     // The question she picked, and the book that fits it stands first. On her link
     // it is read from what this device kept.
     const q = herQuestion(resumed ? kept?.question : a.pattern);
@@ -1223,18 +1219,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             score100={score100}
             hits={shownHits}
             markers={resumed ? null : ms}
+            canBook={canBook}
             mode={mode}
             noTimes={noTimes}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
             range={a.budget}
           />
-        )}
-        {/* The standing line the score card carries, said once on the return
-            visit that has no score card (9-Dec-2026, WP-A4). */}
-        {noScore && (
-          <p className="mx-auto mt-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-            {COACHING_LINE}
-          </p>
         )}
 
         {already ? (
@@ -1361,7 +1351,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             </p>
           </div>
         ) : payPlace}
-        {!noScore && <ScoreFoot canBook={mode === "book" && !noTimes && !offerOver}>{sentLine}</ScoreFoot>}
+        <ScoreFoot canBook={canBook}>{sentLine}</ScoreFoot>
       </Shell>
     );
   }

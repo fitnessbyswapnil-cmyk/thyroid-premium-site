@@ -157,7 +157,9 @@
   bottom: -50px;
 }
 /* Open, asking, or with nothing to pay: it stands in its own place. */
-.co-form:has(details[open], [data-ask], input),
+.co-form:has(details[open], [data-ask], input) {
+  position: static;
+}
 .co-over .co-form {
   position: static;
 }

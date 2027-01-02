@@ -4,16 +4,22 @@ import { readFileSync } from "node:fs";
 import { BUDGET_ANSWERS, BUDGET_ONE_PAYMENT } from "./budget-answers.ts";
 import { bookingIsHers, callWhen, CALL_CHECKLIST, questionsFor, sharesDecision, SIGNS, signsOf, startWith, storyNameFor, toldOf } from "./call-snapshot.ts";
 import { HER_QUESTIONS, TIRED } from "./her-question.ts";
+import { chipsOf } from "./score-card.ts";
 
 const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 
-test("SOURCE: every sign and its line are the quiz's own words", () => {
+test("SOURCE: the signs are the quiz's own seven, in its order, and each has a line of plain words", () => {
   const quiz = read("app/decode/DecodeQuiz.tsx");
-  const report = read("app/decode/ScoreReport.tsx");
+  const from = quiz.indexOf("function markers(");
+  const list = quiz.slice(from, quiz.indexOf("\n}", from));
   assert.equal(SIGNS.length, 7);
+  assert.deepEqual(SIGNS.map((s) => s.label), [...list.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]));
+  assert.equal(new Set(SIGNS.map((s) => s.why)).size, 7, "a line of its own");
   for (const s of SIGNS) {
-    assert.ok(quiz.includes(`label: "${s.label}"`), `quiz has sign "${s.label}"`);
-    assert.ok(report.includes(`"${s.label}": "${s.why}"`), `result screen has the same line for "${s.label}"`);
+    assert.match(s.why, /^[A-Z][^!₹\u2014]+\.$/, s.label);
+    assert.doesNotMatch(s.why, /\b(?:heal|cure|reverse|guarantee)/i, s.label);
+    // The score card names each of these signs by a short name of its own.
+    assert.equal(chipsOf([{ label: s.label, hit: true }]).length, 1, s.label);
   }
 });
 

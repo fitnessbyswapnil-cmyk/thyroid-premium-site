@@ -1,7 +1,7 @@
 /**
  * The call offer (app/components/CallOffer.tsx), RENDERED and read: the owner's words, their order, her
- * question only when it is known, no amount of its own, each book named once for a
- * screen reader, the pictures of the books, and a stylesheet that stands on its own.
+ * question only when it is known, no amount of its own, and a stylesheet that stands on its own.
+ * The sliding covers (app/components/BookSlides.tsx) are RUN on a hand-moved clock.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import ts from "typescript";
 import { createElement, type FC, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CALL_FEE, CALL_FEE_TEXT } from "../app/lib/pricing.ts";
-import { BOOKS, type BookKey } from "./books.ts";
+import { BOOKS, type Book, type BookKey } from "./books.ts";
 import { HER_QUESTIONS } from "./her-question.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -21,16 +21,16 @@ const read = (p: string) => readFileSync(join(root, p), "utf8");
 const requireFromRoot = createRequire(join(root, "package.json"));
 const stub = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 
-/** A .tsx file as a module node can load. Fonts and stylesheets are stand-ins. */
-function asModule(file: string): string {
+/** A .tsx file as a module node can load. Stylesheets are stand-ins, and so is `react` when one is given. */
+function asModule(file: string, react?: string): string {
   const resolve = (spec: string): string => {
-    if (spec === "next/font/local") return stub('export default () => ({ variable: "face", className: "face" });');
+    if (spec === "react" && react) return react;
     if (spec.endsWith(".css")) return stub("");
     if (!spec.startsWith(".") && !spec.startsWith("@/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
     const base = spec.startsWith("@/") ? join(root, spec.slice(2)) : join(root, dirname(file), spec);
     const found = [base, `${base}.ts`, `${base}.tsx`].find((f) => /\.tsx?$/.test(f) && existsSync(f));
     assert.ok(found, `${file} imports ${spec}, which this test cannot load`);
-    return found.endsWith(".tsx") ? asModule(found.slice(root.length + 1)) : pathToFileURL(found).href;
+    return found.endsWith(".tsx") ? asModule(found.slice(root.length + 1), react) : pathToFileURL(found).href;
   };
   const js = ts
     .transpileModule(read(file), {
@@ -41,8 +41,7 @@ function asModule(file: string): string {
 }
 
 type OfferProps = {
-  heading?: "h1" | "h2"; time?: string; asked?: string; first?: BookKey; books?: boolean;
-  noReport?: boolean; over?: boolean; light?: boolean; id?: string;
+  heading?: "h1" | "h2"; time?: string; asked?: string; first?: BookKey; books?: boolean; over?: boolean;
 };
 const { default: CallOffer } = (await import(asModule("app/components/CallOffer.tsx"))) as {
   default: FC<OfferProps & { children?: ReactNode }>;
@@ -51,24 +50,17 @@ const { default: CallOffer } = (await import(asModule("app/components/CallOffer.
 const FORM = "[the form]";
 const TIME = "Tuesday, 5 January, 7:00 PM";
 const PICKED: OfferProps = { heading: "h1", time: TIME, first: "back" };
-const TITLE = "After this call, you stop guessing.";
-const WITH_REPORT = ["A report you cannot read", "You know what your numbers mean"];
-const NO_REPORT = ["Not sure which test you need", "You know which tests to ask your doctor about"];
-const change = (report = WITH_REPORT) => [
-  "Today", "After our call",
-  "One more diet to try", "You know what to fix first",
-  ...report,
-  "Blaming yourself", "You know why it stopped working",
+const ASK = HER_QUESTIONS[1].ask;
+const ANSWER = "We answer it on your 60-minute call.";
+const ON_CALL = "On your 60-minute call";
+const TITLE = "We find what to fix first.";
+const KEPT = "This time is yours once you pay.";
+const WITH_BOOKS = "4 PDF books come with your call";
+/** Every way the offer is drawn while she can pay. */
+const SCREENS: OfferProps[] = [
+  {}, { heading: "h1" }, { books: false }, ...HER_QUESTIONS.map(({ ask, book }) => ({ asked: ask, first: book })),
+  { asked: ASK, books: false }, PICKED, { ...PICKED, asked: ASK }, { ...PICKED, books: false },
 ];
-const CALL = [
-  "60 minutes, 1-to-1 with me",
-  "On Google Meet. Your Root Cause Map is yours to keep, even if you never join my coaching.",
-];
-const NEXT = ["What happens next", "Pay for your call", "Pick your day and time", "We talk for 60 minutes"];
-const BOOKS_HEADING = "With your call: 4 PDF books";
-/** Over the pay button: the same words beside the 4 covers, small. */
-const ROW = BOOKS_HEADING;
-const BOOKS_LINE = "They open on your phone. The first one opens when your time is booked. The other 3 open after our call.";
 const draw = (props: OfferProps = {}) => renderToStaticMarkup(createElement(CallOffer, props, FORM));
 /** The words on the page. */
 const words = (html: string) =>
@@ -76,6 +68,11 @@ const words = (html: string) =>
 
 /** The tags of the book pictures, in order. */
 const pictures = (html: string) => html.match(/<img[^>]*src="\/books\/[^>]*>/g) ?? [];
+/** The file of a cover starts with the title of its book. */
+const isCoverOf = ({ title }: Book, tag = "") => {
+  const file = tag.match(/src="\/books\/book-([\w-]+)\.webp"/)?.[1] ?? "missing";
+  return title.toLowerCase().replace(/[^a-z]+/g, "-").startsWith(file);
+};
 /** Width and height from the header of a webp file: one with a clear background (VP8X), or a plain one (VP8). */
 const webpSize = (file: string) => {
   const b = readFileSync(join(root, file));
@@ -84,194 +81,354 @@ const webpSize = (file: string) => {
     : [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
 };
 
-const CSS = read("app/decode/premium/call-offer.css").replace(/\/\*[\s\S]*?\*\//g, "");
+const plain = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+const CSS = plain(read("app/decode/premium/call-offer.css"));
 
-test("without a time: the title, today beside after the call, the call, what happens next, the small covers, the form, the books by name", () => {
-  assert.equal(
-    words(draw()),
-    [TITLE, ...change(), ...CALL, ...NEXT, ROW, FORM, BOOKS_HEADING, BOOKS_LINE, ...BOOKS.map((b) => b.title)].join(" "),
-  );
-});
-
-test("her question is known: word for word and masked, above the heading", () => {
-  for (const { ask } of HER_QUESTIONS) {
-    const html = draw({ asked: ask });
-    assert.ok(words(html).startsWith(`You asked ${ask} ${TITLE} Today`), words(html));
-    assert.ok(html.includes(`<p class="co-asked" data-clarity-mask="true">${ask}</p>`), ask);
-    assert.equal(html.split(ask).length, 2, "once");
-    assert.match(html, /<h2 class="co-title">/);
+/** The rules of a stylesheet in their order, each with the @media it stands in ("" for none). */
+type Rule = { media: string; selector: string; set: Record<string, string> };
+const rulesOf = (css: string): Rule[] => {
+  const all: Rule[] = [];
+  const add = (text: string, media: string) => {
+    for (const [, selector, body] of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const set = Object.fromEntries(body.split(";").map((d) => d.trim()).filter(Boolean)
+        .map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()]));
+      all.push({ media, selector: selector.trim().replace(/\s+/g, " "), set });
+    }
+  };
+  let from = 0;
+  for (const block of css.matchAll(/@media ([^{]+)\{((?:[^{}]+\{[^{}]*\})*)\s*\}/g)) {
+    add(css.slice(from, block.index), "");
+    add(block[2], block[1].trim());
+    from = block.index + block[0].length;
   }
-});
+  add(css.slice(from), "");
+  return all;
+};
+const RULES = rulesOf(CSS.replace(/@font-face\s*\{[^}]*\}/g, ""));
+/** The one rule with this selector. */
+const rule = (selector: string, media = ""): Record<string, string> => {
+  const found = RULES.filter((r) => r.selector === selector && r.media === media);
+  assert.equal(found.length, 1, `${media} ${selector}`);
+  return found[0].set;
+};
 
-test("her question is not known: the heading stands first, and no question is shown", () => {
+test("her question is not known: what the call does, the books, the pay step, and nothing else", () => {
   for (const asked of [undefined, ""]) {
     const html = draw({ asked });
-    assert.ok(words(html).startsWith(`${TITLE} Today`), words(html));
-    assert.doesNotMatch(html, /You asked|co-asked|data-clarity-mask/);
+    assert.equal(words(html), [ON_CALL, TITLE, WITH_BOOKS, FORM].join(" "));
+    assert.doesNotMatch(html, /data-clarity-mask|“/);
     for (const { ask } of HER_QUESTIONS) assert.ok(!html.includes(ask), ask);
   }
 });
 
-test("today beside after the call: a real table with two column heads and three rows", () => {
-  for (const noReport of [false, true]) {
-    const html = draw({ noReport });
-    assert.equal(html.match(/<table/g)?.length, 1);
-    const [, head = "", body = ""] = html.match(/<table[^>]*><thead>(.*)<\/thead><tbody>(.*)<\/tbody><\/table>/) ?? [];
-    assert.equal(head, '<tr><th scope="col">Today</th><th scope="col">After our call</th></tr>');
-    const rows = [...body.matchAll(/<tr>(.*?)<\/tr>/g)].map(([, row]) => [...row.matchAll(/<td>(.*?)<\/td>/g)].map(([, cell]) => cell));
-    assert.deepEqual(rows, [
-      ["One more diet to try", "You know what to fix first"],
-      noReport ? NO_REPORT : WITH_REPORT,
-      ["Blaming yourself", "You know why it stopped working"],
-    ]);
+test("her question is known: word for word and masked, above the heading that answers it", () => {
+  for (const { ask, book } of HER_QUESTIONS) {
+    const html = draw({ asked: ask, first: book });
+    assert.equal(words(html), [`“${ask}”`, ANSWER, WITH_BOOKS, FORM].join(" "));
+    assert.ok(html.includes(`<p class="co-asked" data-clarity-mask="true">“${ask}”</p>`), ask);
+    assert.equal(html.split(ask).length, 2, "once");
   }
-});
-
-test("the pay button stands between the small covers and the books in full: head, table, photo, what happens next, covers, form, books", () => {
-  for (const props of [{}, { asked: HER_QUESTIONS[0].ask }, { noReport: true }]) {
-    const html = draw(props);
-    const at = ['class="co-head"', "<table", 'class="co-photo"', NEXT[0], 'class="co-row"', FORM, `>${BOOKS_HEADING}`, 'class="co-stage"', BOOKS[0].title].map((part) => html.indexOf(part));
-    assert.ok(!at.includes(-1), String(at));
-    assert.deepEqual(at, [...at].sort((a, b) => a - b));
-  }
-});
-
-test("what happens next: three numbered steps, and none once her time is kept or nothing is offered", () => {
-  assert.match(draw(), /<h3 class="co-sub">What happens next<\/h3><ol role="list"><li>Pay for your call<\/li><li>Pick your day and time<\/li><li>We talk for 60 minutes<\/li><\/ol>/);
-  for (const props of [PICKED, { ...PICKED, books: false }, { over: true }]) assert.ok(!words(draw(props)).includes(NEXT[0]));
 });
 
 test("with a time the server keeps for her: that time in place of her question and the title", () => {
-  const all = [
-    TIME, "This time is yours once you pay.", ...change(), ...CALL, ROW, FORM, BOOKS_HEADING, BOOKS_LINE,
-    "Before Your Weight Comes Back Again", "I Eat So Little. Nobody Believes Me.", "How Many More Mondays?", "Report Says Normal. Body Says No.",
-  ].join(" ");
-  for (const asked of [undefined, HER_QUESTIONS[0].ask]) assert.equal(words(draw({ ...PICKED, asked })), all);
-});
-
-test("books off: no picture of them, no list and no word about them", () => {
-  for (const time of [undefined, TIME]) {
-    const html = draw({ ...PICKED, time, books: false });
-    assert.doesNotMatch(words(html), /book|PDF/i);
-    assert.deepEqual(pictures(html), []);
+  for (const asked of [undefined, ASK]) {
+    assert.equal(words(draw({ ...PICKED, asked })), [KEPT, TIME, WITH_BOOKS, FORM].join(" "));
   }
-  assert.equal(
-    words(draw({ books: false })),
-    [TITLE, ...change(), ...CALL, ...NEXT, FORM].join(" "),
-  );
-});
-
-test("the book that fits her question stands first, and each is there once", () => {
-  for (const { key, title } of BOOKS) {
-    const text = words(draw({ first: key }));
-    assert.ok(text.includes(`${BOOKS_HEADING} ${BOOKS_LINE} ${title}`));
-    for (const b of BOOKS) assert.equal(text.split(b.title).length, 2, b.title);
-  }
-});
-
-test("a woman with no report yet reads about tests, not about her report", () => {
-  const text = words(draw({ noReport: true }));
-  assert.ok(text.includes(change(NO_REPORT).join(" ")), text);
-  for (const cell of WITH_REPORT) assert.ok(!text.includes(cell), cell);
-  for (const cell of NO_REPORT) assert.ok(!words(draw()).includes(cell), cell);
-});
-
-test("no pay button any more: only the form is left", () => {
-  const html = draw({ ...PICKED, over: true });
-  assert.equal(words(html), FORM);
-  assert.doesNotMatch(html, /<svg|<img|<table/);
-});
-
-test("one dark look on every page: there is no light offer, and once over it keeps its colours", () => {
-  assert.match(draw({ over: true }), /<section class="co co-over /);
-  assert.match(CSS, /--co-ground: #0b0b0c;/);
-  assert.doesNotMatch(CSS + read("app/components/CallOffer.tsx"), /co-light|\blight\b/);
-});
-
-test("the offer names no amount, typed or read: the pay step says it", () => {
-  for (const file of ["app/components/CallOffer.tsx", "app/components/BookCover.tsx"]) {
-    assert.ok(!read(file).includes("₹"), `${file} types a price`);
-    assert.doesNotMatch(read(file), /\b199\b/, `${file} types the fee`);
-  }
-  assert.doesNotMatch(read("app/components/CallOffer.tsx"), /CALL_FEE|lib\/pricing/);
-  for (const props of [{}, { books: false }, { noReport: true }, { asked: HER_QUESTIONS[0].ask }, PICKED, { ...PICKED, books: false }]) {
-    const now = words(draw(props));
-    assert.ok(!now.includes("₹") && !now.includes(CALL_FEE_TEXT), now);
-    // The fee as a bare number. "1-to-1" is the name of the call.
-    assert.doesNotMatch(now.replaceAll("1-to-1", ""), new RegExp(`\\b${CALL_FEE}\\b`));
-  }
+  for (const time of [undefined, ""]) assert.ok(!words(draw({ ...PICKED, time })).includes(KEPT));
 });
 
 test("her time is the heading of the page, once and masked", () => {
   const html = draw(PICKED);
-  assert.match(html, /<h1 class="co-clock" data-clarity-mask="true">.*7:00 PM.*<\/h1>/);
+  assert.match(html, /<h1 class="co-title" data-clarity-mask="true">.*7:00 PM.*<\/h1>/);
   assert.equal(html.split("7:00 PM").length, 2);
-  assert.equal(html.match(/<h1/g)?.length, 1);
-  for (const time of [undefined, ""]) assert.doesNotMatch(draw({ ...PICKED, time }), /co-time|This time is yours/);
   assert.doesNotMatch(draw({ time: TIME }), /<button/);
 });
 
-test("the title is an h2, or the h1 of a page that has no other", () => {
-  assert.match(draw(), /<h2 class="co-title">/);
-  assert.doesNotMatch(draw(), /<h1/);
-  assert.equal(draw({ heading: "h1" }).match(/<h1 class="co-title">/g)?.length, 1);
-});
-
-test("words with a number and a hyphen are not cut at the end of a line", () => {
-  const html = draw();
-  assert.ok(html.includes('<span class="co-keep">1-to-1</span>'));
-  for (const part of ["Tuesday,", "5 January,", "7:00 PM"]) assert.ok(draw(PICKED).includes(`<span class="co-keep">${part}</span>`), part);
-});
-
-test("under the button the books are one picture at the file's real size, and it says nothing to a screen reader", () => {
-  const html = draw({ id: "next-step" });
-  assert.match(html, /<section[^>]*id="next-step"/);
-  assert.doesNotMatch(html, /aria-label|role="img"|<svg/);
-  const set = pictures(html).at(-1) ?? "";
-  assert.equal(pictures(html).length, BOOKS.length + 1);
-  assert.match(set, /class="co-stage" src="\/books\/books-set\.webp"/);
-  assert.match(set, /alt=""/);
-  const said = [Number(set.match(/width="(\d+)"/)?.[1]), Number(set.match(/height="(\d+)"/)?.[1])];
-  assert.deepEqual(said, webpSize("public/books/books-set.webp"));
-});
-
-test("over the button: the 4 covers small, her book first, without a word for a screen reader, and hidden beside the books on desktop", () => {
-  for (const { key, title } of BOOKS) {
-    const row = draw({ first: key }).match(/<div class="co-covers">(.*?)<\/div>/)?.[1] ?? "";
-    const covers = row.match(/<img class="cvr"[^>]*>/g) ?? [];
-    assert.equal(covers.length, 4);
-    assert.ok(covers.every((c) => c.includes('alt=""')));
-    assert.equal(new Set(covers).size, 4);
-    const file = covers[0]?.match(/\/books\/book-([\w-]+)\.webp/)?.[1] ?? "missing";
-    assert.ok(title.toLowerCase().replace(/[^a-z]+/g, "-").startsWith(file), `${title}: ${file}`);
+test("from the top: the heading, the covers, the line about them, the pay step", () => {
+  for (const props of SCREENS) {
+    const html = draw(props);
+    const parts = ['class="co-head"', 'class="co-asked"', 'class="co-title"', ...(props.books === false ? [] : ['class="co-slides"', 'class="co-with"']), 'class="co-form"', FORM];
+    const at = parts.map((part) => html.indexOf(part));
+    assert.ok(!at.includes(-1), String(at));
+    assert.deepEqual(at, [...at].sort((a, b) => a - b));
+    for (const part of parts) assert.equal(html.split(part).length, 2, `${part}: once`);
   }
-  assert.match(CSS, /@media \(min-width: 960px\) \{\s*\.co-row \{\s*display: none;/);
-  for (const props of [{ books: false }, { over: true }]) assert.doesNotMatch(draw(props), /co-row/);
 });
 
-test("only these two components load the pictures of the books, 132px wide after payment", () => {
+test("books off: no picture of them, and no word about them", () => {
+  for (const props of SCREENS) {
+    const html = draw({ ...props, books: false });
+    assert.doesNotMatch(words(html), /book|PDF/i);
+    assert.doesNotMatch(html, /<img|co-slide|co-with/);
+  }
+  assert.equal(words(draw({ books: false })), [ON_CALL, TITLE, FORM].join(" "));
+});
+
+test("no pay button any more: only what the pay step says is left", () => {
+  for (const props of SCREENS) {
+    const html = draw({ ...props, over: true });
+    assert.equal(words(html), FORM);
+    assert.doesNotMatch(html, /<svg|<img|<h[1-6]|data-clarity-mask/);
+  }
+});
+
+test("the title is an h2, or the h1 of a page that has no other, and the only heading", () => {
+  for (const props of SCREENS) {
+    const tag = props.heading ?? "h2";
+    assert.deepEqual(draw(props).match(/<h[1-6][^>]*>/g)?.map((h) => h.replace(' data-clarity-mask="true"', "")), [`<${tag} class="co-title">`]);
+  }
+});
+
+test("words with a number and a hyphen are not cut at the end of a line, and her time only after a comma", () => {
+  for (const html of [draw(), draw({ asked: ASK })]) assert.ok(html.includes('<span class="co-keep">60-minute</span>'));
+  for (const part of ["Tuesday,", "5 January,", "7:00 PM"]) assert.ok(draw(PICKED).includes(`<span class="co-keep">${part}</span>`), part);
+  assert.equal(rule(".co-keep")["white-space"], "nowrap");
+});
+
+test("the offer names no amount, typed or read: the pay step says it", () => {
+  for (const name of ["CallOffer", "BookSlides", "BookCover"]) {
+    const source = read(`app/components/${name}.tsx`);
+    assert.ok(!source.includes("₹"), `${name} types a price`);
+    assert.doesNotMatch(source, /\b199\b/, `${name} types the fee`);
+    assert.doesNotMatch(source, /CALL_FEE|lib\/pricing/, `${name} reads the fee`);
+  }
+  for (const props of SCREENS) {
+    const now = words(draw(props));
+    assert.ok(!now.includes("₹") && !now.includes(CALL_FEE_TEXT), now);
+    // The fee as a bare number.
+    assert.doesNotMatch(now, new RegExp(`\\b${CALL_FEE}\\b`));
+  }
+});
+
+test("no long dash, no exclamation mark, no promise and no free call", () => {
+  for (const props of SCREENS) assert.doesNotMatch(words(draw(props)), /[—–!]|\b(free|cure|heal|guarantee|diagnos|kg)/i);
+});
+
+// ── The covers ──────────────────────────────────────────────────────────────
+
+test("the 4 covers load at once, her book in front, and a screen reader passes over all of them", () => {
+  for (const book of BOOKS) {
+    const html = draw({ first: book.key });
+    const [, slides = ""] = html.match(/<div class="co-slides" aria-hidden="true">(.*)<\/div><p class="co-with">/) ?? [];
+    const covers = pictures(slides);
+    assert.equal(covers.length, BOOKS.length);
+    assert.equal(pictures(html).length, BOOKS.length, "no other picture of them");
+    assert.equal(new Set(covers).size, BOOKS.length);
+    for (const c of covers) {
+      assert.match(c, /class="cvr"/);
+      assert.match(c, /loading="eager"/);
+      assert.match(c, /alt=""/);
+    }
+    assert.deepEqual([...slides.matchAll(/data-at="(\w+)"/g)].map(([, at]) => at), ["front", "right", "back", "left"]);
+    assert.ok(isCoverOf(book, covers[0]), `${book.title}: ${covers[0]}`);
+    // The others keep their order behind it.
+    BOOKS.filter((b) => b !== book).forEach((b, n) => assert.ok(isCoverOf(b, covers[n + 1]), b.title));
+  }
+  assert.ok(isCoverOf(BOOKS[0], pictures(draw())[0]), "no question: the first book");
+});
+
+/** BookSlides with a stand-in for React's two hooks and a clock that `after` moves. */
+const SLIDES_REACT = stub(["useState", "useEffect"].map((h) => `export const ${h} = (...a) => globalThis.__slides.${h}(...a);`).join(""));
+const { default: BookSlides } = (await import(asModule("app/components/BookSlides.tsx", SLIDES_REACT))) as {
+  default: (p: { shelf: readonly Book[] }) => ReactNode;
+};
+
+class Slides {
+  hidden = false;
+  timers = new Map<number, { run: () => void; every: number; next: number }>();
+  private now = 0; private ids = 0; private front: unknown; private started = false; private stop: unknown; private html = "";
+  private due: (() => unknown) | null = null;
+  private reduced: boolean;
+  constructor(reduced = false) { this.reduced = reduced; this.within(() => {}); }
+  useState(first: unknown) {
+    this.front ??= first;
+    return [this.front, (v: unknown) => { this.front = typeof v === "function" ? v(this.front) : v; }];
+  }
+  useEffect(run: () => unknown, deps: unknown[]) {
+    assert.deepEqual(deps, []);
+    if (!this.started) this.due = run;
+    this.started = true;
+  }
+  /** Runs `act` in this browser, then draws. */
+  private within(act: () => void) {
+    const g = globalThis as Record<string, unknown>;
+    const names = ["window", "document", "__slides"];
+    const kept = names.map((k) => [k, g[k]] as const);
+    const asked = (q: string) => { assert.equal(q, "(prefers-reduced-motion: reduce)"); return { matches: this.reduced }; };
+    g.window = {
+      matchMedia: asked,
+      setInterval: (run: () => void, every: number) => { this.timers.set(++this.ids, { run, every, next: this.now + every }); return this.ids; },
+      clearInterval: (id: number) => { this.timers.delete(id); },
+    };
+    g.document = { hidden: this.hidden };
+    g.__slides = this;
+    try {
+      act();
+      this.html = renderToStaticMarkup(BookSlides({ shelf: BOOKS }));
+      const first = this.due;
+      this.due = null;
+      if (first) this.stop = first();
+    } finally {
+      for (const [k, v] of kept) if (v === undefined) delete g[k]; else g[k] = v;
+    }
+  }
+  after(ms: number) {
+    this.within(() => {
+      const end = this.now + ms;
+      for (;;) {
+        const due = [...this.timers.values()].filter((t) => t.next <= end).sort((a, b) => a.next - b.next)[0];
+        if (!due) break;
+        this.now = due.next; due.next += due.every;
+        due.run();
+      }
+      this.now = end;
+    });
+  }
+  leave() { this.within(() => (this.stop as () => void)()); }
+  /** The book in each place. */
+  get places() {
+    const at = [...this.html.matchAll(/data-at="(\w+)">(<img[^>]*>)/g)].map(([, place, img]) => [place, BOOKS.find((b) => isCoverOf(b, img))?.key]);
+    assert.equal(at.length, BOOKS.length);
+    return Object.fromEntries(at) as Record<string, BookKey>;
+  }
+}
+/** The places when the n-th book is in front. */
+const withFront = (n: number) => Object.fromEntries(["front", "right", "back", "left"].map((place, k) => [place, BOOKS[(n + k) % BOOKS.length].key]));
+
+test("the next cover comes to the front every 2.6 seconds, round and round", () => {
+  const s = new Slides();
+  assert.deepEqual(s.places, withFront(0));
+  s.after(2599);
+  assert.deepEqual(s.places, withFront(0));
+  s.after(1);
+  assert.deepEqual(s.places, withFront(1));
+  for (const n of [2, 3, 4, 5, 6, 7, 8, 9]) {
+    s.after(2600);
+    assert.deepEqual(s.places, withFront(n));
+  }
+  assert.equal(s.timers.size, 1, "one clock");
+});
+
+test("the covers stand still with reduced motion, and while the tab is hidden", () => {
+  const still = new Slides(true);
+  still.after(60_000);
+  assert.deepEqual(still.places, withFront(0));
+  assert.equal(still.timers.size, 0);
+
+  const s = new Slides();
+  s.after(2600);
+  s.hidden = true;
+  s.after(60_000);
+  assert.deepEqual(s.places, withFront(1));
+  s.hidden = false;
+  s.after(2600);
+  assert.deepEqual(s.places, withFront(2), "on from where they stood");
+
+  assert.equal(rule(".co-slide", "(prefers-reduced-motion: reduce)").transition, "none");
+});
+
+test("the clock of the covers ends with them", () => {
+  const s = new Slides();
+  s.leave();
+  assert.equal(s.timers.size, 0);
+});
+
+test("one cover in front, one on each side, and the one behind is not seen", () => {
+  const places = Object.fromEntries(["front", "right", "left", "back"].map((at) => [at, rule(`.co-slide[data-at="${at}"]`)]));
+  assert.equal(places.front.transform, undefined);
+  assert.match(places.right.transform, /^translateX\(\d+px\)/);
+  assert.match(places.left.transform, /^translateX\(-\d+px\)/);
+  assert.equal(places.back.opacity, "0");
+  const z = (at: string) => Number(places[at]["z-index"]);
+  assert.ok(z("front") > z("right") && z("right") === z("left") && z("left") > z("back"));
+  assert.equal(rule(".co-slides").overflow, "hidden", "nothing makes the page scroll sideways");
+});
+
+test("only one component names the pictures of the books, at the files' real size, 132px wide after payment", () => {
   assert.match(read("app/components/book-shelf.css"), /\.shelf \.cvr \{\s*width: 132px;\s*height: auto;\s*\}/);
   const files = readdirSync(join(root, "app"), { recursive: true, encoding: "utf8" }).filter((f) => /\.(tsx?|css)$/.test(f));
-  assert.deepEqual(
-    files.filter((f) => /\/books\/[\w-]+\.webp/.test(read(`app/${f}`))).sort(),
-    ["components/BookCover.tsx", "components/CallOffer.tsx"],
-  );
+  assert.deepEqual(files.filter((f) => /\/books\/[\w-]+\.webp/.test(read(`app/${f}`))), ["components/BookCover.tsx"]);
+  // The 4 covers and no other picture: the big one of all four is gone.
+  const named = pictures(draw()).map((c) => c.match(/\/books\/([\w-]+\.webp)/)?.[1] ?? "missing");
+  assert.deepEqual(readdirSync(join(root, "public/books")).filter((f) => !f.startsWith(".")).sort(), named.sort());
+  for (const c of pictures(draw())) {
+    const said = [Number(c.match(/width="(\d+)"/)?.[1]), Number(c.match(/height="(\d+)"/)?.[1])];
+    assert.deepEqual(said, webpSize(`public${c.match(/src="([^"]+)"/)?.[1]}`), c);
+  }
 });
 
-test("his photo is a file that exists, with its size given", () => {
-  const img = draw().match(/<img class="co-photo"[^>]*>/)?.[0] ?? "";
-  assert.match(img, /width="58"/);
-  assert.match(img, /height="58"/);
-  assert.ok(existsSync(join(root, "public", img.match(/src="([^"]+)"/)?.[1] ?? "missing")));
-});
+// ── The stylesheet ──────────────────────────────────────────────────────────
 
 test("the stylesheet stands on its own, and its yellow is only the pay button's", () => {
   assert.ok(!/var\(--(n|dp)-/.test(CSS), "it reads a colour that only /decode sets");
-  for (const [, selector] of CSS.replace(/@font-face\s*\{[^}]*\}/g, "").matchAll(/([^{};]+)\{/g)) {
-    if (selector.trim().startsWith("@media")) continue;
+  assert.ok(RULES.length > 20, "the rules are read");
+  for (const { selector } of RULES) {
     for (const part of selector.split(/,(?![^(]*\))/)) assert.match(part.trim(), /^\.co\b/, `not scoped: ${part.trim()}`);
   }
   assert.equal(CSS.match(/#ffd75e/gi)?.length, 1);
-  assert.match(CSS, /--pay-bg:\s*#ffd75e/);
+  const pay = rule(".co-form");
+  assert.deepEqual([pay["--pay-bg"], pay["--pay-on"], pay["--pay-soft"]], ["#ffd75e", "#0b0b0c", "#b5aea1"]);
   for (const [, px] of CSS.matchAll(/font-size:\s*(\d+)px/g)) assert.ok(Number(px) >= 15, `${px}px is too small`);
+});
+
+test("one dark look on every page: there is no light offer, and once over it keeps its colours", () => {
+  assert.match(draw(), /<section class="co">/);
+  assert.match(draw({ over: true }), /<section class="co co-over">/);
+  assert.equal(rule(".co.co").background, "#0b0b0c");
+  assert.doesNotMatch(CSS + read("app/components/CallOffer.tsx"), /co-light|\blight\b/);
+});
+
+test("one column, 480px at most, on every screen", () => {
+  assert.equal(rule(".co-in")["max-width"], "480px");
+  assert.equal(rule(".co-in")["margin-inline"], "auto");
+  assert.doesNotMatch(CSS, /grid-template|float:|columns?:/);
+});
+
+test("the pay part stays at the bottom edge, and Other ways to pay hangs 50px under it", () => {
+  const form = rule(".co-form");
+  assert.equal(form.position, "sticky");
+  assert.equal(form.bottom, "0");
+  assert.match(form.padding, /env\(safe-area-inset-bottom\)/);
+  assert.deepEqual(rule(".co-form:has(.pay-more)"), { bottom: "-50px" });
+  // What hangs under the edge is the closed line itself, which is as high.
+  assert.equal(rule(".co-form .pay-more summary")["min-height"], "50px");
+  assert.match(read("app/schedule/PayStep.tsx"), /<details className="pay-more">\s*<summary>/);
+});
+
+test("the pay part stands in its own place when it is open, asks her something, holds a field, is over, or the screen is short", () => {
+  const still = RULES.filter((r) => r.selector.includes(".co-form") && r.set.position === "static");
+  const why = still.filter((r) => !r.media).map((r) => r.selector).join(", ");
+  for (const part of ["details[open]", "[data-ask]", "input"]) {
+    assert.ok([...why.matchAll(/\.co-form:has\(((?:[^()]|\([^()]*\))*)\)/g)].some(([, list]) => list.split(",").some((p) => p.trim() === part)), part);
+  }
+  assert.ok(why.split(/,(?![^(]*\))/).some((p) => p.trim() === ".co-over .co-form"), why);
+  assert.equal(rule(".co-form", "(max-height: 520px)").position, "static");
+  // The same weight or more, and later, so each wins over the sticky rule.
+  const sticky = RULES.findIndex((r) => r.set.position === "sticky");
+  assert.equal(RULES.filter((r) => r.set.position === "sticky").length, 1);
+  for (const r of still) assert.ok(RULES.indexOf(r) > sticky, r.selector);
+  assert.match(read("app/schedule/PayStep.tsx"), /<p data-ask\b/, "the thyroid question says that it asks");
+});
+
+test("nothing around the pay part stops it from staying at the edge", () => {
+  for (const { selector, set } of RULES) {
+    if (selector !== ".co-slides") assert.ok(!Object.keys(set).some((k) => k.startsWith("overflow")), selector);
+  }
+  // With overflow on both html and body, the body would scroll in its place.
+  const sheets = readdirSync(join(root, "app"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".css"));
+  for (const f of sheets) {
+    assert.doesNotMatch(plain(read(`app/${f}`)), /(?:^|[},])\s*html(?:[:.[][^{},]*)?\s*(?:,[^{}]*)?\{[^{}]*overflow/, f);
+  }
+});
+
+test("the stand-ins for the wide letters that the pages after the payment use are still here", () => {
+  const afterPay = read("app/components/after-pay.css");
+  const faces = [...CSS.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(([, body]) => body);
+  for (const name of ["Cover Arial", "Cover Roboto"]) {
+    assert.ok(afterPay.includes(`"${name}"`), name);
+    const face = faces.find((body) => body.includes(`font-family: "${name}"`)) ?? "";
+    assert.match(face, /src: local\(/, name);
+    // Letters and digits only: the rupee sign always comes from Inter.
+    assert.match(face, /unicode-range: U\+0020-007E;/, name);
+  }
 });

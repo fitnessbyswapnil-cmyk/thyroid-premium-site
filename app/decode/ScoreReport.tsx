@@ -32,6 +32,8 @@ type Props = {
   hits: number;
   /** null when she came back from the WhatsApp link: the score survives, her taps do not. */
   markers: Marker[] | null;
+  /** false: she has no pay button, and the card only counts her signs. */
+  canBook: boolean;
   /** "book": she can book a call. "later": the way back for when she
    *  can start. "plain": the card alone. */
   mode: "book" | "later" | "plain";
@@ -44,7 +46,7 @@ type Props = {
   range?: string;
 };
 
-export default function ScoreReport({ score100, hits, markers, mode, noTimes, talkFirst, range }: Props) {
+export default function ScoreReport({ score100, hits, markers, canBook, mode, noTimes, talkFirst, range }: Props) {
   const zone = zoneOf(score100);
   const chips = markers ? chipsOf(markers) : [];
 
@@ -63,14 +65,14 @@ export default function ScoreReport({ score100, hits, markers, mode, noTimes, ta
   }, [asking, mode]);
 
   const line =
-    mode !== "book" ? (hits === 0 ? "No signs found" : hits === 1 ? "1 sign found" : `${hits} signs found`)
+    !canBook ? (hits === 0 ? "No signs found" : hits === 1 ? "1 sign found" : `${hits} signs found`)
     : zone === "Low" ? "Few signs, still stuck? We find out why."
     : markers ? "We start with these 3"
     : "We go through it on your call.";
 
   return (
     <div className="scale-screen" data-mode={mode}>
-      <div className="scale-card">
+      <div className="scale-card" data-clarity-mask="true">
         <div className="scale-head">
           <h2>Your thyroid score</h2>
           <p className="scale-num">{score100}<span>/100</span></p>

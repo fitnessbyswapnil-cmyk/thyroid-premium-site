@@ -75,9 +75,13 @@ test("the marker count is counted off the list, with no literal 7 in the maths o
   assert.match(QUIZ, /const score100 = resumeScore \?\? Math\.round\(\(hits \/ MARKER_COUNT\) \* 100\);/);
   assert.match(QUIZ, /const scoreNow = Math\.round\(\(hitsNow \/ MARKER_COUNT\) \* 100\);/);
   assert.equal((QUIZ.match(/\/\$\{MARKER_COUNT\}\)`/g) ?? []).length, 2, "both sheet sentences write the count from the list");
-  assert.match(QUIZ, /total=\{MARKER_COUNT\}/);
-  // The score picture takes its studs, words and pointer from what it is
-  // handed; lib/score-screen.test.ts holds it to that.
+  // The score card takes its number, its words and the place on the bar from what
+  // it is handed (lib/score-screen.test.ts draws it), and so does the spoken line.
+  assert.match(QUIZ, /score100=\{score100\}\s+hits=\{shownHits\}/);
+  assert.match(QUIZ, /`Your score is \$\{score100\} of 100, \$\{zoneOf\(score100\)\.toLowerCase\(\)\}\. Lower is better\.`/);
+  for (const file of ["app/decode/ScoreReport.tsx", "lib/score-card.ts"]) {
+    assert.doesNotMatch(read(file).replace(/\/\*[\s\S]*?\*\//g, ""), /\b7\b|\bseven\b/i, `${file}: no count of its own`);
+  }
 });
 
 test("there are seven markers, the number her WhatsApp result quotes", () => {
@@ -99,8 +103,9 @@ test("a return visit draws no number until her row has answered, and none at all
   const report = QUIZ.indexOf("<ScoreReport");
   assert.ok(loading > 0 && loading < report, "the waiting screen returns before the report can be drawn");
   assert.doesNotMatch(between(QUIZ, "if (resumeLoading) {", "const bookingAnswers"), /ScoreReport|score100|shownHits/);
-  assert.match(QUIZ, /\{!noScore && \(\s*<ScoreReport/, "no stored score: no picture and no count");
-  // Her taps are gone on a return visit, so the list of signs is not drawn.
+  assert.match(QUIZ, /\{!noScore && \(\s*<ScoreReport/, "no stored score: no card and no count");
+  assert.match(QUIZ, /\n\s*<ScoreFoot\b[^\n]*<\/ScoreFoot>\s*<\/Shell>/, "the standing line is said without it too");
+  // Her taps are gone on a return visit, so the names of her signs are not drawn.
   assert.match(QUIZ, /markers=\{resumed \? null : ms\}/);
   // The count comes from her row when it holds one.
   assert.match(QUIZ, /resumeHits != null && resumeHits <= MARKER_COUNT \? resumeHits/);

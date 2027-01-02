@@ -4,8 +4,8 @@
  * A woman who answers "Just exploring for now" sees her
  * score with the way back to /decode and an Instagram follow link in it
  * (ScoreReport's "later" mode; lib/score-screen.test.ts draws it). On a return
- * visit with no stored score there is no picture, so a card says it: "Come back
- * when you are ready." No booking, and no WhatsApp nudge (24-Dec-2026). "In a
+ * visit with no stored score there is no score card, so another card says it:
+ * "Come back when you are ready." No booking, and no WhatsApp nudge (24-Dec-2026). "In a
  * month or two" was held back with her until 29-Dec-2026; she may book now
  * (lib/decode-gate.test.ts).
  *
@@ -62,9 +62,11 @@ test("the not-now screen offers no booking at all", () => {
   // from the quiz and from the steps list.
   assert.doesNotMatch(code(QUIZ), /notNow|noRush|No rush|Not starting yet\?|Not booking today\?/);
   assert.doesNotMatch(code(read("app/decode/ScoreReport.tsx")), /noRush|No rush/);
-  // With a score, nothing is drawn under the picture: its "later" mode holds
-  // the way back and Instagram.
+  // With a score, nothing but the small print is drawn under the card: its
+  // "later" mode holds the way back and Instagram.
   assert.equal(code(NOT_NOW_WITH_SCORE).replace(") : gatedOut && !noScore ? (", "").trim(), "null");
+  // The small print speaks of changing her time only to a woman who can book.
+  assert.match(QUIZ, /const canBook = booking && !noTimes && !offerOver;[\s\S]*<ScoreFoot canBook=\{canBook\}>/);
   // The welcome-back line speaks of booking only when one follows.
   assert.match(QUIZ, /welcomeBackLine\(resumeInit\?\.name \?\? "", booking\)/);
 });
@@ -155,7 +157,7 @@ test("the money screen sits between the booked screen and the not-now screen", (
   // The payment comes after all of them, and asks for a woman who can book.
   assert.ok(notNowNoScore < QUIZ.indexOf(PAY_BRANCH));
   assert.match(QUIZ, /const payPlace = booking && !askTalk && !noTimes && !cardWaits \? \(/);
-  assert.equal((code(QUIZ).match(/\bpayPlace\b/g) ?? []).length, 3, "made once, drawn once, and read once for the next button");
+  assert.equal((code(QUIZ).match(/\bpayPlace\b/g) ?? []).length, 2, "made once and drawn once");
 });
 
 test("the money screen offers no booking at all", () => {
@@ -208,7 +210,7 @@ test("the money gate is decided from her answers by id, remembered, and announce
 test("the money gate sends no Meta event of its own", () => {
   // QuizComplete and Lead stay exactly as they are for every outcome; the gate
   // only changes what she is shown and which WhatsApp follows.
-  const block = between(QUIZ, "const shownGate: GateOutcome =", "const hasReport");
+  const block = between(QUIZ, "const shownGate: GateOutcome =", "const ms = done");
   assert.ok(block.length > 0);
   assert.doesNotMatch(block, /trackLead|fbq|sendServerEvent|QualifiedSchedule|Schedule\b/);
 });

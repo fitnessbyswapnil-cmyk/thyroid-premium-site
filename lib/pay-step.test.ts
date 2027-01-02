@@ -32,11 +32,14 @@ const LEAD = "dq_1766900000000_aaaaaa";
 const ANDROID_IG = "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36 Instagram 361.0.0.46.88 Android";
 const IPHONE_IG = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/22B83 Instagram 361.0.0.35.82";
 const CHROME = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36";
-const PAY = `Pay ${CALL_FEE_TEXT} and pick your time`;
+const PAY = `Book my call, ${CALL_FEE_TEXT}`;
 const BOOK = `Pay ${CALL_FEE_TEXT} and book my time`;
+const PAY_HERE = "Pay here";
+const WHATSAPP_OUT = "Get my payment link on WhatsApp";
+const COPY = "Copy link";
 const NO_TIME_SUITS = `No time suits you? You get your ${CALL_FEE_TEXT} back.`;
-const CHANGE = `You can change your time up to 12 hours before. The ${CALL_FEE_TEXT} is not returned if you do not join. The 3-month coaching is separate.`;
-const TERMS = "By paying you accept the Terms and the refund policy.";
+const NO_REFUND = "No refund if you do not join. Coaching is separate.";
+const TERMS = "By paying you accept the Terms and refund policy.";
 const TRY_AGAIN = "Please try again in a minute";
 const READY = { state: "ready", orderId: `fee_${LEAD}_1766900000000`, sessionId: "session_test" };
 
@@ -221,6 +224,8 @@ class Screen {
     if (!at || typeof at !== "object" || !("props" in at)) return [];
     return [at as El, ...this.under((at as El).props.children)];
   }
+  /** Everything drawn inside one element. */
+  inside(el: El): El[] { return this.under(el.props.children); }
   /** The words of one element, or of the whole screen. */
   text(el?: El): string { return this.words(el ?? this.tree); }
   private words(at: unknown): string {
@@ -229,8 +234,9 @@ class Screen {
     return at && typeof at === "object" && "props" in at ? this.words((at as El).props.children) : "";
   }
   /** Every button and every link that looks like one, top to bottom. */
-  get buttons(): string[] {
-    return this.all().filter((el) => el.type === "button" || (el.type === "a" && el.props.onClick)).map((el) => this.text(el));
+  get buttons(): string[] { return this.buttonsOf(this.all()); }
+  buttonsOf(els: El[]): string[] {
+    return els.filter((el) => el.type === "button" || (el.type === "a" && el.props.onClick)).map((el) => this.text(el));
   }
   find(ok: (el: El) => boolean, what: string): El {
     const el = this.all().find(ok);
@@ -271,36 +277,97 @@ const under = (v: Screen, button: string) => {
   return all.slice(all.indexOf(v.button(button)) + 1).filter((el) => el.type === "p").map((el) => v.text(el));
 };
 
-test("the button and the lines under it, word for word, with the Terms and the refund policy linked", async () => {
-  const v = await payStep();
-  assert.deepEqual(v.buttons, [PAY]);
-  assert.deepEqual(under(v, PAY), [NO_TIME_SUITS, CHANGE, TERMS]);
-  for (const [words, href] of [["Terms", "/terms-of-service"], ["refund policy", "/refund-policy"]]) {
-    const a = v.button(words).props;
-    assert.equal(a.href, href);
-    // globals.css resets every link, so its colour and underline have to be inline.
-    assert.ok((a.style as Obj).color && (a.style as Obj).textDecoration === "underline", words);
+const styleOf = (v: Screen, button: string) => v.button(button).props.style as Obj;
+/** The button in the colour of the main one. */
+const mains = (v: Screen) =>
+  v.all().filter((el) => String((el.props.style as Obj | undefined)?.background).startsWith("var(--pay-bg")).map((el) => v.text(el));
+
+/**
+ * What she reads, by where the page is open: the main button, the line under
+ * it, and what "Other ways to pay" holds.
+ */
+const PLACES = [
+  { name: "a normal browser", ua: CHROME, main: (pay: string) => pay, why: [], more: null },
+  { name: "Instagram on Android", ua: ANDROID_IG, main: (pay: string) => pay, why: ["Opens in Chrome, so GPay and PhonePe work."], more: [WHATSAPP_OUT, PAY_HERE] },
+  { name: "Instagram on iPhone", ua: IPHONE_IG, main: () => WHATSAPP_OUT, why: ["GPay and PhonePe may not open inside this app."], more: [COPY, PAY_HERE] },
+] as const;
+
+test("the buttons and the lines, word for word, in every browser, with and without a picked time", async () => {
+  for (const { name, ua, main, why, more } of PLACES) for (const timePicked of [false, true]) {
+    const at = `${name}, time picked: ${timePicked}`;
+    const v = await payStep({ ua }, { timePicked });
+    const first = main(timePicked ? BOOK : PAY);
+    assert.deepEqual(v.buttons, [first, ...(more ?? [])], at);
+    assert.deepEqual(mains(v), [first], `one main button: ${at}`);
+    assert.deepEqual(under(v, first), [...why, ...(timePicked ? [] : [NO_TIME_SUITS]), NO_REFUND, TERMS], at);
+    for (const [words, href] of [["Terms", "/terms-of-service"], ["refund policy", "/refund-policy"]]) {
+      const a = v.button(words).props;
+      assert.equal(a.href, href);
+      // globals.css resets every link, so its colour and underline have to be inline.
+      assert.ok((a.style as Obj).color && (a.style as Obj).textDecoration === "underline", words);
+    }
+    assert.doesNotMatch(v.text(), /\bfree\b|UPI ID|[!\u2013\u2014\u2018\u2019\u201c\u201d]/i, at);
   }
-  assert.doesNotMatch(v.text(), /\bfree\b|UPI ID|[\u2013\u2014\u2018\u2019\u201c\u201d]/i);
 });
 
-test("the fee comes back when no time suits her: said in bold right after the button and its note, and not once a time is picked", async () => {
+test("Other ways to pay: closed, after the three lines, and only inside an app", async () => {
+  for (const { name, ua, more } of PLACES) {
+    const v = await payStep({ ua });
+    const all = v.all();
+    const boxes = all.filter((el) => el.type === "details");
+    assert.equal(boxes.length, more ? 1 : 0, name);
+    if (!more) continue;
+    const [box] = boxes;
+    assert.equal(box.props.className, "pay-more");
+    assert.ok(!box.props.open, `closed: ${name}`);
+    assert.ok(all.indexOf(box) > all.findIndex((el) => el.type === "p" && v.text(el) === TERMS), "after the Terms line");
+    assert.equal(v.text(v.inside(box).find((el) => el.type === "summary")), "Other ways to pay");
+    assert.deepEqual(v.buttonsOf(v.inside(box)), more, name);
+  }
+});
+
+test("the main button is 58px high and 19px bold, the lines are 13px; the offer paints them yellow and grey", async () => {
+  for (const { ua, main } of PLACES) {
+    const v = await payStep({ ua });
+    const { minHeight, fontSize, fontWeight, background, color } = styleOf(v, main(PAY));
+    assert.deepEqual([minHeight, fontSize, fontWeight], [58, 19, 700]);
+    assert.match(`${background} ${color}`, /^var\(--pay-bg, [^)]+\) var\(--pay-on, [^)]+\)$/);
+    for (const words of [NO_TIME_SUITS, NO_REFUND, TERMS]) {
+      const line = v.find((el) => el.type === "p" && v.text(el) === words, words).props.style as Obj;
+      assert.deepEqual([line.fontSize, line.lineHeight], [13, 1.5], words);
+      assert.match(String(line.color), /^var\(--pay-soft, /, words);
+    }
+  }
+  const css = read("app/decode/premium/call-offer.css");
+  for (const [name, value] of [["--pay-bg", "#ffd75e"], ["--pay-on", "#0b0b0c"], ["--pay-soft", "#b5aea1"]]) {
+    assert.equal(css.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1], value, name);
+  }
+});
+
+test("the fee comes back when no time suits her: said right after the button and its note, and not once a time is picked", async () => {
   const v = await payStep({ order: ["offline"] });
-  const line = v.find((el) => el.type === "p" && v.text(el) === NO_TIME_SUITS, "the line");
-  assert.ok(Number((line.props.style as Obj).fontWeight) >= 600);
   await v.tap(PAY);
   const [note, ...rest] = under(v, PAY);
   assert.ok(note.includes(TRY_AGAIN), note);
-  assert.deepEqual(rest, [NO_TIME_SUITS, CHANGE, TERMS]);
+  assert.deepEqual(rest, [NO_TIME_SUITS, NO_REFUND, TERMS]);
+  // A payment that fails inside an app says so where she sees it, not in the closed part.
+  for (const ua of [ANDROID_IG, IPHONE_IG]) {
+    const app = await payStep({ ua, order: ["offline"] });
+    await app.tap(PAY_HERE);
+    const said = app.find((el) => el.props.role === "status", "the note");
+    assert.ok(app.text(said).includes(TRY_AGAIN));
+    assert.ok(!app.inside(app.find((el) => el.type === "details", "the other ways")).includes(said));
+  }
 
   const picked = await payStep({}, { timePicked: true });
-  assert.deepEqual(under(picked, BOOK), [CHANGE, TERMS]);
   assert.doesNotMatch(picked.text(), /No time suits you/);
 });
 
 test("every amount on the pay step is CALL_FEE_TEXT", async () => {
-  for (const [props, times] of [[{}, 3], [{ timePicked: true }, 2]] as const) {
-    assert.deepEqual((await payStep({}, props)).text().match(/₹[\d,]+/g), Array(times).fill(CALL_FEE_TEXT));
+  // In the main button, unless that one is WhatsApp, and in the line about no time.
+  for (const [ua, times] of [[CHROME, 2], [ANDROID_IG, 2], [IPHONE_IG, 1]] as const) for (const timePicked of [false, true]) {
+    const amounts = (await payStep({ ua }, { timePicked })).text().match(/₹[\d,]+/g) ?? [];
+    assert.deepEqual(amounts, Array(times - (timePicked ? 1 : 0)).fill(CALL_FEE_TEXT));
   }
 });
 
@@ -338,14 +405,19 @@ test("a double tap makes one request, and the button and the page around it say 
   assert.equal(said.at(-1), false, "and not after Back");
 });
 
-test("Back from Cashfree: the button works again", async () => {
-  const v = await payStep();
-  await v.tap(PAY);
-  assert.ok(!v.buttons.includes(PAY), "busy while the payment page opens");
-  v.comeBack();
-  await v.tap(PAY);
-  assert.equal(v.orders.length, 2);
-  assert.equal(v.scripts.length, 1, "Cashfree is loaded once");
+test("Back from Cashfree: the button works again, in every browser", async () => {
+  for (const [ua, pay] of [[CHROME, PAY], [ANDROID_IG, PAY_HERE], [IPHONE_IG, PAY_HERE]]) {
+    const v = await payStep({ ua });
+    const all = v.buttons;
+    await v.tap(pay);
+    assert.ok(!v.buttons.includes(pay), "busy while the payment page opens");
+    v.comeBack();
+    assert.deepEqual(v.buttons, all);
+    await v.tap(pay);
+    assert.equal(v.orders.length, 2);
+    assert.equal(v.checkouts.length, 2);
+    assert.equal(v.scripts.length, 1, "Cashfree is loaded once");
+  }
 });
 
 test("beforePay runs first, and false stops the tap", async () => {
@@ -444,14 +516,20 @@ test("the thyroid line comes before the pay button: Continue shows it, Not for m
   const goes = await payStep({}, { askThyroid: true });
   assert.ok(goes.text().startsWith(THYROID));
   assert.deepEqual(goes.buttons, ["Continue", "Not for me"]);
-  assert.doesNotMatch(goes.text(), /Pay/);
+  assert.doesNotMatch(goes.text(), /\bpay\b|Book my call|₹/i);
+  // call-offer.css finds the question by this mark and lets the part stand in its own place.
+  const marks = (v: Screen) => v.all().filter((el) => "data-ask" in el.props).map((el) => v.text(el));
+  assert.deepEqual(marks(goes), [THYROID]);
+  assert.match(read("app/decode/premium/call-offer.css"), /\.co-form:has\([^{]*\[data-ask\][^{]*\{\s*position: static;/);
   await goes.tap("Continue");
   assert.deepEqual(goes.buttons, [PAY]);
+  assert.deepEqual(marks(goes), []);
 
   const stops = await payStep({}, { askThyroid: true });
   await stops.tap("Not for me");
   assert.deepEqual(stops.buttons, []);
   assert.ok(stops.text().length > 0 && !stops.text().includes(THYROID));
+  assert.deepEqual(marks(stops), []);
   for (const v of [goes, stops]) {
     assert.deepEqual(v.did, ["GET /api/free-times"], "neither tap is sent anywhere");
     assert.deepEqual([v.local.map.size, v.session.map.size], [0, 0], "or kept");
@@ -460,27 +538,39 @@ test("the thyroid line comes before the pay button: Continue shows it, Not for m
 
 // ── Inside Instagram and Facebook ───────────────────────────────────────────
 
-const CHROME_OUT = "Open in Chrome to pay";
-const WHATSAPP_OUT = "Get my payment link on WhatsApp";
+/** Every way out of the app's own browser. */
+const WAYS_OUT = [[ANDROID_IG, [PAY, WHATSAPP_OUT]], [IPHONE_IG, [WHATSAPP_OUT, COPY]]] as const;
+/** How often she was sent out of this browser, or given her link for it. */
+const left = (v: Screen) => v.opened.length + v.copied.length + (v.location.href ? 1 : 0);
 
-test("inside Instagram the way out comes first and is the main button; the pay button is last and quieter", async () => {
-  const look = (v: Screen, words: string) => { const o = v.button(words).props.style as Obj; return `${o.background} ${o.color} ${o.minHeight}`; };
+test("inside Instagram the main button goes out of the app; Pay here is last, quieter, and makes one order", async () => {
+  const look = (v: Screen, words: string) => { const o = styleOf(v, words); return `${o.background} ${o.color} ${o.minHeight}`; };
   const main = look(await payStep(), PAY);
-  for (const [ua, buttons] of [[ANDROID_IG, [CHROME_OUT, WHATSAPP_OUT, PAY]], [IPHONE_IG, [WHATSAPP_OUT, "Copy link", PAY]]] as const) {
+  for (const [ua, [first]] of WAYS_OUT) {
     const v = await payStep({ ua });
-    assert.deepEqual(v.buttons, buttons);
-    assert.equal(look(v, buttons[0]), main);
-    assert.notEqual(look(v, PAY), main);
-    await v.tap(PAY);
+    assert.equal(v.buttons[0], first);
+    assert.equal(v.buttons.at(-1), PAY_HERE);
+    assert.equal(look(v, first), main);
+    for (const other of v.buttons.slice(1)) assert.notEqual(look(v, other), main, other);
+    const pay = v.button(PAY_HERE).props.onClick as () => void;
+    pay(); pay();
+    await v.settle();
+    assert.deepEqual(v.orders.map((p) => p.body), [
+      { leadId: LEAD, termsAccepted: true, pageUrl: "https://www.swapnilumbarkarfitness.in/decode/quiz" },
+    ]);
     assert.equal(v.checkouts.length, 1, "it still pays");
+    assert.equal(left(v), 0, "and stays in this browser");
   }
 });
 
-test("Android: Chrome opens her own payment link", async () => {
-  const v = await payStep({ ua: ANDROID_IG });
-  await v.tap(CHROME_OUT);
-  assert.equal(v.location.href, chromeIntent(payLink(LEAD)));
-  assert.equal(v.orders.length, 0);
+test("Android: the main button opens her own payment link in Chrome and makes no order, also with a picked time", async () => {
+  for (const timePicked of [false, true]) {
+    const v = await payStep({ ua: ANDROID_IG }, { timePicked });
+    await v.tap(timePicked ? BOOK : PAY);
+    assert.equal(v.location.href, chromeIntent(payLink(LEAD)));
+    assert.equal(v.orders.length, 0);
+    assert.equal(v.buttons[0], timePicked ? BOOK : PAY, "and is ready for another tap");
+  }
 });
 
 test("WhatsApp opens our chat with the ready sentence, which no element of the page holds", async () => {
@@ -497,23 +587,22 @@ test("WhatsApp opens our chat with the ready sentence, which no element of the p
 test("iPhone: Copy link copies her payment link and says so, also when it cannot", async () => {
   const v = await payStep({ ua: IPHONE_IG });
   assert.doesNotMatch(v.text(), /copied/i);
-  await v.tap("Copy link");
+  await v.tap(COPY);
   assert.deepEqual(v.copied, [payLink(LEAD)]);
   assert.match(v.text(), /Link copied/);
   const old = await payStep({ ua: IPHONE_IG, clipboard: false });
-  await old.tap("Copy link");
+  await old.tap(COPY);
   assert.match(old.text(), /did not work/);
 });
 
 test("her details are saved before a way out too, and a refused form stops it", async () => {
-  for (const [ua, outs] of [[ANDROID_IG, [CHROME_OUT, WHATSAPP_OUT]], [IPHONE_IG, [WHATSAPP_OUT, "Copy link"]]] as const) {
+  for (const [ua, outs] of WAYS_OUT) {
     for (const words of outs) for (const later of [false, true]) for (const ok of [false, true]) {
       let asked = 0;
       const v = await payStep({ ua }, { beforePay: () => { asked++; return later ? Promise.resolve(ok) : ok; } });
       const stopped = await v.tap(words);
       assert.equal(asked, 1);
-      const left = v.opened.length + v.copied.length + (v.location.href ? 1 : 0);
-      assert.equal(left, ok ? 1 : 0, `${words}, saved: ${ok}`);
+      assert.equal(left(v), ok ? 1 : 0, `${words}, saved: ${ok}`);
       if (words === WHATSAPP_OUT) assert.equal(stopped, true);
     }
   }
@@ -726,12 +815,22 @@ test("the order request holds the time on her screen, asked for after her detail
   assert.deepEqual(Object.keys(none.orders[0].body).sort(), ["leadId", "pageUrl", "termsAccepted"]);
 });
 
-test("what the other browser must know is kept when she leaves, and not when the form is refused", async () => {
-  for (const ok of [true, false]) {
-    let kept = 0;
-    const v = await payStep({ ua: ANDROID_IG }, { beforePay: () => ok, beforeLeave: () => { kept++; } });
-    await v.tap("Open in Chrome to pay");
-    assert.equal(kept, ok ? 1 : 0);
+test("what the other browser must know is kept before she leaves, by every way out, and not when the form is refused", async () => {
+  for (const [ua, outs] of WAYS_OUT) for (const words of outs) for (const ok of [true, false]) {
+    const did: string[] = [];
+    const v: Screen = await payStep({ ua }, {
+      beforePay: () => { did.push("saved"); return ok; },
+      beforeLeave: () => { did.push("kept"); assert.equal(left(v), 0, "before she goes"); },
+    });
+    await v.tap(words);
+    assert.deepEqual(did, ok ? ["saved", "kept"] : ["saved"], words);
+  }
+  // Paying here is no way out: her time goes with the order.
+  for (const [ua, pay] of [[CHROME, PAY], [ANDROID_IG, PAY_HERE], [IPHONE_IG, PAY_HERE]]) {
+    const did: string[] = [];
+    const v = await payStep({ ua }, { beforePay: () => { did.push("saved"); return true; }, beforeLeave: () => { did.push("kept"); } });
+    await v.tap(pay);
+    assert.deepEqual([did, v.orders.length], [["saved"], 1]);
   }
 });
 
@@ -754,12 +853,20 @@ test("without a lead id the card posts her row, and the order waits for it", asy
   assert.match(String(row.leadId), /^sched_\d{13}_[a-z0-9]{1,6}$/);
 });
 
+/** The pay step stays at the bottom edge, so a line under it would be off the screen. */
+const standsOver = (v: Screen & { step(): Obj }, words: string) => {
+  const all = v.all();
+  const line = all.findIndex((el) => el.type === "p" && v.text(el).includes(words));
+  const step = all.findIndex((el) => el.props === v.step());
+  assert.ok(line >= 0 && line < step, `"${words}" stands over the pay step`);
+};
+
 test("the server's answer decides where she goes", async () => {
   for (const state of ["open", "checking", "not_paid", "expired", "no_quiz"]) {
     const v = await card();
     answer(v, { state });
     assert.equal(v.location.href, "/session-booked", state);
-    assert.ok(v.text().includes("Opening your calendar"));
+    standsOver(v, "Opening your calendar");
   }
   const booked = await card();
   answer(booked, { state: "booked" });
@@ -770,8 +877,7 @@ test("the server's answer decides where she goes", async () => {
   const soon = await card();
   answer(soon, { state: "try_again" });
   assert.equal(soon.location.href, "");
-  assert.ok(soon.text().includes(TRY_AGAIN));
-  soon.step();
+  standsOver(soon, TRY_AGAIN);
 
   for (const gate of ["nurture_money", "nurture_timing"]) {
     const v = await card();
@@ -808,7 +914,7 @@ test("bare: no card, no heading, no cost note, and the pay button keeps the colo
   assert.ok(!v.text().includes("Is that okay?"), "no recording question");
 });
 
-test("the pay button says she picks her time after paying; only a picked time changes its words", async () => {
+test("only a picked time changes the words of the pay button", async () => {
   for (const bare of [true, false]) assert.ok(!(await card({ bare })).step().timePicked);
   assert.deepEqual((await payStep()).buttons, [PAY]);
   for (const bare of [true, false]) assert.equal((await card({ bare, slot: SLOT })).step().timePicked, true);

@@ -16,6 +16,8 @@ const exists = (p: string) => existsSync(new URL(`../${p}`, import.meta.url));
 const SCHEDULE = read("app/schedule/ScheduleClient.tsx");
 /** The pay step and what it calls. */
 const PAY = ["app/schedule/PayStep.tsx", "lib/pay-step.ts", "lib/in-app-browser.ts"].map(read).join("\n");
+/** What stands around the pay step: her score, the books and their offer. */
+const AROUND = ["app/decode/ScoreReport.tsx", "lib/score-card.ts", "app/components/CallOffer.tsx", "app/components/BookSlides.tsx", "app/components/BookCover.tsx"].map(read).join("\n");
 const SESSION_BOOKED = read("app/session-booked/page.tsx");
 const QUIZ = read("app/decode/DecodeQuiz.tsx");
 
@@ -43,6 +45,7 @@ test("the card's one way to pay is the pay step: no checkout event, no old order
     assert.doesNotMatch(src, /SESSION_PRICE|₹/, `${name}: no amount typed here`);
   }
   assert.doesNotMatch(PAY, /pushDL|dataLayer|fbq\(|\/api\/events|sendBeacon/, "the pay step sends no event");
+  assert.doesNotMatch(AROUND, /pushDL|dataLayer|fbq\(|clarityTag|track[A-Z]|fetch\(|sendBeacon/, "her score, her signs and the books send none either");
   assert.match(PAY, /"\/api\/call-fee\/order"/);
   // Her details are kept before she pays; the calendar page opens on the server's answer.
   assert.match(

@@ -10,7 +10,7 @@ import { FEE_DAYS, bookedWords, expiredText, payReason, saysPaid, type View } fr
 /**
  * Every screen of /session-booked except the time picker: one for each answer of
  * GET /api/booking-access (lib/session-booked-view.ts). Only "pay" holds the pay
- * step, inside the offer, which names the 4 books when those are offered and not
+ * step, inside the offer, which shows the 4 books when those are offered and not
  * hers yet. The look is in session-booked.css and app/components/after-pay.css.
  */
 
@@ -81,7 +81,7 @@ function PayOffer({ why, picked, books, ...pay }: { why: string; picked: string;
     <>
       {!over && why && <p className="sb-line">{why}</p>}
       <CallOffer
-        time={slot && longTimeLabel(slot)} asked={asked?.ask} first={asked?.book} books={books} over={over}
+        heading="h1" time={slot && longTimeLabel(slot)} asked={asked?.ask} first={asked?.book} books={books} over={over}
       >
         {!over && takenTime && <p role="status" className="sb-taken">{TAKEN_LINE}</p>}
         <PayStep {...pay} timePicked={!!slot} chosen={() => ({ slot })} onTimeTaken={() => setTakenTime(picked)} onNoPay={noPay} />

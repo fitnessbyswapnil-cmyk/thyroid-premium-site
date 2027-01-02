@@ -5,13 +5,15 @@
  * JavaScript (as lib/score-screen.test.ts does), its hooks come from the small
  * runtime below, and its lib/ imports are the real files. What it would send
  * (the post, Lead, the dataLayer) and the cards it hands over to (ScoreReport,
- * CallOffer, BookingPlace, ScheduleClient, FunnelSteps) are stand-ins that record.
+ * ScoreFoot, CallOffer, BookingPlace, ScheduleClient, FunnelSteps) are stand-ins
+ * that record.
  *
  * What it holds:
  *  - her own question comes first. A tap on /decode answers its own question,
  *    found by id, and the quiz does not ask it again;
  *  - her question is in nothing that is sent to Meta or the dataLayer;
- *  - the payment stands straight under her score. She picks no time in the quiz;
+ *  - the payment stands straight under her score, and the small print under that.
+ *    She picks no time in the quiz, and the page never moves her to the payment;
  *  - the steps on top: the quiz, then the payment;
  *  - the gate asks for her name and number only, and her tap sends once;
  *  - "Change it" is for the number only: Back is her score, and a second
@@ -24,8 +26,8 @@
  *  - with no free time in the calendar there is nothing to pay for;
  *  - "Talk at home first." is asked only of a woman who can book and said she
  *    will come alone, and hides the payment until she asks to book;
- *  - the 4 books are on the payment page only on a clear yes, and never appear
- *    under her once she has reached the card.
+ *  - the payment waits for the answer about the 4 books, for as long as
+ *    BOOKS_WAIT_MS, so it is drawn once. The books are there only on a clear yes.
  *
  * Every number here is made up. Run: `npm test`
  */
@@ -37,6 +39,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { PROGRESS_KEY } from "./decode-quiz-progress.ts";
+import { BOOKS_WAIT_MS } from "./book-shelf.ts";
 import { recallMoneyDecision } from "./booked-page-family.ts";
 import { BUDGET_30_TO_50, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { PARTNER_ON_CALL_QUESTION as BRING_THEM } from "./decode-commitment.ts";
@@ -63,7 +66,7 @@ const STUBS: Record<string, string> = {
     "export const useTurnstile = () => globalThis.__walk.bot; export const TurnstileBox = () => null; export const loadTurnstile = async () => null;" +
     "export const postWithBotCheck = (...x) => globalThis.__walk.post(...x); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
-  "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
+  "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export function ScoreFoot() {} export const COACHING_LINE = "";',
   "@/app/components/FunnelSteps": "export default function FunnelSteps() {}",
   "@/app/components/CallOffer": "export default function CallOffer() {}",
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
@@ -123,6 +126,8 @@ class Visit {
   /** The questions answerAll answered, in order. */
   asked: string[] = [];
   focused = "";
+  /** The ids the quiz itself looked up on the page, to move to them. */
+  lookedUp: string[] = [];
   bot: Obj;
   // The hook runtime: cells by call order, like React's.
   private cells: unknown[] = []; private at = 0; private dirty = false; private due: Effect[] = [];
@@ -140,20 +145,21 @@ class Visit {
     if (o.tapped) tab.setItem(FIRST_ANSWER_KEY, JSON.stringify({ id: FIRST_QUESTION.id, value: o.tapped }));
     const query = o.link ? { leadId: o.link } : o.older ? { [FIRST_QUESTION.id]: o.older } : null;
     const g = globalThis as Obj;
-    g.document = { getElementById: () => this.node() };
+    g.document = { getElementById: (id: string) => { this.lookedUp.push(id); return this.node(); } };
     g.__walk = this;
     g.window = {
       location: { search: query ? `?${new URLSearchParams(query)}` : "", pathname: "/decode/quiz", hash: "" }, history: { state: null, replaceState() {} },
-      localStorage: device, sessionStorage: tab, scrollY: 0,
+      localStorage: device, sessionStorage: tab, scrollY: 0, scrollTo() {},
       matchMedia: () => ({ matches: o.reduced ?? true, addEventListener() {}, removeEventListener() {} }),
       setTimeout: (fn: () => void, ms = 0) => { this.timers.set(++this.made, { fn, at: clock + ms }); return this.made; },
       clearTimeout: (t: number) => { this.timers.delete(t); },
       addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
     };
-    g.fetch = async (url: string) => {
+    g.fetch = async (url: string, init?: { signal?: AbortSignal }) => {
       this.fetched.push(url);
       if (url === "/api/books") {
-        const books = await (o.books ?? { on: false });
+        const ended = new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(new DOMException("Aborted", "AbortError"))));
+        const books = await Promise.race([o.books ?? { on: false }, ended]);
         if (books === "down") throw new TypeError("Failed to fetch");
         return { ok: books !== 500, json: async () => books };
       }
@@ -240,8 +246,7 @@ class Visit {
     if (Array.isArray(at)) return at.flatMap((x) => this.under(x));
     if (!at || typeof at !== "object" || !("props" in at)) return [];
     const el = at as El;
-    // Handed to the score screen: `under`, "Change it".
-    return [el, ...this.under(el.props.children), ...this.under(el.props.under)];
+    return [el, ...this.under(el.props.children)];
   }
   text(at: unknown): string {
     if (Array.isArray(at)) return at.map((x) => this.text(x)).join("");
@@ -580,8 +585,7 @@ test("with the gates off, every answer leads to the booking: her score, the time
       await v.toScore([budget, ALONE, start]);
       const said = `${budget}, ${start}`;
       assert.deepEqual([v.posts[0].budget, v.posts[0].timing, v.posts[0].gateOutcome], [budget, start, "eligible"], said);
-      const score = v.card("ScoreReport")!;
-      assert.deepEqual([score.mode, typeof score.onNext], ["book", "function"], said);
+      assert.equal(v.card("ScoreReport")!.mode, "book", said);
       assert.equal(v.card("Shell")!.at, 2, said);
       assert.ok(v.fetched.includes("/api/free-times"), said);
       assert.deepEqual(bookingShown(v), PAY_STEP, said);
@@ -590,15 +594,27 @@ test("with the gates off, every answer leads to the booking: her score, the time
   }
 });
 
-test("the next button on her score stands only while there is a booking to go to", async () => {
-  const next = (v: Visit) => typeof v.card("ScoreReport")!.onNext;
-  const v = new Visit();
-  await v.toScore([SHARED, COMES_ALONE]);
-  assert.equal(next(v), "undefined", "talk at home first has its own way on");
+test("the small print comes last, after the payment, and speaks of her time only while there is a booking", async () => {
+  const canChange = (v: Visit) => v.card("ScoreFoot")!.canBook;
+  /** The cards on the page, from the top. */
+  const order = (v: Visit) => v.all().flatMap((el) => (typeof el.type === "function" ? [el.type.name] : [])).filter((name) => name !== "Shell");
+  const v = new Visit({ books: ON });
+  await v.toScore([]);
+  assert.deepEqual(order(v), ["ScoreReport", "BookingPlace", "CallOffer", "ScheduleClient", "ScoreFoot"]);
+  assert.equal(canChange(v), true);
+  const foot = v.find((el) => typeof el.type === "function" && el.type.name === "ScoreFoot", "the small print");
+  assert.equal(v.text(foot), "Sent to WhatsApp 90xxxxxx01. Wrong number? Change it.");
+  // She loses her pay button: nothing to change any more.
+  (v.card("ScheduleClient")!.onNoPay as (why: string) => void)("not_for_me");
+  await v.settle();
+  assert.equal(canChange(v), false);
   const full = new Visit({ calendar: { times: [] } });
   await full.toScore([]);
-  assert.equal(next(full), "undefined", "no time is open");
-  assert.equal(next(await onLink({ row: { found: true, patternScore: 43, booked: true } })), "undefined", "already booked");
+  assert.equal(canChange(full), false, "no time is open");
+  for (const row of [{ booked: true }, { gate: "nurture_money" }, { gate: "nurture_timing" }]) {
+    const back = await onLink({ row: { found: true, patternScore: 43, ...row } });
+    assert.deepEqual([canChange(back), order(back).at(-1)], [false, "ScoreFoot"], JSON.stringify(row));
+  }
 });
 
 test("with both gates on, each range with each start time: only 'Just exploring for now' keeps the booking from her", gatesOn(async () => {
@@ -673,7 +689,8 @@ const plain = (card: Obj | null, ...without: string[]) =>
  *  question, her answers for the sheet and her lead id. */
 const screens = async (v: Visit) => {
   const seen = {
-    score: plain(v.card("ScoreReport"), "score100", "hits", "markers", "under"),
+    score: plain(v.card("ScoreReport"), "score100", "hits", "markers"),
+    foot: plain(v.card("ScoreFoot"), "children"),
     asksToTalk: talkFirst(v),
   };
   const pays = await canPay(v);
@@ -693,7 +710,7 @@ test("'In a month or two' sees the same screens as a woman who can start this we
   }
 });
 
-test("her score changes no screen: a low and a high score with the same money and timing answers", async () => {
+test("her score changes nothing but the words of its own card: a low and a high score with the same money and timing answers", async () => {
   const same = ["Yes, hypothyroid but not on medication", BUDGET_30_TO_50, ALONE, "This month"];
   const low = ["Less than 6 months", "I lose motivation on my own", "Under 30", "Under 5 kg", "No, never"];
   const high = ["More than 3 years", "I eat less, and the weight still goes up", "Over 50", "More than 20 kg", "Yes, under ₹10,000"];
@@ -805,6 +822,34 @@ test("a calendar that could not be read, or holds a time, leaves the booking whe
   }
 });
 
+test("nothing moves her to the payment on a first visit: it stands on the same screen as her score", async () => {
+  for (const reduced of [true, false]) {
+    const v = new Visit({ books: ON, reduced });
+    await v.toScore([]);
+    v.wait();
+    assert.deepEqual(bookingShown(v), PAY_STEP);
+    assert.deepEqual(v.lookedUp, [], "the quiz looks up no place to move to");
+    assert.deepEqual(Object.keys(v.card("BookingPlace")!), ["children"]);
+    for (const card of ["ScoreReport", "CallOffer"]) {
+      assert.deepEqual(Object.entries(v.card(card)!).filter(([, x]) => typeof x === "function"), [], `${card}: no button that moves her`);
+    }
+  }
+});
+
+test("what a screen reader hears with her score: the number, its part of the bar, and that lower is better", async () => {
+  const PARTS = [[0, "low"], [14, "low"], [29, "low"], [43, "medium"], [57, "medium"], [71, "high"], [86, "high"], [100, "high"]] as const;
+  for (const [n, part] of PARTS) {
+    const v = await onLink({ row: { found: true, patternScore: n } });
+    assert.equal(v.card("Shell")!.announce, `Your score is ${n} of 100, ${part}. Lower is better.`);
+    assert.deepEqual([v.card("ScoreReport")!.score100, v.card("ScoreReport")!.markers], [n, null], "her score, and no signs: her taps are gone");
+  }
+  const v = new Visit();
+  await v.toScore([]);
+  const { score100 } = v.card("ScoreReport")!;
+  const part = PARTS.find(([n]) => n === score100)?.[1];
+  assert.equal(v.card("Shell")!.announce, `Your score is ${score100} of 100, ${part}. Lower is better.`);
+});
+
 test("under her score she picks no time: the payment stands at once, and she picks after paying", async () => {
   for (const o of [{}, { calendar: "down" }, { books: { on: true } }] as VisitOptions[]) {
     const v = new Visit(o);
@@ -908,7 +953,7 @@ const NO_REPORT = "No, I have not done one";
 const count = (v: Visit, name: string) => v.all().filter((el) => typeof el.type === "function" && el.type.name === name).length;
 
 test("books not offered, or no clear yes: the same page with no word about the books", async () => {
-  for (const books of [{ on: false }, { on: "true" }, { on: 1 }, {}, null, 500, "down", new Promise(() => {})]) {
+  for (const books of [{ on: false }, { on: "true" }, { on: 1 }, {}, null, 500, "down"]) {
     const v = new Visit({ books });
     await v.toScore([]);
     assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 1, 1]);
@@ -933,28 +978,23 @@ test("each of the 5 questions: its stored value in her row, and its words and it
   }
 });
 
-test("books offered: the offer once, inside the one place the button lands, with the bare form in it", async () => {
-  for (const [report, noReport] of [["Yes, from the last 6 months", false], ["Yes, but it is older", false], [NO_REPORT, true]] as const) {
-    const v = new Visit({ books: ON });
-    await v.toScore([report]);
-    assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 1, 1], report);
+test("books offered: the offer once, inside the place of the payment, with the bare form in it", async () => {
+  const offered = (v: Visit, said: string) => {
+    assert.deepEqual([count(v, "BookingPlace"), count(v, "CallOffer"), count(v, "ScheduleClient")], [1, 1, 1], said);
     const offer = v.card("CallOffer")!;
-    assert.deepEqual([offer.noReport, offer.over, offer.id], [noReport, false, undefined], report);
+    assert.deepEqual([offer.heading, offer.books, offer.over, offer.id], ["h1", true, false, undefined], said);
     assert.equal((offer.children as El).props, v.card("ScheduleClient"));
     assert.equal(v.card("ScheduleClient")!.bare, true);
-    assert.deepEqual([offer.heading, offer.books], ["h1", true]);
+    return Object.keys(offer).sort();
+  };
+  const seen = [];
+  for (const report of ["Yes, from the last 6 months", "Yes, but it is older", NO_REPORT]) {
+    const v = new Visit({ books: ON });
+    await v.toScore([report]);
+    seen.push(offered(v, report));
+    seen.push(offered(await onLink({ row: { found: true, patternScore: 43 }, books: ON, samePhone: true }), `${report}: on her link`));
   }
-  const back = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON });
-  await back.settle();
-  await back.settle();
-  assert.deepEqual([count(back, "CallOffer"), back.card("CallOffer")!.noReport], [1, false], "on her link, with nothing kept on this device");
-  for (const [report, noReport] of [[NO_REPORT, true], ["Yes, but it is older", false]] as const) {
-    await new Visit({ books: ON }).toScore([report]);
-    const samePhone = new Visit({ link: "dq_1_test", row: { found: true, patternScore: 43 }, books: ON, samePhone: true });
-    await samePhone.settle();
-    await samePhone.settle();
-    assert.equal(samePhone.card("CallOffer")!.noReport, noReport, `${report}: kept on this device at the gate`);
-  }
+  for (const given of seen) assert.deepEqual(given, ["asked", "books", "children", "first", "heading", "over"], "her report is no part of it");
 });
 
 test("no pay button, no offer: both not-nows, talk at home first, no free time, already booked", gatesOn(async () => {
@@ -997,16 +1037,40 @@ test("the pay step loses its button: the offer stops selling, and with no open t
   }
 });
 
-test("a late yes: the offer comes only while she has not reached the booking card", async () => {
-  for (const reached of [false, true]) {
+test("on a first visit the payment waits for the books answer: a late yes still shows them, a no shows the payment without them", async () => {
+  for (const [answer, offered] of [[ON, true], [{ on: false }, false], [500, false], ["down", false]] as const) {
     let say: (x: unknown) => void = () => {};
     const v = new Visit({ books: new Promise((r) => { say = r; }) });
-    await v.toScore([]);
-    assert.equal(v.card("CallOffer")!.books, false, "no books until the answer");
-    if (reached) (v.card("BookingPlace")!.onReach as () => void)();
+    v.answerAll([]);
+    const asked = () => v.fetched.filter((u) => u === "/api/books").length;
+    assert.equal(asked(), 1, "asked at the gate, before her number");
+    v.type("gate-name", "Test"); v.type("gate-phone", "9000000001");
+    await v.submit();
+    assert.ok(v.card("ScoreReport") && v.card("ScoreFoot"), "her score does not wait");
+    assert.deepEqual([...bookingShown(v), count(v, "CallOffer")], [false, false, 0], "the payment is not drawn before the answer");
+    say(answer);
+    await v.settle();
+    assert.deepEqual([...bookingShown(v), v.card("CallOffer")!.books], [true, true, offered], JSON.stringify(answer));
+    assert.deepEqual([asked(), count(v, "ScheduleClient"), v.posts.length, v.leads.length], [1, 1, 1, 1]);
+  }
+});
+
+test("no answer about the books: the payment comes without them when BOOKS_WAIT_MS is over, and a yes after that changes nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const link of [undefined, "dq_1_test"]) {
+    let say: (x: unknown) => void = () => {};
+    const books = new Promise((r) => { say = r; });
+    const v = new Visit({ books, ...(link && { link, row: { found: true, patternScore: 43 } }) });
+    if (link) { await v.settle(); await v.settle(); } else await v.toScore([]);
+    t.mock.timers.tick(BOOKS_WAIT_MS - 1);
+    await v.settle();
+    assert.deepEqual(bookingShown(v), NEITHER, "still inside its time");
+    t.mock.timers.tick(1);
+    await v.settle();
+    assert.deepEqual([...bookingShown(v), v.card("CallOffer")!.books], [true, true, false]);
     say(ON);
     await v.settle();
-    assert.deepEqual([v.card("CallOffer")!.books, count(v, "ScheduleClient")], [!reached, 1]);
+    assert.deepEqual([...bookingShown(v), v.card("CallOffer")!.books], [true, true, false], "what she reads does not move");
   }
 });
 

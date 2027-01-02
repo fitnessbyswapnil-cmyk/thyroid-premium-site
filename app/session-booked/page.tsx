@@ -29,7 +29,7 @@ import TimePicker from "./TimePicker";
 import "../components/after-pay.css";
 import "./session-booked.css";
 
-/** The heading's face: the file and options of app/components/CallOffer.tsx. */
+/** The heading's face: the file and options of app/decode/layout.tsx. */
 const wide = localFont({
   src: [{ path: "../fonts/archivo-expanded-800.woff2", weight: "800", style: "normal" }],
   display: "swap",

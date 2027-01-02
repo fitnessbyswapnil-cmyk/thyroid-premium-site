@@ -1,13 +1,12 @@
 /**
- * The score screen of /decode/quiz (24-Dec-2026, the owner's brief): the dial
- * and flame, the signs, and the place under them for what the quiz hands over.
- * The call times themselves are in lib/time-picker.test.ts.
+ * The score screen of /decode/quiz (2-Jan-2027, one phone screen): the white
+ * score card, what may stand under it, and the small print at the end of the
+ * page. The parts of the bar and the short names of the signs are in
+ * lib/score-card.test.ts, the call times in lib/time-picker.test.ts.
  *
- * Four ways of checking it:
+ * Three ways of checking it:
  *  - app/decode/ScoreReport.tsx is RENDERED (as lib/legal/footer.test.ts does),
- *    in each mode and at each moment of the picture, and its words are read.
- *  - app/decode/score-scale.ts is RUN on a stand-in canvas and a hand-moved
- *    clock, so its timing and its final number are read, not guessed.
+ *    in each mode and with any signs, and its words are read.
  *  - The booking card is RENDERED too: what it asks, and what it does not.
  *  - The quiz, the booking card and /session-booked are read as source text:
  *    who is given which mode, and where a call time may go.
@@ -16,7 +15,7 @@
  * is lib/decode-gate.ts; what it opens on the page is held here and in
  * lib/decode-not-now.test.ts.
  */
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -30,7 +29,7 @@ import { homeTalkHref } from "./business-whatsapp.ts";
 import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { SIGNS } from "./call-snapshot.ts";
 import { gateOutcome, NURTURE_INSTAGRAM_URL, NURTURE_MONEY_ANSWER, NURTURE_MONEY_RETURN_PATH, NURTURE_TIMING_ANSWERS } from "./decode-gate.ts";
-import { pointerAfter, startScale, type ScaleHandle } from "../app/decode/score-scale.ts";
+import { chipsOf, zoneOf } from "./score-card.ts";
 import { gatesOn } from "./test-support/gates-on.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -50,7 +49,7 @@ const between = (src: string, from: string, to: string): string => {
 const QUIZ = code(read("app/decode/DecodeQuiz.tsx"));
 const REPORT = code(read("app/decode/ScoreReport.tsx"));
 const TALK = code(read("app/decode/TalkFirst.tsx"));
-const SCALE = code(read("app/decode/score-scale.ts"));
+const WORDS = code(read("lib/score-card.ts"));
 const CSS = read("app/decode/premium/score-scale.css").replace(/\/\*[\s\S]*?\*\//g, "");
 const CARD = code(read("app/schedule/ScheduleClient.tsx"));
 const BOOKED = code(read("app/session-booked/page.tsx"));
@@ -61,16 +60,14 @@ const FREE_TIMES_ROUTE = code(read("app/api/free-times/route.ts"));
 type Mode = "book" | "later" | "plain";
 const MODES: Mode[] = ["book", "later", "plain"];
 type Marker = { label: string; hit: boolean };
-type Picture = { sign: number; landed: number; ended: boolean; sel: number; view: "score" | "goal" | "after" };
 type Props = {
-  score100: number; hits: number; total: number; markers: Marker[] | null; mode: Mode;
-  noTimes?: boolean; talkFirst?: () => void; range?: string; under?: ReactNode;
+  canBook: boolean;
+  score100: number; hits: number; markers: Marker[] | null; mode: Mode;
+  noTimes?: boolean; talkFirst?: () => void; range?: string;
 };
 
-const slot = globalThis as { __scorePicture?: Picture };
-
 /** A .tsx file as a module node can load, with the .tsx files it imports. */
-function asModule(file: string, change: (source: string) => string = (source) => source): string {
+function asModule(file: string): string {
   const requireFromRoot = createRequire(join(root, "package.json"));
   const resolve = (spec: string): string => {
     if (!spec.startsWith(".") && !spec.startsWith("@/")) return pathToFileURL(requireFromRoot.resolve(spec)).href;
@@ -82,51 +79,39 @@ function asModule(file: string, change: (source: string) => string = (source) =>
     return found.endsWith(".tsx") || /from "@\//.test(read(inner)) ? asModule(inner) : pathToFileURL(found).href;
   };
   const js = ts
-    .transpileModule(change(read(file)), {
+    .transpileModule(read(file), {
       compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     })
     .outputText.replace(/(from\s+|import\s+)(["'])([^"']+)\2/g, (_, kw, q, spec) => `${kw}${q}${resolve(spec)}${q}`);
   return `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`;
 }
 
-/** ScoreReport.tsx, drawn at any moment: its picture's state starts from
- *  __scorePicture when a test sets it. */
-async function loadReport(): Promise<{ default: FC<Props>; BookingPlace: FC<{ children?: ReactNode }> }> {
-  return import(asModule("app/decode/ScoreReport.tsx", (source) => {
-    assert.equal(source.split("useState(START)").length, 2, "the picture's state was not found; rewrite loadReport, do not delete it");
-    return source.replace("useState(START)", "useState(globalThis.__scorePicture ?? START)");
-  }));
-}
-const { default: ScoreReport, BookingPlace } = await loadReport();
+const { default: ScoreReport, BookingPlace, ScoreFoot } = (await import(asModule("app/decode/ScoreReport.tsx"))) as {
+  default: FC<Props>;
+  BookingPlace: FC<{ children?: ReactNode }>;
+  ScoreFoot: FC<{ canBook: boolean; children?: ReactNode }>;
+};
 const { default: BookingCard } = (await import(asModule("app/schedule/ScheduleClient.tsx"))) as {
   default: FC<CardProps>;
 };
 
 /** The quiz's marker labels, in its order, read off its own list. */
 const LABELS = [...between(QUIZ, "function markers(a: A)", "\n}\n").matchAll(/\{ label: "([^"]+)"/g)].map((m) => m[1]);
-const [DIAGNOSIS, TABLET, YEAR, EATING, PAID, KILOS, AGE] = LABELS;
+const [DIAGNOSIS, TABLET, YEAR, EATING, , KILOS, AGE] = LABELS;
 const marked = (hit: string[]): Marker[] => LABELS.map((label) => ({ label, hit: hit.includes(label) }));
 
-/** The end of the reveal, the first sign chosen. */
-const ENDED = (signs: number): Picture => ({ sign: signs - 1, landed: signs, ended: true, sel: signs ? 0 : -1, view: "score" });
+/** Every set of signs she can have. */
+const EVERY = Array.from({ length: 2 ** LABELS.length }, (_, bits) => LABELS.filter((__, i) => bits & (1 << i)));
+/** Her score, as the quiz works it out (lib/score-card.test.ts holds its line). */
+const scoreOf = (hits: number) => Math.round((hits / LABELS.length) * 100);
 
-function draw(over: Partial<Props> & { found?: string[] } = {}, picture?: Picture): string {
+function draw(over: Partial<Props> & { found?: string[] } = {}): string {
   const { found = [YEAR, EATING, KILOS], ...props } = over;
   const markers = props.markers === undefined ? marked(found) : props.markers;
   const hits = props.hits ?? (markers ? markers.filter((m) => m.hit).length : 3);
-  const total = props.total ?? markers?.length ?? LABELS.length;
-  slot.__scorePicture = picture;
-  try {
-    return renderToStaticMarkup(
-      createElement(ScoreReport, {
-        score100: Math.round((hits / total) * 100), hits, total, mode: "book",
-        ...props, markers,
-      }),
-    );
-  } finally {
-    delete slot.__scorePicture;
-  }
+  return renderToStaticMarkup(createElement(ScoreReport, { score100: scoreOf(hits), hits, mode: "book", canBook: (props.mode ?? "book") === "book", ...props, markers }));
 }
+const foot = (canBook: boolean, children?: ReactNode) => renderToStaticMarkup(createElement(ScoreFoot, { canBook }, children));
 
 /** The words on it, spaced as a browser would show them. */
 const words = (html: string) =>
@@ -135,73 +120,72 @@ const words = (html: string) =>
 /** The inside of the first element that carries this class. */
 const inside = (html: string, cls: string, tag: string): string =>
   html.match(new RegExp(`<${tag}\\b[^>]*class="${cls}(?: [^"]*)?"[^>]*>([\\s\\S]*?)</${tag}>`))?.[1] ?? "";
-const headline = (html: string) => words(inside(html, "scale-head", "p"));
-const subline = (html: string) => words(inside(html, "scale-sub", "p"));
-const chips = (html: string) => [...html.matchAll(/<label class="scale-chip[^"]*">[\s\S]*?<span>([^<]*)<\/span>/g)].map((m) => m[1]);
+/** The card's one line about her signs. */
+const line = (html: string) => words(inside(html, "scale-start", "p"));
+const chips = (html: string) => [...inside(html, "scale-chips", "ul").matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
 
 const LEGAL = "From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.";
 
-/** Every moment of the picture for `n` signs. */
-const moments = (n: number): Picture[] => [
-  { sign: -1, landed: 0, ended: false, sel: -1, view: "score" },
-  ...Array.from({ length: n }, (_, j): Picture => ({ sign: j, landed: j + 1, ended: false, sel: j, view: "score" })),
-  ENDED(n),
-  { ...ENDED(n), view: "goal" },
-  { ...ENDED(n), view: "after" },
-];
+const CHANGE = "You can change your time up to 12 hours before the call.";
 
 // ── Who is offered the call ─────────────────────────────────────────────────
 
 /** Anything that books, or shows a time. */
 const BOOKING = /pick-time|#next-step|cal\.com|session-booked|₹|\d{1,2}:\d{2} (?:am|pm)/i;
 
-test("the two not-now groups get no times and no booking button, at any moment", () => {
+test("a woman who cannot book gets no times, no pay button and no 'We start with', whatever her signs", () => {
   for (const mode of ["later", "plain"] as const) {
-    for (const found of [[], [YEAR], [YEAR, EATING, KILOS], LABELS]) {
-      for (const at of [undefined, ...moments(found.length)]) {
-        const html = draw({ mode, found }, at);
-        assert.doesNotMatch(html, BOOKING, `${mode}, ${found.length} signs`);
-      }
+    for (const found of EVERY) {
+      const html = draw({ mode, found });
+      assert.doesNotMatch(html, BOOKING, `${mode}, ${found.length} signs`);
+      assert.doesNotMatch(html, /<button\b/, mode);
+      assert.doesNotMatch(words(html), /We start with|We find out why|We go through it/, mode);
     }
-    assert.doesNotMatch(draw({ mode, markers: null, hits: 3 }), BOOKING, `${mode}, answers not stored`);
+    for (let hits = 0; hits <= LABELS.length; hits++) {
+      const html = draw({ mode, markers: null, hits });
+      assert.doesNotMatch(html, BOOKING, `${mode}, answers not stored`);
+      assert.doesNotMatch(words(html), /We start with|We find out why|We go through it/, mode);
+    }
   }
+  assert.ok(!words(foot(false)).includes(CHANGE), "and the small print says nothing about her time");
   // The screen itself books nothing in any mode: the payment stands under it.
   assert.doesNotMatch(draw({ mode: "book" }), BOOKING);
 });
 
-test("'not right now' and 'already booked' see the picture only: no question, no link, no talk of the call", () => {
-  for (const at of [undefined, ...moments(3)]) {
-    const html = draw({ mode: "plain" }, at);
+test("'not right now' and 'already booked' see the card only: no question, no link, no talk of the call", () => {
+  for (const found of EVERY) {
+    const html = draw({ mode: "plain", found });
     assert.doesNotMatch(html, /<a\b/);
     assert.doesNotMatch(words(html), /\bcall\b|\bbook\b|comes first|do next|30 days|Instagram/i);
+    assert.match(html, /^<div class="scale-screen" data-mode="plain"><div class="scale-card" data-clarity-mask="true">/);
+    assert.match(html, /<p class="scale-note">[^<]*<\/p><\/div><\/div>$/, "nothing under the card");
   }
-  assert.equal(subline(draw({ mode: "plain" }, { ...ENDED(3), view: "after" })), "Hold the flame to see the goal.");
 });
 
 test("'starts later' sees the owner's line, the way back to /decode and Instagram, and nothing to book", () => {
-  const html = draw({ mode: "later" }, ENDED(3));
+  const html = draw({ mode: "later" });
   assert.match(words(html), /Which one comes first\? I answer that on the call, when you can start within 30 days\. Book when I am ready/);
   const links = [...html.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]);
   assert.deepEqual(links.map((l) => l.match(/href="([^"]*)"/)?.[1]), [NURTURE_MONEY_RETURN_PATH, NURTURE_INSTAGRAM_URL]);
+  assert.match(links[0], /class="scale-cta scale-cta--quiet"/, "not the yellow button");
   assert.match(links[1], /target="_blank"/);
   assert.match(links[1], /rel="noopener noreferrer"/);
   // globals.css resets every link, so colour and underline are inline.
   assert.match(links[1], /style="color:[^"]*text-decoration:underline/);
   assert.match(words(html), /Follow @heal_thyroid_with_swapnil on Instagram/);
-  assert.equal(subline(draw({ mode: "later" }, { ...ENDED(3), view: "after" })), "The call is where we plan the way there.");
 });
 
 test("the quiz: only an eligible, unbooked woman is ever in 'book' mode or has the times read", gatesOn(() => {
   // The page's own three lines, run for every combination.
-  const line = (name: string) => {
+  const own = (name: string) => {
     const at = QUIZ.indexOf(`const ${name} = `);
     assert.ok(at > -1, `${name} was not found; rewrite this test, do not delete it`);
     return QUIZ.slice(at + `const ${name} = `.length, QUIZ.indexOf(";", at));
   };
   const decide = new Function(
     "done", "atGate", "already", "shownGate", "resumeLoading", "noScore", "a", "gateOutcome",
-    `const gatedOut = ${line("gatedOut")}; const moneyGated = ${line("moneyGated")};
-     const booking = ${line("booking")}; const mode = ${line("mode")}; const wantTimes = ${line("wantTimes")};
+    `const gatedOut = ${own("gatedOut")}; const moneyGated = ${own("moneyGated")};
+     const booking = ${own("booking")}; const mode = ${own("mode")}; const wantTimes = ${own("wantTimes")};
      return { booking, mode, wantTimes };`,
   ) as (...args: unknown[]) => { booking: boolean; mode: string; wantTimes: boolean };
 
@@ -231,35 +215,68 @@ test("the quiz: only an eligible, unbooked woman is ever in 'book' mode or has t
   assert.match(QUIZ, /if \(!wantTimes \|\| timesAsked\.current\) return;\s*timesAsked\.current = true;/, "read once");
   assert.equal(QUIZ.split("/api/free-times").length - 1, 1);
   const props = between(QUIZ, "<ScoreReport", "/>");
-  for (const p of ["mode={mode}", "noTimes={noTimes}", "markers={resumed ? null : ms}", "hits={shownHits}", "total={MARKER_COUNT}", "score100={score100}"]) {
+  for (const p of ["mode={mode}", "noTimes={noTimes}", "markers={resumed ? null : ms}", "hits={shownHits}", "score100={score100}"]) {
     assert.ok(props.includes(p), p);
   }
+  // The payment is there for a booking only, and never beside "Talk at home first." or a full calendar.
+  assert.match(QUIZ, /const payPlace = booking && !askTalk && !noTimes && !cardWaits \? \(\s*<BookingPlace>/);
+  // "You can change your time" is said only while she can take one.
+  const can = QUIZ.match(/const canBook = ([^;]*);/)?.[1] ?? "";
+  const canBook = new Function("booking", "noTimes", "offerOver", `return ${can};`) as (...args: unknown[]) => boolean;
+  for (const booking of [false, true]) for (const noTimes of [false, true]) for (const over of [false, true]) {
+    assert.equal(canBook(booking, noTimes, over), booking && !noTimes && !over, JSON.stringify({ booking, noTimes, over }));
+  }
+  assert.ok(props.includes("canBook={canBook}"), "the card's line");
+  assert.match(QUIZ, /<ScoreFoot canBook=\{canBook\}>/, "the small print");
 }));
 
 // ── The words ───────────────────────────────────────────────────────────────
 
-test("the reveal's words: full flame, then each sign by name, last in the list first, then the count", () => {
-  const found = [YEAR, EATING, KILOS];
-  assert.equal(headline(draw({ found })), "Full fat burning.");
-  const [start, ...rest] = moments(3);
-  assert.equal(headline(draw({ found }, start)), "Full fat burning.");
-  assert.deepEqual(rest.slice(0, 3).map((at) => headline(draw({ found }, at))), ["10 kg or more to lose", "Eating less did not work", "Stuck over a year"]);
-  assert.equal(headline(draw({ found }, ENDED(3))), "3 signs slow fat loss.");
-  assert.equal(subline(draw({ found }, ENDED(3))), "Hold the flame to see the goal.");
-  assert.equal(headline(draw({ found: [YEAR] }, ENDED(1))), "1 sign slows fat loss.");
-  assert.equal(headline(draw({ found: [] }, ENDED(0))), "No signs found.");
-  const goal = draw({ found }, { ...ENDED(3), view: "goal" });
-  assert.deepEqual([headline(goal), subline(goal)], ["This is the goal.", "Healthy thyroid. More fat burning."]);
-  assert.equal(subline(draw({ found }, { ...ENDED(3), view: "after" })), "The call is where we plan the way there.");
-  for (const mode of MODES) assert.match(words(draw({ mode })), /^Your thyroid quiz result /);
+test("the card: her score, the marker at it, the three parts with hers in bold, and the small line", () => {
+  for (let hits = 0; hits <= LABELS.length; hits++) for (const mode of MODES) for (const markers of [marked(LABELS.slice(0, hits)), null]) {
+    const score = scoreOf(hits);
+    const html = draw({ markers, hits, mode });
+    const label = `${score}, ${mode}`;
+    assert.ok(words(html).startsWith(`Your thyroid score ${score} /100 You Low Medium High `), label);
+    assert.match(html, new RegExp(`<h2>Your thyroid score</h2><p class="scale-num">${score}<span>/100</span></p>`), label);
+    assert.match(html, new RegExp(`<div class="scale-bar" style="--at:${score}"><span class="scale-you">You</span>`), label);
+    assert.deepEqual([...html.matchAll(/<b>([^<]*)<\/b>/g)].map((m) => m[1]), [hits <= 2 ? "Low" : hits <= 4 ? "Medium" : "High"], label);
+    assert.equal(words(inside(html, "scale-note", "p")), "Lower is better. Not a diagnosis.", label);
+  }
+});
+
+test("the line when she can book: few signs, or the three drawn under it", () => {
+  for (const found of EVERY) {
+    const html = draw({ found });
+    const few = found.length <= 2;
+    assert.equal(line(html), few ? "Few signs, still stuck? We find out why." : "We start with these 3", found.join(", "));
+    assert.equal(chips(html).length, few ? found.length : 3, "the line never promises more signs than are drawn");
+  }
+});
+
+test("the line when she cannot book: how many signs were found", () => {
+  for (const mode of ["later", "plain"] as const) for (const found of EVERY) {
+    const n = found.length;
+    const want = n === 0 ? "No signs found" : n === 1 ? "1 sign found" : `${n} signs found`;
+    assert.equal(line(draw({ mode, found })), want);
+    assert.equal(line(draw({ mode, markers: null, hits: n })), want, "also when her answers are not stored");
+  }
+});
+
+test("her pay button is gone: the card in 'book' mode only counts her signs", () => {
+  for (const found of EVERY) {
+    const html = draw({ found, canBook: false });
+    assert.equal(line(html), line(draw({ mode: "plain", found })), found.join(", "));
+    assert.doesNotMatch(words(html), /We start with|We find out why|We go through it/);
+  }
 });
 
 test("no open time: one line says so, and only to a woman who can book", () => {
-  for (const at of [undefined, ...moments(3)]) {
-    const html = draw({ mode: "book", noTimes: true }, at);
+  for (const found of [[], [YEAR], LABELS]) {
+    const html = draw({ mode: "book", noTimes: true, found });
     assert.match(html, /<h3>New times open soon\.<\/h3>/);
-    assert.equal(html.replace(/<div class="scale-call">[\s\S]*?<\/div>/, ""), draw({ mode: "book" }, at), "and changes nothing else");
-    for (const mode of ["later", "plain"] as const) assert.equal(draw({ mode, noTimes: true }, at), draw({ mode }, at), mode);
+    assert.equal(html.replace(/<div class="scale-call">[\s\S]*?<\/div>/, ""), draw({ mode: "book", found }), "and changes nothing else");
+    for (const mode of ["later", "plain"] as const) assert.equal(draw({ mode, noTimes: true, found }), draw({ mode, found }), mode);
   }
 });
 
@@ -270,110 +287,75 @@ test("'starts later' keeps its question; a woman who can book gets no heading of
   }
 });
 
-test("each sign has the brief's short name and one line: the PDF's own words, or this picture's three", () => {
-  const SHORT: Record<string, string> = {
-    [DIAGNOSIS]: "Thyroid diagnosis",
-    [TABLET]: "Stuck despite the tablet",
-    [YEAR]: "Stuck over a year",
-    [EATING]: "Eating less did not work",
-    [PAID]: "Paid help did not last",
-    [KILOS]: "10 kg or more to lose",
-    [AGE]: "Over 40",
-  };
-  const OWN_LINE: Record<string, string> = {
-    [DIAGNOSIS]: "Your thyroid helps set how fast you burn energy.",
-    [EATING]: "Eating too little can slow your burning further.",
-    [AGE]: "Muscle drops with age, and fat burning slows with it.",
-  };
-  assert.deepEqual(LABELS, SIGNS.map((s) => s.label), "the quiz, the PDF and this screen name the same signs");
-  assert.deepEqual(chips(draw({ found: LABELS })), [...LABELS].reverse().map((l) => SHORT[l]));
-  for (const s of SIGNS) {
-    const html = draw({ found: [s.label] }, ENDED(1));
-    assert.deepEqual(chips(html), [SHORT[s.label]], "only the signs found are drawn");
-    assert.equal(words(inside(html, "scale-why", "p")), OWN_LINE[s.label] ?? s.why, s.label);
-    // The PDF's words are still in the file, word for word (lib/call-snapshot.test.ts).
-    assert.ok(REPORT.includes(`"${s.label}": "${s.why}"`), s.label);
+test("the chips: only signs she tapped, by their short names, three at most, and no explanation beside them", () => {
+  assert.deepEqual(LABELS, SIGNS.map((s) => s.label), "the quiz and the PDF name the same signs");
+  for (const mode of MODES) for (const found of EVERY) {
+    const html = draw({ mode, found });
+    assert.deepEqual(chips(html), chipsOf(marked(found)), found.join(", "));
+    // The stored label and its reason (lib/call-snapshot.ts) are in no element of the page.
+    for (const s of SIGNS) assert.ok(!html.includes(s.label) && !html.includes(s.why), s.label);
   }
-  // One line at a time: the chosen sign's.
-  const chosen = { ...ENDED(3), sel: 2 };
-  assert.equal(words(inside(draw({ found: [YEAR, EATING, KILOS] }, chosen), "scale-why", "p")), SIGNS.find((s) => s.label === YEAR)?.why);
+  assert.deepEqual(chips(draw({ found: LABELS })), ["Diet", "Thyroid", "Past plans"]);
 });
 
-test("'Unhealthy thyroid' is said only to a woman who told the quiz she has a diagnosis", () => {
-  const right = (html: string) => words(inside(html, "scale-bad", "b"));
-  // Every combination of the signs.
-  for (let bits = 0; bits < 2 ** LABELS.length; bits++) {
-    const found = LABELS.filter((_, i) => bits & (1 << i));
+test("no signs: no chips and no empty list", () => {
+  for (const mode of MODES) for (const markers of [marked([]), []]) {
+    assert.doesNotMatch(draw({ mode, markers, hits: 0 }), /<[uo]l\b|<li\b|scale-chips/, mode);
+  }
+});
+
+test("the card speaks of her thyroid and her tablet only when she told the quiz so, and calls nothing unhealthy", () => {
+  for (const found of EVERY) {
     const html = draw({ found, mode: "plain" });
-    assert.equal(right(html), found.includes(DIAGNOSIS) ? "Unhealthy thyroid" : "Stuck weight", found.join(", "));
-    assert.equal(/unhealthy/i.test(html), found.includes(DIAGNOSIS));
+    if (!found.includes(DIAGNOSIS)) assert.ok(!chips(html).includes("Thyroid"), found.join(", "));
+    if (!found.includes(TABLET)) assert.ok(!chips(html).includes("Tablet"), found.join(", "));
   }
-  // Answers not stored: the count alone says nothing about a diagnosis.
-  for (const hits of [0, 1, 3, 7]) for (const mode of MODES) {
+  assert.doesNotMatch(REPORT + WORDS + QUIZ + CSS, /healthy thyroid/i);
+});
+
+test("answers not stored: her score and its part of the bar, with no chips and no signs named", () => {
+  for (let hits = 0; hits <= LABELS.length; hits++) for (const mode of MODES) {
     const html = draw({ markers: null, hits, mode });
-    assert.equal(right(html), "Stuck weight");
-    assert.doesNotMatch(html, /unhealthy/i);
-  }
-  assert.equal((REPORT.match(/Unhealthy/g) ?? []).length, 1, "one place in the file");
-  assert.doesNotMatch(SCALE + QUIZ + CSS, /unhealthy/i);
-});
-
-test("answers not stored: the score and the picture, with no names and no lines", () => {
-  for (const mode of MODES) {
-    for (const at of [undefined, ...moments(3)]) {
-      const html = draw({ markers: null, hits: 3, mode }, at);
-      assert.doesNotMatch(html, /scale-chip|scale-why|name="scale-sign"/);
-      for (const s of SIGNS) assert.ok(!html.includes(s.why) && !html.includes(s.label), s.label);
-    }
-  }
-  const heads = moments(3).slice(1, 5).map((at) => headline(draw({ markers: null, hits: 3 }, at)));
-  assert.deepEqual(heads, ["1 sign found.", "2 signs found.", "3 signs found.", "3 signs slow fat loss."]);
-});
-
-test("the number of signs comes from the list: a longer or shorter list draws as many as it holds", () => {
-  for (const n of [1, 2, 5, 9, 12]) {
-    const markers = Array.from({ length: n }, (_, i) => ({ label: `Made-up sign ${i + 1}`, hit: true }));
-    const html = draw({ markers }, ENDED(n));
-    assert.equal(chips(html).length, n);
-    assert.equal(headline(html), n === 1 ? "1 sign slows fat loss." : `${n} signs slow fat loss.`);
-    for (let j = 0; j < n; j++) assert.equal(pointerAfter(j, n, 100), (j + 1) / n);
-  }
-  assert.match(REPORT, /startScale\(canvas, \{\s*score: score100,\s*signs,/);
-  for (const [name, src] of [["ScoreReport.tsx", REPORT], ["score-scale.ts", SCALE], ["DecodeQuiz.tsx", QUIZ]] as const) {
-    assert.doesNotMatch(src, /(?:\/|\bof|===?|<=?|>=?|length:|total=\{?|signs:|seven)\s*7\b|\bseven (?:signs|markers)\b/i, `${name}: a hardcoded count of signs`);
+    assert.match(html, new RegExp(`<p class="scale-num">${scoreOf(hits)}<`));
+    assert.doesNotMatch(html, /scale-chips|<[uo]l\b|<li\b/);
+    assert.doesNotMatch(words(html), /We start with/);
+    if (mode === "book") assert.equal(line(html), hits <= 2 ? "Few signs, still stuck? We find out why." : "We go through it on your call.");
   }
 });
 
-test("the standing line is under every score, with her masked number above it", () => {
+test("the number of signs comes from the list: it is typed in none of these files", () => {
+  for (const [name, src] of [["ScoreReport.tsx", REPORT], ["score-card.ts", WORDS], ["DecodeQuiz.tsx", QUIZ]] as const) {
+    assert.doesNotMatch(src, /(?:\/|\bof|===?|<=?|>=?|length:|signs:|seven)\s*7\b|\bseven (?:signs|markers)\b/i, `${name}: a hardcoded count of signs`);
+  }
+});
+
+test("the small print: her masked number, the change line when she can book, the standing line, and nothing after", () => {
   const sent = createElement("p", null, "Sent to WhatsApp 98xxxxxx12.");
-  for (const mode of MODES) {
-    for (const found of [[], LABELS]) {
-      const text = words(draw({ mode, found, under: sent }));
-      assert.equal(text.split(LEGAL).length - 1, 1, `${mode}: once`);
-      assert.ok(text.endsWith(`Sent to WhatsApp 98xxxxxx12. ${LEGAL}`), `${mode}: her number, then the line, and nothing after`);
-    }
-    assert.equal(words(draw({ mode, markers: null, hits: 2 })).split(LEGAL).length - 1, 1, `${mode}: also when her answers are not stored`);
-  }
+  assert.equal(words(foot(true, sent)), `Sent to WhatsApp 98xxxxxx12. ${CHANGE} ${LEGAL}`);
+  assert.equal(words(foot(false, sent)), `Sent to WhatsApp 98xxxxxx12. ${LEGAL}`);
+  assert.equal(words(foot(true)), `${CHANGE} ${LEGAL}`);
+  assert.equal(words(foot(false)), LEGAL);
+  // Said there and nowhere else on the score screen.
+  for (const mode of MODES) for (const markers of [marked(LABELS), null]) assert.ok(!words(draw({ mode, markers })).includes(LEGAL), mode);
+  // It stands on every result screen, as the last thing on the page.
+  assert.equal(QUIZ.split("<ScoreFoot").length - 1, 1);
+  assert.match(QUIZ, /\) : payPlace\}\s*<ScoreFoot [^>]*>\{sentLine\}<\/ScoreFoot>\s*<\/Shell>/);
   // What the quiz hands over is the masked number (lib/quiz-gate-consent.test.ts holds the rest).
   assert.match(QUIZ, /const sentTo = resumed \? "" : maskIndianMobile\(sent\?\.digits \?\? ""\);/);
-  assert.match(between(QUIZ, "<ScoreReport", "/>"), /under=\{sentLine\}/);
 });
 
-test("no price, no promise, no fake urgency, on any screen at any moment", () => {
+test("no price, no promise, no fake urgency, on any score", () => {
   const MONEY = /₹|\bRs\.?\s?\d|\d{2},\d{3}|\bfee\b|\bprice\b|\bcosts?\b/i;
   const PROMISE = /guarantee|\bpromise\b|\bin \d+ (?:days|weeks|months)|\bcure|\bheal(?:s|ed)?\b|\breverse/i;
   const URGENCY = /\bonly \d+\b|\d+ (?:left|spots?|slots? left|seats?)\b|hurry|last chance|just booked|someone (?:just )?booked|limited|expires?|countdown|sample time/i;
-  for (const mode of MODES) for (const markers of [marked(LABELS), marked([]), null]) {
-    const hits = markers ? markers.filter((m) => m.hit).length : 3;
-    for (const at of [undefined, ...moments(hits)]) {
-      const text = words(draw({ mode, markers, hits }, at)).replace("@heal_thyroid_with_swapnil", "");
-      for (const banned of [MONEY, PROMISE, URGENCY, /—/, /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u]) assert.doesNotMatch(text, banned, `${mode}: ${text}`);
-      // The one weight on the screen is a sign she tapped, by its name.
-      assert.doesNotMatch(text.replaceAll("10 kg or more to lose", ""), /\bkg\b|kilo/i);
-    }
+  for (const mode of MODES) for (const markers of [...EVERY.map(marked), null]) for (const more of [{}, { noTimes: true }, { talkFirst: () => {} }]) {
+    const text = `${words(draw({ mode, markers, ...more }))} ${words(foot(mode === "book"))}`.replace("@heal_thyroid_with_swapnil", "");
+    for (const banned of [MONEY, PROMISE, URGENCY, /[—!]/, /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u]) assert.doesNotMatch(text, banned, `${mode}: ${text}`);
+    // The one weight on the screen is a sign she tapped, by its name.
+    assert.doesNotMatch(text.replaceAll("10 kg+", ""), /\bkg\b|kilo/i);
   }
   // Nor in the words around it, whichever way they are built.
-  for (const src of [REPORT, SCALE, CSS, FREE_TIMES_ROUTE]) {
+  for (const src of [REPORT, WORDS, CSS, FREE_TIMES_ROUTE]) {
     assert.doesNotMatch(src, /guarantee|\bonly \d+ left|just booked|countdown|sample time/i);
   }
   // The guards, both ways.
@@ -389,23 +371,25 @@ test("the booking card's place: where the page moves to for the payment, with no
   assert.equal(words(html), "the card");
 });
 
-test("the quiz holds one booking card, straight under the score, and no list of times", () => {
-  for (const tag of ["ScheduleClient", "BookingPlace", "CallOffer"]) {
+test("the quiz holds one score card and one booking card, straight under it, and no list of times", () => {
+  for (const tag of ["ScoreReport", "ScheduleClient", "BookingPlace", "CallOffer"]) {
     assert.equal((QUIZ.match(new RegExp(`<${tag}\\b`, "g")) ?? []).length, 1, tag);
   }
   assert.doesNotMatch(QUIZ, /TimePicker|AnswerBlock|onPick|slot=/);
   assert.match(QUIZ, /\{!noScore && \(\s*<ScoreReport\b/, "the score card is there only with a score");
+  assert.doesNotMatch(QUIZ, /next-step/, "the quiz itself never moves her to the payment");
 });
 
 test("the score screen has no times and no pay step of its own", () => {
   for (const src of [REPORT, CSS]) assert.doesNotMatch(src, /scale-(?:cal\b|days?\b|times?\b|week|pay|together)|co-form|calendarWeeks|CALL_FEE/);
 });
 
-test("back from the payment page the picture is finished at once, and what is under it does not wait", () => {
-  assert.match(REPORT, /const \[seen\] = useState\(\(\) => ended === me\);/);
-  assert.match(REPORT, /reduced: seen \|\| reducedMotion\(\),/);
-  assert.match(REPORT, /onEnd: \(\) => \{\s*ended = me;/, "only a picture that ran to its end");
-  assert.match(REPORT, /`scale-screen\$\{seen \|\| pic\.ended \? " is-in" : ""\}`/, "in the first drawing, so the page can move to the payment");
+test("the card is all there at once: nothing is drawn by a script, timed or revealed", () => {
+  assert.doesNotMatch(REPORT, /useState|set(?:Timeout|Interval)|requestAnimationFrame|IntersectionObserver|canvas/i);
+  assert.ok(!existsSync(join(root, "app/decode/score-scale.ts")));
+  // Only the marker slides, once, from the start of the bar to her score.
+  assert.deepEqual([...CSS.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]), ["scale-you"]);
+  assert.deepEqual([...CSS.matchAll(/animation:([^;]*);/g)].map((m) => m[1].trim()), ["scale-you 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both", "none"]);
 });
 
 // ── "Talk at home first." ───────────────────────────────────────────────────
@@ -414,17 +398,14 @@ const TALK_TITLE = "Talk at home first.";
 const TALK_TEXT = "You decide this together. Tell them the amount now, so the call can end with a clear answer.";
 const asked = { mode: "book", talkFirst: () => {} } as const;
 
-test("talk at home first: the block, word for word, after the signs", () => {
-  for (const found of [[], [YEAR], [YEAR, EATING, KILOS], LABELS]) {
-    for (const at of [undefined, ...moments(found.length)]) {
-      const html = draw({ ...asked, found }, at);
-      assert.equal(words(html).split(`${TALK_TITLE} ${TALK_TEXT} Send it on WhatsApp We have talked. Book my call`).length - 1, 1);
-      assert.doesNotMatch(html, BOOKING, `${found.length} signs: no time beside it`);
-      // Her score and the small print are the same as without it.
-      const plain = draw({ ...asked, talkFirst: undefined, found }, at);
-      assert.equal(html.replace(/<div class="scale-call scale-talk">[\s\S]*?<\/div>/, ""), plain);
-      assert.ok(words(html).endsWith(LEGAL));
-    }
+test("talk at home first: the block, word for word, after the card", () => {
+  for (const found of EVERY) {
+    const html = draw({ ...asked, found });
+    assert.ok(words(html).endsWith(` ${TALK_TITLE} ${TALK_TEXT} Send it on WhatsApp We have talked. Book my call`));
+    assert.doesNotMatch(html, BOOKING, `${found.length} signs: no time beside it`);
+    // Her score is the same as without it.
+    const plain = draw({ ...asked, talkFirst: undefined, found });
+    assert.equal(html.replace(/<div class="scale-call scale-talk">[\s\S]*?<\/div>/, ""), plain);
   }
 });
 
@@ -503,75 +484,55 @@ test("when the payment comes, her place on the page moves to it, gently, and onl
 
 test("no call time is written into the page, the route or the quiz", () => {
   assert.match(QUIZ, /setNoTimes\(Array\.isArray\(d\?\.times\) && d\.times\.length === 0 && !d\.failed\);/, "only a list that was read, and is empty, is a full calendar");
-  for (const src of [REPORT, SCALE, FREE_TIMES_ROUTE, QUIZ, CARD]) assert.doesNotMatch(src, /["'`>]\s*\d{1,2}:\d{2}\s?(?:am|pm)/i);
+  for (const src of [REPORT, WORDS, FREE_TIMES_ROUTE, QUIZ, CARD]) assert.doesNotMatch(src, /["'`>]\s*\d{1,2}:\d{2}\s?(?:am|pm)/i);
 });
 
 test("nothing she reads after the quiz calls the call free", () => {
   const FREE = /\bfree\b/i;
-  for (const mode of MODES) assert.doesNotMatch(words(draw({ mode }, ENDED(3))), FREE);
+  for (const mode of MODES) assert.doesNotMatch(`${words(draw({ mode }))} ${words(foot(mode === "book"))}`, FREE);
   // The quiz: "free help" for a woman who is not booking is the only one left.
   assert.deepEqual(QUIZ.replaceAll("free-times", "").match(/[^.>"`]*\bfree\b[^.<"`]*/gi)?.map((x) => x.trim()), ["Here is some free help in the meantime"]);
 });
 
 test("the call's amount is typed in no file: it comes from app/lib/pricing.ts", () => {
-  for (const src of [QUIZ, REPORT, TALK, CARD]) assert.doesNotMatch(src, /199/);
-  for (const src of [REPORT, TALK, CARD]) assert.doesNotMatch(src, /₹/);
+  for (const src of [QUIZ, REPORT, WORDS, TALK, CARD]) assert.doesNotMatch(src, /199/);
+  for (const src of [REPORT, WORDS, TALK, CARD]) assert.doesNotMatch(src, /₹/);
 });
 
-test("signs are radios, not buttons, and are masked in session recordings", () => {
-  const html = draw({}, ENDED(3));
-  // The one button is the hold control, and it has a name but no text.
-  const buttons = [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)];
-  assert.equal(buttons.length, 1);
-  assert.match(buttons[0][0], /aria-label="Hold to see the goal"/);
-  assert.equal(buttons[0][1], "");
-  for (const name of ["scale-sign"]) {
-    const inputs = [...html.matchAll(new RegExp(`<input[^>]*name="${name}"[^>]*>`, "g"))].map((m) => m[0]);
-    assert.equal(inputs.length, 3, name);
-    for (const [n, input] of inputs.entries()) {
-      assert.match(input, /type="radio"/);
-      assert.match(input, new RegExp(`value="${n}"`), "its place in the row, never the sign");
-    }
-  }
-  for (const cls of ["scale-say", "scale-signs", "scale-why"]) {
-    assert.match(html.match(new RegExp(`<\\w+ [^>]*class="${cls}[ "][^>]*>`))?.[0] ?? "", /data-clarity-mask="true"/, cls);
+test("the chips are words, not controls, and are masked in session recordings", () => {
+  for (const mode of MODES) for (const found of [[YEAR], LABELS]) {
+    const html = draw({ mode, found });
+    assert.match(html, /<ul class="scale-chips" data-clarity-mask="true"><li>/);
+    assert.doesNotMatch(html, /<(?:input|button|select|label)\b/, mode);
+    // No sign is named outside the masked list.
+    const outside = words(html.replace(/<ul class="scale-chips" data-clarity-mask="true">[\s\S]*?<\/ul>/, ""));
+    for (const name of chips(html)) assert.ok(!outside.split(" ").includes(name) && !(name.includes(" ") && outside.includes(name)), name);
   }
 });
 
-test("a screen reader hears one sentence with the score, and the goal only while she holds", () => {
+test("a screen reader hears one sentence with the score, and reads the card without the bar", () => {
   assert.equal((QUIZ.match(/aria-live=/g) ?? []).length, 1);
-  assert.match(QUIZ, /: scoreSentence\(score100, shownHits\);/);
+  assert.match(QUIZ, /: scoreSentence\(score100\);/);
   const sentence = between(QUIZ, "const scoreSentence = ", ";\n").replace("const scoreSentence = ", "").replace(/: number/g, "");
-  const say = new Function(`return ${sentence}`)() as (score: number, signs: number) => string;
-  assert.equal(say(43, 3), "Your score is 43 of 100. 3 signs slow fat loss.");
-  assert.equal(say(14, 1), "Your score is 14 of 100. 1 sign slows fat loss.");
-  assert.equal(say(0, 0), "Your score is 0 of 100. No signs found.");
-  // Everything that moves is silent.
-  const live = (html: string) => words([...html.matchAll(/<p class="sr-only" aria-live="polite">([^<]*)<\/p>/g)].map((m) => m[1]).join("|"));
-  for (const at of moments(3)) {
-    const html = draw({}, at);
-    assert.equal(live(html), at.view === "goal" ? "This is the goal. Healthy thyroid. More fat burning." : "");
-    assert.equal((html.match(/aria-live=/g) ?? []).length, 1);
-    assert.match(html, /<canvas[^>]*aria-hidden="true"/);
-    assert.match(html, /<div class="scale-say[^"]*" aria-hidden="true"/);
+  const say = new Function("zoneOf", `return ${sentence}`)(zoneOf) as (score: number) => string;
+  assert.equal(say(43), "Your score is 43 of 100, medium. Lower is better.");
+  assert.equal(say(0), "Your score is 0 of 100, low. Lower is better.");
+  assert.equal(say(100), "Your score is 100 of 100, high. Lower is better.");
+  for (const mode of MODES) {
+    const html = draw({ mode });
+    assert.doesNotMatch(html, /aria-live|role="status"/, "one voice: the quiz's");
+    const silent = html.match(/<div aria-hidden="true">[\s\S]*?<\/div><\/div><div class="scale-names">[\s\S]*?<\/div><\/div>/)?.[0] ?? "";
+    assert.equal(words(silent), "You Low Medium High");
+    assert.equal((html.match(/aria-hidden/g) ?? []).length, 1, "nothing else is silent");
   }
-});
-
-test("the flame can be held by finger, mouse and keys, and a scroll that starts on it still scrolls", () => {
-  const hold = between(REPORT, 'className="scale-hold"', "/>");
-  for (const on of ["onPointerDown", "onPointerUp", "onPointerCancel", "onLostPointerCapture", "onKeyDown", "onKeyUp", "onBlur", "onContextMenu"]) {
-    assert.ok(hold.includes(`${on}={`), on);
-  }
-  assert.match(hold, /onPointerCancel=\{\(\) => hold\(false\)\}/, "the browser taking the touch for a scroll lets go");
-  assert.match(hold, /e\.key !== " " && e\.key !== "Enter"/);
-  assert.match(CSS, /\.scale-hold \{[^}]*touch-action: pan-y;/);
-  assert.match(CSS, /\.scale-hold \{[^}]*user-select: none;/);
 });
 
 test("the stylesheet: scoped to the night look, last in the order, nothing blurred, still under reduced motion", () => {
   const rules = CSS.replace(/@keyframes [^{]+\{(?:[^{}]*\{[^}]*\})*\s*\}/g, "");
   for (const m of rules.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)) {
     assert.match(m[1], /\.scale-/, `${m[1].trim()} reaches past the score screen`);
+    // The one rule on the section around it is for the section that holds this screen.
+    if (m[1].trim() === ".theme-clinic.decode-premium.look-night.decode-quiz-page > section:has(> .scale-screen)") continue;
     for (const sel of m[1].replace(/\([^)]*\)/g, "").split(",")) {
       assert.match(sel.trim(), /^\.theme-clinic\.decode-premium\.look-night \S*[\s\S]*$/, sel.trim());
     }
@@ -579,204 +540,20 @@ test("the stylesheet: scoped to the night look, last in the order, nothing blurr
   const imports = [...read("app/decode/layout.tsx").matchAll(/^import "\.\/premium\/([\w-]+\.css)";$/gm)].map((m) => m[1]);
   assert.equal(imports.at(-1), "score-scale.css");
   assert.doesNotMatch(CSS, /filter:|blur\(/);
-  assert.match(CSS, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*animation: none;[\s\S]*transition: none !important;/);
+  assert.match(CSS, /@media \(prefers-reduced-motion: reduce\) \{ \.theme-clinic\.decode-premium\.look-night \.scale-you \{ animation: none; \} \}/);
+  assert.doesNotMatch(CSS, /transition:/);
   // The old report's rules went with it.
   for (const f of ["score-sticky.css", "night-quiz.css", "night.css"]) {
     assert.doesNotMatch(read(`app/decode/premium/${f}`), /\.(?:score-report|score-gauge|score-bands|score-arc|next-steps__(?:item|num|title|body|now))\b/, f);
   }
 });
 
-// ── The dial, run on a stand-in canvas ──────────────────────────────────────
-
-/** A clock moved by hand, with the few browser things the dial asks for. */
-function stage(o: { score: number; signs: number; reduced?: boolean }) {
-  let now = 0;
-  let ids = 0;
-  type Job = { at: number; run: () => void; every?: number };
-  const jobs = new Map<number, Job>();
-  const frames = new Map<number, (t: number) => void>();
-  const listeners = new Map<string, Set<(e: unknown) => void>>();
-  const target = (name: string) => ({
-    addEventListener: (type: string, f: (e: unknown) => void) => {
-      const key = `${name}:${type}`;
-      listeners.set(key, (listeners.get(key) ?? new Set()).add(f));
-    },
-    removeEventListener: (type: string, f: (e: unknown) => void) => { listeners.get(`${name}:${type}`)?.delete(f); },
-  });
-  const texts: string[] = [];
-  let paints = 0;
-  const pen = new Proxy({} as Record<string, unknown>, {
-    get(at, k: string) {
-      if (k in at) return at[k];
-      if (k === "createRadialGradient") return () => ({ addColorStop() {} });
-      if (k === "fillText") return (t: string) => { texts.push(t); };
-      if (k === "clearRect") return () => { paints++; };
-      return () => {};
-    },
-    set(at, k: string, v) { at[k] = v; return true; },
-  });
-  const makeCanvas = (name: string) => ({
-    ...target(name), width: 0, height: 0, getContext: () => pen,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 222 }),
-  });
-  const document = { ...target("document"), hidden: false, createElement: () => makeCanvas("stud") };
-  let seen: ((entries: { isIntersecting: boolean }[]) => void) | null = null;
-  const watching = { on: false };
-  class Observer {
-    constructor(f: (entries: { isIntersecting: boolean }[]) => void) { seen = f; }
-    observe() { watching.on = true; }
-    disconnect() { watching.on = false; }
+test("the night look makes text light: every text on the white card names its own dark colour", () => {
+  const scope = ".theme-clinic.decode-premium.look-night ";
+  assert.ok(between(CSS, `${scope}.scale-card {`, "}").includes("background: #ffffff;"));
+  for (const part of [".scale-head h2", ".scale-num", ".scale-num span", ".scale-names", ".scale-names b", ".scale-start", ".scale-chips li", ".scale-note"]) {
+    assert.match(between(CSS, `${scope}${part} {`, "}"), /[{;]\s*color: #(?:171614|6d675c);/, part);
   }
-  const add = (run: () => void, ms: number, every?: number) => { jobs.set(++ids, { at: now + ms, run, every }); return ids; };
-  const fakes: Record<string, unknown> = {
-    window: {
-      devicePixelRatio: 3,
-      setTimeout: (run: () => void, ms: number) => add(run, ms),
-      setInterval: (run: () => void, ms: number) => add(run, ms, ms),
-      clearTimeout: (id: number) => jobs.delete(id),
-      clearInterval: (id: number) => jobs.delete(id),
-    },
-    document,
-    IntersectionObserver: Observer,
-    getComputedStyle: () => ({ getPropertyValue: () => "" }),
-    requestAnimationFrame: (f: (t: number) => void) => { frames.set(++ids, f); return ids; },
-    cancelAnimationFrame: (id: number) => { frames.delete(id); },
-  };
-  for (const [k, v] of Object.entries(fakes)) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
-
-  const calls: { what: string; sign?: number; at: number }[] = [];
-  const faces: number[] = [];
-  const canvas = makeCanvas("canvas");
-  const handle: ScaleHandle = startScale(canvas as unknown as HTMLCanvasElement, {
-    score: o.score, signs: o.signs, reduced: !!o.reduced,
-    onSign: (sign) => calls.push({ what: "sign", sign, at: now }),
-    onStud: (sign) => calls.push({ what: "stud", sign, at: now }),
-    onEnd: () => calls.push({ what: "end", at: now }),
-    onFace: (p) => faces.push(p),
-    onTapStud: (sign) => calls.push({ what: "tap", sign, at: now }),
-  });
-  /** Let `ms` pass: timers when they are due, a frame every 16 ms. */
-  const pass = (ms: number) => {
-    const until = now + ms;
-    for (let nextFrame = now + 16; now < until; ) {
-      now += 1;
-      for (const [id, job] of [...jobs]) {
-        if (job.at > now || !jobs.has(id)) continue;
-        if (job.every) job.at += job.every; else jobs.delete(id);
-        job.run();
-      }
-      if (now >= nextFrame) {
-        nextFrame += 16;
-        const due = [...frames.values()];
-        frames.clear();
-        for (const f of due) f(now);
-      }
-    }
-  };
-  const fire = (key: string, e: unknown = {}) => { for (const f of listeners.get(key) ?? []) f(e); };
-  const number = () => texts.filter((t) => /^\d+$/.test(t)).at(-1);
-  const onScreen = (on: boolean) => { assert.ok(seen); seen([{ isIntersecting: on }]); };
-  const left = () => [...listeners.values()].reduce((n, set) => n + set.size, 0);
-  return { handle, calls, faces, pass, fire, number, document, onScreen, jobs, frames, watching, left, paints: () => paints, canvas };
-}
-
-const GLOBALS = ["window", "document", "IntersectionObserver", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame"];
-const kept = new Map<string, PropertyDescriptor | undefined>();
-before(() => { for (const k of GLOBALS) kept.set(k, Object.getOwnPropertyDescriptor(globalThis, k)); });
-after(() => {
-  for (const [k, d] of kept) {
-    if (d) Object.defineProperty(globalThis, k, d);
-    else delete (globalThis as Record<string, unknown>)[k];
-  }
-});
-
-test("the pointer rests at her real score, and never past it on the way", () => {
-  for (let signs = 0; signs <= 9; signs++) for (const score of [0, 14, 29, 43, 57, 71, 86, 100]) {
-    const end = pointerAfter(signs - 1, signs, score);
-    assert.ok(Math.abs(end - score / 100) < 1e-12, `${score} with ${signs}`);
-    for (let j = 0; j < signs; j++) assert.ok(pointerAfter(j, signs, score) <= end + 1e-12);
-  }
-});
-
-test("the reveal: each sign, its stud, then the end, on the design's clock, ending on her number", () => {
-  for (const [signs, score, gap] of [[1, 14, 1250], [3, 43, 1250], [5, 71, 950], [7, 100, 740]] as const) {
-    const s = stage({ score, signs });
-    s.pass(9000);
-    assert.deepEqual(s.calls.map((c) => c.what), [...Array.from({ length: signs }, () => ["sign", "stud"]).flat(), "end"]);
-    assert.deepEqual(s.calls.filter((c) => c.what === "sign").map((c) => [c.sign, c.at]), Array.from({ length: signs }, (_, j) => [j, 1450 + j * gap]));
-    assert.deepEqual(s.calls.filter((c) => c.what === "stud").map((c) => [c.sign, c.at]), Array.from({ length: signs }, (_, j) => [j, 1660 + j * gap]));
-    assert.equal(s.calls.at(-1)?.at, 1450 + signs * gap + 60);
-    assert.equal(s.number(), String(score), "the number under the flame");
-    assert.ok(Math.abs(s.faces.at(-1)! - score / 100) < 0.06, `the pointer: ${s.faces.at(-1)} for ${score}`);
-    s.handle.stop();
-  }
-  const none = stage({ score: 0, signs: 0 });
-  none.pass(3000);
-  assert.deepEqual(none.calls, [{ what: "end", at: 1900 }]);
-  assert.equal(none.number(), "0");
-  none.handle.stop();
-});
-
-test("holding shows the goal, letting go brings her own score back", () => {
-  const s = stage({ score: 43, signs: 3 });
-  s.handle.peek(true);
-  s.pass(300);
-  s.handle.peek(false);
-  s.pass(5700);
-  assert.equal(s.number(), "43", "a hold before the end changes nothing");
-  s.handle.peek(true);
-  s.pass(1500);
-  assert.equal(s.number(), "0");
-  assert.ok(s.faces.at(-1)! < 0.06);
-  s.handle.peek(false);
-  s.pass(2000);
-  assert.equal(s.number(), "43");
-  s.handle.stop();
-});
-
-test("reduced motion: the finished picture at once, with no loop", () => {
-  const s = stage({ score: 43, signs: 3, reduced: true });
-  assert.deepEqual(s.calls.map((c) => c.what).filter((w) => w !== "sign"), ["stud", "stud", "stud", "end"]);
-  assert.ok(s.calls.every((c) => c.at === 0));
-  assert.equal(s.number(), "43");
-  assert.equal(s.frames.size, 0);
-  assert.equal(s.jobs.size, 0);
-  s.handle.peek(true);
-  assert.equal(s.number(), "0");
-  s.handle.peek(false);
-  assert.equal(s.number(), "43");
-  s.handle.stop();
-});
-
-test("the loop stops while the tab is hidden or the dial is off screen, the reveal still ends, and stop() leaves nothing", () => {
-  const s = stage({ score: 43, signs: 3 });
-  s.pass(500);
-  assert.equal(s.frames.size, 1);
-  s.document.hidden = true;
-  s.fire("document:visibilitychange");
-  assert.equal(s.frames.size, 0, "hidden: no frame asked for");
-  const drawn = s.paints();
-  s.pass(8000);
-  assert.equal(s.paints(), drawn, "and nothing drawn");
-  assert.equal(s.calls.at(-1)?.what, "end", "the button's screen arrives all the same");
-  s.document.hidden = false;
-  s.fire("document:visibilitychange");
-  s.pass(200);
-  assert.equal(s.number(), "43", "back: her score");
-  s.onScreen(false);
-  assert.equal(s.frames.size, 0, "scrolled away: no frame asked for");
-  s.onScreen(true);
-  assert.equal(s.frames.size, 1);
-  s.handle.stop();
-  assert.deepEqual([s.frames.size, s.jobs.size, s.left(), s.watching.on], [0, 0, 0, false]);
-});
-
-test("the canvas is drawn at two to three pixels a pixel, with no shadow and no library", () => {
-  const s = stage({ score: 43, signs: 3 });
-  assert.deepEqual([s.canvas.width, s.canvas.height], [390 * 3, 222 * 3]);
-  s.handle.stop();
-  assert.match(SCALE, /Math\.min\(3, Math\.max\(2, window\.devicePixelRatio \|\| 1\)\)/);
-  assert.doesNotMatch(SCALE, /shadowBlur|\.filter\s*=|^\s*import\b/m);
 });
 
 // ── Tracking, and where a call time may go ──────────────────────────────
@@ -806,7 +583,7 @@ test("every event is the one it was: same names, same data, same places", () => 
   assert.deepEqual(sent(CARD), ['pushDL({ event: "schedule_lead_captured" });', 'pushDL({ event: "schedule_free_booking_started" });']);
   assert.deepEqual(sent(BOOKED), [], "the call's fee is no Purchase");
   // The new files send, store and ask for nothing. (The route's one read is Cal.com's public list.)
-  for (const [name, src] of [["ScoreReport.tsx", REPORT], ["TalkFirst.tsx", TALK], ["score-scale.ts", SCALE], ["free-times.ts", code(read("lib/free-times.ts"))]] as const) {
+  for (const [name, src] of [["ScoreReport.tsx", REPORT], ["TalkFirst.tsx", TALK], ["score-card.ts", WORDS], ["free-times.ts", code(read("lib/free-times.ts"))]] as const) {
     assert.deepEqual(sent(src), [], name);
     assert.doesNotMatch(src, /\bfetch\(|sendBeacon|dataLayer|localStorage|sessionStorage|document\.cookie|window\.location|history\.|analytics|tracking/, name);
   }
@@ -831,7 +608,7 @@ test("the booking card without a time: no field and no box, only the pay button"
     const html = card({ bare, initial });
     const label = JSON.stringify({ initial, bare });
     assert.doesNotMatch(html, /<(?:input|select|textarea|form)\b|contenteditable/i, label);
-    assert.deepEqual(payButtons(html), [`Pay ${CALL_FEE_TEXT} and pick your time`], label);
+    assert.deepEqual(payButtons(html), [`Book my call, ${CALL_FEE_TEXT}`], label);
     assert.doesNotMatch(words(html), /\bname\b|\bnumber\b|e-?mail/i, label);
     // What is known about her is not shown, nor put in an element of the page.
     assert.doesNotMatch(html, /Test|9000000000|90x+|dq_test/, label);

@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
+import { FREE_CHANGE_MS, HOUR_MS } from "./call-fee.ts";
 import { TRY_AGAIN_TEXT } from "./pay-step.ts";
 import { TOGETHER_LINE } from "./session-booked-view.ts";
 
@@ -176,6 +177,9 @@ class Page {
     return this.draw(() => { for (let n = 0; n < taps; n++) (form.props.onSubmit as (e: unknown) => void)({ preventDefault() {} }); });
   }
 }
+/** The hours are the ones the fee rule uses. */
+const CHANGE_LINE = `You can change your time up to ${FREE_CHANGE_MS / HOUR_MS} hours before the call.`;
+
 /** A page on which Monday, 7:00 PM and an email stand. */
 async function ready(props: Partial<Props> = {}) {
   const p = await Page.open(TIMES, { email: EMAIL, ...props });
@@ -187,7 +191,7 @@ async function ready(props: Partial<Props> = {}) {
 test("the first open day is chosen, no time is, and the words are the spec's", async () => {
   const p = await Page.open(TIMES, { children: "UNDER" });
   assert.deepEqual([p.days, p.day, p.times, p.time], [["Sat 2 Jan", "Mon 4 Jan", "Tue 5 Jan"], ["Sat 2 Jan"], ["11:00 AM"], []]);
-  assert.equal(p.words, `1 Pick a day Sat 2 Jan Mon 4 Jan Tue 5 Jan 2 Pick a time Morning 11:00 AM ${TOGETHER_LINE} 3 Email for your Google Meet link Pick a time UNDER`);
+  assert.equal(p.words, `1 Pick a day Sat 2 Jan Mon 4 Jan Tue 5 Jan 2 Pick a time Morning 11:00 AM ${TOGETHER_LINE} 3 Email for your Google Meet link Pick a time ${CHANGE_LINE} UNDER`);
   assert.equal(p.button.props.disabled, true);
   await p.tapDay("Mon 4 Jan");
   assert.deepEqual(p.all("tp-part").map((x) => p.text(x)), ["Morning", "Afternoon", "Evening"]);
@@ -197,10 +201,15 @@ test("the first open day is chosen, no time is, and the words are the spec's", a
   assert.equal(p.reads, 1);
 });
 
-test("the line under the button is the page's, and nothing stands there without it", async () => {
-  assert.deepEqual((await Page.open(TIMES)).all("tp-after"), []);
-  const p = await Page.open(TIMES, { after: "Next: this." });
-  assert.equal(p.text(p.all("tp-after")[0]), "Next: this.");
+test("under the button: until when she can change her time, once, then the page's own line when it has one", async () => {
+  const under = (p: Page) => p.all("tp-after").map((x) => p.text(x));
+  assert.deepEqual(under(await Page.open(TIMES)), [CHANGE_LINE]);
+  assert.deepEqual(under(await Page.open(TIMES, { after: "Next: this." })), [CHANGE_LINE, "Next: this."]);
+  // It stays when a time is chosen, and it is not there when there is no time to pick.
+  const p = await ready();
+  assert.deepEqual(under(p), [CHANGE_LINE]);
+  assert.ok(p.words.indexOf("Book Mon 4 Jan, 7:00 PM") < p.words.indexOf(CHANGE_LINE), p.words);
+  assert.ok(!(await Page.open([])).words.includes(CHANGE_LINE));
 });
 
 test("another day clears the time of the old one, her own day does not", async () => {
