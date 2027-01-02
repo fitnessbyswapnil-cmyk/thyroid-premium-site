@@ -14,7 +14,7 @@ import * as tokens from "../app/admin/tokens.ts";
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const source = read("app/admin/MetaTestCard.tsx");
 
-// 1 Jan 2027, 12:15 pm in India: a code saved now works until 2:15 pm.
+// 1 Jan 2027, 12:15 pm in India: a code saved now works until 2 Jan, 12:15 pm.
 const NOW = Date.UTC(2027, 0, 1, 6, 45);
 const HOUR = 60 * 60 * 1000;
 const CODE = "TEST00000";
@@ -117,7 +117,7 @@ function mount(answer: (c: Call) => Answer | Promise<Answer>) {
 }
 
 const off = { active: null, stored: true, events: [] };
-const on = { active: { code: CODE, until: NOW + 2 * HOUR }, stored: true, events: [] };
+const on = { active: { code: CODE, until: NOW + 24 * HOUR }, stored: true, events: [] };
 
 beforeEach(() => mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW }));
 afterEach(() => mock.timers.reset());
@@ -127,11 +127,11 @@ test("it reads the code with the desk's key, and says it is reading", async () =
   assert.match(c.text(), /Reading the test code…/);
   await c.settle();
   assert.deepEqual(c.calls, [{ method: "GET", key: "made-up-key", body: undefined }]);
-  assert.match(c.text(), /No code is on\./);
+  assert.match(c.text(), /No code is on\. Your own test events are not sent to Meta\./);
   assert.match(c.text(), /No test events yet\./);
   assert.match(c.text(), /Look for the rows marked Server\./);
   assert.equal(c.button("Stop"), undefined);
-  assert.equal(c.button("Use for 2 hours")!.props.disabled, true);
+  assert.equal(c.button("Use for 24 hours")!.props.disabled, true);
 });
 
 test("Enter saves the trimmed code, the end is India's time, and Stop removes it", async () => {
@@ -144,7 +144,7 @@ test("Enter saves the trimmed code, the end is India's time, and Stop removes it
   c.enter();
   await c.settle();
   assert.deepEqual(c.calls[1], { method: "POST", key: "made-up-key", body: { code: CODE } });
-  assert.match(c.text(), new RegExp(`Saved\\. ${CODE} is on\\. Works until 2:15 pm\\.`));
+  assert.match(c.text(), new RegExp(`Saved\\. ${CODE} is on\\. Works until 2 Jan, 12:15 pm\\.`));
   assert.equal(c.all("input")[0].props.value, "");
   c.press("Stop");
   await c.settle();
@@ -172,12 +172,12 @@ test("one action at a time", async () => {
 test("a code whose time passes while the card is open is shown as ended", async () => {
   const c = mount(() => ({ body: on }));
   await c.settle();
-  mock.timers.tick(2 * HOUR - 1000);
+  mock.timers.tick(24 * HOUR - 1000);
   c.render();
-  assert.match(c.text(), /Works until 2:15 pm/);
+  assert.match(c.text(), /Works until 2 Jan, 12:15 pm/);
   mock.timers.tick(2000);
   c.render();
-  assert.match(c.text(), /The code ended at 2:15 pm/);
+  assert.match(c.text(), /The code ended at 2 Jan, 12:15 pm/);
   assert.doesNotMatch(c.text(), /Works until/);
   assert.equal(c.button("Stop"), undefined);
 });
@@ -185,9 +185,9 @@ test("a code whose time passes while the card is open is shown as ended", async 
 test("coming back to the page after its timers were paused shows it as ended too", async () => {
   const c = mount(() => ({ body: on }));
   await c.settle();
-  mock.timers.setTime(NOW + 3 * HOUR);
+  mock.timers.setTime(NOW + 25 * HOUR);
   c.lookAgain();
-  assert.match(c.text(), /The code ended at 2:15 pm/);
+  assert.match(c.text(), /The code ended at 2 Jan, 12:15 pm/);
 });
 
 test("a refused code keeps what he typed and shows the server's reason", async () => {
@@ -210,12 +210,12 @@ test("a read that fails offers Try again; a later one that fails keeps what is o
   down = false;
   c.press("Try again");
   await c.settle();
-  assert.match(c.text(), /Works until 2:15 pm/);
+  assert.match(c.text(), /Works until 2 Jan, 12:15 pm/);
   down = true;
   c.press("Check again");
   await c.settle();
   assert.match(c.text(), /The test code could not be read \(down\)/);
-  assert.match(c.text(), /Works until 2:15 pm/);
+  assert.match(c.text(), /Works until 2 Jan, 12:15 pm/);
 });
 
 test("no database: the server's hint, and nothing can be saved", async () => {

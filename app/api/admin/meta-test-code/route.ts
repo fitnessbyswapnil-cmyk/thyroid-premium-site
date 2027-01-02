@@ -7,7 +7,7 @@
  *                     stored: false = no D1 here (then hint says so)
  *                     events: his last test events as { event, at, outcome },
  *                     null when only that list could not be read
- *   POST { code }  -> saves it for two hours, in place of any before it. Answers like GET.
+ *   POST { code }  -> saves it for 24 hours, in place of any before it. Answers like GET.
  *   DELETE         -> removes it. Answers like GET.
  *
  *   400 { error: "bad_json" | "bad_code", hint }
