@@ -1,21 +1,23 @@
 /**
  * Which Cashfree events belong to the two /premium-plans forms. The bodies
  * have the shapes of Cashfree's docs; every value in them is made up, except
- * the two forms' own names and numbers.
+ * the forms' own names and numbers.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PLANS } from "../app/premium-plans/plans.ts";
 import { isPlanEvent } from "./plan-payment.ts";
 
-const FORMS: [string, number][] = [["fat-loss-5900", 427825742], ["fat-loss-7900", 427825971]];
+const NOW: [string, number][] = [["fat-loss-11900", 436047293], ["fat-loss-9900", 436048587]];
+const EARLIER: [string, number][] = [["fat-loss-5900", 427825742], ["fat-loss-7900", 427825971]];
+const FORMS = [...NOW, ...EARLIER];
 const order = (order_id: string, more: object = {}) => ({ type: "PAYMENT_SUCCESS_WEBHOOK", data: { order: { order_id, ...more } } });
 const form = (fields: object) => ({ type: "PAYMENT_FORM_ORDER_WEBHOOK", data: { order: { order_id: "CFPay_x7Qm_ab12" }, form: fields } });
 
 test("each plan holds its form's link and its form's number", () => {
   assert.deepEqual(
     PLANS.map((p) => [p.cashfree, p.cashfreeFormId]).sort(),
-    FORMS.map(([name, number]) => [`https://payments.cashfree.com/forms/${name}`, number]),
+    NOW.map(([name, number]) => [`https://payments.cashfree.com/forms/${name}`, number]),
   );
 });
 
@@ -53,9 +55,12 @@ test("any other form, an id with no form name, and a plan's price or phone alone
     order("CFPay_thyroid_ab12"),
     order("CFPay_PersonalizThyroid_Fat_Lo_ab12"),
     order("CFPay_fat-loss-59001_ab12"),
+    order("CFPay_fat-loss-99001_ab12"),
+    order("CFPay_fat-loss-1190_ab12"),
     // A coaching form whose name only begins like a plan form's.
     order("CFPay_fat-loss-5900-x_ab12", { order_tags: { cf_form_id: 427999999 } }),
     order("CFPay_fat-loss-7900-emi_ab12"),
+    order("CFPay_fat-loss-11900-emi_ab12"),
     { data: { form_id: "fat-loss-5900-x", customer_details: {}, payment_status: "SUCCESS" } },
     order("CFPay_new-fat-loss-5900_ab12"),
     order("order_5900", { order_tags: { cf_form_id: 4278257421, cf_link_id: 427825742 } }),

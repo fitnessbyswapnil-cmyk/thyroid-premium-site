@@ -57,8 +57,8 @@ export const PLANS: readonly Plan[] = [
     name: "Fat Loss Pro",
     what: "Lose fat, build muscle and train your abs, with my review every 2 weeks.",
     forWho: "For you if you also want abs, muscle and my review every 2 weeks.",
-    regular: 10000,
-    launch: 7900,
+    regular: 20000,
+    launch: 11900,
     rows: [
       { facility: "diet", value: "Included" },
       { facility: "workout", value: "Included" },
@@ -71,8 +71,8 @@ export const PLANS: readonly Plan[] = [
       { facility: "review", value: "Every 2 weeks, in the app" },
       { facility: "recipes", value: "Included" },
     ],
-    cashfree: "https://payments.cashfree.com/forms/fat-loss-7900",
-    cashfreeFormId: 427825971,
+    cashfree: "https://payments.cashfree.com/forms/fat-loss-11900",
+    cashfreeFormId: 436047293,
     live: true,
   },
   {
@@ -80,8 +80,8 @@ export const PLANS: readonly Plan[] = [
     name: "Fat Loss Plan",
     what: "Lose fat with a new diet plan and workout plan every month.",
     forWho: "For you if you want a clear plan and can follow it yourself.",
-    regular: 8000,
-    launch: 5900,
+    regular: 15000,
+    launch: 9900,
     rows: [
       { facility: "diet", value: "Included" },
       { facility: "workout", value: "Included" },
@@ -94,8 +94,8 @@ export const PLANS: readonly Plan[] = [
       { facility: "review", value: false },
       { facility: "recipes", value: false },
     ],
-    cashfree: "https://payments.cashfree.com/forms/fat-loss-5900",
-    cashfreeFormId: 427825742,
+    cashfree: "https://payments.cashfree.com/forms/fat-loss-9900",
+    cashfreeFormId: 436048587,
     live: true,
   },
 ];
@@ -103,7 +103,7 @@ export const PLANS: readonly Plan[] = [
 export const PRO = PLANS[0];
 export const BASIC = PLANS[1];
 
-/** 7900 -> "7,900" (Indian grouping). */
+/** 9900 -> "9,900" (Indian grouping). */
 export const digits = (n: number) => n.toLocaleString("en-IN");
 export const rupees = (n: number) => `₹${digits(n)}`;
 
