@@ -149,7 +149,7 @@
   transition: transform 450ms var(--pp-ease) 350ms;
 }
 .premium-plans.decode-premium.look-night .pp-last__now {
-  font-size: clamp(30px, 9vw, 42px);
+  font-size: clamp(24px, 10.6vw - 9.5px, 42px);
   color: var(--n-ink);
   transition:
     opacity 550ms var(--pp-ease) 600ms,

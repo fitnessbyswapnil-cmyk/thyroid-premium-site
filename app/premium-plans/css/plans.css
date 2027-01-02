@@ -148,7 +148,7 @@
 }
 .premium-plans.decode-premium.look-night .pp-pick__now {
   margin-top: 6px;
-  font-size: clamp(26px, 22.6cqw, 64px);
+  font-size: clamp(20px, 20.8cqw, 64px);
   line-height: 1;
   color: var(--n-ink);
 }

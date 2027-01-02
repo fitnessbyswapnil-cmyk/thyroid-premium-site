@@ -1,5 +1,5 @@
 /**
- * lib/plan-payment.ts: is a Cashfree event about one of the two /premium-plans
+ * lib/plan-payment.ts: is a Cashfree event about one of the /premium-plans
  * forms? app/api/cashfree-webhook leaves such an event alone.
  *
  * Cashfree's order id for a hosted form is "CFPay_<form name>_<random>", and
@@ -16,7 +16,15 @@ const get = (v: unknown, key: string): unknown => (v as Record<string, unknown> 
 const text = (v: unknown): string => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
 const lastPart = (address: string): string => address.split(/[?#]/)[0].split("/").filter(Boolean).pop() ?? "";
 
-const FORMS = PLANS.map((p) => ({ name: lastPart(p.cashfree), number: String(p.cashfreeFormId) }));
+/** The plans' earlier forms. A payment or refund on one is still a plan's. */
+const EARLIER_FORMS = [
+  { name: "fat-loss-5900", number: "427825742" },
+  { name: "fat-loss-7900", number: "427825971" },
+];
+const FORMS = [
+  ...PLANS.map((p) => ({ name: lastPart(p.cashfree), number: String(p.cashfreeFormId) })),
+  ...EARLIER_FORMS,
+];
 
 /** `body` is the parsed webhook, of any shape. Never throws. */
 export function isPlanEvent(body: unknown): boolean {
