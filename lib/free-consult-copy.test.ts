@@ -221,11 +221,9 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   assert.doesNotMatch(live, /payment is already received|session is already paid for|Nothing more to pay/i);
   assert.doesNotMatch(live, /cal\.com\//, "no direct cal.com links on the site (C6)");
   assert.doesNotMatch(live, /d\.paid/, "the resume screen does not read Paid");
-  // The quiz has no note on the cost: the payment says it, and that the coaching is
-  // separate. It types no amount.
+  // The quiz has no note on the cost: the payment says it. It types no amount.
   assert.doesNotMatch(live, /rationale(?:Title|Body)|What does it cost/);
   const pay = code(read("app/schedule/PayStep.tsx"));
-  assert.match(pay, />No refund if you do not join\. Coaching is separate\.<\/p>/);
   // No part of the screen after her score types an amount: the fee is CALL_FEE_TEXT.
   assert.match(pay, /`Book my call, \$\{CALL_FEE_TEXT\}`/);
   for (const f of [

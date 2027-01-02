@@ -129,11 +129,8 @@ test("a valid number: the same lead write and the same Lead id as before", () =>
   assert.match(GATE, /const leadUser = \{ first_name: firstName, phone: phone10, email: "" \};/);
   assert.match(GATE, /leadId: id, name: gate\.name\.trim\(\), phone: phone10, email: "", leadEventId,/);
   assert.match(GATE, /const id = leadId \|\| `dq_\$\{Date\.now\(\)\}_/);
-  // `counted` still comes from the server's verdict alone; the new `saved`
-  // flag is read for the "Sent to WhatsApp" line and nothing else.
+  // `counted` still comes from the server's verdict alone.
   assert.match(GATE, /if \(bot\.enabled\) counted = await leadCounted\(res\);/);
-  assert.equal([...GATE.matchAll(/\bsaved\b/g)].length, 3, "declared, set from res.ok, read once for the line");
-  assert.match(GATE, /const onItsWay = saved && counted;/);
   // No new event of any kind from the gate.
   assert.deepEqual(
     [...GATE.matchAll(/pushDL\(\{ event: "([^"]+)"/g)].map((m) => m[1]),
@@ -204,66 +201,18 @@ test("the post says yes with the version she saw", () => {
 
 // ── Her number, shown back ──────────────────────────────────────────────────
 
-test("the words she reads at the gate and under her score are the approved ones", () => {
+test("the words about a wrong number at the gate are the approved ones", () => {
   assert.match(QUIZ, /const PHONE_ERROR = "Please check the number\. It should be your 10-digit WhatsApp number\.";/);
-  const line = QUIZ.slice(at(QUIZ, "<p className={s.sentTo}>"), QUIZ.indexOf("</p>", at(QUIZ, "<p className={s.sentTo}>")));
-  // Rendered, it reads: "Sent to WhatsApp 98xxxxxx12. Wrong number? Change it."
-  const words = line
-    .replace(/<p className=\{s\.sentTo\}>/, "")
-    .replace(/<span data-tabular>\{sentTo\}<\/span>/, "98xxxxxx12")
-    .replace(/\{changeOpen && \(/, "")
-    .replace(/\{" "\}/g, " ")
-    .replace(/<[^>]*>/g, "")
-    .replace(/\)\}/g, "")
-    .replace(/\s+/g, " ")
-    // JSX drops the line break between the button and the full stop.
-    .replace(/ \./g, ".")
-    .trim();
-  assert.equal(words, "Sent to WhatsApp 98xxxxxx12. Wrong number? Change it.");
 });
 
-test("the line opens the small print, under the payment and above the standing line, and only the quiz puts it there", () => {
-  assert.match(QUIZ, /const sentLine = sentTo \? \(\s*<p className=\{s\.sentTo\}>/);
-  assert.equal([...QUIZ.matchAll(/\{sentLine\}/g)].length, 1, "drawn once");
-  const foot = QUIZ.search(/<ScoreFoot\b[^\n]*>\{sentLine\}<\/ScoreFoot>\s*<\/Shell>/);
-  assert.ok(foot > at(QUIZ, ") : payPlace}"), "last on the page, after the payment");
-  const report = code(read("app/decode/ScoreReport.tsx"));
-  const small = report.slice(at(report, "export function ScoreFoot("), at(report, "export function BookingPlace("));
-  assert.equal([...small.matchAll(/\{children\}/g)].length, 1);
-  assert.ok(at(small, "{children}") < at(small, "From your answers, not a diagnosis."), "above the standing line");
-  // The report itself knows nothing about a number: it draws what it is handed.
-  assert.doesNotMatch(report, /phone|sentTo|maskIndianMobile/i);
-});
-
-test("her number is shown masked, only on the visit she typed it, and goes nowhere else", () => {
-  assert.match(QUIZ, /const sentTo = resumed \? "" : maskIndianMobile\(sent\?\.digits \?\? ""\);/);
-  // Set from what she typed, in one place, and only when her result is on its way.
-  assert.deepEqual(
-    [...QUIZ.matchAll(/setSent\(([^;]*)\);/g)].map((m) => m[1]),
-    ["onItsWay ? { digits: phone10, at: startedAt } : null"],
-  );
+test("her number is not shown again after the gate, and goes nowhere else", () => {
+  assert.doesNotMatch(QUIZ, /Sent to WhatsApp|Wrong number|Change it/);
   // The page never asks the server for a number: a return link still reads a
   // first name and nothing else.
   const leads = QUIZ.slice(at(QUIZ, "fetch(`/api/leads/"), at(QUIZ, "fetch(`/api/lead-status"));
   assert.doesNotMatch(leads, /phone/i);
-  // Nothing about her number, masked or not, is pushed to the dataLayer or
-  // put in an address.
-  for (const m of QUIZ.matchAll(/pushDL\(\{[^}]*\}\)/g)) assert.doesNotMatch(m[0], /phone|sent|digits/i, m[0]);
-  assert.doesNotMatch(QUIZ, /(location|history)[^\n]*(phone|sentTo|digits)/);
+  // Nothing about her number is pushed to the dataLayer or put in an address.
+  for (const m of QUIZ.matchAll(/pushDL\(\{[^}]*\}\)/g)) assert.doesNotMatch(m[0], /phone|digits/i, m[0]);
+  assert.doesNotMatch(QUIZ, /(location|history)[^\n]*(phone|digits)/);
 });
 
-test("'Change it' returns to the gate, corrects the same lead, and is offered only while her result has not gone", () => {
-  const change = QUIZ.slice(at(QUIZ, "const changeNumber = () => {"), at(QUIZ, "const onKey ="));
-  assert.match(change, /if \(!sent \|\| Date\.now\(\) - sent\.at > NUMBER_CHANGE_WINDOW_MS\) \{ setChangeOpen\(false\); return; \}/);
-  assert.match(change, /setI\(QUESTIONS\.length\);/, "the gate's place, counted off the list");
-  // It mints nothing and sends nothing: the resubmit goes through submitGate,
-  // which reuses her lead id and her Lead event id (lib/decode-lead-once.test.ts).
-  assert.doesNotMatch(change, /setLeadId|leadEventIdRef|generateEventId|trackLead|pushDL|fetch\(|setGate\(/);
-  assert.match(QUIZ, /const NUMBER_CHANGE_WINDOW_MS = NUMBER_CHANGE_WINDOW_MINUTES \* 60_000;/);
-  // The window is timed from before the post, so it closes ahead of the
-  // server's own clock on her row.
-  assert.ok(at(GATE, "const startedAt = Date.now();") < at(GATE, "postWithBotCheck("));
-  // The control is drawn only while the window is open.
-  const line = QUIZ.slice(at(QUIZ, "<p className={s.sentTo}>"), QUIZ.indexOf("</p>", at(QUIZ, "<p className={s.sentTo}>")));
-  assert.ok(at(line, "{changeOpen && (") < at(line, "onClick={changeNumber}"));
-});

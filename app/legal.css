@@ -57,6 +57,10 @@
   max-width: 640px;
   margin: 8px auto;
 }
+/* Under the quiz, only while the payment (.co-form) is on the page. */
+body:not(:has(.co-form)) .legal-footer__pay {
+  display: none;
+}
 
 .consent-check {
   display: flex;

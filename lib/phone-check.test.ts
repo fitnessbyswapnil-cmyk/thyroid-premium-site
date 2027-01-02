@@ -6,13 +6,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  NUMBER_CHANGE_WINDOW_MINUTES,
   indianMobileDigits,
   isIndianMobile,
-  maskIndianMobile,
   phoneProblem,
 } from "./phone-check.ts";
-import { WELCOME_DELAY_MINUTES } from "./welcome-plan.ts";
 
 // ── The rule, both ways ─────────────────────────────────────────────────────
 
@@ -93,27 +90,4 @@ test("the reason for a refusal is a category, never the number", () => {
   assert.equal(phoneProblem("9999999999"), "repeated");
   assert.equal(phoneProblem("1111111111"), "repeated");
   for (const d of ["", "987654321", "5876543210", "9999999999"]) assert.doesNotMatch(phoneProblem(d), /\d/);
-});
-
-// ── Her number shown back ───────────────────────────────────────────────────
-
-test("the number is shown back as its first two and last two digits, and only when it passes", () => {
-  assert.equal(maskIndianMobile("9876543210"), "98xxxxxx10");
-  assert.equal(maskIndianMobile("6000000001"), "60xxxxxx01");
-  assert.equal(maskIndianMobile("9876543210").length, 10);
-  // Six of her ten digits never reach the screen.
-  assert.ok(!maskIndianMobile("9876543210").includes("765432"));
-  for (const bad of ["", "987654321", "5876543210", "9999999999", "98765 43210"]) {
-    assert.equal(maskIndianMobile(bad), "", JSON.stringify(bad));
-  }
-});
-
-// ── "Change it" closes before her result message can go ─────────────────────
-
-test("the change window ends at least two minutes before the queued result is sent", () => {
-  assert.ok(Number.isInteger(NUMBER_CHANGE_WINDOW_MINUTES) && NUMBER_CHANGE_WINDOW_MINUTES > 0);
-  assert.ok(
-    NUMBER_CHANGE_WINDOW_MINUTES + 2 <= WELCOME_DELAY_MINUTES,
-    "a correction made inside the window must reach her row before the result message is due",
-  );
 });

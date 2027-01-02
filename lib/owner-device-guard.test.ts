@@ -368,7 +368,7 @@ const VISITOR_KEYS = [
 function quizBody(): () => DL {
   const from = 'const res = await postWithBotCheck(bot, "/api/quiz-lead", ';
   const at = QUIZ.indexOf(from);
-  const end = QUIZ.indexOf(");\n      saved = res.ok;", at);
+  const end = QUIZ.indexOf(");\n      if (bot.enabled) counted =", at);
   assert.ok(at > 0 && end > at, "the quiz post is where this test looks for it");
   const names: DL = {
     id: LEAD_ID, gate: { name: " Asha " }, phone10: HER.phone, leadEventId: LEAD_ID, a: {},

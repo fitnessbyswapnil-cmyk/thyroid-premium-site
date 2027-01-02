@@ -104,7 +104,6 @@ test("a return visit draws no number until her row has answered, and none at all
   assert.ok(loading > 0 && loading < report, "the waiting screen returns before the report can be drawn");
   assert.doesNotMatch(between(QUIZ, "if (resumeLoading) {", "const bookingAnswers"), /ScoreReport|score100|shownHits/);
   assert.match(QUIZ, /\{!noScore && \(\s*<ScoreReport/, "no stored score: no card and no count");
-  assert.match(QUIZ, /\n\s*<ScoreFoot\b[^\n]*<\/ScoreFoot>\s*<\/Shell>/, "the standing line is said without it too");
   // Her taps are gone on a return visit, so the names of her signs are not drawn.
   assert.match(QUIZ, /markers=\{resumed \? null : ms\}/);
   // The count comes from her row when it holds one.

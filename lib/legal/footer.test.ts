@@ -87,7 +87,9 @@ const INTERNAL = ["/admin", "/admin/today", "/crm", "/crm/x", "/inbox", "/inbox/
   "/quiz-lab", "/quiz-lab/casefile", "/quiz-lab/consultation", "/quiz-lab/signature"];
 /** Pages the full footer's wording is checked on, and pages with the short line. */
 const FULL = ["/", "/privacy"];
-const SHORT = ["/decode", "/decode/quiz", "/premium-plans", "/premium-plans/x"];
+const SHORT = ["/decode", "/premium-plans", "/premium-plans/x"];
+/** Where she pays, under her score. */
+const PAYS = "/decode/quiz";
 
 test("the notice reads exactly as §2 of the developer instructions", () => {
   for (const p of FULL) assert.equal(paragraph(render(p), "legal-footer__notice"), NOTICE, p);
@@ -155,7 +157,7 @@ test("the copyright line takes its year from LEGAL_DETAILS", () => {
   }
 });
 
-test("/decode, its quiz and /premium-plans get one short line: Terms · Refunds · Privacy · Contact", () => {
+test("/decode and /premium-plans get one short line: Terms · Refunds · Privacy · Contact", () => {
   for (const p of SHORT) {
     const html = render(p);
     assert.equal(paragraph(html, "legal-footer__links"), "Terms · Refunds · Privacy · Contact", p);
@@ -175,6 +177,18 @@ test("/decode, its quiz and /premium-plans get one short line: Terms · Refunds 
   }
 });
 
+test("the quiz says what she accepts by paying above the same four links, only while the payment is on the page", () => {
+  const html = render(PAYS);
+  const sentence = '<p class="legal-footer__pay">By paying you accept the Terms and refund policy.</p>';
+  assert.ok(html.includes(sentence));
+  assert.equal(html.replace(sentence, ""), render("/decode"), "and nothing else differs");
+  for (const p of [...SHORT, ...FULL]) assert.ok(!render(p).includes("legal-footer__pay"), p);
+  const css = readFileSync(join(root, "app/legal.css"), "utf8");
+  assert.match(css, /body:not\(:has\(\.co-form\)\) \.legal-footer__pay \{\s*display: none;/);
+  // .co-form is the box the pay step stands in.
+  assert.match(readFileSync(join(root, "app/components/CallOffer.tsx"), "utf8"), /<div className="co-form">\{children\}<\/div>/);
+});
+
 test("the short line is all there is: no notice, no copyright line", () => {
   for (const p of SHORT) {
     const html = render(p);
@@ -187,7 +201,8 @@ test("only whole path segments get the short line; look-alike paths keep the ful
   const full = render("/");
   for (const p of ["/decode-x", "/decode-x/quiz", "/decoder", "/x/decode",
     "/premium-plans-x", "/premium-plans-x/y", "/premium-plansx", "/x/premium-plans"]) assert.equal(render(p), full, p);
-  assert.equal(render("/decode/quiz/x"), render("/decode"));
+  assert.equal(render("/decode/quiz/x"), render(PAYS));
+  assert.equal(render("/decode/quizzes"), render("/decode"));
   assert.equal(render("/premium-plans/x"), render("/decode"));
 });
 
