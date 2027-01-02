@@ -174,7 +174,7 @@ test("saved before 28-Dec-2026: she will discuss it at home, then says she decid
   }
 });
 
-test("the report answer is kept as yes or no, and only a kept no changes the offer", () => {
+test("the report answer is kept as yes or no, and only a kept no changes the report row", () => {
   const st = memStore(); const now = 1_800_000_000_000;
   assert.equal(recallNoReport(now, st), false, "nothing kept");
   rememberReport(false, now, st);

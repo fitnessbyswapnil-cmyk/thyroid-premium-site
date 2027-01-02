@@ -246,7 +246,8 @@ test("Lead: one tap is one push and one server send with the same id, whatever s
       amountStaysHere(answers.budget);
       questionStaysHere();
       assert.equal(posts[0].biggestChallenge, HERS.stored, "her row holds the stored value");
-      assert.deepEqual(recallHer(String(posts[0].leadId)), { question: HERS.stored, noReport: true }, "kept on this device under the lead id she posted");
+      assert.deepEqual(recallHer(String(posts[0].leadId)), { question: HERS.stored }, "kept on this device under the lead id she posted");
+      assert.equal(family.recallNoReport(), true, "and that she has no report, for the booked page");
     }
   }
 });

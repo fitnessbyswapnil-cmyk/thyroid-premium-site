@@ -442,6 +442,16 @@ export default function ScheduleClient({
             </div>
           ) : null}
 
+          {formErr && (
+            <p style={{ color: look.wrong, fontSize: small(13.5), marginBottom: 12, textAlign: "center" }}>{formErr}</p>
+          )}
+
+          {opening ? (
+            <p role="status" style={{ fontSize: small(14), color: look.soft, marginBottom: 12, textAlign: "center", lineHeight: 1.5 }}>
+              Opening your calendar…
+            </p>
+          ) : null}
+
           <div className={bare ? undefined : "call-pay"} style={bare ? undefined : { "--pay-bg": ctaBg ?? CORAL } as CSSProperties}>
             <PayStep
               leadId={leadId}
@@ -456,16 +466,6 @@ export default function ScheduleClient({
               onNoPay={noPay}
             />
           </div>
-
-          {formErr && (
-            <p style={{ color: look.wrong, fontSize: small(13.5), marginTop: 12, textAlign: "center" }}>{formErr}</p>
-          )}
-
-          {opening ? (
-            <p role="status" style={{ fontSize: small(14), color: look.soft, marginTop: 12, textAlign: "center", lineHeight: 1.5 }}>
-              Opening your calendar…
-            </p>
-          ) : null}
         </div>
 
         {rationaleTitle && !bare ? (

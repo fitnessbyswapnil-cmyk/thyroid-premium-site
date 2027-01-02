@@ -10,10 +10,10 @@ const PICTURE: Record<BookKey, string> = {
 
 /**
  * The picture of a book. Its width is set by the stylesheet of the place it
- * stands in. The title always stands beside it in words, so a screen reader
- * passes over the picture.
+ * stands in. The words beside it say what it is, so a screen reader passes
+ * over the picture. `now` loads it at once, for a place on the first screen.
  */
-export default function BookCover({ book }: { book: BookKey }) {
+export default function BookCover({ book, now = false }: { book: BookKey; now?: boolean }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img className="cvr" src={PICTURE[book]} alt="" width={502} height={754} loading="lazy" decoding="async" />;
+  return <img className="cvr" src={PICTURE[book]} alt="" width={502} height={754} loading={now ? "eager" : "lazy"} decoding="async" />;
 }

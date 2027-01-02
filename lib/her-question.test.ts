@@ -9,7 +9,7 @@ import { bookOf } from "./books.ts";
 import { HER_QUESTIONS, KEPT_KEY, KEPT_MAX_AGE_MS, TIRED, herQuestion, recallHer, rememberHer } from "./her-question.ts";
 
 const NOW = Date.UTC(2027, 0, 1);
-const NOTHING = { question: "", noReport: false };
+const NOTHING = { question: "" };
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -60,13 +60,13 @@ test("a question is found by its stored value only", () => {
   for (const other of ["", "Something else", null, undefined, 3, {}]) assert.equal(herQuestion(other), null);
 });
 
-test("what is remembered comes back for the same lead id, and a later part leaves the rest", () => {
+test("what is remembered comes back for the same lead id, and a write that names nothing leaves it", () => {
   const st = memory();
   assert.equal(recallHer("dq_1_test", NOW, st), null, "nothing kept yet");
   rememberHer("dq_1_test", { question: TIRED }, NOW, st);
-  assert.deepEqual(recallHer("dq_1_test", NOW, st), { question: TIRED, noReport: false });
-  rememberHer("dq_1_test", { noReport: true }, NOW + 1000, st);
-  assert.deepEqual(recallHer("dq_1_test", NOW + 1000, st), { question: TIRED, noReport: true });
+  assert.deepEqual(recallHer("dq_1_test", NOW, st), { question: TIRED });
+  rememberHer("dq_1_test", {}, NOW + 1000, st);
+  assert.deepEqual(recallHer("dq_1_test", NOW + 1000, st), { question: TIRED });
 });
 
 test("another lead id reads nothing, and does not inherit anything when it writes", () => {
@@ -76,8 +76,8 @@ test("another lead id reads nothing, and does not inherit anything when it write
   assert.equal(recallHer("", NOW, st), null);
   rememberHer("", { question: TIRED }, NOW, st);
   assert.equal(recallHer("dq_1_test", NOW, st)?.question, TIRED, "no lead id writes nothing");
-  rememberHer("dq_2_test", { noReport: true }, NOW, st);
-  assert.deepEqual(recallHer("dq_2_test", NOW, st), { ...NOTHING, noReport: true });
+  rememberHer("dq_2_test", {}, NOW, st);
+  assert.deepEqual(recallHer("dq_2_test", NOW, st), NOTHING);
   assert.equal(recallHer("dq_1_test", NOW, st), null);
 });
 
@@ -89,7 +89,7 @@ test("older than a week, or dated ahead of the clock: nothing", () => {
   assert.equal(recallHer("dq_1_test", NOW - 61_000, st), null);
 });
 
-test("an unreadable entry is nothing, and an unknown value in a good one is left out", () => {
+test("an unreadable entry is nothing, and an unknown value or part in a good one is left out", () => {
   for (const raw of ["{not json", "null", "[]", "3", '"text"', JSON.stringify({ leadId: "dq_1_test", question: TIRED })]) {
     const st = memory();
     st.setItem(KEPT_KEY, raw);
@@ -98,6 +98,9 @@ test("an unreadable entry is nothing, and an unknown value in a good one is left
   const st = memory();
   st.setItem(KEPT_KEY, JSON.stringify({ leadId: "dq_1_test", at: NOW, question: "Something else", noReport: 1 }));
   assert.deepEqual(recallHer("dq_1_test", NOW, st), NOTHING);
+  // An older entry, where the report answer stood beside her question.
+  st.setItem(KEPT_KEY, JSON.stringify({ leadId: "dq_1_test", at: NOW, question: TIRED, noReport: true }));
+  assert.deepEqual(recallHer("dq_1_test", NOW, st), { question: TIRED });
 });
 
 test("private mode: no store, or one that refuses, never throws", () => {

@@ -250,6 +250,8 @@ class Visit {
       addEventListener: (name: string, fn: (e: { persisted: boolean }) => void) => { if (name === "pageshow") this.shown.push(fn); },
       removeEventListener: (name: string, fn: unknown) => { if (name === "pageshow") this.shown = this.shown.filter((x) => x !== fn); },
       open: (to: string) => { this.tried.push(to); return null; },
+      matchMedia: () => ({ matches: false }),
+      setInterval: (fn: () => void, ms: number) => setInterval(fn, ms), clearInterval: (timer: NodeJS.Timeout) => clearInterval(timer),
     });
     put("navigator", { userAgent: o.phone ?? "Mozilla/5.0 (Linux; Android 14) Chrome/130" });
     put("document", {
@@ -791,7 +793,7 @@ test("the server could not tie her time to her fee: Cal.com's calendar, with her
 test("her fee is not open any more when she taps: that state's own screen, and no order is made here", async () => {
   for (const [answer, words] of [
     [{ state: "expired" }, /was not used within 30 days/], [{ state: "booked" }, /You already have a call booked\./],
-    [{ state: "checking" }, /We are checking your payment/], [{ state: "not_paid", askThyroid: false }, /Payment not complete/], [PAY, /After this call, you stop guessing\./],
+    [{ state: "checking" }, /We are checking your payment/], [{ state: "not_paid", askThyroid: false }, /Payment not complete/], [PAY, /We find what to fix first\./],
   ] as [FeeState, RegExp][]) {
     const v = await visit({ query: FROM_LINK, device: HERS, answers: [{ state: "open", paid: true }, answer], order: [answer] });
     await v.book("7:00 PM");
@@ -873,11 +875,15 @@ test("nothing is booked when the server does not say that a time is being booked
 
 test("the pay screen shows the time she picked in another browser, and the button does not ask for one", async () => {
   const v = await visit({ query: FROM_LINK, answers: [{ ...PAY, picked: START }] });
-  assert.equal(v.named("CallOffer")!.time, "Thursday, 31 December, 11:00 AM");
+  const time = "Thursday, 31 December, 11:00 AM";
+  assert.equal(v.named("CallOffer")!.time, time);
+  assert.ok(flat(v).includes(`${THIS_TIME} ${time}`), v.text);
+  assert.ok(v.masked.includes(time), "masked in session recordings");
   assert.equal(v.pay!.timePicked, true);
   assert.deepEqual(v.pay!.chosen(), { slot: START }, "and that time goes with the order");
   const none = await visit({ query: FROM_LINK, answers: [PAY] });
   assert.deepEqual([none.pay!.timePicked, none.pay!.chosen(), none.named("CallOffer")!.time], [false, { slot: "" }, ""]);
+  assert.ok(!flat(none).includes(THIS_TIME), none.text);
 });
 
 test("the time was taken before she paid: it leaves the screen and the next tap, and one line says so", async () => {
@@ -885,10 +891,12 @@ test("the time was taken before she paid: it leaves the screen and the next tap,
   for (const books of [true, false]) {
     const v = await visit({ query: FROM_LINK, books, answers: [{ ...PAY, picked: START }] });
     assert.ok(!v.text.includes(line));
+    assert.ok(v.text.includes("31 December") && v.text.includes(THIS_TIME), v.text);
     v.pay!.onTimeTaken();
     await v.settle();
     assert.ok(v.text.includes(line));
-    assert.ok(!v.text.includes("31 December"), v.text);
+    assert.ok(!v.text.includes("31 December") && !v.text.includes(THIS_TIME), v.text);
+    assert.ok(flat(v).includes(OFFER), v.text);
     assert.deepEqual([v.pay!.timePicked, v.pay!.chosen()], [false, { slot: "" }]);
     assert.equal(v.calendar, null);
   }
@@ -910,8 +918,10 @@ test("the pay screen shows her question when this device knows it, masked, and n
     for (const { stored, ask } of HER_QUESTIONS) {
       const v = await visit({ query: FROM_LINK, books, question: stored, answers: [PAY] });
       assert.equal(v.named("CallOffer")!.asked, ask);
-      assert.ok(v.text.includes(`You asked\n${ask}\n${OFFER}`), v.text);
-      assert.ok(v.masked.includes(ask), ask);
+      assert.ok(flat(v).includes(`“${ask}” ${ANSWERED}`), v.text);
+      assert.ok(!flat(v).includes(OFFER), v.text);
+      assert.equal(v.text.split(ask).length, 2, "it stands there once");
+      assert.ok(v.masked.includes(`“${ask}”`), ask);
     }
     // Nothing kept, a value that is no question, what was kept for another lead id, and a time kept for her.
     for (const o of [
@@ -922,7 +932,8 @@ test("the pay screen shows her question when this device knows it, masked, and n
     ] as VisitOptions[]) {
       const v = await visit({ ...o, books });
       assert.ok(v.pay);
-      assert.ok(!v.text.includes("You asked"), v.text);
+      assert.ok(!flat(v).includes(ANSWERED) && !v.text.includes("“"), v.text);
+      assert.ok(flat(v).includes((o.answers![0] as Obj).picked ? THIS_TIME : OFFER), v.text);
       for (const { ask } of HER_QUESTIONS) assert.ok(!v.text.includes(ask), ask);
     }
   }
@@ -1116,8 +1127,13 @@ test("the page sends no Purchase, and reads no other event", () => {
 
 /** A page's words on one line. */
 const flat = (v: Visit) => v.text.replace(/\s+/g, " ");
-const OFFER = "After this call, you stop guessing.";
-const OFFER_BOOKS = "With your call: 4 PDF books";
+/** The heading of the offer: her question unknown, known, and a time kept for her. */
+const OFFER = "On your 60-minute call We find what to fix first.";
+const ANSWERED = "We answer it on your 60-minute call.";
+const THIS_TIME = "This time is yours once you pay.";
+const OFFER_BOOKS = "4 PDF books come with your call";
+/** The pictures of the books that slide by. */
+const covers = (v: Visit) => (v.named("BookSlides") ? v.elements("BookSlides").filter((el) => el.type === "img").length : 0);
 const SHELF = "Your 4 PDF books are open";
 /** The heading over the one book she reads before the call. */
 const FIRST = "Before our call";
@@ -1129,15 +1145,8 @@ test("pay with the books offered: the offer with the pay step in it, drawn once"
   assert.deepEqual([v.pay!.leadId, v.pay!.askThyroid], [LEAD, true]);
   assert.ok(flat(v).includes(OFFER) && flat(v).includes(OFFER_BOOKS), v.text);
   assert.ok(v.text.includes(payReason("call_time")));
-  for (const text of v.drawn) assert.equal(text.includes(OFFER), text.includes(OFFER_BOOKS), "the offer without books was drawn first");
-});
-
-test("pay with the books offered: what she said in the quiz about her report picks the second row of the table", async () => {
-  for (const noReport of [true, false, undefined]) {
-    const v = await visit({ query: FROM_LINK, books: true, noReport, answers: [PAY] });
-    assert.equal(v.text.includes("You know which tests to ask your doctor about"), noReport === true);
-    assert.equal(v.text.includes("You know what your numbers mean"), noReport !== true);
-  }
+  assert.equal(covers(v), 4);
+  for (const text of v.drawn) assert.equal(text.includes("We find what to fix first."), text.includes(OFFER_BOOKS), "the offer without books was drawn first");
 });
 
 test("pay with the books offered, and hers already: the call alone is sold, and her books stand below, or above it once her call is over", async () => {
@@ -1146,6 +1155,7 @@ test("pay with the books offered, and hers already: the call alone is sold, and 
     assert.equal(v.named("CallOffer")!.books, false);
     assert.ok(flat(v).includes(OFFER) && v.pay);
     assert.ok(!flat(v).includes(OFFER_BOOKS), v.text);
+    assert.equal(v.named("BookSlides"), null);
     assert.equal(openButtons(v), 4);
     const over = (answer as { why?: string }).why === "call_time";
     assert.equal(flat(v).indexOf(SHELF) < flat(v).indexOf(OFFER), over);
@@ -1167,7 +1177,8 @@ test("pay with the books offered, and no pay button left: nothing is sold any mo
     await v.settle();
     assert.equal(v.named("CallOffer")!.over, true);
     assert.ok(v.pay, "the pay step stays: it says why");
-    assert.ok(!v.text.includes(CALL_FEE_TEXT) && !v.text.includes(OFFER) && !flat(v).includes("1-to-1 with me"), v.text);
+    assert.ok(!v.text.includes(CALL_FEE_TEXT) && !flat(v).includes(OFFER) && !flat(v).includes(OFFER_BOOKS) && !v.text.includes("60-minute"), v.text);
+    assert.equal(v.named("BookSlides"), null);
   }
 });
 
@@ -1179,7 +1190,8 @@ test("pay with the books not offered, or no answer about them: the call alone", 
       assert.equal(v.pay, null, "nothing to pay with before the screen is known");
       await v.wait(BOOKS_WAIT_MS);
     }
-    assert.ok(flat(v).includes(OFFER) && !flat(v).includes(OFFER_BOOKS), String(books));
+    assert.ok(flat(v).includes(OFFER) && !v.text.includes("PDF books"), String(books));
+    assert.equal(v.named("BookSlides"), null, String(books));
     assert.equal(v.named("CallOffer")!.books, false);
     assert.ok(v.pay);
     await v.wait(ANSWER_MS);

@@ -58,7 +58,6 @@ export const herQuestion = (stored: unknown): HerQuestion | null =>
 export type Kept = {
   /** The stored value of her question. */
   question: string;
-  noReport: boolean;
 };
 
 export const KEPT_KEY = "decode_her_question";
@@ -74,17 +73,14 @@ export function recallHer(leadId: string, now: number = Date.now(), store: Store
   try {
     const v = JSON.parse(store?.getItem(KEPT_KEY) ?? "null") as (Partial<Kept> & { leadId?: unknown; at?: unknown }) | null;
     if (!v || !leadId || v.leadId !== leadId || typeof v.at !== "number" || now - v.at > KEPT_MAX_AGE_MS || v.at > now + 60_000) return null;
-    return {
-      question: herQuestion(v.question)?.stored ?? "",
-      noReport: v.noReport === true,
-    };
+    return { question: herQuestion(v.question)?.stored ?? "" };
   } catch { return null; }
 }
 
 /** Keeps what is given and leaves the rest as it was for this lead id. Never throws. */
 export function rememberHer(leadId: string, what: Partial<Kept>, now: number = Date.now(), store: Store | null = deviceStore()): void {
   if (!leadId) return;
-  const was = recallHer(leadId, now, store) ?? { question: "", noReport: false };
+  const was = recallHer(leadId, now, store) ?? { question: "" };
   try {
     store?.setItem(KEPT_KEY, JSON.stringify({ ...was, ...what, leadId, at: now }));
   } catch { /* private mode, quota */ }

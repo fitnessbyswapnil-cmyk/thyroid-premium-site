@@ -4,16 +4,16 @@
  * built only from her quiz answers. Nothing here mentions lab results or a
  * price.
  *
- * The signs and their one-line reasons are the ones her result screen showed
- * her (the quiz's markers, app/decode/ScoreReport.tsx WHY). A test holds the
- * copies identical, so the snapshot never tells her something her score did not.
+ * The signs are the quiz's own markers (markers() in app/decode/DecodeQuiz.tsx),
+ * each with one line on why it is worth looking at. A test holds the labels
+ * identical.
  */
 import type { LeadAnswers } from "./lead-score-100.ts";
 import { TIRED, herQuestion } from "./her-question.ts";
 
 export type Sign = { label: string; why: string };
 
-/** The quiz's seven signs, in the quiz's order, each with its result-screen line. */
+/** The quiz's seven signs, in the quiz's order, each with its line. */
 export const SIGNS: ReadonlyArray<{ label: string; why: string; hit: (a: LeadAnswers) => boolean }> = [
   { label: "A thyroid diagnosis", why: "The plan has to be built for the thyroid.", hit: (a) => !!a.diagnosis?.startsWith("Yes") },
   { label: "Weight stuck even on the tablet", why: "The tablet treats the report. It does not always move the weight.", hit: (a) => a.diagnosis === "Yes, hypothyroid and on medication" },

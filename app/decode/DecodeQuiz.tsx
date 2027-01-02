@@ -21,8 +21,8 @@
  * die. The first question is the one she wants answered (lib/her-question.ts):
  * the payment page puts the book that fits it first, and he reads it before the call.
  *
- * AFTER HER SCORE. The payment stands straight under it, with the 4 books
- * (CallOffer, app/lib/pricing.ts). She picks her time after paying, on
+ * AFTER HER SCORE. Her score, the 4 books and the payment stand on one phone
+ * screen (ScoreReport, CallOffer, app/lib/pricing.ts). She picks her time after paying, on
  * /session-booked. FunnelSteps on top says where she is. Every
  * woman becomes a lead, sees her score and may book. While a gate is on
  * (GATES in lib/decode-gate.ts; both are off since 2-Jan-2027), two answers show
@@ -64,7 +64,7 @@ import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
-import ScoreReport, { BookingPlace, COACHING_LINE } from "./ScoreReport";
+import ScoreReport, { BookingPlace, ScoreFoot } from "./ScoreReport";
 import { FIRST_QUESTION } from "./first-question";
 import { useTurnstile, TurnstileBox, postWithBotCheck, leadCounted, loadTurnstile } from "@/app/components/TurnstileWidget";
 import { scoreLead } from "@/lib/lead-scoring";
@@ -89,11 +89,12 @@ import { clearProgress, loadProgress, saveProgress } from "@/lib/decode-quiz-pro
 import { parseResumeScore, pickResumeScore } from "@/lib/decode-resume";
 import { leadLinkSnippet, linkParams } from "@/lib/lead-link";
 import { clearFirstAnswer, firstAnswerStore, readFirstAnswer } from "@/lib/first-answer";
-import { recallNoReport, rememberMoneyDecision, rememberReport } from "@/lib/booked-page-family";
+import { rememberMoneyDecision, rememberReport } from "@/lib/booked-page-family";
 import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
 import { NUMBER_CHANGE_WINDOW_MINUTES, indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
 import { BOOKS_WAIT_MS, booksOn } from "@/lib/book-shelf";
 import { HER_QUESTIONS, herQuestion, recallHer, rememberHer, type Kept } from "@/lib/her-question";
+import { zoneOf } from "@/lib/score-card";
 import CallOffer from "@/app/components/CallOffer";
 import FunnelSteps from "@/app/components/FunnelSteps";
 import type { NoPay } from "@/app/schedule/PayStep";
@@ -308,13 +309,12 @@ const GATE_AGREE = quizGateLabelParts();
 /** How long "Change it" stays under her score (lib/phone-check.ts). */
 const NUMBER_CHANGE_WINDOW_MS = NUMBER_CHANGE_WINDOW_MINUTES * 60_000;
 const READING_LINE = "Reading your answers";
-/** The one sentence a screen reader hears on the score screen. The dial, its
- *  moving words and the counting number are silent. */
-const scoreSentence = (score100: number, signs: number) =>
-  `Your score is ${score100} of 100. ${signs === 0 ? "No signs found." : signs === 1 ? "1 sign slows fat loss." : `${signs} signs slow fat loss.`}`;
+/** The one sentence a screen reader hears when the score screen comes. */
+const scoreSentence = (score100: number) =>
+  `Your score is ${score100} of 100, ${zoneOf(score100).toLowerCase()}. Lower is better.`;
 /** How long the page waits for the open call times before it shows none. */
 const FREE_TIMES_TIMEOUT_MS = 6000;
-/** A returning woman whose row holds no score: no gauge, no count, these
+/** A returning woman whose row holds no score: no card, no count, these
  *  words instead. The last sentence is said only when a booking follows. */
 const welcomeBackLine = (name: string, canBook: boolean) =>
   `${name ? `Welcome back, ${name}.` : "Welcome back."} Your result is saved.${canBook ? " Book your call below." : ""}`;
@@ -443,23 +443,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   // (talksAtHomeFirst). A fresh quiz starts without it.
   const [talked, setTalked] = useState(false);
   const timesAsked = useRef(false);
-  // The 4 books on the payment page (CallOffer). `offer`: a
-  // clear yes from /api/books that came before she reached the card; it then
-  // stays for the visit. `offerOver`: she has no pay button any more.
-  // `booksHeard`: /api/books has answered, or its time is up.
+  // The 4 books beside the payment (CallOffer). `offer`: a clear yes from
+  // /api/books in time; it stays for the visit. `offerOver`: she has no pay
+  // button any more. `booksHeard`: /api/books has answered, or its time is up.
   const [offer, setOffer] = useState(false);
   const [booksHeard, setBooksHeard] = useState(false);
   const booksAsked = useRef(false);
   const [offerOver, setOfferOver] = useState(false);
-  const formReached = useRef(false);
-  const reachForm = useCallback(() => { formReached.current = true; }, []);
-  // "Next" under her score.
-  const toBooking = useCallback(() => {
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const place = document.getElementById("next-step");
-    place?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
-    place?.focus({ preventScroll: true });
-  }, []);
 
   // Resume link from WhatsApp: /decode/quiz?leadId=<id> reopens her result
   // and the booking, nothing asked twice. The link carries her lead id only;
@@ -667,7 +657,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     if (nurtured && !already) pushDL({ event: "decode_gate_nurture" });
   }, [nurtured, already]);
 
-  const hasReport = a.report?.startsWith("Yes");
   const ms = done ? markers(a) : [];
   const hits = ms.filter((m) => m.hit).length;
   // Out of 100, as asked. Equally-weighted markers; the list under the
@@ -683,12 +672,12 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     : resumeHits != null && resumeHits <= MARKER_COUNT ? resumeHits
     : Math.round((resumeScore / 100) * MARKER_COUNT);
   // A return visit, split three ways: her row has not answered yet (draw no
-  // number), it answered with no score (the welcome-back line, no gauge), or
+  // number), it answered with no score (the welcome-back line, no card), or
   // the score is known (the report, as on the day).
   const resumeLoading = resumed && !statusLoaded;
   const noScore = resumed && statusLoaded && resumeScore == null;
   const booking = done && !already && !gatedOut && !moneyGated;
-  // What sits under the score picture: the payment; the "when you can start
+  // What sits under the score card: the payment; the "when you can start
   // within 30 days" line; or nothing.
   const mode = booking ? "book" : gatedOut && !already ? "later" : "plain";
   // Whether any call time is open, asked once: at the gate, so the answer is
@@ -718,12 +707,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     if (!wantBooks || booksAsked.current) return;
     booksAsked.current = true;
     void booksOn(BOOKS_WAIT_MS).then((on) => {
-      if (on && !formReached.current) setOffer(true);
+      if (on) setOffer(true);
       setBooksHeard(true);
     });
   }, [wantBooks]);
-  // On her link the payment waits for the answer about the books, so it is drawn once.
-  const cardWaits = resumed && !booksHeard;
+  // The payment waits for the answer about the books, so it is drawn once. It
+  // is asked for at the gate, so she rarely waits.
+  const cardWaits = !booksHeard;
   // With no open time left her score says so and the payment goes. With no score
   // on the screen it stays, and its pay step says it.
   const noPay = useCallback((why: NoPay) => {
@@ -825,10 +815,10 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     // home", offered until 28-Dec-2026, was kept in its place; none of
     // today's budget answers is. Display only; never sent anywhere.
     rememberMoneyDecision(partnerAskedAfter(a) === "budget" ? a.budget : a.decision);
-    // Whether she has a thyroid report, for the offer on /session-booked.
+    // Whether she has a thyroid report, for the booked page.
     if (a.report) rememberReport(a.report.startsWith("Yes"));
     // Her question, for her link, the payment page and the booked page.
-    rememberHer(id, { question: a.pattern ?? "", noReport: !!a.report && !a.report.startsWith("Yes") });
+    rememberHer(id, { question: a.pattern ?? "" });
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
     // Clarity session tag (app/lib/clarity): the stage only, never her answers.
     clarityTag("funnel_stage", "quiz_completed");
@@ -881,7 +871,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             ? welcomeBackLine(resumeInit?.name ?? "", booking)
             : offerOver && noTimes
               ? "New times open soon."
-              : scoreSentence(score100, shownHits);
+              : scoreSentence(score100);
 
   /** The screen she is leaving, copied and slid out over the new one so the
    *  two pass each other. A still copy: inert, hidden from screen readers,
@@ -1025,13 +1015,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     return () => window.clearTimeout(t);
   }, [phase]);
 
-  // A resume link with a stored score: open at the top of the score picture, so
-  // the calendar comes into view on a short phone. Not if she has scrolled.
-  const showsSavedScore = resumed && statusLoaded && !noScore;
-  useLayoutEffect(() => {
-    if (showsSavedScore && window.scrollY === 0) stageRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
-  }, [showsSavedScore]);
-
   // After each new screen: bring its top into view if she had scrolled down
   // to tap, and put keyboard focus somewhere useful.
   useLayoutEffect(() => {
@@ -1040,7 +1023,8 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     const behavior: ScrollBehavior = reduced ? "instant" : "smooth";
     const stage = stageRef.current;
     if (phase === "score") {
-      stage?.scrollIntoView({ block: "start", behavior });
+      // The whole screen, from the steps to the pay button.
+      window.scrollTo({ top: 0, behavior });
     } else {
       const top = topRef.current ?? stage;
       if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start", behavior });
@@ -1196,15 +1180,16 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       leadScore: lead?.score,
       leadTier: lead?.tier,
     };
+    // Whether a pay button is hers now.
+    const canBook = booking && !noTimes && !offerOver;
     // The question she picked, and the book that fits it stands first. On her link
     // it is read from what this device kept.
     const q = herQuestion(resumed ? kept?.question : a.pattern);
-    const noReport = a.report ? !hasReport : kept?.question ? kept.noReport : recallNoReport();
     // Nothing to pay while her score asks her to talk at home first, while no
     // call time is open, or while the answer about the books is on its way.
     const payPlace = booking && !askTalk && !noTimes && !cardWaits ? (
-      <BookingPlace onReach={reachForm}>
-        <CallOffer heading="h1" asked={q?.ask} first={q?.book} books={offer} noReport={noReport} over={offerOver}>
+      <BookingPlace>
+        <CallOffer heading="h1" asked={q?.ask} first={q?.book} books={offer} over={offerOver}>
           <ScheduleClient
             wrapper="div"
             bare
@@ -1220,7 +1205,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     return (
       <Shell announce={announce} at={booking ? 2 : null}>
         {/* With a score this is only the point the page scrolls to: the top of
-            the score picture. Without one it holds the welcome-back line. */}
+            the score card. Without one it holds the welcome-back line. */}
         <div ref={stageRef} className={noScore ? `${s.stage} ${s.plain} ${s.scoreLine}` : undefined}>
           {noScore && (
             <h2 className={s.ask} data-ask>
@@ -1228,27 +1213,18 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             </h2>
           )}
         </div>
-        {/* No stored score on a return visit: no picture and no count at all. */}
+        {/* No stored score on a return visit: no card and no count at all. */}
         {!noScore && (
           <ScoreReport
             score100={score100}
             hits={shownHits}
-            total={MARKER_COUNT}
             markers={resumed ? null : ms}
+            canBook={canBook}
             mode={mode}
             noTimes={noTimes}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
-            onNext={payPlace && !offerOver ? toBooking : undefined}
             range={a.budget}
-            under={sentLine}
           />
-        )}
-        {/* The standing line the score card carries, said once on the return
-            visit that has no score card (9-Dec-2026, WP-A4). */}
-        {noScore && (
-          <p className="mx-auto mt-6 w-full max-w-[560px] text-left text-[length:var(--fs-2xs)] leading-[var(--lh-body)] text-[var(--t2)]">
-            {COACHING_LINE}
-          </p>
         )}
 
         {already ? (
@@ -1338,7 +1314,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
           null
         ) : gatedOut ? (
           // "Not now" on a return visit with no stored score: there is no
-          // picture to say it, so this card does. She said she is just
+          // score card to say it, so this one does. She said she is just
           // exploring. The calls are kept for women who are ready to start, so
           // there is no booking here: no scheduler and nothing to pay. She gets
           // the way back to /decode ("book from this page"), where she takes the
@@ -1375,6 +1351,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             </p>
           </div>
         ) : payPlace}
+        <ScoreFoot canBook={canBook}>{sentLine}</ScoreFoot>
       </Shell>
     );
   }

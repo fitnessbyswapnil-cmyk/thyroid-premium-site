@@ -1,98 +1,41 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { NURTURE_INSTAGRAM_URL, NURTURE_MONEY_RETURN_PATH } from "../../lib/decode-gate";
 import { OFFER_VIDEO } from "../../lib/call-videos";
+import { ZONES, chipsOf, zoneOf } from "../../lib/score-card";
 import TalkFirst from "./TalkFirst";
-import { startScale, type ScaleHandle } from "./score-scale";
 
 /**
- * The score screen: a dial from green to red around a flame.
+ * The score card: her score, the part of the bar it is in, and up to 3 of her
+ * signs by their short names (lib/score-card.ts). Everything is there at once;
+ * only the "You" marker slides, once.
  *
- * The flame is her fat burning. It opens full, then each sign found in her
- * answers shows its name, pushes the pointer to the right and shrinks the
- * flame. The pointer stops at her score. Holding the flame shows the goal.
- * Under the picture come the signs as chips with one line each, then what the
- * quiz hands over (below): half the answer to her question (AnswerBlock.tsx) and
- * the call times (TimePicker.tsx). Where the quiz asks for it, "Talk at home
- * first." (TalkFirst.tsx) stands after it until she asks for the times.
- *
- * The canvas is drawn by score-scale.ts. This file holds the words and what
- * she can tap. The look is in premium/score-scale.css.
+ * Under the card comes what the quiz hands over: the payment (CallOffer.tsx),
+ * or "Talk at home first." (TalkFirst.tsx) until she asks to book. The small
+ * print (ScoreFoot, below) is drawn last, after the payment. The look is in
+ * premium/score-scale.css.
  *
  * Nothing here is inferred: every sign is a tap she made in the quiz.
  */
 
 export type Marker = { label: string; hit: boolean };
 
-/** One plain line per sign, shown only for the signs found in her answers.
- *  Coaching language, no medical claims: nothing here says a marker IS the
- *  cause, only why it is worth looking at. */
-const WHY: Record<string, string> = {
-  "A thyroid diagnosis": "The plan has to be built for the thyroid.",
-  "Weight stuck even on the tablet": "The tablet treats the report. It does not always move the weight.",
-  "Stuck for more than a year": "A long plateau usually points to the plan.",
-  "Eating less did not move it": "Eating even less rarely moves it at this stage.",
-  "Already paid for help that did not hold": "Help that was not built around a thyroid tends not to last.",
-  "Ten kilos or more to lose": "At this size, a structured plan matters more than willpower.",
-  "In the age band where thyroid and hormones shift together": "After 40, thyroid and hormone changes often overlap.",
-};
-
-const DIAGNOSIS = "A thyroid diagnosis";
-
-/** The short name each sign carries on this screen, and its line where the
- *  picture needs its own words. Without a line, the sign shows its WHY. */
-const SIGN: Record<string, { short: string; line?: string }> = {
-  [DIAGNOSIS]: { short: "Thyroid diagnosis", line: "Your thyroid helps set how fast you burn energy." },
-  "Weight stuck even on the tablet": { short: "Stuck despite the tablet" },
-  "Stuck for more than a year": { short: "Stuck over a year" },
-  "Eating less did not move it": { short: "Eating less did not work", line: "Eating too little can slow your burning further." },
-  "Already paid for help that did not hold": { short: "Paid help did not last" },
-  "Ten kilos or more to lose": { short: "10 kg or more to lose" },
-  "In the age band where thyroid and hormones shift together": { short: "Over 40", line: "Muscle drops with age, and fat burning slows with it." },
-};
-
 /** The standing line on the desk's snapshot, and on the return visit that has
  *  no score to show (DecodeQuiz). Written once, here. */
 export const COACHING_LINE = "This is coaching. It does not replace your doctor or your medicine.";
 
-/** Where the picture is. `sign` and `sel` count in the order the signs are
- *  revealed, -1 for none. */
-type Picture = {
-  sign: number;
-  landed: number;
-  ended: boolean;
-  sel: number;
-  view: "score" | "goal" | "after";
-};
-const START: Picture = { sign: -1, landed: 0, ended: false, sel: -1, view: "score" };
-
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** The score whose picture has run to its end since the page loaded. Back from
- *  the payment page it is drawn finished, and what is under it does not wait. */
-let ended = "";
-
-function Face({ className, fill, mouth, ref }: { className: string; fill: string; mouth: string; ref: Ref<SVGSVGElement> }) {
-  return (
-    <svg ref={ref} viewBox="0 0 100 100" aria-hidden="true" className={className}>
-      <circle cx="50" cy="50" r="48" fill={fill} />
-      <ellipse cx="34" cy="41" rx="6.5" ry="9" fill="#0e0d0c" />
-      <ellipse cx="66" cy="41" rx="6.5" ry="9" fill="#0e0d0c" />
-      <path d={mouth} stroke="#0e0d0c" strokeWidth="7" strokeLinecap="round" fill="none" />
-    </svg>
-  );
-}
 
 type Props = {
   score100: number;
   hits: number;
-  /** How many signs there are in all: the length of the quiz's marker list. */
-  total: number;
   /** null when she came back from the WhatsApp link: the score survives, her taps do not. */
   markers: Marker[] | null;
+  /** false: she has no pay button, and the card only counts her signs. */
+  canBook: boolean;
   /** "book": she can book a call. "later": the way back for when she
-   *  can start. "plain": the picture alone. */
+   *  can start. "plain": the card alone. */
   mode: "book" | "later" | "plain";
   /** The calendar holds no free time: one line says so, and no payment follows. */
   noTimes?: boolean;
@@ -101,84 +44,11 @@ type Props = {
   talkFirst?: () => void;
   /** Her budget answer, for the message that block opens. Not shown here. */
   range?: string;
-  /** Takes her to the booking under the score. Given only while it stands there. */
-  onNext?: () => void;
-  /** One small line in the small print. */
-  under?: ReactNode;
 };
 
-/** A new score is a new picture, from the start. */
-export default function ScoreReport(props: Props) {
-  return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
-}
-
-function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, onNext, under }: Props) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const goodRef = useRef<SVGSVGElement>(null);
-  const badRef = useRef<SVGSVGElement>(null);
-  const railRef = useRef<HTMLDivElement>(null);
-  const handleRef = useRef<ScaleHandle | null>(null);
-  const [pic, setPic] = useState(START);
-  const me = `${score100}-${hits}`;
-  const [seen] = useState(() => ended === me);
-
-  // The signs found, in the order the picture reveals them: last in the list first.
-  const found = markers ? markers.filter((m) => m.hit).reverse() : null;
-  const signs = found ? found.length : hits;
-  const named = found !== null;
-  const names = found?.map((m) => SIGN[m.label]?.short ?? m.label);
-  const lines = found?.map((m) => SIGN[m.label]?.line ?? WHY[m.label] ?? "");
-  const diagnosed = found?.some((m) => m.label === DIAGNOSIS) ?? false;
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const handle = startScale(canvas, {
-      score: score100,
-      signs,
-      reduced: seen || reducedMotion(),
-      onSign: (sign) => setPic((x) => ({ ...x, sign })),
-      onStud: (sign) => setPic((x) => ({ ...x, landed: sign + 1, sel: named ? sign : -1 })),
-      onEnd: () => {
-        ended = me;
-        setPic((x) => ({ ...x, ended: true, sel: named && signs > 0 ? 0 : -1 }));
-      },
-      // The face at the pointer's end grows, the other one fades.
-      onFace: (p) => {
-        if (goodRef.current) {
-          goodRef.current.style.transform = `scale(${1.14 - 0.3 * p})`;
-          goodRef.current.style.opacity = String(1 - 0.5 * p);
-        }
-        if (badRef.current) {
-          badRef.current.style.transform = `scale(${0.84 + 0.3 * p})`;
-          badRef.current.style.opacity = String(0.5 + 0.5 * p);
-        }
-      },
-      onTapStud: (sign) => {
-        if (named) setPic((x) => ({ ...x, sel: sign }));
-      },
-    });
-    handleRef.current = handle;
-    return () => {
-      handle.stop();
-      handleRef.current = null;
-      setPic(START);
-    };
-  }, [score100, signs, named, me, seen]);
-
-  // The chosen sign: ring its stud and bring its chip to the middle of the row.
-  useEffect(() => {
-    handleRef.current?.light(pic.sel);
-    const rail = railRef.current;
-    const chip = rail?.children[pic.sel];
-    if (!rail || !chip) return;
-    const r = rail.getBoundingClientRect();
-    const c = chip.getBoundingClientRect();
-    rail.scrollTo({
-      left: rail.scrollLeft + c.left + c.width / 2 - (r.left + r.width / 2),
-      behavior: reducedMotion() ? "auto" : "smooth",
-    });
-  }, [pic.sel]);
+export default function ScoreReport({ score100, hits, markers, canBook, mode, noTimes, talkFirst, range }: Props) {
+  const zone = zoneOf(score100);
+  const chips = markers ? chipsOf(markers) : [];
 
   // The payment comes when she asks to book under "Talk at home first.": it gets
   // the focus, and the page glides until it is at the top.
@@ -194,109 +64,36 @@ function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, onNex
     pay?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }, [asking, mode]);
 
-  const hold = (on: boolean) => {
-    if (!pic.ended || !signs || on === (pic.view === "goal")) return;
-    handleRef.current?.peek(on);
-    setPic((x) => ({ ...x, view: on ? "goal" : "after" }));
-  };
-
-  const count = pic.sign + 1;
-  const head =
-    pic.view === "goal" ? "This is the goal."
-    : pic.ended ? (signs === 0 ? "No signs found." : signs === 1 ? "1 sign slows fat loss." : `${signs} signs slow fat loss.`)
-    : pic.sign < 0 ? "Full fat burning."
-    : names ? names[pic.sign]
-    : `${count} ${count === 1 ? "sign" : "signs"} found.`;
-  const sub =
-    !pic.ended || !signs ? ""
-    : pic.view === "goal" ? "Healthy thyroid. More fat burning."
-    : pic.view === "after" && mode !== "plain" ? "The call is where we plan the way there."
-    : "Hold the flame to see the goal.";
+  const line =
+    !canBook ? (hits === 0 ? "No signs found" : hits === 1 ? "1 sign found" : `${hits} signs found`)
+    : zone === "Low" ? "Few signs, still stuck? We find out why."
+    : markers ? "We start with these 3"
+    : "We go through it on your call.";
 
   return (
-    <div className={`scale-screen${seen || pic.ended ? " is-in" : ""}`} data-mode={mode}>
-      <h2 className="scale-top">Your thyroid quiz result</h2>
-
-      <div className="scale-stage scale-rise">
-        <canvas ref={canvasRef} className="scale-canvas" aria-hidden="true" />
-        {signs > 0 && (
-          <button
-            type="button"
-            className="scale-hold"
-            aria-label="Hold to see the goal"
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              hold(true);
-            }}
-            onPointerUp={() => hold(false)}
-            onPointerCancel={() => hold(false)}
-            onLostPointerCapture={() => hold(false)}
-            onKeyDown={(e) => {
-              if (e.key !== " " && e.key !== "Enter") return;
-              e.preventDefault();
-              if (!e.repeat) hold(true);
-            }}
-            onKeyUp={() => hold(false)}
-            onBlur={() => hold(false)}
-            onContextMenu={(e) => e.preventDefault()}
-          />
-        )}
-      </div>
-
-      <div className="scale-ends scale-rise">
-        <div>
-          <Face ref={goodRef} className="scale-face scale-face--good" fill="#22c476" mouth="M28 60Q50 84 72 60" />
-          <p><b className="scale-good">Healthy thyroid</b>More fat burning</p>
+    <div className="scale-screen" data-mode={mode}>
+      <div className="scale-card" data-clarity-mask="true">
+        <div className="scale-head">
+          <h2>Your thyroid score</h2>
+          <p className="scale-num">{score100}<span>/100</span></p>
         </div>
-        <div>
-          <p><b className="scale-bad">{diagnosed ? "Unhealthy thyroid" : "Stuck weight"}</b>Less fat burning</p>
-          <Face ref={badRef} className="scale-face scale-face--bad" fill="#ff5a4a" mouth="M30 74Q50 54 70 74" />
-        </div>
-      </div>
-
-      {/* The quiz's own live region speaks the score once, so this moving copy is silent. */}
-      <div className="scale-say scale-rise" aria-hidden="true" data-clarity-mask="true">
-        {/* A new key replays the entrance for each new headline. */}
-        <p key={head} className="scale-head">{head}</p>
-        <p className="scale-sub">{sub}</p>
-      </div>
-      <p className="sr-only" aria-live="polite">
-        {pic.view === "goal" ? "This is the goal. Healthy thyroid. More fat burning." : ""}
-      </p>
-
-      {/* Signs are radios, drawn as chips. */}
-      {names && lines && signs > 0 && (
-        <>
-          <div ref={railRef} className="scale-signs scale-rise" role="radiogroup" aria-label="Signs found in your answers" data-clarity-mask="true">
-            {names.map((name, n) => (
-              <label key={name} className={`scale-chip${n < pic.landed ? " is-in" : ""}`}>
-                <input
-                  type="radio"
-                  name="scale-sign"
-                  value={n}
-                  checked={pic.sel === n}
-                  onChange={() => setPic((x) => ({ ...x, sel: n }))}
-                  aria-describedby={`scale-line-${n}`}
-                />
-                <span>{name}</span>
-                <span id={`scale-line-${n}`} hidden>{lines[n]}</span>
-              </label>
-            ))}
+        {/* The quiz's own live region says which part it is, so the bar is silent. */}
+        <div aria-hidden="true">
+          <div className="scale-bar" style={{ "--at": score100 } as CSSProperties}>
+            <span className="scale-you">You</span>
+            <div className="scale-parts"><i /><i /><i /></div>
           </div>
-          <p className="scale-why scale-rise" data-clarity-mask="true">{lines[pic.sel] ?? ""}</p>
-        </>
-      )}
-
-      {onNext && (
-        <button type="button" className="scale-cta scale-next" onClick={onNext}>
-          Next: book your call
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v9.500M3.800 8.400L8 12.600l4.200-4.200" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        </button>
-      )}
+          <div className="scale-names">{ZONES.map((z) => (z === zone ? <b key={z}>{z}</b> : <span key={z}>{z}</span>))}</div>
+        </div>
+        <p className="scale-start">{line}</p>
+        {chips.length > 0 && (
+          <ul className="scale-chips" data-clarity-mask="true">{chips.map((c) => <li key={c}>{c}</li>)}</ul>
+        )}
+        <p className="scale-note">Lower is better. Not a diagnosis.</p>
+      </div>
 
       {/* His offer video, when the file exists: one closed row between the
-          score and the times. Nothing loads or plays until she opens it. */}
+          score and the payment. Nothing loads or plays until she opens it. */}
       {mode === "book" && OFFER_VIDEO && (
         <details className="scale-video">
           <summary>How the 90 days work</summary>
@@ -314,7 +111,7 @@ function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, onNex
       {mode === "later" && (
         <>
           <div className="scale-call">
-            <h3>{signs > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
+            <h3>{hits > 1 ? "Which one comes first?" : "What should you do next?"}</h3>
             <p>I answer that on the call, when you can start within 30 days.</p>
           </div>
           <div className="scale-go">
@@ -322,11 +119,6 @@ function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, onNex
               <span>Book when I am ready</span>
             </a>
           </div>
-        </>
-      )}
-
-      <div className="scale-foot">
-        {mode === "later" && (
           <a
             href={NURTURE_INSTAGRAM_URL}
             target="_blank"
@@ -336,28 +128,29 @@ function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, onNex
           >
             Follow @heal_thyroid_with_swapnil on Instagram
           </a>
-        )}
-        {under}
-        <p>From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.</p>
-      </div>
+        </>
+      )}
     </div>
   );
 }
 
-/** Around the booking card: where the page moves to for the payment.
- *  Drawn only for a booking: a gated woman (lib/decode-gate.ts) sees none.
- *  onReach runs when it has come up to the middle of her screen, or the focus is
- *  in it. */
-export function BookingPlace({ onReach, children }: { onReach?: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current || !onReach) return;
-    const seen = new IntersectionObserver((all) => { if (all.some((x) => x.isIntersecting)) onReach(); }, { rootMargin: "0px 0px -50% 0px" });
-    seen.observe(ref.current);
-    return () => seen.disconnect();
-  }, [onReach]);
+/** The small print, drawn last on the page. The children stand first: where her
+ *  score was sent. */
+export function ScoreFoot({ canBook, children }: { canBook: boolean; children?: ReactNode }) {
   return (
-    <div ref={ref} onFocus={onReach} id="next-step" tabIndex={-1} role="group" aria-label="Book your call" className="mt-6 text-left" style={{ scrollMarginTop: 12, outline: "none" }}>
+    <div className="scale-foot">
+      {children}
+      {canBook && <p>You can change your time up to 12 hours before the call.</p>}
+      <p>From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.</p>
+    </div>
+  );
+}
+
+/** Around the payment: where the page moves to for it. Drawn only for a
+ *  booking: a gated woman (lib/decode-gate.ts) sees none. */
+export function BookingPlace({ children }: { children: ReactNode }) {
+  return (
+    <div id="next-step" tabIndex={-1} role="group" aria-label="Book your call" className="text-left" style={{ scrollMarginTop: 12, outline: "none" }}>
       {children}
     </div>
   );

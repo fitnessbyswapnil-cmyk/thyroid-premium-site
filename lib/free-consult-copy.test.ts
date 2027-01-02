@@ -225,9 +225,14 @@ test("the quiz drops the ₹299 rationale and the paid-resume screen", () => {
   // separate. It types no amount.
   assert.doesNotMatch(live, /rationale(?:Title|Body)|What does it cost/);
   const pay = code(read("app/schedule/PayStep.tsx"));
-  assert.match(pay, /The <span style=\{\{ whiteSpace: "nowrap" \}\}>3-month<\/span> coaching is separate\./);
-  for (const part of [pay, code(read("app/components/CallOffer.tsx"))]) {
-    assert.doesNotMatch(part, /(?:₹|&#8377;|\bRs\.?|\bINR)\s*\d|\b\d+,\d{3}\b/);
+  assert.match(pay, />No refund if you do not join\. Coaching is separate\.<\/p>/);
+  // No part of the screen after her score types an amount: the fee is CALL_FEE_TEXT.
+  assert.match(pay, /`Book my call, \$\{CALL_FEE_TEXT\}`/);
+  for (const f of [
+    "app/schedule/PayStep.tsx", "app/schedule/ScheduleClient.tsx", "app/components/CallOffer.tsx", "app/components/BookSlides.tsx",
+    "app/components/BookCover.tsx", "app/decode/ScoreReport.tsx", "lib/score-card.ts", "app/session-booked/FeeScreen.tsx",
+  ]) {
+    assert.doesNotMatch(code(read(f)), /(?:₹|&#8377;|\bRs\.?|\bINR)\s*\d|\b\d+,\d{3}\b/, f);
   }
   assert.doesNotMatch(live, /that is the whole price|Only a few slots open/);
 });

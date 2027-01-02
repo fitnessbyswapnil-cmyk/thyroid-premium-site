@@ -44,10 +44,13 @@ test("the booked page: Confirm on WhatsApp first, then what she does before the 
   assert.ok(at[0] > 0 && at.every((n, i) => i === 0 || n > at[i - 1]), String(at));
 });
 
-test("the offer video on the score screen: only for a woman who can book, above the times, never by itself", () => {
+test("the offer video on the score screen: only for a woman who can book, between her score and the payment, never by itself", () => {
   assert.match(SCORE, /\{mode === "book" && OFFER_VIDEO && \(\s*<details className="scale-video">/);
-  assert.ok(SCORE.indexOf('className="scale-why') < SCORE.indexOf('className="scale-video"'), "below the score");
-  assert.ok(SCORE.indexOf('className="scale-video"') < SCORE.indexOf('className="scale-call"'), "above the times");
+  const at = ['className="scale-card"', 'className="scale-note"', 'className="scale-video"', 'className="scale-call"'].map((x) => SCORE.indexOf(x));
+  assert.ok(at[0] > 0 && at.every((n, i) => i === 0 || n > at[i - 1]), `below the whole card, above what follows it: ${at}`);
+  const quiz = code(read("app/decode/DecodeQuiz.tsx"));
+  const card = quiz.indexOf("<ScoreReport");
+  assert.ok(card > 0 && card < quiz.indexOf(") : payPlace}"), "the payment comes after the score");
   const video = SCORE.slice(SCORE.indexOf("<video"), SCORE.indexOf("/>", SCORE.indexOf("<video")));
   assert.match(video, /preload="none"/);
   assert.doesNotMatch(video, /autoPlay/i);

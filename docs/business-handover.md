@@ -108,7 +108,7 @@ Meta ad
   → /decode/quiz, 12 questions            QuizStart
   → GATE: name, WhatsApp number           Lead (browser + server), QuizComplete
   → no filter since 2-Jan-2027            every woman may pay and book (GATES in lib/decode-gate.ts, both off)
-  → score, "Next: book your call", and under it the payment with the 4 books
+  → one screen: her score, the 4 books, and the pay button
   → pays ₹199 on Cashfree                 nothing goes to Meta
   → /session-booked → our own picker      she picks a time; the server books it at Cal.com
   → /booking-confirmed + /api/cal-webhook Schedule (browser + server), first booking of a paid fee

@@ -222,12 +222,15 @@ test("the words she reads at the gate and under her score are the approved ones"
   assert.equal(words, "Sent to WhatsApp 98xxxxxx12. Wrong number? Change it.");
 });
 
-test("the line sits under the button, above the standing line, and only the quiz puts it there", () => {
+test("the line opens the small print, under the payment and above the standing line, and only the quiz puts it there", () => {
   assert.match(QUIZ, /const sentLine = sentTo \? \(\s*<p className=\{s\.sentTo\}>/);
-  assert.match(QUIZ, /<ScoreReport[\s\S]*?under=\{sentLine\}\s*\/>/);
+  assert.equal([...QUIZ.matchAll(/\{sentLine\}/g)].length, 1, "drawn once");
+  const foot = QUIZ.search(/<ScoreFoot\b[^\n]*>\{sentLine\}<\/ScoreFoot>\s*<\/Shell>/);
+  assert.ok(foot > at(QUIZ, ") : payPlace}"), "last on the page, after the payment");
   const report = code(read("app/decode/ScoreReport.tsx"));
-  // lib/score-screen.test.ts reads the order off the drawn page.
-  assert.equal([...report.matchAll(/\{under\}/g)].length, 1, "drawn once");
+  const small = report.slice(at(report, "export function ScoreFoot("), at(report, "export function BookingPlace("));
+  assert.equal([...small.matchAll(/\{children\}/g)].length, 1);
+  assert.ok(at(small, "{children}") < at(small, "From your answers, not a diagnosis."), "above the standing line");
   // The report itself knows nothing about a number: it draws what it is handed.
   assert.doesNotMatch(report, /phone|sentTo|maskIndianMobile/i);
 });
