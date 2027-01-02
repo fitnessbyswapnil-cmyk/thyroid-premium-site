@@ -2,7 +2,8 @@
  * lib/fbc.ts — the ONE place an fbc value is made (TRK-07).
  *
  * WHAT fbc IS. Meta ties an event to the ad she clicked through the `fbc`
- * field: "fb.<index>.<time the click id was first seen, ms>.<click id>". The
+ * field: "fb.<index>.<time the click id was first seen, ms>.<click id>", at
+ * times with one more short part that Meta's pixel script adds. The
  * click id is the `fbclid` on the address she landed with. Two things make the
  * value true: the click id is the one she arrived with, character for
  * character, and the time is when it was first seen, not when an event
@@ -58,8 +59,9 @@ export function wholeClickId(v: unknown): string {
 /** The click-id part of a real fbc value, "" for anything else. */
 export function fbcClickId(fbc: string | null | undefined): string {
   const clean = cleanFbc(fbc);
-  // The format allows no dot inside the click id, so it is what follows the last one.
-  return clean ? clean.slice(clean.lastIndexOf(".") + 1) : "";
+  // The format allows no dot inside the click id, so it is the fourth part.
+  // A fifth, when there is one, was added by Meta's pixel script.
+  return clean ? clean.split(".")[3] : "";
 }
 
 /**
@@ -80,7 +82,8 @@ export function fbcForSend(input: {
   if (stored) return stored;
   const id = wholeClickId(input.fbclid);
   const at = input.firstSeenMs;
-  if (!id || typeof at !== "number" || !Number.isFinite(at) || at <= 0) return null;
+  // A dot would end the click id early: Meta's own extra part is never made here.
+  if (!id || id.includes(".") || typeof at !== "number" || !Number.isFinite(at) || at <= 0) return null;
   return cleanFbc(`fb.1.${Math.floor(at)}.${id}`);
 }
 

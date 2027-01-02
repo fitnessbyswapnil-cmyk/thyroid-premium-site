@@ -188,6 +188,10 @@ test("only the IP, or only the user agent, is still a useful hint", async (t) =>
 test("fbc and fbp are kept only in Meta's own cookie format", () => {
   assert.equal(cleanFbc(FBC), FBC);
   assert.equal(cleanFbp(FBP), FBP);
+  for (const last of ["AQ", "AQECAQMB"]) {
+    assert.equal(cleanFbc(`${FBC}.${last}`), `${FBC}.${last}`, "with the part Meta's pixel script adds");
+    assert.equal(cleanFbp(`${FBP}.${last}`), `${FBP}.${last}`);
+  }
   for (const bad of ["", "IwAR3xYzAbCdEf", "fb.1.IwAR3x", "fb.1.123.IwAR", "fb.12.1796220900000.x", "fb.1.1796220900000.has space", "fb.1.1796220900000.<script>"]) {
     assert.equal(cleanFbc(bad), null, bad);
     assert.equal(cleanFbp(bad), null, bad);

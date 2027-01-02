@@ -94,10 +94,12 @@ export function cleanUa(ua: string | null | undefined): string | null {
 
 /**
  * Meta's cookie format, "fb.<subdomain index>.<creation time ms>.<value>":
- * fbc carries the fbclid as its value, fbp a random number. Anything else is
- * not kept, so a mangled value can never reach Meta from here.
+ * fbc carries the fbclid as its value, fbp a random number. Meta's own pixel
+ * script may add one more part at the end, of 2 or 8 characters, and that part
+ * belongs to the value: it is kept as it is. Anything else is not kept, so a
+ * mangled value can never reach Meta from here.
  */
-const META_COOKIE = /^fb\.\d\.\d{10,16}\.[A-Za-z0-9_-]+$/;
+const META_COOKIE = /^fb\.\d\.\d{10,16}\.[A-Za-z0-9_-]+(?:\.(?:[A-Za-z0-9_-]{2}|[A-Za-z0-9_-]{8}))?$/;
 
 export function cleanFbc(v: string | null | undefined): string | null {
   const s = String(v ?? "").trim();
