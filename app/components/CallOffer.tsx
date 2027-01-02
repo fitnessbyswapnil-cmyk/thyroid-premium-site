@@ -2,6 +2,7 @@ import localFont from "next/font/local";
 import { Fragment, type ReactNode } from "react";
 import { COACH_NAME } from "@/app/lib/authority";
 import { BOOKS, type BookKey } from "@/lib/books";
+import BookCover from "./BookCover";
 import "@/app/decode/premium/call-offer.css";
 
 /** The heading's face: the file and options /decode uses, so a page outside /decode loads the same one. */
@@ -20,8 +21,8 @@ const inPieces = (time: string) =>
 
 /**
  * What the call changes for her: her own question, today beside after the call,
- * who she talks to, then the form or the pay button handed in as children, and
- * the 4 books that come with it.
+ * who she talks to, the 4 covers in a small row, then the form or the pay button
+ * handed in as children, and the books in full.
  *
  * On a phone it is one column in that order, edge to edge. From 960px the books
  * stand on the left, and everything else on the right. It sets its own width
@@ -105,6 +106,11 @@ export default function CallOffer({ heading: Heading = "h2", time, asked, first,
               <li>Pick your day and time</li>
               <li>We talk for 60 minutes</li>
             </ol>
+          </div>}
+          {/* Hidden from 960px, where the books stand beside the button. */}
+          {!over && books && <div className="co-row">
+            <p>With your call: <span className="co-keep">4 PDF books</span></p>
+            <div className="co-covers">{shelf.map((b) => <BookCover key={b.key} book={b.key} />)}</div>
           </div>}
           {children}
         </div>
