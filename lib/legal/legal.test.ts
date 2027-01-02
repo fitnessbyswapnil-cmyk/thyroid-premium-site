@@ -11,9 +11,11 @@
  * test (e) rebuilds it from 1.0 so nothing else can differ.
  * Version 1.2 is a copy of 1.1 with the call fee; test (h) rebuilds it from
  * 1.1.
- * Version 1.3, the current one, is a copy of 1.2 with the line about the four
- * PDF books; test (j) rebuilds it from 1.2, and test (i) holds its amount,
- * hours and days to the code.
+ * Version 1.3 is a copy of 1.2 with the line about the four PDF books; test
+ * (j) rebuilds it from 1.2.
+ * Version 1.4, the current one, is a copy of 1.3 with a new clause 15.3; test
+ * (k) rebuilds it from 1.3, and test (i) holds its amount, hours and days to
+ * the code.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -30,6 +32,8 @@ import { TERMS_V1_2_MD, meta as termsMeta12 } from "./terms-v1-2.ts";
 import { REFUND_V1_2_MD, meta as refundMeta12 } from "./refund-v1-2.ts";
 import { TERMS_V1_3_MD, meta as termsMeta13 } from "./terms-v1-3.ts";
 import { REFUND_V1_3_MD, meta as refundMeta13 } from "./refund-v1-3.ts";
+import { TERMS_V1_4_MD, meta as termsMeta14 } from "./terms-v1-4.ts";
+import { REFUND_V1_4_MD, meta as refundMeta14 } from "./refund-v1-4.ts";
 import { CALL_FEE, CALL_FEE_TEXT } from "../../app/lib/pricing.ts";
 import { BOOKINGS_PER_FEE, DAY_MS, FEE_VALID_MS, FREE_CHANGE_MS, HOUR_MS } from "../call-fee.ts";
 
@@ -39,6 +43,7 @@ const VERSIONS: Record<string, { terms: string; refund: string; termsMeta: { ver
   "1.1": { terms: TERMS_V1_1_MD, refund: REFUND_V1_1_MD, termsMeta: termsMeta11, refundMeta: refundMeta11 },
   "1.2": { terms: TERMS_V1_2_MD, refund: REFUND_V1_2_MD, termsMeta: termsMeta12, refundMeta: refundMeta12 },
   "1.3": { terms: TERMS_V1_3_MD, refund: REFUND_V1_3_MD, termsMeta: termsMeta13, refundMeta: refundMeta13 },
+  "1.4": { terms: TERMS_V1_4_MD, refund: REFUND_V1_4_MD, termsMeta: termsMeta14, refundMeta: refundMeta14 },
 };
 
 const DOCS = [
@@ -50,6 +55,8 @@ const DOCS = [
   ["No-Refund Policy v1.2", REFUND_V1_2_MD],
   ["Terms of Service v1.3", TERMS_V1_3_MD],
   ["No-Refund Policy v1.3", REFUND_V1_3_MD],
+  ["Terms of Service v1.4", TERMS_V1_4_MD],
+  ["No-Refund Policy v1.4", REFUND_V1_4_MD],
 ] as const;
 
 const root = join(import.meta.dirname, "..", "..");
@@ -258,8 +265,8 @@ test("(d) versions, paths and the frozen v1.0 texts", () => {
     assert.equal(v.refundMeta.path, "/refund-policy");
   }
   // The current version is one of them, so the pages and the acceptance
-  // record name a text that exists. 1.3 since the four PDF books.
-  assert.equal(LEGAL_VERSION, "1.3");
+  // record name a text that exists. 1.4 since clause 15.3 says when each book opens.
+  assert.equal(LEGAL_VERSION, "1.4");
   assert.ok(VERSIONS[LEGAL_VERSION], `LEGAL_VERSION ${LEGAL_VERSION} has no text`);
   assert.equal(LEGAL_DETAILS.effectiveDate, LEGAL_EFFECTIVE_DATES[LEGAL_VERSION as LegalVersion], "LEGAL_DETAILS carries the current version's date");
   // Each text links the other at the path its page is served on.
@@ -340,7 +347,7 @@ test("(e) version 1.1 is version 1.0 with a listed set of changes, and nothing e
   // the Client Program Agreement or on the payment page. The call fee is the
   // only figure, from version 1.2 on.
   for (const [name, md] of DOCS) {
-    const text = /v1\.[23]$/.test(name) ? md.split(FEE_IN_TEXT).join("") : md;
+    const text = /v1\.[234]$/.test(name) ? md.split(FEE_IN_TEXT).join("") : md;
     assert.doesNotMatch(text.replace("₹[Amount]", ""), /₹|Rs\.?\s?\d|\d{2},\d{3}/, `${name}: no rupee figure in the text`);
   }
 });
@@ -378,7 +385,7 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
   assert.match(doc, /fillLegal\(md, legalDetailsFor\(version\)\)/);
   assert.doesNotMatch(doc, /fillLegal\(md\)/, "never the default (current) date");
   const current = slugOf(LEGAL_VERSION);
-  assert.equal(current, "v1-3");
+  assert.equal(current, "v1-4");
   const pages: [string, "terms" | "refund", string][] = [
     ["app/terms-of-service/page.tsx", "terms", current],
     ["app/refund-policy/page.tsx", "refund", current],
@@ -390,6 +397,8 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
     ["app/refund-policy/v1-2/page.tsx", "refund", "v1-2"],
     ["app/terms-of-service/v1-3/page.tsx", "terms", "v1-3"],
     ["app/refund-policy/v1-3/page.tsx", "refund", "v1-3"],
+    ["app/terms-of-service/v1-4/page.tsx", "terms", "v1-4"],
+    ["app/refund-policy/v1-4/page.tsx", "refund", "v1-4"],
   ];
   for (const [file, kind, slug] of pages) {
     const src = readSource(file);
@@ -405,18 +414,18 @@ test("(f) each version is filled with its own Effective Date, on its own page", 
 });
 
 test("(g) earlier versions stay readable: their own address, their own date, linked from the current page", () => {
-  // Clients who accepted v1.0, v1.1 or v1.2 are bound by it. Each text stays at its
-  // own address, and the page the footer links to shows the way there.
+  // Clients who accepted v1.0 to v1.3 are bound by it. Each text stays at its own
+  // address, and the page the footer links to shows the way there.
   for (const [main, other, title, otherTitle] of [
     ["terms-of-service", "refund-policy", "Terms of Service", "No-Refund Policy"],
     ["refund-policy", "terms-of-service", "No-Refund Policy", "Terms of Service"],
   ] as const) {
     const cur = readSource(`app/${main}/page.tsx`);
-    const copy = readSource(`app/${main}/v1-3/page.tsx`);
+    const copy = readSource(`app/${main}/v1-4/page.tsx`);
 
     // The current page: canonical is itself, and it links every earlier version.
     assert.match(cur, /canonicalPath: meta\.path,/, `${main}: canonical is the main URL`);
-    for (const [slug, version] of [["v1-2", "1.2"], ["v1-1", "1.1"], ["v1-0", "1.0"]]) {
+    for (const [slug, version] of [["v1-3", "1.3"], ["v1-2", "1.2"], ["v1-1", "1.1"], ["v1-0", "1.0"]]) {
       assert.ok(
         cur.includes(`{ lead: "Earlier version:", href: \`\${meta.path}/${slug}\`, label: "Version ${version} (archived copy)" }`),
         `${main}: links its v${version} copy`,
@@ -427,7 +436,7 @@ test("(g) earlier versions stay readable: their own address, their own date, lin
     // Each earlier copy: a different text from the main URL, so its canonical
     // is its own path; it points to the same version of the other policy,
     // and back to the current page.
-    const earlier = ["1.0", "1.1", "1.2"].map((version) => {
+    const earlier = ["1.0", "1.1", "1.2", "1.3"].map((version) => {
       const slug = slugOf(version);
       const old = readSource(`app/${main}/${slug}/page.tsx`);
       const code = old.replace(/^\s*\/\/.*$/gm, "");
@@ -446,11 +455,11 @@ test("(g) earlier versions stay readable: their own address, their own date, lin
       return old;
     });
 
-    // The v1.3 copy: the same text as the main page while v1.3 is current,
+    // The v1.4 copy: the same text as the main page while v1.4 is current,
     // so its canonical is the main URL.
-    assert.match(copy, /canonicalPath: meta\.path,/, `${main}/v1-3: canonical is the main URL while current`);
-    assert.match(copy, /seeAlso=\{\{ href: `\$\{(?:terms|refund)Meta\.path\}\/v1-3`,/, `${main}/v1-3: see also the v1.3 ${otherTitle}`);
-    assert.deepEqual([...new Set(copy.replace(/^\s*\/\/.*$/gm, "").match(/v1-\d/g))], ["v1-3"], `${main}/v1-3: nothing of another version in it`);
+    assert.match(copy, /canonicalPath: meta\.path,/, `${main}/v1-4: canonical is the main URL while current`);
+    assert.match(copy, /seeAlso=\{\{ href: `\$\{(?:terms|refund)Meta\.path\}\/v1-4`,/, `${main}/v1-4: see also the v1.4 ${otherTitle}`);
+    assert.deepEqual([...new Set(copy.replace(/^\s*\/\/.*$/gm, "").match(/v1-\d/g))], ["v1-4"], `${main}/v1-4: nothing of another version in it`);
 
     // All static: the text never changes per request.
     for (const src of [cur, ...earlier, copy]) {
@@ -477,7 +486,7 @@ test("the v1.1 Effective Date is 9 December 2026, and v1.0 keeps its own (LEG-08
   assert.equal(LEGAL_EFFECTIVE_DATES["1.0"], "1 January 2025");
 });
 
-/** The call fee as versions 1.2 and 1.3 state it, typed out: a published text keeps its figures when the code's change. */
+/** The call fee as versions 1.2 to 1.4 state it, typed out: a published text keeps its figures when the code's change. */
 const FEE_IN_TEXT = "₹199";
 /** The rules of the call fee, the same words in both texts. */
 const FEE_RULES =
@@ -567,4 +576,29 @@ test("(j) version 1.3 is version 1.2 with the line about the four PDF books, and
   // A later version takes effect later.
   const day = (d: string) => Date.parse(`${d} UTC`);
   assert.ok(day(LEGAL_EFFECTIVE_DATES["1.3"]) > day(LEGAL_EFFECTIVE_DATES["1.2"]), "v1.3 takes effect after v1.2");
+});
+
+test("(k) version 1.4 is version 1.3 with a new clause 15.3, and nothing else", () => {
+  const swapOnce = (text: string, from: string, to: string) => {
+    assert.equal(text.split(from).length - 1, 1, `expected exactly once in v1.3: ${from.slice(0, 60)}`);
+    return text.replace(from, () => to);
+  };
+  // Terms: the version number in its two places, as for 1.3.
+  let terms = TERMS_V1_3_MD;
+  terms = swapOnce(terms, "**Version:** 1.3\n", "**Version:** 1.4\n");
+  terms = swapOnce(terms, "(v1.3 dated [DD Month YYYY])", "(v1.4 dated [DD Month YYYY])");
+  assert.equal(TERMS_V1_4_MD, terms, "Terms v1.4 differs from v1.3 somewhere else");
+
+  // No-Refund Policy: the version number, and the owner's clause 15.3.
+  let refund = REFUND_V1_3_MD;
+  refund = swapOnce(refund, "**Version:** 1.3\n", "**Version:** 1.4\n");
+  refund = swapOnce(
+    refund,
+    "15.3 When the four PDF books are part of the Call Fee, they come with it once it is paid, and they stay with the User if the Call Fee is returned.\n",
+    "15.3 When the four PDF books are part of the Call Fee, the first opens once a time for the Consultation is booked, and the other three open after the Consultation. If the Call Fee is returned, or is not used within thirty (30) days, all four open and stay with the User.\n",
+  );
+  assert.equal(REFUND_V1_4_MD, refund, "Refund v1.4 differs from v1.3 somewhere else");
+
+  assert.equal(LEGAL_EFFECTIVE_DATES["1.3"], "30 December 2026");
+  assert.equal(LEGAL_EFFECTIVE_DATES["1.4"], "2 January 2027");
 });
