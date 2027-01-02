@@ -1,4 +1,4 @@
-/* Three steps in one line: done in gold with a tick, the one she is on filled,
+/* Four steps in one line: done in gold with a tick, the one she is on filled,
    the next ones quiet. The line between two steps turns gold once she is past it. */
 .steps.steps {
   --ink: #f7f3ea;
@@ -65,4 +65,29 @@ li[data-state="now"] .dot {
   border-color: var(--gold);
   background: var(--gold);
   color: var(--on);
+}
+/* A phone: four steps and the cross of the quiz stay on one line from 340px. */
+@media (max-width: 430px) {
+  .steps.steps li {
+    gap: 5px;
+    font-size: 14px;
+  }
+  .steps.steps li + li::before {
+    min-width: 4px;
+    flex-basis: 4px;
+    margin-inline: 5px 1px;
+  }
+  .steps .dot {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 359px) {
+  .steps.steps li {
+    font-size: 13px;
+  }
+  .steps .dot {
+    display: none;
+  }
 }

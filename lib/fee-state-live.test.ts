@@ -21,6 +21,7 @@ import { actOnFee, bookFee, cancelFee, feePhoneKey, moveFee, settlePaid, waiveFe
 import { LEGAL_VERSION } from "./legal/details.ts";
 import type { D1Database } from "./ledger.ts";
 import { brokenDb, testDb } from "./test-support/d1.ts";
+import { gatesOn } from "./test-support/gates-on.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -321,7 +322,7 @@ test("fee for a call: moved, cancelled early, cancelled late, missed, missed by 
 
   const late = await booked(HOUR_MS);
   await cancelFee(late.t.db, { uid: "bk_1", by: "her", now: NOW });
-  assert.deepEqual((await late.access({ leadId: LEAD })).reply, { state: "pay", askThyroid: false, why: "late_cancel", firstName: "Test", books: true, allowed: false });
+  assert.deepEqual((await late.access({ leadId: LEAD })).reply, { state: "pay", askThyroid: false, why: "late_cancel", firstName: "Test", books: true, booksAll: true, allowed: false });
 
   const missed = await booked(HOUR_MS);
   missed.at.now = NOW + 3 * HOUR_MS;
@@ -336,6 +337,27 @@ test("fee for a call: moved, cancelled early, cancelled late, missed, missed by 
   waived.at.now = NOW + FEE_VALID_MS;
   assert.equal(await waived.state(), "expired");
   assert.equal((await waived.order(TAP)).reply.state, "expired");
+});
+
+test("a call that is over keeps all 4 books open when she books again, also on the lead id of a new quiz", async () => {
+  const w = await world(HER, { ...HER, "Lead ID": OTHER });
+  const her = { leadId: LEAD, phoneKey: await feePhoneKey(PHONE) };
+  const books = async (leadId = LEAD) => {
+    const { state, books: on, booksAll } = (await w.access({ leadId })).reply as Record<string, unknown>;
+    return [state, on, booksAll];
+  };
+  assert.deepEqual(await books(), ["pay", undefined, undefined], "nothing before a fee");
+  await settlePaid(w.t.db, { orderId: orderId(), amount: CALL_FEE, paidAt: NOW, now: NOW, phoneKey: her.phoneKey });
+  assert.deepEqual(await books(), ["open", true, undefined]);
+  await bookFee(w.t.db, { ...her, uid: "bk_1", startMs: NOW + HOUR_MS, now: NOW });
+  assert.deepEqual(await books(), ["booked", true, undefined], "her call is ahead");
+  w.at.now = NOW + 3 * HOUR_MS;
+  assert.deepEqual(await books(), ["pay", true, true]);
+  const next = { ...her, leadId: OTHER };
+  await settlePaid(w.t.db, { orderId: orderId(OTHER, w.at.now), amount: CALL_FEE, paidAt: w.at.now, now: w.at.now, phoneKey: her.phoneKey });
+  assert.deepEqual(await books(OTHER), ["open", true, true]);
+  await bookFee(w.t.db, { ...next, uid: "bk_2", startMs: w.at.now + HOUR_MS, now: w.at.now });
+  assert.deepEqual(await books(OTHER), ["booked", true, true]);
 });
 
 test("she fills the quiz again on the same phone and says 'Not right now': the unused fee still opens the calendar", async () => {
@@ -416,7 +438,7 @@ test("her yes to the Terms is kept with the version, the time and the page, each
   assert.deepEqual(kept, [{ ...row, ip_address: "203.0.113.7" }, { ...row, ip_address: null }]);
 });
 
-test("the two filters hold on a direct call to the server; 'In a month or two' may pay", async () => {
+test("the two filters hold on a direct call to the server; 'In a month or two' may pay", gatesOn(async () => {
   for (const [cells, state] of [
     [{ Budget: "Not right now", "Gate Outcome": "nurture_money" }, "not_now"],
     [{ Timing: "Just exploring for now", "Gate Outcome": "nurture_timing" }, "not_now"],
@@ -427,7 +449,7 @@ test("the two filters hold on a direct call to the server; 'In a month or two' m
     assert.equal(r.reply.state, state, JSON.stringify(cells));
     assert.deepEqual([w.made.length, r.later], state === "ready" ? [1, 1] : [0, 0]);
   }
-});
+}));
 
 test("two taps are one order; two payments are one fee and one to give back; then no third order", async () => {
   const w = await world();

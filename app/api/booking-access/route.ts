@@ -8,7 +8,7 @@
  *
  * No auth: a lead id travels in WhatsApp links and page addresses. So the
  * answer holds her first name, whether her fee is paid, whether a fee of hers
- * opens the 4 books and the call time she picked at most, never a phone, an
+ * opens the 4 books and has done so before, and the call time she picked at most, never a phone, an
  * email or an answer she gave.
  */
 import { NextRequest, NextResponse } from "next/server";

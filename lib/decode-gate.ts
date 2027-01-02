@@ -17,8 +17,8 @@
  *
  * "nurture_money" (7-Dec-2026, owner approved: the M of Aakash Varma's PUMA
  * filter). The budget question asks how much she can invest in her coaching.
- * Since 28-Dec-2026 (owner) it offers three ranges and "Not right now"
- * (NURTURE_MONEY_ANSWER), which means she cannot pay for it at the moment. She
+ * It offers three ranges, "I'll decide on the call" and "Not right now"
+ * (NURTURE_MONEY_ANSWER). The last one means she cannot pay for it at the moment. She
  * still finishes the quiz, still gives her name and number, is still saved as a
  * lead and still sees her score. She is NOT offered the booking: a sales call
  * with a woman who has just said she cannot pay takes an hour of both their
@@ -64,6 +64,13 @@ export const NURTURE_MONEY_RETURN_PATH = "/decode";
 
 export type GateOutcome = "eligible" | "nurture_timing" | "nurture_money";
 
+/**
+ * Whether an answer keeps the booking back. Both are off since 2-Jan-2027
+ * (owner): every woman may pay the call fee and book, whatever she answered.
+ * With one on, her answer works as described above.
+ */
+export const GATES: { money: boolean; timing: boolean } = { money: false, timing: false };
+
 /** The timing answer that means "not now". Verbatim from the quiz. */
 export const NURTURE_TIMING_ANSWERS: readonly string[] = ["Just exploring for now"];
 
@@ -90,10 +97,10 @@ const norm = (v: string | null | undefined): string => (v ?? "").toString().trim
  * take the booking and the nudges away from a legacy lead, a
  * renamed option or a dropped field, and nobody would see it happen.
  */
-export function gateOutcome(answers: GateAnswers | null | undefined): GateOutcome {
-  if (norm(answers?.budget) === norm(NURTURE_MONEY_ANSWER)) return "nurture_money";
+export function gateOutcome(answers: GateAnswers | null | undefined, on: typeof GATES = GATES): GateOutcome {
+  if (on.money && norm(answers?.budget) === norm(NURTURE_MONEY_ANSWER)) return "nurture_money";
   const t = norm(answers?.timing);
-  if (t && NURTURE_TIMING_ANSWERS.some((a) => norm(a) === t)) return "nurture_timing";
+  if (on.timing && t && NURTURE_TIMING_ANSWERS.some((a) => norm(a) === t)) return "nurture_timing";
   return "eligible";
 }
 
@@ -104,6 +111,12 @@ export function gateOutcome(answers: GateAnswers | null | undefined): GateOutcom
 export function savedGate(saved: GateAnswers & { outcome?: string | null }): GateOutcome {
   if (norm(saved.timing) || norm(saved.budget)) return gateOutcome(saved);
   return normalizeGateOutcome(saved.outcome) || "eligible";
+}
+
+/** What her own device kept, under today's rule: an outcome whose gate is off holds nothing back. "" when there is none. */
+export function standingGate(kept: string | null | undefined, on: typeof GATES = GATES): GateOutcome | "" {
+  const was = normalizeGateOutcome(kept);
+  return (was === "nurture_money" && !on.money) || (was === "nurture_timing" && !on.timing) ? "eligible" : was;
 }
 
 /** Parse a Gate Outcome cell. "" for a legacy row that predates the column. */

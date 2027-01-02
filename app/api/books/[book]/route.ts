@@ -48,7 +48,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ book: st
   if (!book) return page(404, "This book was not found", "Your books are on your call page.", ids.leadId);
 
   const access = await booksAccess(ids, feeStateDeps());
-  if (access === "pay") return page(403, "Please pay for your call first", "The books open as soon as you pay.", ids.leadId);
+  if (access === "pay") return page(403, "Please pay for your call first", "Your first book opens when your call time is booked.", ids.leadId);
   const pdf = access === "open" ? await readBook(book.key) : null;
   if (!pdf) {
     if (access === "open") console.error(`[books] file not read: ${book.key}`);

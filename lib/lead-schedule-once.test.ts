@@ -385,8 +385,8 @@ test("Schedule: only the 60-minute call counts; a booking that names no event is
   assert.deepEqual(meta, [{ name: "Schedule", id: "schedule_bk_Test0013" }, { name: "Schedule", id: "schedule_bk_Test0014" }]);
 });
 
-test("Schedule: each of the four budget answers, on her row, leaves it one Schedule with the id schedule_<uid>", async () => {
-  assert.equal(BUDGET_ANSWERS.length, 4);
+test("Schedule: each of the five budget answers, on her row, leaves it one Schedule with the id schedule_<uid>", async () => {
+  assert.equal(BUDGET_ANSWERS.length, 5);
   for (const [n, budget] of BUDGET_ANSWERS.entries()) {
     win.dataLayer = []; meta = []; metaText = []; session.clear();
     const uid = `bk_Test001${n}`;

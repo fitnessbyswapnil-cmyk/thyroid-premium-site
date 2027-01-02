@@ -74,7 +74,7 @@ test("a shared decision stores whichever of the three she tapped", () => {
 //    ranges and "Not right now") ─────────────────────────────────────────────
 
 test("whatever she can invest, only a shared decision opens the question, straight after it", () => {
-  assert.equal(BUDGET_ANSWERS.length, 4);
+  assert.equal(BUDGET_ANSWERS.length, 5);
   assert.ok(!BUDGET_ANSWERS.includes(BUDGET_DISCUSS), "the budget question does not offer it");
   for (const budget of [...BUDGET_ANSWERS, ...OLDER]) {
     assert.equal(partnerAskedAfter({ budget }), null, budget);

@@ -146,12 +146,13 @@ the run and logs one line.
 
 **The ₹199 call fee (29-Dec-2026). Valid once the call fee is live.**
 The 60-minute call costs ₹199, paid on Cashfree before she picks a time. The path
-is quiz, two filters, score, payment, calendar, call. The
+is quiz, score, payment, calendar, call. The
 amount is `CALL_FEE` in `app/lib/pricing.ts`; the rules are in `lib/call-fee.ts`.
 
-- **Two filters.** "Not right now" (money) and "Just exploring for now" (timing)
-  see no pay button. "In a month or two" may pay and book. The score turns nobody
-  away. Her newest finished quiz decides.
+- **No filter since 2-Jan-2027 (owner).** Every woman may pay and book, whatever
+  she answered. The switch is `GATES` in `lib/decode-gate.ts`, both off. With one
+  on, "Not right now" (money) or "Just exploring for now" (timing) sees no pay
+  button, and her newest finished quiz decides.
 - **The gate.** `/session-booked` opens the calendar only for a paid or waived fee
   (`lib/fee-state.ts`). Bookings made before the fee stay valid.
 - **Her picked time is booked on the fee she pays** (`lib/call-pick.ts`, D1

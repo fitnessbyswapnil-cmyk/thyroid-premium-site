@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BUDGET_20_TO_30, BUDGET_30_TO_50, BUDGET_50_PLUS, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS,
+  BUDGET_20_TO_30, BUDGET_30_TO_50, BUDGET_50_PLUS, BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ON_CALL, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS,
 } from "./budget-answers.ts";
 import { idealClientVerdict } from "./ideal-client.ts";
 import { scoreInvestment, scoreLead } from "./lead-scoring.ts";
@@ -40,7 +40,7 @@ const OLD: Row[] = [
   { answer: "I can invest ₹50,000", ideal: [true, true], tier: 30, booking: 26, desk: 25, rank: 3, short: "₹20k+" },
   { answer: "I can invest ₹30,000", ideal: [true, true], tier: 30, booking: 24, desk: 25, rank: 3, short: "₹20k+" },
   { answer: "I can invest ₹15,000", ideal: [false, false], tier: 15, booking: 17, desk: 12, rank: 2, short: "₹10–20k" },
-  { answer: "I'll decide on the call", ideal: [false, false], tier: 15, booking: 18, desk: 10, rank: 0, short: "Plan first" },
+  { answer: "I'll decide on the call", ideal: [false, false], tier: 15, booking: 18, desk: 10, rank: 0, short: "On the call" },
   // Still offered, unchanged. Only its label on the Leads list is its own.
   { answer: "Not right now", ideal: [false, false], tier: 0, booking: 18, desk: 0, rank: 0, short: "Not now" },
   // Older funnels.
@@ -78,7 +78,9 @@ const bookingWith = (budget: string) =>
 const deskAnswers = (budget: string): LeadAnswers => ({ budget, timing: "This month", ...REST });
 
 test("the table covers every answer the quiz offers now", () => {
-  assert.deepEqual([...NOW.map((r) => r.answer), BUDGET_NOT_NOW].sort(), [...BUDGET_ANSWERS].sort());
+  // "I'll decide on the call" came back on 2-Jan-2027: its row is the one under OLD.
+  assert.ok(OLD.some((r) => r.answer === BUDGET_ON_CALL));
+  assert.deepEqual([...NOW.map((r) => r.answer), BUDGET_ON_CALL, BUDGET_NOT_NOW].sort(), [...BUDGET_ANSWERS].sort());
 });
 
 test("every old and new budget answer, in all four models and on the Leads list", () => {

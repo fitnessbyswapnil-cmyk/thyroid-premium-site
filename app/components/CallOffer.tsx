@@ -96,11 +96,22 @@ export default function CallOffer({ heading: Heading = "h2", time, asked, first,
           </div>
         </div>}
 
-        <div className="co-form">{children}</div>
+        <div className="co-form">
+          {/* With a time kept for her, the heading holds it already. */}
+          {!over && !time && <div className="co-next">
+            <h3 className="co-sub">What happens next</h3>
+            <ol role="list">
+              <li>Pay for your call</li>
+              <li>Pick your day and time</li>
+              <li>We talk for 60 minutes</li>
+            </ol>
+          </div>}
+          {children}
+        </div>
 
         {!over && books && <div className="co-library">
-          <h3 className="co-sub">Yours as soon as you pay: 4 PDF books</h3>
-          <p className="co-soft">They open on your phone. One page in each book we fill together on your call.</p>
+          <h3 className="co-sub">With your call: 4 PDF books</h3>
+          <p className="co-soft">They open on your phone. The first one opens when your time is booked. The other 3 open after our call.</p>
           {/* The 4 books in one picture. Each is named in the list below, so it has no words of its own. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="co-stage" src="/books/books-set.webp" alt="" width={1170} height={1500} loading="lazy" decoding="async" />

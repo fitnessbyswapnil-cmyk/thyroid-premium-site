@@ -184,7 +184,10 @@ async function world(booksOn: boolean) {
     cashfree.length = cashfreeBefore;
     assert.equal(new Set(opened).size, 1, "all four or none");
     if (["open", "expired", "booked", "pay"].includes(view.screen)) {
-      assert.equal(booksUnder(view), opened[0] === 200, `${view.screen}: the shelf stands where the books open, and only there`);
+      // While she picks her time no book stands under it, so nothing takes her away from the times.
+      const ended = body?.booksAll === true;
+      const shelf = { open: null, expired: "all", booked: ended ? "after" : "first", pay: body?.why ? "after" : "all" }[view.screen as "open" | "expired" | "booked" | "pay"];
+      assert.equal(booksUnder(view), opened[0] === 200 ? shelf : null, `${view.screen}: the shelf stands only where the books open`);
     }
     seen.push(`${view.screen}${body?.paid === true ? " paid" : ""} ${opened[0]}`);
   }

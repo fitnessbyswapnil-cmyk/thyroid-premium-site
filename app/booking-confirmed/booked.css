@@ -261,3 +261,14 @@
     transition: none;
   }
 }
+
+/* ── The first thing to do, and what comes before the call ────────────── */
+.after-pay.booked .bk-first {
+  margin-top: 14px;
+}
+.after-pay.booked .bk-before {
+  margin-top: 36px;
+}
+.after-pay.booked .bk-before + .bk-rows {
+  margin-top: 0;
+}

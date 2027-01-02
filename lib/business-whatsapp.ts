@@ -109,19 +109,21 @@ export function isConfirmSentence(text: string | null | undefined): boolean {
  * The "Confirm on WhatsApp" link on /booking-confirmed (7-Dec-2026). She
  * tells the business number she will be there; her message also opens
  * WhatsApp's 24-hour reply window, so the prep can be sent to her as a plain
- * message. Plain ASCII, like the reports link.
+ * message. Plain ASCII, like the reports link. `booksPage`: her own page where
+ * her other books open after the call, so that its link stands in the chat.
  */
 export function confirmCallWhatsAppHref(
   name: string,
   date: string,
   time: string,
   configured?: string | null,
+  booksPage = "",
 ): string {
   const n = asciiPrefill(name);
   const d = asciiPrefill(date);
   const t = asciiPrefill(time);
   const when = `${d ? ` for ${d}` : ""}${t ? ` at ${t}` : ""}`;
-  const text = `${CONFIRM_TEXT_OPENING}${when}. ${CONFIRM_TEXT_MARKER}${n ? ` - ${n}` : ""}`;
+  const text = `${CONFIRM_TEXT_OPENING}${when}. ${CONFIRM_TEXT_MARKER}${n ? ` - ${n}` : ""}${booksPage ? `\nMy books after the call: ${booksPage}` : ""}`;
   return `https://wa.me/${businessWhatsAppNumber(configured)}?text=${encodeURIComponent(text)}`;
 }
 

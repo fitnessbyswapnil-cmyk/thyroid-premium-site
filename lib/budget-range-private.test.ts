@@ -391,7 +391,7 @@ type MetaBody = { data: { event_name: string; event_source_url?: string; user_da
 const bodyOf = (request: string) => JSON.parse(request.slice(request.indexOf("\n") + 1)) as MetaBody;
 
 test("her answer is in no request to Meta, no dataLayer push, no address and no ledger row, whatever she answered", async () => {
-  assert.equal(BUDGET_ANSWERS.length, 4);
+  assert.equal(BUDGET_ANSWERS.length, 5);
   for (const [n, budget] of ANSWERS.entries()) {
     const sent = await run(n);
     assert.deepEqual([sent.posted.budget, sent.posted.leadScore], [budget, 41 + n], "her answer did go to the desk");
@@ -422,12 +422,12 @@ test("Meta, the dataLayer, Cal.com, her pick, the addresses and the ledger get t
   }
 });
 
-test("the owner's WhatsApp alert is one text with her slot in it, the same for each range, and none for the other two answers", async () => {
+test("the owner's WhatsApp alert is one text with her slot in it, the same for each range, and none for the other three answers", async () => {
   const alerts: string[][] = [];
   for (const n of ANSWERS.keys()) alerts.push((await run(n)).whatsapp);
   assert.equal(alerts[0].length, 1);
   assert.match(alerts[0][0], /Ideal client booked for /);
-  assert.deepEqual(alerts, [alerts[0], alerts[0], alerts[0], [], []]);
+  assert.deepEqual(alerts, [alerts[0], alerts[0], alerts[0], [], [], []]);
 });
 
 test("value and currency are what they were: 0 for the lead and the call, what she paid for the sale", async () => {

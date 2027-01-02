@@ -15,7 +15,7 @@ import FunnelSteps from "../components/FunnelSteps";
 import { STORIES } from "../components/VideoTestimonial";
 import { OFFER_VIDEO, STUCK_VIDEO, withVideo, type CallVideo } from "@/lib/call-videos";
 import { decidesTogether, recallMoneyDecision, recallNoReport, showFamilyBlock } from "@/lib/booked-page-family";
-import { booksLead, herBooks, openBook } from "@/lib/book-shelf";
+import { booksLead, booksPageLink, booksWereOpen, herBooks, openBook } from "@/lib/book-shelf";
 import { herQuestion, recallHer } from "@/lib/her-question";
 import { bookedTime } from "@/lib/session-booked-view";
 import { handoffStore, readHandoff, scheduleDecision, scheduleIsDue, type BookingHandoff } from "@/lib/booking-handoff";
@@ -27,10 +27,10 @@ import { handoffStore, readHandoff, scheduleDecision, scheduleIsDue, type Bookin
 //
 // This page's job is converting the booking into a COMMITMENT: she confirms,
 // shows up, and arrives ready. In this order: her time with the calendar link,
-// her question, up to three rows (her report, who to bring, the book to open
-// tonight), Confirm on WhatsApp, the page's one main button (her message also
-// opens WhatsApp's reply window, so the prep can reach her), the other books,
-// and the videos to watch. PRICE-NEUTRAL: zero pricing language.
+// Confirm on WhatsApp, the page's one main button (her message also opens
+// WhatsApp's reply window, so the prep can reach her), her question, up to three
+// rows (her report, who to bring, the book to read tonight), the books that open
+// after the call, and the videos to watch. PRICE-NEUTRAL: zero pricing language.
 //
 // THE LOOK: the dark ground, the heading and the yellow button it shares with
 // /session-booked are in app/components/after-pay.css; what is particular to
@@ -104,8 +104,8 @@ function reportsHref(name: string, date: string): string {
 const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 
 // "Confirm on WhatsApp", the page's main action. Same number rule as above.
-function confirmHref(name: string, date: string, time: string): string {
-  return confirmCallWhatsAppHref(name, date, time, process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
+function confirmHref(name: string, date: string, time: string, booksPage: string): string {
+  return confirmCallWhatsAppHref(name, date, time, process.env.NEXT_PUBLIC_WHATSAPP_NUMBER, booksPage);
 }
 
 const MONTHS: Record<string, number> = {
@@ -241,11 +241,15 @@ function BookingConfirmedInner() {
   // Her 4 books, for the lead id whose fee opened the calendar in this tab. The
   // first one is a row; the other three stand lower down.
   const [booksFor] = useState(() => booksLead(handoffStore()));
-  // While the server is asked, the row holds its place, so the button under it
+  const [hadAll] = useState(() => booksWereOpen(handoffStore()));
+  // While the server is asked, the row holds its place, so what stands under it
   // does not move.
   const books = useHerBooks(booksFor);
   const [firstBook] = books ?? (show && booksFor ? herBooks(booksFor) : []);
   const otherBooks = books?.slice(1) ?? [];
+  // Her own page, where the other three open after the call. Its link goes into
+  // the message she confirms with, built on her tap.
+  const booksPage = otherBooks.length > 0 && !hadAll ? booksPageLink(booksFor) : "";
   // The question she picked first in the quiz, as she read it. "" when this
   // device does not hold it. Shown after mount, like the booking.
   const [asked] = useState(() => herQuestion(recallHer(booksFor)?.question)?.ask ?? "");
@@ -324,6 +328,15 @@ function BookingConfirmedInner() {
             <p className="bk-note">Your time and Google Meet link are in your email.</p>
           )}
 
+          {/* ── The first thing to do ── */}
+          <a className="ap-main bk-first" href={CHAT_HREF} onClick={(e) => openOnTap(e, confirmHref(dispName, dispDate, dispTime, booksPage))} target="_blank" rel="noopener noreferrer">
+            Confirm on WhatsApp
+          </a>
+          {/* Where the join link comes (BK-01). */}
+          <p className="bk-note">
+            Your Meet link comes on WhatsApp 1 hour before. It is also in your email.
+          </p>
+
           {/* ── Her question, when this device knows it ── */}
           {question && (
             <div className="bk-asked">
@@ -333,6 +346,7 @@ function BookingConfirmedInner() {
           )}
 
           {/* ── What she does before the call ── */}
+          <h2 className="bk-h2 bk-before">Before our call</h2>
           <ul className="bk-rows">
             {noReport ? (
               <Row id="bk-report" title="No report yet? That is fine." line="I tell you which tests to ask your doctor about" />
@@ -359,7 +373,7 @@ function BookingConfirmedInner() {
             )}
             {/* When the books are offered and hers. */}
             {firstBook && (
-              <Row id="bk-book" title="Read your first book tonight" line={firstBook.title} waiting={!books}>
+              <Row id="bk-book" title={firstBook.title} line="Read it tonight, and fill the page “My 3 blockers”. We use it on the call." waiting={!books}>
                 <button type="button" id="bk-book-go" className="bk-pill" aria-labelledby="bk-book-go bk-book" onClick={() => openBook(firstBook.key, booksFor)}>
                   Open
                 </button>
@@ -367,17 +381,10 @@ function BookingConfirmedInner() {
             )}
           </ul>
 
-          <a className="ap-main" href={CHAT_HREF} onClick={(e) => openOnTap(e, confirmHref(dispName, dispDate, dispTime))} target="_blank" rel="noopener noreferrer">
-            Confirm on WhatsApp
-          </a>
-          {/* Where the join link comes (BK-01). */}
-          <p className="bk-note">
-            Your Meet link comes on WhatsApp 1 hour before. It is also in your email.
-          </p>
         </div>
 
         <div className="bk-more">
-          {otherBooks.length > 0 && <OtherBooks books={otherBooks} leadId={booksFor} />}
+          {otherBooks.length > 0 && <OtherBooks books={otherBooks} leadId={booksFor} open={hadAll} line="These 3 books open then. Confirm on WhatsApp to keep the link." />}
 
           {/* ── The videos that exist ── */}
           {WATCH.length > 0 && (

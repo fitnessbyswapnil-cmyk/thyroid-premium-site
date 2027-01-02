@@ -107,8 +107,8 @@ Meta ad
   → "Book my 1-1 Thyroid Consultation"
   → /decode/quiz, 12 questions            QuizStart
   → GATE: name, WhatsApp number           Lead (browser + server), QuizComplete
-  → two filters: money, timing            "Not right now" and "Just exploring for now" get no pay button
-  → score, and under it the payment with the 4 books
+  → no filter since 2-Jan-2027            every woman may pay and book (GATES in lib/decode-gate.ts, both off)
+  → score, "Next: book your call", and under it the payment with the 4 books
   → pays ₹199 on Cashfree                 nothing goes to Meta
   → /session-booked → our own picker      she picks a time; the server books it at Cal.com
   → /booking-confirmed + /api/cal-webhook Schedule (browser + server), first booking of a paid fee
@@ -127,9 +127,12 @@ The picker (`app/session-booked/TimePicker.tsx`) reads the open times from
 the time to the fee she has open and never makes an order. The page then asks
 `/api/call-fee/book`, which books it at Cal.com. Cal.com's embed stands in when the times cannot be read or the booking needs the calendar.
 
+The steps she sees on every screen are Quiz, Pay, Time, Talk. One book, the one
+for her question, opens when her time is booked. The pages open the other three
+after the call, on her own `/session-booked` link.
+
 The ₹199 call fee stands in front of the picker (29-Dec-2026, valid once the
-call fee is live). Her quiz score turns nobody away, and "In a month or two" may
-pay and book. The fee is kept apart from coaching money: it is never revenue, a
+call fee is live). Her score and her answers turn nobody away. The fee is kept apart from coaching money: it is never revenue, a
 part payment or a sale. The rules are in `lib/call-fee.ts`, the amount is
 `CALL_FEE` in `app/lib/pricing.ts`, and the messages and desk cards are in
 `docs/whatsapp-automation-session-2026-08.md` §1.

@@ -87,9 +87,10 @@ test("no option label changed when the order did", () => {
     tried: ["No, never", "Yes, under ₹10,000", "Yes, ₹10,000 to ₹25,000", "Yes, more than ₹25,000"],
     // Reworded on purpose on 28-Dec-2026 (owner): the question asks how much
     // she can invest and these are the ranges. The older answers are still
-    // read for past leads. "Not right now", the one budget answer that gates
-    // (lib/decode-gate.ts), kept its text and its last place.
-    budget: ["₹20,000 to ₹30,000", "₹30,000 to ₹50,000", "₹50,000 or more", "Not right now"],
+    // read for past leads. "I'll decide on the call" came back on 2-Jan-2027
+    // (owner), with the text it had. "Not right now", the one budget answer a
+    // gate can read (lib/decode-gate.ts), kept its text and its last place.
+    budget: ["₹20,000 to ₹30,000", "₹30,000 to ₹50,000", "₹50,000 or more", "I'll decide on the call", "Not right now"],
     decision: ["Yes, I decide on my own", "No, I need to discuss it with my spouse or family"],
     timing: ["This week", "This month", "In a month or two", "Just exploring for now"],
   };

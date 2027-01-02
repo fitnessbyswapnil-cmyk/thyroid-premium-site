@@ -18,7 +18,7 @@ import {
   PARTNER_JOINS,
   type IdealAnswers,
 } from "./ideal-client.ts";
-import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ON_CALL, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
 import { DECIDES_ALONE, PARTNER_ON_CALL_OPTIONS } from "./decode-commitment.ts";
 import { SCORING } from "./lead-scoring.ts";
 import { NURTURE_MONEY_ANSWER } from "./decode-gate.ts";
@@ -179,12 +179,12 @@ test("every answer label the rule compares is an option the quiz really offers, 
   // The budget options are the shared list, which the quiz shows as it is.
   const q = QUIZ.slice(QUIZ.indexOf('id: "budget"'), QUIZ.indexOf('id: "decision"'));
   assert.match(q, /options: (?:\[\.\.\.BUDGET_ANSWERS\]|BUDGET_ANSWERS)/, "the quiz shows lib/budget-answers");
-  // Each option is read by the rule, except the one that means "not now".
+  // Each option is read by the rule, except "not now" and "I'll decide on the call", which name no amount.
   const past = [BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, BUDGET_DISCUSS, "I can invest ₹50,000", "I can invest ₹30,000"];
   for (const label of past) assert.ok(!BUDGET_ANSWERS.includes(label), `${label} is a past label`);
   assert.deepEqual(
     [...BUDGET_HIGH, ...BUDGET_WITH_PARTNER].sort(),
-    [...BUDGET_ANSWERS.filter((o) => o !== BUDGET_NOT_NOW), ...past].sort(),
+    [...BUDGET_ANSWERS.filter((o) => o !== BUDGET_NOT_NOW && o !== BUDGET_ON_CALL), ...past].sort(),
   );
   for (const label of [...BUDGET_HIGH, ...BUDGET_WITH_PARTNER]) assert.ok(label in SCORING.investment, label);
   assert.ok(PARTNER_ON_CALL_OPTIONS.some((o) => o.value === PARTNER_JOINS));

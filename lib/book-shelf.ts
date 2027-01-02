@@ -10,6 +10,7 @@ import { BOOKS, bookHref, type Book, type BookKey } from "./books.ts";
 import { openOnTap } from "./business-whatsapp.ts";
 import { herQuestion, recallHer } from "./her-question.ts";
 import { chromeIntent, inAppBrowser } from "./in-app-browser.ts";
+import { payLink } from "./pay-link.ts";
 
 /** How long the question may take. */
 const ASK_MS = 8_000;
@@ -42,15 +43,33 @@ export function herBooks(leadId: string): Book[] {
   return order.map((b, i) => (i === 0 ? { ...b, note: "Read this first" } : b));
 }
 
+/**
+ * The order after the call: the book about weight that comes back first, then
+ * the other two she has not had, and the one she read before the call last. If
+ * she read that one before the call, the other three come first.
+ */
+export function afterCallBooks(books: readonly Book[]): Book[] {
+  const [read, ...rest] = books;
+  const next = [...rest.filter((b) => b.key === "back"), ...rest.filter((b) => b.key !== "back")];
+  return [...next, read].map((b, i) => ({ ...b, note: i === 0 ? "Read this next" : undefined }));
+}
+
+/** /session-booked on her own link: all 4 books are open there after the call. */
+export const booksPageLink = payLink;
+
 // ── To the booked page ───────────────────────────────────────────────────────
 
 /** This tab's lead id, written once her fee has opened the calendar or her time is booked on it. */
 export const BOOKS_LEAD_KEY = "books_lead_id";
+/** "1" when the server said that all 4 were open for her before. */
+const BOOKS_ALL_KEY = "books_all";
 type Store = Pick<Storage, "getItem" | "setItem">;
 
-export function keepBooksLead(store: Store | null, leadId: string): void {
+export function keepBooksLead(store: Store | null, leadId: string, all = false): void {
+  if (!leadId) return;
   try {
-    if (leadId) store?.setItem(BOOKS_LEAD_KEY, leadId);
+    store?.setItem(BOOKS_LEAD_KEY, leadId);
+    store?.setItem(BOOKS_ALL_KEY, all ? "1" : "");
   } catch { /* blocked storage: the booked page shows no books */ }
 }
 
@@ -59,6 +78,14 @@ export function booksLead(store: Store | null): string {
     return store?.getItem(BOOKS_LEAD_KEY) ?? "";
   } catch {
     return "";
+  }
+}
+
+export function booksWereOpen(store: Store | null): boolean {
+  try {
+    return store?.getItem(BOOKS_ALL_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 

@@ -24,8 +24,9 @@
  * AFTER HER SCORE. The payment stands straight under it, with the 4 books
  * (CallOffer, app/lib/pricing.ts). She picks her time after paying, on
  * /session-booked. FunnelSteps on top says where she is. Every
- * woman becomes a lead and sees her score. Two answers show her no booking
- * and nothing to pay (lib/decode-gate.ts):
+ * woman becomes a lead, sees her score and may book. While a gate is on
+ * (GATES in lib/decode-gate.ts; both are off since 2-Jan-2027), two answers show
+ * her no booking and nothing to pay:
  *  - "Not right now" to the budget question: a thank-you and free help.
  *  - "Just exploring for now" to the timing question: "Come back when you are
  *    ready.", Instagram and the way back to /decode.
@@ -80,7 +81,7 @@ import {
   NURTURE_INSTAGRAM_URL,
   NURTURE_MONEY_RETURN_PATH,
   gateOutcome,
-  normalizeGateOutcome,
+  normalizeGateOutcome, standingGate,
   type GateOutcome,
 } from "@/lib/decode-gate";
 import { STORIES } from "@/app/components/VideoTestimonial";
@@ -179,9 +180,9 @@ const QUESTIONS: Q[] = [
     q: "If the call gives you a clear roadmap, how much can you invest in your coaching?",
     // The words are in lib/budget-answers, shared with the gate and the
     // scores. The three ranges (28-Dec-2026, owner) are what she can invest,
-    // and all of them count as "can pay". "Not right now" is the one budget
-    // answer that gates (lib/decode-gate.ts, NURTURE_MONEY_ANSWER): her score,
-    // then no booking. None of the four opens the partner follow-up; the
+    // and all of them count as "can pay". "I'll decide on the call" names no
+    // amount. "Not right now" keeps the booking back only while GATES.money is
+    // on (lib/decode-gate.ts). None of them opens the partner follow-up; the
     // decision question below does.
     options: [...BUDGET_ANSWERS],
   },
@@ -289,7 +290,7 @@ function recallGateOutcome(leadId: string): GateOutcome | "" {
     if (!raw) return "";
     const v = JSON.parse(raw) as { leadId?: string; outcome?: string };
     if (!v || v.leadId !== leadId) return "";
-    return normalizeGateOutcome(v.outcome);
+    return standingGate(v.outcome);
   } catch { return ""; }
 }
 
@@ -452,6 +453,13 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [offerOver, setOfferOver] = useState(false);
   const formReached = useRef(false);
   const reachForm = useCallback(() => { formReached.current = true; }, []);
+  // "Next" under her score.
+  const toBooking = useCallback(() => {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const place = document.getElementById("next-step");
+    place?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    place?.focus({ preventScroll: true });
+  }, []);
 
   // Resume link from WhatsApp: /decode/quiz?leadId=<id> reopens her result
   // and the booking, nothing asked twice. The link carries her lead id only;
@@ -1230,6 +1238,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             mode={mode}
             noTimes={noTimes}
             talkFirst={askTalk ? () => setTalked(true) : undefined}
+            onNext={payPlace && !offerOver ? toBooking : undefined}
             range={a.budget}
             under={sentLine}
           />

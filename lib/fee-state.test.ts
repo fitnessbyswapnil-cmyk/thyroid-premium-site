@@ -11,6 +11,7 @@ import type { FeeOrderAnswer } from "./fee-cashfree.ts";
 import { FEE_LEAD_COLUMNS } from "./fee-lead.ts";
 import { feeState, startOrder, type FeeStateDeps } from "./fee-state.ts";
 import { brokenDb, testDb } from "./test-support/d1.ts";
+import { gatesOn } from "./test-support/gates-on.ts";
 
 const NOW = Date.parse("2026-12-30T06:00:00Z");
 const LEAD = "dq_1766900000000_aaaaaa";
@@ -134,7 +135,15 @@ test("neither the database nor Cashfree answers: she is not asked to pay, and he
   assert.deepEqual(w.alerts, ["fee_db_unreadable"]);
 });
 
-test("the two filters hold on the server; 'In a month or two' may pay", async () => {
+test("with the gates off, every answer may pay", async () => {
+  for (const cells of [{ Budget: "Not right now", "Gate Outcome": "nurture_money" }, { Timing: "Just exploring for now", "Gate Outcome": "nurture_timing" }, { Budget: "I'll decide on the call" }]) {
+    const w = await world({ readSheet: sheet({ ...HER, ...cells }) });
+    assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, "ready", JSON.stringify(cells));
+    assert.equal(w.made.length, 1);
+  }
+});
+
+test("the two filters hold on the server; 'In a month or two' may pay", gatesOn(async () => {
   for (const [cells, state] of [
     [{ Budget: "Not right now", "Gate Outcome": "nurture_money" }, "not_now"],
     [{ Timing: "Just exploring for now", "Gate Outcome": "nurture_timing" }, "not_now"],
@@ -144,7 +153,7 @@ test("the two filters hold on the server; 'In a month or two' may pay", async ()
     assert.equal((await startOrder({ leadId: LEAD }, w.deps)).state, state, JSON.stringify(cells));
     assert.equal(w.made.length, state === "ready" ? 1 : 0);
   }
-});
+}));
 
 test("a fee outranks the filters", async () => {
   const w = await world({ readSheet: sheet({ ...HER, Budget: "Not right now", "Gate Outcome": "nurture_money" }) });
@@ -379,7 +388,7 @@ test("the time is asked about beside the sheet, not after it", async () => {
 
 // ── The time picker: it books, and never pays ───────────────────────────────
 
-test("bookOnly without an open fee: the state she is in, and no order, no Cashfree order, no alert", async () => {
+test("bookOnly without an open fee: the state she is in, and no order, no Cashfree order, no alert", gatesOn(async () => {
   const fee = async (w: Awaited<ReturnType<typeof timed>>) =>
     settlePaid(w.t.db, { orderId: order(), amount: CALL_FEE, paidAt: NOW, now: NOW, phoneKey: (await her()).phoneKey });
   const unpaid = async (w: Awaited<ReturnType<typeof timed>>) =>
@@ -405,7 +414,7 @@ test("bookOnly without an open fee: the state she is in, and no order, no Cashfr
     // While a time of hers is being booked, the one she has now may take its place.
     assert.deepEqual(w.ties.map((t) => (t as { pick?: { slot: string } }).pick?.slot), state === "booking" ? [PICK.slot] : [], state);
   }
-});
+}));
 
 test("bookOnly when nothing can be read: try again, with the alert that reading raises and no order", async () => {
   for (const over of [{ db: async () => brokenDb() }, { readSheet: async () => { throw new Error("503"); } }]) {

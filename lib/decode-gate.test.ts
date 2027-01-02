@@ -15,7 +15,8 @@ import {
   offersBooking,
   savedGate,
 } from "./decode-gate.ts";
-import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { BUDGET_ANSWERS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ON_CALL, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS } from "./budget-answers.ts";
+import { gatesOn } from "./test-support/gates-on.ts";
 
 /** What the quiz offered from 24 to 28-Dec-2026, still on the sheet. */
 const DEC24_PAYING = [BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, BUDGET_DISCUSS];
@@ -24,6 +25,34 @@ const DEC24_PAYING = [BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, BUDGET_DISCUSS];
 const OLD_PAYING = ["I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call"];
 
 const timing = (t: string | null | undefined) => gateOutcome({ timing: t });
+
+test("both gates are off: every woman may book, whatever she answered", () => {
+  assert.deepEqual(gate.GATES, { money: false, timing: false });
+  for (const budget of [...BUDGET_ANSWERS, ...DEC24_PAYING, ...OLD_PAYING, "", undefined]) {
+    for (const t of ["This week", "This month", "In a month or two", "Just exploring for now", "", undefined]) {
+      assert.equal(gateOutcome({ budget, timing: t }), "eligible", `${budget}, ${t}`);
+    }
+  }
+  // A row saved while the gates were on: her answers are read again. With no answer left, the saved outcome stands.
+  assert.equal(savedGate({ timing: "This week", budget: NURTURE_MONEY_ANSWER, outcome: "nurture_money" }), "eligible");
+  assert.equal(savedGate({ timing: "", budget: "", outcome: "nurture_money" }), "nurture_money");
+});
+
+test("what her phone kept holds her back only while that gate is on", () => {
+  const { standingGate } = gate;
+  for (const kept of ["nurture_money", "nurture_timing", "eligible"]) assert.equal(standingGate(kept), "eligible", kept);
+  for (const none of ["", "junk", null, undefined]) assert.equal(standingGate(none), "");
+  assert.equal(standingGate("nurture_money", { money: true, timing: false }), "nurture_money");
+  assert.equal(standingGate("nurture_timing", { money: true, timing: false }), "eligible");
+  assert.equal(standingGate("nurture_timing", { money: false, timing: true }), "nurture_timing");
+});
+
+test("each gate works alone", () => {
+  const both = { budget: NURTURE_MONEY_ANSWER, timing: NURTURE_TIMING_ANSWERS[0] };
+  assert.equal(gateOutcome(both, { money: true, timing: false }), "nurture_money");
+  assert.equal(gateOutcome(both, { money: false, timing: true }), "nurture_timing");
+  assert.equal(gateOutcome(both, { money: false, timing: false }), "eligible");
+});
 
 test("starting soon is eligible", () => {
   assert.equal(timing("This week"), "eligible");
@@ -34,10 +63,10 @@ test("starting in a month or two is eligible: she may pay and book", () => {
   assert.equal(timing("In a month or two"), "eligible");
 });
 
-test("only 'Just exploring for now' is stamped nurture_timing", () => {
+test("only 'Just exploring for now' is stamped nurture_timing", gatesOn(() => {
   assert.deepEqual([...NURTURE_TIMING_ANSWERS], ["Just exploring for now"]);
   assert.equal(timing("Just exploring for now"), "nurture_timing");
-});
+}));
 
 test("the gate points nowhere near the retired webinar (D7)", () => {
   // The not-now screen used to link /webinar?src=decode_nurture. Any string
@@ -65,33 +94,33 @@ test("an unanswered or unrecognised timing never gates", () => {
   assert.equal(gateOutcome(null), "eligible");
 });
 
-test("the answer is matched whatever the sheet did to its casing or spacing", () => {
+test("the answer is matched whatever the sheet did to its casing or spacing", gatesOn(() => {
   assert.equal(timing("  just exploring for now  "), "nurture_timing");
   assert.equal(timing("THIS WEEK"), "eligible");
   assert.equal(gateOutcome({ budget: "  NOT RIGHT NOW " }), "nurture_money");
-});
+}));
 
 // ── The money gate: "Not right now" to the budget question (7-Dec-2026) ─────
 
-test('"Not right now" to the budget question is stamped nurture_money', () => {
+test('"Not right now" to the budget question is stamped nurture_money', gatesOn(() => {
   assert.equal(NURTURE_MONEY_ANSWER, "Not right now");
   assert.equal(NURTURE_MONEY_ANSWER, BUDGET_NOT_NOW, "the gate and the quiz use one wording");
   assert.equal(gateOutcome({ budget: "Not right now" }), "nurture_money");
   for (const t of ["This week", "This month", "In a month or two", "Just exploring for now", "", undefined]) {
     assert.equal(gateOutcome({ budget: "Not right now", timing: t }), "nurture_money", String(t));
   }
-});
+}));
 
-test("money beats timing when both apply", () => {
+test("money beats timing when both apply", gatesOn(() => {
   for (const t of NURTURE_TIMING_ANSWERS) {
     assert.equal(gateOutcome({ budget: NURTURE_MONEY_ANSWER, timing: t }), "nurture_money", t);
   }
-});
+}));
 
-test("every other budget answer, the three ranges and the old ones, leaves the decision to timing", () => {
+test("every other budget answer, the three ranges and the old ones, leaves the decision to timing", gatesOn(() => {
   const paying = BUDGET_ANSWERS.filter((b) => b !== NURTURE_MONEY_ANSWER);
-  assert.deepEqual(paying, ["₹20,000 to ₹30,000", "₹30,000 to ₹50,000", "₹50,000 or more"]);
-  assert.deepEqual(paying, [...BUDGET_RANGES]);
+  assert.deepEqual(paying, ["₹20,000 to ₹30,000", "₹30,000 to ₹50,000", "₹50,000 or more", "I'll decide on the call"]);
+  assert.deepEqual(paying, [...BUDGET_RANGES, BUDGET_ON_CALL]);
   assert.deepEqual(DEC24_PAYING, ["Yes, in one payment", "Yes, in 2 parts", "Yes, after I discuss it at home"]);
   for (const budget of [...paying, ...DEC24_PAYING, ...OLD_PAYING]) {
     assert.equal(gateOutcome({ budget }), "eligible", budget);
@@ -100,16 +129,16 @@ test("every other budget answer, the three ranges and the old ones, leaves the d
     assert.equal(gateOutcome({ budget, timing: "In a month or two" }), "eligible", budget);
     assert.equal(gateOutcome({ budget, timing: "Just exploring for now" }), "nurture_timing", budget);
   }
-});
+}));
 
-test("an unknown or empty budget never gates: behaviour is unchanged", () => {
+test("an unknown or empty budget never gates: behaviour is unchanged", gatesOn(() => {
   // Legacy leads, other entry points and a renamed option must not lose the
   // booking because a budget field is missing or reads differently.
   for (const budget of [undefined, null, "", "   ", "Not now", "Not right now, maybe later", "Rs 0"]) {
     assert.equal(gateOutcome({ budget, timing: "This week" }), "eligible", String(budget));
     assert.equal(gateOutcome({ budget, timing: "Just exploring for now" }), "nurture_timing", String(budget));
   }
-});
+}));
 
 test("the decision maker is still not part of this decision at all", () => {
   // The gate reads timing and budget only. A woman who needs to ask her
@@ -184,14 +213,14 @@ test("nobody the page gated is asked to book: both gated outcomes, and only thos
   }
 });
 
-test("a saved quiz is read by today's rule; the saved outcome counts only when no answer is left", () => {
+test("a saved quiz is read by today's rule; the saved outcome counts only when no answer is left", gatesOn(() => {
   // Rows from 24 to 29-Dec-2026 hold "In a month or two" beside nurture_timing.
   assert.equal(savedGate({ timing: "In a month or two", budget: BUDGET_RANGES[0], outcome: "nurture_timing" }), "eligible");
   assert.equal(savedGate({ timing: "Just exploring for now", budget: "", outcome: "eligible" }), "nurture_timing");
   assert.equal(savedGate({ timing: "This week", budget: NURTURE_MONEY_ANSWER, outcome: "eligible" }), "nurture_money");
   for (const outcome of ["nurture_timing", "nurture_money"]) assert.equal(savedGate({ timing: "", budget: " ", outcome }), outcome);
   for (const outcome of ["", undefined, null, "junk", "eligible"]) assert.equal(savedGate({ outcome }), "eligible", String(outcome));
-});
+}));
 
 test("no function keeps the strictest answer ever given: a newer quiz replaces an older one", () => {
   assert.equal("strictestGateOutcome" in gate, false);

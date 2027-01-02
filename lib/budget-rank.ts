@@ -6,7 +6,7 @@
  * /decode answers come from lib/budget-answers.
  */
 import {
-  BUDGET_20_TO_30, BUDGET_30_TO_50, BUDGET_50_PLUS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS,
+  BUDGET_20_TO_30, BUDGET_30_TO_50, BUDGET_50_PLUS, BUDGET_DISCUSS, BUDGET_NOT_NOW, BUDGET_ON_CALL, BUDGET_ONE_PAYMENT, BUDGET_RANGES, BUDGET_TWO_PARTS,
 } from "./budget-answers.ts";
 
 /** The three ranges, short enough for the column. */
@@ -43,9 +43,10 @@ export function budgetShort(b: string): string {
   const t = (b || "").trim().toLowerCase();
   const range = RANGE_SHORT.find(([answer]) => t === answer.toLowerCase());
   if (range) return range[1];
-  // Neither of these names an amount, so neither is shown as a bracket.
+  // None of these names an amount, so none is shown as a bracket.
   if (t === BUDGET_DISCUSS.toLowerCase()) return "Asks at home";
   if (t === BUDGET_NOT_NOW.toLowerCase()) return "Not now";
+  if (t === BUDGET_ON_CALL.toLowerCase()) return "On the call";
   const r = budgetRank(b);
   return r === 3 ? "₹20k+" : r === 2 ? "₹10–20k" : r === 1 ? "<₹10k" : "Plan first";
 }

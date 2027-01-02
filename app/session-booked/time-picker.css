@@ -91,6 +91,7 @@
 /* The place of the days and the times while the list is read. */
 .after-pay.after-pay .tp .tp-hold {
   min-height: 560px;
+  padding-top: 42px; /* "Pick a day" */
 }
 .after-pay.after-pay .tp .tp-hold span {
   height: 52px;
@@ -101,7 +102,7 @@
   height: 84px;
 }
 .after-pay.after-pay .tp .tp-hold .tp-times {
-  margin-top: 48px;
+  margin-top: 148px; /* "More days", "Pick a time" and the part of the day */
 }
 
 /* ── Under the times ──────────────────────────────────────────────────── */
@@ -113,14 +114,6 @@
   color: var(--ap-ink);
   font-size: 16px;
   line-height: 1.45;
-}
-.after-pay.after-pay .tp .tp-label {
-  display: block;
-  margin: 20px 0 8px;
-  color: var(--ap-ink);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
 }
 /* The edge stands at 3:1 and more against the ground and the field. */
 .after-pay.after-pay .tp .tp-email {
@@ -161,4 +154,43 @@
   .after-pay.after-pay .tp :is(.tp-day, .tp-time)[aria-pressed="true"] {
     border: 3px solid Highlight;
   }
+}
+
+/* ── The three steps of the picker ────────────────────────────────────── */
+.after-pay.after-pay .tp .tp-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 26px 0 12px;
+  color: var(--ap-ink);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.after-pay.after-pay .tp .tp-step span {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--ap-gold);
+  border-radius: 50%;
+  color: var(--ap-gold);
+  font-size: 15px;
+}
+.after-pay.after-pay .tp .tp-step:first-child {
+  margin-top: 4px;
+}
+.after-pay.after-pay .tp .tp-step + div .tp-part {
+  margin-top: 0;
+}
+.after-pay.after-pay .tp div + div > .tp-part.tp-part {
+  margin-top: 16px;
+}
+.after-pay.after-pay .tp .tp-after {
+  margin-top: 12px;
+  color: var(--ap-soft);
+  font-size: 15px;
+  text-align: center;
+  text-wrap: balance;
 }

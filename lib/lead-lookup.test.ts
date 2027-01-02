@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { BUDGET_NOT_NOW, BUDGET_RANGES } from "./budget-answers.ts";
 import { FEE_LEAD_COLUMNS, feeLeadFrom } from "./fee-lead.ts";
 import { leadStatusFrom } from "./lead-lookup.ts";
+import { gatesOn } from "./test-support/gates-on.ts";
 
 const HER = "dq_1766900000000_aaaaaa";
 const LATER = "dq_1767000000000_bbbbbb";
@@ -29,29 +30,29 @@ test("an old 'In a month or two' row comes back as not gated", () => {
   assert.equal(gate(quiz({ Timing: "In a month or two", "Gate Outcome": "nurture_timing" })), "");
 });
 
-test("the two answers that keep the call from her still come back, whatever the saved outcome says", () => {
+test("the two answers that keep the call from her still come back, whatever the saved outcome says", gatesOn(() => {
   assert.equal(gate(quiz(NO_MONEY)), "nurture_money");
   assert.equal(gate(quiz(EXPLORING)), "nurture_timing");
   assert.equal(gate(quiz({ ...NO_MONEY, "Gate Outcome": "" })), "nurture_money");
   assert.equal(gate(quiz({ ...EXPLORING, "Gate Outcome": "eligible" })), "nurture_timing");
   // A row that holds no answer: the saved outcome stands.
   assert.equal(gate(quiz({ Timing: "", Budget: "", "Gate Outcome": "nurture_money" })), "nurture_money");
-});
+}));
 
-test("a booking row written after her quiz does not hide her answers", () => {
+test("a booking row written after her quiz does not hide her answers", gatesOn(() => {
   const booking = { Timestamp: "2026-12-27T06:00:00.000Z", "Lead ID": HER, Phone: "9000000001", "Booking Status": "Cancelled" };
   assert.equal(gate(quiz(NO_MONEY), booking), "nurture_money");
   assert.equal(gate(quiz(), booking), "");
-});
+}));
 
-test("a fresh quiz on the same number replaces the old answer, in either direction", () => {
+test("a fresh quiz on the same number replaces the old answer, in either direction", gatesOn(() => {
   const fresh = (over: Cells = {}) => quiz({ "Lead ID": LATER, Timestamp: "2026-12-29T06:00:00.000Z", ...over });
   assert.equal(gate(quiz(NO_MONEY), fresh()), "", "her old link now offers the call");
   assert.equal(gate(quiz(), fresh(EXPLORING)), "nurture_timing");
   assert.equal(gate(quiz(NO_MONEY), fresh({ Phone: "9000000002" })), "nurture_money", "another woman's quiz changes nothing");
   // Her score is the one of the link she opened.
   assert.equal(leadStatusFrom(sheet(quiz(NO_MONEY), fresh({ "Thyroid Score": "86" })), HER, NOW).patternScore, 57);
-});
+}));
 
 test("the page and the pay button read the same rule", () => {
   const index = Object.fromEntries(FEE_LEAD_COLUMNS.map((n) => [n, HEADER.lastIndexOf(n)]));

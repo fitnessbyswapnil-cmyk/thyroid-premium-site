@@ -43,6 +43,7 @@ import { PARTNER_ON_CALL_QUESTION as BRING_THEM } from "./decode-commitment.ts";
 import { FIRST_ANSWER_KEY } from "./first-answer.ts";
 import { HER_QUESTIONS, TIRED, herQuestion } from "./her-question.ts";
 import { FIRST_QUESTION } from "../app/decode/first-question.ts";
+import { gatesOn } from "./test-support/gates-on.ts";
 
 const root = join(import.meta.dirname, "..");
 type Obj = Record<string, unknown>;
@@ -491,7 +492,7 @@ test("Change it, then Back: her score as it was, and no question on the way", as
   }
 });
 
-test("Change it, then a new number: the same lead, the same answers, the same gate, and no second Lead", async () => {
+test("Change it, then a new number: the same lead, the same answers, the same gate, and no second Lead", gatesOn(async () => {
   const CASES = [
     ...BUDGET_RANGES.map((range) => ({ her: [range, "This month"], gate: "eligible" })),
     { her: ["Just exploring for now"], gate: "nurture_timing" },
@@ -514,7 +515,7 @@ test("Change it, then a new number: the same lead, the same answers, the same ga
       assert.equal(await canPay(v), gate === "eligible", "the same screen as before");
     }
   }
-});
+}));
 
 test("a sent quiz leaves no taps on the phone to reopen; a fresh quiz is allowed, as a new lead", async () => {
   const v = new Visit();
@@ -572,7 +573,35 @@ test("each range, then she decides on her own: the follow-up is never asked", as
   }
 });
 
-test("each range with each start time: only 'Just exploring for now' keeps the booking from her", async () => {
+test("with the gates off, every answer leads to the booking: her score, the times and the pay step", async () => {
+  for (const budget of BUDGET_ANSWERS) {
+    for (const start of ["This week", "In a month or two", "Just exploring for now"]) {
+      const v = new Visit();
+      await v.toScore([budget, ALONE, start]);
+      const said = `${budget}, ${start}`;
+      assert.deepEqual([v.posts[0].budget, v.posts[0].timing, v.posts[0].gateOutcome], [budget, start, "eligible"], said);
+      const score = v.card("ScoreReport")!;
+      assert.deepEqual([score.mode, typeof score.onNext], ["book", "function"], said);
+      assert.equal(v.card("Shell")!.at, 2, said);
+      assert.ok(v.fetched.includes("/api/free-times"), said);
+      assert.deepEqual(bookingShown(v), PAY_STEP, said);
+      assert.deepEqual([v.posts.length, v.leads.length], [1, 1], said);
+    }
+  }
+});
+
+test("the next button on her score stands only while there is a booking to go to", async () => {
+  const next = (v: Visit) => typeof v.card("ScoreReport")!.onNext;
+  const v = new Visit();
+  await v.toScore([SHARED, COMES_ALONE]);
+  assert.equal(next(v), "undefined", "talk at home first has its own way on");
+  const full = new Visit({ calendar: { times: [] } });
+  await full.toScore([]);
+  assert.equal(next(full), "undefined", "no time is open");
+  assert.equal(next(await onLink({ row: { found: true, patternScore: 43, booked: true } })), "undefined", "already booked");
+});
+
+test("with both gates on, each range with each start time: only 'Just exploring for now' keeps the booking from her", gatesOn(async () => {
   for (const range of BUDGET_RANGES) {
     for (const [start, books] of [["This week", true], ["This month", true], ["In a month or two", true], ["Just exploring for now", false]] as const) {
       const v = new Visit();
@@ -587,9 +616,9 @@ test("each range with each start time: only 'Just exploring for now' keeps the b
       assert.deepEqual([v.posts.length, v.leads.length], [1, 1], "one lead, one Lead, either way");
     }
   }
-});
+}));
 
-test("Not right now: her score and no booking, whenever she wants to start and whoever decides", async () => {
+test("with both gates on, Not right now: her score and no booking, whenever she wants to start and whoever decides", gatesOn(async () => {
   for (const start of ["This week", "This month", "In a month or two", "Just exploring for now"]) {
     for (const who of [ALONE, SHARED]) {
       const v = new Visit();
@@ -605,7 +634,7 @@ test("Not right now: her score and no booking, whenever she wants to start and w
       assert.deepEqual([v.posts.length, v.leads.length], [1, 1], "still a lead, still one Lead");
     }
   }
-});
+}));
 
 test("her amount reaches her score screen, her row and nothing that goes to Meta or the dataLayer", async () => {
   for (const budget of BUDGET_ANSWERS) {
@@ -719,10 +748,10 @@ test("back on her link after 'No' to the thyroid question: the booking card know
   }
 });
 
-test("back on her link with no answer from the server: what her phone kept stands", async () => {
+const noAnswer = async (held: boolean) => {
   // No row yet, a sheet that could not be read (the same reply), and a request that failed.
   for (const row of [{ found: false, booked: false }, "down"] as const) {
-    for (const [kept, books] of [["nurture_money", false], ["nurture_timing", false], ["eligible", true], [null, true]] as const) {
+    for (const [kept, books] of [["nurture_money", !held], ["nurture_timing", !held], ["eligible", true], [null, true]] as const) {
       device = memory();
       const memo = JSON.stringify({ leadId: "dq_1_test", outcome: kept });
       if (kept) device.setItem("decode_gate_outcome", memo);
@@ -734,6 +763,16 @@ test("back on her link with no answer from the server: what her phone kept stand
       assert.equal(device.getItem("decode_gate_outcome"), kept ? memo : null, "and it is left as it was");
     }
   }
+};
+test("with the gates on, back on her link with no answer from the server: what her phone kept stands", gatesOn(() => noAnswer(true)));
+test("with the gates off, what her phone kept before holds nothing back, and is not counted as held back", async () => {
+  await noAnswer(false);
+  device = memory();
+  device.setItem("decode_gate_outcome", JSON.stringify({ leadId: "dq_1_test", outcome: "nurture_money" }));
+  const v = new Visit({ link: "dq_1_test", row: "down", samePhone: true });
+  await v.settle();
+  await v.settle();
+  assert.ok(!JSON.stringify(v.layer).includes("decode_gate_nurture"));
 });
 
 test("no free time in the calendar: her score, and nothing to book or pay under it", async () => {
@@ -784,7 +823,7 @@ test("under her score she picks no time: the payment stands at once, and she pic
 /** The step on top of the screen, or null where there are no steps. */
 const step = (v: Visit) => v.card("Shell")!.at ?? 1;
 
-test("the steps on top: the quiz until her score, then the payment, and none where nothing is booked", async () => {
+test("the steps on top: the quiz until her score, then the payment, and none where nothing is booked", gatesOn(async () => {
   const v = new Visit();
   assert.equal(step(v), 1);
   await v.toScore([ALONE]);
@@ -796,7 +835,7 @@ test("the steps on top: the quiz until her score, then the payment, and none whe
     await not.toScore(her);
     assert.equal(not.card("Shell")!.at, null, her.join());
   }
-});
+}));
 
 // ── "Talk at home first." ───────────────────────────────────────────────────
 
@@ -836,7 +875,7 @@ test("every other woman who can book sees the booking straight away", async () =
   }
 });
 
-test("a woman who cannot book is never asked it, and a fresh quiz asks again", async () => {
+test("a woman who cannot book is never asked it, and a fresh quiz asks again", gatesOn(async () => {
   for (const her of [[SHARED, COMES_ALONE, "Not right now"], [SHARED, COMES_ALONE, "Just exploring for now"]]) {
     const v = new Visit();
     await v.toScore(her);
@@ -850,7 +889,7 @@ test("a woman who cannot book is never asked it, and a fresh quiz asks again", a
   const again = new Visit({ samePhone: true });
   await again.toScore([SHARED, COMES_ALONE]);
   assert.equal(talkFirst(again), true);
-});
+}));
 
 test("back on her link: the booking as today, whatever her row says about a partner", async () => {
   for (const [row, booked] of [[{ found: true, patternScore: 43 }, false], [{ found: true, patternScore: 43, partnerOnCall: "no" }, false], [{ found: true, patternScore: 43, booked: true }, true]] as const) {
@@ -918,7 +957,7 @@ test("books offered: the offer once, inside the one place the button lands, with
   }
 });
 
-test("no pay button, no offer: both not-nows, talk at home first, no free time, already booked", async () => {
+test("no pay button, no offer: both not-nows, talk at home first, no free time, already booked", gatesOn(async () => {
   for (const her of [[BUDGET_NOT_NOW], ["Just exploring for now"], [SHARED, COMES_ALONE]]) {
     const v = new Visit({ books: ON });
     await v.toScore(her);
@@ -938,7 +977,7 @@ test("no pay button, no offer: both not-nows, talk at home first, no free time, 
     await v.settle();
     assert.equal(count(v, "CallOffer"), 0, JSON.stringify(row));
   }
-});
+}));
 
 test("the pay step loses its button: the offer stops selling, and with no open time the whole page says so", async () => {
   for (const why of ["not_for_me", "not_now", "booked", "no_times"]) {
