@@ -22,6 +22,7 @@ import {
   reportsWhatsAppHref,
   partnerInviteHref,
 } from "./business-whatsapp.ts";
+import { isPayLinkAsk, payLink } from "./pay-link.ts";
 
 test("with the build variable unset the link still names the business number", () => {
   for (const unset of [undefined, null, "", "   "]) {
@@ -87,8 +88,8 @@ test("the confirm words are plain ASCII whatever the browser or her name hands i
 
 test("the booking-confirmed page builds the confirm link through the same number fallback", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
-  assert.match(page, /confirmCallWhatsAppHref\(name, date, time, process\.env\.NEXT_PUBLIC_WHATSAPP_NUMBER\)/);
-  assert.match(page, /onClick=\{\(e\) => openOnTap\(e, confirmHref\(dispName, dispDate, dispTime\)\)\}/);
+  assert.match(page, /confirmCallWhatsAppHref\(name, date, time, process\.env\.NEXT_PUBLIC_WHATSAPP_NUMBER, booksPage\)/);
+  assert.match(page, /onClick=\{\(e\) => openOnTap\(e, confirmHref\(dispName, dispDate, dispTime, booksPage\)\)\}/);
 });
 
 // ── The webhook recognises that sentence (BK-01) ─────────────────────────────
@@ -132,7 +133,7 @@ test("isConfirmSentence: anything without the marker is not it", () => {
 test("the booked page says where the Meet link comes, and the calendar entry says the same", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
   const flat = page.replace(/\s+/g, " ");
-  const button = flat.indexOf("openOnTap(e, confirmHref(dispName, dispDate, dispTime))");
+  const button = flat.indexOf("openOnTap(e, confirmHref(dispName, dispDate, dispTime, booksPage))");
   const line = "Your Meet link comes on WhatsApp 1 hour before. It is also in your email.";
   assert.ok(button > 0 && flat.indexOf(line) > button, "the line sits under the Confirm on WhatsApp button");
   assert.ok(
@@ -241,7 +242,15 @@ test("when the full link cannot be opened, the tap keeps the page's own link", (
 test("no href in the booked page is built from her name, date or time", () => {
   const page = readFileSync(join(import.meta.dirname, "..", "app/booking-confirmed/page.tsx"), "utf8");
   const hrefs = [...page.matchAll(/href=\{([^}]*)\}/g)].map((m) => m[1]);
-  assert.deepEqual(hrefs, ["CALENDAR_HREF", "CHAT_HREF", "WHATSAPP_HREF", "CHAT_HREF"]);
+  assert.deepEqual(hrefs, ["CALENDAR_HREF", "CHAT_HREF", "CHAT_HREF", "WHATSAPP_HREF"]);
   assert.match(page, /const CHAT_HREF = businessChatHref\(process\.env\.NEXT_PUBLIC_WHATSAPP_NUMBER\);/);
   assert.equal(page.split("openOnTap(e, ").length - 1, 4, "the calendar, the reports, the invite and the confirm");
+});
+
+test("the confirm message can carry the page where her books open after the call, and is still the confirm sentence", () => {
+  const page = payLink("dq_1766900000000_aaaaaa");
+  const text = (booksPage?: string) => new URL(confirmCallWhatsAppHref("Test", "Monday, 4 January 2027", "7:00 PM", undefined, booksPage)).searchParams.get("text")!;
+  assert.equal(text(page), `${text()}\nMy books after the call: ${page}`);
+  assert.ok(isConfirmSentence(text(page)) && !isPayLinkAsk(text(page)));
+  assert.match(text(page), /^[\x20-\x7e\n]+$/);
 });

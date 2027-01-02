@@ -199,15 +199,24 @@ export function afterPick(answer: FeeState | "failed", now: number): { view: Vie
 
 // ── Her 4 books ──────────────────────────────────────────────────────────────
 
+/** "first": one book is open, and the other 3 wait for the call. "all": all 4 are open. "after": all 4, and she has had one before her call. */
+export type Shelf = "first" | "all" | "after";
+
 /**
- * Whether her books stand under this screen, when the books are offered. Only a
- * paid or waived fee leads to "open" and "expired". On "booked" and "pay" the
- * server's answer says whether a fee of hers opens them: a call booked before
- * the fee has none, and a fee that was used or returned still does.
+ * Which of her books stand on this screen, when the books are offered. None
+ * before a time is booked: picking it is the one thing to do there. One while
+ * her call is ahead. All 4 after it, and when a fee was returned or not used in
+ * time. After a call they stay open when she books another one. The server's answer says whether a fee of hers opens them: a call booked
+ * before the fee has none.
+ *
+ * This is what the page shows. A paid fee opens every book's address.
  */
-export function booksUnder({ screen, answer }: View): boolean {
-  if (screen === "open" || screen === "expired") return true;
-  return (screen === "booked" || screen === "pay") && answer?.books === true;
+export function booksUnder({ screen, answer }: View): Shelf | null {
+  if (screen === "expired") return "all";
+  if (answer?.books !== true) return null;
+  if (screen === "booked") return answer.booksAll ? "after" : "first";
+  if (screen !== "pay") return null;
+  return answer.booksAll || (answer.state === "pay" && answer.why) ? "after" : "all";
 }
 
 /** Whether the server said that the fee behind this answer is paid, not waived. */

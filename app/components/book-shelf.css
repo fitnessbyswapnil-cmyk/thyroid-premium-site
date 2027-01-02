@@ -91,3 +91,12 @@
 .shelf-small.shelf-small .shelf-note {
   font-size: 14px;
 }
+.shelf-small.shelf-small .shelf-line {
+  margin: 6px 0 18px;
+}
+.shelf-small.shelf-small .shelf-title + .shelf-grid {
+  margin-top: 18px;
+}
+.after-pay.after-pay .shelf + .sb-line {
+  margin-top: 44px;
+}

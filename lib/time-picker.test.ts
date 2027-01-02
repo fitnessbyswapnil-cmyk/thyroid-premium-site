@@ -25,7 +25,7 @@ const CSS = readFileSync(join(root, "app/session-booked/time-picker.css"), "utf8
 
 type Props = {
   taken: string; email: string; onEmail(e: string): void; onBook(slot: string, email: string): Promise<boolean>;
-  onUnread(): void; children?: ReactNode; none: ReactNode;
+  onUnread(): void; after?: string; children?: ReactNode; none: ReactNode;
 };
 type El = { type: unknown; props: Record<string, unknown> & { children?: unknown } };
 
@@ -187,7 +187,7 @@ async function ready(props: Partial<Props> = {}) {
 test("the first open day is chosen, no time is, and the words are the spec's", async () => {
   const p = await Page.open(TIMES, { children: "UNDER" });
   assert.deepEqual([p.days, p.day, p.times, p.time], [["Sat 2 Jan", "Mon 4 Jan", "Tue 5 Jan"], ["Sat 2 Jan"], ["11:00 AM"], []]);
-  assert.equal(p.words, `Sat 2 Jan Mon 4 Jan Tue 5 Jan Morning 11:00 AM ${TOGETHER_LINE} Email for your Google Meet link Pick a time UNDER`);
+  assert.equal(p.words, `1 Pick a day Sat 2 Jan Mon 4 Jan Tue 5 Jan 2 Pick a time Morning 11:00 AM ${TOGETHER_LINE} 3 Email for your Google Meet link Pick a time UNDER`);
   assert.equal(p.button.props.disabled, true);
   await p.tapDay("Mon 4 Jan");
   assert.deepEqual(p.all("tp-part").map((x) => p.text(x)), ["Morning", "Afternoon", "Evening"]);
@@ -195,6 +195,12 @@ test("the first open day is chosen, no time is, and the words are the spec's", a
   await p.tapTime("7:00 PM");
   assert.deepEqual([p.time, p.text(p.button), p.button.props.disabled], [["7:00 PM"], "Book Mon 4 Jan, 7:00 PM", false]);
   assert.equal(p.reads, 1);
+});
+
+test("the line under the button is the page's, and nothing stands there without it", async () => {
+  assert.deepEqual((await Page.open(TIMES)).all("tp-after"), []);
+  const p = await Page.open(TIMES, { after: "Next: this." });
+  assert.equal(p.text(p.all("tp-after")[0]), "Next: this.");
 });
 
 test("another day clears the time of the old one, her own day does not", async () => {
@@ -381,8 +387,9 @@ test("her day, time and email are masked, and the groups and the field are named
   for (const cls of ["tp-days", "tp-email", "ap-main"]) assert.equal(p.all(cls)[0].props["data-clarity-mask"], "true", cls);
   assert.match(html, /<div data-clarity-mask="true"><div role="group" aria-labelledby="tp-Morning"><p id="tp-Morning"/);
   // No attribute repeats a day or a time: recordings mask the words only.
-  assert.deepEqual([...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]), ["Days"]);
-  assert.match(html, /<label class="tp-label" for="tp-email">/);
+  assert.doesNotMatch(html, /aria-label="/);
+  assert.match(html, /<p class="tp-step" id="tp-step-day">.*?Pick a day<\/p><div class="tp-days" role="group" aria-labelledby="tp-step-day"/);
+  assert.match(html, /<label class="tp-step tp-step--email" for="tp-email">/);
   assert.match(html, /type="email" autoComplete="email" inputMode="email" placeholder="name@gmail.com"/i);
   assert.match(html, /<p id="tp-error" role="status"/);
   assert.doesNotMatch(SOURCE, /₹|\b199\b|\bfree\b(?!-times)|dataLayer|pushDL|clarityTag|localStorage|fetch\(|console\.|startPayment/i);

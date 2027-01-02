@@ -1,8 +1,9 @@
 /**
  * lib/fee-lead.ts: PURE. Who may pay the call fee, from the Leads tab.
  *
- * Two answers decide, and nothing else: "Not right now" to money and "Just
- * exploring for now" to timing (lib/decode-gate.ts). They are read from her
+ * Two answers can keep it back, and nothing else, each only while its gate is
+ * on (GATES in lib/decode-gate.ts): "Not right now" to money and "Just
+ * exploring for now" to timing. They are read from her
  * NEWEST finished quiz, on her lead id or on her number, so a fresh quiz
  * replaces an old answer in either direction. Her quiz score is not read.
  */

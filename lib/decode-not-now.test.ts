@@ -155,7 +155,7 @@ test("the money screen sits between the booked screen and the not-now screen", (
   // The payment comes after all of them, and asks for a woman who can book.
   assert.ok(notNowNoScore < QUIZ.indexOf(PAY_BRANCH));
   assert.match(QUIZ, /const payPlace = booking && !askTalk && !noTimes && !cardWaits \? \(/);
-  assert.equal((code(QUIZ).match(/\bpayPlace\b/g) ?? []).length, 2, "made once and drawn once");
+  assert.equal((code(QUIZ).match(/\bpayPlace\b/g) ?? []).length, 3, "made once, drawn once, and read once for the next button");
 });
 
 test("the money screen offers no booking at all", () => {

@@ -31,6 +31,7 @@ import { CALL_FEE_TEXT } from "../app/lib/pricing.ts";
 import { SIGNS } from "./call-snapshot.ts";
 import { gateOutcome, NURTURE_INSTAGRAM_URL, NURTURE_MONEY_ANSWER, NURTURE_MONEY_RETURN_PATH, NURTURE_TIMING_ANSWERS } from "./decode-gate.ts";
 import { pointerAfter, startScale, type ScaleHandle } from "../app/decode/score-scale.ts";
+import { gatesOn } from "./test-support/gates-on.ts";
 
 const root = join(import.meta.dirname, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -190,7 +191,7 @@ test("'starts later' sees the owner's line, the way back to /decode and Instagra
   assert.equal(subline(draw({ mode: "later" }, { ...ENDED(3), view: "after" })), "The call is where we plan the way there.");
 });
 
-test("the quiz: only an eligible, unbooked woman is ever in 'book' mode or has the times read", () => {
+test("the quiz: only an eligible, unbooked woman is ever in 'book' mode or has the times read", gatesOn(() => {
   // The page's own three lines, run for every combination.
   const line = (name: string) => {
     const at = QUIZ.indexOf(`const ${name} = `);
@@ -233,7 +234,7 @@ test("the quiz: only an eligible, unbooked woman is ever in 'book' mode or has t
   for (const p of ["mode={mode}", "noTimes={noTimes}", "markers={resumed ? null : ms}", "hits={shownHits}", "total={MARKER_COUNT}", "score100={score100}"]) {
     assert.ok(props.includes(p), p);
   }
-});
+}));
 
 // ── The words ───────────────────────────────────────────────────────────────
 

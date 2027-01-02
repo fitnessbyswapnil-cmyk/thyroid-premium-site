@@ -101,6 +101,8 @@ type Props = {
   talkFirst?: () => void;
   /** Her budget answer, for the message that block opens. Not shown here. */
   range?: string;
+  /** Takes her to the booking under the score. Given only while it stands there. */
+  onNext?: () => void;
   /** One small line in the small print. */
   under?: ReactNode;
 };
@@ -110,7 +112,7 @@ export default function ScoreReport(props: Props) {
   return <Scale key={`${props.score100}-${props.hits}`} {...props} />;
 }
 
-function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, under }: Props) {
+function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, onNext, under }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const goodRef = useRef<SVGSVGElement>(null);
   const badRef = useRef<SVGSVGElement>(null);
@@ -284,6 +286,13 @@ function Scale({ score100, hits, markers, mode, noTimes, talkFirst, range, under
           </div>
           <p className="scale-why scale-rise" data-clarity-mask="true">{lines[pic.sel] ?? ""}</p>
         </>
+      )}
+
+      {onNext && (
+        <button type="button" className="scale-cta scale-next" onClick={onNext}>
+          Next: book your call
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v9.500M3.800 8.400L8 12.600l4.200-4.200" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
       )}
 
       {/* His offer video, when the file exists: one closed row between the

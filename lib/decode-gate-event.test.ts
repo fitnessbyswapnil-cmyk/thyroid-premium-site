@@ -23,6 +23,7 @@ import ts from "typescript";
 import { BUDGET_NOT_NOW } from "./budget-answers.ts";
 import { NURTURE_TIMING_ANSWERS } from "./decode-gate.ts";
 import { HER_QUESTIONS, herQuestion } from "./her-question.ts";
+import { gatesOn } from "./test-support/gates-on.ts";
 
 const root = join(import.meta.dirname, "..");
 const SOURCE = readFileSync(join(root, "app/decode/DecodeQuiz.tsx"), "utf8");
@@ -219,7 +220,7 @@ const ANSWER_WORDS = /money|budget|timing|price|afford|invest|pay|month|explor|n
 
 // ── The event ───────────────────────────────────────────────────────────────
 
-test("not now for money and not now for timing give the same dataLayer, event for event", async () => {
+test("not now for money and not now for timing give the same dataLayer, event for event", gatesOn(async () => {
   const money = new Visit();
   await money.toScore(MONEY);
   assert.deepEqual(gateEvents(money), [{ event: "decode_gate_nurture" }], "once, with nothing beside the name");
@@ -234,10 +235,10 @@ test("not now for money and not now for timing give the same dataLayer, event fo
   await both.toScore([...MONEY, NURTURE_TIMING_ANSWERS[0]]);
   assert.deepEqual(both.layer, money.layer, "both answers");
   assert.deepEqual(both.booking, []);
-});
+}));
 
 test("a woman who can book gives no gate event", async () => {
-  for (const start of [CAN_START, "In a month or two"]) {
+  for (const start of [CAN_START, "In a month or two", ...MONEY, ...NURTURE_TIMING_ANSWERS]) {
     const v = new Visit();
     await v.toScore([start]);
     assert.deepEqual(v.booking, ["BookingPlace", "ScheduleClient"], "she is offered the call");

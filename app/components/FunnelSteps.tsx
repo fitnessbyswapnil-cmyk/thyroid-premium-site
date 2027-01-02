@@ -1,12 +1,12 @@
 import s from "./FunnelSteps.module.css";
 
-/** What she does, in order: the quiz, the call fee, her time. */
-const STEPS = ["Quiz", "Pay", "Pick time"];
+/** What she does, in order: the quiz, the call fee, her time, the call. */
+const STEPS = ["Quiz", "Pay", "Time", "Talk"];
 
 /**
  * Where she is: the steps done, the one she is on, and what comes next. On top
  * of /decode/quiz, /session-booked and /booking-confirmed. `at` counts from 1;
- * 4 is all done. For a dark ground.
+ * 4, the call, is what comes once she is booked. For a dark ground.
  */
 export default function FunnelSteps({ at }: { at: 1 | 2 | 3 | 4 }) {
   return (

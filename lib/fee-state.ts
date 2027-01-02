@@ -82,6 +82,8 @@ export type FeeState = (
   leadId?: string;
   /** A fee of hers opens the 4 books (lib/books.ts). */
   books?: true;
+  /** With `books`: a call of hers is over or a late cancel used a fee, so all 4 stood open for her before. */
+  booksAll?: true;
   /** Beside a pay button: the time she picked before it, as UTC ISO. */
   picked?: string;
 };
@@ -119,10 +121,13 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
   /** Only an order made for this lead id counts. */
   const orderId = order && order.leadId === leadId ? String(ids.orderId) : "";
   const out: Look = { state: { state: "no_quiz" }, lead: null, phoneKey: "", fees: [], db: null, fee: null };
+  /** Her fees on another lead id, when the fee that counts was found without them. Only the books look at them. */
+  let older: FeeRow[] = [];
   const answer = (state: FeeState): Look => {
     const firstName = leadFirstNameOf(out.lead?.name);
-    const books = out.fees.some((f) => feeOpensBooks(f.status));
-    out.state = { ...state, ...(firstName ? { firstName } : {}), ...(given ? {} : { leadId }), ...(books ? { books } : {}) };
+    const ended = [...out.fees, ...older].some((f) => feeOpensBooks(f.status) && (f.status === "used" || (f.booking_at !== null && f.booking_at <= now)));
+    const books = out.fees.some((f) => feeOpensBooks(f.status)) ? { books: true as const, ...(ended ? { booksAll: true as const } : {}) } : {};
+    out.state = { ...state, ...(firstName ? { firstName } : {}), ...(given ? {} : { leadId }), ...books };
     return out;
   };
   if (!isLeadIdShape(leadId)) return out;
@@ -201,6 +206,8 @@ async function look(ids: { leadId?: string; orderId?: string }, deps: FeeStateDe
     } catch {
       readable = false;
     }
+  } else if (readable && out.db && out.phoneKey) {
+    older = await readFees(out.db, { leadId, phoneKey: out.phoneKey }).catch(() => []);
   }
   if (pos.kind === "open") return withFee(pos.fee);
   if (pos.kind === "booked") return withCall(pos.fee);

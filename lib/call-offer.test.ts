@@ -64,8 +64,9 @@ const CALL = [
   "60 minutes, 1-to-1 with me",
   "On Google Meet. Your Root Cause Map is yours to keep, even if you never join my coaching.",
 ];
-const BOOKS_HEADING = "Yours as soon as you pay: 4 PDF books";
-const BOOKS_LINE = "They open on your phone. One page in each book we fill together on your call.";
+const NEXT = ["What happens next", "Pay for your call", "Pick your day and time", "We talk for 60 minutes"];
+const BOOKS_HEADING = "With your call: 4 PDF books";
+const BOOKS_LINE = "They open on your phone. The first one opens when your time is booked. The other 3 open after our call.";
 const draw = (props: OfferProps = {}) => renderToStaticMarkup(createElement(CallOffer, props, FORM));
 /** The words on the page. */
 const words = (html: string) =>
@@ -83,10 +84,10 @@ const webpSize = (file: string) => {
 
 const CSS = read("app/decode/premium/call-offer.css").replace(/\/\*[\s\S]*?\*\//g, "");
 
-test("without a time: the title, today beside after the call, the call, the form, the books by name", () => {
+test("without a time: the title, today beside after the call, the call, what happens next, the form, the books by name", () => {
   assert.equal(
     words(draw()),
-    [TITLE, ...change(), ...CALL, FORM, BOOKS_HEADING, BOOKS_LINE, ...BOOKS.map((b) => b.title)].join(" "),
+    [TITLE, ...change(), ...CALL, ...NEXT, FORM, BOOKS_HEADING, BOOKS_LINE, ...BOOKS.map((b) => b.title)].join(" "),
   );
 });
 
@@ -124,13 +125,18 @@ test("today beside after the call: a real table with two column heads and three 
   }
 });
 
-test("the form stands before the picture of the books: head, table, photo, form, books", () => {
-  for (const props of [{}, { asked: HER_QUESTIONS[0].ask }, { noReport: true }, PICKED]) {
+test("the form stands before the picture of the books: head, table, photo, what happens next, form, books", () => {
+  for (const props of [{}, { asked: HER_QUESTIONS[0].ask }, { noReport: true }]) {
     const html = draw(props);
-    const at = ['class="co-head"', "<table", 'class="co-photo"', FORM, BOOKS_HEADING, 'class="co-stage"', BOOKS[0].title].map((part) => html.indexOf(part));
+    const at = ['class="co-head"', "<table", 'class="co-photo"', NEXT[0], FORM, BOOKS_HEADING, 'class="co-stage"', BOOKS[0].title].map((part) => html.indexOf(part));
     assert.ok(!at.includes(-1), String(at));
     assert.deepEqual(at, [...at].sort((a, b) => a - b));
   }
+});
+
+test("what happens next: three numbered steps, and none once her time is kept or nothing is offered", () => {
+  assert.match(draw(), /<h3 class="co-sub">What happens next<\/h3><ol role="list"><li>Pay for your call<\/li><li>Pick your day and time<\/li><li>We talk for 60 minutes<\/li><\/ol>/);
+  for (const props of [PICKED, { ...PICKED, books: false }, { over: true }]) assert.ok(!words(draw(props)).includes(NEXT[0]));
 });
 
 test("with a time the server keeps for her: that time in place of her question and the title", () => {
@@ -149,7 +155,7 @@ test("books off: no picture of them, no list and no word about them", () => {
   }
   assert.equal(
     words(draw({ books: false })),
-    [TITLE, ...change(), ...CALL, FORM].join(" "),
+    [TITLE, ...change(), ...CALL, ...NEXT, FORM].join(" "),
   );
 });
 

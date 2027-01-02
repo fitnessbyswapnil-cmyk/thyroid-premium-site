@@ -956,20 +956,20 @@ const inOrder = (text: string, parts: string[]) => {
   assert.ok(at[0] >= 0 && at.every((n, i) => i === 0 || n > at[i - 1]), `${at}\n${text}`);
 };
 
-test("the booked page: her time, her question, her report, who decides with her, her first book, Confirm, then the other books", async () => {
+test("the booked page: her time, Confirm, her question, her report, who decides with her, her first book, then the books that wait", async () => {
   for (const h of HER_QUESTIONS) {
     const v = await booked({ question: h.stored });
     const text = flat(v);
-    assert.ok(text.startsWith("Quiz, done Pay, done Pick time, done Booked. Tue 5 Jan, 7:00 PM"), text);
+    assert.ok(text.startsWith("Quiz, done Pay, done Time, done 4 Talk Booked. Tue 5 Jan, 7:00 PM"), text);
     inOrder(text, [
-      "Add to Google Calendar", "We start with your question", h.ask, "Send your thyroid report", "Does someone at home decide with you?", "Read your first book tonight",
-      "Confirm on WhatsApp", "Your Meet link comes on WhatsApp 1 hour before. It is also in your email.", "100+ thyroid women coached",
+      "Add to Google Calendar", "Confirm on WhatsApp", "Your Meet link comes on WhatsApp 1 hour before. It is also in your email.",
+      "We start with your question", h.ask, "Before our call", "Send your thyroid report", "Does someone at home decide with you?", "Read it tonight, and fill the page “My 3 blockers”.",
+      "After our call These 3 books open then. Confirm on WhatsApp to keep the link.", "100+ thyroid women coached",
     ]);
-    assert.equal(openButtons(v), 4);
-    assert.ok(text.lastIndexOf("Open") > text.indexOf("Confirm on WhatsApp"), "the other books stand lower down");
+    assert.equal(openButtons(v), 1, "the other three wait for the call");
     assert.deepEqual(v.askedBooks, ["/api/books"], "the server is asked once");
     await v.tap("Open");
-    assert.deepEqual(v.opened, [`/api/books/${h.book}?leadId=${LEAD}`], "the first button opens the book for her question");
+    assert.deepEqual(v.opened, [`/api/books/${h.book}?leadId=${LEAD}`], "the button opens the book for her question");
     assert.doesNotMatch(text, /₹|Read this first|!/);
     assert.deepEqual(v.schedules, [["schedule_bk_Test0001", { first_name: "Test" }]], "one Schedule, and nothing of her question in it");
   }
@@ -983,7 +983,7 @@ test("the booked page masks her time and her question", async () => {
 
 test("the booked page with her question unknown: the book to read first, and no word about a question", async () => {
   const v = await booked();
-  assert.match(v.text, /Read your first book tonight\nI Eat So Little\. Nobody Believes Me\.\nOpen\n/);
+  assert.match(v.text, /I Eat So Little\. Nobody Believes Me\.\nRead it tonight, and fill the page “My 3 blockers”\. We use it on the call\.\nOpen\n/);
   await v.tap("Open");
   assert.deepEqual(v.opened, [`/api/books/little?leadId=${LEAD}`]);
   assert.doesNotMatch(v.text, /your question/);
@@ -1117,8 +1117,10 @@ test("the page sends no Purchase, and reads no other event", () => {
 /** A page's words on one line. */
 const flat = (v: Visit) => v.text.replace(/\s+/g, " ");
 const OFFER = "After this call, you stop guessing.";
-const OFFER_BOOKS = "Yours as soon as you pay: 4 PDF books";
-const SHELF = "Your 4 PDF books";
+const OFFER_BOOKS = "With your call: 4 PDF books";
+const SHELF = "Your 4 PDF books are open";
+/** The heading over the one book she reads before the call. */
+const FIRST = "Before our call";
 const openButtons = (v: Visit) => v.ways.filter((w) => w === "Open").length;
 
 test("pay with the books offered: the offer with the pay step in it, drawn once", async () => {
@@ -1138,14 +1140,17 @@ test("pay with the books offered: what she said in the quiz about her report pic
   }
 });
 
-test("pay with the books offered, and hers already: the call alone is sold, and her books stand below", async () => {
+test("pay with the books offered, and hers already: the call alone is sold, and her books stand below, or above it once her call is over", async () => {
   for (const answer of [{ ...PAY, books: true }, { state: "pay", askThyroid: false, why: "call_time", books: true }] as FeeState[]) {
     const v = await visit({ query: FROM_LINK, books: true, answers: [answer] });
     assert.equal(v.named("CallOffer")!.books, false);
     assert.ok(flat(v).includes(OFFER) && v.pay);
     assert.ok(!flat(v).includes(OFFER_BOOKS), v.text);
     assert.equal(openButtons(v), 4);
-    assert.ok(flat(v).indexOf(OFFER) < flat(v).indexOf(SHELF));
+    const over = (answer as { why?: string }).why === "call_time";
+    assert.equal(flat(v).indexOf(SHELF) < flat(v).indexOf(OFFER), over);
+    assert.equal(v.text.split("Read this next").length, over ? 2 : 1);
+    assert.equal(v.text.split("Read this first").length, over ? 1 : 2);
   }
   // The same after a payment that did not go through.
   const again = await visit({ query: FROM_LINK, books: true, answers: [{ state: "not_paid", askThyroid: false, books: true }] });
@@ -1183,16 +1188,15 @@ test("pay with the books not offered, or no answer about them: the call alone", 
   }
 });
 
-test("open with the books offered: one heading, the times or the calendar, then her 4 books", async () => {
+test("open with the books offered: one heading, the times or the calendar, and no book that takes her away from them", async () => {
   const says = async (answer: Obj, more: VisitOptions = {}) => {
     const v = await visit({ query: FROM_LINK, books: true, answers: [answer], ...more });
     assert.ok(more.times === null ? v.calendar : v.picker);
-    assert.equal(openButtons(v), 4);
-    assert.ok(v.text.indexOf(NO_TIME) > 0 && v.text.indexOf(NO_TIME) < v.text.indexOf(SHELF), "the books stand under the times");
-    assert.equal(v.text.split("Read this first").length, 2);
+    assert.equal(openButtons(v), 0);
+    assert.ok(v.text.indexOf(NO_TIME) > 0 && !v.text.includes(SHELF) && !v.text.includes(FIRST), v.text);
     assert.equal(v.text.split("When should we talk?").length, 2);
     assert.doesNotMatch(v.text, /Your place is held|your calendar is open|Choose a time that works for you/);
-    assert.equal(v.tab.getItem(BOOKS_LEAD_KEY), LEAD, "the booked page shows them too");
+    assert.equal(v.tab.getItem(BOOKS_LEAD_KEY), LEAD, "the booked page shows them");
     return v.text;
   };
   for (const times of [TIMES, null]) {
@@ -1223,17 +1227,24 @@ test("open with the books not offered: the same words and times, and no book", a
   }
 });
 
-test("booked and pay: her books only when the server says that a fee of hers opens them", async () => {
+test("booked and pay: her books only when the server says that a fee of hers opens them; one before the call, all after it", async () => {
   for (const state of [{ state: "booked" }, PAY, { state: "pay", askThyroid: false, why: "call_time" }] as FeeState[]) {
     for (const hers of [true, false]) {
       const v = await visit({ query: FROM_LINK, books: true, answers: [hers ? { ...state, books: true } : state] });
       assert.deepEqual([...new Set(v.askedBooks)], ["/api/books"], "no book is asked for before her tap");
-      assert.equal(openButtons(v), hers ? 4 : 0, `${state.state} ${hers}`);
+      assert.equal(openButtons(v), !hers ? 0 : state.state === "booked" ? 1 : 4, `${state.state} ${hers}`);
+      if (hers && state.state === "booked") assert.match(flat(v), /Before our call .*Open Read this first After our call These 3 books open then, on this page\./);
       assert.equal(v.tab.getItem(BOOKS_LEAD_KEY), null);
     }
   }
   const off = await visit({ query: FROM_LINK, books: false, answers: [{ state: "booked", books: true }] });
-  assert.ok(!off.text.includes(SHELF));
+  assert.ok(!off.text.includes(SHELF) && !off.text.includes(FIRST));
+});
+
+test("she books another call: the 4 books she had stay open, and no first book is promised", async () => {
+  const booked = await visit({ query: FROM_LINK, books: true, answers: [{ state: "booked", books: true, booksAll: true }] });
+  assert.equal(openButtons(booked), 4);
+  assert.ok(!booked.text.includes("These 3 books open then"));
 });
 
 test("an expired fee still opens the books; the other screens never show them", async () => {
@@ -1246,7 +1257,7 @@ test("an expired fee still opens the books; the other screens never show them", 
 
 test("Open: her lead id is in the address only on her tap, and in no element of the page", async () => {
   const shelf = async (phone?: string) => {
-    const v = await visit({ query: FROM_LINK, books: true, phone, answers: [{ state: "open" }] });
+    const v = await visit({ query: FROM_LINK, books: true, phone, answers: [{ state: "booked", books: true }] });
     const html = JSON.stringify(v.elements("BookShelf"), (k, value) => (k === "leadId" || typeof value === "function" ? undefined : value));
     assert.ok(html.length > 500 && !html.includes(LEAD), "her id is in an element");
     return v.tap("Open");

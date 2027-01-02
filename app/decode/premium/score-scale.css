@@ -313,6 +313,24 @@
   color: var(--n-ink);
 }
 
+/* Under her signs: the way down to the booking. */
+.theme-clinic.decode-premium.look-night .scale-next {
+  gap: 8px;
+  width: calc(100% - 32px);
+  margin: 18px 16px 4px;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+  visibility: hidden;
+  opacity: 0;
+}
+/* It comes when the signs have moved up and no longer lie over its place. */
+.theme-clinic.decode-premium.look-night .is-in .scale-next {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.3s 0.3s, visibility 0s 0.3s;
+}
+
 /* ── "Talk at home first." ────────────────────────────────────────────── */
 /* The call card (.scale-call) with two buttons. */
 .theme-clinic.decode-premium.look-night .scale-talk {
@@ -343,7 +361,7 @@
   background: none;
 }
 /* No card over it: the small print stands on the page's own ground. */
-.theme-clinic.decode-premium.look-night [data-mode="book"] .scale-why + .scale-foot {
+.theme-clinic.decode-premium.look-night [data-mode="book"] :is(.scale-why, .scale-next) + .scale-foot {
   padding-top: 18px;
   padding-bottom: 8px;
   background: none;

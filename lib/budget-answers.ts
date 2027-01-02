@@ -14,11 +14,14 @@ export const BUDGET_30_TO_50 = "₹30,000 to ₹50,000";
 export const BUDGET_50_PLUS = "₹50,000 or more";
 export const BUDGET_RANGES: readonly string[] = [BUDGET_20_TO_30, BUDGET_30_TO_50, BUDGET_50_PLUS];
 
-/** The one answer that gates (lib/decode-gate.ts, NURTURE_MONEY_ANSWER). */
+/** She cannot say yet. Offered before 24-Dec-2026 and again since 2-Jan-2027 (owner). */
+export const BUDGET_ON_CALL = "I'll decide on the call";
+
+/** She cannot pay for coaching now (lib/decode-gate.ts, NURTURE_MONEY_ANSWER). */
 export const BUDGET_NOT_NOW = "Not right now";
 
 /** In the order the quiz lists them. */
-export const BUDGET_ANSWERS: readonly string[] = [...BUDGET_RANGES, BUDGET_NOT_NOW];
+export const BUDGET_ANSWERS: readonly string[] = [...BUDGET_RANGES, BUDGET_ON_CALL, BUDGET_NOT_NOW];
 
 // What the quiz offered from 24 to 28-Dec-2026. No longer offered; still on the
 // sheet, and for a few days on her device.

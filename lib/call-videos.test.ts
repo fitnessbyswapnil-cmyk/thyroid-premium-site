@@ -38,9 +38,9 @@ test("the booked page: three cards in his order, drawn only from the list, no em
   assert.equal(BOOKED.split("<video").length - 1, 1, "every card is the same card");
 });
 
-test("the booked page says what she does next before Confirm on WhatsApp, and the videos come last", () => {
+test("the booked page: Confirm on WhatsApp first, then what she does before the call, and the videos last", () => {
   const page = BOOKED.slice(BOOKED.indexOf("return (\n    <main"));
-  const at = ["<h1", "Send your thyroid report", "Confirm on WhatsApp", "WATCH.map"].map((x) => page.indexOf(x));
+  const at = ["<h1", "Confirm on WhatsApp", "Send your thyroid report", "WATCH.map"].map((x) => page.indexOf(x));
   assert.ok(at[0] > 0 && at.every((n, i) => i === 0 || n > at[i - 1]), String(at));
 });
 

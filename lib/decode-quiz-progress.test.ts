@@ -88,8 +88,8 @@ test("where 'after I discuss it at home' is offered, the follow-up it owes reope
   assert.deepEqual(where({ budget: BUDGET_30_TO_50, decision: SHARED }, offered), { i: 2, partnerOpen: true, partner: undefined });
 });
 
-test("each of today's four budget answers resumes past the budget question, and only the decision opens the follow-up", () => {
-  assert.equal(BUDGET_ANSWERS.length, 4);
+test("each of today's five budget answers resumes past the budget question, and only the decision opens the follow-up", () => {
+  assert.equal(BUDGET_ANSWERS.length, 5);
   for (const budget of BUDGET_ANSWERS) {
     assert.deepEqual(resumeFrom(WITH_BUDGET, { stuck: "1 to 3 years", budget }), {
       a: { stuck: "1 to 3 years", budget }, i: 2, partnerOpen: false,
@@ -104,7 +104,7 @@ test("a saved budget answer the quiz no longer offers is asked again, with her o
   const others = { stuck: "1 to 3 years", decision: DECIDES_ALONE, timing: "This week" };
   for (const old of [
     BUDGET_ONE_PAYMENT, BUDGET_TWO_PARTS, BUDGET_DISCUSS,
-    "I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000", "I'll decide on the call",
+    "I can invest ₹50,000", "I can invest ₹30,000", "I can invest ₹15,000",
   ]) {
     assert.deepEqual(resumeFrom(WITH_BUDGET, { ...others, budget: old }), { a: others, i: 1, partnerOpen: false }, old);
     assert.deepEqual(where({ budget: old }), { i: 1, partnerOpen: false, partner: undefined }, old);

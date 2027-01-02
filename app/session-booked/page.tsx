@@ -260,6 +260,8 @@ export default function SessionBooked() {
   // Whether the 4 books are offered. null until the server says so or
   // BOOKS_WAIT_MS are over; after that it does not change on this page.
   const [books, setBooks] = useState<boolean | null>(null);
+  // All 4 books stood open for her before: an earlier call of hers is over.
+  const [hadAll, setHadAll] = useState(false);
   const submittedRef = useRef(false);     // guards the booking redirect (once)
   const namedRef = useRef(false);         // her name is known on this page
 
@@ -269,6 +271,7 @@ export default function SessionBooked() {
       const { leadId } = answer;
       setIds((was) => ({ ...was, leadId }));
     }
+    if (answer?.books) setHadAll(answer.booksAll === true);
     if (answer?.firstName && !namedRef.current) {
       namedRef.current = true;
       const { firstName } = answer;
@@ -361,8 +364,8 @@ export default function SessionBooked() {
   // shows her books and her question too.
   const toBooked = view.screen === "open" || view.screen === "booking" || (view.answer?.state === "booked" && view.answer.justMade === true);
   useEffect(() => {
-    if (toBooked) keepBooksLead(handoffStore(), ids.leadId);
-  }, [toBooked, ids.leadId]);
+    if (toBooked) keepBooksLead(handoffStore(), ids.leadId, hadAll);
+  }, [toBooked, ids.leadId, hadAll]);
 
   // On a confirmed Cal.com booking: store the booking for the booked page
   // (this tab's sessionStorage, lib/booking-handoff), then open
@@ -452,6 +455,7 @@ export default function SessionBooked() {
 
   const paid = saysPaid(view.answer);
   const shelf = booksUnder(view);
+  const callOver = books === true && shelf === "after" && view.answer?.state === "pay" && view.answer.why === "call_time";
   const opened = view.screen === "open";
   const notBooked = view.answer?.state === "open" ? view.answer.notBooked : undefined;
   const notBookedWords = notBookedLine(notBooked, { paid });
@@ -473,9 +477,12 @@ export default function SessionBooked() {
         }}
       >
         {(opened || justBooked || (view.screen === "booking" && !late)) && <FunnelSteps at={3} />}
-        {(view.screen === "pay" || view.screen === "not_paid" || view.screen === "checking") && <FunnelSteps at={2} />}
+        {((view.screen === "pay" && !callOver) || view.screen === "not_paid" || view.screen === "checking") && <FunnelSteps at={2} />}
 
         {waiting && <Waiting>One moment…</Waiting>}
+
+        {/* After her call she comes for the books: they stand above the offer of a new call. */}
+        {shelf && callOver && !waiting && <BookShelf leadId={ids.leadId} shelf={shelf} offered />}
 
         {justBooked ? <Waiting>Booking your time…</Waiting> : <FeeScreen
           view={view}
@@ -514,6 +521,7 @@ export default function SessionBooked() {
                 onEmail={setTyped}
                 onBook={book}
                 onUnread={showCalendar}
+                after={books && !hadAll ? "Next: your first book opens, and you can send me your report." : "Next: you can send me your report."}
                 none={
                   <div className="sb-none">
                     <p>No open time right now.</p>
@@ -528,7 +536,7 @@ export default function SessionBooked() {
           </>
         )}
 
-        {shelf && !waiting && <BookShelf leadId={ids.leadId} />}
+        {shelf && !callOver && !waiting && <BookShelf leadId={ids.leadId} shelf={shelf} offered={books === true} />}
       </div>
     </main>
   );

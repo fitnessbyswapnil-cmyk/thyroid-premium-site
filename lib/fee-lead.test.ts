@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FEE_LEAD_COLUMNS, feeLeadFrom } from "./fee-lead.ts";
+import { gatesOn } from "./test-support/gates-on.ts";
 
 const NOW = Date.parse("2026-12-30T06:00:00Z");
 const HER = "dq_1766900000000_aaaaaa";
@@ -16,18 +17,24 @@ const row = (over: Cells = {}): Cells => ({
   Diagnosis: "Yes, hypothyroid and on medication", Timing: "Right away", Budget: "₹20,000 to ₹30,000", "Gate Outcome": "eligible", ...over,
 });
 
-test("money and timing are the only two filters", () => {
+test("with the gates off, 'Not right now' and 'Just exploring for now' may pay, also on a row saved as not now", () => {
+  for (const cells of [{ Budget: "Not right now", "Gate Outcome": "nurture_money" }, { Timing: "Just exploring for now", "Gate Outcome": "nurture_timing" }]) {
+    assert.equal(feeLeadFrom(read(row(cells)), HER, NOW)?.gate, "eligible");
+  }
+});
+
+test("with both gates on, money and timing are the only two filters", gatesOn(() => {
   assert.equal(feeLeadFrom(read(row()), HER, NOW)?.gate, "eligible");
   assert.equal(feeLeadFrom(read(row({ Budget: "Not right now", "Gate Outcome": "nurture_money" })), HER, NOW)?.gate, "nurture_money");
   assert.equal(feeLeadFrom(read(row({ Timing: "Just exploring for now", "Gate Outcome": "nurture_timing" })), HER, NOW)?.gate, "nurture_timing");
-});
+}));
 
 test("'In a month or two' may pay, also when an earlier version saved it as not now", () => {
   assert.equal(feeLeadFrom(read(row({ Timing: "In a month or two", "Gate Outcome": "nurture_timing" })), HER, NOW)?.gate, "eligible");
   assert.equal(feeLeadFrom(read(row({ Timing: "", Budget: "", "Gate Outcome": "nurture_timing" })), HER, NOW)?.gate, "nurture_timing", "no answers left: the saved outcome stands");
 });
 
-test("the newest finished quiz on her lead id or her number decides, in either direction", () => {
+test("the newest finished quiz on her lead id or her number decides, in either direction", gatesOn(() => {
   const old = row({ Budget: "Not right now", "Gate Outcome": "nurture_money" });
   const fresh = row({ "Lead ID": "dq_1766900000009_bbbbbb", Phone: "+91 90000 00001", Timestamp: "2026-12-30T01:00:00.000Z" });
   assert.equal(feeLeadFrom(read(old, fresh), HER, NOW)?.gate, "eligible");
@@ -36,12 +43,12 @@ test("the newest finished quiz on her lead id or her number decides, in either d
   assert.equal(feeLeadFrom(read(row(), worse), HER, NOW)?.gate, "nurture_money");
   const stranger = row({ "Lead ID": "dq_1766900000009_cccccc", Phone: "9000000002", Timestamp: "2026-12-30T01:00:00.000Z" });
   assert.equal(feeLeadFrom(read(old, stranger), HER, NOW)?.gate, "nurture_money");
-});
+}));
 
-test("a row with no answers, such as a booking row, is not a finished quiz", () => {
+test("a row with no answers, such as a booking row, is not a finished quiz", gatesOn(() => {
   const bookingRow = { Timestamp: "2026-12-30T02:00:00.000Z", "Lead ID": HER, Phone: "9000000001", "Session Date": "" };
   assert.equal(feeLeadFrom(read(row({ Budget: "Not right now" }), bookingRow), HER, NOW)?.gate, "nurture_money");
-});
+}));
 
 test("only the exact 'No' about her thyroid asks the extra question", () => {
   assert.equal(feeLeadFrom(read(row({ Diagnosis: "No" })), HER, NOW)?.askThyroid, true);

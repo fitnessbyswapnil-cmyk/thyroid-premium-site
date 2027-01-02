@@ -34,13 +34,15 @@ type Props = {
   onBook(slot: string, email: string): Promise<boolean>;
   /** The list could not be read and no time is left to show: the page shows Cal.com's calendar. */
   onUnread(): void;
+  /** What she gets once her time is booked, in one line under the button. */
+  after?: string;
   /** Stands under the picker ("None of these times suit me"). */
   children?: ReactNode;
   /** Stands in place of everything when the list was read and holds no open time. */
   none: ReactNode;
 };
 
-export default function TimePicker({ taken, email, onEmail, onBook, onUnread, children, none }: Props) {
+export default function TimePicker({ taken, email, onEmail, onBook, onUnread, after, children, none }: Props) {
   const [now, setNow] = useState(clock);
   // The list, and when the last read of it ended. null before the first.
   const [list, setList] = useState<{ times: string[]; at: number } | null>(null);
@@ -186,7 +188,8 @@ export default function TimePicker({ taken, email, onEmail, onBook, onUnread, ch
   return (
     <div className="tp">
       <form noValidate onSubmit={book}>
-        <div className="tp-days" role="group" aria-label="Days" data-clarity-mask="true">
+        <p className="tp-step" id="tp-step-day"><span aria-hidden="true">1</span>Pick a day</p>
+        <div className="tp-days" role="group" aria-labelledby="tp-step-day" data-clarity-mask="true">
           {(more ? days : days.slice(0, FIRST_DAYS)).map((d, n) => (
             <button
               key={d.key}
@@ -207,6 +210,7 @@ export default function TimePicker({ taken, email, onEmail, onBook, onUnread, ch
           <button type="button" className="tp-more" disabled={sending} onClick={() => setMore(true)}>More days</button>
         )}
 
+        <p className="tp-step"><span aria-hidden="true">2</span>Pick a time</p>
         <div data-clarity-mask="true">
           {day.parts.map((part) => (
             <div key={part.name} role="group" aria-labelledby={`tp-${part.name}`}>
@@ -231,7 +235,7 @@ export default function TimePicker({ taken, email, onEmail, onBook, onUnread, ch
 
         <p className="tp-together">{TOGETHER_LINE}</p>
 
-        <label className="tp-label" htmlFor="tp-email">Email for your Google Meet link</label>
+        <label className="tp-step tp-step--email" htmlFor="tp-email"><span aria-hidden="true">3</span>Email for your Google Meet link</label>
         <input
           ref={field}
           id="tp-email"
@@ -258,6 +262,7 @@ export default function TimePicker({ taken, email, onEmail, onBook, onUnread, ch
         <button type="submit" className="ap-main" disabled={!chosen} aria-busy={sending} data-clarity-mask="true">
           {sending ? "Booking your time…" : chosen ? `Book ${shortTimeLabel(chosen)}` : "Pick a time"}
         </button>
+        {after && <p className="tp-after">{after}</p>}
       </form>
       {children}
     </div>

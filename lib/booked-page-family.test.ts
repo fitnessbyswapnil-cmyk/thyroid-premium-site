@@ -350,7 +350,8 @@ async function booked(o: { decides?: string; noReport?: boolean; question?: stri
 }
 
 const REPORT = ["Send your thyroid report", "I read it before we talk", "Send Send your thyroid report"];
-const BOOK = (title: string) => ["Read your first book tonight", title, "Open Read your first book tonight"];
+const READ = "Read it tonight, and fill the page “My 3 blockers”. We use it on the call.";
+const BOOK = (title: string) => [title, READ, `Open ${title}`];
 
 test("all three rows, word for word: her report, her family, the book for her question", async () => {
   const [{ stored, ask }] = HER_QUESTIONS;
@@ -381,9 +382,10 @@ test("the first book is a row and the other three stand lower down, from one que
     assert.equal(v.asked.filter((url) => url.startsWith("/api/books")).length, 1, "asked once");
     const covers = v.els.filter((el) => el.type === "img").map((el) => el.props.src);
     assert.equal(new Set(covers).size, 3, "three other books");
-    assert.equal(v.els.filter((el) => el.type === "button" && el.text === "Open").length, 4);
-    assert.ok(v.rows.at(-1)![0].startsWith("Read your first book"));
-    assert.ok(!v.els.some((el) => el.type === "span" && el.text === v.rows.at(-1)![1]), "her first book is not among the three");
+    assert.equal(v.els.filter((el) => el.type === "button" && el.text === "Open").length, 1, "the other three wait for the call");
+    assert.match(v.text, /After our callThese 3 books open then\. Confirm on WhatsApp to keep the link\./);
+    assert.equal(v.rows.at(-1)![1], READ);
+    assert.ok(!v.els.some((el) => el.type === "span" && el.text === v.rows.at(-1)![0]), "her first book is not among the three");
     assert.doesNotMatch(v.text, /Read this first/);
   }
   const off = await booked({ books: false });
@@ -394,7 +396,7 @@ test("while the server is asked about the books, the row holds its place unseen,
   const v = await booked({ books: "asked", question: HER_QUESTIONS[0].stored });
   const row = v.els.filter((el) => el.type === "li").at(-1)!;
   assert.equal(row.props.className, "bk-row bk-row--wait");
-  assert.match(row.text, /^Read your first book tonightI Eat So Little\. Nobody Believes Me\./);
+  assert.match(row.text, /^I Eat So Little\. Nobody Believes Me\.Read it tonight/);
   assert.ok(!v.els.some((el) => el.type === "img" && /books\//.test(String(el.props.src))), "no cover yet");
   assert.match(readFileSync(join(import.meta.dirname, "../app/booking-confirmed/booked.css"), "utf8"), /\.bk-row--wait \{\s*visibility: hidden;/);
 });
