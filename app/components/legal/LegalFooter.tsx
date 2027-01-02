@@ -20,9 +20,7 @@
  *
  * /decode, /premium-plans and all paths below them get one short line of the same
  * four links instead, with no notice and no copyright line. The path decides
- * that during prerendering too, so the full footer never flashes there. On the
- * quiz, one sentence above the links says what she accepts by paying; legal.css
- * shows it only while the payment is on the page.
+ * that during prerendering too, so the full footer never flashes there.
  *
  * The spaces around each "·" are the spec's own (its HTML has them). A no-break
  * space before the dot would not keep it off the start of a wrapped line: the
@@ -41,7 +39,7 @@ const isUnder = (pathname: string, base: string) => pathname === base || pathnam
 export default function LegalFooter() {
   const pathname = usePathname() ?? "";
   if (NO_FOOTER.some((p) => isUnder(pathname, p))) return null;
-  if (isUnder(pathname, "/decode")) return <ShortFooter pays={isUnder(pathname, "/decode/quiz")} />;
+  if (isUnder(pathname, "/decode")) return <ShortFooter />;
   if (isUnder(pathname, "/premium-plans")) return <ShortFooter />;
 
   return (
@@ -80,10 +78,9 @@ export default function LegalFooter() {
 }
 
 /** One line of links. Each aria-label starts with the word shown, then names the page in full. */
-function ShortFooter({ pays = false }: { pays?: boolean }) {
+function ShortFooter() {
   return (
     <footer className="legal-footer">
-      {pays && <p className="legal-footer__pay">By paying you accept the Terms and refund policy.</p>}
       <p className="legal-footer__links">
         <a href="/terms-of-service" target="_blank" rel="noopener" aria-label="Terms of Service">
           Terms

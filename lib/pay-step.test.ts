@@ -296,8 +296,8 @@ test("the buttons and the lines, word for word, in every browser, with and witho
     const first = main(timePicked ? BOOK : PAY);
     assert.deepEqual(v.buttons, [first, ...(more ?? [])], at);
     assert.deepEqual(mains(v), [first], `one main button: ${at}`);
-    // The button stands clean: only an app's own line may follow it. What she
-    // accepts by paying is in the page's footer (lib/legal/footer.test.ts).
+    // The button stands clean: only an app's own line may follow it. The Terms
+    // and the refund policy are the page footer's links (lib/legal/footer.test.ts).
     assert.deepEqual(under(v, first), [...why], at);
     assert.doesNotMatch(v.text(), /\bfree\b|UPI ID|[!\u2013\u2014\u2018\u2019\u201c\u201d]/i, at);
   }
