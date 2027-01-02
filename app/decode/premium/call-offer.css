@@ -4,7 +4,7 @@
    every rule starts from .co. The doubled class outranks globals.css and the
    heading rules in base.css. */
 
-/* Stand-ins while Archivo Expanded is on its way, sized to take the same lines.
+/* For the headings of the pages after the payment (after-pay.css): stand-ins while Archivo Expanded is on its way, sized to take the same lines.
    Letters and digits only: the rupee sign always comes from Inter. */
 @font-face {
   font-family: "Cover Arial";
@@ -26,203 +26,140 @@
   line-gap-override: 0%;
   unicode-range: U+0020-007E;
 }
-.co {
-  --co-wide: var(--font-dp-wide), "Cover Arial", "Cover Roboto", var(--font-body), system-ui, sans-serif;
-  --co-text: var(--font-body), Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
 
-/* ── The offer ────────────────────────────────────────────────────────── */
+/* ── The offer: one column, 480px at most, on every screen ─────────────── */
 .co.co {
-  --co-ground: #0b0b0c;
   --co-card: #171614;
-  --co-ink: #f7f3ea;
-  --co-soft: #b5aea1;
   --co-gold: #dfc28a;
-  --co-line: #2b2925;
   --focus-ring: var(--co-gold);
-  /* Edge to edge on a phone, whatever column holds it. */
+  /* Edge to edge, whatever column holds it. */
   width: auto;
   margin-inline: calc(50% - 50vw);
-  padding: 28px 16px 36px;
-  background: var(--co-ground);
-  color: var(--co-ink);
-  font-family: var(--co-text);
-  font-size: 17px;
-  font-weight: 400;
-  line-height: 1.45;
+  padding: 14px 0 0;
+  background: #0b0b0c;
+  color: #f7f3ea;
+  font-family: var(--font-body), Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   letter-spacing: 0;
   text-align: left;
-  scroll-margin-top: 12px;
 }
 .co-in {
-  max-width: 560px;
+  max-width: 480px;
   margin-inline: auto;
 }
-.co.co :is(h1, h2, h3, p, ul, li, th, td) {
-  margin: 0;
-  padding: 0;
-  color: inherit;
-  line-height: inherit;
-  letter-spacing: 0;
-  list-style: none;
-}
-/* A time kept for her: the heading. */
-.co-time {
-  padding: 14px 18px 16px;
-  border-radius: 14px;
-  background: var(--co-card);
-}
-.co.co .co-clock {
-  padding-top: 8px;
-  font-family: var(--co-wide);
-  font-size: 23px;
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  text-wrap: wrap;
-}
-.co.co .co-title {
-  font-family: var(--co-wide);
-  font-size: 29px;
-  font-weight: 800;
-  line-height: 1.12;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-/* Her own question, above the title. */
-.co.co .co-asked {
-  margin: 2px 0 20px;
-  color: var(--co-gold);
-  font-size: 19px;
-  font-weight: 600;
-  line-height: 1.35;
+.co-head {
+  padding-inline: 16px;
 }
 .co-keep {
   white-space: nowrap;
 }
-.co.co .co-sub {
-  font-family: inherit;
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.25;
-}
-.co.co .co-soft {
-  margin-top: 4px;
-  color: var(--co-soft);
-  font-size: 15px;
-}
-
-/* The picture of the 4 books, edge to edge on a phone. Its own edges fade into
-   the ground, so it has no border, corner or shadow. */
-.co-stage {
-  display: block;
-  width: calc(100% + 32px);
-  max-width: none;
-  height: auto;
-  margin: 8px -16px 14px;
-}
-
-/* Today beside after the call: lines between the rows, no box. */
-.co-change {
-  width: 100%;
-  margin-top: 18px;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
-.co.co .co-change :is(th, td) {
-  padding-block: 11px;
-  text-align: left;
-  vertical-align: top;
-  line-height: 1.35;
-  text-wrap: balance;
-}
-.co.co .co-change th {
-  padding-top: 0;
-  padding-bottom: 8px;
-  font-size: 15px;
-  font-weight: 600;
-}
-.co.co .co-change :is(th, td):first-child {
-  width: 45%;
-  padding-right: 6px;
-  color: var(--co-soft);
-}
-.co.co .co-change th:last-child {
-  color: var(--co-gold);
-}
-.co.co .co-change td:first-child {
+.co.co .co-asked {
+  margin: 0;
+  color: #cfc7b7;
   font-size: 16px;
+  font-weight: 400;
+  line-height: 1.4;
 }
-.co.co .co-change td:last-child {
-  font-weight: 600;
-}
-.co-change tbody tr {
-  border-top: 1px solid var(--co-line);
+.co.co .co-title {
+  margin: 2px 0 0;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0;
 }
 
-/* The call: his photo, and two lines beside it. */
-.co-call {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-top: 16px;
-  border-top: 1px solid var(--co-line);
-}
-.co.co .co-call .co-sub {
-  font-size: 17px;
-}
-.co-photo {
-  flex: none;
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  background: #222;
-  object-fit: cover;
-}
-.co.co .co-points {
-  display: grid;
-  gap: 9px;
-}
-.co.co .co-points li {
+/* ── The 4 covers: one in front, one on each side, one behind ─────────── */
+.co-slides {
   position: relative;
-  padding-left: 28px;
+  height: 196px;
+  margin-top: 10px;
+  overflow: hidden;
 }
-.co-points li::before {
-  content: "";
+.co-slide {
   position: absolute;
-  top: 6px;
-  left: 2px;
-  width: 13px;
-  height: 7px;
-  border: solid var(--co-gold);
-  border-width: 0 0 2.5px 2.5px;
-  transform: rotate(-45deg);
+  top: 4px;
+  left: 50%;
+  width: 125px;
+  margin-left: -62px;
+  transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.5s;
+}
+.co-slide .cvr {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.co-slide[data-at="front"] {
+  z-index: 3;
+}
+.co-slide[data-at="right"] {
+  z-index: 2;
+  transform: translateX(104px) scale(0.86);
+}
+.co-slide[data-at="left"] {
+  z-index: 2;
+  transform: translateX(-104px) scale(0.86);
+}
+.co-slide[data-at="back"] {
+  z-index: 1;
+  opacity: 0;
+  transform: scale(0.7);
+}
+.co.co .co-with {
+  margin: 4px 0 14px;
+  padding-inline: 16px;
+  color: var(--co-gold);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
 }
 
-/* The books: one picture, and their names. */
-.co-library {
-  margin-top: 32px;
-}
-
-/* The booking card and the pay step (app/schedule/ScheduleClient.tsx, PayStep.tsx). Both
-   read the colours named here. The pay step sets its colours inline: the yellow
-   comes from --pay-bg, and its dark words from the rule under this one. */
+/* ── The pay part ─────────────────────────────────────────────────────── */
+/* It stays at the bottom edge until its own place is on the screen. The pay
+   step (app/schedule/PayStep.tsx) and the card around it (ScheduleClient.tsx)
+   read the colours named here. */
 .co-form {
   --pay-bg: #ffd75e;
   --pay-on: #0b0b0c;
-  --pay-ink: var(--co-ink);
-  --pay-soft: var(--co-soft);
+  --pay-ink: #f7f3ea;
+  --pay-soft: #b5aea1;
   --pay-wrong: #ff9d8f;
-  --pay-line-size: 15px;
-  margin-top: 18px;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid #2b2925;
+  background: #131210;
 }
-.co-form :is(a, button)[style*="--pay-bg"] {
-  color: var(--pay-on) !important;
+/* No books over it: the same air under the heading. */
+.co-head + .co-form {
+  margin-top: 14px;
 }
-/* The pay button itself: its size is inline in the pay step. */
-.co-form button[aria-busy][style*="--pay-bg"] {
-  min-height: 60px !important;
-  font-size: 18px !important;
+.co-form .pay-more summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 50px;
+  color: var(--pay-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  list-style: none;
+}
+.co-form .pay-more summary::-webkit-details-marker {
+  display: none;
+}
+/* "Other ways to pay" hangs under the edge until she scrolls. */
+.co-form:has(.pay-more) {
+  bottom: -50px;
+}
+/* Open, asking, or with nothing to pay: it stands in its own place. */
+.co-form:has(details[open], [data-ask], input),
+.co-over .co-form {
+  position: static;
 }
 .co-form input:focus-visible {
   outline: 2px solid var(--co-gold) !important;
@@ -249,144 +186,20 @@
     background-image: none;
   }
 }
-/* No pay button any more: the children alone, in one narrow column. */
-.co-over .co-form {
-  margin-top: 0;
-}
 
-@media (max-width: 374px) {
-  .co.co .co-title {
-    font-size: 27px;
+@media (max-height: 520px) {
+  .co-form {
+    position: static;
   }
 }
 @media (min-width: 620px) {
-  .co.co {
-    padding-block: 44px 52px;
-  }
-  .co.co .co-title {
-    font-size: 36px;
-  }
-  .co-stage {
-    width: 100%;
-    margin-inline: 0;
-  }
-}
-
-/* Desktop: the books on the left, everything else on the right. */
-@media (min-width: 960px) {
-  .co.co {
-    margin-inline: calc(50% - min(540px, 50vw - 32px));
-    padding: 32px 40px;
-    border-radius: 20px;
-  }
-  .co-in {
-    display: grid;
-    grid-template: "library head" auto "library change" auto "library call" auto "library form" 1fr / minmax(0, 1.08fr) minmax(0, 1fr);
-    column-gap: 44px;
-    max-width: none;
-  }
-  .co-head {
-    grid-area: head;
-  }
-  .co.co .co-title {
-    font-size: 32px;
-  }
-  .co-change {
-    grid-area: change;
-  }
-  .co-call {
-    grid-area: call;
-  }
-  .co-library {
-    grid-area: library;
-    margin-top: 0;
-  }
-  .co-stage {
-    width: 84%;
-    margin-inline: auto;
-  }
   .co-form {
-    grid-area: form;
-  }
-  /* One column: no books beside it, or only the children left. */
-  .co-bare .co-in,
-  .co-over .co-in {
-    display: block;
-    max-width: 560px;
+    border: 0;
+    border-radius: 16px;
   }
 }
-
-/* ── The 4 covers over the pay button, on a phone ─────────────────────── */
-.co-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-.co.co .co-row p {
-  margin: 0;
-  color: var(--co-ink);
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.co-covers {
-  display: flex;
-  flex: none;
-  gap: 8px;
-}
-.co-covers .cvr {
-  width: 42px;
-  height: auto;
-}
-@media (max-width: 374px) {
-  .co-covers {
-    gap: 6px;
+@media (prefers-reduced-motion: reduce) {
+  .co-slide {
+    transition: none;
   }
-  .co-covers .cvr {
-    width: 36px;
-  }
-}
-@media (min-width: 960px) {
-  .co-row {
-    display: none;
-  }
-}
-
-/* ── What happens next ────────────────────────────────────────────────── */
-.co.co .co-next {
-  margin-bottom: 18px;
-}
-.co.co .co-next ol {
-  display: grid;
-  gap: 6px;
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: next;
-}
-.co.co .co-next li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  color: var(--co-ink);
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.35;
-  counter-increment: next;
-}
-.co.co .co-next li::before {
-  display: grid;
-  flex: none;
-  place-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1.5px solid var(--co-gold);
-  border-radius: 50%;
-  color: var(--co-gold);
-  font-size: 15px;
-  font-weight: 700;
-  content: counter(next);
 }

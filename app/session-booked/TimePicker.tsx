@@ -262,6 +262,7 @@ export default function TimePicker({ taken, email, onEmail, onBook, onUnread, af
         <button type="submit" className="ap-main" disabled={!chosen} aria-busy={sending} data-clarity-mask="true">
           {sending ? "Booking your time…" : chosen ? `Book ${shortTimeLabel(chosen)}` : "Pick a time"}
         </button>
+        <p className="tp-after">You can change your time up to 12 hours before the call.</p>
         {after && <p className="tp-after">{after}</p>}
       </form>
       {children}

@@ -1,7 +1,6 @@
 import { useCallback, useState, type ReactNode } from "react";
 import CallOffer from "@/app/components/CallOffer";
 import PayStep, { type PayStepProps } from "@/app/schedule/PayStep";
-import { recallNoReport } from "@/lib/booked-page-family";
 import { businessChatHref, openOnTap } from "@/lib/business-whatsapp";
 import type { FeeState } from "@/lib/fee-state";
 import { isSlot, longTimeLabel } from "@/lib/free-times";
@@ -65,7 +64,7 @@ const TAKEN_LINE = "That time was just taken. You pick another after you pay.";
 
 /**
  * The pay step inside the offer, with what this device knows of her: her
- * question, the book for it and her report. `picked` is the time the server
+ * question and the book for it. `picked` is the time the server
  * keeps for her. It goes with the order, and is the only one that is booked.
  * Once the server says that it was taken, it is neither shown nor sent again.
  *
@@ -75,7 +74,6 @@ const TAKEN_LINE = "That time was just taken. You pick another after you pay.";
 function PayOffer({ why, picked, books, ...pay }: { why: string; picked: string; books: boolean } & Pick<PayStepProps, "leadId" | "askThyroid" | "onState">) {
   const [over, setOver] = useState(false);
   const [takenTime, setTakenTime] = useState("");
-  const [noReport] = useState(() => recallNoReport());
   const [asked] = useState(() => herQuestion(recallHer(pay.leadId)?.question));
   const noPay = useCallback(() => setOver(true), []);
   const slot = isSlot(picked) && picked !== takenTime ? picked : "";
@@ -83,8 +81,7 @@ function PayOffer({ why, picked, books, ...pay }: { why: string; picked: string;
     <>
       {!over && why && <p className="sb-line">{why}</p>}
       <CallOffer
-        time={slot && longTimeLabel(slot)} asked={asked?.ask} first={asked?.book} books={books}
-        noReport={noReport} over={over}
+        time={slot && longTimeLabel(slot)} asked={asked?.ask} first={asked?.book} books={books} over={over}
       >
         {!over && takenTime && <p role="status" className="sb-taken">{TAKEN_LINE}</p>}
         <PayStep {...pay} timePicked={!!slot} chosen={() => ({ slot })} onTimeTaken={() => setTakenTime(picked)} onNoPay={noPay} />

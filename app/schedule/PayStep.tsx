@@ -8,10 +8,12 @@
  *  1. "New times open soon" and no button, when the calendar holds no open time.
  *  2. With askThyroid, one line and two taps. "Not for me" ends here. Neither
  *     tap is sent or kept.
- *  3. Inside Instagram, Facebook and apps like them, the way to her own payment
- *     link in Chrome or on WhatsApp, then the pay button in a quieter look.
- *     Everywhere else the pay button alone.
+ *  3. One main button. It pays here, but inside Instagram, Facebook and apps
+ *     like them it opens her own payment link in Chrome (Android) or asks for it
+ *     on WhatsApp (iPhone), with one line that says so.
  *  4. When the fee comes back and when it does not, and the Terms line.
+ *  5. Inside those apps, "Other ways to pay": closed until she opens it, with the
+ *     button that pays here as the last one.
  *
  * beforePay runs before the payment and before every way out; false stops the
  * tap. chosen gives the time she has on her screen, which goes with the order and
@@ -22,8 +24,8 @@
  * pay button is left: no open time, or "Not for me". Her lead id is put into a
  * link only when she taps, so no element of the page holds it.
  *
- * The parent may set the colour of the main button with --pay-bg, and for a dark
- * ground --pay-ink, --pay-soft and --pay-line-size.
+ * The parent may set the colours of the main button with --pay-bg and --pay-on,
+ * and for a dark ground --pay-ink and --pay-soft.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
@@ -41,18 +43,16 @@ const INK = `var(--pay-ink, ${INK1})`;
 const SOFT = "var(--pay-soft, #6b6154)";
 
 const BUTTON: CSSProperties = {
-  display: "flex", alignItems: "center", justifyContent: "center", width: "100%", minHeight: 56,
-  marginBottom: 10, padding: "14px 12px", borderRadius: 999, border: "none",
-  fontSize: 17, fontWeight: 700, lineHeight: 1.25, textAlign: "center", textDecoration: "none", cursor: "pointer",
+  display: "flex", alignItems: "center", justifyContent: "center", width: "100%",
+  marginBottom: 10, padding: "8px 12px", borderRadius: 999, border: "none",
+  fontWeight: 700, lineHeight: 1.25, textAlign: "center", textDecoration: "none", cursor: "pointer",
 };
-const MAIN: CSSProperties = { ...BUTTON, background: "var(--pay-bg, #b8322b)", color: "#fff" };
-const SECOND: CSSProperties = { ...BUTTON, border: `1.5px solid ${INK1}`, background: "#fff", color: INK1 };
-const QUIET: CSSProperties = {
-  ...BUTTON, minHeight: 48, padding: "10px 12px", background: "none", color: INK,
-  fontSize: 15, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3,
-};
-const LINE: CSSProperties = { margin: "0 0 10px", fontSize: "var(--pay-line-size, 14px)", lineHeight: 1.5, color: SOFT, textAlign: "center" };
-const STRONG: CSSProperties = { ...LINE, fontSize: 16, fontWeight: 600, color: INK };
+const MAIN: CSSProperties = { ...BUTTON, minHeight: 58, fontSize: 19, background: "var(--pay-bg, #b8322b)", color: "var(--pay-on, #fff)" };
+const SECOND: CSSProperties = { ...BUTTON, minHeight: 50, fontSize: 16, border: "1.5px solid currentColor", background: "none", color: INK };
+const LINE: CSSProperties = { margin: 0, fontSize: 13, lineHeight: 1.5, color: SOFT, textAlign: "center" };
+const STRONG: CSSProperties = { ...LINE, margin: "0 0 10px", fontSize: 16, fontWeight: 600, color: INK };
+/** One line under the main button, inside an app. */
+const WHY: CSSProperties = { ...LINE, margin: "0 0 8px", fontSize: 14, color: INK };
 const LINK: CSSProperties = { color: INK, textDecoration: "underline", textUnderlineOffset: 2 };
 
 const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
@@ -175,7 +175,7 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
   if (askThyroid && thyroid === "ask") {
     return (
       <div>
-        <p style={STRONG}>This coaching is for women with a thyroid problem. You said no doctor has told you that.</p>
+        <p data-ask style={STRONG}>This coaching is for women with a thyroid problem. You said no doctor has told you that.</p>
         <button type="button" style={MAIN} onClick={() => setThyroid("yes")}>Continue</button>
         <button type="button" style={SECOND} onClick={() => { setThyroid("no"); onNoPay?.("not_for_me"); }}>Not for me</button>
       </div>
@@ -190,6 +190,7 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
     );
   }
 
+  const payText = timePicked ? `Pay ${CALL_FEE_TEXT} and book my time` : `Book my call, ${CALL_FEE_TEXT}`;
   const whatsApp = (
     <a
       href={CHAT_HREF} target="_blank" rel="noopener noreferrer" style={inApp === "ios" ? MAIN : SECOND}
@@ -200,43 +201,50 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
       Get my payment link on WhatsApp
     </a>
   );
+  const payHere = (
+    <button
+      type="button" aria-busy={busy} onClick={pay}
+      style={{ ...(inApp ? SECOND : MAIN), opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}
+    >
+      {busy ? "Opening the payment page…" : inApp ? "Pay here" : payText}
+    </button>
+  );
 
   return (
     <div ref={part} tabIndex={-1} style={{ outline: "none" }}>
-      {inApp ? <p style={LINE}>GPay and PhonePe may not open inside this app. Use this button to pay outside it.</p> : null}
       {inApp === "android" ? (
         <>
           <button
             type="button" style={MAIN}
             onClick={() => leave(() => { window.location.href = chromeIntent(payLink(leadId)); })}
           >
-            Open in Chrome to pay
+            {payText}
           </button>
-          {whatsApp}
+          <p style={WHY}>Opens in Chrome, so GPay and PhonePe work.</p>
         </>
-      ) : null}
-      {inApp === "ios" ? (
+      ) : inApp === "ios" ? (
         <>
           {whatsApp}
-          <button type="button" style={SECOND} onClick={() => leave(() => { void copyLink(); })}>Copy link</button>
+          <p style={WHY}>GPay and PhonePe may not open inside this app.</p>
         </>
-      ) : null}
-      <button
-        type="button" aria-busy={busy} onClick={pay}
-        style={{ ...(inApp ? QUIET : MAIN), opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}
-      >
-        {busy ? "Opening the payment page…" : `Pay ${CALL_FEE_TEXT} and ${timePicked ? "book my time" : "pick your time"}`}
-      </button>
-      {note ? <p role="status" style={{ ...LINE, color: INK, fontWeight: 600 }}>{note}</p> : null}
-      {timePicked ? null : <p style={STRONG}>No time suits you? You get your {CALL_FEE_TEXT} back.</p>}
+      ) : payHere}
+      {note ? <p role="status" style={{ ...WHY, fontWeight: 600 }}>{note}</p> : null}
+      {timePicked ? null : <p style={LINE}>No time suits you? You get your {CALL_FEE_TEXT} back.</p>}
+      <p style={LINE}>No refund if you do not join. Coaching is separate.</p>
       <p style={LINE}>
-        You can change your time up to 12 hours before. The {CALL_FEE_TEXT} is not returned if you do not join. The <span style={{ whiteSpace: "nowrap" }}>3-month</span> coaching is separate.
-      </p>
-      <p style={{ ...LINE, margin: 0, fontSize: "var(--pay-line-size, 13px)" }}>
         By paying you accept the{" "}
-        <a href="/terms-of-service" target="_blank" rel="noopener" style={LINK}>Terms</a> and the{" "}
+        <a href="/terms-of-service" target="_blank" rel="noopener" style={LINK}>Terms</a> and{" "}
         <a href="/refund-policy" target="_blank" rel="noopener" style={LINK}>refund policy</a>.
       </p>
+      {inApp ? (
+        <details className="pay-more">
+          <summary>Other ways to pay</summary>
+          {inApp === "android" ? whatsApp : (
+            <button type="button" style={SECOND} onClick={() => leave(() => { void copyLink(); })}>Copy link</button>
+          )}
+          {payHere}
+        </details>
+      ) : null}
     </div>
   );
 }

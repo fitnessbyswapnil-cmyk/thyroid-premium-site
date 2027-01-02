@@ -24,7 +24,7 @@
  * here is sent anywhere or touches tracking.
  *
  * The quiz keeps her answer about the thyroid report the same way
- * (rememberReport), for the pay screen of /session-booked (recallNoReport).
+ * (rememberReport), for the booked page (recallNoReport).
  */
 import { BUDGET_DISCUSS } from "./budget-answers.ts";
 import { classifyDecisionRole } from "./decision-maker.ts";
