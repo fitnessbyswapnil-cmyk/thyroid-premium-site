@@ -273,13 +273,13 @@ test("the coaching block says how the 3 months work, and where the fee is told, 
   // The block's look, and only on this look. After it come the bold look's
   // sheet, the first screen's, and the quiz's score screen.
   const imports = [...read("app/decode/layout.tsx").matchAll(/^import "(\.\/premium\/[^"]+)";$/gm)].map((m) => m[1]);
-  assert.deepEqual(imports.slice(-4), ["./premium/night-offer.css", "./premium/night-bold.css", "./premium/hero-first.css", "./premium/score-scale.css"]);
+  assert.deepEqual(imports.slice(-5), ["./premium/night-offer.css", "./premium/night-bold.css", "./premium/hero-first.css", "./premium/type-polish.css", "./premium/score-scale.css"]);
   const css = uncommented(read("app/decode/premium/night-offer.css"));
   for (const [, selector] of css.matchAll(/([^{};]+)\{/g)) {
     if (selector.trim().startsWith("@")) continue;
     assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night "), `${selector.trim()} reaches past /decode`);
   }
-  for (const sheet of ["night-bold.css", "hero-first.css"]) {
+  for (const sheet of ["night-bold.css", "hero-first.css", "type-polish.css"]) {
     for (const [, selector] of uncommented(read(`app/decode/premium/${sheet}`)).matchAll(/([^{};]+)\{/g)) {
       if (selector.trim().startsWith("@")) continue;
       assert.ok(selector.trim().startsWith(".theme-clinic.decode-premium.look-night"), `${sheet}: ${selector.trim()} reaches past /decode`);
@@ -440,7 +440,7 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
   // he finds first, then the coaching.
   const code = rendered("app/decode/page.tsx");
   const hero = heroOf(code);
-  assert.match(hero, /<p className="hero-for">For busy working women 35\+<\/p>/);
+  assert.match(hero, /<p className="hero-for">Thyroid fat loss for busy working women 35\+<\/p>/);
   //
   // 29-Dec-2026 (owner's brief): his exact words in sentence case, the kilos
   // the one gold phrase. No full-width gold bar and no orange on this screen.
@@ -474,7 +474,15 @@ test("the hero reads like the ad: who it is for, the promise, one line on the wo
   const photo = hero.match(/<div className="hero-photo">([\s\S]*?)<\/div>/)?.[1] ?? "";
   assert.match(photo, /alt=\{`\$\{COACH_NAME\}, thyroid fat-loss coach`\}/);
   const src = photo.match(/src="([^"]+)"/)?.[1] ?? "";
-  assert.ok(src.startsWith("/") && existsSync(join(root, "public", src)), `${src} must exist`);
+  const wideSrc = photo.match(/<source media="\(min-width: 1024px\)" srcSet="([^"]+)"/)?.[1] ?? "";
+  for (const file of [src, wideSrc]) {
+    assert.ok(file.startsWith("/") && existsSync(join(root, "public", file)), `${file} must exist`);
+  }
+  assert.doesNotMatch(photo, /loading="lazy"/, "it loads at once");
+  // "Your coach" shows him in another photo.
+  const coachSrc = rendered("app/decode/CoachIntro.tsx").match(/<Image\s+src="([^"]+)"/)?.[1] ?? "";
+  assert.ok(coachSrc.startsWith("/") && existsSync(join(root, "public", coachSrc)), `${coachSrc} must exist`);
+  assert.ok(![src, wideSrc].includes(coachSrc), "one photo, one place");
   assert.doesNotMatch(code, /HeroVideo|<video|autoPlay|Watch this|6 min\b|media\.swapnil/, "no video of his on the page");
   for (const f of readdirSync(join(root, "app/decode/premium"))) {
     assert.doesNotMatch(read(`app/decode/premium/${f}`), /hero-video|vsl-seek/, `${f} still styles the removed video`);

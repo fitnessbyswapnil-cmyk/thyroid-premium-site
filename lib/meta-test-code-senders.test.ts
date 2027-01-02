@@ -84,7 +84,6 @@ const metaRetry = (await import("../app/api/cron/meta-retry/route.ts")) as unkno
 
 const SITE = "https://www.swapnilumbarkarfitness.in";
 const NOW = Date.parse("2026-12-28T06:30:00.000Z");
-const TWO_HOURS = 2 * HOUR_MS;
 const CODE = "TEST12345";
 const SCHEMA = ["0001_init", "0004_settings", "0011_meta_send_claims", "0012_booking_hints", "0024_lead_outbox"].map((f) => read(`migrations/${f}.sql`));
 
@@ -148,7 +147,7 @@ beforeEach(() => {
 after(() => { g.fetch = realFetch; Object.assign(console, said); mock.timers.reset(); });
 
 /** The row the desk saves, `until` milliseconds from now. */
-const saveCode = (untilFromNow = TWO_HOURS) =>
+const saveCode = (untilFromNow = DAY_MS) =>
   sql.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('meta_test_code', ?, ?)")
     .run(JSON.stringify({ code: CODE, until: NOW + untilFromNow }), NOW);
 

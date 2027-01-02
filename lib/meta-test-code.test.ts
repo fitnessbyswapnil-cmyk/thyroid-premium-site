@@ -2,7 +2,7 @@
  * The Test Events code the owner saves on his desk (lib/meta-test-code), over
  * real SQLite (lib/sqlite-d1.testkit).
  *
- * The rules under test: only TEST and digits is a code, a code works for two
+ * The rules under test: only TEST and digits is a code, a code works for 24
  * hours, every way of not knowing reads as no code, and a real visitor's event
  * never reads the row at all. The desk route is in meta-test-code-route.test.ts.
  *
@@ -72,31 +72,31 @@ test("a code works up to its end and not at it", () => {
   assert.equal(activeTestCode(value, until + 1), null);
 });
 
-test("a saved code works for exactly two hours, for the desk and for a send", async () => {
+test("a saved code works for exactly 24 hours, for the desk and for a send", async () => {
   const d = sqliteD1({ schema: [SETTINGS] });
-  assert.equal(TTL_MS, 7_200_000);
+  assert.equal(TTL_MS, 86_400_000);
   const saved = await saveMetaTestCode(` ${CODE} `, d.db, NOW);
-  assert.deepEqual(saved, { code: CODE, until: NOW + 7_200_000 });
+  assert.deepEqual(saved, { code: CODE, until: NOW + 86_400_000 });
   assert.deepEqual(rows(d), [{ key: META_TEST_CODE_KEY, value: JSON.stringify(saved), updated_at: NOW }]);
 
-  for (const at of [NOW, NOW + 7_199_999]) {
+  for (const at of [NOW, NOW + 86_399_999]) {
     assert.deepEqual(await loadMetaTestCode(d.db, at), { active: saved, stored: true });
     assert.equal(await readMetaTestCode(d.db, at), CODE);
   }
-  for (const at of [NOW + 7_200_000, NOW + 7_200_001]) {
+  for (const at of [NOW + 86_400_000, NOW + 86_400_001]) {
     assert.deepEqual(await loadMetaTestCode(d.db, at), { active: null, stored: true });
     assert.equal(await readMetaTestCode(d.db, at), undefined);
   }
 });
 
-test("an end set further ahead than two hours is no code, but for a minute between two clocks", () => {
+test("an end set further ahead than 24 hours is no code, but for a minute between two clocks", () => {
   const value = (until: number) => JSON.stringify({ code: CODE, until });
   assert.ok(activeTestCode(value(NOW + TTL_MS + 60_000), NOW));
   assert.equal(activeTestCode(value(NOW + TTL_MS + 60_001), NOW), null);
   assert.equal(activeTestCode(value(Number.MAX_SAFE_INTEGER), NOW), null);
 });
 
-test("a second code replaces the first and starts its own two hours; Stop removes it, and only it", async () => {
+test("a second code replaces the first and starts its own 24 hours; Stop removes it, and only it", async () => {
   const d = sqliteD1({ schema: [SETTINGS] });
   d.sql.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('flag:thank_you_auto', 'on', 1)").run();
   await saveMetaTestCode(CODE, d.db, NOW);
@@ -272,6 +272,16 @@ test("through the database: his event carries the code until it ends, then is he
   assert.equal(d.reads(), 2);
   await routeMetaSend(VISITORS[1], () => readMetaTestCode(d.db, NOW));
   assert.equal(d.reads(), 2, "a visitor's event adds none");
+});
+
+test("a code saved in the afternoon is still on his quiz and booking that evening", async () => {
+  const d = sqliteD1({ schema: [SETTINGS] });
+  const saved = Date.parse("2027-01-02T14:25:00+05:30");
+  await saveMetaTestCode(CODE, d.db, saved);
+  for (const time of ["19:02", "19:08", "19:14", "19:15"]) {
+    const now = Date.parse(`2027-01-02T${time}:00+05:30`);
+    assert.deepEqual(await routeMetaSend(HIM[0], () => readMetaTestCode(d.db, now)), { send: true, testCode: CODE }, time);
+  }
 });
 
 // ── The list of his test events ─────────────────────────────────────────────

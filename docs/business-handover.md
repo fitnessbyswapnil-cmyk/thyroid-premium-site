@@ -205,7 +205,7 @@ The full table, with ids, values and what stops a second send, is
 `WHATSAPP_WABA_ID`, `WINDSOR_API_KEY`
 
 Meta's Test Events code is not an environment variable. The owner pastes it on
-the desk, it works for 2 hours, and it is stored in D1 (table `settings`, key
+the desk, it works for 24 hours, and it is stored in D1 (table `settings`, key
 `meta_test_code`). Without it the server sends none of his own test events to
 Meta. Meta does not drop an event for carrying a code: it still counts in the
 dataset (`docs/tracking-cutover-plan.md` §0).

@@ -4,11 +4,11 @@
    page stands still and is fully visible. */
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
-    /* A title goes from grey to full ink as it comes up the screen. */
+    /* A title reaches full ink just after it comes onto the screen. */
     .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) .section-title {
       animation: night-ink linear both;
       animation-timeline: view();
-      animation-range: entry 0% cover 27%;
+      animation-range: entry 0% cover 14%;
     }
     @media (max-width: 719px) {
       /* The card in the middle of a swipe row is the bright one. */
@@ -26,7 +26,7 @@
 }
 @keyframes night-ink {
   from {
-    opacity: 0.45;
+    opacity: 0.8;
   }
   to {
     opacity: 1;
@@ -53,7 +53,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
-    /* One motion per heading: the grey-to-ink scroll fade. The timed rise from
+    /* One motion per heading: its title's short fade. The timed rise from
        motion.css is taken off the same words. */
     .theme-clinic.decode-premium.look-night .dp-head.reveal-stagger > * {
       transition: none;
@@ -61,11 +61,6 @@
     .theme-clinic.decode-premium.look-night .dp-head.reveal-stagger.reveal-wait > * {
       opacity: 1;
       transform: none;
-    }
-    .theme-clinic.decode-premium.look-night :is(.band-sand, .band-clinic) :is(.section-label, .dp-head .dp-sub, .dp-subhead) {
-      animation: night-ink linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 27%;
     }
 
     /* The coach photo's own box clips it, so a plain view() follows that box and
@@ -83,7 +78,7 @@
       view-timeline: --n-hero block;
     }
     .theme-clinic.decode-premium.look-night .hero-photo img {
-      transform-origin: 78% 40%;
+      transform-origin: 50% 40%;
       animation: night-lean linear both;
       animation-timeline: --n-hero;
       animation-range: cover 38% cover 100%;
@@ -181,6 +176,12 @@
       animation: night-forward linear both;
       animation-timeline: view();
       animation-range: entry 0% cover 40%;
+    }
+    /* Side by side, the two cards stay level. */
+    @media (min-width: 768px) {
+      .theme-clinic.decode-premium.look-night .compare-grid .dp-list-card[data-good] {
+        animation: none;
+      }
     }
   }
 }

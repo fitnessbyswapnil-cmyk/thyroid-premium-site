@@ -25,6 +25,7 @@ import "./premium/report-read.css";
 import "./premium/night-offer.css";
 import "./premium/night-bold.css";
 import "./premium/hero-first.css";
+import "./premium/type-polish.css";
 import "./premium/score-scale.css";
 
 // /decode PREMIUM LOOK (6-Dec-2026, owner: "Yes, build it" on
@@ -102,6 +103,15 @@ const wide = localFont({
   adjustFontFallback: false,
 });
 
+// Newsreader 600 (OFL, app/fonts/OFL-Newsreader.txt) sets the headline and the
+// section titles of /decode. type-polish.css carries its sized stand-in faces.
+const serif = localFont({
+  src: [{ path: "../fonts/newsreader-600.woff2", weight: "600", style: "normal" }],
+  display: "swap",
+  variable: "--font-dp-serif",
+  adjustFontFallback: false,
+});
+
 // The card WhatsApp shows when she shares /decode or /decode/quiz. Without it
 // both pages carry the homepage's card (app/layout.tsx), which describes a
 // different offer. Next replaces openGraph and twitter whole, so the image,
@@ -126,7 +136,7 @@ export default function DecodeLayout({ children }: { children: React.ReactNode }
   // display: contents keeps the page's own layout exactly as it was; the
   // wrapper exists only to hand the three font variables down.
   return (
-    <div className={`${poppins.variable} ${inter.variable} ${montserrat.variable} ${title.variable} ${wide.variable}`} style={{ display: "contents" }}>
+    <div className={`${poppins.variable} ${inter.variable} ${montserrat.variable} ${title.variable} ${wide.variable} ${serif.variable}`} style={{ display: "contents" }}>
       {children}
     </div>
   );
