@@ -56,6 +56,23 @@ test("a stored fbc wins over a click id and a time: nothing about it is rebuilt"
   assert.ok(!out!.includes(OTHER_CLICK));
 });
 
+test("a value with the short last part Meta's pixel script adds is used as it is, whole", () => {
+  for (const last of ["AQ", "AQECAQMB"]) {
+    const withLast = `${STORED}.${last}`;
+    assert.equal(fbcForSend({ storedFbc: withLast, fbclid: CLICK, firstSeenMs: LATER }), withLast, "not rebuilt with a later time");
+    assert.equal(fbcFirstSeen({ cookieFbc: withLast, pageFbc: STORED, fbclid: CLICK, firstSeenMs: REQUEST_AT }), withLast, "the quiz");
+    assert.equal(fbcClickId(withLast), CLICK, "the click id is the fourth part");
+    assert.deepEqual(fbcCookieStep({ existing: withLast, fbclid: CLICK, nowMs: LATER }), { action: "keep" }, "the same click: no new cookie");
+    assert.equal(fbcCookieStep({ existing: withLast, fbclid: OTHER_CLICK, nowMs: LATER }).action, "set", "a new click still gets its own");
+    assert.equal(browserFbc(fakeBrowser({ cookie: withLast }).io), withLast, "the page");
+  }
+  for (const bad of [`${STORED}.`, `${STORED}.A`, `${STORED}.AQE`, `${STORED}.AQECAQMBB`, `${STORED}.AQ.AQ`, `${STORED}.A=`]) {
+    assert.equal(fbcForSend({ storedFbc: bad }), null, bad);
+  }
+  // A click id from the address can never bring such a part itself.
+  for (const id of [`${CLICK}.AQ`, `${CLICK}.AQECAQMB`]) assert.equal(fbcForSend({ fbclid: id, firstSeenMs: CLICK_SEEN }), null, id);
+});
+
 test("a stored value that is not a Meta cookie value is never returned", () => {
   for (const bad of ["IwAR-not-a-cookie", "fb.1.notanumber.abc", "fb.1.1765000000000.has space", "fb.1.1765000000000.", "fb.1.123.abc"]) {
     assert.equal(fbcForSend({ storedFbc: bad }), null, bad);
