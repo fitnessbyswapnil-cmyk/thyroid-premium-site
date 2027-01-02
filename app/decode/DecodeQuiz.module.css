@@ -556,39 +556,6 @@
 .root .scoreLine {
   margin-bottom: 20px;
 }
-/* Her number, shown back under the score in the report's head, and the way
-   to correct it. */
-.root .sentTo {
-  max-width: 420px;
-  margin: 12px auto 0;
-  color: var(--muted);
-  font-family: var(--face);
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  line-height: var(--lh-body);
-  letter-spacing: var(--ls-body);
-  text-align: center;
-}
-/* A text button inside the sentence. The padding makes the tap target 44px
-   tall without moving the line; the negative margin gives the space back. */
-.root .change {
-  margin: -12px -6px;
-  padding: 12px 6px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  letter-spacing: var(--ls-body);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.root .change:focus-visible {
-  outline: 2px solid var(--red);
-  outline-offset: -8px;
-  border-radius: 6px;
-}
 
 /* ── Motion ──────────────────────────────────────────────────────────── */
 

@@ -62,11 +62,9 @@ test("the not-now screen offers no booking at all", () => {
   // from the quiz and from the steps list.
   assert.doesNotMatch(code(QUIZ), /notNow|noRush|No rush|Not starting yet\?|Not booking today\?/);
   assert.doesNotMatch(code(read("app/decode/ScoreReport.tsx")), /noRush|No rush/);
-  // With a score, nothing but the small print is drawn under the card: its
+  // With a score, nothing is drawn under the card: its
   // "later" mode holds the way back and Instagram.
   assert.equal(code(NOT_NOW_WITH_SCORE).replace(") : gatedOut && !noScore ? (", "").trim(), "null");
-  // The small print speaks of changing her time only to a woman who can book.
-  assert.match(QUIZ, /const canBook = booking && !noTimes && !offerOver;[\s\S]*<ScoreFoot canBook=\{canBook\}>/);
   // The welcome-back line speaks of booking only when one follows.
   assert.match(QUIZ, /welcomeBackLine\(resumeInit\?\.name \?\? "", booking\)/);
 });

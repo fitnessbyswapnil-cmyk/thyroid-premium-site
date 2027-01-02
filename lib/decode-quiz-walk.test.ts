@@ -5,19 +5,17 @@
  * JavaScript (as lib/score-screen.test.ts does), its hooks come from the small
  * runtime below, and its lib/ imports are the real files. What it would send
  * (the post, Lead, the dataLayer) and the cards it hands over to (ScoreReport,
- * ScoreFoot, CallOffer, BookingPlace, ScheduleClient, FunnelSteps) are stand-ins
+ * CallOffer, BookingPlace, ScheduleClient, FunnelSteps) are stand-ins
  * that record.
  *
  * What it holds:
  *  - her own question comes first. A tap on /decode answers its own question,
  *    found by id, and the quiz does not ask it again;
  *  - her question is in nothing that is sent to Meta or the dataLayer;
- *  - the payment stands straight under her score, and the small print under that.
+ *  - the payment stands straight under her score, and nothing stands under that.
  *    She picks no time in the quiz, and the page never moves her to the payment;
  *  - the steps on top: the quiz, then the payment;
  *  - the gate asks for her name and number only, and her tap sends once;
- *  - "Change it" is for the number only: Back is her score, and a second
- *    submission is the same lead, the same answers and no second Lead;
  *  - whatever she can invest, "Can you bring them onto the call?" follows a
  *    shared decision, once, and nothing else; only "Not right now" and "Just
  *    exploring for now" keep the call times from her, never her score;
@@ -66,7 +64,7 @@ const STUBS: Record<string, string> = {
     "export const useTurnstile = () => globalThis.__walk.bot; export const TurnstileBox = () => null; export const loadTurnstile = async () => null;" +
     "export const postWithBotCheck = (...x) => globalThis.__walk.post(...x); export const leadCounted = async () => true;",
   "@/app/components/VideoTestimonial": 'export const STORIES = [{ id: "kshama", src: "https://example.test/k.mp4" }];',
-  "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export function ScoreFoot() {} export const COACHING_LINE = "";',
+  "./ScoreReport": 'export default function ScoreReport() {} export function BookingPlace() {} export const COACHING_LINE = "";',
   "@/app/components/FunnelSteps": "export default function FunnelSteps() {}",
   "@/app/components/CallOffer": "export default function CallOffer() {}",
   "@/app/schedule/ScheduleClient": "export default function ScheduleClient() {}",
@@ -278,7 +276,7 @@ class Visit {
     this.render();
   }
   /** Two seconds go by: long enough for the hold after a tap and the reading
-   *  beat, far short of the time "Change it" stays. */
+   *  beat. */
   wait() {
     clock += 2000;
     for (const [n, t] of [...this.timers]) if (t.at <= clock && this.timers.delete(n)) t.fn();
@@ -460,7 +458,7 @@ test("while it is sending, neither the button nor Back can be pressed", async ()
   assert.deepEqual([v.posts.length, v.leads.length], [1, 1]);
 });
 
-// ── "Change it" ─────────────────────────────────────────────────────────────
+// ── After the gate ─────────────────────────────────────────────────────────────
 
 test("before she has sent it, Back from the gate still opens the last question", () => {
   const v = new Visit();
@@ -469,59 +467,6 @@ test("before she has sent it, Back from the gate still opens the last question",
   assert.equal(v.ask, TIMING);
 });
 
-test("Change it, then Back: her score as it was, and no question on the way", async () => {
-  for (const reduced of [true, false]) {
-    const v = new Visit({ reduced });
-    await v.toScore([]);
-    const score = v.card("ScoreReport")!;
-    v.press(v.button("Change it"));
-    assert.equal(v.ask, GATE);
-    // A half-typed number she does not send, refused once.
-    v.type("gate-name", "Someone"); v.type("gate-phone", "90000");
-    await v.submit();
-    assert.equal(v.alerts.length, 1);
-    v.press(v.button("Back"));
-    assert.equal(v.options.length, 0, "no question opened");
-    const back = v.card("ScoreReport");
-    assert.ok(back, "her score, with no reading beat in between");
-    for (const k of ["score100", "hits", "mode"]) assert.equal(back[k], score[k], k);
-    assert.deepEqual([v.posts.length, v.leads.length], [1, 1], "Back sends nothing");
-    // And again: the message is gone and the number she sent is in the field.
-    v.press(v.button("Change it"));
-    assert.deepEqual(v.alerts, []);
-    assert.equal(v.id("gate-phone").props.value, "9000000001");
-    v.press(v.button("Back"));
-    const card = v.card("ScheduleClient")!;
-    assert.deepEqual(card.initial, { name: "Test", phone: "9000000001" }, "the booking card holds what she sent");
-    assert.equal(card.existingLeadId, v.posts[0].leadId);
-  }
-});
-
-test("Change it, then a new number: the same lead, the same answers, the same gate, and no second Lead", gatesOn(async () => {
-  const CASES = [
-    ...BUDGET_RANGES.map((range) => ({ her: [range, "This month"], gate: "eligible" })),
-    { her: ["Just exploring for now"], gate: "nurture_timing" },
-    { her: ["Not right now", "Just exploring for now"], gate: "nurture_money" },
-  ];
-  for (const bot of [false, true]) {
-    for (const { her, gate } of CASES) {
-      const v = new Visit({ bot });
-      await v.toScore(her);
-      v.press(v.button("Change it"));
-      v.type("gate-phone", "9000000002");
-      await v.submit();
-      const [first, second]: Obj[] = v.posts;
-      assert.equal(v.posts.length, 2);
-      assert.deepEqual({ ...second }, { ...first, phone: "9000000002" }, "only the number differs, ids included");
-      assert.equal(second.gateOutcome, gate);
-      assert.ok(first.leadId && first.leadEventId);
-      assert.equal(v.leads.length, 1, "no second Lead");
-      assert.equal(v.leads[0].id, first.leadEventId);
-      assert.equal(await canPay(v), gate === "eligible", "the same screen as before");
-    }
-  }
-}));
-
 test("a sent quiz leaves no taps on the phone to reopen; a fresh quiz is allowed, as a new lead", async () => {
   const v = new Visit();
   v.answerAll([]);
@@ -529,8 +474,6 @@ test("a sent quiz leaves no taps on the phone to reopen; a fresh quiz is allowed
   v.type("gate-name", "Test"); v.type("gate-phone", "9000000001");
   await v.submit();
   assert.equal(device.getItem(PROGRESS_KEY), null);
-  v.press(v.button("Change it"));
-  assert.equal(device.getItem(PROGRESS_KEY), null, "a reload here has nothing to reopen");
   const again = new Visit({ samePhone: true });
   assert.equal(again.ask, HERS);
   await again.toScore([]);
@@ -594,26 +537,16 @@ test("with the gates off, every answer leads to the booking: her score, the time
   }
 });
 
-test("the small print comes last, after the payment, and speaks of her time only while there is a booking", async () => {
-  const canChange = (v: Visit) => v.card("ScoreFoot")!.canBook;
+test("nothing stands under the payment, and nothing under her score when she cannot book", async () => {
   /** The cards on the page, from the top. */
   const order = (v: Visit) => v.all().flatMap((el) => (typeof el.type === "function" ? [el.type.name] : [])).filter((name) => name !== "Shell");
   const v = new Visit({ books: ON });
   await v.toScore([]);
-  assert.deepEqual(order(v), ["ScoreReport", "BookingPlace", "CallOffer", "ScheduleClient", "ScoreFoot"]);
-  assert.equal(canChange(v), true);
-  const foot = v.find((el) => typeof el.type === "function" && el.type.name === "ScoreFoot", "the small print");
-  assert.equal(v.text(foot), "Sent to WhatsApp 90xxxxxx01. Wrong number? Change it.");
-  // She loses her pay button: nothing to change any more.
-  (v.card("ScheduleClient")!.onNoPay as (why: string) => void)("not_for_me");
-  await v.settle();
-  assert.equal(canChange(v), false);
-  const full = new Visit({ calendar: { times: [] } });
-  await full.toScore([]);
-  assert.equal(canChange(full), false, "no time is open");
+  assert.deepEqual(order(v), ["ScoreReport", "BookingPlace", "CallOffer", "ScheduleClient"]);
+  assert.doesNotMatch(v.words, /Sent to WhatsApp|Wrong number|not a diagnosis/i);
   for (const row of [{ booked: true }, { gate: "nurture_money" }, { gate: "nurture_timing" }]) {
     const back = await onLink({ row: { found: true, patternScore: 43, ...row } });
-    assert.deepEqual([canChange(back), order(back).at(-1)], [false, "ScoreFoot"], JSON.stringify(row));
+    assert.equal(order(back).at(-1), "ScoreReport", JSON.stringify(row));
   }
 });
 
@@ -690,7 +623,6 @@ const plain = (card: Obj | null, ...without: string[]) =>
 const screens = async (v: Visit) => {
   const seen = {
     score: plain(v.card("ScoreReport"), "score100", "hits", "markers"),
-    foot: plain(v.card("ScoreFoot"), "children"),
     asksToTalk: talkFirst(v),
   };
   const pays = await canPay(v);
@@ -873,8 +805,6 @@ test("the steps on top: the quiz until her score, then the payment, and none whe
   assert.equal(step(v), 1);
   await v.toScore([ALONE]);
   assert.equal(step(v), 2);
-  v.press(v.button("Change it"));
-  assert.equal(step(v), 1, "back at the gate");
   for (const her of [[BUDGET_NOT_NOW], ["Just exploring for now"]]) {
     const not = new Visit();
     await not.toScore(her);
@@ -892,16 +822,9 @@ test("she can book and will come alone: the booking waits until she asks to book
     assert.equal(v.card("ScoreReport")!.mode, "book");
     assert.equal(talkFirst(v), true, her.join(", "));
     assert.deepEqual(bookingShown(v), [false, false]);
-    // "Change it" and back: still waiting.
-    v.press(v.button("Change it"));
-    v.press(v.button("Back"));
-    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [true, false, false]);
     // Her press shows the booking, and it stays.
     (v.card("ScoreReport")!.talkFirst as () => void)();
     await v.settle();
-    assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true]);
-    v.press(v.button("Change it"));
-    v.press(v.button("Back"));
     assert.deepEqual([talkFirst(v), ...bookingShown(v)], [false, true, true]);
     assert.equal(v.leads.length, 1);
   }
@@ -1046,7 +969,7 @@ test("on a first visit the payment waits for the books answer: a late yes still 
     assert.equal(asked(), 1, "asked at the gate, before her number");
     v.type("gate-name", "Test"); v.type("gate-phone", "9000000001");
     await v.submit();
-    assert.ok(v.card("ScoreReport") && v.card("ScoreFoot"), "her score does not wait");
+    assert.ok(v.card("ScoreReport"), "her score does not wait");
     assert.deepEqual([...bookingShown(v), count(v, "CallOffer")], [false, false, 0], "the payment is not drawn before the answer");
     say(answer);
     await v.settle();
@@ -1098,19 +1021,6 @@ test("back on her link with no stored score: with no open time the card stays, t
   (v.card("ScheduleClient")!.onNoPay as (why: string) => void)("no_times");
   await v.settle();
   assert.deepEqual([v.card("CallOffer")!.over, count(v, "ScheduleClient")], [true, 1]);
-});
-
-test("Change it after the offer stopped selling: it is back with the pay step", async () => {
-  for (const why of ["not_for_me", "not_now"]) {
-    const v = new Visit({ books: ON });
-    await v.toScore([]);
-    (v.card("ScheduleClient")!.onNoPay as (why: string) => void)(why);
-    await v.settle();
-    v.press(v.button("Change it"));
-    v.type("gate-phone", "9000000002");
-    await v.submit();
-    assert.deepEqual([count(v, "CallOffer"), v.card("CallOffer")!.over], [1, false], why);
-  }
 });
 
 test("the offer sends nothing: the same events, Lead and post with it as without it", async () => {

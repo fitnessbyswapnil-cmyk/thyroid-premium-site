@@ -12,9 +12,8 @@ import TalkFirst from "./TalkFirst";
  * only the "You" marker slides, once.
  *
  * Under the card comes what the quiz hands over: the payment (CallOffer.tsx),
- * or "Talk at home first." (TalkFirst.tsx) until she asks to book. The small
- * print (ScoreFoot, below) is drawn last, after the payment. The look is in
- * premium/score-scale.css.
+ * or "Talk at home first." (TalkFirst.tsx) until she asks to book. The look
+ * is in premium/score-scale.css.
  *
  * Nothing here is inferred: every sign is a tap she made in the quiz.
  */
@@ -130,18 +129,6 @@ export default function ScoreReport({ score100, hits, markers, canBook, mode, no
           </a>
         </>
       )}
-    </div>
-  );
-}
-
-/** The small print, drawn last on the page. The children stand first: where her
- *  score was sent. */
-export function ScoreFoot({ canBook, children }: { canBook: boolean; children?: ReactNode }) {
-  return (
-    <div className="scale-foot">
-      {children}
-      {canBook && <p>You can change your time up to 12 hours before the call.</p>}
-      <p>From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.</p>
     </div>
   );
 }

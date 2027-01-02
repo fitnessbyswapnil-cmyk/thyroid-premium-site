@@ -86,10 +86,9 @@ function asModule(file: string): string {
   return `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`;
 }
 
-const { default: ScoreReport, BookingPlace, ScoreFoot } = (await import(asModule("app/decode/ScoreReport.tsx"))) as {
+const { default: ScoreReport, BookingPlace } = (await import(asModule("app/decode/ScoreReport.tsx"))) as {
   default: FC<Props>;
   BookingPlace: FC<{ children?: ReactNode }>;
-  ScoreFoot: FC<{ canBook: boolean; children?: ReactNode }>;
 };
 const { default: BookingCard } = (await import(asModule("app/schedule/ScheduleClient.tsx"))) as {
   default: FC<CardProps>;
@@ -111,7 +110,6 @@ function draw(over: Partial<Props> & { found?: string[] } = {}): string {
   const hits = props.hits ?? (markers ? markers.filter((m) => m.hit).length : 3);
   return renderToStaticMarkup(createElement(ScoreReport, { score100: scoreOf(hits), hits, mode: "book", canBook: (props.mode ?? "book") === "book", ...props, markers }));
 }
-const foot = (canBook: boolean, children?: ReactNode) => renderToStaticMarkup(createElement(ScoreFoot, { canBook }, children));
 
 /** The words on it, spaced as a browser would show them. */
 const words = (html: string) =>
@@ -123,10 +121,6 @@ const inside = (html: string, cls: string, tag: string): string =>
 /** The card's one line about her signs. */
 const line = (html: string) => words(inside(html, "scale-start", "p"));
 const chips = (html: string) => [...inside(html, "scale-chips", "ul").matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
-
-const LEGAL = "From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.";
-
-const CHANGE = "You can change your time up to 12 hours before the call.";
 
 // ── Who is offered the call ─────────────────────────────────────────────────
 
@@ -147,7 +141,6 @@ test("a woman who cannot book gets no times, no pay button and no 'We start with
       assert.doesNotMatch(words(html), /We start with|We find out why|We go through it/, mode);
     }
   }
-  assert.ok(!words(foot(false)).includes(CHANGE), "and the small print says nothing about her time");
   // The screen itself books nothing in any mode: the payment stands under it.
   assert.doesNotMatch(draw({ mode: "book" }), BOOKING);
 });
@@ -220,14 +213,15 @@ test("the quiz: only an eligible, unbooked woman is ever in 'book' mode or has t
   }
   // The payment is there for a booking only, and never beside "Talk at home first." or a full calendar.
   assert.match(QUIZ, /const payPlace = booking && !askTalk && !noTimes && !cardWaits \? \(\s*<BookingPlace>/);
-  // "You can change your time" is said only while she can take one.
+  // The card speaks of the call only while she can take one.
   const can = QUIZ.match(/const canBook = ([^;]*);/)?.[1] ?? "";
   const canBook = new Function("booking", "noTimes", "offerOver", `return ${can};`) as (...args: unknown[]) => boolean;
   for (const booking of [false, true]) for (const noTimes of [false, true]) for (const over of [false, true]) {
     assert.equal(canBook(booking, noTimes, over), booking && !noTimes && !over, JSON.stringify({ booking, noTimes, over }));
   }
   assert.ok(props.includes("canBook={canBook}"), "the card's line");
-  assert.match(QUIZ, /<ScoreFoot canBook=\{canBook\}>/, "the small print");
+  // Nothing stands under the payment.
+  assert.match(QUIZ, /\) : payPlace\}\s*<\/Shell>/);
 }));
 
 // ── The words ───────────────────────────────────────────────────────────────
@@ -329,27 +323,12 @@ test("the number of signs comes from the list: it is typed in none of these file
   }
 });
 
-test("the small print: her masked number, the change line when she can book, the standing line, and nothing after", () => {
-  const sent = createElement("p", null, "Sent to WhatsApp 98xxxxxx12.");
-  assert.equal(words(foot(true, sent)), `Sent to WhatsApp 98xxxxxx12. ${CHANGE} ${LEGAL}`);
-  assert.equal(words(foot(false, sent)), `Sent to WhatsApp 98xxxxxx12. ${LEGAL}`);
-  assert.equal(words(foot(true)), `${CHANGE} ${LEGAL}`);
-  assert.equal(words(foot(false)), LEGAL);
-  // Said there and nowhere else on the score screen.
-  for (const mode of MODES) for (const markers of [marked(LABELS), null]) assert.ok(!words(draw({ mode, markers })).includes(LEGAL), mode);
-  // It stands on every result screen, as the last thing on the page.
-  assert.equal(QUIZ.split("<ScoreFoot").length - 1, 1);
-  assert.match(QUIZ, /\) : payPlace\}\s*<ScoreFoot [^>]*>\{sentLine\}<\/ScoreFoot>\s*<\/Shell>/);
-  // What the quiz hands over is the masked number (lib/quiz-gate-consent.test.ts holds the rest).
-  assert.match(QUIZ, /const sentTo = resumed \? "" : maskIndianMobile\(sent\?\.digits \?\? ""\);/);
-});
-
 test("no price, no promise, no fake urgency, on any score", () => {
   const MONEY = /₹|\bRs\.?\s?\d|\d{2},\d{3}|\bfee\b|\bprice\b|\bcosts?\b/i;
   const PROMISE = /guarantee|\bpromise\b|\bin \d+ (?:days|weeks|months)|\bcure|\bheal(?:s|ed)?\b|\breverse/i;
   const URGENCY = /\bonly \d+\b|\d+ (?:left|spots?|slots? left|seats?)\b|hurry|last chance|just booked|someone (?:just )?booked|limited|expires?|countdown|sample time/i;
   for (const mode of MODES) for (const markers of [...EVERY.map(marked), null]) for (const more of [{}, { noTimes: true }, { talkFirst: () => {} }]) {
-    const text = `${words(draw({ mode, markers, ...more }))} ${words(foot(mode === "book"))}`.replace("@heal_thyroid_with_swapnil", "");
+    const text = words(draw({ mode, markers, ...more })).replace("@heal_thyroid_with_swapnil", "");
     for (const banned of [MONEY, PROMISE, URGENCY, /[—!]/, /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u]) assert.doesNotMatch(text, banned, `${mode}: ${text}`);
     // The one weight on the screen is a sign she tapped, by its name.
     assert.doesNotMatch(text.replaceAll("10 kg+", ""), /\bkg\b|kilo/i);
@@ -489,7 +468,7 @@ test("no call time is written into the page, the route or the quiz", () => {
 
 test("nothing she reads after the quiz calls the call free", () => {
   const FREE = /\bfree\b/i;
-  for (const mode of MODES) assert.doesNotMatch(`${words(draw({ mode }))} ${words(foot(mode === "book"))}`, FREE);
+  for (const mode of MODES) assert.doesNotMatch(words(draw({ mode })), FREE);
   // The quiz: "free help" for a woman who is not booking is the only one left.
   assert.deepEqual(QUIZ.replaceAll("free-times", "").match(/[^.>"`]*\bfree\b[^.<"`]*/gi)?.map((x) => x.trim()), ["Here is some free help in the meantime"]);
 });

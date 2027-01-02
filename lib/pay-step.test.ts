@@ -37,9 +37,6 @@ const BOOK = `Pay ${CALL_FEE_TEXT} and book my time`;
 const PAY_HERE = "Pay here";
 const WHATSAPP_OUT = "Get my payment link on WhatsApp";
 const COPY = "Copy link";
-const NO_TIME_SUITS = `No time suits you? You get your ${CALL_FEE_TEXT} back.`;
-const NO_REFUND = "No refund if you do not join. Coaching is separate.";
-const TERMS = "By paying you accept the Terms and refund policy.";
 const TRY_AGAIN = "Please try again in a minute";
 const READY = { state: "ready", orderId: `fee_${LEAD}_1766900000000`, sessionId: "session_test" };
 
@@ -299,18 +296,14 @@ test("the buttons and the lines, word for word, in every browser, with and witho
     const first = main(timePicked ? BOOK : PAY);
     assert.deepEqual(v.buttons, [first, ...(more ?? [])], at);
     assert.deepEqual(mains(v), [first], `one main button: ${at}`);
-    assert.deepEqual(under(v, first), [...why, ...(timePicked ? [] : [NO_TIME_SUITS]), NO_REFUND, TERMS], at);
-    for (const [words, href] of [["Terms", "/terms-of-service"], ["refund policy", "/refund-policy"]]) {
-      const a = v.button(words).props;
-      assert.equal(a.href, href);
-      // globals.css resets every link, so its colour and underline have to be inline.
-      assert.ok((a.style as Obj).color && (a.style as Obj).textDecoration === "underline", words);
-    }
+    // The button stands clean: only an app's own line may follow it. The Terms
+    // and the refund policy are the page footer's links (lib/legal/footer.test.ts).
+    assert.deepEqual(under(v, first), [...why], at);
     assert.doesNotMatch(v.text(), /\bfree\b|UPI ID|[!\u2013\u2014\u2018\u2019\u201c\u201d]/i, at);
   }
 });
 
-test("Other ways to pay: closed, after the three lines, and only inside an app", async () => {
+test("Other ways to pay: closed, after the line that says why, and only inside an app", async () => {
   for (const { name, ua, more } of PLACES) {
     const v = await payStep({ ua });
     const all = v.all();
@@ -320,23 +313,19 @@ test("Other ways to pay: closed, after the three lines, and only inside an app",
     const [box] = boxes;
     assert.equal(box.props.className, "pay-more");
     assert.ok(!box.props.open, `closed: ${name}`);
-    assert.ok(all.indexOf(box) > all.findIndex((el) => el.type === "p" && v.text(el) === TERMS), "after the Terms line");
+    const last = all.filter((el) => el.type === "p").at(-1)!;
+    assert.ok(all.indexOf(box) > all.indexOf(last), "after the line");
     assert.equal(v.text(v.inside(box).find((el) => el.type === "summary")), "Other ways to pay");
     assert.deepEqual(v.buttonsOf(v.inside(box)), more, name);
   }
 });
 
-test("the main button is 58px high and 19px bold, the lines are 13px; the offer paints them yellow and grey", async () => {
+test("the main button is 58px high and 19px bold; the offer paints it yellow", async () => {
   for (const { ua, main } of PLACES) {
     const v = await payStep({ ua });
     const { minHeight, fontSize, fontWeight, background, color } = styleOf(v, main(PAY));
     assert.deepEqual([minHeight, fontSize, fontWeight], [58, 19, 700]);
     assert.match(`${background} ${color}`, /^var\(--pay-bg, [^)]+\) var\(--pay-on, [^)]+\)$/);
-    for (const words of [NO_TIME_SUITS, NO_REFUND, TERMS]) {
-      const line = v.find((el) => el.type === "p" && v.text(el) === words, words).props.style as Obj;
-      assert.deepEqual([line.fontSize, line.lineHeight], [13, 1.5], words);
-      assert.match(String(line.color), /^var\(--pay-soft, /, words);
-    }
   }
   const css = read("app/decode/premium/call-offer.css");
   for (const [name, value] of [["--pay-bg", "#ffd75e"], ["--pay-on", "#0b0b0c"], ["--pay-soft", "#b5aea1"]]) {
@@ -344,12 +333,12 @@ test("the main button is 58px high and 19px bold, the lines are 13px; the offer 
   }
 });
 
-test("the fee comes back when no time suits her: said right after the button and its note, and not once a time is picked", async () => {
+test("a payment that fails says so right under the button, and nothing else stands there", async () => {
   const v = await payStep({ order: ["offline"] });
   await v.tap(PAY);
   const [note, ...rest] = under(v, PAY);
   assert.ok(note.includes(TRY_AGAIN), note);
-  assert.deepEqual(rest, [NO_TIME_SUITS, NO_REFUND, TERMS]);
+  assert.deepEqual(rest, []);
   // A payment that fails inside an app says so where she sees it, not in the closed part.
   for (const ua of [ANDROID_IG, IPHONE_IG]) {
     const app = await payStep({ ua, order: ["offline"] });
@@ -358,16 +347,13 @@ test("the fee comes back when no time suits her: said right after the button and
     assert.ok(app.text(said).includes(TRY_AGAIN));
     assert.ok(!app.inside(app.find((el) => el.type === "details", "the other ways")).includes(said));
   }
-
-  const picked = await payStep({}, { timePicked: true });
-  assert.doesNotMatch(picked.text(), /No time suits you/);
 });
 
 test("every amount on the pay step is CALL_FEE_TEXT", async () => {
-  // In the main button, unless that one is WhatsApp, and in the line about no time.
-  for (const [ua, times] of [[CHROME, 2], [ANDROID_IG, 2], [IPHONE_IG, 1]] as const) for (const timePicked of [false, true]) {
+  // In the main button, unless that one is WhatsApp.
+  for (const [ua, times] of [[CHROME, 1], [ANDROID_IG, 1], [IPHONE_IG, 0]] as const) for (const timePicked of [false, true]) {
     const amounts = (await payStep({ ua }, { timePicked })).text().match(/₹[\d,]+/g) ?? [];
-    assert.deepEqual(amounts, Array(times - (timePicked ? 1 : 0)).fill(CALL_FEE_TEXT));
+    assert.deepEqual(amounts, Array(times).fill(CALL_FEE_TEXT));
   }
 });
 

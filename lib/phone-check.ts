@@ -42,26 +42,3 @@ export function phoneProblem(digits: string): "" | "empty" | "length" | "prefix"
   if (ONE_DIGIT_REPEATED.test(digits)) return "repeated";
   return "prefix";
 }
-
-/**
- * How long the result screen offers "Change it" beside her number, counted
- * from the moment she submitted the gate.
- *
- * Her result message is queued and goes out WELCOME_DELAY_MINUTES after the
- * quiz (lib/welcome-plan.ts). A number corrected before then replaces the one
- * in her row, so the one message goes to the right phone. After that the
- * message has gone and a correction could not bring it back, so the control
- * is withdrawn rather than promise a message that will not come. A test holds
- * this at least two minutes inside that delay; the constant lives here, not
- * there, so the quiz does not pull the reminder planner into the browser.
- */
-export const NUMBER_CHANGE_WINDOW_MINUTES = 8;
-
-/**
- * Her number shown back to her: the first two digits, six "x", the last two.
- * "" for anything that is not a passing number, so a half-typed or refused
- * number is never drawn.
- */
-export function maskIndianMobile(digits: string): string {
-  return isIndianMobile(digits) ? `${digits.slice(0, 2)}xxxxxx${digits.slice(-2)}` : "";
-}

@@ -616,10 +616,8 @@ test("no doctor's phrase in what /decode, the quiz or the result writes", () => 
     assert.ok(files.includes(must), `${must} must be read`);
   }
   for (const f of files) assert.equal(doctorWordIn(read(f)), "", `${f} writes a doctor's phrase`);
-  // Both standing lines: the one under the payment, and the one for a visit with no score.
-  for (const line of ["Coaching does not replace your doctor or medicine.", "It does not replace your doctor or your medicine."]) {
-    assert.ok(uncommented(read("app/decode/ScoreReport.tsx")).includes(line), line);
-  }
+  // The standing line of the desk's snapshot.
+  assert.ok(uncommented(read("app/decode/ScoreReport.tsx")).includes("It does not replace your doctor or your medicine."));
   // The guard itself, both ways.
   assert.equal(doctorWordIn('const GET = ["Your blood report read line by line"];'), "line by line");
   assert.equal(doctorWordIn("<p>I tell you which tests to get, and why most labs leave some out.</p>"), "which tests to get");
@@ -666,20 +664,12 @@ test("the page, the quiz and the result say what a coach does, in these words", 
   // The result.
   const quiz = rendered("app/decode/DecodeQuiz.tsx");
 
-  // The standing line. The small print under the payment says it in the
-  // owner's shorter words, typed once and drawn on every result screen,
-  // whether she can book or not. COACHING_LINE is for the admin snapshot.
+  // The card says it is not a diagnosis, on every score. COACHING_LINE is for
+  // the admin snapshot. 2-Jan-2027 (owner): no small print under the payment.
   const score = rendered("app/decode/ScoreReport.tsx");
   assert.ok(score.includes(`export const COACHING_LINE = "${COACHING_LINE}";`));
-  assert.equal(
-    score.split("From your answers, not a diagnosis. Coaching does not replace your doctor or medicine.").length - 1,
-    1,
-    "word for word, typed once",
-  );
-  const foot = score.slice(score.indexOf("export function ScoreFoot("), score.indexOf("export function BookingPlace("));
-  assert.match(foot, /\n\s*<p>From your answers, not a diagnosis\./, "in the small print, under no condition");
-  assert.match(quiz, /\n\s*<ScoreFoot\b[^\n]*<\/ScoreFoot>\s*<\/Shell>/, "drawn with and without a score");
-  assert.ok(!quiz.includes("COACHING_LINE"), "and no second time in other words");
+  assert.match(score, /\n\s*<p className="scale-note">Lower is better\. Not a diagnosis\.<\/p>/, "under no condition");
+  assert.ok(!quiz.includes("COACHING_LINE"));
   const typed = (src: string) => (src.match(/It does not replace your doctor/g) ?? []).length;
   assert.deepEqual([typed(score), typed(quiz), typed(code)], [1, 0, 0], "typed once, in ScoreReport.tsx");
 });

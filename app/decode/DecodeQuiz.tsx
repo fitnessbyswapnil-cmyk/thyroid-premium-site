@@ -64,7 +64,7 @@ import { answerSaysOwnerTest } from "@/lib/quiz-lead-answer";
 import { clarityTag } from "@/app/lib/clarity";
 import { persistUserIdentity } from "@/app/components/tracking/UserIdentityTracker";
 import { getUtmParams, getFbclid, getVisitorId, getFbc, getFbp } from "@/lib/tracking";
-import ScoreReport, { BookingPlace, ScoreFoot } from "./ScoreReport";
+import ScoreReport, { BookingPlace } from "./ScoreReport";
 import { FIRST_QUESTION } from "./first-question";
 import { useTurnstile, TurnstileBox, postWithBotCheck, leadCounted, loadTurnstile } from "@/app/components/TurnstileWidget";
 import { scoreLead } from "@/lib/lead-scoring";
@@ -91,7 +91,7 @@ import { leadLinkSnippet, linkParams } from "@/lib/lead-link";
 import { clearFirstAnswer, firstAnswerStore, readFirstAnswer } from "@/lib/first-answer";
 import { rememberMoneyDecision, rememberReport } from "@/lib/booked-page-family";
 import { CONSENT_WORDING, QUIZ_GATE_PRIVACY_LINK, quizGateLabelParts } from "@/lib/consent-wording";
-import { NUMBER_CHANGE_WINDOW_MINUTES, indianMobileDigits, isIndianMobile, maskIndianMobile } from "@/lib/phone-check";
+import { indianMobileDigits, isIndianMobile } from "@/lib/phone-check";
 import { BOOKS_WAIT_MS, booksOn } from "@/lib/book-shelf";
 import { HER_QUESTIONS, herQuestion, recallHer, rememberHer, type Kept } from "@/lib/her-question";
 import { zoneOf } from "@/lib/score-card";
@@ -306,8 +306,6 @@ const GATE_ASK = "Your score is ready. Where should I send it?";
 const PHONE_ERROR = "Please check the number. It should be your 10-digit WhatsApp number.";
 /** The sentence under the gate's button (lib/consent-wording.ts), cut around its link. */
 const GATE_AGREE = quizGateLabelParts();
-/** How long "Change it" stays under her score (lib/phone-check.ts). */
-const NUMBER_CHANGE_WINDOW_MS = NUMBER_CHANGE_WINDOW_MINUTES * 60_000;
 const READING_LINE = "Reading your answers";
 /** The one sentence a screen reader hears when the score screen comes. */
 const scoreSentence = (score100: number) =>
@@ -391,22 +389,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const [gate, setGate] = useState<{ name: string; phone: string }>({ name: "", phone: "" });
   const [gateErr, setGateErr] = useState("");
   const [gateBusy, setGateBusy] = useState(false);
-  // The number her result is going to, shown back under her score so a slip
-  // is caught while it can still be put right. Set only when the server saved
-  // and counted the submission, so the line is never drawn for a result that
-  // is not on its way. `changeOpen`: "Change it" is offered only while her
-  // result message has not gone out yet (NUMBER_CHANGE_WINDOW_MINUTES), so a
-  // corrected number always gets the one message and no number gets two.
-  const [sent, setSent] = useState<{ digits: string; at: number } | null>(null);
-  const [changeOpen, setChangeOpen] = useState(false);
-  useEffect(() => {
-    if (!sent) return;
-    const t = window.setTimeout(() => setChangeOpen(false), Math.max(0, sent.at + NUMBER_CHANGE_WINDOW_MS - Date.now()));
-    return () => window.clearTimeout(t);
-  }, [sent]);
-  // The name and number she sent, kept while "Change it" is open, so Back can
-  // put them in the fields again.
-  const gateSent = useRef(gate);
   const [leadId, setLeadId] = useState("");
   // The Lead event id minted for THIS lead, kept so a resubmit can reuse it
   // rather than mint a second Lead for the same woman.
@@ -536,7 +518,7 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
   const busy = useRef(false);
   const readyAt = useRef(0);
   const moved = useRef(false);
-  const focusNext = useRef<"option" | "back" | "phone" | null>(null);
+  const focusNext = useRef<"option" | "back" | null>(null);
 
   const pick = useCallback(
     (q: Q, value: string) => {
@@ -733,11 +715,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     if (!gate.name.trim()) { setGateErr("Please enter your name"); return; }
     if (!isIndianMobile(phone10)) { setGateErr(PHONE_ERROR); return; }
     setGateErr(""); setGateBusy(true);
-    // Before the post: "Change it" is timed from here, so it always closes
-    // ahead of the clock the server starts when it saves her row.
-    const startedAt = Date.now();
-    // She can reach this gate twice: the Back button on the score screen
-    // returns here, and so does "Change it" under her score.
     // A second submit must CORRECT the lead she already has,
     // never mint a second one. Reusing the id makes /api/quiz-lead merge her
     // existing row, and makes both QuizComplete (quiz_<leadId>) and Lead
@@ -778,9 +755,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     } catch { /* blocked storage: her answers are posted without them */ }
     const fbcCookie = getFbc(); const fbpCookie = getFbp();
     let counted = true;
-    // Did the server take the submission? Read only for the "Sent to
-    // WhatsApp" line under her score; it decides nothing about Lead.
-    let saved = false;
     try {
       // With the bot check off this is the same single fetch, byte for byte.
       const res = await postWithBotCheck(bot, "/api/quiz-lead", {
@@ -801,7 +775,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         // Only on one of the owner's own devices: his test, whatever he typed.
         ...(ownerDevice() && { owner_device: true }),
       });
-      saved = res.ok;
       if (bot.enabled) counted = await leadCounted(res);
       // The owner's own test, as the server recognised it: remember that on
       // this device. trackLead below then pushes `owner_test`, not `lead`, and
@@ -822,10 +795,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     setLeadId(id); setGateBusy(false); setI((n) => n + 1);
     // Clarity session tag (app/lib/clarity): the stage only, never her answers.
     clarityTag("funnel_stage", "quiz_completed");
-    // Her number, to show back under the score: only when the server saved
-    // the submission and counted it, which is when her result is on its way.
-    const onItsWay = saved && counted;
-    setSent(onItsWay ? { digits: phone10, at: startedAt } : null); setChangeOpen(onItsWay);
   }, [a, gate, gateBusy, bot, leadId]);
 
   // ── The look ────────────────────────────────────────────────────────────
@@ -927,16 +896,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     window.clearTimeout(timer.current);
     busy.current = false;
     readyAt.current = 0;
-    // The gate opened by "Change it": Back is her score again, with the name
-    // and number she sent. Once she has sent the gate, no question reopens.
-    if (atGate && leadId) {
-      moved.current = true;
-      setGate(gateSent.current);
-      setGateErr("");
-      setReading(false);
-      setI(QUESTIONS.length + 1);
-      return;
-    }
     const prev = i - 1;
     if (!showPartner && prev < 0) return;
     leave("back");
@@ -963,23 +922,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
     moved.current = true;
     setDir("first");
     void submitGate();
-  };
-
-  /** "Change it" under her score: back to the gate with her name and number
-   *  still in the fields. It is for the number only: Back from there is her
-   *  score (goBack). Submitting again corrects the lead she already has
-   *  (submitGate reuses her lead id and her Lead event id). Refused once the
-   *  window has passed, even if the timer that hides it has not fired yet. */
-  const changeNumber = () => {
-    if (!sent || Date.now() - sent.at > NUMBER_CHANGE_WINDOW_MS) { setChangeOpen(false); return; }
-    gateSent.current = gate;
-    moved.current = true;
-    focusNext.current = "phone";
-    // The pay step starts again with her score, and so does the offer around it.
-    setOfferOver(false);
-    setReading(false);
-    setDir("back");
-    setI(QUESTIONS.length);
   };
 
   // Desktop: number keys 1 to 9 pick an option.
@@ -1036,9 +978,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
       backRef.current.focus({ preventScroll: true });
     } else if (want === "option") {
       turnRef.current?.querySelector<HTMLElement>("[data-opt], input")?.focus({ preventScroll: true });
-    } else if (want === "phone") {
-      // "Change it": the number is the field she came back to correct.
-      turnRef.current?.querySelector<HTMLElement>("#gate-phone")?.focus({ preventScroll: true });
     }
   }, [turnKey, phase, reduced]);
 
@@ -1141,25 +1080,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
         </Shell>
       );
     }
-    // Her number, shown back under the score (first two and last two digits
-    // only), with a way to correct it while her result has not gone out yet.
-    // Only on the visit she typed it: a return link carries no number, and
-    // the page never asks the server for one.
-    const sentTo = resumed ? "" : maskIndianMobile(sent?.digits ?? "");
-    const sentLine = sentTo ? (
-      <p className={s.sentTo}>
-        Sent to WhatsApp <span data-tabular>{sentTo}</span>.
-        {changeOpen && (
-          <>
-            {" "}Wrong number?{" "}
-            <button type="button" className={s.change} onClick={changeNumber}>
-              Change it
-            </button>
-            .
-          </>
-        )}
-      </p>
-    ) : null;
     // Her quiz answers, for the sheet columns.
     const bookingAnswers = {
       age: a.age ?? "",
@@ -1351,7 +1271,6 @@ export default function DecodeQuiz({ autostart = false }: { autostart?: boolean 
             </p>
           </div>
         ) : payPlace}
-        <ScoreFoot canBook={canBook}>{sentLine}</ScoreFoot>
       </Shell>
     );
   }

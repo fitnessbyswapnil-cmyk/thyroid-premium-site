@@ -11,8 +11,7 @@
  *  3. One main button. It pays here, but inside Instagram, Facebook and apps
  *     like them it opens her own payment link in Chrome (Android) or asks for it
  *     on WhatsApp (iPhone), with one line that says so.
- *  4. When the fee comes back and when it does not, and the Terms line.
- *  5. Inside those apps, "Other ways to pay": closed until she opens it, with the
+ *  4. Inside those apps, "Other ways to pay": closed until she opens it, with the
  *     button that pays here as the last one.
  *
  * beforePay runs before the payment and before every way out; false stops the
@@ -53,7 +52,6 @@ const LINE: CSSProperties = { margin: 0, fontSize: 13, lineHeight: 1.5, color: S
 const STRONG: CSSProperties = { ...LINE, margin: "0 0 10px", fontSize: 16, fontWeight: 600, color: INK };
 /** One line under the main button, inside an app. */
 const WHY: CSSProperties = { ...LINE, margin: "0 0 8px", fontSize: 14, color: INK };
-const LINK: CSSProperties = { color: INK, textDecoration: "underline", textUnderlineOffset: 2 };
 
 const CHAT_HREF = businessChatHref(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 
@@ -229,13 +227,6 @@ export default function PayStep({ leadId, askThyroid = false, timePicked = false
         </>
       ) : payHere}
       {note ? <p role="status" style={{ ...WHY, fontWeight: 600 }}>{note}</p> : null}
-      {timePicked ? null : <p style={LINE}>No time suits you? You get your {CALL_FEE_TEXT} back.</p>}
-      <p style={LINE}>No refund if you do not join. Coaching is separate.</p>
-      <p style={LINE}>
-        By paying you accept the{" "}
-        <a href="/terms-of-service" target="_blank" rel="noopener" style={LINK}>Terms</a> and{" "}
-        <a href="/refund-policy" target="_blank" rel="noopener" style={LINK}>refund policy</a>.
-      </p>
       {inApp ? (
         <details className="pay-more">
           <summary>Other ways to pay</summary>
